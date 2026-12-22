@@ -7,6 +7,7 @@ import { REFUSAL_TEXT, type MainClearance, type Refusal } from "./gate.js";
 import type { OutboxSettings } from "./settings.js";
 import { composeParts, langOf, type LangAudience } from "../i18n/lang.js";
 import { fillPersona, personaOf, type ToneAudience } from "../i18n/persona.js";
+import { answersLateMessage } from "../pipeline/late.js";
 
 /** 0 deadline-bound, 1 reply, 2 nudge, 3 digest/broadcast. */
 export type Priority = 0 | 1 | 2 | 3;
@@ -149,9 +150,10 @@ export class Outbox {
    * English, or both, Vietnamese first. Text longer than the split size becomes parts keyed `<key>#<n>`, queued in order
    * (a bilingual message is split per language); the id returned is the first part's.
    * The idempotency check comes before the mode step. A feature in "shadow" mode gets a `draft` row that is never sent
-   * (and never blocks a real send with the same key); in "off" mode nothing is stored.
+   * (and never blocks a real send with the same key); in "off" mode nothing is stored, nor is an answer to a message read back late.
    */
   enqueue(raw: OutgoingMessage, o: EnqueueOptions): EnqueueResult {
+    if (answersLateMessage(raw.threadId)) return { id: "", duplicate: false, dropped: true };
     // The account speaks as the persona (`{{me}}`, `{{Me}}`, `{{myName}}`): filled in once, here, for every message.
     const p = personaOf(this.deps.settings);
     const audience = o.reader?.audience ?? (this.deps.audienceOf?.(raw.threadId, raw.threadKind) === "family" ? "parent" : "staff");

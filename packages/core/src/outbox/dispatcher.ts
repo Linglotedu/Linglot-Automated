@@ -10,6 +10,7 @@ import { audienceOf } from "./audience.js";
 import { REFUSAL_TEXT, type Refusal } from "./gate.js";
 import { isConversation, type Audience, type Limiter } from "./limiter.js";
 import type { Outbox, OutboxItem } from "./outbox.js";
+import type { ConnectionLog } from "./connection-log.js";
 import { REPLY_GAP_MS, type OutboxSettings } from "./settings.js";
 
 type DispatcherDeps = {
@@ -30,6 +31,8 @@ type DispatcherDeps = {
   logger?: { warn(obj: Record<string, unknown>, msg?: string): void };
   /** In test mode: the only threads the outbox may send to. Anything else is skipped. */
   allowedThreads?: () => ReadonlySet<string> | undefined;
+  /** The last connection, kept over a restart. Without it only a disconnect while running is known. */
+  link?: Pick<ConnectionLog, "connected">;
 };
 
 type TickResult = { sent: boolean; /** When something may become sendable, if known. */ nextAt?: Date };
@@ -54,11 +57,13 @@ const PROBE_TEXT = "Tin thử: kiểm tra gửi lại sau khi Zalo từ chối g
 /**
  * After a disconnect, a reply or a deadline-bound message that became due while the channel was down is dropped once it
  * is this late (past its deadline, or past the time it became due): an answer two hours later only confuses. Other
- * messages (digests, nudges, batches) are dropped when they became due on an earlier Vietnam day. Broadcast items are
- * never dropped here: the broadcast has its own expiry.
+ * messages (digests, nudges, batches) are dropped when they became due on an earlier Vietnam day. A family's message that
+ * was already waiting when the connection went is dropped too when it became too late in between. The bot being off counts
+ * as a disconnect. Broadcast items are never dropped here: the broadcast has its own expiry.
  */
 const STALE_REPLY_MS = 2 * 3_600_000;
 const STALE_AFTER_DISCONNECT = "stale after disconnect";
+const PAST_DEADLINE = "past its deadline";
 const CHANNEL_DISCONNECTED = "channel disconnected";
 /** The reason on a row held by "dừng gửi" / "stop sending". */
 const SENDING_STOPPED = "sending stopped";
@@ -301,6 +306,11 @@ export class Dispatcher {
     return true;
   }
 
+  /** A family never reads a message after its deadline, also when the feature that sent it does not take it back. */
+  private expired(item: OutboxItem, audience: Audience, now: Date): boolean {
+    return audience === "family" && item.deadline !== undefined && item.deadline.getTime() < now.getTime();
+  }
+
   private skip(item: OutboxItem, reason: string): void {
     this.d.outbox.update(item.id, { state: "skipped", reason });
     void this.d.bus.emit("send.skipped", { outboxId: item.id, reason });
@@ -310,7 +320,7 @@ export class Dispatcher {
     for (const item of this.d.outbox.queued()) {
       if (item.deadline && item.deadline.getTime() < now.getTime() && !item.lateEmitted) {
         this.d.outbox.update(item.id, { lateEmitted: true });
-        await this.d.bus.emit("send.late", { outboxId: item.id, reason: item.reason ?? "past its deadline" });
+        await this.d.bus.emit("send.late", { outboxId: item.id, reason: item.reason ?? PAST_DEADLINE });
       }
     }
   }
@@ -349,12 +359,16 @@ export class Dispatcher {
     return vnDay(dueAt) !== vnDay(now);
   }
 
-  /** Back after a disconnect: drops what became due while the channel was down and is now too late. Everything else goes the normal way. */
+  /** Back after a disconnect: drops what became too late while the channel was down (see STALE_REPLY_MS). Everything else goes the normal way. */
   private dropStale(since: Date, now: Date): void {
     for (const item of this.d.outbox.queued()) {
       if (item.correlationId.startsWith("broadcast:")) continue;
       const dueAt = item.notBefore && item.notBefore.getTime() > item.createdAt.getTime() ? item.notBefore : item.createdAt;
-      if (dueAt.getTime() < since.getTime() || dueAt.getTime() > now.getTime()) continue;
+      if (dueAt.getTime() > now.getTime()) continue;
+      if (dueAt.getTime() < since.getTime()) {
+        const view = this.inspect(item);
+        if (!("audience" in view) || view.audience !== "family" || this.stale(item, dueAt, since)) continue;
+      }
       if (this.stale(item, dueAt, now)) this.skip(item, STALE_AFTER_DISCONNECT);
     }
   }
@@ -364,8 +378,9 @@ export class Dispatcher {
     await this.flushUnrecorded();
     await this.flagLate(now);
     if (!this.connected()) return { sent: false };
-    if (this.offlineSince) {
-      this.dropStale(this.offlineSince, now);
+    const since = this.d.link?.connected(now, this.offlineSince !== undefined) ?? this.offlineSince;
+    if (since) {
+      this.dropStale(since, now);
       this.offlineSince = undefined;
     }
     if (this.accountHeld) {
@@ -384,6 +399,10 @@ export class Dispatcher {
       const view = this.inspect(item);
       if ("skip" in view) {
         this.skip(item, view.skip);
+        continue;
+      }
+      if (this.expired(item, view.audience, now)) {
+        this.skip(item, PAST_DEADLINE);
         continue;
       }
       const earlier = this.d.outbox.earlierParts(item);
@@ -464,6 +483,7 @@ export class Dispatcher {
       this.skip(item, view.skip);
       return { sent: false, nextAt: now };
     }
+    if (this.expired(item, view.audience, now)) return { sent: false, nextAt: now }; // the next look tells its feature, then drops it
     if (this.heldForClock(item, view.audience) || this.heldForStop(item, view.audience)) return { sent: false };
     const verdict = this.d.limiter.canSend(item.threadId, view.audience, now, item.purpose, item.priority);
     if (!verdict.ok) {

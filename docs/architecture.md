@@ -65,6 +65,14 @@ Zalo ─► channel-zalo ─► Pipeline (one event at a time, in arrival order)
                         ─► Outbox (gate, limits, quiet hours, drafts, language, persona) ─► Dispatcher ─► Zalo
 ```
 
+**After a gap** (`archive/catch-up.ts`). The last connection is stored (`outbox/connection-log.ts`), so after a night with the
+PC off, a sleep or a lost connection each active group is read back to that moment: one request at a time with pauses, at
+most 3 days, never on a first install, and the first refusal ends the reading. These messages go through the same steps with
+their own time and id (what is archived is not taken twice), but one older than 5 minutes is only recorded: features store
+homework, absences and posts, the outbox takes no answer or reaction for its thread, it approves nothing, and a family's
+question goes to the hand-off. A colleague who tagged Vinh in the last 2 hours is still answered. Direct messages cannot be
+read back.
+
 **Archive.** Every event is recorded first. Text is stored only for the control and test groups, staff groups and staff
 DMs; family text only where `archive.familyText` is on for that class.
 
@@ -98,13 +106,14 @@ honest line and families silence plus an alert. Money, class changes and complai
 ## 4. How scheduled work runs
 
 - **Jobs** (`scheduler/scheduler.ts`): cron in Vietnam time with `catchUpMinutes`; next runs are stored, so a restart
-  loses nothing. A run missed beyond its window is skipped with an alert; three failures in a row pause a job.
+  loses nothing. A run missed beyond its window is skipped, with an alert unless the job repeats within 12 hours; three failures in a row pause a job.
 - **Step ledger** (`packs/linglot/src/domain/steps.ts`): anything relative to a lesson or week runs from a once-a-minute
   `tick`. `ledger.claim(key, …)` answers `run` at most once per key (`<feature>:<step>:<classId>:<sessionId|isoWeek>`,
   also the send's idempotency key), `done`, `not-yet`, or `skipped` when the window closed while the bot was down (named
   in the morning summary, never run late). The timetable is read on every tick, so a moved lesson is never acted on at
   its old time.
-- **Deadlines**: a send still queued at its `deadline` is dropped (`send.late`).
+- **Deadlines**: a send still queued at its `deadline` raises `send.late`, and its feature drops it; one to a family is dropped
+  in any case. After a gap (also a restart) replies that waited more than 2 hours and nudges of an earlier day are dropped.
 - **Core maintenance**: backup 02:30, retention purge 03:15, integrity check, daily AI probe, hourly clock check (a wrong
   clock holds family sends).
 

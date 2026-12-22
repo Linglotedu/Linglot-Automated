@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
-  applyOutboxLimits, Archive, CommandBus, defineAction, ModeRegistry, ChannelSendError, coreMigrations, Directory, Dispatcher, EventBus, Limiter, migrate, openDatabase, Outbox, registerOutboxSettings,
+  applyOutboxLimits, Archive, CommandBus, ConnectionLog, defineAction, ModeRegistry, ChannelSendError, coreMigrations, Directory, Dispatcher, EventBus, Limiter, migrate, openDatabase, Outbox, registerOutboxSettings,
   SMALL_OUTBOX_LIMITS, SettingsRegistry, vnDate, type CoreEvents, type Db, type EnqueueOptions, type GroupKind, type OutgoingMessage,
 } from "@linglot/core";
 import { FakeChannel } from "./fake-channel.js";
@@ -44,6 +44,7 @@ function build(start: Date): void {
     outbox, limiter, channel, directory, archive, bus, settings, clock, random: () => 0.5,
     allowedThreads: () => allowed,
     pinned: () => pins,
+    link: new ConnectionLog(db),
   });
 }
 
@@ -281,7 +282,7 @@ describe("outbox with the dispatcher", () => {
   });
 
   describe("late items", () => {
-    it("emits send.late once when a deadline passes while the item is blocked", async () => {
+    it("emits send.late once when a deadline passes while the item is blocked, and drops what a family would read late", async () => {
       build(vn(22, 0));
       group("fam", "main");
       const r = outbox.enqueue(msg("fam"), o("k", { priority: 0, deadline: vn(22, 30) }));
@@ -291,7 +292,7 @@ describe("outbox with the dispatcher", () => {
       await clock.advance(20 * MIN);
       const late = events.filter((e) => e.name === "send.late");
       expect(late).toEqual([{ name: "send.late", data: { outboxId: r.id, reason: "quiet hours" } }]);
-      expect(outbox.get(r.id)?.state).toBe("queued");
+      expect(outbox.get(r.id)).toMatchObject({ state: "skipped", reason: "past its deadline" });
     });
   });
 
@@ -738,6 +739,22 @@ describe("outbox while the channel is disconnected", () => {
     expect(outbox.get(digest.id)).toMatchObject({ state: "skipped", reason: "stale after disconnect" });
     expect(outbox.get(item.id)?.state).toBe("sent");
     expect(sentTexts()).toEqual(["tin đã duyệt"]);
+  });
+
+  it("knows after a restart how long it was away: last night's reply and nudge to a family are dropped, what is still in time goes out", async () => {
+    build(vn(21, 0));
+    group("g1", "control");
+    group("g3", "main");
+    await run(20 * MIN);
+    const reply = outbox.enqueue(msg("g3", "trả lời"), o("reply", { priority: 1 }));
+    const nudge = outbox.enqueue(msg("g3", "nhắc bài"), o("nudge", { priority: 2 }));
+    await dispatcher.stop(); // the PC is switched off with both still waiting
+    build(vn(8, 0, 0, 19));
+    const today = outbox.enqueue(msg("g3", "nhắc lịch hôm nay"), o("today", { priority: 2 }));
+    await run(5 * MIN);
+    expect([reply, nudge].map((r) => outbox.get(r.id)?.reason)).toEqual(["stale after disconnect", "stale after disconnect"]);
+    expect(outbox.get(today.id)?.state).toBe("sent");
+    expect(sentTexts()).toEqual(["nhắc lịch hôm nay"]);
   });
 
   it("keeps a reply that waited less than 2 hours, and a digest of the same day", async () => {

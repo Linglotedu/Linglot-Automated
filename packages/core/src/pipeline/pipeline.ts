@@ -26,6 +26,7 @@ import { langOf, pickText, type Bi } from "../i18n/lang.js";
 import { fillPersona, personaOf, type PersonaSettings, type ToneAudience } from "../i18n/persona.js";
 import type { MediaPort } from "../media/store.js";
 import { currentCorrelationId, newCorrelationId, withCorrelation } from "../log/correlation.js";
+import { lateCorrelation } from "./late.js";
 import { wasTaken } from "./taken.js";
 import type { Logger } from "../log/logger.js";
 import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
@@ -124,6 +125,12 @@ const MAX_IMAGES = 10;
 const MAX_PIECE = 10;
 /** A tool still running after this long: the person is told once that he is on it. */
 const WAIT_LINE_MS = 15_000;
+/** A message read back after a gap that is older than this is late: recorded, never answered. */
+const LATE_MS = 5 * 60_000;
+/** A colleague who tagged him this shortly before he came back still gets the answer. */
+const LATE_STAFF_MS = 2 * 3_600_000;
+/** A late message; `answered`: somebody of the centre wrote after it. */
+type Late = { answered: boolean };
 /** How far back the earlier lines of a thread go. */
 const HISTORY_MS = 12 * 3_600_000;
 /** What he is told when a family's message went to a person: he only says so. */
@@ -255,17 +262,36 @@ export class Pipeline {
 
   /** Never throws: a failure is logged, raised as an alert and the event is dropped. */
   handle(e: IncomingEvent): Promise<void> {
-    const p = this.process(e);
+    return this.follow(e);
+  }
+
+  /**
+   * What was written in one group while the bot was away, oldest first. What is already archived is not taken again. The
+   * features record all of it; only a message of the last minutes, or a colleague's recent one that tags him, is answered.
+   */
+  async catchUp(events: IncomingEvent[]): Promise<void> {
+    const meId = this.d.meId();
+    const now = this.d.clock.now().getTime();
+    const lastWord = events.findLastIndex((e) => e.fromSelf === true || this.isStaff(e.senderId));
+    await Promise.all(events.map((e, i) => {
+      const age = now - e.at.getTime();
+      const forHim = meId !== undefined && tagsHim(e, meId) && this.isStaff(e.senderId);
+      return this.follow(e, age > (forHim ? LATE_STAFF_MS : LATE_MS) ? { answered: i < lastWord } : undefined);
+    }));
+  }
+
+  private follow(e: IncomingEvent, late?: Late): Promise<void> {
+    const p = this.process(e, late);
     this.inflight.add(p);
     void p.finally(() => this.inflight.delete(p));
     return p;
   }
 
-  private process(e: IncomingEvent): Promise<void> {
-    return withCorrelation(newCorrelationId(), async () => {
+  private process(e: IncomingEvent, late?: Late): Promise<void> {
+    return withCorrelation(late ? lateCorrelation(e.threadId) : newCorrelationId(), async () => {
       // Archive, bookkeeping, asks and observers run one event at a time, in arrival order, so a rename is
       // applied before the member change that follows it. The answer is prepared outside the queue.
-      const front = this.tail.then(() => this.stage("pipeline", e, () => this.run(e)));
+      const front = this.tail.then(() => this.stage("pipeline", e, () => this.run(e, late)));
       this.tail = front.then(() => undefined);
       const answer = await front;
       if (answer) await this.stage("intent", e, answer);
@@ -275,7 +301,7 @@ export class Pipeline {
   private tail: Promise<void> = Promise.resolve();
 
   /** Everything up to the observers. Returns the answering step to run next, if there is one. */
-  private async run(e: IncomingEvent): Promise<(() => Promise<void>) | undefined> {
+  private async run(e: IncomingEvent, late?: Late): Promise<(() => Promise<void>) | undefined> {
     const pinned = this.d.pinned();
     const group = e.threadKind === "group" ? this.d.directory.group(e.threadId) : null;
     const senderIsStaff = this.isStaff(e.senderId);
@@ -299,8 +325,8 @@ export class Pipeline {
 
     if (e.kind === "message") this.listen(e, cls);
 
-    // 3. an answer to an open ask is consumed before anything else sees it
-    if (await this.stage("asks", e, () => this.d.asks.tryConsume(e), true)) return undefined;
+    // 3. an answer to an open ask is consumed before anything else sees it (a late one approves nothing: it is hours old)
+    if (!late && await this.stage("asks", e, () => this.d.asks.tryConsume(e), true)) return undefined;
 
     // 4. observers (the bus isolates each handler)
     await this.stage("observers", e, () => this.d.events.emit(e.kind === "group" ? "group.changed" : "message.received", e), true);
@@ -308,6 +334,13 @@ export class Pipeline {
     // A staff member wrote in a family's thread: they are answering, so a queued answer to an untagged question there
     // is withdrawn.
     if (e.kind === "message" && senderIsStaff && FAMILY_THREADS.includes(cls)) this.cancelQueuedAnswers(e, "staff wrote in the thread first");
+
+    if (late) {
+      wasTaken();
+      // Money, complaints and heat still go to a person, unless one has answered since. Other questions: the hand-off's watch.
+      if (!late.answered && e.kind === "message" && isFamilyPlace(cls) && !senderIsStaff) this.conduct(e, group);
+      return undefined;
+    }
 
     // A heart or 👍 on what he just offered, from the person he offered it to or a colleague who may decide it too, is their yes.
     if (e.kind === "reaction" && isYesReaction(e.reaction?.emoji)) {

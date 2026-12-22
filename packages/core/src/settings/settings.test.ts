@@ -282,7 +282,7 @@ describe("loadDefaultsYaml", () => {
 describe("coreMigrations", () => {
   it("reads the core migrations from the module-relative folder and from assetsRoot", () => {
     const m = coreMigrations();
-    expect(m.map((x) => [x.owner, x.id])).toEqual([["core", "001_core"], ["core", "002_archive"], ["core", "003_directory"], ["core", "004_outbox"], ["core", "005_drafts_broadcasts"], ["core", "006_commands"], ["core", "007_jobs"], ["core", "008_workflows"], ["core", "009_alerts"], ["core", "010_bilingual"], ["core", "011_intent_log"], ["core", "012_group_voice"]]);
+    expect(m.map((x) => [x.owner, x.id])).toEqual([["core", "001_core"], ["core", "002_archive"], ["core", "003_directory"], ["core", "004_outbox"], ["core", "005_drafts_broadcasts"], ["core", "006_commands"], ["core", "007_jobs"], ["core", "008_workflows"], ["core", "009_alerts"], ["core", "010_bilingual"], ["core", "011_intent_log"], ["core", "012_group_voice"], ["core", "013_connection"]]);
     const root = join(dir, "assets");
     require_mkdir(join(root, "migrations"));
     writeFileSync(join(root, "migrations", "002_x.sql"), "CREATE TABLE x (a TEXT);");

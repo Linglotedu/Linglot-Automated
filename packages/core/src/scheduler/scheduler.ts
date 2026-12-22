@@ -53,6 +53,8 @@ const TIMER_RETRY_MS = 5 * MINUTE;
 const MAX_OCCURRENCES = 20_000;
 /** How often the resync tick looks for anything already due. */
 const RESYNC_MS = 60_000;
+/** A job that comes again within this time is a repeating tick: the next one does the work, so a skipped one is only logged. */
+const REPEATS_WITHIN_MS = 12 * 60 * MINUTE;
 
 type Row = {
   key: string; feature: string; job_id: string; class_id: string | null; next_run_at: string | null; last_run_at: string | null;
@@ -128,7 +130,7 @@ class Slots {
 /**
  * Runs the features' jobs on their schedules and keeps one-off timers, both in the database so a restart loses
  * nothing. All waiting goes through the injected Clock. Jobs missed while the bot was down run once if they are
- * still inside their catch-up window, and are skipped and reported otherwise. Three failing runs in a row pause a job.
+ * still inside their catch-up window, and are skipped and reported otherwise (a repeating tick is skipped without a word). Three failing runs in a row pause a job.
  */
 export class Scheduler implements SchedulePort {
   private started = false;
@@ -465,6 +467,12 @@ export class Scheduler implements SchedulePort {
     // A real timer always fires a little late: "no catch-up" means minutes, not milliseconds.
     if (lateMs > Math.max(def.catchUpMinutes * MINUTE, TIMER_GRACE_MS)) {
       this.d.db.prepare("UPDATE jobs SET last_status = 'skipped', last_error = NULL, running_for = NULL WHERE key = ?").run(key);
+      const spec = this.specOf(row, def);
+      const again = spec && "cron" in spec ? nextCron(spec.cron, scheduledFor) : null;
+      if (again && again.getTime() - scheduledFor.getTime() < REPEATS_WITHIN_MS) {
+        this.d.log.info({ job: key, scheduledFor: scheduledFor.toISOString() }, "a repeating job missed its time; the next one runs");
+        return;
+      }
       await this.d.bus.emit("alert.raised", {
         level: "warn",
         key: `job-skipped:${key}`,
