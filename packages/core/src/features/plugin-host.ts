@@ -355,7 +355,8 @@ export class PluginHost {
       for (const a of def.actions ?? []) {
         // The action runs with its feature's context beside the bus's own (db, settings, templates, pack services).
         const readBack = a.readBack?.bind(a) as ((args: unknown, c: unknown) => Bi) | undefined;
-        p.commands.register({ ...a, run: (actx, args) => a.run({ ...actx, feature: ctx }, args), ...(readBack ? { readBack: (args: unknown) => readBack(args, ctx) } : {}) });
+        const prepare = a.prepare?.bind(a) as ((args: unknown, c: unknown) => Promise<void>) | undefined;
+        p.commands.register({ ...a, run: (actx, args) => a.run({ ...actx, feature: ctx }, args), ...(prepare ? { prepare: (args: unknown) => prepare(args, ctx) } : {}), ...(readBack ? { readBack: (args: unknown) => readBack(args, ctx) } : {}) });
         undo.push(() => p.commands.unregister(a.id));
       }
       if (def.intents?.length) {

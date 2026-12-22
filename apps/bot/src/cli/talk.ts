@@ -104,7 +104,15 @@ export const talk: Command = async (env, { flags, dataDir }) => {
   const { createTestBot } = await import("@linglot/testkit/test-bot");
   const control = real?.controlGroupId ?? "talk-control";
   const test = real?.testGroupId ?? "talk-test";
+  // The class files are read as he reads them for real; anything that would change one is refused.
+  const google = live && real ? await env.createHost(real).secrets.get("GOOGLE_SA_JSON") : undefined;
+  const readOnly = ((url: string | URL | Request, init?: RequestInit) => {
+    const at = new URL(url instanceof Request ? url.url : url);
+    const reads = (at.hostname === "sheets.googleapis.com" && (init?.method ?? "GET") === "GET") || at.hostname === "oauth2.googleapis.com";
+    return reads ? env.fetchImpl(url, init) : at.hostname.endsWith("googleapis.com") ? Promise.reject(new Error("talk: a class file is only read")) : Promise.resolve(new Response(null, { headers: { date: env.clock.now().toUTCString() } }));
+  }) as typeof fetch;
   const tb = await createTestBot({
+    ...(google !== undefined ? { secrets: { GOOGLE_SA_JSON: google }, fetchImpl: readOnly } : {}),
     pack: env.pack, assetsRoot: env.assetsRoot, start: script.at ? new Date(script.at) : env.clock.now(), heartbeatMs: 3_600_000,
     machine: { controlGroupId: control, testGroupId: test },
     prepare: async (dir) => {
@@ -172,6 +180,8 @@ export const talk: Command = async (env, { flags, dataDir }) => {
         return answer();
       });
     }
+    // Zalo's list of groups, as the machine last saw it: without it a fresh look would find him in none.
+    tb.channel.groups = d.activeGroups().map((g) => ({ id: g.zaloId, name: g.name, memberCount: g.memberCount ?? 0 }));
     const person = { source: "person" as const, detail: "talk", at: tb.clock.now() };
     if (script.messages.some((m) => m.where === "staff")) {
       d.upsertGroup({ zaloId: STAFF_GROUP, name: "Nhóm giáo viên (thử)", memberCount: 5 });

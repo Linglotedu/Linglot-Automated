@@ -67,7 +67,7 @@ export const readClassAction = staffTool(defineAction({
   ],
   grounded: ["classId"],
   reach: "class",
-  args: z.object({ classId: zSaidClass, nonce: z.string().min(1).default(() => randomUUID()) }),
+  args: z.object({ classId: zSaidClass, groups: z.boolean().default(false), nonce: z.string().min(1).default(() => randomUUID()) }),
   permission: ["scheduler", "role:bql", "role:admin"],
   scope: (a) => a.classId,
   noConfirm: true,
@@ -77,7 +77,7 @@ export const readClassAction = staffTool(defineAction({
     const ctx = needCtx(actx);
     if (!isPossibleClass(a.classId)) return unknownClass(ctx, a.classId);
     ctx.pack.classes.ensure(a.classId, byOf(actx.requester));
-    const trouble = await readWholeClass(ctx, a.classId, actx.requester, { groups: actx.requester.kind !== "scheduler" });
+    const trouble = await readWholeClass(ctx, a.classId, actx.requester, { groups: a.groups || actx.requester.kind !== "scheduler" });
     const text = await foundText(ctx, a.classId, trouble);
     const known = pictureOf(ctx, a.classId);
     if (trouble === undefined) return { ...biMessage(text), data: known };

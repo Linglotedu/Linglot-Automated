@@ -393,6 +393,7 @@ export class Conversation {
         results.push({ id: a.id, action: a.action, status: o.status, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}) });
         continue;
       }
+      await tool.info.prepare?.(args).catch((err: unknown) => this.d.log.warn({ err: err instanceof Error ? err.message : String(err), action: a.action }, "conversation: what a question rests on could not be read"));
       const own = tool.info.readBack?.(args);
       if (own !== undefined) return { kind: "confirm", tool, args, command: commandOf(tool, args), text: i.fill(own[i.lang]) };
       // A staff request that touches only its own class's thread runs there at once, with no read-back in front of families.

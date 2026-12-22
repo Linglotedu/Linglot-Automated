@@ -30,6 +30,8 @@ export type TestBotOptions = {
   bilingual?: boolean;
   /** Secrets stored on the (development) host before the bot starts, e.g. a made-up AI key so the hourly AI check runs. */
   secrets?: Record<string, string>;
+  /** What the bot's own web requests get. Default: an empty answer with the fake clock's date. */
+  fetchImpl?: typeof fetch;
   /** Heartbeat interval. Default: the bot's own (30 s). A simulated week sets it longer: every beat writes a file. */
   heartbeatMs?: number;
   /** Folder with the core's `migrations/` and `templates/`. Default: packages/core of this checkout. */
@@ -89,7 +91,7 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
   const build = async (): Promise<Bot> => {
     const bot = await compose({
       dataDir: dir, root: dir, host: hostOf(), channel, ai, clock, dryRun: false, pack,
-      ...(o.enabled ? { enabled: o.enabled } : {}), assetsRoot, fetchImpl: fakeFetch, launcher: new FakeLauncherLink(false), random: () => 0.5,
+      ...(o.enabled ? { enabled: o.enabled } : {}), assetsRoot, fetchImpl: o.fetchImpl ?? fakeFetch, launcher: new FakeLauncherLink(false), random: () => 0.5,
       ...(o.heartbeatMs !== undefined ? { heartbeatMs: o.heartbeatMs } : {}),
     });
     const { outbox, db } = bot.services;

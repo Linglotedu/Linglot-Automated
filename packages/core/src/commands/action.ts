@@ -64,6 +64,8 @@ export type ActionDef<A> = {
    * messages). It is asked word for word, also when the command was typed out exactly, and it is the approval's text.
    */
   readBack?: (a: A, feature?: unknown) => Bi;
+  /** Reads what the question of `readBack` rests on, just before it is put together. It changes nothing people see; when it fails, the question is asked with what is known. */
+  prepare?: (a: A, feature?: unknown) => Promise<void>;
   /**
    * What the approver's "sửa: …" makes of the arguments: the old approval closes and a new one opens for the result. Only
    * for an action that sends a text the approver was shown; without it "sửa: …" is answered with how to approve or refuse.

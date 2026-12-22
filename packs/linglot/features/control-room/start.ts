@@ -60,18 +60,24 @@ function startQuestion(ctx: Ctx, classes: string[]): Bi {
   };
 }
 
+async function readClasses(ctx: Ctx, classes: string[]): Promise<void> {
+  for (const classId of classes.filter(isPossibleClass)) await ctx.pack.run({ action: "class.read", args: { classId, groups: true }, requester: { kind: "scheduler" }, reason: "about to start with the class" });
+}
+
 export const startAction = staffTool(defineAction<StartArgs>({
   id: "vinh.start",
   feature: FEATURE_ID,
   reach: "system",
   description: {
-    vi: "Cho {{me}} bắt đầu làm thật: mọi việc tự nhắn (nhắc lịch, nhắc bài, bảng thống kê, chấm bài, trả lời gia đình) chuyển từ soạn nháp sang tự gửi, cùng một lúc. Đây là lần duyệt duy nhất, không cần bật từng tính năng hay báo từng nhà. classes: chỉ điền khi người ta nói bắt đầu với lớp nào trước, ví dụ [\"B1.9\"]; bỏ trống = mọi lớp. Nêu tên lớp thì gọi class.read cho lớp đó trước.",
-    en: "Lets me start for real: everything I send by myself (lesson and homework reminders, tables, marking, answers to families) goes from drafts to sending, all at once. This is the only approval; no feature or family has to be switched on one by one. classes: only when they name the classes to start with, e.g. [\"B1.9\"]; empty = every class. When a class is named, call class.read for it first.",
+    vi: "Cho {{me}} bắt đầu làm thật: mọi việc tự nhắn (nhắc lịch, nhắc bài, bảng thống kê, chấm bài, trả lời gia đình) chuyển từ soạn nháp sang tự gửi, cùng một lúc. Đây là lần duyệt duy nhất, không cần bật từng tính năng hay báo từng nhà. classes: chỉ điền khi người ta nói bắt đầu với lớp nào trước, ví dụ [\"B1.9\"]; bỏ trống = mọi lớp.",
+    en: "Lets me start for real: everything I send by myself (lesson and homework reminders, tables, marking, answers to families) goes from drafts to sending, all at once. This is the only approval; no feature or family has to be switched on one by one. classes: only when they name the classes to start with, e.g. [\"B1.9\"]; empty = every class.",
   },
   examples: [{ vi: "Vinh bắt đầu đi", en: "Vinh, start" }, { vi: "em bắt đầu với lớp B1.9 trước nhé", en: "start with class B1.9 first" }],
   args: startArgs,
   permission: [...PERMISSION],
   requiresApproval: { role: "bql" },
+  // He looks before he asks: the groups, the file and the teachers of the classes named, as they are now.
+  prepare: (a, feature) => readClasses(feature as Ctx, a.classes ?? []),
   readBack: (a, feature) => startQuestion(feature as Ctx, a.classes ?? []),
   idempotencyKey: (a) => a.nonce,
   async run(actx, a): Promise<ActionResult> {

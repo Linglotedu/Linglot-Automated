@@ -1,6 +1,11 @@
 import type { Bi } from "@linglot/core";
+import { CLASS_ID_PATTERN } from "./class-id.js";
 import type { Ctx } from "./common.js";
 import { recognizeGroup, type RecognitionConfig } from "./recognition.js";
+
+/** The class code anywhere in a group's name ("GV Dạy B1.9"): enough to ask about the group, not to settle what it is. */
+const CODE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${CLASS_ID_PATTERN.source.slice(1, -1)})(?![\p{L}\p{N}])`, "iu");
+const codeIn = (name: string): string | undefined => CODE.exec(name)?.[0].toUpperCase();
 
 const DAYS_VI = ["", "thứ 2", "thứ 3", "thứ 4", "thứ 5", "thứ 6", "thứ 7", "Chủ nhật"];
 const DAYS_EN = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -40,7 +45,7 @@ export function pictureOf(ctx: Ctx, classId: string): ClassPicture {
     ...(c.startDate !== undefined ? { startDate: c.startDate } : {}), ...(teacher !== undefined ? { teacher } : {}), ...(assistant !== undefined ? { assistant } : {}),
     groups: {
       main: of("main"), teachers: of("teachers"), families: of("private", "one_to_one"),
-      unsure: groups.filter((g) => !g.confirmed && (g.classId ?? recognizeGroup(g.name, names).classId) === classId).map((g) => g.name),
+      unsure: groups.filter((g) => !g.confirmed && (g.classId ?? recognizeGroup(g.name, names).classId ?? codeIn(g.name)) === classId).map((g) => g.name),
     },
     missing: [
       ...(students > 0 ? [] : [{ vi: "danh sách học viên", en: "the student list" }]),
