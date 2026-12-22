@@ -99,7 +99,10 @@ export function foundTools(tools: readonly Tool[], what: unknown): { found: Tool
   return { found, text: found.length > 0 ? `Dùng được từ giờ: ${found.map((t) => `${t.info.id} (${t.info.description?.vi ?? t.intent?.label.vi ?? ""})`).join("; ")}` : "Không có công cụ nào cho việc này ở đây." };
 }
 
+/** What a call that was not run comes back with. */
+export const LATER = "(để sau): chưa làm, cần thì gọi lại.";
+
 /** One result for each call, as the providers demand; a call that was put off says so. */
 export function resultsStep(calls: readonly AiToolCall[], texts: ReadonlyMap<string, string>): AiStep {
-  return { kind: "results", results: calls.map((c) => ({ id: c.id, name: c.name, text: texts.get(c.id) ?? "(chưa chạy):\n«Xem kết quả khác trước, cần thì gọi lại.»" })) };
+  return { kind: "results", results: calls.map((c) => ({ id: c.id, name: c.name, text: texts.get(c.id) ?? LATER })) };
 }

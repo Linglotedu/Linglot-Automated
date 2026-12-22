@@ -617,7 +617,7 @@ describe("when he speaks", () => {
     t.ai.reply(() => true, says("Dạ, vậy em không gửi nữa."));
     await t.say(CONTROL, BQL, `Vinh nhắn lớp B1.1 ${BODY}`);
     await t.say(CONTROL, BQL, "thôi không cần nữa");
-    expect(t.ai.calls.at(-1)!.input.text).toContain("Nếu ý họ là đồng ý thì trả về");
+    expect(t.ai.calls.at(-1)!.input.text).toContain("Nếu ý họ là đồng ý thì gọi");
     const asked = t.ai.calls.length;
     await t.say(CONTROL, BQL, "ừ");
     await t.flush();

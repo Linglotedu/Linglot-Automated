@@ -170,16 +170,16 @@ const resultText = (r: Result): string =>
 function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes: readonly string[]): string {
   const history = i.history.map((l) => `[${clockOf(l.at)}] ${l.mine ? i.self : i.nameOf(l)}: ${cut(l.text.replace(/\s*\n\s*/gu, " / "), 600)}`);
   return [
-    `THÔNG TIN:\n${[`Bây giờ: ${nowLine(now)}`, ...i.situation, i.mustAnswer ? "Tin này nói với em: phải trả lời." : i.overheard === true ? "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng (stay_silent); chỉ lên tiếng khi rõ là có việc cho em." : "Chưa chắc tin này nói với em: không phải thì trả {\"silent\": true}."].map((x) => `- ${x}`).join("\n")}`,
+    `THÔNG TIN:\n${[`Bây giờ: ${nowLine(now)}`, ...i.situation, i.mustAnswer ? "Tin này nói với em: phải trả lời." : i.overheard === true ? "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng (stay_silent); chỉ lên tiếng khi rõ là có việc cho em." : "Chưa chắc tin này nói với em: không phải thì im lặng (stay_silent)."].map((x) => `- ${x}`).join("\n")}`,
     ...(i.openQuestions?.length ? [`EM ĐANG CHỜ NGƯỜI NÀY TRẢ LỜI:\n${i.openQuestions.map((x) => `- ${x}`).join("\n")}`] : []),
     ...(i.standingNotes?.length ? [`ĐIỀU NGƯỜI TA DẶN EM NHỚ:\n${i.standingNotes.map((x) => `- ${x}`).join("\n")}`] : []),
+    ...results.filter((r) => r.open === true).map((r) => `HỒ SƠ ĐANG MỞ (${r.action}):\n${cut(JSON.stringify(r.data), RESULT_CHARS)}`),
     `ĐOẠN CHAT TRƯỚC ĐÓ:\n${history.length > 0 ? history.join("\n") : "(chưa có gì)"}`,
     ...(i.quoted !== undefined ? [`ĐANG TRẢ LỜI (QUOTE) TIN NÀY ${cut(i.quoted, 1700)}`] : []),
-    ...(i.taken !== undefined ? [`VIỆC NÀY ĐÃ CÓ PHẦN KHÁC CỦA HỆ THỐNG LO${i.taken.length > 0 ? `, vừa nhắn: ${cut(i.taken.join(" / "), 800)}` : ", sẽ tự trả lời ở đây sau ít phút"}. Đừng làm lại hay nói lại. Chỉ trả lời nếu tin mới còn ý khác chưa ai trả lời; không thì {"silent": true}.`] : []),
+    ...(i.taken !== undefined ? [`VIỆC NÀY ĐÃ CÓ PHẦN KHÁC CỦA HỆ THỐNG LO${i.taken.length > 0 ? `, vừa nhắn: ${cut(i.taken.join(" / "), 800)}` : ", sẽ tự trả lời ở đây sau ít phút"}. Đừng làm lại hay nói lại. Chỉ trả lời nếu tin mới còn ý khác chưa ai trả lời; không thì im lặng (stay_silent).`] : []),
     `${NEW_MESSAGE}:\n${[i.text, i.attached ?? ""].filter((x) => x !== "").join(" ")}`,
     ...(i.images.length > 0 ? [`(Kèm ${i.images.length} ảnh để em xem.)`] : []),
     ...((i.lostPhotos ?? 0) > 0 ? [`(Có ${i.lostPhotos} ảnh em không tải về được: nói thật và nhờ gửi lại.)`] : []),
-    ...results.filter((r) => r.open === true).map((r) => `HỒ SƠ ĐANG MỞ (${r.action}):\n${cut(JSON.stringify(r.data), RESULT_CHARS)}`),
     ...notes.map((n) => `LƯU Ý: ${n}`),
   ].join("\n\n");
 }
@@ -299,7 +299,7 @@ export class Conversation {
     const read = async (o: { action: string; args: Record<string, unknown> }): Promise<Result[]> => {
       try {
         const out = await i.run(o.action, o.args);
-        return out.status === "done" && out.result?.data !== undefined ? [{ action: o.action, status: "done", text: "", data: out.result.data, open: true }] : [];
+        return out.status === "done" && out.result?.data !== undefined && !refused(out.result.data) ? [{ action: o.action, status: "done", text: "", data: out.result.data, open: true }] : [];
       } catch (err) {
         this.d.log.warn({ action: o.action, err: err instanceof Error ? err.message : "error" }, "conversation: a record could not be opened");
         return [];

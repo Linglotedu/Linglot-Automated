@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { NEW_MESSAGE, TOOL_RESULT, type AiAnswer, type AiCallOpts, type AiClient, type AiInput, type AiSpend, type AiStep, type AiTool, type Tier } from "@linglot/core";
+import { LATER, NEW_MESSAGE, TOOL_RESULT, type AiAnswer, type AiCallOpts, type AiClient, type AiInput, type AiSpend, type AiStep, type AiTool, type Tier } from "@linglot/core";
 
 type Matcher = RegExp | ((input: AiInput) => boolean);
 /** `out` as a function reads the input too (a conversation turn answers differently once its tool has run). */
@@ -85,7 +85,7 @@ export class FakeAi implements AiClient {
    */
   converse(input: AiInput & { tools: AiTool[]; steps: readonly AiStep[] }, o: AiCallOpts): Promise<AiAnswer> {
     return settle(() => {
-      const after = input.steps.flatMap((x) => (x.kind === "results" ? x.results.map((r) => `${TOOL_RESULT} ${r.name} ${r.text}`) : x.kind === "note" ? [x.text] : []));
+      const after = input.steps.flatMap((x) => (x.kind === "results" ? x.results.filter((r) => r.text !== LATER).map((r) => `${TOOL_RESULT} ${r.name} ${r.text}`) : x.kind === "note" ? [x.text] : []));
       const out = this.answer("extract", { ...input, text: [input.text ?? "", ...after].join("\n\n"), system: [input.system ?? "", "CÔNG CỤ:", ...input.tools.map((t) => `- ${t.name}: ${t.description}`)].join("\n") }, o) as { reply?: string | null; tools?: { action: string; args?: Record<string, unknown> | null }[] | null; silent?: boolean | null; agreed?: boolean | null };
       const asked = [...(out.tools ?? []), ...(out.silent === true ? [{ action: "stay_silent" }] : []), ...(out.agreed === true ? [{ action: "they_agree" }] : [])];
       return { text: out.reply ?? "", calls: asked.map((t, i) => ({ id: `c${input.steps.length}-${i}`, name: t.action, args: ("args" in t ? t.args : undefined) ?? {} })) };
