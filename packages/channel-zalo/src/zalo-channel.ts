@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import {
+  type OldMessagesPage,
   ChannelSendError,
   type AttachmentRef,
   type Channel,
@@ -46,6 +47,7 @@ export type ZcaApiLike = {
   getAllGroups(): Promise<{ gridVerMap: Record<string, string> }>;
   getGroupInfo(ids: string | string[]): Promise<{ gridInfoMap: Record<string, ZcaGroupInfo> }>;
   getGroupMembersInfo(ids: string | string[]): Promise<{ profiles: Record<string, { id?: string; displayName?: string; zaloName?: string }> }>;
+  getCloudMessage(groupId: string, lastMsgId?: string, options?: { isOld?: boolean }): Promise<{ groupMsgs: unknown[]; lastMsgId: string; hasMore: number; isOld: number }>;
   getOwnId(): string;
   fetchAccountInfo(): Promise<{ profile: { displayName?: string; zaloName?: string } }>;
   getCookie(): { toJSON(): { cookies: unknown[] } | undefined | null };
@@ -119,6 +121,8 @@ const DEV_PRODUCTION_REASON = CHANNEL_REASONS.devProduction;
 export { TAKEOVER_REASON };
 
 const GROUP_BATCH = 50;
+/** Zalo's answer when a group has nothing older to show. */
+const NO_OLDER_MESSAGES = -69;
 /** Reconnect waits after a drop; the last one repeats. */
 const RECONNECT_DELAYS_MS: readonly number[] = [5_000, 30_000, 120_000, 300_000];
 const MAX_QR_EXPIRIES = 10;
@@ -822,6 +826,19 @@ export class ZaloChannel implements Channel {
       }
     }
     return groups;
+  }
+
+  async oldMessages(groupId: string, from?: OldMessagesPage["next"]): Promise<OldMessagesPage> {
+    let page: Awaited<ReturnType<ZcaApiLike["getCloudMessage"]>>;
+    try {
+      page = await this.requireApi().getCloudMessage(groupId, from?.before, { isOld: from?.old ?? false });
+    } catch (err) {
+      if (err instanceof ZaloApiError && err.code === NO_OLDER_MESSAGES) return { messages: [] };
+      throw err;
+    }
+    const messages = page.groupMsgs.map((m) => normalizeZca(m, this.ownId, { selfNames: this.o.selfNames })).filter((m) => m !== null && m.kind === "message") as IncomingEvent[];
+    const more = page.hasMore === 1 && page.lastMsgId !== "" && page.lastMsgId !== from?.before;
+    return { messages, ...(more ? { next: { before: page.lastMsgId, old: page.isOld === 1 } } : {}) };
   }
 
   async groupMembers(groupId: string): Promise<MemberInfo[]> {

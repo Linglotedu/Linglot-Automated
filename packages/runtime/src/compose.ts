@@ -213,6 +213,7 @@ function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Chann
     },
     listGroups: () => inner.listGroups(),
     groupMembers: (id) => inner.groupMembers(id),
+    ...(inner.oldMessages ? { oldMessages: (id, from) => (inner.oldMessages as NonNullable<Channel["oldMessages"]>).call(inner, id, from) } satisfies Partial<Channel> : {}),
     downloadMedia: (a) => inner.downloadMedia(a),
     status: () => inner.status(),
     ...(inner.onStatus ? { onStatus: (fn: (s: ChannelStatus) => void) => (inner.onStatus as (f: typeof fn) => () => void).call(inner, fn) } : {}),
@@ -563,7 +564,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       return false;
     };
     const maintenance = createCoreMaintenance({
-      dataDir, db, clock, log: logger, alerts, archive,
+      dataDir, db, clock, log: logger, alerts, archive, channel, groups: () => directory.activeGroups(),
       settings: () => settings.effective<MaintenanceSettings>(CORE_MAINTENANCE_ID),
       backupCopyDir: () => {
         try {

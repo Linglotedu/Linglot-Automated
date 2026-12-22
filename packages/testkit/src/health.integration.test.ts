@@ -140,7 +140,8 @@ describe("core maintenance", () => {
   const maintenance = (date: () => string, probe?: () => Promise<{ ok: boolean; detail: string }>) =>
     createCoreMaintenance({
       dataDir: dir, db, clock, log, alerts: { raise: (a) => void alerts.push(a) }, archive: new Archive(db, clock),
-      settings: () => ({ archiveDays: 365, mediaDays: 120, logDays: 90, maxClockDriftMinutes: 2 }),
+      channel: { status: () => ({ connected: true }) }, groups: () => [],
+      settings: () => ({ archiveDays: 365, mediaDays: 120, logDays: 90, maxClockDriftMinutes: 2, readOldMessages: false }),
       backupCopyDir: () => undefined, getSecret: () => Promise.resolve(undefined), hasAiKey: () => Promise.resolve(true),
       ...(probe ? { aiProbe: probe } : {}),
       fetchImpl: (() => Promise.resolve(new Response(null, { headers: { date: date() } }))) as unknown as typeof fetch,
@@ -160,7 +161,7 @@ describe("core maintenance", () => {
 
   it("declares the nightly backup, purge, integrity, AI probe and clock jobs; the AI probe warns when it fails", async () => {
     const m = maintenance(() => clock.now().toUTCString(), () => Promise.resolve({ ok: false, detail: "401" }));
-    expect(m.feature.jobs?.map((j) => j.id)).toEqual(["nightly-backup", "purge", "integrity", "ai-probe", "clock-check"]);
+    expect(m.feature.jobs?.map((j) => j.id)).toEqual(["nightly-backup", "old-messages", "purge", "integrity", "ai-probe", "clock-check"]);
     await m.feature.jobs!.find((j) => j.id === "ai-probe")!.run({} as never, { scheduledFor: clock.now(), late: false });
     expect(alerts.map((a) => a.key)).toEqual(["ai.probe"]);
     expect(createCoreMaintenance().feature.jobs).toEqual([]);

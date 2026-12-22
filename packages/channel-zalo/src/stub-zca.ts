@@ -34,6 +34,8 @@ export class StubZca {
   typingImpl: (() => Promise<unknown>) | undefined;
   /** What loginQR's callback does: emits these events in order, then resolves. */
   qrScript: (cb: (e: unknown) => unknown) => Promise<void> = async () => {};
+  /** Pages of older group messages, by the message id they start before ("" is the newest). */
+  oldPages: Record<string, Awaited<ReturnType<ZcaApiLike["getCloudMessage"]>>> = {};
   groupInfo = fixture<{ gridInfoMap: Record<string, ZcaGroupInfo> }>("group-info");
 
   readonly api: ZcaApiLike = {
@@ -98,6 +100,11 @@ export class StubZca {
     getGroupMembersInfo: (ids) => {
       const wanted = Array.isArray(ids) ? ids : [ids];
       return Promise.resolve({ profiles: Object.fromEntries(wanted.filter((id) => id in this.memberProfiles).map((id) => [`${id}_0`, { id, ...this.memberProfiles[id] }])) });
+    },
+    getCloudMessage: (_id, before) => {
+      const page = this.oldPages[before ?? ""];
+      if (page === undefined) return Promise.reject(new ZaloApiError("Stop retry", -69));
+      return Promise.resolve(page);
     },
     getOwnId: () => this.ownId,
     fetchAccountInfo: () => Promise.resolve({ profile: { displayName: "Linglot Bot" } }),

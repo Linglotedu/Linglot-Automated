@@ -1105,6 +1105,19 @@ describe("groups", () => {
     expect((stub.calls.getGroupInfo as string[][]).map((b) => b.length)).toEqual([50, 50, 20]);
   });
 
+  it("reads a group's older messages page by page, without raising events", async () => {
+    const events: unknown[] = [];
+    const c = make();
+    await c.start((e) => void events.push(e));
+    await flush();
+    stub.oldPages = { "": { groupMsgs: [fixture("group-text-mention-quote")], lastMsgId: "77", hasMore: 1, isOld: 1 } };
+    const first = await c.oldMessages("5500100");
+    expect(first.messages).toHaveLength(1);
+    expect(first.next).toEqual({ before: "77", old: true });
+    expect(await c.oldMessages("5500100", first.next)).toEqual({ messages: [] });
+    expect(events).toEqual([]);
+  });
+
   it("derives members from memVerList (currentMems is empty on live groups) and marks the bot itself", async () => {
     const c = make();
     await c.start(() => {});

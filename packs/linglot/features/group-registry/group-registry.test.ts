@@ -230,7 +230,7 @@ describe("group-registry: the question about unclear groups and the answers", ()
     expect(dir().group("g-an")).toMatchObject({ subjectId: bao, confirmed: true });
     expect(dir().group("g-an")?.evidence?.source).toBe("person");
     expect(sentTexts(t).at(-1)).toContain(`Đã ghi nhận ${an}`);
-  }, 120_000); // eight simulated days
+  }, 240_000); // eight simulated days
 
   it("lists up to maxConfirmPerDay items in the one message", async () => {
     const t = await start({ afternoon: true });

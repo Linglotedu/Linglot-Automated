@@ -100,6 +100,9 @@ export type ChannelStatus = {
 export type SignInState = "allowed" | SignInRefusal;
 export type SignInRefusal = "connected" | "not-started" | "reconnecting" | "qr-live" | "too-soon" | "signing-in";
 
+/** One page of a group's older messages, and where the next (older) one starts; no `next` at the beginning. */
+export type OldMessagesPage = { messages: IncomingEvent[]; next?: { before: string; old: boolean } | undefined };
+
 export interface Channel {
   start(onEvent: (e: IncomingEvent) => void): Promise<void>;
   /** Only the outbox calls this. */
@@ -112,6 +115,8 @@ export interface Channel {
   typing?(threadId: string, threadKind: ThreadKind): Promise<void>;
   listGroups(): Promise<GroupInfo[]>;
   groupMembers(groupId: string): Promise<MemberInfo[]>;
+  /** What was written in a group earlier, newest page first, as far as the group shows it to this account. Read-only; never an event. */
+  oldMessages?(groupId: string, from?: OldMessagesPage["next"]): Promise<OldMessagesPage>;
   /**
    * Fetches a photo or file a message carried. Read-only (no send, no outbox). At most `MAX_MEDIA_BYTES`; any failure
    * rejects with `MediaError`. Features never call it: they use `FeatureCtx.media.get`, which caches the file on disk.

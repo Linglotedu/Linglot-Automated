@@ -15,6 +15,8 @@ import { registerPipelineSettings } from "../pipeline/settings.js";
 import { registerConversationSettings } from "../conversation/settings.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import { registerUpdateSettings } from "../settings/update-settings.js";
+import { OldMessages } from "../archive/old-messages.js";
+import type { Channel } from "../channel/channel.js";
 import type { Clock } from "../time/clock.js";
 import { describeDriftEn, describeDriftVi, measureClockDrift, MAX_CLOCK_DRIFT_MS } from "./clock-drift.js";
 
@@ -30,9 +32,11 @@ const maintenanceSettingsSchema = z.object({
   logDays: z.number().int().min(1),
   /** Clock drift beyond this holds family sends and raises a warning. */
   maxClockDriftMinutes: z.number().positive(),
+  /** Keep a temporary copy of the groups' older messages (see `OldMessages`). */
+  readOldMessages: z.boolean(),
 });
 export type MaintenanceSettings = z.infer<typeof maintenanceSettingsSchema>;
-const MAINTENANCE_DEFAULTS: MaintenanceSettings = { archiveDays: 365, mediaDays: 120, logDays: 90, maxClockDriftMinutes: MAX_CLOCK_DRIFT_MS / 60_000 };
+const MAINTENANCE_DEFAULTS: MaintenanceSettings = { archiveDays: 365, mediaDays: 120, logDays: 90, maxClockDriftMinutes: MAX_CLOCK_DRIFT_MS / 60_000, readOldMessages: false };
 
 /** The settings scopes the core itself owns (features register theirs when they load). */
 export function registerCoreSettings(settings: SettingsRegistry): void {
@@ -53,6 +57,8 @@ type MaintenanceDeps = {
   log: PlatformLog;
   alerts: { raise(a: AlertInput): void };
   archive: Pick<Archive, "purgeOlderThan">;
+  channel: Pick<Channel, "status" | "oldMessages">;
+  groups: () => { zaloId: string }[];
   /** The current maintenance settings (for checks that run outside a job). */
   settings: () => MaintenanceSettings;
   /** Read for every backup run. */
@@ -127,6 +133,7 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
   const jobs: JobDef[] = [];
   if (deps) {
     const d = deps;
+    const oldMessages = new OldMessages(d);
     // One warning per outage: an hourly check that keeps failing would otherwise alert every hour (the alerts' own
     // dedupe window is exactly one hour). A check that passes ends the outage. A restart forgets it, so says it once more.
     let aiDown = false;
@@ -135,6 +142,12 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
         dataDir: d.dataDir, db: d.db, clock: d.clock, log: d.log, alerts: d.alerts, backupCopyDir: d.backupCopyDir, getSecret: d.getSecret,
         ...(d.version !== undefined && { version: d.version }), ...(d.hostName !== undefined && { host: d.hostName }),
       }).job,
+      {
+        id: "old-messages",
+        schedule: () => ({ cron: "*/20 * * * *" }),
+        catchUpMinutes: 0,
+        run: (ctx) => oldMessages.run(ctx.settings.get<MaintenanceSettings>().readOldMessages),
+      },
       {
         id: "purge",
         schedule: () => ({ cron: "15 3 * * *" }),
@@ -198,6 +211,7 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
         archiveDays: { labelVi: "Giữ tin nhắn đã lưu (ngày)", labelEn: "Keep stored messages (days)", edit: "page" },
         mediaDays: { labelVi: "Giữ ảnh và tệp đã tải (ngày)", labelEn: "Keep downloaded photos and files (days)", edit: "page" },
         logDays: { labelVi: "Giữ nhật ký (ngày)", labelEn: "Keep logs (days)", edit: "page" },
+        readOldMessages: { labelVi: "Đọc lại tin cũ trong các nhóm (bản tạm, tắt đi là xoá, giữ tối đa 7 ngày)", labelEn: "Read the groups' older messages (a temporary copy: deleted when switched off, kept 7 days at most)", edit: "page" },
       },
     },
     defaultMode: "auto",
