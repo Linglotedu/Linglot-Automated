@@ -121,15 +121,15 @@ late-students:
 submissions:
   burstMinutes: 2
   minConfidence: 0.7
-  visionPages: 3
+  visionPages: 20
   praiseNeat: true
   neatConfidence: 0.8
   _source:
     praiseNeat: "BS-1 (§9)"
     neatConfidence: "BS-1 (§9): chỉ khen khi chắc"
-    burstMinutes: "Quy trình trợ giảng 6; Thiết kế §4.1: ảnh gửi liền nhau trong 2 phút là một bài nộp"
+    burstMinutes: "Quy trình trợ giảng 6; Thiết kế §4.1: ảnh gửi liền nhau trong 2 phút là một đợt, xem cùng nhau"
     minConfidence: "Thiết kế §4.1: dưới 0.7 thì nhờ AI xem ảnh"
-    visionPages: "Thiết kế §9: AI chỉ xem ảnh khi chưa chắc, ít ảnh để giữ chi phí"
+    visionPages: "Một lần gửi có thể gồm nhiều bài: AI xem hết các trang trong một lần gọi"
 
 scores-capture:
   visionPages: 2

@@ -330,7 +330,7 @@ async function makePages(ctx: Ctx, sub: Submission, set: GradingSettings): Promi
   const stored = pageRows(ctx, sub.id);
   if (stored.length > 0) return stored;
   const atts = rowsOf<{ attachments_json: string }>(ctx, "SELECT attachments_json FROM f_submissions_media WHERE submission_id = ? ORDER BY at, rowid", sub.id).flatMap(
-    (r) => JSON.parse(r.attachments_json) as AttachmentRef[],
+    (r) => (JSON.parse(r.attachments_json) as AttachmentRef[]).filter(isPhotoOrFile),
   );
   if (atts.length === 0) return [];
   // Only pages that are or will be graded count: a page the vision tier could not read (blurred, dark) or one of a
@@ -679,7 +679,7 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
   const sub = ctx.pack.submissions.get(row.submission_id);
   if (!sub) return setState(ctx, row.submission_id, "skipped", { reason: "gone" });
   const burst = rowsOf<{ state: string; kind: string | null }>(ctx, "SELECT state, kind FROM f_submissions_bursts WHERE submission_id = ?", sub.id)[0];
-  if (burst?.state === "open") return; // more photos may still come
+  if (burst !== undefined && burst.state !== "done") return; // more photos may still come, or they are being sorted
   if (!ctx.pack.classes.get(sub.classId)) return setState(ctx, sub.id, "skipped", { reason: "no-class" });
   // Handed in after the week closed: not done, unless a teacher counts it within the next week.
   if (sub.closed) return ctx.clock.now().getTime() - sub.receivedAt.getTime() > 7 * DAY_MS ? setState(ctx, sub.id, "skipped", { reason: "closed" }) : undefined;

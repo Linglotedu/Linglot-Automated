@@ -6,12 +6,12 @@ import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
-import { missingFor, SITE_KINDS, weekClosesAt, type MissingItem } from "../../src/domain/submissions.js";
+import { missingFor, SITE_KINDS, weekClosesAt, type MissingItem, type Submission } from "../../src/domain/submissions.js";
 import type { Assignment } from "../../src/domain/weeks.js";
 import { readDate } from "../../src/domain/when.js";
 import { ddmmOf, spanOf } from "../../src/stats.js";
 import { findStudent } from "../../src/student-person.js";
-import { ddmmAt, FEATURE_ID, kindsIn, weekBefore, type Ctx } from "./engine.js";
+import { ddmmAt, FEATURE_ID, kindsIn, linksOf, weekBefore, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 /** The class's GV or TA, and the management. */
@@ -212,41 +212,90 @@ const extendAction = staffTool(defineAction({
 const missingArgs = z.object({ classId: zSaidClass, kind: zKind.optional(), week: zWeek.optional(), nonce });
 type MissingArgs = z.infer<typeof missingArgs>;
 
-/** Who has not handed in each of the week's assignments: the class list against what was received or marked. */
-export function missingText(ctx: Ctx, classId: string, isoWeek: string, kind: AssignmentKind | undefined): Bi {
-  const list = assignmentsOf(ctx, classId, isoWeek, kind);
-  const w = weekText(isoWeek);
-  if (list.length === 0) {
-    const k = kind === undefined ? undefined : KIND_NAMES[kind];
-    return { vi: `Lớp ${classId} chưa có bài ${k?.vi ?? "nào"} được giao trong ${w.vi}.`, en: `${classId} has no ${k?.en ?? "homework"} on record for ${w.en}.` };
-  }
+type MissingWork = {
+  kind: AssignmentKind;
+  title: string;
+  due: string;
+  /** Nothing received, no result, no more time given. */
+  missing: string[];
+  late: string[];
+  /** Not in yet, and the teacher gave more time. */
+  extended: { name: string; until: string }[];
+  /** They say it is done on its site; no result list has shown it yet. */
+  claimed: string[];
+};
+type MissingReport = {
+  classId: string;
+  week: string;
+  students: number;
+  work: MissingWork[];
+  /** Work received that nobody could put under an assignment. */
+  unplaced: string[];
+  /** Work handed in as a link, which only a person can open. */
+  links: { name: string; kind?: AssignmentKind; url: string }[];
+};
+
+/** Who has not handed in each of the week's assignments, by name, as every other answer about missing work counts it (`missingFor`). */
+function missingReport(ctx: Ctx, classId: string, isoWeek: string, kind: AssignmentKind | undefined): MissingReport {
+  const now = ctx.clock.now();
   const roster = ctx.pack.students.list(classId);
-  const subs = ctx.pack.submissions.forWeek(classId, isoWeek).filter((s) => s.assignmentId !== undefined);
-  const claimed = missingFor(ctx.pack, classId, isoWeek, ctx.clock.now(), { upcoming: true });
-  const vi: string[] = [`Lớp ${classId}, ${w.vi} (${roster.length} học viên):`];
-  const en: string[] = [`${classId}, ${w.en} (${roster.length} students):`];
-  for (const a of list) {
-    const got = subs.filter((s) => s.assignmentId === a.id);
-    const missing = roster.filter((st) => !got.some((s) => s.studentId === st.id)).map((st) => st.name);
-    const late = new Set(got.filter((s) => s.late).map((s) => s.studentId)).size;
-    const head = `${KIND_NAMES[a.kind].vi} (${a.title}, hạn ${ddmmAt(a.dueAt)})`;
-    const headEn = `${KIND_NAMES[a.kind].en} (${a.title}, due ${ddmmAt(a.dueAt)})`;
-    const lateVi = late > 0 ? `; ${late} bạn nộp muộn` : "";
-    const lateEn = late > 0 ? `; ${late} late` : "";
-    if (missing.length === 0) {
-      vi.push(`- ${head}: đủ cả lớp${lateVi}`);
-      en.push(`- ${headEn}: everyone${lateEn}`);
-    } else {
-      // Work on a site is not seen arriving: whoever said it is done is named apart.
-      const said = claimed.filter((m) => m.claimed.some((i) => i.assignment.id === a.id)).map((m) => m.name);
-      vi.push(`- ${head}: thiếu ${missing.length}/${roster.length}: ${missing.join(", ")}${said.length > 0 ? ` (báo đã làm xong: ${said.join(", ")})` : ""}${lateVi}`);
-      en.push(`- ${headEn}: missing ${missing.length}/${roster.length}: ${missing.join(", ")}${said.length > 0 ? ` (say it is done: ${said.join(", ")})` : ""}${lateEn}`);
-    }
+  const left = missingFor(ctx.pack, classId, isoWeek, now, { upcoming: true });
+  const subs = ctx.pack.submissions.forWeek(classId, isoWeek);
+  const namesOf = (list: Submission[]): string[] => roster.filter((st) => list.some((s) => s.studentId === st.id)).map((st) => st.name);
+  const all = ctx.pack.weeks.assignments(classId, isoWeek);
+  return {
+    classId,
+    week: weekText(isoWeek).vi,
+    students: roster.length,
+    work: all.filter((a) => kind === undefined || a.kind === kind).map((a) => {
+      const open = left.flatMap((m) => m.items.filter((i) => i.assignment.id === a.id).map((i) => ({ name: m.name, until: ddmmAt(i.dueAt), more: i.extended && i.dueAt.getTime() > now.getTime() })));
+      return {
+        kind: a.kind, title: a.title, due: ddmmAt(a.dueAt),
+        missing: open.filter((o) => !o.more).map((o) => o.name),
+        late: namesOf(subs.filter((s) => s.assignmentId === a.id && s.late)),
+        extended: open.filter((o) => o.more).map(({ name, until }) => ({ name, until })),
+        claimed: left.filter((m) => m.claimed.some((i) => i.assignment.id === a.id)).map((m) => m.name),
+      };
+    }),
+    unplaced: namesOf(subs.filter((s) => s.assignmentId === undefined)),
+    links: subs.flatMap((s) => {
+      const name = roster.find((st) => st.id === s.studentId)?.name;
+      const of = all.find((a) => a.id === s.assignmentId)?.kind;
+      return name === undefined || (kind !== undefined && of !== undefined && of !== kind) ? [] : linksOf(ctx, s.id).map((url) => ({ name, ...(of !== undefined ? { kind: of } : {}), url }));
+    }),
+  };
+}
+
+function missingText(r: MissingReport, isoWeek: string, kind: AssignmentKind | undefined): Bi {
+  const w = weekText(isoWeek);
+  const vi: string[] = [];
+  const en: string[] = [];
+  if (r.work.length === 0) {
+    const k = kind === undefined ? undefined : KIND_NAMES[kind];
+    vi.push(`Lớp ${r.classId} chưa có bài ${k?.vi ?? "nào"} được giao trong ${w.vi}.`);
+    en.push(`${r.classId} has no ${k?.en ?? "homework"} on record for ${w.en}.`);
+  } else {
+    vi.push(`Lớp ${r.classId}, ${w.vi} (${r.students} học viên):`);
+    en.push(`${r.classId}, ${w.en} (${r.students} students):`);
   }
-  const unplaced = new Set(ctx.pack.submissions.forWeek(classId, isoWeek).filter((s) => s.assignmentId === undefined).map((s) => s.studentId)).size;
-  if (unplaced > 0) {
-    vi.push(`(${unplaced} bạn gửi ảnh mà {{me}} chưa xếp được vào bài nào.)`);
-    en.push(`(${unplaced} students sent photos I could not place under an assignment.)`);
+  for (const a of r.work) {
+    const parts: Bi[] = [
+      ...(a.missing.length > 0 ? [{ vi: `thiếu ${a.missing.length}/${r.students}: ${a.missing.join(", ")}`, en: `missing ${a.missing.length}/${r.students}: ${a.missing.join(", ")}` }] : []),
+      ...(a.extended.length > 0 ? [{ vi: `được gia hạn: ${a.extended.map((x) => `${x.name} (đến ${x.until})`).join(", ")}`, en: `given more time: ${a.extended.map((x) => `${x.name} (until ${x.until})`).join(", ")}` }] : []),
+      ...(a.claimed.length > 0 ? [{ vi: `báo đã làm xong, chưa thấy kết quả: ${a.claimed.join(", ")}`, en: `say it is done, no result seen yet: ${a.claimed.join(", ")}` }] : []),
+    ];
+    if (parts.length === 0) parts.push({ vi: "đủ cả lớp", en: "everyone" });
+    if (a.late.length > 0) parts.push({ vi: `nộp muộn: ${a.late.join(", ")}`, en: `late: ${a.late.join(", ")}` });
+    vi.push(`- ${KIND_NAMES[a.kind].vi} (${a.title}, hạn ${a.due}): ${parts.map((p) => p.vi).join("; ")}`);
+    en.push(`- ${KIND_NAMES[a.kind].en} (${a.title}, due ${a.due}): ${parts.map((p) => p.en).join("; ")}`);
+  }
+  if (r.unplaced.length > 0) {
+    vi.push(`Đã gửi bài mà {{me}} chưa xếp được vào bài nào: ${r.unplaced.join(", ")}.`);
+    en.push(`Sent work I could not place under an assignment: ${r.unplaced.join(", ")}.`);
+  }
+  if (r.links.length > 0) {
+    vi.push("Gửi bằng link, {{me}} không mở được, nhờ thầy cô xem:", ...r.links.map((l) => `- ${l.name}${l.kind ? ` (${KIND_NAMES[l.kind].vi})` : ""}: ${l.url}`));
+    en.push("Sent as a link, which I cannot open; please have a look:", ...r.links.map((l) => `- ${l.name}${l.kind ? ` (${KIND_NAMES[l.kind].en})` : ""}: ${l.url}`));
   }
   return { vi: vi.join("\n"), en: en.join("\n") };
 }
@@ -256,8 +305,8 @@ const missingAction = staffTool(defineAction({
   id: "homework.missing",
   feature: FEATURE_ID,
   description: {
-    vi: "Cả lớp ai chưa nộp bài trong tuần, theo từng bài (một bạn thì homework.status.staff; lớp nói chung thì class.week). Chỉ đọc. classId: mã lớp như B2.2; kind: workbook, k12, shadowing, summary, notebook (vở ghi), workbook_fix (vở chữa Workbook), writing_fix (vở chữa bài viết), supplementary hoặc test (bỏ trống = mọi bài); week: this (tuần này, mặc định) hoặc last (tuần trước).",
-    en: "Who in a class has not handed in each of the week's assignments (one student: homework.status.staff; the class in general: class.week). Read-only. classId: a class code such as B2.2; kind: workbook, k12, shadowing, summary, notebook, workbook_fix, writing_fix, supplementary or test (empty = all); week: this (default) or last.",
+    vi: "Cả lớp ai chưa nộp bài trong tuần, theo từng bài, kèm tên các bạn thiếu, nộp muộn, được gia hạn, báo đã làm xong, gửi bằng link và bài chưa xếp được (một bạn thì homework.status.staff; lớp nói chung thì class.week). Chỉ đọc. classId: mã lớp như B2.2; kind: workbook, k12, shadowing, summary, notebook (vở ghi), workbook_fix (vở chữa Workbook), writing_fix (vở chữa bài viết), supplementary hoặc test (bỏ trống = mọi bài); week: this (tuần này, mặc định) hoặc last (tuần trước).",
+    en: "Who in a class has not handed in each of the week's assignments, with the names of who is missing, late, given more time, says it is done, sent a link, or sent work not placed yet (one student: homework.status.staff; the class in general: class.week). Read-only. classId: a class code such as B2.2; kind: workbook, k12, shadowing, summary, notebook, workbook_fix, writing_fix, supplementary or test (empty = all); week: this (default) or last.",
   },
   examples: [
     { vi: "B2.2 ai chưa nộp workbook?", en: "who hasn't handed in the B2.2 workbook?" },
@@ -273,7 +322,9 @@ const missingAction = staffTool(defineAction({
   idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
   run(actx, a: MissingArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
-    return Promise.resolve(biMessage(missingText(ctx, a.classId, weekOf(ctx, a.week), a.kind)));
+    const isoWeek = weekOf(ctx, a.week);
+    const report = missingReport(ctx, a.classId, isoWeek, a.kind);
+    return Promise.resolve({ ...biMessage(missingText(report, isoWeek, a.kind)), data: report });
   },
 }));
 

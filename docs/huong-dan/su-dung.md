@@ -133,7 +133,7 @@ Nhóm riêng của mỗi nhà bật sẵn khi Vinh bắt đầu chạy. Nhà nà
 - **Tối thứ 6, 8h thứ 7, 8h Chủ nhật**: những bài còn thiếu trong tuần.
 - **11h thứ 2**: lời nhắc nhẹ nếu còn thiếu bài tuần trước, kèm lời khen nếu có.
 - **Khi thầy cô báo vắng, muộn**: lời mời vào lớp ngay kèm link; sáng hôm sau buổi vắng: record, nội dung buổi học và bài về nhà.
-- **Khi nộp bài**: Vinh ghi nhận; ảnh mờ thì nhờ chụp lại.
+- **Khi nộp bài**: Vinh ghi nhận, gửi nhiều bài một lúc thì ghi riêng từng bài; link Drive, Docs cũng được ghi, nhưng thầy cô phải mở xem; ảnh mờ thì nhờ chụp lại.
 
 Bạn đã nộp loại bài nào thì thôi nhắc loại đó. Bạn báo ốm thì không bị nhắc.
 

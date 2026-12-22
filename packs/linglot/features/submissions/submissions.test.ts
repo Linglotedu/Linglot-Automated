@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
-import { ClaimStore, ClassStore, createLinglotPack, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
+import { ClaimStore, ClassStore, createLinglotPack, ScoreStore, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import { parseUntil } from "./actions.js";
 import { captionKind } from "./engine.js";
 import { submissionsMigrations } from "./migrations.js";
@@ -63,6 +63,8 @@ const screenshots = (t: TestBot): LinglotEvents["screenshot.received"][] => {
   bus.on("screenshot.received", (e) => void got.push(e));
   return got;
 };
+/** How the vision tier sorts a burst: its choice, the pages, how sure, neat. */
+const sorted = (...groups: [string, number[], number?, boolean?][]) => ({ groups: groups.map(([choice, pages, confidence = 0.95, neat]) => ({ choice, pages, confidence, ...(neat ? { neat } : {}) })) });
 const isVision = (input: AiInput): boolean => (input.images?.length ?? 0) > 0;
 const asGv = { kind: "person" as const, zaloId: GV, threadId: GV };
 
@@ -184,7 +186,7 @@ describe("submissions: what the work is", () => {
     const w = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
     const last = w.addAssignment({ classId: CLASS, isoWeek: "2026-W51", kind: "workbook", title: "Workbook buổi 11 (14/12)", dueAt: vnDate(2026, 12, 19, 23, 59) });
     t.channel.addMedia("p1", "trang", "image/jpeg");
-    t.ai.reply(isVision, { choice: "a1", confidence: 0.95 });
+    t.ai.reply(isVision, sorted(["a1", [1], 0.95]));
     await send(t, PG, STUDENT, 1, "", "Screenshot_1.png");
     await minutes(t, 3);
     await vi.waitFor(() => expect(subs(t).bySource("m1")?.classifiedBy).toBe("ai"));
@@ -207,7 +209,7 @@ describe("submissions: what the work is", () => {
     const { t, k12 } = await start();
     const got = screenshots(t);
     t.channel.addMedia("p1", "ảnh màn hình", "image/png");
-    t.ai.reply(isVision, { choice: "a1", confidence: 0.92 });
+    t.ai.reply(isVision, sorted(["a1", [1], 0.92]));
     await send(t, PG, STUDENT, 1, "", "Screenshot_20261222.png");
     await t.flush();
     await minutes(t, 3);
@@ -223,7 +225,7 @@ describe("submissions: what the work is", () => {
     const { t, k12 } = await start();
     const got = screenshots(t);
     t.channel.addMedia("p1", "ảnh kết quả", "image/jpeg");
-    t.ai.reply(isVision, { choice: "a1", confidence: 0.9 });
+    t.ai.reply(isVision, sorted(["a1", [1], 0.9]));
     await send(t, PG, STUDENT, 1);
     expect(subs(t).forWeek(CLASS, WEEK)[0]?.confidence).toBeLessThan(0.7);
     await minutes(t, 3);
@@ -245,7 +247,7 @@ describe("submissions: what the work is", () => {
   it("asks once for clearer pages when the vision tier cannot read them", async () => {
     const { t } = await start();
     t.channel.addMedia("p1", "ảnh mờ", "image/jpeg");
-    t.ai.reply(isVision, { choice: "unreadable", confidence: 0.9 });
+    t.ai.reply(isVision, sorted(["unreadable", [1], 0.9]));
     await send(t, PG, STUDENT, 1, "", "Screenshot_1.jpg");
     await minutes(t, 3);
     await vi.waitFor(() => expect(t.ai.calls).toHaveLength(1));
@@ -278,6 +280,71 @@ describe("submissions: what the work is", () => {
     expect(got.map((e) => e.kind)).toEqual(["k12"]);
   });
 
+  it("files each page of a burst under its own assignment, with the words around it, in one look", async () => {
+    const { t, hien, workbook } = await start();
+    const notebook = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "notebook", title: "Vở ghi buổi 12", dueAt: vnDate(2026, 12, 25, 23, 59) });
+    t.ai.reply(isVision, sorted(["a2", [1, 2, 4]], ["a3", [3, 5]], ["none", [6]]));
+    for (let i = 1; i <= 6; i++) t.channel.addMedia(`p${i}`, `trang ${i}`, "image/jpeg");
+    await t.say(PG, PARENT, "Bài của con hôm nay ạ");
+    await send(t, PG, STUDENT, 1, "Workbook với vở ghi ạ");
+    // Several photos in one message, of both.
+    await t.say(PG, STUDENT, "", { msgId: "m2", attachments: [2, 3, 4, 5, 6].map((n) => photo(n)) });
+    await t.say(PG, STUDENT, "trang 3 với 5 là vở ghi ạ");
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(subs(t).forWeek(CLASS, WEEK)).toHaveLength(3));
+    await minutes(t, 3);
+    expect(t.ai.calls.filter((c) => isVision(c.input))).toHaveLength(1);
+    const input = t.ai.calls.find((c) => isVision(c.input))?.input;
+    expect(input?.images).toHaveLength(6);
+    for (const words of ["“Bài của con hôm nay ạ”", "ảnh / picture 1 “Workbook với vở ghi ạ”", "“trang 3 với 5 là vở ghi ạ”"]) expect(input?.system).toContain(words);
+    expect(subs(t).forWeek(CLASS, WEEK).map((s) => [s.studentId, s.assignmentId, s.mediaIds])).toEqual([
+      [hien, notebook, ["p3", "p5"]],
+      [hien, workbook, ["p1", "p2", "p4"]],
+      [hien, undefined, ["p6"]],
+    ]);
+    expect(t.channel.reactions).toHaveLength(1);
+    const kept = t.bot.services.db.prepare("SELECT msg_id, submission_id FROM f_submissions_media").all();
+    expect(kept).toHaveLength(4);
+  });
+
+  it("reads words sent after a photo with no caption of their own", async () => {
+    const { t, hien, k12, workbook } = await start();
+    subs(t).mark({ studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: workbook, by: GV });
+    t.channel.addMedia("p1", "ảnh", "image/jpeg");
+    t.ai.reply((i) => isVision(i) && (i.system ?? "").includes("“K12 đây ạ”"), sorted(["a1", [1]]));
+    await send(t, PG, STUDENT, 1);
+    await t.say(PG, STUDENT, "K12 đây ạ");
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: k12, classifiedBy: "ai" }));
+  });
+
+  it("records work sent as a link: placed by its words, else unplaced, and the teacher sees the address", async () => {
+    const { t, workbook } = await start();
+    const doc = "https://docs.google.com/document/d/made-up/edit";
+    const drive = "https://drive.google.com/file/d/made-up/view";
+    await t.say(PG, STUDENT, `Workbook của em ạ ${doc}`, { msgId: "m1" });
+    await t.say(PG_AN, "ph-me-an", "", { msgId: "m2", attachments: [{ kind: "link", refId: "m2", url: drive, name: "bai.pdf" }] });
+    // The class's own spreadsheet, and any link in the class group, is not work handed in.
+    await t.say(PG, PARENT, "https://docs.google.com/spreadsheets/d/made-up/edit", { msgId: "m3" });
+    await t.say(MG, PARENT, drive, { msgId: "m4" });
+    await minutes(t, 3);
+    expect(subs(t).forWeek(CLASS, WEEK).map((s) => [s.sourceMsgId, s.assignmentId])).toEqual([["m1", workbook], ["m2", undefined]]);
+    const out = await t.bot.services.commands.run({ action: "homework.missing", args: { classId: CLASS }, requester: asGv, reason: "test" });
+    expect(out.result?.data).toMatchObject({ unplaced: ["Lê An"], links: [{ name: "Phạm Minh Hiền", kind: "workbook", url: doc }, { name: "Lê An", url: drive }] });
+    expect(out.result?.messageVi).toContain(`- Phạm Minh Hiền (Workbook): ${doc}`);
+  });
+
+  it("files work of last week that the student has more time for, on time", async () => {
+    const { t, hien } = await start();
+    const last = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: "2026-W51", kind: "notebook", title: "Vở ghi buổi 11", dueAt: vnDate(2026, 12, 19, 23, 59) });
+    subs(t).extend(hien, last, vnDate(2026, 12, 23, 23, 59), GV);
+    await send(t, PG, STUDENT, 1, "vở ghi ạ");
+    expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: last, isoWeek: "2026-W51", late: false, closed: false });
+    // Nobody else in the class has it.
+    await send(t, PG_AN, "ph-me-an", 2, "vở ghi ạ");
+    expect(subs(t).bySource("m2")?.assignmentId).toBeUndefined();
+  });
+
   it("reads kinds from captions without accents", () => {
     expect(captionKind("bai TAK12 cua em")).toBe("k12");
     expect(captionKind("em gửi vở ghi ạ")).toBe("notebook");
@@ -305,7 +372,7 @@ describe("submissions: the three books", () => {
   it("asks the child which book it is, in private, and files it by the answer", async () => {
     const { t, books } = await withBooks();
     t.channel.addMedia("p1", "trang vở", "image/jpeg");
-    t.ai.reply(isVision, { choice: "which-book", confidence: 0.9, neat: true });
+    t.ai.reply(isVision, sorted(["which-book", [1], 0.9, true]));
     await send(t, MG, PARENT, 1);
     await minutes(t, 3);
     await vi.waitFor(() => expect(t.ai.calls).toHaveLength(1));
@@ -321,7 +388,7 @@ describe("submissions: the three books", () => {
     const { t, books } = await withBooks();
     t.channel.addMedia("p1", "trang vở", "image/jpeg");
     t.channel.addMedia("p2", "trang vở", "image/jpeg");
-    t.ai.reply(isVision, { choice: "a3", confidence: 0.95, neat: true });
+    t.ai.reply(isVision, sorted(["a3", [1], 0.95, true]));
     for (const [n, calls] of [[1, 1], [2, 2]] as const) {
       await send(t, MG, PARENT, n, "vở ghi của con ạ");
       await minutes(t, 3);
@@ -380,6 +447,26 @@ describe("submissions: the staff tools", () => {
     expect(out.result?.messageVi).toContain("K12 (K12 buổi 12 (21/12), hạn 24/12): thiếu 3/3: Phạm Minh Hiền, Lê An, Trần Hà");
     expect(out.result?.messageVi).toContain("Workbook (Workbook buổi 12 (21/12), hạn 25/12): thiếu 2/3: Lê An, Trần Hà");
   });
+
+  it("counts missing work as every other answer does, and names who is late, has more time, or says it is done", async () => {
+    const { t, hien, an, ha, k12, workbook } = await start();
+    const { db } = t.bot.services;
+    const later = vnDate(2026, 12, 29, 23, 59);
+    subs(t).extend(ha, workbook, later, GV);
+    // An's TAK12 result is in, Hiền says hers is done; An's Workbook comes on Sunday morning.
+    new ScoreStore({ db, clock: t.clock, emit: () => {} }).record({ classId: CLASS, isoWeek: WEEK, studentId: an, kind: "k12", assignmentId: k12, correct: 18, assigned: 20, source: "import" });
+    new ClaimStore({ db, clock: t.clock }).add({ studentId: hien, classId: CLASS, isoWeek: WEEK, kind: "k12", day: "2026-12-24", sourceMsgId: "c1" });
+    subs(t).record({ studentId: an, classId: CLASS, isoWeek: WEEK, assignmentId: workbook, mediaIds: [], receivedAt: vnDate(2026, 12, 27, 9, 0), sourceMsgId: "late", classifiedBy: "rule", confidence: 1 });
+    await t.run(vnDate(2026, 12, 27, 10, 0).getTime() - t.clock.now().getTime());
+    const out = await t.bot.services.commands.run({ action: "homework.missing", args: { classId: CLASS }, requester: asGv, reason: "test" });
+    expect(out.result?.data).toMatchObject({
+      work: [
+        { kind: "k12", missing: ["Trần Hà"], late: [], extended: [], claimed: ["Phạm Minh Hiền"] },
+        { kind: "workbook", missing: ["Phạm Minh Hiền"], late: ["Lê An"], extended: [{ name: "Trần Hà", until: "29/12" }], claimed: [] },
+      ],
+    });
+    expect(out.result?.messageVi).toContain("thiếu 1/3: Phạm Minh Hiền; được gia hạn: Trần Hà (đến 29/12); nộp muộn: Lê An");
+  }, 120_000);
 
   it("records work a GV received privately, and counts late work on time", async () => {
     const { t, an, k12 } = await start();

@@ -12,6 +12,7 @@ export const submissionsObservers: Observer[] = [
     },
   },
   {
+    // Words without a file: kept for the photos around them, and maybe the answer to "which book is it?".
     id: "book-answer",
     on: "message.received",
     filter: (e: IncomingEvent) => e.kind === "message" && e.threadKind === "group" && e.fromSelf !== true && filesOf(e).length === 0 && (e.text ?? "") !== "",

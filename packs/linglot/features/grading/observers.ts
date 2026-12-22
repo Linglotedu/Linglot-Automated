@@ -1,4 +1,5 @@
 import type { IncomingEvent, Observer } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import { noteQuote } from "./corrections.js";
 import { modeOf, onKeyApproved, onRecorded, type Ctx } from "./engine.js";
@@ -53,7 +54,8 @@ export const gradingObservers: Observer[] = [
     (ctx, e: IncomingEvent) => {
       if (modeOf(ctx) === "off") return;
       noteSet(ctx, e);
-      onStaffPicture(ctx, e);
+      // Not waited for: a look at a picture takes seconds, and the next messages are not held up by it.
+      onStaffPicture(ctx, e).catch((err: unknown) => ctx.log.error({ err: msgOf(err), thread: e.threadId }, "a teacher's picture was not handled"));
       noteCaption(ctx, e);
       onFamilyWords(ctx, e);
     },

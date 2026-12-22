@@ -326,7 +326,7 @@ const mineArgs = z.object({
   question: z.string().max(500).optional(),
   /** The item asked about ("5", "bài 2 câu 3"), when the person names one. */
   item: z.string().max(20).optional(),
-  /** "this" or "last" week when the person names one; else the latest work. */
+  /** "this" or "last" week when the person names one; else the recent work. */
   week: z.enum(["this", "last"]).optional(),
   nonce,
 });
@@ -347,7 +347,8 @@ function mineRun(actx: ActionCtx, a: MineArgs): ActionResult {
     return staff ? biMessage({ vi: "Thầy cô muốn xem bài của bạn nào ạ?", en: "Whose work would you like to see?" }) : {};
   }
   const answer = mineAnswer(ctx, child, a);
-  return { ...biMessage(ctx.templates.both(answer.template, answer.data)), data: answer.facts };
+  const said = answer.parts.map((p) => ctx.templates.both(p.template, p.data));
+  return { ...biMessage({ vi: said.map((b) => b.vi).join("\n"), en: said.map((b) => b.en).join("\n") }), data: answer.facts };
 }
 
 const mineAction = defineAction({
@@ -359,8 +360,8 @@ const mineAction = defineAction({
   reach: "read",
   permission: ["everyone"],
   description: {
-    vi: "Bài workbook của con đã chấm và thầy cô đã gửi về: điểm, nhận xét, câu chưa đúng; hỏi một câu (“sao câu 3 em sai”) thì đáp án con ghi và, chỉ khi câu đó sai, đáp án đúng. Bài chưa gửi về thì chỉ nói thầy cô đang xem, không nói điểm. Chỉ dùng khi học sinh hoặc phụ huynh hỏi trong nhóm riêng của gia đình; con được lấy từ nhóm, không từ câu hỏi. Không bao giờ cho đáp án bài chưa chấm xong. question: câu hỏi, nguyên văn (không bắt buộc); item: câu được hỏi như “5” hay “bài 2 câu 3” (không bắt buộc); week: this hoặc last khi người hỏi nói tuần này hay tuần trước (không bắt buộc).",
-    en: "The child's marked workbook the teacher has sent back: score, comment, items not right yet; asked about one item (“why is item 3 wrong”), the child's answer and, only when that item is wrong, the right answer. Work not sent back yet: only that the teacher is checking it, never the mark. Only for a student or parent asking in the family's own group; the child comes from the group, never from the words. Never gives answers to work not returned. question: the question, word for word (optional); item: the item asked about such as “5” or “bài 2 câu 3” (optional); week: this or last when the person says this week or last week (optional).",
+    vi: "Các bài workbook gần đây của con, mỗi bài đang ở đâu; bài thầy cô đã gửi về thì có điểm, nhận xét, câu chưa đúng; hỏi một câu (“sao câu 3 em sai”) thì đáp án con ghi và, chỉ khi câu đó sai, đáp án đúng. Bài chưa gửi về thì chỉ nói thầy cô đang xem, không nói điểm. Chỉ dùng khi học sinh hoặc phụ huynh hỏi trong nhóm riêng của gia đình; con được lấy từ nhóm, không từ câu hỏi. Không bao giờ cho đáp án bài chưa chấm xong. question: câu hỏi, nguyên văn (không bắt buộc); item: câu được hỏi như “5” hay “bài 2 câu 3” (không bắt buộc); week: this hoặc last khi người hỏi nói tuần này hay tuần trước (không bắt buộc).",
+    en: "The child's recent workbook pieces and where each one is; for those the teacher has sent back the score, comment and items not right yet; asked about one item (“why is item 3 wrong”), the child's answer and, only when that item is wrong, the right answer. Work not sent back yet: only that the teacher is checking it, never the mark. Only for a student or parent asking in the family's own group; the child comes from the group, never from the words. Never gives answers to work not returned. question: the question, word for word (optional); item: the item asked about such as “5” or “bài 2 câu 3” (optional); week: this or last when the person says this week or last week (optional).",
   },
   examples: [
     { vi: "Bài workbook tuần này em được mấy điểm?", en: "What did I get for this week's workbook?" },
