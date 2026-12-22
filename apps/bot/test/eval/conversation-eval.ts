@@ -202,6 +202,7 @@ async function main(): Promise<number> {
         promptsRoot: AI_PROMPTS_DIR, mediaRoot: tb.dir,
       });
       // The bot's AI client is the fake of the test bot: its calls go to the real gateway instead.
+      tb.ai.converse = (input, opts) => gateway.converse(input, opts);
       tb.ai.extract = <T>(schema: z.ZodType<T>, input: AiInput, opts: AiCallOpts): Promise<T> => gateway.extract(schema, input, opts);
     },
     log: (r) => console.log(`${r.ok ? "ok  " : "FAIL"} ${r.got.padEnd(24)} ${r.how.padEnd(12)} [${r.c.who}/${r.c.where}] ${r.c.text}${r.ok ? "" : `  (expected ${r.c.expect})`}`),

@@ -1,7 +1,7 @@
 import { cpSync, copyFileSync, appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { AI_PROMPTS_DIR, createAiGateway } from "@linglot/ai";
-import { copyDatabase, DB_FILE, isMoved, loadMachineConfig, openDatabase, type AiInput, type AttachmentRef, type MachineConfig } from "@linglot/core";
+import { copyDatabase, DB_FILE, foldVi, isMoved, loadMachineConfig, openDatabase, type AiInput, type AttachmentRef, type MachineConfig } from "@linglot/core";
 import { z } from "zod";
 import type { Command } from "./common.js";
 
@@ -15,6 +15,8 @@ const WHERE = ["control", "test", "staff", "dm", "family"] as const;
 const talkScriptSchema = z.object({
   /** When the conversation starts; default now. */
   at: z.iso.datetime({ offset: true }).optional(),
+  /** Answer with the facts at hand and no tools: what the model alone makes of it, to compare with. */
+  plain: z.boolean().optional(),
   messages: z.array(z.object({
     /** Who writes: a label, the same one for the same person. */
     from: z.string().min(1),
@@ -34,6 +36,8 @@ const talkScriptSchema = z.object({
     /** A photo or PDF file, relative to the script. */
     photo: z.string().optional(),
     /** Seconds since the message before. */
+    /** The child whose private group "family" is, as people say the name; without it nobody knows which child it is. */
+    student: z.string().min(1).optional(),
     after: z.number().min(0).max(86_400).default(20),
     ai: z.array(z.unknown()).optional(),
   })).min(1).max(50),
@@ -118,6 +122,8 @@ export const talk: Command = async (env, { flags, dataDir }) => {
   });
   let calls = 0;
   let answers: unknown[] = [];
+  /** The tools called for the message being answered. */
+  let asked: string[] = [];
   try {
     const s = tb.bot.services;
     const d = s.directory;
@@ -154,6 +160,12 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       tb.ai.extract = (schema, input, o) => told(gateway.extract(schema, input, o));
       tb.ai.write = (input, o) => told(gateway.write(input, o));
       tb.ai.classify = (options, input, o) => told(gateway.classify(options, input, o));
+      // `plain`: the same facts and the same message, but no tool to go on with: what the model alone would answer.
+      tb.ai.converse = async (input, o) => {
+        const step = await told(gateway.converse(script.plain === true ? { ...input, tools: [] } : input, o));
+        asked.push(...step.calls.map((c) => `${c.name} ${JSON.stringify(c.args)}`));
+        return step;
+      };
     } else {
       tb.ai.reply((i: AiInput) => i.text !== undefined, () => {
         calls++;
@@ -168,7 +180,11 @@ export const talk: Command = async (env, { flags, dataDir }) => {
     const inFamily = script.messages.filter((m) => m.where === "family");
     if (inFamily.length > 0) {
       d.upsertGroup({ zaloId: FAMILY_GROUP, name: "Nhóm riêng (thử)", memberCount: 4 });
-      d.classifyGroup(FAMILY_GROUP, { kind: "private", classId: inFamily.find((m) => m.class !== undefined)?.class ?? "B1.1", confidence: 1, evidence: person });
+      const classId = inFamily.find((m) => m.class !== undefined)?.class ?? "B1.1";
+      const name = inFamily.find((m) => m.student !== undefined)?.student;
+      const child = name === undefined ? undefined : (s.db.prepare("SELECT id, name FROM p_linglot_students WHERE class_id = ?").all(classId) as { id: string; name: string }[]).find((x) => foldVi(x.name).endsWith(foldVi(name)));
+      if (name !== undefined && child === undefined) env.err(`Không thấy ${name} trong lớp ${classId}.`);
+      d.classifyGroup(FAMILY_GROUP, { kind: "private", classId, ...(child ? { subjectId: child.id } : {}), confidence: 1, evidence: person });
       d.setVoice(FAMILY_GROUP, true, "talk");
     }
 
@@ -199,6 +215,7 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       }
       if (n > 0) await tb.run(m.after * 1000);
       answers = [...(m.ai ?? [])];
+      asked = [];
       env.out(`\n[${m.where}] ${m.name ?? m.from}: ${m.text}${attachments.length > 0 ? " [ảnh]" : ""}`);
       const msgId = `talk-${n}`;
       const quoteOf = (at: number | undefined): { quote?: { msgId: string; senderId: string; senderName: string; text: string } } => {
@@ -222,6 +239,7 @@ export const talk: Command = async (env, { flags, dataDir }) => {
         env.out(`  Vinh: [ảnh ${kept}]`);
       });
       if (rows.length === 0) env.out("  (Vinh im lặng)");
+      if (asked.length > 0) env.out(`  → ${asked.join("; ")}`);
       env.out(`  · ${seconds.toFixed(1)} giây, ${calls - before.calls} lượt AI, ${(spent() - before.cost).toFixed(4)} USD`);
       await tb.flush();
     }

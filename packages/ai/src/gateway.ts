@@ -1,12 +1,12 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { extname, isAbsolute, relative } from "node:path";
 import { z } from "zod";
-import { currentCorrelationId, type AiCallOpts, type AiClient, type AiInput, type AlertEvent, type Clock, type Db, type SettingsRegistry, type Tier } from "@linglot/core";
+import { currentCorrelationId, type AiAnswer, type AiCallOpts, type AiClient, type AiInput, type AlertEvent, type Clock, type Db, type SettingsRegistry, type Tier } from "@linglot/core";
 import { Breaker } from "./breaker.js";
 import { AiBudgetError, AiSchemaError, AiUnavailableError } from "./errors.js";
 import { Ledger } from "./ledger.js";
 import { createPrompts, type Prompts } from "./prompts.js";
-import { complete, listModels, ProviderError, type Image, type Turn } from "./providers.js";
+import { complete, listModels, type Completion, ProviderError, type Image, type Turn } from "./providers.js";
 import type { AiSettings, ProviderConfig } from "./settings.js";
 import { providersForTier, providerState, type ProviderState } from "./tiers.js";
 
@@ -186,13 +186,13 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   };
 
   /** Tries the providers of the tier in order. Returns the first non-empty answer. */
-  async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }, json?: { room: number; schema?: object; onCut: () => void }): Promise<string> {
+  async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }, json?: { room: number; schema?: object; onCut: () => void }, agent?: Pick<Parameters<AiClient["converse"]>[0], "tools" | "steps">): Promise<Completion & { provider: string }> {
     const s = cfg();
     assertBudget(s, o);
     const candidates = providersForTier(s.providers, tier);
     const errors: string[] = [];
     let tried = 0;
-    const inChars = system.length + turns.reduce((n, t) => n + t.text.length, 0);
+    const inChars = system.length + turns.reduce((n, t) => n + t.text.length, 0) + (agent ? JSON.stringify([agent.tools, agent.steps.map((x) => ({ ...x, raw: undefined }))]).length : 0);
     const imageCount = turns.reduce((n, t) => n + (t.images?.length ?? 0), 0);
     for (const p of candidates) {
       const key = await secret(p.keyName);
@@ -205,12 +205,12 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       const row = { at: deps.clock.now(), feature: o.feature, tier, provider: p.name, model: p.model, promptId: prompt.id, promptVersion: prompt.version };
       const correlationId = currentCorrelationId();
       try {
-        const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: Math.max(s.maxTokens, o.maxTokens ?? 0) * (json?.room ?? 1), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl);
+        const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: Math.max(s.maxTokens, o.maxTokens ?? 0) * (json?.room ?? 1), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl);
         const text = r.text.trim();
         const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4) + imageCount * 1000;
-        const outputTokens = r.outputTokens ?? Math.ceil(text.length / 4);
+        const outputTokens = r.outputTokens ?? Math.ceil((text.length + JSON.stringify(r.calls ?? "").length) / 4);
         const costUsd = cost(s, p, inputTokens, outputTokens);
-        if (!text) {
+        if (!text && !r.calls?.length) {
           // The provider still charged for the tokens it used.
           const msg = new ProviderError(p.name, 0, "empty answer").message;
           errors.push(msg);
@@ -222,7 +222,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         ledger.record({ ...row, inputTokens, outputTokens, costUsd, ok: true, ...(correlationId ? { correlationId } : {}) });
         await warnSafely(s, o.feature);
         if (r.cut === true) json?.onCut();
-        return text;
+        return { ...r, text, provider: p.name };
       } catch (e) {
         const msg = describe(e);
         errors.push(msg);
@@ -256,7 +256,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     // The second try is told what was wrong; the third starts afresh, since a broken answer can lead the next one astray.
     for (let attempt = 1; attempt <= 3; attempt++) {
       let cut = false;
-      const reply = await run(system, asked, o, tier, prompt, { room, ...(form ? { schema: form } : {}), onCut: () => (cut = true) });
+      const { text: reply } = await run(system, asked, o, tier, prompt, { room, ...(form ? { schema: form } : {}), onCut: () => (cut = true) });
       let hint: string;
       try {
         const parsed = schema.safeParse(parseJson(reply));
@@ -344,7 +344,13 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
 
     async write(input, o) {
       const { prompt, system, turns, tier } = await prepare(input, o, []);
-      return run(system, turns, o, tier, prompt);
+      return (await run(system, turns, o, tier, prompt)).text;
+    },
+
+    async converse(input, o): Promise<AiAnswer> {
+      const { prompt, system, turns, tier } = await prepare(input, o, []);
+      const r = await run(system, turns, o, tier, prompt, undefined, { tools: input.tools.map((t) => ({ ...t, parameters: withoutLimits(t.parameters) as Record<string, unknown> })), steps: input.steps });
+      return { text: r.text, calls: r.calls ?? [], ...(r.message !== undefined ? { raw: { provider: r.provider, message: r.message } } : {}) };
     },
 
     async classify<K extends string>(options: K[], input: AiInput, o: AiCallOpts) {

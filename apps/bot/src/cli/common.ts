@@ -32,6 +32,7 @@ const quietLog: PlatformLog = { info: () => {}, warn: () => {}, error: () => {} 
 /** Offline commands never call an AI: a feature that tries gets a clear error. */
 const noAi: AiClient = {
   extract: () => Promise.reject(new Error("AI is not available in offline commands")),
+  converse: () => Promise.reject(new Error("AI is not available in offline commands")),
   write: () => Promise.reject(new Error("AI is not available in offline commands")),
   classify: () => Promise.reject(new Error("AI is not available in offline commands")),
   spend: () => ({ monthUsd: 0, capUsd: 0, byFeature: {}, dayUsd: 0 }),

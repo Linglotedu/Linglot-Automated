@@ -151,10 +151,10 @@ describe("the conversation loop", () => {
     t.channel.addMedia("p1", "ảnh bài tập");
     t.ai.reply((i) => (i.images?.length ?? 0) > 0, says("Em thấy bài rồi.")).reply(() => true, says("Em chưa thấy ảnh đâu."));
     // The model takes a moment, as a real one does.
-    const extract = t.ai.extract.bind(t.ai);
-    t.ai.extract = async (...a) => {
+    const converse = t.ai.converse.bind(t.ai);
+    t.ai.converse = async (...a) => {
       await new Promise((r) => setTimeout(r, 50));
-      return extract(...a);
+      return converse(...a);
     };
     const base: Partial<IncomingEvent> = { threadId: CONTROL, senderId: BQL };
     t.channel.deliver({ ...base, text: "Vinh chấm bài này xem nhé" });

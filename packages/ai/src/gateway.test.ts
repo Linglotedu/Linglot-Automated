@@ -546,3 +546,34 @@ describe("prompts", () => {
     expect(() => gw.prompts.get("../t")).toThrow(AiPromptError);
   });
 });
+
+describe("converse: the model calls tools by itself", () => {
+  const tools = [{ name: "class.open", description: "opens a class", parameters: { type: "object", properties: { classId: { type: "string", maxLength: 9 } }, required: ["classId"] } }];
+  const asked = { role: "assistant", content: null, tool_calls: [{ id: "a1", type: "function", function: { name: "class__open", arguments: '{"classId":"C1.3"}' }, extra_content: { google: { thought_signature: "sig" } } }] };
+
+  it("sends the tools, reads the call, and gives the provider's own message back unchanged with the result", async () => {
+    useProviders([P("one")]);
+    let n = 0;
+    routes.one = () => (n++ === 0 ? json({ choices: [{ message: asked }] }) : chat("tối nay 20h"));
+    const ai = gateway();
+    const first = await ai.converse({ text: "tối nay học không", tools, steps: [] }, OPTS);
+    expect(first).toMatchObject({ text: "", calls: [{ id: "a1", name: "class.open", args: { classId: "C1.3" } }] });
+    const steps = [{ kind: "asked" as const, ...first }, { kind: "results" as const, results: [{ id: "a1", name: "class.open", text: "20h" }] }];
+    expect((await ai.converse({ text: "tối nay học không", tools, steps }, OPTS)).text).toBe("tối nay 20h");
+    const sent = callsOf("one")[1]!.json as unknown as { messages: unknown[]; tools: unknown[] };
+    expect(sent.messages.slice(-2)).toEqual([asked, { role: "tool", tool_call_id: "a1", content: "20h" }]);
+    expect(sent.tools).toEqual([{ type: "function", function: { name: "class__open", description: "opens a class", parameters: { type: "object", properties: { classId: { type: "string" } }, required: ["classId"] } } }]);
+  });
+
+  it("goes on with another provider in that provider's own form when the first one fails halfway", async () => {
+    useProviders([P("one"), P("two", { type: "anthropic" })]);
+    routes.one = () => json({}, 503);
+    routes.two = () => json({ content: [{ type: "tool_use", id: "b1", name: "class__open", input: { classId: "C1.4" } }] });
+    const steps = [{ kind: "asked" as const, text: "", calls: [{ id: "a1", name: "class.open", args: { classId: "C1.3" } }], raw: { provider: "one", message: asked } }, { kind: "results" as const, results: [{ id: "a1", name: "class.open", text: "20h" }] }];
+    expect((await gateway().converse({ text: "x", tools, steps }, OPTS)).calls).toEqual([{ id: "b1", name: "class.open", args: { classId: "C1.4" } }]);
+    expect(callsOf("two")[0]!.json.messages.slice(-2)).toEqual([
+      { role: "assistant", content: [{ type: "tool_use", id: "a1", name: "class__open", input: { classId: "C1.3" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "a1", content: "20h" }] },
+    ]);
+  });
+});

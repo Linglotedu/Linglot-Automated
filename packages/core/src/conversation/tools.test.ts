@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { argsLine, argsSchemaFor, isGrounded, isVerbatim, readBackFit, type Tool } from "./tools.js";
+import { argsSchemaFor, isGrounded, isVerbatim, readBackFit, type Tool } from "./tools.js";
 
 const now = new Date("2026-12-21T03:00:00Z");
 const tool = (over: Partial<Tool["info"]> = {}): Tool => ({
@@ -43,10 +43,6 @@ describe("what the person said", () => {
     expect(isGrounded("B1.7, B2.2", "nhắn lớp b1.7 với B2.2.")).toBe(true);
     expect(isGrounded("B1.1", "lớp B1.11 sao rồi")).toBe(false);
     expect(isGrounded("tất cả nhóm chính", "nhắn hết các lớp")).toBe(true);
-  });
-  it("lists a tool's arguments in short", () => {
-    expect(argsLine(z.object({ classId: z.string(), week: z.enum(["this", "last"]).optional(), n: z.number().optional(), nonce: z.string() }))).toBe("classId (bắt buộc), week: this|last, n: number");
-    expect(argsLine(z.object({ nonce: z.string() }))).toBe("");
   });
   it("never shows the model the nonce", () => {
     expect(argsSchemaFor(z.object({ a: z.string(), nonce: z.string().default("n") }))).toMatchObject({ properties: { a: { type: "string" } }, required: ["a"] });

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { AiStep, AiTool, AiToolCall } from "@linglot/core";
 import type { ProviderConfig } from "./settings.js";
 
 /** A provider call failed. The message carries the provider and status only: reply bodies can echo keys or user text. */
@@ -15,9 +17,9 @@ export class ProviderError extends Error {
 export type Image = { mime: string; base64: string };
 export type Turn = { role: "user" | "assistant"; text: string; images?: Image[] };
 /** `json`: only a JSON object is wanted, of the form `schema`; a provider that can promise that is asked to. */
-type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number; json?: boolean; schema?: object };
+type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number; json?: boolean; schema?: object; tools?: readonly AiTool[]; steps?: readonly AiStep[] };
 /** `cut`: the answer stopped because it ran out of room, not because it was finished. */
-type Completion = { text: string; cut?: boolean; inputTokens?: number; outputTokens?: number };
+export type Completion = { text: string; calls?: AiToolCall[]; /** The provider's own message, to be given back unchanged. */ message?: unknown; cut?: boolean; inputTokens?: number; outputTokens?: number };
 
 type Obj = Record<string, unknown>;
 
@@ -61,6 +63,41 @@ function anthropicContent(t: Turn): unknown {
   ];
 }
 
+/** Tool names may hold no dot at the providers: "class.open" travels as "class__open". */
+const sent = (name: string): string => name.replaceAll(".", "__");
+const received = (name: string): string => name.replaceAll("__", ".");
+
+/** A model's arguments: an object, or nothing usable (the tool's own schema then says what is missing). */
+function argsFrom(v: unknown): Record<string, unknown> {
+  let x = v;
+  if (typeof v === "string") {
+    try {
+      x = JSON.parse(v === "" ? "{}" : v);
+    } catch {
+      return {};
+    }
+  }
+  return typeof x === "object" && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : {};
+}
+
+function openAiSteps(provider: string, steps: readonly AiStep[]): unknown[] {
+  return steps.flatMap((s): unknown[] => {
+    if (s.kind === "note") return [{ role: "user", content: s.text }];
+    if (s.kind === "results") return s.results.map((r) => ({ role: "tool", tool_call_id: r.id, content: r.text }));
+    if (s.raw?.provider === provider) return [s.raw.message];
+    return [{ role: "assistant", content: s.text, ...(s.calls.length > 0 ? { tool_calls: s.calls.map((c) => ({ id: c.id, type: "function", function: { name: sent(c.name), arguments: JSON.stringify(c.args) } })) } : {}) }];
+  });
+}
+
+function anthropicSteps(provider: string, steps: readonly AiStep[]): unknown[] {
+  return steps.map((s): unknown => {
+    if (s.kind === "note") return { role: "user", content: s.text };
+    if (s.kind === "results") return { role: "user", content: s.results.map((r) => ({ type: "tool_result", tool_use_id: r.id, content: r.text })) };
+    if (s.raw?.provider === provider) return s.raw.message;
+    return { role: "assistant", content: [...(s.text !== "" ? [{ type: "text", text: s.text }] : []), ...s.calls.map((c) => ({ type: "tool_use", id: c.id, name: sent(c.name), input: c.args }))] };
+  });
+}
+
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
 /** One chat completion against `p`. `key` is undefined for a keyless provider. */
@@ -74,13 +111,16 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
         max_tokens: s.maxTokens,
         temperature: s.temperature,
         ...(system ? { system } : {}),
-        messages: turns.map((t) => ({ role: t.role, content: anthropicContent(t) })),
+        messages: [...turns.map((t) => ({ role: t.role, content: anthropicContent(t) })), ...anthropicSteps(p.name, s.steps ?? [])],
+        ...(s.tools?.length ? { tools: s.tools.map((t) => ({ name: sent(t.name), description: t.description, input_schema: t.parameters })) } : {}),
         ...p.extra,
       },
     }, s.timeoutMs);
     const blocks = Array.isArray(data.content) ? (data.content as Obj[]) : [];
     const usage = (data.usage ?? {}) as Obj;
+    const calls = blocks.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: received(String(b.name)), args: argsFrom(b.input) }));
     return {
+      ...(calls.length > 0 ? { calls, message: { role: "assistant", content: blocks } } : {}),
       ...(data.stop_reason === "max_tokens" ? { cut: true } : {}),
       text: blocks.filter((b) => b.type === "text").map((b) => typeof b.text === "string" ? b.text : "").join(""),
       ...(num(usage.input_tokens) !== undefined ? { inputTokens: num(usage.input_tokens)! } : {}),
@@ -93,7 +133,8 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
     headers: key ? { authorization: `Bearer ${key}` } : {},
     body: {
       model: p.model,
-      messages: [...(system ? [{ role: "system", content: system }] : []), ...turns.map((t) => ({ role: t.role, content: openAiContent(t) }))],
+      messages: [...(system ? [{ role: "system", content: system }] : []), ...turns.map((t) => ({ role: t.role, content: openAiContent(t) })), ...openAiSteps(p.name, s.steps ?? [])],
+      ...(s.tools?.length ? { tools: s.tools.map((t) => ({ type: "function", function: { name: sent(t.name), description: t.description, parameters: t.parameters } })) } : {}),
       max_tokens: s.maxTokens,
       temperature: s.temperature,
       ...(format ? { response_format: format } : {}),
@@ -109,9 +150,17 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
     data = await ask({ type: "json_object" });
   }
   const choice = Array.isArray(data.choices) ? ((data.choices[0] ?? {}) as Obj) : {};
-  const content = ((choice.message ?? {}) as Obj).content;
+  const message = (choice.message ?? {}) as Obj;
+  const content = message.content;
+  // A call without an id gets one, in the message given back too: results are matched to calls by it.
+  const asked = (Array.isArray(message.tool_calls) ? (message.tool_calls as Obj[]) : []).map((c) => (typeof c.id === "string" && c.id !== "" ? c : { ...c, id: randomUUID() }));
+  const calls = asked.map((c) => {
+    const f = (c.function ?? {}) as Obj;
+    return { id: c.id as string, name: received(String(f.name)), args: argsFrom(f.arguments) };
+  });
   const usage = (data.usage ?? {}) as Obj;
   return {
+    ...(calls.length > 0 ? { calls, message: { ...message, role: "assistant", tool_calls: asked } } : {}),
     ...(choice.finish_reason === "length" ? { cut: true } : {}),
     text: typeof content === "string" ? content : "",
     ...(num(usage.prompt_tokens) !== undefined ? { inputTokens: num(usage.prompt_tokens)! } : {}),

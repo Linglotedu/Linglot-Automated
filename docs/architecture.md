@@ -76,16 +76,19 @@ families' private groups; never in a main group.
 
 **Exact commands** match each feature's intents in Vietnamese and English and need no AI.
 
-**Conversation** (`packages/core/src/conversation/turn.ts`, prompt `packages/ai/prompts/conversation.v1.md`). Everything
+**Conversation** (`packages/core/src/conversation/turn.ts` and `agent.ts`, why it is so:
+[design](design/2026-12-22-agent.md); prompt `packages/ai/prompts/conversation.v1.md`). Everything
 else is one turn. The model reads who writes and where, the time, the recent messages of the thread, the photos that go
 with it, the person's tools (filtered by permission and the access table), a truthful sheet of what runs and what is off
 (`conversation/capabilities.ts`), and, with staff, the questions Vinh waits on and the notes people asked him to keep. The
-model judges what people mean, including whether a message answers his question or agrees to his read-back. It answers
-`{ reply?, tools?, silent? }`:
+model judges what people mean, including whether a message answers his question or agrees to his read-back. The record of
+the class or child being talked about is open before he starts (`ActionDef.opens`). The tools go to the provider as its own
+(`AiClient.converse`): one reader per source is always there, other actions are searched with the words of the talk, and
+`find_action` searches again. He answers in plain text, or calls tools:
 
-- read-only tools run and their results go back to the model (at most 3 rounds);
+- read-only tools run and their results go back to the model (at most 7 rounds);
 - `bookkeeping` tools (his notes, a timetable, a mark, who teaches) run at once and are undone by saying so;
-- a tool that changes or sends something ends the turn with a read-back; code checks that it names every target and holds
+- a tool that changes or sends something ends the turn with a read-back (its argument `ask`); code checks that it names every target and holds
   the words to send letter for letter, and the tool runs on the person's yes;
 - he may say he did something only when a tool of this turn did it;
 - with families every fact must come from a tool's result (`packs/linglot/src/conversation/grounding.ts`); a reply that

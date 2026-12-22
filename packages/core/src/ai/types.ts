@@ -16,6 +16,16 @@ export type AiCallOpts = {
   effort?: "low" | "medium" | "high";
 };
 
+/** A tool the model may call by itself; `parameters` is a JSON schema of its arguments. */
+export type AiTool = { name: string; description: string; parameters: Record<string, unknown> };
+export type AiToolCall = { id: string; name: string; args: Record<string, unknown> };
+/**
+ * What happened since the first message: what the model asked for, then what came back. `raw` is the provider's own message,
+ * given back to it unchanged (Gemini refuses a call whose signature is missing).
+ */
+export type AiStep = { kind: "asked"; text: string; calls: AiToolCall[]; raw?: { provider: string; message: unknown } } | { kind: "results"; results: { id: string; name: string; text: string }[] } | { kind: "note"; text: string };
+export type AiAnswer = { text: string; calls: AiToolCall[]; raw?: { provider: string; message: unknown } };
+
 /** What AI cost this Vietnam month and day (USD), from the cost ledger. */
 export type AiSpend = {
   monthUsd: number;
@@ -30,6 +40,8 @@ export interface AiClient {
   extract<T>(schema: z.ZodType<T>, input: AiInput, o: AiCallOpts): Promise<T>;
   write(input: AiInput, o: AiCallOpts): Promise<string>;
   classify<K extends string>(options: K[], input: AiInput, o: AiCallOpts): Promise<{ choice: K; confidence: number }>;
+  /** One step of an agent: it answers in plain text, calls tools, or both. The caller runs the tools and asks again. */
+  converse(input: AiInput & { tools: AiTool[]; steps: readonly AiStep[] }, o: AiCallOpts): Promise<AiAnswer>;
   /** Read-only: the spending so far against the caps. Never calls a provider. */
   spend(): AiSpend;
 }
