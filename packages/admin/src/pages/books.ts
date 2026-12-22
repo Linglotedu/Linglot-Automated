@@ -79,7 +79,7 @@ function viewer(ctx: PageCtx, b: BookRow): PageResult {
     body: html`<h2>${b.title}</h2><p><a href="${PATH}">${t(S.back)}</a></p>
 <form method="get" action="${PATH}"><input type="hidden" name="xem" value="${b.id}"><div class="row"><label>${t(S.pageNumber)} <input type="number" name="trang" min="1" value="${Number.isInteger(asked) ? asked : ""}"></label><button type="submit" class="small">${t(COMMON.open)}</button></div></form>
 <div class="row">${link(pages.findLast((n) => n < asked), S.before)} ${link(pages.find((n) => n > asked), S.after)}</div>
-${page === undefined ? html`<p class="muted">${t(S.noPage)}</p>` : html`<p><img src="${PATH}/trang?id=${b.id}&amp;trang=${page}" alt="${p(S.page(page))}" style="max-width:100%"></p>`}`,
+${page === undefined ? html`<p class="muted">${t(S.noPage)}</p>` : html`<p><img src="${PATH}/trang?id=${b.id}&amp;trang=${page}" alt="${p(S.page(page))}"></p>`}`,
   };
 }
 

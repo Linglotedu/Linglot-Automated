@@ -39,6 +39,7 @@ nav.lang a[aria-current="true"] { background: #fff; color: var(--brand); }
 .en { display: block; font-size: 0.84em; font-weight: 400; color: var(--muted); line-height: 1.4; }
 header .en, nav a .en, button .en, .button .en { color: inherit; opacity: 0.78; }
 main { max-width: 1000px; margin: 0 auto; padding: 20px 20px 64px; }
+main img { max-width: 100%; height: auto; }
 h2 { font-size: 1.3rem; line-height: 1.3; margin: 28px 0 10px; }
 h2 .en { font-size: 0.7em; margin-top: 2px; }
 main > h2:first-child, main > .flash + h2, .page-head h2 { margin-top: 4px; }
