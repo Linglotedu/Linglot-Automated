@@ -120,10 +120,10 @@ export interface Channel {
   /** What was written in a group earlier, newest page first, as far as the group shows it to this account. Read-only; never an event. */
   oldMessages?(groupId: string, from?: OldMessagesPage["next"]): Promise<OldMessagesPage>;
   /**
-   * Fetches a photo or file a message carried. Read-only (no send, no outbox). At most `MAX_MEDIA_BYTES`; any failure
+   * Fetches a photo or file a message carried. Read-only (no send, no outbox). At most `maxBytes` (`MAX_MEDIA_BYTES`); any failure
    * rejects with `MediaError`. Features never call it: they use `FeatureCtx.media.get`, which caches the file on disk.
    */
-  downloadMedia(att: AttachmentRef): Promise<DownloadedMedia>;
+  downloadMedia(att: AttachmentRef, maxBytes?: number): Promise<DownloadedMedia>;
   status(): ChannelStatus;
   /** Calls `fn` on every status change; returns a function that stops listening. The bot uses it to raise the takeover alert. */
   onStatus?(fn: (s: ChannelStatus) => void): () => void;

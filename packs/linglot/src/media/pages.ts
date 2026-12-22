@@ -428,6 +428,15 @@ export function imageSize(b: Buffer): { width: number; height: number } | undefi
   return undefined;
 }
 
+/** A page picture kept for good, as a JPEG: a tenth of the size of what the PDF was drawn into. */
+export async function keepAsJpeg(from: string, to: string): Promise<void> {
+  const lib = await loadCanvas();
+  const img = await lib.loadImage(await readFile(from));
+  const c = lib.createCanvas(img.width, img.height);
+  c.getContext("2d").drawImage(img, 0, 0);
+  await writeFile(to, await c.encode("jpeg", 85));
+}
+
 /** A part of a page (fractions of it), drawn larger into a file of its own: small print and thin underlining are lost in a whole page. */
 export async function zoom(page: Pick<Page, "path">, part: { x: number; y: number; w: number; h: number }, name: string): Promise<string> {
   const lib = await loadCanvas();

@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { classesAfter, classOpen, isAsked, pauseAll, startAll, startReach, startState, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform, type Requester, type StartReach, type StartState } from "@linglot/core";
+import { classesAfter, classOpen, isAsked, KEPT_MEDIA, pauseAll, startAll, startReach, startState, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform, type Requester, type StartReach, type StartState } from "@linglot/core";
 import { GradingAccuracy } from "./domain/accuracy.js";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
@@ -15,6 +15,7 @@ import { TeacherTasks } from "./domain/teacher-tasks.js";
 import { Attendance } from "./domain/attendance.js";
 import { FlagStore } from "./domain/flags.js";
 import { GradingStore } from "./domain/gradings.js";
+import { Library } from "./domain/library.js";
 import { AnswerKeyStore, ClassBooks } from "./domain/keys.js";
 import { LapseDecisions } from "./domain/lapse-decisions.js";
 import { LapseLog } from "./domain/lapses.js";
@@ -65,6 +66,8 @@ export type LinglotServices = {
   solved: SolvedKeys;
   /** The book each class works from (setting `answer-keys.books`, or the GV's answer). */
   books: ClassBooks;
+  /** The books themselves, page by page, as they were sent once. */
+  library: Library;
   /** The bot's gradings (sent to the teachers, returned by them) and where a teacher disagreed with the bot. */
   gradings: GradingStore;
   /** Risk flags about students (Phase 4): facts with dated evidence and an article, never a label. */
@@ -352,6 +355,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     familiesWaiting: () => reads.familiesWaiting(),
     unansweredBetween: (from, to) => reads.unansweredBetween(from, to),
     unreadScreenshots: (classId, isoWeek) => reads.unreadScreenshots(classId, isoWeek),
+    library: new Library({ db: platform.db, clock: platform.clock, dir: join(dirname(dirname(platform.db.name)), "media", KEPT_MEDIA, "books") }),
     drawnDir: join(dirname(platform.db.name), "media", "drawn"),
     emit,
     channel: platform.channel,

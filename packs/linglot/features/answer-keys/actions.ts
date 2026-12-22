@@ -33,6 +33,7 @@ import {
   type ShownItem,
 } from "./engine.js";
 import { FILE_ACTION, saveFile, takeFile } from "./files.js";
+import { libraryActions } from "./library.js";
 import { NO_KEY_ACTION, sayNoKey } from "./no-key.js";
 import { answersOf, bookName, cleanAnswer, parseTypedKey } from "./parse.js";
 
@@ -602,4 +603,4 @@ const bookAction = staffTool(defineAction({
   },
 }));
 
-export const answerKeysActions: AnyActionDef[] = [addAction, noneAction, approveAction, fixAction, fixSaveAction, showAction, bookAction, bookSaveAction, fileSaveAction];
+export const answerKeysActions: AnyActionDef[] = [addAction, noneAction, approveAction, fixAction, fixSaveAction, showAction, bookAction, bookSaveAction, fileSaveAction, ...libraryActions];

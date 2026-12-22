@@ -6,10 +6,13 @@ import { MAX_MEDIA_BYTES, MediaError, type AttachmentRef, type DownloadedMedia, 
 import type { Clock } from "../time/clock.js";
 
 /** What a feature gets: a photo or file of a message, on disk. Rejects only with `MediaError`. */
-export type MediaPort = { get(ref: AttachmentRef): Promise<LocalFile> };
+/** `maxBytes`: for a file known to be big, such as a book; `MAX_MEDIA_BYTES` without it. */
+export type MediaPort = { get(ref: AttachmentRef, o?: { maxBytes?: number }): Promise<LocalFile> };
 
 /** How long a downloaded photo or file stays in `data/media`. */
 export const MEDIA_KEEP_DAYS = 30;
+/** The folder of `data/media` whose files are kept for good (the centre's books). */
+export const KEPT_MEDIA = "kept";
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
@@ -60,19 +63,21 @@ export class MediaStore implements MediaPort {
   constructor(
     private readonly deps: {
       dir: string;
-      download: (ref: AttachmentRef) => Promise<DownloadedMedia>;
+      download: (ref: AttachmentRef, maxBytes: number) => Promise<DownloadedMedia>;
       clock: Pick<Clock, "now">;
       /** Turns a file nothing here can open into one that can be (a JPEG XL photo); undefined when it needs no change. */
       convert?: ((file: DownloadedMedia) => Promise<DownloadedMedia | undefined>) | undefined;
     },
   ) {}
 
-  get(ref: AttachmentRef): Promise<LocalFile> {
+  get(ref: AttachmentRef, o: { maxBytes?: number } = {}): Promise<LocalFile> {
+    const max = o.maxBytes ?? MAX_MEDIA_BYTES;
     const key = hex(`${ref.kind}:${ref.refId}:${ref.name ?? ""}`).slice(0, 32);
-    const running = this.inFlight.get(key);
+    const flight = `${key}:${max}`;
+    const running = this.inFlight.get(flight);
     if (running) return running;
-    const p = this.fetch(ref, key).finally(() => this.inFlight.delete(key));
-    this.inFlight.set(key, p);
+    const p = this.fetch(ref, key, max).finally(() => this.inFlight.delete(flight));
+    this.inFlight.set(flight, p);
     return p;
   }
 
@@ -112,16 +117,16 @@ export class MediaStore implements MediaPort {
     return removed;
   }
 
-  private async fetch(ref: AttachmentRef, key: string): Promise<LocalFile> {
+  private async fetch(ref: AttachmentRef, key: string, max: number): Promise<LocalFile> {
     await this.sweepDaily();
     const { dir } = this.deps;
     const metaPath = join(dir, `${key}.json`);
     try {
       const cached = await this.cached(metaPath);
       if (cached) return cached;
-      if (ref.size !== undefined && ref.size > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${ref.kind} is ${ref.size} bytes`);
-      let got = await this.download(ref);
-      if (got.bytes.byteLength > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${ref.kind} is ${got.bytes.byteLength} bytes`);
+      if (ref.size !== undefined && ref.size > max) throw new MediaError("too-large", `The ${ref.kind} is ${ref.size} bytes`);
+      let got = await this.download(ref, max);
+      if (got.bytes.byteLength > max) throw new MediaError("too-large", `The ${ref.kind} is ${got.bytes.byteLength} bytes`);
       // One that cannot be converted is kept as it came: whoever opens it says what is wrong with it.
       got = (await this.deps.convert?.({ bytes: got.bytes, mime: mimeOf(got.bytes, got.mime) }).catch(() => undefined)) ?? got;
       const mime = mimeOf(got.bytes, got.mime);
@@ -141,10 +146,10 @@ export class MediaStore implements MediaPort {
   }
 
   /** A hiccup of the network is tried again at once, twice; an answer that says no is not. */
-  private async download(ref: AttachmentRef): Promise<DownloadedMedia> {
+  private async download(ref: AttachmentRef, max: number): Promise<DownloadedMedia> {
     for (let left = 2; ; left--) {
       try {
-        return await this.deps.download(ref);
+        return await this.deps.download(ref, max);
       } catch (err) {
         if (left === 0 || !(err instanceof MediaError) || err.reason !== "failed") throw err;
       }

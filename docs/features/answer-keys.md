@@ -39,6 +39,12 @@ BS-1 (mục Workbook, Đáp án). Điều 11.3 và 14.3.
 | Không có đáp án (`key.none`) | "không có đáp án, em tự chấm đi" / "no key, just mark it yourself" |
 | Xem (`key.show`, chỉ đọc) | "xem đáp án trang 24 sách B2" / "show answer key page 24 book B2" |
 | Sách của lớp (`key.book`) | "lớp B2.2 dùng sách Prepare 6" / "class B2.2 uses book Prepare 6" |
+| Giữ sách (`book.keep`) | gửi tệp PDF cả quyển kèm "đây là sách Workbook Prepare 5" / "this is the Prepare 5 workbook, keep it" |
+| Đang giữ sách nào (`book.list`, chỉ đọc) | "em đang có sách nào rồi" / "which books do you have" |
+
+**Giữ sách.** Gửi một lần, giữ mãi (tối đa 300 MB, 450 trang; không bị xóa sau 30 ngày như ảnh và tệp khác). Vinh vẽ ra từng trang, đọc số
+trang in trên đó rồi báo đọc xong, có bao nhiêu trang. Gửi lại cùng tên thì bản mới thay bản cũ. Gửi trong nhóm giáo viên của lớp chưa có sách
+thì lớp đó dùng sách này. Sách nằm ở `data/media/kept/books`, đi kèm bản sao lưu có ảnh.
 
 **Câu mở**: đáp án chỉ là mẫu; câu trả lời khác mẫu được đọc xem đúng nghĩa, đúng ngữ pháp không. Tên sách lạ không bao giờ tạo sách mới.
 

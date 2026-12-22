@@ -877,7 +877,7 @@ export class ZaloChannel implements Channel {
    * The address comes inside a message, so it is fetched only from a Zalo media host that resolves to public addresses;
    * redirects are followed by hand, each hop checked the same way.
    */
-  async downloadMedia(att: AttachmentRef): Promise<DownloadedMedia> {
+  async downloadMedia(att: AttachmentRef, maxBytes = MAX_MEDIA_BYTES): Promise<DownloadedMedia> {
     if (att.kind === "link") throw new MediaError("unsupported", "A link is not downloaded");
     if (att.url === undefined) throw new MediaError("no-link", `The ${att.kind} came without an address`);
     let url: URL;
@@ -889,9 +889,9 @@ export class ZaloChannel implements Channel {
     // Never fetched in the clear: a plain address is asked for over HTTPS.
     if (url.protocol === "http:" && url.port === "") url.protocol = "https:";
     if (url.protocol !== "https:") throw new MediaError("no-link", `The ${att.kind} address is not HTTPS`);
-    if (att.size !== undefined && att.size > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${att.kind} is ${att.size} bytes`);
+    if (att.size !== undefined && att.size > maxBytes) throw new MediaError("too-large", `The ${att.kind} is ${att.size} bytes`);
     const resolve = this.o.lookupImpl ?? defaultLookup;
-    const signal = AbortSignal.timeout(this.o.downloadTimeoutMs ?? 60_000);
+    const signal = AbortSignal.timeout(this.o.downloadTimeoutMs ?? (maxBytes > MAX_MEDIA_BYTES ? 15 * 60_000 : 60_000));
     let res: Response;
     for (let hop = 0; ; hop++) {
       const refused = await refuseMediaUrl(url, resolve);
@@ -915,7 +915,7 @@ export class ZaloChannel implements Channel {
     if (res.status === 404 || res.status === 410) throw new MediaError("not-found", `Zalo no longer has the ${att.kind} (HTTP ${res.status})`);
     if (!res.ok) throw new MediaError("failed", `Download of the ${att.kind} failed: HTTP ${res.status} (${url.hostname.slice(0, 80)})`);
     const declared = Number(res.headers.get("content-length") ?? NaN);
-    if (declared > MAX_MEDIA_BYTES) {
+    if (declared > maxBytes) {
       await res.body?.cancel().catch(() => {});
       throw new MediaError("too-large", `The ${att.kind} is ${declared} bytes`);
     }
@@ -929,9 +929,9 @@ export class ZaloChannel implements Channel {
           const { done, value } = await reader.read();
           if (done) break;
           total += value.byteLength;
-          if (total > MAX_MEDIA_BYTES) {
+          if (total > maxBytes) {
             await reader.cancel().catch(() => {});
-            throw new MediaError("too-large", `The ${att.kind} is over ${MAX_MEDIA_BYTES} bytes`);
+            throw new MediaError("too-large", `The ${att.kind} is over ${maxBytes} bytes`);
           }
           chunks.push(value);
         }

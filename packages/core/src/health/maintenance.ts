@@ -1,5 +1,6 @@
 import { readdir, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
+import { KEPT_MEDIA } from "../media/store.js";
 import { z } from "zod";
 import type { AlertInput } from "../alerts/alerts.js";
 import { registerAlertSettings } from "../alerts/alerts.js";
@@ -76,7 +77,7 @@ type MaintenanceDeps = {
 };
 
 /** Deletes files under `dir` (recursively) last modified more than `days` days ago. Returns how many. */
-export async function purgeFilesOlderThan(dir: string, days: number, clock: Pick<Clock, "now">, match: (name: string) => boolean = () => true): Promise<number> {
+export async function purgeFilesOlderThan(dir: string, days: number, clock: Pick<Clock, "now">, match: (name: string, path: string) => boolean = () => true): Promise<number> {
   let entries;
   try {
     entries = await readdir(dir, { recursive: true, withFileTypes: true });
@@ -87,8 +88,8 @@ export async function purgeFilesOlderThan(dir: string, days: number, clock: Pick
   const cutoff = clock.now().getTime() - days * DAY_MS;
   let removed = 0;
   for (const e of entries) {
-    if (!e.isFile() || !match(e.name)) continue;
     const file = join(e.parentPath, e.name);
+    if (!e.isFile() || !match(e.name, file)) continue;
     const st = await stat(file).catch(() => undefined);
     if (st && st.mtimeMs < cutoff) {
       await rm(file, { force: true });
@@ -155,7 +156,8 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
         run: async (ctx) => {
           const s = ctx.settings.get<MaintenanceSettings>();
           const messages = d.archive.purgeOlderThan(s.archiveDays);
-          const media = await purgeFilesOlderThan(join(d.dataDir, "media"), s.mediaDays, d.clock);
+          const kept = join(d.dataDir, "media", KEPT_MEDIA) + sep;
+          const media = await purgeFilesOlderThan(join(d.dataDir, "media"), s.mediaDays, d.clock, (_, path) => !path.startsWith(kept));
           const logs = await purgeFilesOlderThan(join(d.dataDir, "logs"), s.logDays, d.clock, (n) => n.endsWith(".log"));
           d.log.info({ messages, media, logs }, "retention purge done");
         },

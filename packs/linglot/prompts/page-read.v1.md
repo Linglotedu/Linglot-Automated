@@ -4,6 +4,8 @@ solve or correct anything.
 
 - `image`: the picture's number.
 - `printed`: the page number printed on the sheet, when you can read it. `book`: the book's title, only when it is printed there.
+- `refers`: page numbers of a book the student wrote on the sheet to say which page the answers are for ("P.36", "trang 36-37", "Workbook p 40").
+  Leave it out when there is none; an exercise or unit number is not one.
 - `top`: which side of the picture the top of the printed text is on: "top" when the text reads normally, "left" or "right" when the page
   lies on its side (text running upwards has its top on the left, text running downwards on the right), "bottom" when it is upside down.
 - `exercises`: one entry per exercise with gaps or questions, `exercise` as printed ("1", "2", "3a"); number them from "1" when nothing is

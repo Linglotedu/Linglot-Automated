@@ -785,7 +785,7 @@ export class Pipeline {
             fileNotes.push(`Tệp ${named(ref)} em mở không được${all?.problem !== undefined ? ` (${all.problem})` : ""}: nói thật đúng lý do đó và nhờ gửi theo cách mở được, hoặc chụp ảnh`);
           } else {
             images.push(...drawn.images);
-            fileNotes.push(`Tệp ${named(ref)} có ${drawn.pages} trang, em đang xem ${drawn.images.length === drawn.pages ? "đủ các trang" : `${drawn.images.length} trang đầu; hỏi tới trang sau thì nói thật là em mới xem tới đó`}`);
+            fileNotes.push(`Tệp ${named(ref)} có ${drawn.pages} trang, em đang xem ${drawn.images.length === drawn.pages ? "đủ các trang" : `${drawn.images.length} trang đầu; hỏi tới trang sau thì nói thật là em mới xem tới đó. Là sách của trung tâm thì giữ bằng công cụ giữ sách: khi đó em đọc hết cả quyển, đọc tới đâu thì xem công cụ các sách đang giữ`}`);
           }
           seen++;
           continue;
@@ -798,7 +798,7 @@ export class Pipeline {
         // Kind, reason and server only: enough to repair it, and no address or name of the file.
         this.d.log.warn({ kind: ref.kind, reason: (err as { reason?: string }).reason, err: err instanceof Error ? err.message : "error" }, "conversation: a photo or file could not be fetched");
         if (ref.kind === "file") {
-          fileNotes.push(`Tệp ${named(ref)} em tải về không được: lỗi ở phía em, không phải tại người gửi. Nói thật như vậy, gọi nó là tệp chứ không phải ảnh`);
+          fileNotes.push((err as { reason?: string }).reason === "too-large" ? `Tệp ${named(ref)} lớn quá nên em không mở xem ngay trong lúc nói chuyện được. Là sách của trung tâm thì cất bằng công cụ giữ sách, sách lớn mấy cũng nhận; việc khác thì nói thật và nhờ gửi tệp nhỏ hơn` : `Tệp ${named(ref)} em tải về không được: lỗi ở phía em, không phải tại người gửi. Nói thật như vậy, gọi nó là tệp chứ không phải ảnh`);
           seen++;
         }
       }

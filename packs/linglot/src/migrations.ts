@@ -716,4 +716,38 @@ CREATE TABLE p_linglot_worked_out (
 );
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "015_library",
+    sql: `
+-- The centre's books, sent once as a file and kept page by page (data/media/kept/books/<id>/). state: new, reading, ready, failed.
+CREATE TABLE p_linglot_library (
+  id        TEXT PRIMARY KEY,
+  book_id   TEXT NOT NULL,
+  title     TEXT NOT NULL,
+  by_id     TEXT NOT NULL,
+  thread_id TEXT NOT NULL,
+  file_json TEXT NOT NULL,
+  state     TEXT NOT NULL,
+  sheets    INTEGER NOT NULL DEFAULT 0,
+  at        TEXT NOT NULL
+);
+
+-- The pictures of a book's file, in order, and the page numbers read on each (null: not read yet).
+CREATE TABLE p_linglot_library_sheets (
+  library_id   TEXT NOT NULL,
+  idx          INTEGER NOT NULL,
+  numbers_json TEXT,
+  PRIMARY KEY (library_id, idx)
+);
+
+-- Which picture each printed page is on.
+CREATE TABLE p_linglot_library_pages (
+  library_id TEXT NOT NULL,
+  page       INTEGER NOT NULL,
+  idx        INTEGER NOT NULL,
+  PRIMARY KEY (library_id, page)
+);
+`,
+  },
 ];

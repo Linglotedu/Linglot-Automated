@@ -1,5 +1,5 @@
 import { createCanvas } from "@napi-rs/canvas";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, type AiInput } from "@linglot/core";
 import { calls, hears, isTurn, resultsOf } from "@linglot/testkit/test-bot";
@@ -404,6 +404,31 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(solve).toEqual([...(read as string[])].reverse());
     const text = pictures(m, MINH.group)[0]?.text ?? "";
     expect(text).toBe("Thầy chấm xong bài của em rồi nhé: 5 điểm, đúng 2/4 câu. Em sửa lại mấy câu này nhé: trang 37 bài 2 câu 1 “C”, đúng là “D”; câu 2 “C”, đúng là “B”.");
+  }, 60_000);
+
+  it("opens the centre's own book when the work has only the answers", async () => {
+    const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const { t, ctx } = m;
+    const lib = ctx.pack.library;
+    const { id } = lib.add({ bookId: BOOK, title: "Workbook Prepare 5", by: GV, threadId: GV, file: { kind: "file", refId: "sach" } });
+    lib.keepSheets(id, 1);
+    lib.readNumbers(id, 0, [36]);
+    lib.finish(id);
+    mkdirSync(lib.folderOf(id), { recursive: true });
+    writeFileSync(lib.sheetPath(id, 0), await pagePhoto(300));
+    const work = [{ exercise: "2", items: ["D", "B"].map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }];
+    const withBook = (i: AiInput): boolean => isSolve(i) && (i.images ?? []).includes(lib.sheetPath(id, 0));
+    t.ai.reply(withBook, { pages: [{ image: 2, exercises: [{ exercise: "2", items: [["1", "D"], ["2", "B"]].map(([item, a]) => ({ item, answers: [a], sure: true })) }] }] })
+      .reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "2", items: ["1", "2"].map((item) => ({ item, answers: [], sure: false, lacks: "question" })) }] }] })
+      .reply((i) => (i.system ?? "").includes("Which book pages"), { images: [2] })
+      .reply(isHereRead, { pages: [{ image: 1, exercises: work }] })
+      .reply(hears(/bai cua minh/), calls("grading.here", { student: "Minh", which: "workbook trang 36", sentByFamily: true }));
+    t.channel.addMedia("vo-1", await pagePhoto(301), "image/jpeg");
+    t.channel.wrote({ threadId: MINH.group, threadKind: "group", senderId: MINH.zaloId, msgId: "vo-1", at: new Date(t.clock.now().getTime() - 3_600_000), attachments: [photo("vo-1")] });
+    await t.say(TEACHERS, GV, "@Linglot chấm bài của Minh trang 36 nhé", { mentions: ["fake-account"] });
+    await t.flush();
+    expect(pictures(m, MINH.group)[0]?.text ?? "").toContain("10 điểm");
   }, 60_000);
 
   it("takes the request from anybody in the teacher group, who need not say the class", async () => {

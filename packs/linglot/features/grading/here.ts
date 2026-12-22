@@ -8,6 +8,7 @@ import { notDone, staffTool } from "../../src/coping.js";
 import { clearOld } from "../../src/conversation/chat-pages.js";
 import { formatScore, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { annotate } from "../../src/grading/annotate.js";
+import { workSetIn } from "../../src/grading/work-set.js";
 import { recognizeGroup } from "../../src/recognition.js";
 import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
 import { answersOf, answersPageSchema, budgetLeft, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, VIEWERS, type Ctx } from "./engine.js";
@@ -30,7 +31,7 @@ const MAX_PAGES = 10;
 const PER_CALL = 5;
 
 const readSchema = z.object({
-  pages: z.array(answersPageSchema.omit({ page: true }).extend({ image: z.number().int().min(1), book: z.string().max(120).nullable().optional(), writing: z.boolean().optional() })).max(PER_CALL + 2),
+  pages: z.array(answersPageSchema.omit({ page: true }).extend({ image: z.number().int().min(1), book: z.string().max(120).nullable().optional(), refers: z.array(z.number().int().min(1).max(2000)).max(10).nullable().optional(), writing: z.boolean().optional() })).max(PER_CALL + 2),
 });
 type ReadPage = z.infer<typeof readSchema>["pages"][number];
 
@@ -144,6 +145,32 @@ function storedKey(ctx: Ctx, read: ReadPage, answers: readonly ExtractedAnswer[]
   return both >= 0.8 * there.size && both >= 0.8 * asked.size ? { items: key.items, own: key.state === "solved", page: read.printed, book } : undefined;
 }
 
+// --- the centre's own books ------------------------------------------------------------------------------------------------------
+
+/** The book of the class when it is kept; every book kept while nobody said which one the class uses. */
+const booksFor = (ctx: Ctx, classId: string | undefined): ReturnType<Ctx["pack"]["library"]["ready"]> => ctx.pack.library.ready(classId === undefined ? undefined : ctx.pack.books.of(classId));
+
+const MAX_BOOK_PAGES = 8;
+const matchSchema = z.object({ images: z.array(z.number().int().min(1)).max(20) });
+
+/**
+ * The pages of the centre's book with the questions this work answers. Which pages it may be comes from the numbers written or printed on
+ * the work, from what was said, and from the pages set lately; he then looks which of them really fit. Empty when none does.
+ */
+async function fromLibrary(ctx: Ctx, pages: readonly Page[], read: readonly ReadPage[], classId: string | undefined, said: string): Promise<Page[]> {
+  if (booksFor(ctx, classId).length === 0) return [];
+  const named = [...new Set([...workSetIn(said).map((p) => p.page), ...read.flatMap((r) => [...(r.refers ?? []), ...(r.printed != null ? [r.printed] : [])])])];
+  const set = classId === undefined ? [] : (ctx.db.prepare("SELECT page FROM f_grading_set WHERE class_id = ? ORDER BY at DESC, page LIMIT 6").all(classId) as { page: number }[]).map((r) => r.page);
+  // A text is often on the page beside its questions.
+  const wanted = [...named, ...named.flatMap((p) => [p - 1, p + 1]), ...set];
+  const found = ctx.pack.library.pages(classId === undefined ? undefined : ctx.pack.books.of(classId), wanted).slice(0, MAX_BOOK_PAGES);
+  if (found.length === 0) return [];
+  const work = pages.slice(0, PER_CALL);
+  const list = found.map((f, i) => `${work.length + i + 1}: ${f.title}, trang / page ${f.page}`).join("; ");
+  const got = await ctx.ai.extract(matchSchema, { images: [...work.map((p) => p.path), ...found.map((f) => f.path)], system: `Trang sách nào có đề của bài này? / Which book pages hold the questions of this homework? Ảnh / pictures 1–${work.length}: bài làm / the homework. Trang sách / book pages: ${list}.` }, { tier: "vision", feature: FEATURE_ID, prompt: "book-match" });
+  return found.filter((_, i) => got.images.includes(work.length + i + 1)).slice(0, PER_CALL).map((f): Page => ({ path: f.path, width: 0, height: 0, hash: f.path, from: { mediaPath: f.path } }));
+}
+
 // --- marking -------------------------------------------------------------------------------------------------------------------
 
 const short = (s: string): string => {
@@ -190,7 +217,7 @@ function inBookOrder(x: { pages: Page[]; read: ReadPage[] }): { pages: Page[]; r
 
 type Marked = { page: Page; n: number; printed?: number; items: Graded[]; key: { own: boolean; page?: number; book?: string } };
 
-async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: string | undefined, to?: { id: string; name: string }, book: readonly Page[] = [], sentAt = ""): Promise<ActionResult> {
+async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: string | undefined, to?: { id: string; name: string }, shown: readonly Page[] = [], sentAt = "", said = ""): Promise<ActionResult> {
   const { pages, read } = inBookOrder(await readUpright(ctx, sent));
   const answers = read.map((r) => answersOf(r));
   read.forEach((r, i) => {
@@ -216,8 +243,15 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: st
   // The pages go together: the text of one page may be needed for the questions of another.
   const mustSolve = answers.some((a, i) => a.length > 0 && stored[i] === undefined);
   const labels = answers.flatMap((a, i) => (a.length === 0 ? [] : [`ảnh / image ${i + 1}: ${[...new Set(a.map((x) => x.exercise))].map((ex) => `bài / exercise ${ex}: ${a.filter((x) => x.exercise === ex).map((x) => x.item).join(", ")}`).join("; ")}`]));
-  const bookHint = book.length === 0 ? "" : ` Ảnh ${pages.length + 1}–${pages.length + book.length} là trang sách có đề của bài làm ở các ảnh trước: ghi đáp án dưới ảnh bài làm, theo đúng nhãn đã nêu / pictures ${pages.length + 1}–${pages.length + book.length} are the book pages with the questions of the work on the pictures before: give the answers under the picture of the work, with the labels listed.`;
-  const solved = mustSolve ? await solutionOf(ctx, [...pages, ...book], ` Các câu / the items: ${labels.join(". ")}.${bookHint}`) : [];
+  const hint = (book: readonly Page[]): string => book.length === 0 ? "" : ` Ảnh ${pages.length + 1}–${pages.length + book.length} là trang sách có đề của bài làm ở các ảnh trước: ghi đáp án dưới ảnh bài làm, theo đúng nhãn đã nêu / pictures ${pages.length + 1}–${pages.length + book.length} are the book pages with the questions of the work on the pictures before: give the answers under the picture of the work, with the labels listed.`;
+  const solve = (book: readonly Page[]): Promise<SolvedPage[]> => solutionOf(ctx, [...pages, ...book], ` Các câu / the items: ${labels.join(". ")}.${hint(book)}`);
+  let book = shown;
+  let solved = mustSolve ? await solve(book) : [];
+  // The questions, or the text they are about, are not on the pictures: the book is opened when the centre's own copy is kept.
+  if (book.length === 0 && solved.some((s) => s.items.some((i) => i.lacks === "question" || i.lacks === "text"))) {
+    book = await fromLibrary(ctx, pages, read, classId, said);
+    if (book.length > 0) solved = await solve(book);
+  }
   // An answer the solver put under the book page, where the question stands, is this work's all the same.
   const onBook = solved.filter((s) => s.image > pages.length).flatMap((s) => s.items);
   const keyed = answers.flatMap((a, i) => {
@@ -245,6 +279,12 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: st
   const all = scoreOf(marked.flatMap((m) => m.items));
   // Only the answers and not the questions, or nothing he could settle: a page of "?" helps nobody, so it goes nowhere and he says what he needs.
   const unanswered = keyed.flatMap((k) => k.items.filter((i) => i.lacks === "question"));
+  if (unanswered.length > all.graded && book.length === 0 && booksFor(ctx, classId).length > 0) {
+    return no(
+      { vi: "{{Me}} xem bài rồi nhưng chưa chấm được ạ: ảnh chỉ có câu trả lời, mà {{me}} chưa rõ bài này trang mấy trong sách. {{You}} cho {{me}} số trang, {{me}} mở sách chấm luôn.", en: "I looked at the work but cannot mark it: it has only the answers, and I do not know which page of the book it is. Tell me the page and I open the book and mark it." },
+      "bài chỉ có câu trả lời, chưa rõ trang mấy trong sách", "số trang trong sách (gọi lại với which: “trang …”)", { vi: "số trang của bài trong sách", en: "the page of the book it is from" },
+    );
+  }
   if (unanswered.length > all.graded) {
     return no(
       { vi: "{{Me}} xem bài rồi nhưng chưa chấm được ạ: ảnh chỉ có câu trả lời, không có đề. {{You}} gửi {{me}} ảnh trang sách có đề, {{me}} chấm rồi gửi luôn.", en: "I looked at the work but cannot mark it: it has only the answers, not the questions. Send me a photo of the book page with the questions and I will mark it." },
@@ -493,6 +533,7 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
   // With work taken from the child's group, a picture shown here is the book page with its questions.
   let shown: readonly AttachmentRef[] = [];
   let sentAt = "";
+  let words = "";
   if (a.student !== undefined && (a.sentByFamily || refs.length === 0)) {
     if (home === undefined || homes.length > 1) {
       const which = homes.map((g) => `“${g.name}”`).join(", ");
@@ -507,6 +548,7 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
       if (pieces.length > 0) {
         const piece = await meantPiece(ctx, pieces, a.which ?? "");
         refs = piece.refs;
+        words = piece.words;
         sentAt = dayOf(piece.at);
       }
     } catch (err) {
@@ -525,7 +567,7 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
     if (a.solve && !a.sentByFamily) return answersText(await solutionOf(ctx, pages, ""), problems);
     const group = r.kind === "person" ? ctx.directory.group(r.threadId)?.classId : undefined;
     if (a.student !== undefined && homes.length !== 1) problems.push(homes.length === 0 ? { vi: `{{me}} chưa ở trong nhóm riêng nào của nhà ${a.student} nên chưa gửi về được, {{you}} thêm {{me}} vào nhé`, en: `I am in no private group of ${a.student}'s family, so I could not send it there; please add me` } : { vi: `có ${homes.length} nhóm hợp với tên ${a.student}, {{you}} nói rõ lớp để {{me}} gửi về nhé`, en: `${homes.length} groups fit the name ${a.student}; tell me the class and I send it` });
-    const out = await mark(ctx, pages, problems, a.classId ?? group, homes.length === 1 ? homes[0] : undefined, book, sentAt);
+    const out = await mark(ctx, pages, problems, a.classId ?? group, homes.length === 1 ? homes[0] : undefined, book, sentAt, `${a.which ?? ""}. ${words}`);
     if (r.kind === "person" && out.forFamily !== undefined && out.images !== undefined) lastOf(ctx).set(r.zaloId, { images: out.images, forFamily: out.forFamily, at: ctx.clock.now().getTime() });
     if (a.sentByFamily && home !== undefined && (out.data as { teachersKnow?: Bi } | undefined)?.teachersKnow !== undefined) return askTeachers(ctx, r, out, a.student ?? "", home, sentAt);
     // The named child's group is not known: it goes to the colleague alone, never into the group they happen to ask in.
