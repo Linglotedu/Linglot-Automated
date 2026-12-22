@@ -483,7 +483,8 @@ export class Pipeline {
       // or not, and he stays silent when it is not for him. Elsewhere he waits to be called.
       const works = colleague && (cls === "control" || cls === "test") && senderIsStaff && e.attachments.every((a) => a.kind === "link") && hasContent(e.text ?? "", me.names);
       const toHim = e.threadKind === "user" || e.mentions.includes(meId) || e.quote?.senderId === meId || named;
-      const open = isFamilyPlace(cls) ? undefined : offered !== undefined && offered.until > now && !this.pending.has(key) ? offered : (toHim ? this.offeredHere(e, cls, allowed) : undefined) ?? this.approvalHere(e, toHim);
+      // Said to somebody else, an "ok" is theirs: it never answers a question of his.
+      const open = isFamilyPlace(cls) || (whom === "others" && !waiting && !answersPage) ? undefined : offered !== undefined && offered.until > now && !this.pending.has(key) ? offered : (toHim ? this.offeredHere(e, cls, allowed) : undefined) ?? this.approvalHere(e, toHim);
       const said = mode ?? (asked.rule !== undefined || works || open?.approval !== undefined ? "followup" : undefined);
       // Two people are talking: it may still be for him ("dừng gửi" in the middle of it), so he reads it as overheard and judges.
       // One message, one answer: what a feature took is answered; called by name he may add what is still open.
