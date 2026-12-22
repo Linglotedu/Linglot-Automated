@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { vnDate, type AiInput } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, isTurn, messageOf, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, StudentStore } from "../../src/index.js";
 import { endOf } from "./engine.js";
 
@@ -54,6 +54,13 @@ const dm = async (t: TestBot, from: string, text: string): Promise<void> => {
   await t.say(from, from, text, { threadKind: "user" });
   await t.flush();
 };
+/** Says `text` in a direct message; the scripted AI picks `action` with `args`, as the real one would. */
+const told = (t: TestBot, from: string, text: string, action: string, args: Record<string, unknown> = {}): Promise<void> => {
+  t.ai.reply((i) => isTurn(i) && messageOf(i).includes(text), calls(action, args));
+  return dm(t, from, text);
+};
+const remember = (t: TestBot, from: string, said: string): Promise<void> => told(t, from, `ghi nhớ: ${said}`, "knowledge.remember", { text: said });
+const listNotes = (t: TestBot, from: string): Promise<void> => told(t, from, "Vinh đang ghi nhớ những gì?", "knowledge.list");
 const familyQuestion = (t: TestBot, text: string) =>
   t.bot.services.commands.run({ action: "family.notice", args: { kind: "question", text }, requester: { kind: "person", zaloId: PARENT, threadId: PG }, reason: "test" });
 const isNoteMatch = (i: AiInput): boolean => (i.text ?? "").startsWith("NOTES:");
@@ -63,7 +70,7 @@ const notesOf = (t: TestBot): NoteRow[] => t.bot.services.db.prepare("SELECT id,
 describe("knowledge.remember and family answers", () => {
   it("keeps it at once and says scope, audience and end; the note then answers a B2 family instead of a handoff", async () => {
     const t = await start();
-    await dm(t, BQL, "ghi nhớ: lớp B2 nghỉ Tết từ 25/1 đến 5/2");
+    await remember(t, BQL, "lớp B2 nghỉ Tết từ 25/1 đến 5/2");
     const readBack = textsTo(t, BQL).join("\n");
     expect(readBack).toContain("“lớp B2 nghỉ Tết từ 25/1 đến 5/2”");
     expect(readBack).toContain("dùng cho khối B2");
@@ -81,7 +88,7 @@ describe("knowledge.remember and family answers", () => {
 
   it("keeps a fee note for the staff whatever was asked: never offered for a family's question, which goes to a person", async () => {
     const t = await start();
-    await dm(t, BQL, "ghi nhớ: học phí kỳ sau đóng trước 10/1");
+    await remember(t, BQL, "học phí kỳ sau đóng trước 10/1");
     expect(textsTo(t, BQL).join("\n")).toContain("chỉ nội bộ (có nhắc đến học phí");
     expect(notesOf(t)).toMatchObject([{ audience: "staff", expires_at: vnDate(2027, 1, 11, 0, 0).toISOString() }]);
 
@@ -97,7 +104,7 @@ describe("knowledge.remember and family answers", () => {
 describe("dates in a note", () => {
   it("a date after “từ” is when it starts, never when it ends", async () => {
     const t = await start();
-    await dm(t, BQL, "ghi nhớ: khóa mới 26 buổi, áp dụng từ 1/12, khóa cũ giữ 24 buổi");
+    await remember(t, BQL, "khóa mới 26 buổi, áp dụng từ 1/12, khóa cũ giữ 24 buổi");
     expect(notesOf(t)).toMatchObject([{ expires_at: null }]);
   }, 120_000);
 });
@@ -105,18 +112,18 @@ describe("dates in a note", () => {
 describe("knowledge.list and knowledge.forget", () => {
   it("shows a GV only the notes of their classes; told to forget one, he drops it at once and never uses it", async () => {
     const t = await start();
-    await dm(t, BQL, "ghi nhớ: lớp B2.2 học bù thứ 6 ngày 25/12 lúc 20h");
+    await remember(t, BQL, "lớp B2.2 học bù thứ 6 ngày 25/12 lúc 20h");
     expect(notesOf(t)).toMatchObject([{ class_id: CLASS, audience: "family", expires_at: null }]);
 
-    await dm(t, GV, "Vinh đang ghi nhớ những gì?");
+    await listNotes(t, GV);
     expect(textsTo(t, GV).join("\n")).toContain("Số 1 (lớp B2.2;");
-    await dm(t, GV_OTHER, "Vinh đang ghi nhớ những gì?");
+    await listNotes(t, GV_OTHER);
     expect(textsTo(t, GV_OTHER).at(-1)).toContain("Chưa ai dặn");
 
-    await dm(t, BQL, "bỏ ghi nhớ số 1");
+    await told(t, BQL, "bỏ ghi nhớ số 1", "knowledge.forget", { id: 1 });
     expect(textsTo(t, BQL).join("\n")).toContain("đã bỏ ghi nhớ số 1: “lớp B2.2 học bù thứ 6 ngày 25/12 lúc 20h”");
     expect(notesOf(t)[0]?.forgotten_at).not.toBeNull();
-    await dm(t, GV, "Vinh đang ghi nhớ những gì?");
+    await listNotes(t, GV);
     expect(textsTo(t, GV).at(-1)).toContain("Chưa ai dặn");
   }, 120_000);
 });
@@ -124,11 +131,11 @@ describe("knowledge.list and knowledge.forget", () => {
 describe("knowledge-notes: reading the words", () => {
   it("keeps what is said about two classes, an unknown class or a day gone by; reads end dates without taking class codes for dates", async () => {
     const t = await start();
-    await dm(t, BQL, "ghi nhớ: lớp B2.2 và B1.7 nghỉ thứ 7 này");
-    await dm(t, BQL, "ghi nhớ: họp phụ huynh ngày 1/12/2026");
-    await dm(t, BQL, "ghi nhớ: lớp IE8 có 28 buổi");
+    await remember(t, BQL, "lớp B2.2 và B1.7 nghỉ thứ 7 này");
+    await remember(t, BQL, "họp phụ huynh ngày 1/12/2026");
+    await remember(t, BQL, "lớp IE8 có 28 buổi");
     expect(notesOf(t).map((n) => [n.class_id, n.expires_at])).toEqual([[null, null], [null, null], ["IE8", null]]);
-    await dm(t, BQL, "ghi nhớ: nhận đăng ký đến 1/12/2026");
+    await remember(t, BQL, "nhận đăng ký đến 1/12/2026");
     expect(textsTo(t, BQL).at(-1)).toContain("đã qua");
     expect(notesOf(t)).toHaveLength(3);
 

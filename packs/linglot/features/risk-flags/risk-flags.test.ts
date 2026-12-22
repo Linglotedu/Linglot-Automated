@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, ScoreStore, SessionCalendar, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import { riskFlagsMigrations } from "./migrations.js";
 
@@ -110,6 +110,7 @@ describe("risk-flags: absences (Điều 12.2)", () => {
     expect(textsTo(t, CONTROL).filter((x) => x.includes("Đỗ Đức Minh"))).toHaveLength(1);
     expect(flagsOf(t)).toHaveLength(1);
 
+    t.ai.reply(hears(/da nhac minh/), calls("flag.reminded", { student: "Minh" }));
     await dm(t, GV, "đã nhắc Minh rồi");
     await t.flush();
     expect(textsTo(t, GV).join("\n")).toContain("đã nhắc Đỗ Đức Minh");
@@ -189,6 +190,7 @@ describe("risk-flags: who may see flags", () => {
     await report(t, "2026-11-24", ["Đỗ Đức Minh"]);
     await report(t, "2026-12-01", ["Đỗ Đức Minh"]);
     await report(t, "2026-12-15", ["Đỗ Đức Minh"]);
+    t.ai.reply(hears(/theo doi lop/), calls("flags.list", { classId: CLASS }));
     await t.say(PG_HA, BQL, "@Linglot bạn nào đang theo dõi lớp B2.2?", TAG);
     await t.flush();
     expect(textsTo(t, PG_HA).join("\n")).not.toContain("Đỗ Đức Minh");

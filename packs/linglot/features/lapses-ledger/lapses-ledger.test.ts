@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, isTurn, messageOf, type TestBot } from "@linglot/testkit/test-bot";
 import { createLinglotPack } from "../../src/index.js";
 import { lapsesLedgerMigrations } from "./migrations.js";
 
@@ -24,6 +24,13 @@ afterEach(async () => {
 const db = (t: TestBot) => t.bot.services.db;
 const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
 const dm = (t: TestBot, from: string, text: string) => t.say(from, from, text, { threadKind: "user" });
+/** Says `text` in `thread`; the scripted AI picks `action` with `args`, as the real one would. */
+async function told(t: TestBot, thread: string, who: string, text: string, action: string, args: Record<string, unknown> = {}): Promise<void> {
+  t.ai.reply((i) => isTurn(i) && messageOf(i).includes(text), calls(action, args));
+  if (thread === who) await dm(t, who, text);
+  else await t.say(thread, who, text);
+  await t.flush();
+}
 async function until(t: TestBot, d: number, h: number, m: number, s = 0): Promise<void> {
   await t.run(vnDate(2026, 12, d, h, m).getTime() + s * 1000 - t.clock.now().getTime());
   await t.flush();
@@ -99,17 +106,15 @@ describe("lapses-ledger: the Monday message", () => {
     fact(t, "f-a", { person: GV, rule: REPORT, subject: "s-1", at: vnDate(2026, 12, 17, 22, 0) });
     fact(t, "f-b", { person: GV2, rule: ZOOM, subject: "s-2", at: vnDate(2026, 12, 9, 19, 50) });
     fact(t, "f-c", { person: GV2, rule: REPORT, subject: "s-3", at: vnDate(2026, 12, 22, 22, 0) });
-    const ask = async (text: string): Promise<string> => {
-      await t.say(CONTROL, BQL, text);
-      await t.flush();
+    const ask = async (text: string, when: string): Promise<string> => {
+      await told(t, CONTROL, BQL, text, "lapses.week", { when });
       return textsTo(t, CONTROL).at(-1) ?? "";
     };
-    expect(await ask("tổng kết việc trễ tuần trước")).toMatch(/14\/12 đến 20\/12[\s\S]*- Cô Lan: báo cáo muộn 1/u);
-    expect(await ask("tổng kết việc trễ tuần 9/12")).toMatch(/07\/12 đến 13\/12[\s\S]*- Thầy Nam: link Zoom muộn 1/u);
-    expect(await ask("tổng kết việc trễ tuần này")).toMatch(/21\/12 đến 27\/12[\s\S]*- Thầy Nam: báo cáo muộn 1/u);
-    expect(await ask("tổng kết việc trễ tuần 30/11")).toContain("không có việc nào");
-    await dm(t, GV, "tổng kết việc trễ tuần trước");
-    await t.flush();
+    expect(await ask("tổng kết việc trễ tuần trước", "tuần trước")).toMatch(/14\/12 đến 20\/12[\s\S]*- Cô Lan: báo cáo muộn 1/u);
+    expect(await ask("tổng kết việc trễ tuần 9/12", "9/12")).toMatch(/07\/12 đến 13\/12[\s\S]*- Thầy Nam: link Zoom muộn 1/u);
+    expect(await ask("tổng kết việc trễ tuần này", "tuần này")).toMatch(/21\/12 đến 27\/12[\s\S]*- Thầy Nam: báo cáo muộn 1/u);
+    expect(await ask("tổng kết việc trễ tuần 30/11", "30/11")).toContain("không có việc nào");
+    await told(t, GV, GV, "tổng kết việc trễ tuần trước", "lapses.week", { when: "tuần trước" });
     expect(textsTo(t, GV).join("\n")).not.toContain("báo cáo muộn");
   }, 120_000);
 });
@@ -123,15 +128,13 @@ describe("lapses-ledger: asking", () => {
     fact(t, "f-4", { person: GV2, rule: ZOOM, subject: "s-4", at: vnDate(2026, 12, 6, 19, 50) });
     fact(t, "f-5", { person: GV2, rule: REPORT, subject: "s-5", at: vnDate(2026, 11, 28, 22, 0) });
     fact(t, "f-6", { person: GV2, rule: REPORT, subject: "s-6", at: vnDate(2026, 12, 7, 22, 0), shadow: true });
-    await t.say(CONTROL, BQL, "tháng này GV nào trễ báo cáo nhiều?");
-    await t.flush();
+    await told(t, CONTROL, BQL, "tháng này GV nào trễ báo cáo nhiều?", "lapses.list", { period: "month", kind: "report-late", rank: true });
     const reply = textsTo(t, CONTROL).at(-1) ?? "";
     expect(reply).toMatch(/1\. .*: 2 việc \(báo cáo muộn 2\)/u);
     expect(reply).toMatch(/2\. .*: 1 việc \(báo cáo muộn 1\)/u);
     expect(reply).not.toContain("link Zoom");
 
-    await dm(t, GV, "tháng này GV nào trễ báo cáo nhiều?");
-    await t.flush();
+    await told(t, GV, GV, "tháng này GV nào trễ báo cáo nhiều?", "lapses.list", { period: "month", kind: "report-late", rank: true });
     const toGv = textsTo(t, GV).join("\n");
     expect(toGv).not.toContain("báo cáo muộn");
     expect(toGv).not.toContain("Điều 22");
@@ -144,11 +147,9 @@ describe("lapses-ledger: deciding", () => {
     fact(t, "f-a", { person: GV, rule: REPORT, subject: "s-1", at: vnDate(2026, 12, 17, 22, 0) });
     fact(t, "f-b", { person: GV, rule: ZOOM, subject: "s-2", at: vnDate(2026, 12, 18, 19, 50) });
     fact(t, "f-c", { person: GV2, rule: REPORT, subject: "s-3", at: vnDate(2026, 12, 16, 22, 0) });
-    await t.say(CONTROL, BQL, "danh sách lỗi tháng này");
-    await t.flush();
+    await told(t, CONTROL, BQL, "danh sách lỗi tháng này", "lapses.list", { period: "month" });
     const n = (factId: string): number => (db(t).prepare("SELECT n FROM f_lapses_ledger_items WHERE fact_id = ?").get(factId) as { n: number }).n;
-    await t.say(CONTROL, BQL, `xác nhận ${n("f-a")}, ${n("f-c")}; bỏ ${n("f-b")} vì mất điện`);
-    await t.flush();
+    await told(t, CONTROL, BQL, `xác nhận ${n("f-a")}, ${n("f-c")}; bỏ ${n("f-b")} vì mất điện`, "lapse.confirm", { numbers: [n("f-a"), n("f-c")], dismissNumbers: [n("f-b")], dismissReason: "mất điện" });
     const decisions = () => db(t).prepare("SELECT fact_id, decision, reason FROM p_linglot_lapse_decisions ORDER BY fact_id").all() as { fact_id: string; decision: string; reason: string }[];
     const said = [...textsTo(t, BQL), ...textsTo(t, CONTROL)];
     expect(said.filter((x) => x.includes("Đúng không ạ?"))).toEqual([]);

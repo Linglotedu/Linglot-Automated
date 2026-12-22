@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { vnDate, type MemberInfo } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, isTurn, messageOf, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, StudentStore } from "../../src/index.js";
 
 /**
@@ -13,6 +13,11 @@ const BOSS = "bql-ha";
 const TEACHER = "gv-lan";
 const NOBODY = "u-la";
 const CLASS = "B1.9";
+/** Says `text` as the boss types it; the scripted AI picks `action` for it, as the real one would. */
+async function tell(t: TestBot, text: string, action: string, args: Record<string, unknown> = {}): Promise<void> {
+  t.ai.reply((i) => isTurn(i) && messageOf(i) === text, calls(action, args));
+  await t.say(CONTROL, BOSS, text);
+}
 
 let tb: TestBot | undefined;
 afterEach(async () => {
@@ -41,7 +46,7 @@ function add(t: TestBot, name: string, who: string[], id = name): void {
 }
 const group = (t: TestBot, id: string) => t.bot.services.directory.group(id);
 const sync = async (t: TestBot): Promise<void> => {
-  await t.say(CONTROL, BOSS, "đồng bộ nhóm");
+  await tell(t, "đồng bộ nhóm", "registry.sync");
   await t.flush();
 };
 let n = 0;
@@ -89,7 +94,7 @@ describe("a plain name with somebody of the centre in the group", () => {
   it("is no proof for the staff group by its name alone: it vouches for nobody until somebody with a role is in it", async () => {
     const t = await start({ "GV LINGLOT ONLINE": [NOBODY, TEACHER], "B1.9 NHÓM CHÍNH": [TEACHER] });
     expect([group(t, "GV LINGLOT ONLINE")?.confirmed, group(t, "B1.9 NHÓM CHÍNH")?.confirmed]).toEqual([false, false]);
-    await t.say(CONTROL, BOSS, "thêm nhóm GV LINGLOT ONLINE");
+    await tell(t, "thêm nhóm GV LINGLOT ONLINE", "registry.addGroups", { name: "GV LINGLOT ONLINE" });
     await t.run(15 * 60_000);
     expect([group(t, "GV LINGLOT ONLINE")?.confirmed, group(t, "B1.9 NHÓM CHÍNH")?.confirmed]).toEqual([true, true]);
   });
@@ -175,7 +180,7 @@ describe("a general yes to the question", () => {
     expect(asked(t)).toEqual([expect.stringContaining("nhóm giáo viên chung của trung tâm không ạ?")]);
     await yes(t);
     expect(group(t, "GV LINGLOT ONLINE")?.confirmed).toBe(false);
-    await t.say(CONTROL, BOSS, "thêm nhóm GV LINGLOT ONLINE");
+    await tell(t, "thêm nhóm GV LINGLOT ONLINE", "registry.addGroups", { name: "GV LINGLOT ONLINE" });
     expect(group(t, "GV LINGLOT ONLINE")?.confirmed).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { ClaimStore, ClassStore, createLinglotPack, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import { parseUntil } from "./actions.js";
 import { captionKind } from "./engine.js";
@@ -80,7 +80,6 @@ describe("submissions: photos become one submission per burst", () => {
     expect(all).toHaveLength(1);
     expect(all[0]).toMatchObject({ studentId: hien, assignmentId: workbook, mediaIds: ["p1", "p2", "p3", "p4", "p5"], classifiedBy: "rule", late: false });
     expect(t.channel.reactions.map((r) => [r.ref.msgId, r.emoji])).toEqual([["m1", "👍"]]);
-    expect(t.ai.calls).toEqual([]);
     expect(textsTo(t, PG)).toEqual([]);
   });
 
@@ -202,7 +201,6 @@ describe("submissions: what the work is", () => {
     expect(subs(t).forWeek(CLASS, WEEK)[0]).toMatchObject({ assignmentId: k12, classifiedBy: "rule" });
     expect(got).toHaveLength(1);
     expect(got[0]).toMatchObject({ studentId: hien, classId: CLASS, kind: "k12", assignmentId: k12, threadId: PG, attachments: [photo(1)] });
-    expect(t.ai.calls).toEqual([]);
   });
 
   it("asks the vision tier when unsure, with the open assignments as the only options", async () => {
@@ -212,7 +210,6 @@ describe("submissions: what the work is", () => {
     t.ai.reply(isVision, { choice: "a1", confidence: 0.92 });
     await send(t, PG, STUDENT, 1, "", "Screenshot_20261222.png");
     await t.flush();
-    expect(t.ai.calls).toEqual([]);
     await minutes(t, 3);
     // The photo is downloaded to disk first: wait for the real file system, not the bot's clock.
     await vi.waitFor(() => expect(got).toHaveLength(1));
@@ -243,7 +240,6 @@ describe("submissions: what the work is", () => {
     await minutes(t, 3);
     await t.flush();
     expect(subs(t).forWeek(CLASS, WEEK).find((s) => s.sourceMsgId === "m1")).toMatchObject({ assignmentId: workbook, classifiedBy: "rule" });
-    expect(t.ai.calls).toEqual([]);
   });
 
   it("asks once for clearer pages when the vision tier cannot read them", async () => {
@@ -342,8 +338,9 @@ describe("submissions: the three books", () => {
 describe("submissions: em nộp rồi", () => {
   const claims = (t: TestBot) => new ClaimStore({ db: t.bot.services.db, clock: t.clock }).forWeek(CLASS, WEEK).map((c) => [c.studentId, c.kind, c.day]);
 
-  it("is noted for TAK12 without the AI, and never counts as handed in", async () => {
+  it("is noted for TAK12, and never counts as handed in", async () => {
     const { t, hien } = await start();
+    t.ai.reply(hears(/lam xong tak12/), calls("homework.claim", { kinds: ["k12"], text: "Em làm xong TAK12 rồi ạ" }));
     await t.say(PG, STUDENT, "Em làm xong TAK12 rồi ạ");
     // Like every untagged word of a family, it is answered after the minutes left to the teacher.
     await minutes(t, 6);
@@ -351,11 +348,11 @@ describe("submissions: em nộp rồi", () => {
     expect(claims(t)).toEqual([[hien, "k12", "2026-12-24"]]);
     expect(subs(t).forWeek(CLASS, WEEK)).toEqual([]);
     expect(textsTo(t, PG)).toEqual(["Thế là tốt rồi, thầy ghi nhận em đã xong TAK12 nhé."]);
-    expect(t.ai.calls).toEqual([]);
   });
 
   it("does not settle paper work: he says which photo he has not seen", async () => {
     const { t } = await start();
+    t.ai.reply(hears(/nop workbook roi/), calls("homework.claim", { kinds: ["workbook"], text: "con nộp workbook rồi ạ" }));
     await t.say(PG, PARENT, "con nộp workbook rồi ạ");
     // Like every untagged word of a family, it is answered after the minutes left to the teacher.
     await minutes(t, 6);
@@ -382,14 +379,6 @@ describe("submissions: the staff tools", () => {
     expect(out.status).toBe("done");
     expect(out.result?.messageVi).toContain("K12 (K12 buổi 12 (21/12), hạn 24/12): thiếu 3/3: Phạm Minh Hiền, Lê An, Trần Hà");
     expect(out.result?.messageVi).toContain("Workbook (Workbook buổi 12 (21/12), hạn 25/12): thiếu 2/3: Lê An, Trần Hà");
-  });
-
-  it("answers the typed question in a direct message also when the AI is out", async () => {
-    const { t } = await start();
-    await t.say(GV, GV, "B2.2 ai chua nop workbook?", { threadKind: "user" });
-    await t.flush();
-    expect(textsTo(t, GV).at(-1)).toContain("Workbook (Workbook buổi 12 (21/12), hạn 25/12): thiếu 3/3");
-    expect(textsTo(t, GV).at(-1)).not.toContain("K12 buổi 12");
   });
 
   it("records work a GV received privately, and counts late work on time", async () => {

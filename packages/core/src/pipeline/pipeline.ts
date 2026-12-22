@@ -485,8 +485,7 @@ export class Pipeline {
       const toHim = e.threadKind === "user" || e.mentions.includes(meId) || e.quote?.senderId === meId || named;
       const open = isFamilyPlace(cls) ? undefined : offered !== undefined && offered.until > now && !this.pending.has(key) ? offered : (toHim ? this.offeredHere(e, cls, allowed) : undefined) ?? this.approvalHere(e, toHim);
       const said = mode ?? (asked.rule !== undefined || works || open?.approval !== undefined ? "followup" : undefined);
-      // Two people are talking: only a command typed out, or the answer to a question he asked, is still his.
-      if (whom === "others" && asked.rule === undefined && !waiting && !answersPage) return;
+      // Two people are talking: it may still be for him ("dừng gửi" in the middle of it), so he reads it as overheard and judges.
       // One message, one answer: what a feature took is answered; called by name he may add what is still open.
       if (taken !== undefined && mode !== "direct" && mode !== "named") return;
       // A file on its own says nothing yet: on Zalo the words come in the next message, and then he answers once, with the file.

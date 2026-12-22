@@ -47,6 +47,7 @@ const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter(
 describe("management in a class group", () => {
   it("is carried out: a typed command runs, the result goes by DM, and nothing is said in front of the families", async () => {
     const t = await start();
+    t.ai.reply(hears(/dung gui/), calls("control.stopSending"));
     await t.say(MAIN, BQL, "@Linglot dừng gửi", TAG);
     await t.flush();
     expect(textsTo(t, MAIN)).toEqual([]);
@@ -104,10 +105,12 @@ describe("staff and others", () => {
 
   it("gives a renamed impostor nothing: identity is the Zalo id, never the display name", async () => {
     const t = await start();
+    t.ai.reply(hears(/dung gui/), calls("control.stopSending"));
     await t.say(CONTROL, "stranger", "@Linglot dừng gửi", { ...TAG, senderName: "Thu Hà" });
     await t.say(MAIN, "stranger", "@Linglot dừng gửi", { ...TAG, senderName: "Thu Hà" });
     await t.flush();
-    expect(textsTo(t, CONTROL).at(-1)).toContain("cần anh chị quản lý giao");
+    const direct = await t.bot.services.commands.run({ action: "control.stopSending", args: {}, requester: { kind: "person", zaloId: "stranger", threadId: CONTROL }, reason: "test" });
+    expect(direct.status).toBe("denied");
     expect(textsTo(t, MAIN)).toEqual([]);
     expect(t.channel.sent.some((m) => (m.text ?? "").startsWith("Đã dừng gửi"))).toBe(false);
   });
@@ -127,6 +130,7 @@ describe("staff and others", () => {
 describe("the guide", () => {
   it("gives an overview of what this person can do, and the details of one task", async () => {
     const t = await start();
+    t.ai.reply(hears(/^huong dan$/), calls("control.help")).reply(hears(/huong dan dung gui/), calls("control.help", { topic: "dừng gửi" }));
     await t.say(CONTROL, BQL, "hướng dẫn");
     await t.say(CONTROL, BQL, "hướng dẫn dừng gửi");
     await t.flush();

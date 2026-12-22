@@ -219,6 +219,8 @@ async function offerToKeep(ctx: Ctx, actx: ActionCtx, n: number, answerText: str
   }
   await ctx.pack.run({
     action: KEEP_ACTION,
+    // Whether to keep the answer for other families is asked on its own: the yes that sent the answer is not it.
+    ownQuestion: true,
     args: { classId: row.class_id, question: row.text.trim().slice(0, 500), answer: answerText.trim().slice(0, 1500), code: codeOf(n), days, by: who.zaloId, nonce: `keep:${codeOf(n)}` },
     requester: who,
     reason: `knowledge.keep ${codeOf(n)}`,

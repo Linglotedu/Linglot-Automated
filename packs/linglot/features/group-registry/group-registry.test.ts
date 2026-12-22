@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AlertEvent, type MachineConfig } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, isTurn, messageOf, type TestBot } from "@linglot/testkit/test-bot";
 import { createLinglotPack, type RosterEntry, type RosterSource, RosterNotConfigured } from "../../src/index.js";
 import { packMigrations } from "../../src/migrations.js";
 import { registryMigrations } from "./migrations.js";
@@ -10,6 +10,12 @@ import { REGISTRY_DEFAULTS } from "./settings.js";
 const CONTROL = "control";
 const BQL = "bql-lan";
 const FEATURE = "group-registry";
+
+/** Says `text` as a person types it; the scripted AI picks `action` for it, as the real one would. */
+async function tell(t: TestBot, text: string, action: string, args: Record<string, unknown> = {}, who = BQL, thread = CONTROL): Promise<void> {
+  t.ai.reply((i) => isTurn(i) && messageOf(i) === text, calls(action, args));
+  await t.say(thread, who, text);
+}
 
 /** A roster the tests edit: one list per class. */
 class FakeRoster implements RosterSource {
@@ -71,8 +77,8 @@ const GROUPS = [
 async function seed(t: TestBot): Promise<void> {
   roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Lê Bảo An");
   t.channel.groups = GROUPS.map((g) => ({ ...g, memberIds: [BQL, `u-${g.id}`] }));
-  await t.say(CONTROL, BQL, "nhập danh sách B2.2");
-  await t.say(CONTROL, BQL, "đồng bộ nhóm");
+  await tell(t, "nhập danh sách B2.2", "registry.importRoster", { classId: "B2.2" });
+  await tell(t, "đồng bộ nhóm", "registry.sync");
 }
 
 describe("group-registry: sync", () => {
@@ -131,13 +137,13 @@ describe("group-registry: sync", () => {
     const t = await start();
     t.channel.groups = GROUPS.map((g) => ({ ...g }));
     t.channel.disconnect();
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(dir().group("g-main")).toBeNull();
     t.channel.reconnect();
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(dir().group("g-main")).not.toBeNull();
     t.channel.groups = [];
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(dir().group("g-main")?.active).toBe(true);
   });
 
@@ -145,7 +151,7 @@ describe("group-registry: sync", () => {
     const t = await start();
     await seed(t);
     t.channel.groups = GROUPS.filter((g) => g.id !== "g-hien").map((g) => ({ ...g }));
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(dir().group("g-hien")?.active).toBe(false);
     expect(dir().group("g-main")?.active).toBe(true);
   });
@@ -192,7 +198,7 @@ describe("group-registry: renames and removals", () => {
     await seed(t);
     const other = students("B2.2").find((s) => s.name === "Nguyễn Na Uy")?.id as string;
     dir().classifyGroup("g-hien", { kind: "private", classId: "B2.2", subjectId: other, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name: "B2.2. Minh Hiền ạ" } });
     await t.run(0);
     expect(dir().group("g-hien")).toMatchObject({ subjectId: other, confirmed: true });
@@ -230,8 +236,8 @@ describe("group-registry: the question about unclear groups and the answers", ()
     const t = await start({ afternoon: true });
     roster.lists["B2.2"] = rows("Nguyễn Na Uy");
     t.channel.groups = [{ id: CONTROL, name: "Điều hành thử", memberCount: 2 }, ...Array.from({ length: 13 }, (_, i) => ({ id: `g-${i}`, name: `B2.2. Bạn Số${i}x`, memberCount: 3, memberIds: [BQL] }))];
-    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "nhập danh sách B2.2", "registry.importRoster", { classId: "B2.2" });
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     await t.run(3_600_000);
     await t.flush();
     const batch = sentTexts(t).find((x) => x.includes("Có 10 chỗ")) as string;
@@ -242,14 +248,14 @@ describe("group-registry: the question about unclear groups and the answers", ()
     const t = await start();
     roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Phạm Minh Hiếu");
     t.channel.groups = [{ id: CONTROL, name: "Điều hành thử", memberCount: 2 }, { id: "g-h", name: "B2.2. Hiền", memberCount: 3 }];
-    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "nhập danh sách B2.2", "registry.importRoster", { classId: "B2.2" });
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     const open = db().prepare("SELECT id, proposed_student_id AS s FROM f_group_registry_pending WHERE state = 'open'").get() as { id: number; s: string };
     expect(open.s).toBeTruthy();
     await t.say(CONTROL, BQL, `#G${open.id} sai`);
     expect(db().prepare("SELECT proposed_student_id AS s, rejected_json AS r FROM f_group_registry_pending WHERE id = ?").get(open.id)).toEqual({ s: null, r: JSON.stringify([open.s]) });
     // the next sync does not propose the rejected student again
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect((db().prepare("SELECT proposed_student_id AS s FROM f_group_registry_pending WHERE id = ?").get(open.id) as { s: string | null }).s).not.toBe(open.s);
     await t.say(CONTROL, BQL, `#G${open.id} là Minh Hiếu`);
     const hieu = students("B2.2").find((s) => s.name === "Phạm Minh Hiếu")?.id;
@@ -260,8 +266,8 @@ describe("group-registry: the question about unclear groups and the answers", ()
     const t = await start();
     roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Phạm Minh Hiếu");
     t.channel.groups = [{ id: CONTROL, name: "Điều hành thử", memberCount: 2 }, { id: "g-h", name: "B2.2. Hiền", memberCount: 3 }, { id: "g-x", name: "B2.2. Na", memberCount: 3 }];
-    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "nhập danh sách B2.2", "registry.importRoster", { classId: "B2.2" });
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     const pending = (id: string) => db().prepare("SELECT id, proposed_student_id AS s FROM f_group_registry_pending WHERE state = 'open' AND group_id = ?").get(id) as { id: number; s: string };
     const h = pending("g-h");
     await t.say(CONTROL, BQL, `#G${h.id} wrong`);
@@ -340,7 +346,7 @@ describe("group-registry: roster import", () => {
     const t = await start();
     await seed(t);
     roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Trần Gia Bảo");
-    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await tell(t, "nhập danh sách B2.2", "registry.importRoster", { classId: "B2.2" });
     await t.flush();
     expect(sentTexts(t).at(-1)).toMatch(/Đã cập nhật danh sách lớp B2\.2[\s\S]*Thêm: Trần Gia Bảo[\s\S]*Bỏ khỏi lớp: Lê Bảo An/u);
     expect(t.bot.services.asks.openAsks()).toEqual([]);
@@ -351,7 +357,7 @@ describe("group-registry: roster import", () => {
     const t = await start();
     await seed(t);
     roster.lists["B2.2"] = [{ name: "Nguyễn Na Uy", row: 9 }, ...rows("Phạm Minh Hiền", "Lê Bảo An").map((r) => ({ ...r, row: r.row + 10 }))];
-    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await tell(t, "nhập danh sách B2.2", "registry.importRoster", { classId: "B2.2" });
     await t.flush();
     expect(sentTexts(t).at(-1)).toContain("không có gì thay đổi");
   });
@@ -359,7 +365,7 @@ describe("group-registry: roster import", () => {
   it("only describes a later change in shadow mode: the first import applies, the second does not", async () => {
     const t = await start({ mode: "shadow" });
     roster.lists["B2.2"] = rows("Nguyễn Na Uy");
-    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await tell(t, "nhập danh sách B2.2", "registry.importRoster", { classId: "B2.2" });
     expect(students("B2.2")).toHaveLength(1);
     roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Trần Gia Bảo");
     await t.bot.services.commands.run({ action: "registry.importRoster", args: { classId: "B2.2" }, requester: { kind: "admin-page" }, reason: "test" });
@@ -369,7 +375,7 @@ describe("group-registry: roster import", () => {
   it("flags names that appear twice in a sheet", async () => {
     const t = await start();
     roster.lists["B2.2"] = rows("Lê Minh Trí", "Phạm Bảo An", "lê minh trí");
-    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await tell(t, "nhập danh sách B2.2", "registry.importRoster", { classId: "B2.2" });
     expect(students("B2.2")).toHaveLength(3);
     expect(alerts.some((a) => a.key.startsWith("registry-duplicate:B2.2:"))).toBe(true);
   });
@@ -377,7 +383,7 @@ describe("group-registry: roster import", () => {
   it("asks for the class's spreadsheet and does nothing without a Google key or sheets", async () => {
     tb = await createTestBot({ bilingual: true, pack: createLinglotPack(), modes: { [FEATURE]: "auto" }, heartbeatMs: HEARTBEAT_MS });
     tb.bot.services.directory.grantRole(BQL, "bql");
-    await tb.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await tell(tb, "nhập danh sách B2.2", "registry.importRoster", { classId: "B2.2" });
     await tb.flush();
     expect(sentTexts(tb).at(-1)).toMatch(/Lớp B2\.2 chưa có bảng tính.*link bảng tính/u);
     expect(db().prepare("SELECT COUNT(*) AS n FROM p_linglot_students").get()).toEqual({ n: 0 });
@@ -403,8 +409,8 @@ describe("group-registry: reading members without a burst of calls to Zalo", () 
     const reads: string[] = [];
     const real = t.channel.groupMembers.bind(t.channel);
     t.channel.groupMembers = (id: string) => (reads.push(id), real(id));
-    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "nhập danh sách B2.2", "registry.importRoster", { classId: "B2.2" });
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(reads).toHaveLength(2);
     await t.run(10 * 60_000);
     expect(reads).toHaveLength(4);
@@ -432,7 +438,7 @@ describe("group-registry: roles in private groups", () => {
     await t.run(0);
     expect(db().prepare("SELECT text FROM messages WHERE sender_id = 'u-parent'").get()).toEqual({ text: null });
     t.channel.groups = GROUPS.map((g) => (g.id === "g-hien" ? { ...g, memberCount: 4 } : { ...g }));
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(dir().memberRole("g-hien", "u-student")).toMatchObject({ role: "hs", confidence: 0.8, confirmed: false });
     expect(dir().memberRole("g-hien", "u-parent")).toBeNull();
   });
@@ -443,7 +449,7 @@ describe("group-registry: roles in private groups", () => {
     t.channel.deliver({ threadId: "g-hien", senderId: "u-parent", text: "Cô ơi hôm nay cháu ốm, xin nghỉ ạ" });
     await t.run(0);
     t.channel.groups = GROUPS.map((g) => (g.id === "g-hien" ? { ...g, memberCount: 4 } : { ...g }));
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(dir().memberRole("g-hien", "u-parent")).toMatchObject({ role: "ph", confidence: 0.75 });
   });
 
@@ -452,7 +458,7 @@ describe("group-registry: roles in private groups", () => {
     dir().setMemberRole("g-hien", "u-student", { role: "ph", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
     t.channel.members.set("g-hien", [{ id: "u-student", displayName: "Minh Hiền", isSelf: false }]);
     t.channel.groups = GROUPS.map((g) => (g.id === "g-hien" ? { ...g, memberCount: 4 } : { ...g }));
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(dir().memberRole("g-hien", "u-student")).toMatchObject({ role: "ph", confirmed: true });
   });
 });
@@ -461,7 +467,7 @@ describe("group-registry: control-room commands", () => {
   it("lists the groups that are waiting, and the ones no rule recognized", async () => {
     const t = await start();
     await seed(t);
-    await t.say(CONTROL, BQL, "nhóm chưa khớp");
+    await tell(t, "nhóm chưa khớp", "registry.listUnmatched");
     await t.flush();
     const text = sentTexts(t).at(-1) as string;
     expect(text).toContain(`${codeFor("g-an")} "B2.2. Mi An" chưa khớp bạn nào trong lớp B2.2`);
@@ -472,7 +478,7 @@ describe("group-registry: control-room commands", () => {
   it("refuses the commands to people without a role", async () => {
     const t = await start();
     t.channel.groups = GROUPS.map((g) => ({ ...g }));
-    await t.say(CONTROL, "nobody", "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync", {}, "nobody");
     expect(dir().group("g-main")).toBeNull();
   });
 });

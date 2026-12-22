@@ -1,11 +1,18 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { vnDate } from "@linglot/core";
+import type { AiInput } from "@linglot/core";
+import { hears, resultsOf } from "@linglot/testkit/test-bot";
+
 import { AN, addKey, CLASS, GV, isRead, KEY_24, lastPicture, markingBot, MINH, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
 
 /**
  * A marked page goes to the teacher group 30 minutes after the last photo, answer or key, never to a private group; a family hears
  * the mark only after a teacher passed the page on; two hours without that bring one reminder; before the start it is a draft.
  */
+
+/** Asks for the tool and then only nods: these tools answer in the teachers' group themselves. */
+const NOD = "Dạ ạ.";
+const does = (action: string, args: Record<string, unknown>) => (i: AiInput): unknown => (resultsOf(i).some((r) => r.action === action) ? { reply: NOD } : { tools: [{ action, args }] });
 
 let w: Marking | undefined;
 afterEach(async () => {
@@ -214,6 +221,7 @@ describe("what a student sends after the marking is the teachers'", () => {
     expect(pictures(w, TEACHERS)).toHaveLength(1);
     expect(textsTo(t, TEACHERS)[1]).toContain("vừa gửi thêm ảnh bài Workbook, nhắn “Workbook em bổ sung ạ”. Bài này chấm xong rồi nên em giữ nguyên");
     const line = (t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE idempotency_key LIKE 'grading:late-photo:%'").get() as { id: string }).id;
+    t.ai.reply(hears(/cham lai bai nay/), does("grading.regrade", { student: "Minh" }));
     await t.say(TEACHERS, GV, "chấm lại bài này", { quote: { msgId: line, senderId: "fake-account" } });
     await until(w, 22, 11, 25);
     expect(gradings(w).get(sent?.id ?? "")?.state).toBe("superseded");
@@ -323,8 +331,11 @@ describe("a teacher corrects", () => {
     await until(m, 22, 10, 32);
     return m;
   };
-  const reply = (m: Marking, text: string): Promise<void> =>
-    m.t.say(TEACHERS, GV, text, { quote: { msgId: lastPicture(m.t, TEACHERS), senderId: "fake-account" } });
+  /** A teacher's word on the picture; the scripted AI takes it to the tool as the correction (the words as typed). */
+  const reply = (m: Marking, text: string): Promise<void> => {
+    m.t.ai.reply(hears(new RegExp(`^${text.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gu, "d").toLowerCase()}$`, "u")), does("grading.correct", { text }));
+    return m.t.say(TEACHERS, GV, text, { quote: { msgId: lastPicture(m.t, TEACHERS), senderId: "fake-account" } });
+  };
 
   it("by replying to the picture: changed at once, drawn again in the group, the mark recorded, and it waits to be passed on again", async () => {
     w = await start({ "2/4": { answer: "went" } });
@@ -333,7 +344,7 @@ describe("a teacher corrects", () => {
     expect(latest(w, w.minh)?.state).toBe("returned");
     await reply(w, "bài 2 câu 4 đúng");
     await until(w, 22, 10, 35);
-    const said = textsTo(t, TEACHERS);
+    const said = textsTo(t, TEACHERS).filter((x) => x !== NOD);
     expect(said).toHaveLength(2);
     expect(said[1]).toContain("Dạ em sửa bài của Đỗ Đức Minh rồi ạ: bài 2 câu 4 đúng, điểm 9 thành 10.");
     expect(said[1]).toContain("“trang 24 sách Prepare 5 bài 2 câu 4 chấp nhận cả went”");
@@ -353,6 +364,7 @@ describe("a teacher corrects", () => {
     await until(w, 22, 10, 34);
     expect(textsTo(t, TEACHERS)).toHaveLength(1);
     expect(latest(w, w.minh)?.score).toBe(10);
+    t.ai.reply(hears(/minh bai 1 cau 3 sai/), does("grading.correct", { text: "Minh bài 1 câu 3 sai, đáp án là ate" }));
     await t.say(TEACHERS, GV, "Minh bài 1 câu 3 sai, đáp án là ate", { mentions: ["fake-account"] });
     await until(w, 22, 10, 36);
     expect(textsTo(t, TEACHERS)[1]).toContain("bài 1 câu 3 sai (đáp án ate), điểm 10 thành 9.");
@@ -375,6 +387,7 @@ describe("a teacher corrects", () => {
   it("takes work to mark by hand: nobody is reminded of it", async () => {
     w = await start();
     const { t } = w;
+    t.ai.reply(hears(/bai minh de chi cham tay/), does("grading.hold", { student: "Minh" }));
     await t.say(TEACHERS, GV, "Bài Minh để chị chấm tay", { mentions: ["fake-account"] });
     await until(w, 22, 14, 0);
     expect(latest(w, w.minh)?.state).toBe("held");

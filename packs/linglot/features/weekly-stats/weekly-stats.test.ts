@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore, type LinglotEmit, type LinglotEvents } from "../../src/index.js";
 import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
 import { parseCorrection, parseEdit } from "./edits.js";
@@ -311,6 +311,7 @@ describe("weekly-stats: marks are missing", () => {
 
     const b = await start({ marked: false });
     await until(b.t, 28, 11, 2);
+    b.t.ai.reply(hears(/thong ke b2\.2 dang roi/), calls("stats.seen", { classId: CLASS }));
     await b.t.say(CONTROL, BQL, "thống kê B2.2 đăng rồi");
     await until(b.t, 28, 13, 0);
     expect(asks(b.t)).toHaveLength(1);

@@ -53,6 +53,8 @@ export type CommandInput = {
    * approval has given it: nobody is asked twice. Holds for what the action runs itself on their behalf.
    */
   agreed?: boolean;
+  /** A new question of its own: a yes given earlier, to the command that runs this one, is no yes to it. */
+  ownQuestion?: boolean;
   /** The photos and files the person's message is about (`ActionCtx.attachments`). */
   attachments?: AttachmentRef[];
 };
@@ -332,7 +334,7 @@ export class CommandBus {
         return this.finish(cmd, correlationId, "error", say({ vi: "{{Me}} chưa xác định được người duyệt.", en: "I could not work out who should approve this." }));
       }
       const who = cmd.requester.kind === "person" ? cmd.requester : undefined;
-      const said = who !== undefined && (cmd.agreed === true || agreedBy.getStore() === who.zaloId);
+      const said = who !== undefined && cmd.ownQuestion !== true && (cmd.agreed === true || agreedBy.getStore() === who.zaloId);
       if (spec && !(said && this.deps.ask?.mayApprove?.(spec, who.zaloId, who.threadId) === true)) return this.openApproval(cmd, def, args, key, spec, correlationId);
     }
 

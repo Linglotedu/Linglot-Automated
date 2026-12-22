@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, DigestReads, ScoreStore, StudentStore, WeekStore } from "../../src/index.js";
 import { scoresCaptureMigrations } from "./migrations.js";
 import { parseEntries, resolveName, scoreFor } from "./parse.js";
@@ -179,6 +179,7 @@ describe("scores-capture: scores the GV types", () => {
 
   it("takes the exact typed form “K12 B2.2: …” in the control group, and only numbers the person wrote", async () => {
     const { t } = await start();
+    t.ai.reply(hears(/^k12 b2\.2:/), calls("scores.enter", { classId: CLASS, kind: "k12", scores: "Trần Minh 18/20, Lê Văn Minh 9/20" }));
     await t.say("control", GV, "K12 B2.2: Trần Minh 18/20, Lê Văn Minh 9/20");
     await t.flush();
     expect(textsTo(t, "control").join("\n")).toContain("điểm TAK12 lớp B2.2 (tuần 21/12–27/12): Trần Minh 18/20, Lê Văn Minh 9/20");

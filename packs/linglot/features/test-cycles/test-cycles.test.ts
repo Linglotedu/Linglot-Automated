@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, ExamStore, SessionCalendar, StudentStore, TeacherTasks } from "../../src/index.js";
 import { testCyclesMigrations } from "./migrations.js";
 
@@ -133,6 +133,7 @@ describe("test-cycles: the end of the course", () => {
     // A week after the reminder, the day before the exam: is the paper ready?
     await at(t, 2026, 12, 28);
     expect(to(t, TEACHERS).at(-1)).toContain("ngày mai (29/12) lớp B1.9 thi cuối kỳ");
+    t.ai.reply(hears(/b1\.9 da thu xong/), calls("fees.collected", { classId: "B1.9" }));
     await t.say(CONTROL, GV, "B1.9 đã thu xong");
     await t.flush();
     await t.say(CONTROL, BQL, "B1.9 đã thu xong");

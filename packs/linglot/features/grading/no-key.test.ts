@@ -49,6 +49,7 @@ describe("the teachers say there is no key", () => {
     const m = await asked();
     const { t } = m;
     const id = (t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE idempotency_key LIKE 'answer-keys:ask:%'").get() as { id: string }).id;
+    t.ai.reply(hears(/khong co dap an dau em/), calls("key.none"));
     await t.say(TEACHERS, GV, "không có đáp án đâu em, em tự chấm đi", quote ? { quote: { msgId: id, senderId: "fake-account" } } : {});
     await until(m, 22, 10, 45);
     const texts = textsTo(t, TEACHERS);
@@ -133,6 +134,7 @@ describe("the teachers say there is no key", () => {
     expect(texts.filter((x) => x.includes("Em giải: bài 1: 1 a1, 2 a2, 3 a3, 4 a4, 5 a5; bài 2: 1 b1, 2 b2, 3 b3, 4 zz, 5 b5. Sai câu nào"))).toHaveLength(1);
     expect([latest(m)?.score, ofAn(m)?.score]).toEqual([9, 9]);
     const quote = (m.t.bot.services.db.prepare("SELECT o.sent_msg_id AS id FROM outbox o JOIN f_grading_page_msgs p ON p.send_key = o.idempotency_key WHERE p.grading_id = ?").get(latest(m)?.id) as { id: string }).id;
+    m.t.ai.reply(hears(/^bai 2 cau 4 dung$/), calls("grading.correct", { text: "bài 2 câu 4 đúng" }));
     await m.t.say(TEACHERS, GV, "bài 2 câu 4 đúng", { quote: { msgId: quote, senderId: "fake-account" } });
     await until(m, 22, 11, 30);
     expect(textsTo(m.t, TEACHERS).some((x) => x.includes("Đáp án em tự giải cũng sửa theo rồi ạ"))).toBe(true);
@@ -145,6 +147,7 @@ describe("the teachers say there is no key", () => {
   it("takes “bài 2 câu 4 là b4” as a correction of his answers, and leaves work a teacher corrected", async () => {
     const m = await both();
     m.ctx.pack.gradings.correct(ofAn(m)?.id ?? "", { kind: "score", score: 6 }, GV);
+    m.t.ai.reply(hears(/bai 2 cau 4 la b4/), calls("key.fix", { exercise: "2", item: "4", change: "answers", answer: "b4" }));
     await m.t.say(TEACHERS, GV, "bài 2 câu 4 là b4", { mentions: ["fake-account"] });
     await until(m, 22, 11, 30);
     expect(textsTo(m.t, TEACHERS).some((x) => x.includes("zz → b4"))).toBe(true);

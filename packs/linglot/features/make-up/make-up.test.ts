@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, silent, type TestBot } from "@linglot/testkit/test-bot";
 import { Attendance, ClassStore, createLinglotPack, Families, MakeUpStore, NoticeStore, SessionCalendar, StudentStore, type SheetsPort } from "../../src/index.js";
 import { makeUpMigrations } from "./migrations.js";
 
@@ -97,10 +97,13 @@ describe("make-up: two lessons missed in a row", () => {
     expect(to(t, CONTROL)).toHaveLength(1);
     expect(to(t, TEACHERS)).toEqual([]);
     // A teacher cannot order it.
+    t.ai.reply(hears(/khoi kem 3 buoi/), calls("makeup.order", { student: "Khôi", lessons: 3 }));
     await says(t, CONTROL, GV, "Khôi kèm 3 buổi");
     expect(makeups.ofStudent(ids[0])[0]?.state).toBe("asked");
 
+    t.ai.reply(hears(/^2 buoi em nhe/), calls("makeup.order", { student: "Khôi", lessons: 2 }));
     await says(t, CONTROL, BQL, "2 buổi em nhé");
+    await says(t, CONTROL, BQL, "ok");
     expect(t.channel.sentLog.filter((l) => l.message.threadId === CONTROL).at(-1)?.message.text).toContain("giao nhóm giáo viên lớp B1.9 kèm bạn Phạm Minh Khôi 2 buổi");
     expect(to(t, TEACHERS)).toHaveLength(1);
     expect(to(t, TEACHERS)[0]).toContain("duyệt kèm bù 2 buổi cho bạn Phạm Minh Khôi");
@@ -111,14 +114,17 @@ describe("make-up: two lessons missed in a row", () => {
     expect(to(t, TEACHERS)).toHaveLength(1);
     await at(t, 24, 9, 0);
     expect(to(t, TEACHERS).at(-1)).toContain("bạn Phạm Minh Khôi: còn 2 buổi");
+    t.ai.reply(hears(/mai co kem khoi/), silent);
     await says(t, TEACHERS, GV, "mai cô kèm Khôi nhé");
     expect(makeups.ofStudent(ids[0])[0]?.given).toHaveLength(0);
+    t.ai.reply(hears(/da kem khoi buoi 3/), calls("makeup.done", { student: "Khôi", session: 3 }));
     await says(t, TEACHERS, GV, "đã kèm Khôi buổi 3 rồi em");
     expect(to(t, TEACHERS).at(-1)).toContain("đã kèm buổi 3, còn 1 buổi nữa");
     await says(t, TEACHERS, GV, "đã kèm Khôi buổi 3 rồi em");
     expect(makeups.ofStudent(ids[0])[0]?.given).toHaveLength(1);
     await at(t, 28, 9, 0);
     expect(to(t, TEACHERS).at(-1)).toContain("bạn Phạm Minh Khôi: còn 1 buổi");
+    t.ai.reply(hears(/co kem buoi 4 roi/), calls("makeup.done", { session: 4 }));
     await says(t, TEACHERS, GV, "cô kèm buổi 4 rồi");
     expect(to(t, TEACHERS).at(-1)).toContain("kèm đủ rồi");
     const n = to(t, TEACHERS).length;
@@ -138,7 +144,9 @@ describe("make-up: two lessons missed in a row", () => {
     expect(to(t, CONTROL)).toHaveLength(1);
     expect(to(t, CONTROL)[0]).toContain("bạn Nguyễn Bảo An nghỉ 2 buổi liền");
     expect(to(t, CONTROL)[0]).toContain("- buổi 3 (15/12): Unit 4\n- buổi 4 (18/12): Unit 5");
+    t.ai.reply(hears(/an khong kem/), calls("makeup.order", { student: "An", lessons: 0 }));
     await says(t, CONTROL, BQL, "An không kèm");
+    await says(t, CONTROL, BQL, "ok");
     expect(makeups.ofStudent(ids[1]).map((m) => m.state)).toEqual(["declined"]);
     expect(to(t, TEACHERS)).toEqual([]);
     // The family says An stays home on Tuesday too, and nobody reports that lesson: three in a row, one of them new.

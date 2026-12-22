@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { vnDate, type AlertEvent } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, isTurn, messageOf, type TestBot } from "@linglot/testkit/test-bot";
 import { createLinglotPack, Families, RosterNotConfigured, type RosterEntry, type RosterSource } from "../../src/index.js";
 import { groupRegistry } from "./index.js";
 import { REGISTRY_DEFAULTS, registrySettingsSchema } from "./settings.js";
@@ -8,6 +8,12 @@ import { REGISTRY_DEFAULTS, registrySettingsSchema } from "./settings.js";
 const CONTROL = "control";
 const BQL = "bql-lan";
 const FEATURE = "group-registry";
+
+/** Says `text` as a person types it; the scripted AI picks `action` for it, as the real one would. */
+async function tell(t: TestBot, text: string, action: string, args: Record<string, unknown> = {}, who = BQL, thread = CONTROL): Promise<void> {
+  t.ai.reply((i) => isTurn(i) && messageOf(i) === text, calls(action, args));
+  await t.say(thread, who, text);
+}
 
 class FakeRoster implements RosterSource {
   lists: Record<string, RosterEntry[]> = {};
@@ -59,8 +65,8 @@ const sentTexts = (t: TestBot): string[] => t.channel.sent.filter((m) => m.threa
 async function setup(t: TestBot, groups: { id: string; name: string; memberCount: number }[], names = NAMES): Promise<void> {
   roster.lists["B2.2"] = rows(...names);
   t.channel.groups = [CTRL, ...groups].map((g) => ({ ...g, memberIds: [BQL, `u-${g.id}`] }));
-  await t.say(CONTROL, BQL, "nhập danh sách B2.2");
-  await t.say(CONTROL, BQL, "đồng bộ nhóm");
+  await tell(t, "nhập danh sách B2.2", "registry.importRoster", { classId: "B2.2" });
+  await tell(t, "đồng bộ nhóm", "registry.sync");
 }
 const hien = { id: "g-hien", name: "B2.2. Minh Hiền", memberCount: 3 };
 
@@ -79,7 +85,7 @@ describe("review fixes: renames of a group", () => {
     expect(kindOf("g-hien")).toBe("moved");
     // The next readings do not settle it either; a person's word does.
     for (const g of t.channel.groups) if (g.id === "g-hien") g.name = "B2.2. Na Uy";
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(dir().group("g-hien")?.confirmed).toBe(false);
     await t.say(CONTROL, BQL, `${codeFor("g-hien")} đúng`);
     expect(families.familyOf(idOf("Nguyễn Na Uy"))).toEqual({ threadId: "g-hien", classId: "B2.2" });
@@ -126,12 +132,12 @@ describe("review fixes: renames of a group", () => {
     await t.run(0);
     expect(dir().group("g-hien")).toMatchObject({ classId: "B2.2", subjectId: confirmed?.subjectId, confirmed: true });
     expect(kindOf("g-hien")).toBe("moved");
-    await t.say(CONTROL, BQL, "nhóm chưa khớp");
+    await tell(t, "nhóm chưa khớp", "registry.listUnmatched");
     await t.flush();
     expect(sentTexts(t).at(-1)).toContain('nhóm "B2.3. Minh Hiền" vừa đổi tên, trước là nhóm riêng của Phạm Minh Hiền lớp B2.2');
     // "sai": stays in B2.2 and is not asked again for the same name
     await t.say(CONTROL, BQL, `${codeFor("g-hien")} sai`);
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(db().prepare("SELECT COUNT(*) AS n FROM f_group_registry_pending WHERE group_id = 'g-hien' AND state = 'open'").get()).toEqual({ n: 0 });
     expect(dir().group("g-hien")?.classId).toBe("B2.2");
     // a new rename asks again; "đúng" moves the class
@@ -171,11 +177,11 @@ describe("review fixes: round 2", () => {
     const t = await start();
     const g = Array.from({ length: 8 }, (_, i) => ({ id: `g-${i}`, name: `Nhóm ${i}`, memberCount: 3 }));
     t.channel.groups = [CTRL, ...g];
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     t.channel.groups = [CTRL, ...g.slice(0, 4)];
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     t.channel.groups = [CTRL, ...g];
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(alerts.filter((a) => a.key.startsWith("registry-mass-removal")).map((a) => [a.key, a.level])).toEqual([["registry-mass-removal", "warn"], ["registry-mass-removal-over", "info"]]);
     // the real alert store keeps both (a lower level on the same key within an hour would only count as a repeat)
     const stored = db().prepare("SELECT key FROM alerts WHERE key LIKE 'registry-mass-removal%' ORDER BY id").all();
@@ -202,7 +208,7 @@ describe("review fixes: leavers and the bot's own matches", () => {
     expect(students("B2.2").find((s) => s.name === "Trần Bảo An")?.id).not.toBe(lê);
     expect(dir().group("g-bao")?.subjectId).toBe(lê);
     expect(kindOf("g-bao")).toBe("leaver");
-    await t.say(CONTROL, BQL, "nhóm chưa khớp");
+    await tell(t, "nhóm chưa khớp", "registry.listUnmatched");
     await t.flush();
     expect(sentTexts(t).at(-1)).toContain('bạn Lê Bảo An rời lớp B2.2, nhóm "B2.2. Bảo An" giữ hay đóng?');
     await t.say(CONTROL, BQL, `${codeFor("g-bao")} đóng`);
@@ -269,12 +275,12 @@ describe("review fixes: shadow, batches and guards", () => {
     const t = await start();
     const g = Array.from({ length: 8 }, (_, i) => ({ id: `g-${i}`, name: `Nhóm ${i}`, memberCount: 3 }));
     t.channel.groups = [CTRL, ...g];
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     t.channel.groups = [CTRL, ...g.slice(0, 4)];
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(dir().group("g-7")?.active).toBe(true);
     expect(alerts.some((a) => a.key === "registry-mass-removal" && a.level === "warn")).toBe(true);
-    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(dir().group("g-7")?.active).toBe(false);
     expect(dir().group("g-3")?.active).toBe(true);
   });
@@ -282,7 +288,7 @@ describe("review fixes: shadow, batches and guards", () => {
   it("reads 'nhập danh sách IE9' with the class pattern shared with the rest of the pack", async () => {
     const t = await start();
     roster.lists["IE9"] = rows("Trần Mai Anh");
-    await t.say(CONTROL, BQL, "nhập danh sách ie9");
+    await tell(t, "nhập danh sách ie9", "registry.importRoster", { classId: "ie9" });
     expect((db().prepare("SELECT class_id FROM p_linglot_students").get() as { class_id: string }).class_id).toBe("IE9");
   });
 });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
+import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type Mode } from "@linglot/core";
+import { calls, createTestBot, hears, isTurn, messageOf, resultsOf, type TestBot } from "@linglot/testkit/test-bot";
 import { workingMinutesBetween } from "../../src/conversation/handoff.js";
 import { ClassStore, createLinglotPack, DigestReads, Families, NO_END, StudentStore, type LinglotEvents } from "../../src/index.js";
 import { needsAnswer } from "./engine.js";
@@ -63,6 +63,20 @@ const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter(
 const run = (t: TestBot, action: string, zaloId: string, threadId: string, args: Record<string, unknown>) =>
   t.bot.services.commands.run({ action, args, requester: { kind: "person", zaloId, threadId }, reason: "test" });
 const dm = (t: TestBot, from: string, text: string) => t.say(from, from, text, { threadKind: "user" });
+/** Says `text` in a direct message; the scripted AI picks `action` with `args` and says what the tool answered, whether it did the thing or refused. */
+async function told(t: TestBot, from: string, text: string, action: string, args: Record<string, unknown>): Promise<void> {
+  t.ai.reply((i) => isTurn(i) && messageOf(i).includes(text), (i: AiInput) => {
+    const last = resultsOf(i).filter((r) => r.action === action).at(-1);
+    return last === undefined ? { tools: [{ action, args }] } : { reply: last.text };
+  });
+  await dm(t, from, text);
+}
+/** "#H1 …": the answer to a routed question, which the AI turns into `handoff.answer`. */
+async function answerCase(t: TestBot, from: string, code: number, words: string): Promise<void> {
+  await told(t, from, `#H${code} ${words}`, "handoff.answer", { code, text: words });
+  await t.flush();
+  await dm(t, from, "ok"); // free words are read back first
+}
 const QUESTION = "Thứ 6 này cô có dạy bù buổi nghỉ không ạ?";
 
 describe("a routed question and its answer (scenarios §8.E)", () => {
@@ -77,7 +91,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(ask).toContain("nhóm riêng của Phạm Minh Hiền (lớp B2.2)");
 
     const words = "Có nhé, thứ 6 lớp học bù lúc 20h, các con nhớ chuẩn bị Unit 5!";
-    await dm(t, GV, `#H1 ${words}`);
+    await answerCase(t, GV, 1, words);
     await t.flush();
     const relayed = textsTo(t, PG);
     expect(relayed).toHaveLength(1);
@@ -85,8 +99,10 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(relayed[0]).toMatch(/^Dạ thầy cô lớp B2\.2 nhắn /u);
     expect(textsTo(t, GV).at(-1)).toContain("đã gửi lời");
 
-    // Answered once: a second answer is not relayed.
-    await dm(t, GV, "#H1 À quên, 20h30 nhé");
+    // Answered once: a second answer is not relayed. (The offer to keep the first answer is declined first: it waits for its own yes.)
+    await t.say(GV, GV, "không", { threadKind: "user" });
+    await t.flush();
+    await answerCase(t, GV, 1, "À quên, 20h30 nhé");
     await t.flush();
     expect(textsTo(t, PG)).toHaveLength(1);
     expect(textsTo(t, GV).at(-1)).toContain("đã được trả lời");
@@ -97,7 +113,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await run(t, "family.notice", PARENT, PG, { kind: "question", text: QUESTION });
     await t.flush();
     const words = "Có nhé, thứ 6 lớp học bù lúc 20h";
-    await dm(t, GV, `#H1 ${words}`);
+    await answerCase(t, GV, 1, words);
     await t.flush();
     const offers = (who: string): string[] => textsTo(t, who).filter((x) => x.includes("lưu câu này"));
     expect(offers(GV)).toHaveLength(1);
@@ -109,7 +125,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     const notes = t.bot.services.db.prepare("SELECT text, class_id, audience, expires_at FROM p_linglot_notes").all();
     expect(notes).toEqual([{ text: `${QUESTION} → ${words}`, class_id: CLASS, audience: "family", expires_at: vnDate(2027, 3, 23, 0, 0).toISOString() }]);
     // A second answer to the same code is not relayed, and nothing is offered again.
-    await dm(t, GV, "#H1 À quên, 20h30 nhé");
+    await answerCase(t, GV, 1, "À quên, 20h30 nhé");
     await t.flush();
     expect(offers(GV)).toHaveLength(1);
   });
@@ -125,7 +141,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     classes.upsert(CLASS, { gvId: "gv-new" }, "test");
     s.directory.grantRole(GV, "gv", { classId: "B1.7" }); // still a GV, of another class
     // Checked again at the answer, before any re-routing: the former GV's answer is refused.
-    await dm(t, GV, "#H1 Không có đâu");
+    await answerCase(t, GV, 1, "Không có đâu");
     await t.flush();
     expect(textsTo(t, PG)).toEqual([]);
     expect(textsTo(t, GV).at(-1)).toContain("gửi cho người khác");
@@ -133,7 +149,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await bus.emit("class.changed", { classId: CLASS, fields: ["gvId"], by: "test" });
     await t.flush();
     expect(textsTo(t, "gv-new").join("\n")).toContain("#H1");
-    await dm(t, "gv-new", "#H1 Có nhé, thứ 6 lúc 20h");
+    await answerCase(t, "gv-new", 1, "Có nhé, thứ 6 lúc 20h");
     await t.flush();
     expect(textsTo(t, PG)).toHaveLength(1);
   });
@@ -142,7 +158,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     const { t } = await start();
     t.bot.services.directory.grantRole("gv-other", "gv", { classId: "B1.7" });
     await run(t, "family.notice", PARENT, PG, { kind: "question", text: QUESTION });
-    await dm(t, "gv-other", "#H1 Không có đâu");
+    await answerCase(t, "gv-other", 1, "Không có đâu");
     await t.flush();
     expect(textsTo(t, PG)).toEqual([]);
     expect(textsTo(t, "gv-other").at(-1)).toContain("gửi cho người khác");
@@ -153,7 +169,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await run(t, "family.notice", PARENT, PG, { kind: "question", text: QUESTION });
     await t.flush();
     await t.run(45 * MIN);
-    await dm(t, GV, "#H1 Có, thứ 6 20h.");
+    await answerCase(t, GV, 1, "Có, thứ 6 20h.");
     await t.flush();
     expect(textsTo(t, PG)).toEqual([]);
     expect(textsTo(t, GV).at(-1)).toContain("07:00 23/12");
@@ -181,7 +197,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await t.flush();
     expect(textsTo(t, CONTROL)).toHaveLength(1);
     // The management may answer it too.
-    await dm(t, BQL, "#H1 Dạ có ạ, thứ 6 lúc 20h.");
+    await answerCase(t, BQL, 1, "Dạ có ạ, thứ 6 lúc 20h.");
     await t.flush();
     expect(textsTo(t, PG).at(-1)).toMatch(/^Dạ cô phụ trách nhắn .*“Dạ có ạ, thứ 6 lúc 20h\.”$/u);
   });
@@ -199,7 +215,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await t.flush();
     expect(textsTo(t, BQL)).toEqual([]);
     // Then BQL (or the GV, out of habit) types an answer to the code: it is not relayed, and they are told why.
-    await dm(t, BQL, "#H1 Dạ không có buổi bù ạ.");
+    await answerCase(t, BQL, 1, "Dạ không có buổi bù ạ.");
     await t.flush();
     expect(textsTo(t, PG)).toHaveLength(before);
     expect(textsTo(t, BQL).at(-1)).toContain("đã có người trả lời trực tiếp");
@@ -213,12 +229,12 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await t.run(5 * MIN);
     await t.say(PG, "fake-account", "Dạ có chị ạ, thứ 6 20h.", { fromSelf: true });
     await t.run(MIN);
-    await dm(t, GV, "#H1 Có nhé, thứ 6 lúc 20h");
+    await answerCase(t, GV, 1, "Có nhé, thứ 6 lúc 20h");
     await t.flush();
     expect(textsTo(t, PG)).toHaveLength(before);
     expect(textsTo(t, GV).at(-1)).toContain("đã có người trả lời trực tiếp");
     // Asked again: still the same answer, still nothing relayed.
-    await dm(t, GV, "#H1 Có nhé");
+    await answerCase(t, GV, 1, "Có nhé");
     await t.flush();
     expect(textsTo(t, PG)).toHaveLength(before);
     expect(textsTo(t, GV).at(-1)).toContain("đã có người trả lời trực tiếp");
@@ -363,9 +379,7 @@ describe("the parent-response watch (§4.7)", () => {
     const list = await run(t, "watch.unanswered", GV, GV, { classId: CLASS });
     expect(list.messageVi).toContain("#H1 đã hỏi lúc 12:00 22/12");
     // Typed without a class: the GV's own classes; a parent gets nothing.
-    await dm(t, GV, "tin phụ huynh nào chưa được trả lời");
-    await t.flush();
-    expect(textsTo(t, GV).at(-1)).toContain("#H1 đã hỏi lúc 12:00 22/12");
+    expect((await run(t, "watch.unanswered.typed", GV, GV, {})).messageVi).toContain("#H1 đã hỏi lúc 12:00 22/12");
     const parent = await run(t, "watch.unanswered.typed", PARENT, PARENT, {});
     expect(parent.messageVi).toBeUndefined();
   });

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, SessionCalendar, StudentStore } from "../../src/index.js";
 import { buildReport, periodOf, renderReport, type Ctx } from "./engine.js";
 import { monthlyReportMigrations } from "./migrations.js";
@@ -135,6 +135,7 @@ describe("monthly-report: the step and the command", () => {
     seedNovember(t);
     const run = (zaloId: string, args: Record<string, unknown>) => t.bot.services.commands.run({ action: "report.monthly", args, requester: { kind: "person", zaloId, threadId: zaloId === BQL ? CONTROL : zaloId }, reason: "test" });
     expect((await run(GV, {})).status).toBe("denied");
+    t.ai.reply(hears(/bao cao thang 11/), calls("report.monthly", { month: 11 }));
     await t.say(CONTROL, BQL, "báo cáo tháng 11");
     await t.flush();
     expect(texts(t, CONTROL).some((x) => x.includes("Báo cáo tháng 11/2026"))).toBe(true);

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, Families, NO_END, SessionCalendar, StudentStore, SubmissionStore, WeekStore, type AssignmentKind, type LinglotEvents } from "../../src/index.js";
 import { lastDayOf } from "./actions.js";
 import { nudgesMigrations } from "./migrations.js";
@@ -102,6 +102,7 @@ describe("nudges: the week", () => {
     await until(t, 23, 19, 40);
     expect(textsTo(t, PG.an).slice(1)).toEqual(["An ơi, thầy chưa thấy vở ghi của em. Em chụp bài gửi vào nhóm này giúp thầy. Còn Shadowing hôm nay em làm xong chưa? Xong thì em nhắn thầy một câu nhé."]);
     expect(textsTo(t, PG.hien)).toEqual(["Hiền ơi, Shadowing hôm nay em làm xong chưa? Xong thì em nhắn thầy một câu nhé."]);
+    t.ai.reply(hears(/lam xong shadowing/), calls("homework.claim", { kinds: ["shadowing"], text: "em làm xong shadowing rồi ạ" }));
     await t.say(PG.an, CHILD, "em làm xong shadowing rồi ạ");
     await until(t, 23, 19, 50);
     expect(textsTo(t, PG.an).at(-1)).toBe("Thế là tốt rồi, thầy ghi nhận em đã xong Shadowing nhé.");
@@ -246,6 +247,7 @@ describe("nudges: a teacher's requests", () => {
     // A day the teacher names takes the place of "until they are back".
     await run(t, "student.pause", GV, SG, { classId: CLASS, student: "Phạm Minh Hiền", until: "27/12" });
     expect(fam.pausedUntil(ids.hien)).toEqual(vnDate(2026, 12, 28, 0, 0));
+    t.ai.reply(hears(/hien lop b2\.2 di hoc lai/), calls("student.resume", { classId: CLASS, student: "Phạm Minh Hiền" }));
     await t.say(GV, GV, "Phạm Minh Hiền lớp B2.2 đi học lại rồi ạ", { threadKind: "user" });
     await t.flush();
     expect(textsTo(t, GV).at(-1)).toContain("nhắc bài lại cho Phạm Minh Hiền");
