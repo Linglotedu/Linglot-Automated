@@ -1,11 +1,9 @@
 
 import type { RuleIntent } from "@linglot/core";
 import { STAT_NAMES, type StatKind } from "../../src/domain/stats-table.js";
-import { classOf, } from "./edits.js";
 import { FEATURE_ID } from "./engine.js";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
-const cls = (m: RegExpMatchArray): string => classOf(m.groups?.cls ?? "");
 
 export const weeklyStatsIntents: RuleIntent[] = [
   {
