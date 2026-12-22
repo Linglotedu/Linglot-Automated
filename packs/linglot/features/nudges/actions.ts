@@ -305,14 +305,10 @@ const remindStudentAction = defineAction({
   examples: [{ vi: "Vinh nhắc bạn nộp bài nhé", en: "please remind him to hand in his homework" }],
   reach: "thread",
   quietInThread: true,
-  // A teacher's role is held per class and the request names none, so no role rule can pass it: anyone may attempt it
-  // and the run checks the person against the group's class (anyone else gets nothing); the only effect is the nudge in
-  // the thread it was asked in. Typed only ("nhắc bạn nộp bài"): an "everyone" action is kept out of the guide and the
-  // AI's choices, so strangers are never offered it.
-  permission: ["everyone"],
+  // The run checks the person against the group's class (anyone else gets nothing); the only effect is the nudge in this thread.
+  permission: ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"],
   noConfirm: true,
   addressedOnly: true,
-  hiddenFromHelp: true,
   args: studentArgs,
   idempotencyKey: (a: z.infer<typeof studentArgs>) => a.nonce,
   run: (actx: ActionCtx) => remindStudentRun(actx),

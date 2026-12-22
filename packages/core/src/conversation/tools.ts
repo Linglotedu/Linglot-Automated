@@ -31,7 +31,7 @@ export function argsSchemaFor(schema: z.ZodType): Record<string, unknown> {
 }
 
 /** Runs without a read-back: it only reads, only records a family's notice and tells the staff, or is his own bookkeeping. */
-export const runsAtOnce = (t: Tool): boolean => (t.info.readOnly === true || t.info.family === "notice" || t.info.bookkeeping === true) && t.info.noConfirm === true;
+export const runsAtOnce = (t: Tool): boolean => t.info.asksFirst !== true && (t.info.readOnly === true || t.info.family === "notice" || t.info.bookkeeping === true) && t.info.noConfirm === true;
 
 /** The arguments in short ("classId (bắt buộc), week: this|last"): the long schema costs tokens on every call, and the action's own schema checks them anyway. */
 export function argsLine(schema: z.ZodType): string {

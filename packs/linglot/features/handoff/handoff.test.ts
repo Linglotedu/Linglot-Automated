@@ -378,10 +378,7 @@ describe("the parent-response watch (§4.7)", () => {
     expect(reads.unansweredBetween(vnDate(2026, 12, 22), vnDate(2026, 12, 23))).toEqual([{ classId: CLASS, gvId: GV, count: 1 }]);
     const list = await run(t, "watch.unanswered", GV, GV, { classId: CLASS });
     expect(list.messageVi).toContain("#H1 đã hỏi lúc 12:00 22/12");
-    // Typed without a class: the GV's own classes; a parent gets nothing.
-    expect((await run(t, "watch.unanswered.typed", GV, GV, {})).messageVi).toContain("#H1 đã hỏi lúc 12:00 22/12");
-    const parent = await run(t, "watch.unanswered.typed", PARENT, PARENT, {});
-    expect(parent.messageVi).toBeUndefined();
+    expect((await run(t, "watch.unanswered", PARENT, PARENT, { classId: CLASS })).status).toBe("denied");
   });
 
   it("does not hand off again a family notice Vinh already answered and passed to the GV", async () => {

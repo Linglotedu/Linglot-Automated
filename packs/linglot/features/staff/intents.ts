@@ -28,5 +28,4 @@ export const staffIntents: RuleIntent[] = [
     label: { vi: "Danh sách nhân viên", en: "Staff list" },
     example: EXAMPLES.list,
   },
-  { action: "staff.command", feature: FEATURE_ID, label: { vi: "Vai trò và giờ làm của nhân viên", en: "Staff roles and working hours" }, example: EXAMPLES.assign, command: commandOf },
 ];

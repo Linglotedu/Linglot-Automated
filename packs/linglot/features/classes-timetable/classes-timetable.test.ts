@@ -89,9 +89,9 @@ async function syncGroups(t: TestBot): Promise<void> {
   t.ai.reply(hears(/dong bo nhom/), calls("registry.sync"));
   await t.say(TEST, BQL, "đồng bộ nhóm");
 }
-/** The typed-words step run directly (the AI is only offered it for people who may use it): what a person without the right is told. */
+/** The step run directly, for a person the AI is not offered it for. */
 async function direct(t: TestBot, who: string, args: Record<string, unknown>): Promise<string> {
-  const out = await t.bot.services.commands.run({ action: "class.command", args: { nonce: "n", ...args }, requester: { kind: "person", zaloId: who, threadId: CONTROL }, reason: "test" });
+  const out = await t.bot.services.commands.run({ action: "class.request", args: { nonce: "n", ...args }, requester: { kind: "person", zaloId: who, threadId: CONTROL }, reason: "test" });
   return JSON.stringify(out);
 }
 const sessionRows = (): unknown[] => db().prepare("SELECT id, status, n, cycle, start_at FROM p_linglot_sessions ORDER BY id").all();
@@ -282,11 +282,10 @@ describe("classes-timetable: shadow mode", () => {
 });
 
 describe("classes-timetable: who may ask", () => {
-  it("refuses politely, in both languages, a GV setting another class's Zoom link", async () => {
+  it("refuses a GV setting another class's Zoom link", async () => {
     const t = await start();
     const reply = await direct(t, GV_B17, { op: "zoom", classId: "B2.2", text: "B2.2 link zoom https://zoom.us/j/1234567890" });
-    expect(reply).toContain("Bạn chỉ đổi được link phòng học của lớp mình dạy");
-    expect(reply).toContain("You can only change the lesson link of a class you teach");
+    expect(reply).toContain('"status":"denied"');
     expect(openAsks()).toBe(0);
     expect(classes(t).get("B2.2")?.zoomLink).toBeUndefined();
   });
@@ -311,7 +310,7 @@ describe("classes-timetable: who may ask", () => {
     expect(textsTo(t, CONTROL).at(-1)).toContain("24/12");
     expect(openAsks()).toBe(0);
     // Another class's lesson is not theirs to change.
-    expect(await direct(t, GV_B17, { op: "cancel", classId: "B2.2", date: "thứ 4 tuần này", text: "B2.2 nghỉ thứ 4 tuần này" })).toContain("chỉ ban quản lý làm được");
+    expect(await direct(t, GV_B17, { op: "cancel", classId: "B2.2", date: "thứ 4 tuần này", text: "B2.2 nghỉ thứ 4 tuần này" })).toContain('"status":"denied"');
   });
 });
 
@@ -435,6 +434,8 @@ describe("classes-timetable: written in free words, to Vinh", () => {
 
   it("cancels a lesson at once, says what he did, and asks nothing", async () => {
     const t = await start();
+    // The day is left out of what he understood: the sentence is read once more.
+    t.ai.reply((i) => (i.system ?? "").startsWith("Hôm nay / today"), { action: "cancelSession", classId: "B2.2", date: "2026-12-23" });
     t.ai.reply(hears(/tuan nay lop b2\.2 nghi/), calls("class.request", { op: "cancel", classId: "B2.2", text: "tuần này lớp B2.2 nghỉ thứ 4 nhé" }));
     await t.say(CONTROL, BQL, "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé");
     await t.flush();

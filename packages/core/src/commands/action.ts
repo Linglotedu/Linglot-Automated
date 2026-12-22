@@ -130,6 +130,8 @@ export type ActionDef<A> = {
    * back. Must be `noConfirm` and open no approval of its own.
    */
   bookkeeping?: boolean;
+  /** Bookkeeping that is asked back once in a conversation all the same (who may see and do things). */
+  asksFirst?: boolean;
   /**
    * Typed exactly, it runs at once without the conversation reading it: only for what must work when the AI is down or
    * wrong (stop sending, resume, status). Everything else a colleague writes is read by the conversation first; a typed

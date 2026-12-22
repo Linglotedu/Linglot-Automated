@@ -413,12 +413,6 @@ const watchUnansweredAction = staffTool(defineAction({
   scope: (a: UnansweredArgs) => a.classId,
 }));
 
-/**
- * The typed command ("tin phụ huynh nào chưa được trả lời"): a GV's or TA's role is held per class and the command may name
- * none, so the run itself lets only staff read, and only their own classes; anyone else gets nothing.
- */
-const watchUnansweredTypedAction = defineAction({ ...UNANSWERED, id: "watch.unanswered.typed", permission: ["everyone"], hiddenFromHelp: true });
-
-export const handoffActions: AnyActionDef[] = [familyNoticeAction, handoffAnswerAction, familyRelayAction, studentAbsentAction, watchUnansweredAction, watchUnansweredTypedAction];
+export const handoffActions: AnyActionDef[] = [familyNoticeAction, handoffAnswerAction, familyRelayAction, studentAbsentAction, watchUnansweredAction];
 
 

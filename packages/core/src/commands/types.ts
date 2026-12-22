@@ -79,6 +79,7 @@ export type ActionInfo = {
   family?: "read" | "notice";
   /** Vinh's own bookkeeping (ActionDef.bookkeeping): runs without a read-back. */
   bookkeeping?: boolean;
+  asksFirst?: boolean;
   /** Typed exactly, it runs without the conversation (ActionDef.direct). */
   direct?: boolean;
   /** The question to put to the person before it runs, word for word (ActionDef.readBack). */

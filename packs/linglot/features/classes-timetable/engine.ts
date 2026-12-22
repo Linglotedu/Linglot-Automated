@@ -1,4 +1,4 @@
-import { biMessage, biText, foldVi, leadingName, normalizeVi, vnDate, type ActionCtx, type ActionResult, type Bi, type FeatureCtx, type Mode, type PipelineSettings, type Requester, type VnWeekday } from "@linglot/core";
+import { biMessage, biText, foldVi, vnDate, type ActionCtx, type ActionResult, type Bi, type FeatureCtx, type Mode, type Requester, type VnWeekday } from "@linglot/core";
 import { z } from "zod";
 import { addDays, assertDate, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import { decides, notDone, saidBy, unknownClass } from "../../src/coping.js";
@@ -204,19 +204,6 @@ export function dayOf(d: number, m: number, y: number | undefined, today: string
 const DM = String.raw`(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?`;
 const mondayOf = (date: string): string => addDays(date, 1 - weekdayOf(date));
 
-/** "từ tuần sau", "from 4/1", "từ hôm nay"… The day a change starts (`date` absent when none is named); `bad` when unreadable. */
-function readFrom(folded: string, today: string): { date?: string; bad: boolean } {
-  const m = new RegExp(String.raw`\b(?:tu|from|starting|ap dung tu)\s+(?:ngay\s+)?(?:(tuan sau|tuan toi|next week)|(hom nay|today)|(mai|tomorrow)|${DM})`).exec(folded);
-  if (m) {
-    if (m[1]) return { date: addDays(mondayOf(today), 7), bad: false };
-    if (m[2]) return { date: today, bad: false };
-    if (m[3]) return { date: addDays(today, 1), bad: false };
-    const date = dayOf(Number(m[4]), Number(m[5]), m[6] === undefined ? undefined : Number(m[6]), today);
-    return date === undefined ? { bad: true } : { date, bad: false };
-  }
-  return { bad: /\b(?:tu|from)\b/.test(folded) };
-}
-
 /** One day: "thứ 5 tuần này", "this Thursday", "hôm nay", "mai", "24/12". */
 export function readDay(folded: string, today: string): string | undefined {
   const dm = new RegExp(`\\b${DM}`).exec(folded);
@@ -235,26 +222,10 @@ export function readDay(folded: string, today: string): string | undefined {
   return undefined;
 }
 
-/** "tuần sau", "tuần này" with no day named: the whole week. */
-const WHOLE_WEEK = /\b(?:tuan (?:sau|toi|nay)|next week|this week)\b/u;
-
-/** From one day to another, as people say it ("từ mai đến chủ nhật"), or a whole week ("tuần sau"). */
-function readSpan(folded: string, today: string): { from: string; to: string } | undefined {
-  const m = /\b(?:tu|from)\s+(.+?)\s+(?:den|(?<!tuan )toi|to|until)\s+(.+)$/u.exec(folded);
-  const first = readDate(m?.[1] ?? "", today);
-  const last = first === undefined ? undefined : readDate(m?.[2] ?? "", first > today ? first : today, { end: true });
-  if (first !== undefined && last !== undefined) return { from: first, to: last };
-  if (m !== null || !WHOLE_WEEK.test(folded) || readWeekdays(folded).days.length > 0 || /\d{1,2}\/\d{1,2}/u.test(folded)) return undefined;
-  const [from, to] = [readDate(folded, today), readDate(folded, today, { end: true })];
-  return from === undefined || to === undefined ? undefined : { from, to };
-}
-
-const LENGTH = /\b(\d{1,3})\s*buoi\b|\b(\d{1,3})[\s-]*(?:session|lesson)s?\b/u;
-
 /** What the conversation understood of a change, in the person's words ("thứ 3 19h30", "mai", "tuần sau"). */
 export type Given = { days?: string[] | undefined; date?: string | undefined; to?: string | undefined; sessions?: number | undefined; session?: number | undefined; time?: string | undefined; teacher?: string | undefined; assistant?: string | undefined; reason?: string | undefined };
 
-/** A change from what the conversation gave; undefined when that is not enough (the words themselves are then read). */
+/** A change from what the conversation gave; undefined when that is not enough (the AI then reads the sentence once more). */
 export function fromGiven(op: Op, classId: string, original: string, g: Given, today: string, defaultDurationMin: number): Request | undefined {
   const date = g.date === undefined ? undefined : readDate(g.date, today);
   switch (op) {
@@ -276,7 +247,7 @@ export function fromGiven(op: Op, classId: string, original: string, g: Given, t
       if (g.date === undefined || date === undefined) return undefined;
       const to = readDate(g.to ?? g.date, g.to !== undefined && date > today ? date : today, { end: true });
       if (to === undefined) return undefined;
-      const reason = g.reason?.trim() ?? reasonOf(original);
+      const reason = g.reason?.trim() ?? "";
       return to === date ? { op: "cancel", classId, date, reason } : { op: "break", classId, from: date, to, reason };
     }
     case "move": {
@@ -294,169 +265,25 @@ export function fromGiven(op: Op, classId: string, original: string, g: Given, t
     case "gv":
     case "ta":
       return g.teacher !== undefined || g.assistant !== undefined ? { op, classId, ...(g.teacher !== undefined ? { gv: g.teacher.trim() } : {}), ...(g.assistant !== undefined ? { ta: g.assistant.trim() } : {}) } : undefined;
-    default:
-      return undefined;
-  }
-}
-
-/** What a sentence says besides its main change ("học thứ 3 với thứ 6 lúc 8h tối, cô Mai dạy, trợ giảng cô Lan"): the rest is done too. */
-export function alsoSaid(main: Request, original: string, g: Given): Request[] {
-  const out: Request[] = [];
-  if (main.op !== "gv" && main.op !== "ta") {
-    const typed = main.op === "slots" || main.op === "start" || main.op === "length" ? readTeachers(original) : undefined;
-    const [gv, ta] = [g.teacher ?? typed?.gv, g.assistant ?? typed?.ta];
-    if (gv !== undefined || ta !== undefined) out.push({ op: "gv", classId: main.classId, ...(gv !== undefined ? { gv: gv.trim() } : {}), ...(ta !== undefined ? { ta: ta.trim() } : {}) });
-  }
-  const sessions = g.sessions ?? (main.op === "slots" ? Number(LENGTH.exec(foldVi(original))?.[1] ?? NaN) : NaN);
-  if (main.op !== "start" && main.op !== "length" && sessions >= 1 && sessions <= 200) out.push({ op: "length", classId: main.classId, cycleLength: sessions });
-  return out;
-}
-
-/** Words after "vì" / "because" / "lý do", cut from the person's own text. */
-function reasonOf(original: string): string {
-  const folded = foldVi(original);
-  const m = /\b(?:vi|ly do|because|reason)\b[:\s]*/.exec(folded);
-  if (!m) return "";
-  return cutFolded(original, m.index + m[0].length, folded.length);
-}
-
-/** Folds one character the way foldVi folds a whole text (without its trimming). */
-const foldChar = (c: string): string => c.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gu, "d");
-
-/** The part of `original` whose folded form spans [start, end) of `foldVi(original)`, with its diacritics. */
-function cutFolded(original: string, start: number, end: number): string {
-  const text = normalizeVi(original);
-  const offsets: number[] = [];
-  let pos = 0;
-  for (const ch of text) {
-    for (let k = 0; k < foldChar(ch).length; k++) offsets.push(pos);
-    pos += ch.length;
-  }
-  offsets.push(text.length);
-  return text.slice(offsets[start] ?? text.length, offsets[end] ?? text.length).trim();
-}
-
-/**
- * Reads a rule-matched command (the text after the class code) into a request. `undefined` when the rules cannot read it
- * (the caller may then ask the AI or show the exact command).
- */
-export function readRule(op: Op, classId: string, original: string, today: string, defaultDurationMin: number): Request | undefined {
-  const folded = foldVi(original);
-  // Everything after the class code.
-  const code = /(?:[abc][12]\.\d+|ie\s?\d+)\s*/.exec(folded);
-  if (!code) return undefined;
-  const at = code.index + code[0].length;
-  const tail = folded.slice(at);
-  const after = (m: RegExpExecArray): string => cutFolded(original, at + m.index + m[0].length, folded.length);
-  switch (op) {
-    case "slots": {
-      const { days, rest } = readWeekdays(tail);
-      const times = readTimes(rest);
-      const from = readFrom(rest, today);
-      // One time for every day named; two different times go to the AI (or the exact command).
-      const time = times[0];
-      if (days.length === 0 || time === undefined || times.length > 1 || from.bad) return undefined;
-      const durationMin = readDuration(rest) ?? defaultDurationMin;
-      return { op, classId, slots: days.map((weekday) => ({ weekday, start: time, durationMin })), fromDate: from.date ?? today };
-    }
-    case "cancel": {
-      const reasonAt = /\b(?:vi|ly do|because|reason)\b/.exec(tail);
-      const when = reasonAt ? tail.slice(0, reasonAt.index) : tail;
-      const span = readSpan(when, today);
-      if (span) return { op: "break", classId, ...span, reason: reasonOf(original) };
-      // "nghỉ từ 24/12 tới hết 31/12" is a break the break rule missed, never a one-day cancel.
-      if (/\b(?:tu|from)\b/.test(readWeekdays(when).rest) || (when.match(/\d{1,2}\/\d{1,2}/g) ?? []).length > 1) return undefined;
-      const date = readDay(when, today) ?? (readWeekdays(when).days.length > 1 ? undefined : readDate(when, today));
-      return date === undefined ? undefined : { op, classId, date, reason: reasonOf(original) };
-    }
-    case "move": {
-      // "buổi thứ 3 tuần này chuyển sang thứ 4 lúc 19h30": before the verb the lesson, after it where it goes.
-      const v = /\b(?:chuyen|doi|doi lich|doi buoi|doi sang|don|lui|day|moves?|moved)\b(?:\s+(?:sang|qua|thanh|len|xuong|toi|den|to))?/u.exec(tail);
-      if (!v) return undefined;
-      const [head, rest] = [tail.slice(0, v.index), tail.slice(v.index + v[0].length)];
-      const date = readDay(head, today) ?? readDate(head, today);
-      if (date === undefined) return undefined;
-      const times = readTimes(readWeekdays(rest).rest);
-      if (times.length > 1) return undefined;
-      const to = readDay(rest, date) ?? readDate(rest, date) ?? date;
-      const start = times[0];
-      return to === date && start === undefined ? undefined : { op, classId, date, to, ...(start === undefined ? {} : { start }) };
-    }
-    case "break": {
-      const m = new RegExp(String.raw`\b(?:tu|from)\s+(?:ngay\s+)?${DM}\s*(?:den|toi|to|until|-)\s*(?:ngay\s+)?${DM}`).exec(tail);
-      if (!m) {
-        const span = readSpan(tail.replace(/\b(?:vi|ly do|because|reason)\b.*$/u, ""), today);
-        return span && { op, classId, ...span, reason: reasonOf(original) };
-      }
-      const from = dayOf(Number(m[1]), Number(m[2]), m[3] === undefined ? undefined : Number(m[3]), today);
-      let to = dayOf(Number(m[4]), Number(m[5]), m[6] === undefined ? undefined : Number(m[6]), today);
-      if (from === undefined || to === undefined) return undefined;
-      if (to < from && m[6] === undefined) to = dayOf(Number(m[4]), Number(m[5]), Number(from.slice(0, 4)) + 1, today);
-      if (to === undefined) return undefined;
-      // "nghỉ Tết từ…": the words between the verb and "từ" are the reason, unless "vì …" gives one.
-      const named = reasonOf(original);
-      const verb = /^(?:nghi|break|holiday|off)\s+/.exec(tail);
-      const between = verb && m.index > verb[0].length ? cutFolded(original, at + verb[0].length, at + m.index) : "";
-      return { op, classId, from, to, reason: named !== "" ? named : between };
-    }
-    case "start": {
-      const m = new RegExp(DM).exec(tail);
-      const startDate = m ? dayOf(Number(m[1]), Number(m[2]), m[3] === undefined ? undefined : Number(m[3]), today) : readDate(tail, today);
-      // "IE8 có 28 buổi": no day named, only how long a course is.
-      if (startDate === undefined) return m ? undefined : readRule("length", classId, original, today, defaultDurationMin);
-      const n = /\b(?:buoi|session|lesson)\s+(\d{1,3})\b/.exec(tail);
-      // "khóa 20 buổi" / "20-session course": the class's own cycle length.
-      const len = /\b(?:khoa|dot)\s+(?:hoc\s+)?(\d{1,3})\s*buoi\b|\b(\d{1,3})[\s-]*(?:session|lesson)s?\s+course\b|\bcourse\s+of\s+(\d{1,3})\s+(?:session|lesson)s\b/.exec(tail);
-      const cycleLength = len ? Number(len[1] ?? len[2] ?? len[3]) : undefined;
-      if (cycleLength !== undefined && (cycleLength < 1 || cycleLength > 200)) return undefined;
-      return { op, classId, startDate, ...(n ? { cycleOffset: Math.max(0, Number(n[1]) - 1) } : {}), ...(cycleLength !== undefined ? { cycleLength } : {}) };
-    }
-    case "length": {
-      const m = LENGTH.exec(tail);
-      const n = Number(m?.[1] ?? m?.[2]);
-      return n >= 1 && n <= 200 ? { op, classId, cycleLength: n } : undefined;
-    }
-    case "gv":
-    case "ta": {
-      const said = readTeachers(cutFolded(original, at, folded.length));
-      return said === undefined ? undefined : { op, classId, ...said };
-    }
     case "zoom": {
       const url = zoomUrlIn(original);
       return url === undefined ? undefined : { op, classId, url };
     }
     case "sheet": {
-      const m = /^(?:bang tinh|trang tinh|sheet|spreadsheet)\s*(?:la|is|:)?\s*/.exec(tail);
-      const id = m ? sheetIdIn(after(m)) : undefined;
-      return id === undefined ? undefined : { op, classId, sheetId: id };
+      const sheetId = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/u.exec(original)?.[1];
+      return sheetId === undefined ? undefined : { op, classId, sheetId };
     }
   }
 }
 
-const GV_WORD = String.raw`(?:gv|giao vien|teacher)(?:\s+chinh)?|main teacher`;
-const TA_WORD = String.raw`ta|tro giang|assistant`;
-const ROLE = new RegExp(String.raw`(?:^|[\s,;.:])(?:(?<gv>${GV_WORD})|(?<ta>${TA_WORD}))\s*(?:moi\s+)?(?:la|is|:|=)?\s+`, "g");
-
-/**
- * "GV chính cô Lan, trợ giảng cô Mai" (either part alone too): the names as typed, with their "cô" or "thầy". Undefined when
- * no name follows a role.
- */
-function readTeachers(text: string): { gv?: string; ta?: string } | undefined {
-  const folded = foldVi(text);
-  const found = [...folded.matchAll(ROLE)];
-  const out: { gv?: string; ta?: string } = {};
-  found.forEach((m, i) => {
-    const name = cutFolded(text, m.index + m[0].length, found[i + 1]?.index ?? folded.length)
-      .replace(/^[\s,;.:]+|[\s,;.:!]+$/gu, "")
-      .replace(/\s+(?:và|and)$/iu, "")
-      .replace(/\s+(?:nhé|ạ|em nhé|nha)$/iu, "")
-      .trim();
-    if (name !== "") out[m.groups?.gv !== undefined ? "gv" : "ta"] ??= name;
-  });
-  // "cô Mai dạy" (never "dạy thay", "dạy bù": somebody else's lesson).
-  const teaches = /(?<!\p{L})((?:cô|thầy|anh|chị)\s+\p{L}+(?:\s+\p{L}+){0,3}?)\s+(?:dạy|phụ trách|đứng lớp)(?!\s+(?:thay|bù|hộ|giúp))(?!\p{L})/iu.exec(text.normalize("NFC"))?.[1];
-  if (teaches !== undefined) out.gv ??= teaches;
-  return out.gv === undefined && out.ta === undefined ? undefined : out;
+/** What a sentence says besides its main change ("học thứ 3 với thứ 6 lúc 8h tối, cô Mai dạy, trợ giảng cô Lan"): the rest is done too. */
+export function alsoSaid(main: Request, g: Given): Request[] {
+  const out: Request[] = [];
+  if (main.op !== "gv" && main.op !== "ta" && (g.teacher !== undefined || g.assistant !== undefined)) {
+    out.push({ op: "gv", classId: main.classId, ...(g.teacher !== undefined ? { gv: g.teacher.trim() } : {}), ...(g.assistant !== undefined ? { ta: g.assistant.trim() } : {}) });
+  }
+  if (main.op !== "start" && main.op !== "length" && g.sessions !== undefined && g.sessions >= 1 && g.sessions <= 200) out.push({ op: "length", classId: main.classId, cycleLength: g.sessions });
+  return out;
 }
 
 /** A Google spreadsheet id from a link or the id itself. */
@@ -795,30 +622,6 @@ export async function submit(ctx: Ctx, actx: ActionCtx, p: { action: string; arg
 }
 
 // --- the free-form path --------------------------------------------------------------------------------------------------
-
-/**
- * True when the message behind this command was addressed to the bot: a direct message, or a message that starts with
- * one of the bot's names. Read from the archive (the command reason names the message); anything else counts as not
- * addressed, so ordinary chat in the control room never reaches the AI.
- */
-export function wasAddressed(ctx: Ctx, actx: ActionCtx): boolean {
-  const r = actx.requester;
-  if (r.kind !== "person") return false;
-  if (r.threadId === r.zaloId) return true;
-  // The conversation read the message and asked for this, or the person said yes to it.
-  if (/^(?:conversation|confirmed by)\b/u.test(actx.reason)) return true;
-  const msgId = /^message ([^\s,]+)/u.exec(actx.reason)?.[1];
-  if (msgId === undefined) return false;
-  const row = ctx.db.prepare("SELECT text FROM messages WHERE msg_id = ? AND thread_id = ?").get(msgId, r.threadId) as { text: string | null } | undefined;
-  if (!row?.text) return false;
-  let names = ["linglot", "bot"];
-  try {
-    names = ctx.pack.settings.effective<PipelineSettings>("pipeline").names;
-  } catch {
-    // The pipeline scope is always registered by the bot; the defaults stand in for a partial test wiring.
-  }
-  return leadingName(row.text, names) !== undefined;
-}
 
 /** The AI reads a free-form request; when it cannot, `op` (when known) says what to ask for. */
 export async function readWithAi(ctx: Ctx, text: string, op?: Op): Promise<{ ok: true; req: Request } | { ok: false; result: ActionResult }> {

@@ -32,6 +32,5 @@ const commands: RuleIntent[] = [
     label: { vi: "Xem lịch lớp", en: "Show a class timetable" },
     example: EXAMPLES.show,
   },
-  { action: "class.command", feature: FEATURE_ID, label: { vi: "Thay đổi lớp hoặc lịch học", en: "Change a class or its timetable" }, example: EXAMPLES.cancel, command: commandOf },
 ];
 export const timetableIntents: RuleIntent[] = commands;

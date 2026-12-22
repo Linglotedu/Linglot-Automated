@@ -25,15 +25,6 @@ export const handoffIntents: RuleIntent[] = [
     }),
   },
   {
-    // Typed: the hidden twin, whose run checks the role and the classes itself (a GV's role names a class, the command may not).
-    action: "watch.unanswered.typed",
-    feature: FEATURE_ID,
-    label: { vi: "Tin phụ huynh chưa được trả lời", en: "Unanswered parent messages" },
-    example: { vi: "tin phụ huynh nào chưa được trả lời", en: "unanswered messages" },
-    command: (a) => (a.classId === undefined ? { vi: "tin phụ huynh nào chưa được trả lời", en: "unanswered messages" } : { vi: `${str(a.classId)} có tin nào chưa trả lời`, en: `unanswered messages ${str(a.classId)}` }),
-  },
-  {
-    // Suggestions for staff who mistype it (patterns are the twin's).
     action: "watch.unanswered",
     feature: FEATURE_ID,
     label: { vi: "Tin phụ huynh chưa được trả lời", en: "Unanswered parent messages" },

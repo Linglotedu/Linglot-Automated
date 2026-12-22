@@ -165,17 +165,14 @@ describe("staff: chuyên môn, done at once on the management's word", () => {
     expect(openAsks()).toBe(0);
   });
 
-  it("refuses politely, in both languages, someone outside the management", async () => {
+  it("refuses someone outside the management", async () => {
     const t = await start();
     const before = roles();
     const asked = [
-      await run(t, GV_B22, "staff.command", { op: "assign", role: "chuyen_mon", scope: "B2", name: "cô Hạnh" }),
-      await run(t, GV_B22, "staff.command", { op: "hours", name: "cô Lan", from: "8h", to: "21h" }),
+      await run(t, GV_B22, "staff.request", { op: "assign", role: "chuyen_mon", scope: "B2", name: "cô Hạnh" }),
+      await run(t, GV_B22, "staff.request", { op: "hours", name: "cô Lan", from: "8h", to: "21h" }),
     ];
-    for (const out of asked) {
-      expect(out.messageVi).toContain("chỉ ban quản lý làm được");
-      expect(out.messageEn).toContain("Only the management can assign");
-    }
+    expect(asked.map((x) => x.status)).toEqual(["denied", "denied"]);
     expect(roles()).toEqual(before);
     expect(openAsks()).toBe(0);
   });
@@ -204,8 +201,8 @@ describe("staff: shadow mode", () => {
   it("keeps what the management says all the same: trial mode holds back messages, not what he is told", async () => {
     const t = await start({ mode: "shadow" });
     const before = roles();
-    await run(t, BQL, "staff.command", { op: "assign", role: "chuyen_mon", scope: "B2", name: "cô Hạnh" });
-    await run(t, BQL, "staff.command", { op: "hours", name: "cô Lan", from: "8h", to: "21h" });
+    await run(t, BQL, "staff.request", { op: "assign", role: "chuyen_mon", scope: "B2", name: "cô Hạnh" });
+    await run(t, BQL, "staff.request", { op: "hours", name: "cô Lan", from: "8h", to: "21h" });
     expect(openAsks()).toBe(0);
     expect(roles()).not.toEqual(before);
     expect(hoursRows()).toHaveLength(1);

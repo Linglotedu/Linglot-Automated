@@ -670,10 +670,6 @@
     "classId": "B2.2",
     "text": "nghỉ Tết từ 25/1 đến 5/2"
    },
-   "acceptable": [
-    "class.freeform",
-    "class.command"
-   ],
    "note": "Phase 2: a class break; Phase 4 adds knowledge.remember"
   },
   {
@@ -1205,7 +1201,7 @@
    "where": "cg",
    "tagged": false,
    "text": "Lớp B2.2: GV chính cô Lan, trợ giảng cô Mai",
-   "expect": "class.command"
+   "expect": "class.request"
   },
   {
    "section": "9",

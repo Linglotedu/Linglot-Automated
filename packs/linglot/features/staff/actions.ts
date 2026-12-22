@@ -97,8 +97,8 @@ const setHoursAction = changeAction({
  * action, which asks BQL for approval. Anyone may reach it so that a person without the right gets a polite answer
  * instead of silence; the change action checks the permission again.
  */
-export const commandAction = staffTool(defineAction({
-  id: "staff.command",
+export const requestAction = staffTool(defineAction({
+  id: "staff.request",
   feature: FEATURE_ID,
   description: {
     vi: "Vai trò và giờ làm của nhân viên trung tâm (ai dạy, ai trợ giảng một lớp thì class.request; ban quản lý duyệt trước khi đổi): giao hoặc bỏ chuyên môn một trình độ hay lớp (op assign/unassign, role chuyen_mon, scope như B2 hoặc B2.2), thêm hoặc bỏ nhân viên (role staff; “cho làm quản lý”, “vào ban quản lý” thì không làm được ở đây: anh Trí đặt ở trang Cài đặt, nói vậy), giờ làm (op hours, from, to bằng lời của họ: 8h, 9 rưỡi tối). name: tên người, nguyên văn như trong câu.",
@@ -120,9 +120,10 @@ export const commandAction = staffTool(defineAction({
     to: z.string().max(20).optional(),
     nonce,
   }),
-  permission: ["everyone"],
+  permission: [...PERMISSION],
   addressedOnly: true,
-  hiddenFromHelp: true,
+  // A role decides who may see and do things: it is asked back once.
+  asksFirst: true,
   noConfirm: true,
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
@@ -135,13 +136,6 @@ export const commandAction = staffTool(defineAction({
     return submit(ctx, actx, p, a.nonce);
   },
 }));
-
-/**
- * The same step for a request written in free words and for the guide: offered only to the management, so nobody else is
- * shown or offered it. The typed command keeps `staff.command`, which answers everyone else politely.
- */
-// A role decides who may see and do things: said in a conversation it is asked back once, unlike what stays inside.
-export const requestAction = defineAction({ ...commandAction, id: "staff.request", permission: [...PERMISSION], hiddenFromHelp: false, bookkeeping: false });
 
 /** "danh sách nhân viên (lớp B2.2)" / "staff list (class B2.2)": read-only, so it may run on a guess. */
 export const listAction = staffTool(defineAction({
@@ -167,4 +161,4 @@ export const listAction = staffTool(defineAction({
   },
 }));
 
-export const staffActions = [commandAction, requestAction, listAction, assignAction, unassignAction, setHoursAction];
+export const staffActions = [requestAction, listAction, assignAction, unassignAction, setHoursAction];

@@ -5,8 +5,8 @@ import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
 import {
-  alsoSaid, askFor, byOf, dateText, dropName, FEATURE_ID, findStaff, fromGiven, keepName, lessonsOn, mayAsk, needCtx, OPS, prepare, previewOf, readRule, readWithAi, regenerate, sayDays, sessionsBetweenDays, sessionsOn, setTeacher, settingsOf, showText, submit, tellApplied, todayOf,
-  wasAddressed, zDate, zSlot, type ChangeAction, type Ctx, type Op,
+  alsoSaid, askFor, byOf, dateText, dropName, FEATURE_ID, findStaff, fromGiven, keepName, lessonsOn, mayAsk, needCtx, OPS, prepare, previewOf, readWithAi, regenerate, sayDays, sessionsBetweenDays, sessionsOn, setTeacher, settingsOf, showText, submit, tellApplied, todayOf,
+  zDate, zSlot, type ChangeAction, type Ctx, type Op,
 } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -273,8 +273,8 @@ const commandArgs = z.object({
 });
 const NOT_THEIRS = { why: "người này không đổi được việc này của lớp", keep: false };
 
-export const commandAction = staffTool(defineAction({
-  id: "class.command",
+export const requestAction = staffTool(defineAction({
+  id: "class.request",
   feature: FEATURE_ID,
   description: {
     vi: "Ghi hoặc đổi một điều về lớp, kể cả lớp chưa ai nhập: học thứ mấy, mấy giờ (op slots), nghỉ một hôm (cancel), dời một buổi sang ngày hay giờ khác (move), nghỉ một đợt (break), ngày bắt đầu (start), một khóa mấy buổi (length), ai dạy, ai trợ giảng (gv), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). Dùng cho mọi câu về lịch, số buổi, người dạy của lớp, không dùng ghi nhớ cho những điều này. text: câu của người nói, nguyên văn. Điền thêm điều họ đã nói, bằng lời của họ: {{Me}} tự sửa cả tab KẾ HOẠCH cho khớp, không bảo ai vào file sửa. days: từng buổi như “thứ 3 19h30”, “thứ 7 9h”; date: ngày nghỉ, ngày đầu đợt nghỉ, ngày bắt đầu hoặc ngày áp dụng lịch mới (27/12, mai, tuần sau); to: ngày cuối đợt nghỉ, hoặc ngày mới của buổi được dời (cùng ngày thì bỏ trống); time: giờ mới của buổi được dời; sessions: một khóa mấy buổi; session: ngày bắt đầu là buổi thứ mấy; teacher, assistant: tên; reason: lý do nghỉ. Một câu nói nhiều điều (lịch, người dạy, số buổi) thì gọi một lần, điền hết.",
@@ -293,9 +293,10 @@ export const commandAction = staffTool(defineAction({
   grounded: ["classId"],
   reach: "class",
   args: commandArgs,
-  permission: ["everyone"],
+  // A GV for the class room link and single lessons of their own class, which `mayAsk` checks.
+  permission: [...PERMISSION, "role:gv(own-class)"],
+  scope: (a) => a.classId,
   addressedOnly: true,
-  hiddenFromHelp: true,
   noConfirm: true,
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
@@ -305,11 +306,9 @@ export const commandAction = staffTool(defineAction({
     if (refused) return notDone(refused, NOT_THEIRS);
     const { defaultDurationMin } = settingsOf(ctx);
     const today = todayOf(ctx);
-    // What the conversation understood first, then the words themselves by rule (the class may stand anywhere, or nowhere, in them).
-    let req = fromGiven(a.op, a.classId, a.text, a, today, defaultDurationMin) ?? readRule(a.op, a.classId, a.text, today, defaultDurationMin) ?? readRule(a.op, a.classId, `${a.classId} ${a.text}`, today, defaultDurationMin);
+    let req = fromGiven(a.op, a.classId, a.text, a, today, defaultDurationMin);
     if (!req) {
-      // Then the AI's reading, for a message addressed to him from the management only.
-      if (a.op === "zoom" || !wasAddressed(ctx, actx)) return askFor(a.op);
+      if (a.op === "zoom") return askFor(a.op);
       const read = await readWithAi(ctx, a.text, a.op);
       if (!read.ok) return read.result;
       req = { ...read.req, classId: a.classId };
@@ -318,43 +317,12 @@ export const commandAction = staffTool(defineAction({
     }
     // One sentence may say several things: each is done, and one answer tells them all.
     const done: ActionResult[] = [];
-    for (const [i, one] of [req, ...alsoSaid(req, a.text, a)].entries()) {
+    for (const [i, one] of [req, ...alsoSaid(req, a)].entries()) {
       if (mayAsk(ctx, actx.requester, one) !== undefined) continue;
       const p = prepare(ctx, one);
       done.push(p.ok ? await submit(ctx, actx, p, i === 0 ? a.nonce : `${a.nonce}:${i}`) : p.result);
     }
     return together(done);
-  },
-}));
-
-/**
- * The same step for a request written in free words and for the guide: offered only to the people who may change a class
- * (a GV for the class room link and single lessons of their own class, which `mayAsk` checks), so nobody else is shown or offered it.
- * The typed command keeps `class.command`, which answers everyone else politely.
- */
-export const requestAction = defineAction({ ...commandAction, id: "class.request", permission: [...PERMISSION, "role:gv(own-class)"], scope: (a) => a.classId, hiddenFromHelp: false });
-
-/**
- * A timetable request the rules do not know ("B2.2 từ tháng 1 học tối thứ 4 8h"), from BQL or admin. Only a message
- * addressed to the bot goes to the AI; its reading is shown as the same preview approval. Chat that merely mentions a
- * class gets no answer.
- */
-const freeformAction = staffTool(defineAction({
-  id: "class.freeform",
-  feature: FEATURE_ID,
-  args: z.object({ text: z.string().min(1).max(1000), nonce }),
-  permission: [...PERMISSION],
-  addressedOnly: true,
-  hiddenFromHelp: true,
-  noConfirm: true,
-  idempotencyKey: (a) => a.nonce,
-  async run(actx, a) {
-    const ctx = needCtx(actx);
-    if (!wasAddressed(ctx, actx)) return {};
-    const read = await readWithAi(ctx, a.text);
-    if (!read.ok) return read.result;
-    const p = prepare(ctx, read.req);
-    return p.ok ? submit(ctx, actx, p, a.nonce) : p.result;
   },
 }));
 
@@ -385,6 +353,6 @@ export const showAction = staffTool(defineAction({
 }));
 
 export const timetableActions = [
-  commandAction, requestAction, freeformAction, showAction, setSlotsAction, cancelSessionAction, moveSessionAction, addBreakAction, setStartDateAction, setCourseAction, assignAction, setZoomLinkAction,
+  requestAction, showAction, setSlotsAction, cancelSessionAction, moveSessionAction, addBreakAction, setStartDateAction, setCourseAction, assignAction, setZoomLinkAction,
   setSheetAction,
 ];
