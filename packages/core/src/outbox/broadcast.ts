@@ -287,6 +287,7 @@ export class Broadcasts {
 
 /** Estimates with the longest gap and jitter: the first item goes out at once, the others follow one gap apart. */
 export function canFinishBeforeQuiet(count: number, now: Date, s: Pick<OutboxSettings, "quietStart" | "quietEnd" | "broadcastGapMaxSeconds" | "jitterMaxSeconds">): boolean {
+  if (s.quietStart === s.quietEnd) return true;
   const [qh, qm] = s.quietStart.split(":").map(Number) as [number, number];
   const [eh, em] = s.quietEnd.split(":").map(Number) as [number, number];
   const p = vnParts(now);

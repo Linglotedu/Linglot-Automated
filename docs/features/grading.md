@@ -45,8 +45,9 @@ hình: để dấu ? và nói thiếu gì. Thầy cô sửa thì đáp án tự 
 **Chấm ngay trong chat** (`grading.here`). Nhân viên hoặc ban quản lý gửi ảnh, PDF (hoặc trả lời vào tin có bài) rồi nói "chấm bài này":
 Vinh chấm ngay (tối đa 10 trang) theo đáp án đã lưu nếu nhận ra đúng trang, không có thì tự giải, và gửi ảnh có bút đỏ về **ngay chỗ đó**.
 Chỉ là chấm giúp: không ghi điểm, chạy cả khi ở nháp; đáp án giải ở đây không dùng chấm bài nộp. Phụ huynh, học sinh không dùng được.
-Nhân viên bảo chấm bài một bạn đã nộp ("bài của Minh em tự chấm đi"): Vinh tự lấy bài mới nhất nhà bạn gửi trong nhóm riêng (hai tuần gần
-đây, đọc lại từ Zalo), chấm rồi gửi vào nhóm đó, kể cả lớp chưa có sách hay đáp án. Không lấy được bài thì nói rõ, không hứa.
+Nhân viên bảo chấm bài một bạn đã nộp ("bài của Minh em tự chấm đi"): Vinh đọc lại nhóm riêng của bạn trên Zalo (hai tuần gần
+đây), xem trang đầu từng bài rồi chọn đúng bài được nhắc tới ("workbook", "bài hôm qua"), chấm rồi gửi vào nhóm đó, kể cả lớp chưa có sách hay đáp án.
+Bài chỉ có câu trả lời mà không có đề thì Vinh không gửi gì cho gia đình, xin ảnh trang sách; có ảnh đó là chấm. Không lấy được bài thì nói rõ, không hứa.
 
 ## Theo quy định nào
 

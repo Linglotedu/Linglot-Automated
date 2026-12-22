@@ -38,6 +38,7 @@ Vinh đọc thẳng các nguồn của trung tâm rồi tự nối lại, xem nh
 | `sheet.open` | File Google Sheets của lớp: tên các tab, nội dung một tab, tìm chữ trong tab |
 | `sheet.edit` | Sửa ô trong file Google Sheets của lớp khi quản lý nhờ, ở tab nào cũng được (trừ tab thử nghiệm của thầy cô); không ghi đè công thức; "trả lại như cũ" được |
 | `zalo.open` | Các nhóm Vinh đang ở, thành viên, tin gần đây Vinh còn giữ |
+| `zalo.unsend` | Thu hồi tin chính Vinh đã gửi trong một nhóm (chữ và ảnh gửi cùng lúc); quá hạn của Zalo thì Vinh nói là không thu hồi được |
 
 Hồ sơ của lớp đang nói tới (lớp được nhắc trong tin, lớp của nhóm, hay lớp vừa nói trước đó) được mở sẵn trước khi Vinh đọc tin.
 Ban quản lý xem mọi lớp; giáo viên, trợ giảng xem lớp của mình; phía gia đình là `child.open` (`family-qa`), chỉ con của họ.

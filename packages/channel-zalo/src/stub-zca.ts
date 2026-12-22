@@ -8,7 +8,7 @@ export const STUB_OWN_ID = "9000000";
 
 /** A stand-in for zca-js's `Zalo` class and `api`. Nothing here touches the network. */
 export class StubZca {
-  readonly calls = { login: 0, loginQR: 0, sendMessage: [] as unknown[][], addReaction: [] as unknown[][], typing: [] as unknown[][], getGroupInfo: [] as unknown[], listenerStart: 0, listenerStartOpts: [] as unknown[], listenerStop: 0 };
+  readonly calls = { login: 0, loginQR: 0, sendMessage: [] as unknown[][], addReaction: [] as unknown[][], undo: [] as unknown[][], typing: [] as unknown[][], getGroupInfo: [] as unknown[], listenerStart: 0, listenerStartOpts: [] as unknown[], listenerStop: 0 };
   readonly listeners = new Map<string, Listener[]>();
   nextMsgId = 70001000;
   /** True: every send is echoed back as the account's own message (selfListen), before sendMessage resolves. */
@@ -90,6 +90,10 @@ export class StubZca {
     addReaction: async (icon, dest) => {
       this.calls.addReaction.push([icon, dest]);
       return this.reactImpl ? this.reactImpl() : { msgIds: [1] };
+    },
+    undo: (payload, threadId, type) => {
+      this.calls.undo.push([payload, threadId, type]);
+      return Promise.resolve({ status: 0 });
     },
     getAllGroups: () => Promise.resolve({ gridVerMap: Object.fromEntries(Object.keys(this.groupInfo.gridInfoMap).map((id) => [id, "1"])) }),
     getGroupInfo: (ids) => {

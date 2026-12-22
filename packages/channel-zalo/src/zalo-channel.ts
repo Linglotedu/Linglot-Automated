@@ -44,6 +44,7 @@ export type ZcaApiLike = {
   uploadAttachment: (...args: never[]) => Promise<unknown>;
   sendTypingEvent(threadId: string, type?: ThreadType, destType?: DestType): Promise<unknown>;
   addReaction(icon: Reactions, dest: { data: { msgId: string; cliMsgId: string }; threadId: string; type: ThreadType }): Promise<unknown>;
+  undo(payload: { msgId: string; cliMsgId: string }, threadId: string, type?: ThreadType): Promise<unknown>;
   getAllGroups(): Promise<{ gridVerMap: Record<string, string> }>;
   getGroupInfo(ids: string | string[]): Promise<{ gridInfoMap: Record<string, ZcaGroupInfo> }>;
   getGroupMembersInfo(ids: string | string[]): Promise<{ profiles: Record<string, { id?: string; displayName?: string; zaloName?: string }> }>;
@@ -811,6 +812,12 @@ export class ZaloChannel implements Channel {
     } catch (err) {
       throw classifySendError(err);
     }
+  }
+
+  async unsend(ref: MessageRef): Promise<void> {
+    const cliMsgId = ref.cliMsgId.length > 0 ? ref.cliMsgId : this.cachedCliMsgId(ref.msgId);
+    if (cliMsgId === undefined) throw new Error("Unknown cliMsgId for this message, cannot take it back");
+    await this.withTimeout(this.requireApi().undo({ msgId: ref.msgId, cliMsgId }, ref.threadId, ref.threadKind === "group" ? ThreadType.Group : ThreadType.User), ACCOUNT_INFO_TIMEOUT_MS);
   }
 
   async listGroups(): Promise<GroupInfo[]> {

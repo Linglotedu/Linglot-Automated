@@ -22,6 +22,7 @@ const isSolve = (i: AiInput): boolean => (i.system ?? "").includes("solve the ex
 /** The closer look at answers about to be marked wrong; here it finds each of them wrong indeed. */
 const isCheck = (i: AiInput): boolean => (i.system ?? "").includes("answers about to be marked wrong");
 const stillWrong = (i: AiInput): unknown => ({ items: [...(i.system ?? "").matchAll(/item (\S+): đọc được \/ read “([^”]*)”; tưởng đúng là \/ thought right “([^”]*)”/gu)].map((m) => ({ item: m[1], student: m[2], right: m[3], verdict: "wrong" })) });
+const isPick = (i: AiInput): boolean => (i.system ?? "").includes("Which piece does the colleague want");
 const isHereRead = (i: AiInput): boolean => (i.system ?? "").includes("homework a colleague sent");
 const countOf = (m: Marking, match: (i: AiInput) => boolean): number => m.t.ai.calls.filter((c) => match(c.input)).length;
 const latest = (m: Marking) => m.ctx.pack.gradings.ofStudent(CLASS, m.minh)[0];
@@ -332,6 +333,7 @@ describe("a piece a colleague shows him in a chat", () => {
     const m = await start(["B", "goed", "True", "saw", "x"]);
     const { t } = m;
     t.ai.reply(hears(/bai cua minh/), calls("grading.here", { student: "Minh", classId: CLASS, sentByFamily: true }));
+    t.ai.reply(isPick, { choice: "1", confidence: 0.9 });
     // Written before Vinh was listening: only Zalo's own history has them. The older piece and the teacher's picture are not the work.
     const at = (min: number): Date => new Date(t.clock.now().getTime() - min * 60_000);
     for (const [i, [who, min]] of ([[MINH.zaloId, 3000], [MINH.zaloId, 100], [MINH.zaloId, 98], [GV, 90]] as const).entries()) {
@@ -357,6 +359,55 @@ describe("a piece a colleague shows him in a chat", () => {
     await t.flush();
     expect(textsTo(t, STAFF_GROUP).at(-1)).toContain("không thấy ảnh hay tệp bài nào");
     expect(pictures(m, AN.group)).toEqual([]);
+  }, 60_000);
+
+  /** A workbook page two days ago, a notebook page of bare answers yesterday: what the family sent, newest last. */
+  async function twoPieces(m: Marking): Promise<void> {
+    for (const [i, days] of [2, 1].entries()) {
+      m.t.channel.addMedia(`bai-${i}`, await pagePhoto(70 + i), "image/jpeg");
+      m.t.channel.wrote({ threadId: MINH.group, threadKind: "group", senderId: MINH.zaloId, msgId: `bai-${i}`, at: new Date(m.t.clock.now().getTime() - days * 86_400_000), attachments: [photo(`bai-${i}`)] });
+    }
+  }
+
+  it("marks the piece the colleague means, not simply the newest", async () => {
+    const m = await start(["B"]);
+    const { t } = m;
+    await twoPieces(m);
+    t.ai.reply(isPick, { choice: "2", confidence: 0.9 }).reply(hears(/workbook/), calls("grading.here", { student: "Minh", classId: CLASS, sentByFamily: true, which: "workbook" }));
+    await t.say(STAFF_GROUP, GV, "Vinh chấm workbook của Minh đi");
+    await t.flush();
+    const pick = t.ai.calls.find((c) => isPick(c.input))!.input;
+    expect(pick.images).toHaveLength(2);
+    expect(pick.system).toContain("“workbook”");
+    expect(t.channel.downloads.map((d) => d.refId)).toContain("bai-0");
+    const older = (pick.images as string[])[1];
+    expect(t.ai.calls.find((c) => isHereRead(c.input))?.input.images).toEqual([older]);
+  }, 60_000);
+
+  it("sends nothing to the family when the work has only answers, says what he needs, and marks it once he has the book page", async () => {
+    const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const { t } = m;
+    const items = (list: object[]) => [{ exercise: "1", items: list }];
+    const bare = { pages: [{ image: 1, exercises: items([{ item: "1", sure: false, lacks: "question" }, { item: "2", sure: false, lacks: "question" }]) }] };
+    // With the book page beside it, the answers are given under the page the questions are on.
+    const withBook = { pages: [{ image: 1, exercises: [] }, { image: 2, exercises: items([{ item: "1", answers: ["charge"], sure: true }, { item: "2", answers: ["cost"], sure: true }]) }] };
+    t.ai.reply(isCheck, stillWrong).reply((i) => isSolve(i) && i.images?.length === 2, withBook).reply(isSolve, bare)
+      .reply(isHereRead, { pages: [{ image: 1, exercises: items([{ item: "1", answer: "charge", confidence: 0.95, box }, { item: "2", answer: "paid", confidence: 0.95, box: { ...box, y: 0.3 } }]) }] })
+      .reply(hears(/bai cua minh/), calls("grading.here", { student: "Minh", classId: CLASS, sentByFamily: true }));
+    t.channel.addMedia("vo", await pagePhoto(80), "image/jpeg");
+    t.channel.wrote({ threadId: MINH.group, threadKind: "group", senderId: MINH.zaloId, msgId: "vo", at: new Date(t.clock.now().getTime() - 3_600_000), attachments: [photo("vo")] });
+    await t.say(STAFF_GROUP, GV, "Vinh chấm bài của Minh đi");
+    await t.flush();
+    expect(sentTo(t, MINH.group)).toEqual([]);
+    expect(textsTo(t, STAFF_GROUP).at(-1)).toMatch(/không có đề.*trang sách/u);
+
+    await t.run(11 * 60_000);
+    t.channel.addMedia("sach", await pagePhoto(81), "image/jpeg");
+    await t.say(STAFF_GROUP, GV, "đề đây, Vinh chấm bài của Minh nhé", { attachments: [photo("sach")] });
+    await t.flush();
+    expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("đúng 1/2 câu") as string }]);
+    expect(pictures(m, MINH.group)[0]?.images).toHaveLength(1);
   }, 60_000);
 
   it("turns a page lying on its side before he reads it, so that the marks stand upright on it", async () => {

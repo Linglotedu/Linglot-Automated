@@ -74,7 +74,7 @@ export type Platform = {
   ask: AskPort;
   schedule: SchedulePort;
   /** Read-only view of the channel for packs: the groups the account is in, their members and whether it is connected. */
-  channel: Pick<Channel, "listGroups" | "groupMembers" | "status" | "oldMessages">;
+  channel: Pick<Channel, "listGroups" | "groupMembers" | "status" | "oldMessages" | "unsend">;
   /** Photos and files of messages, downloaded once and kept in `data/media` for 30 days. Rejects only with `MediaError`. */
   media: MediaPort;
   /** What the archive holds about a person's messages (text only where the consent rules stored it). */

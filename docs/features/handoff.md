@@ -84,4 +84,4 @@ trả lời. Câu chờ của lõi cho học phí, khiếu nại và cảnh báo
 | `escalateAfterMinutes` | 120 | Phút làm việc chưa có câu trả lời thì hỏi ban quản lý |
 | `contextMessages` | 10 | Số tin trước đó gửi kèm |
 
-Câu chờ theo `qa.holdingLine` của lõi; giờ im lặng theo `outbox.quietStart`, `outbox.quietEnd`.
+Câu chờ theo `qa.holdingLine` của lõi; giờ im lặng (mặc định không có) theo `outbox.quietStart`, `outbox.quietEnd`.

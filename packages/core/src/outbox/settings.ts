@@ -33,8 +33,7 @@ const outboxSettingsSchema = z.object({
   classes: z.array(z.string().min(1)),
 })
   .refine((s) => s.jitterMinSeconds <= s.jitterMaxSeconds, { message: "jitter min must not be above max", path: ["jitterMinSeconds"] })
-  .refine((s) => s.broadcastGapMinSeconds <= s.broadcastGapMaxSeconds, { message: "broadcast gap min must not be above max", path: ["broadcastGapMinSeconds"] })
-  .refine((s) => s.quietStart !== s.quietEnd, { message: "quiet hours must start and end at different times", path: ["quietEnd"] });
+  .refine((s) => s.broadcastGapMinSeconds <= s.broadcastGapMaxSeconds, { message: "broadcast gap min must not be above max", path: ["broadcastGapMinSeconds"] });
 
 /**
  * The wait before a reply to someone who is talking to the account, and the gap between two such replies in one thread
@@ -49,8 +48,9 @@ const OUTBOX_SETTINGS_DEFAULTS: OutboxSettings = {
   globalPerDay: 3000,
   threadSpacingSeconds: 2,
   threadPer10Minutes: 40,
-  quietStart: "23:30",
-  quietEnd: "06:00",
+  // The same time twice: no quiet hours. The centre writes to families at any hour.
+  quietStart: "00:00",
+  quietEnd: "00:00",
   quietExemptMinutes: 10,
   jitterMinSeconds: 1,
   jitterMaxSeconds: 3,
@@ -74,7 +74,7 @@ const OUTBOX_FIELDS: Record<string, FieldMeta> = {
   globalPerDay: { labelVi: "Số tin tối đa mỗi ngày (tất cả nhóm)", labelEn: "Most messages per day (all groups)", edit: "confirm" },
   threadSpacingSeconds: { labelVi: "Số giây tối thiểu giữa hai tin trong một nhóm", labelEn: "Fewest seconds between two messages in one group", edit: "confirm" },
   threadPer10Minutes: { labelVi: "Số tin tối đa vào một nhóm trong 10 phút", labelEn: "Most messages to one group in 10 minutes", edit: "confirm" },
-  quietStart: { labelVi: "Giờ bắt đầu im lặng (không gửi cho phụ huynh, học viên)", labelEn: "Quiet hours start (nothing to parents or students)", edit: "confirm" },
+  quietStart: { labelVi: "Giờ bắt đầu im lặng với phụ huynh, học viên (trùng giờ hết: không có giờ im lặng)", labelEn: "Quiet hours start for parents and students (same as the end: no quiet hours)", edit: "confirm" },
   quietEnd: { labelVi: "Giờ hết im lặng", labelEn: "Quiet hours end", edit: "confirm" },
   jitterMinSeconds: { labelVi: "Chờ ngẫu nhiên trước mỗi tin, ít nhất (giây)", labelEn: "Random wait before each message, at least (seconds)", edit: "confirm" },
   jitterMaxSeconds: { labelVi: "Chờ ngẫu nhiên trước mỗi tin, nhiều nhất (giây)", labelEn: "Random wait before each message, at most (seconds)", edit: "confirm" },

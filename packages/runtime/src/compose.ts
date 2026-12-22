@@ -211,6 +211,10 @@ function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Chann
       log.info({ threadId: r.threadId, emoji }, "dry run: reaction not sent");
       return Promise.resolve();
     },
+    ...(inner.unsend ? { unsend: (r) => {
+      log.info({ threadId: r.threadId }, "dry run: message not taken back");
+      return Promise.resolve();
+    } } satisfies Partial<Channel> : {}),
     listGroups: () => inner.listGroups(),
     groupMembers: (id) => inner.groupMembers(id),
     ...(inner.oldMessages ? { oldMessages: (id, from) => (inner.oldMessages as NonNullable<Channel["oldMessages"]>).call(inner, id, from) } satisfies Partial<Channel> : {}),
@@ -586,6 +590,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       channel: {
         listGroups: () => channel.listGroups(), groupMembers: (id) => channel.groupMembers(id), status: () => channel.status(),
         ...(channel.oldMessages ? { oldMessages: (id, from) => (channel.oldMessages as NonNullable<Channel["oldMessages"]>)(id, from) } satisfies Partial<Channel> : {}),
+        ...(channel.unsend ? { unsend: (ref) => (channel.unsend as NonNullable<Channel["unsend"]>)(ref) } satisfies Partial<Channel> : {}),
       },
       media: new MediaStore({ dir: join(dataDir, "media"), download: (a) => channel.downloadMedia(a), clock, convert: o.pack.convertMedia }),
       pinned,

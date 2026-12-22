@@ -95,7 +95,7 @@ No **Sign in again** button means the bot is reconnecting or a QR code is alread
 - **Vinh has not started**, or not for that class: messages are only drafts. Tell Vinh in the control group to start, or press **Start** on the **Features** page.
 - **The feature is in "draft" or "needs approval"**: see the **Features** page; an approval waits for the management to answer the #A code and expires after 24 hours.
 - **Trial phase**: the bot sends only to the test group.
-- **Quiet hours 23:30–06:00**: nothing to groups with parents or students; messages are kept until 06:00.
+- **Quiet hours**: there are none unless someone set them under Settings; then messages to groups with parents or students are kept until they end.
 - **A group nobody has placed** (see the bottom of the **Status** page): add one of the centre's teachers to it, or tell Vinh whose group it is and which class.
 - **That family was told to stop**: ask Vinh to message that family again.
 - **Zalo is disconnected**: messages wait and go once it reconnects (section 2).

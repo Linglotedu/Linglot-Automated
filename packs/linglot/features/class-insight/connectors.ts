@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { defineAction, foldVi, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type GroupRecord } from "@linglot/core";
-import { needCtx } from "../../src/common.js";
+import { defineAction, foldVi, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type GroupRecord, type IncomingEvent } from "@linglot/core";
+import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { hearClass, noClasses, notDone, staffTool, unknownClass } from "../../src/coping.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
@@ -173,6 +173,18 @@ const sheetEdit = defineAction({
 const MESSAGES = 40;
 const KIND_VI: Record<string, string> = { main: "nhóm chính", teachers: "nhóm giáo viên", private: "nhóm riêng", one_to_one: "nhóm 1-1", staff: "nhóm nhân viên", unknown: "chưa rõ nhóm gì" };
 
+/** The groups this person may read, and those a name fits: exactly, else by its words. */
+function groupsFor(ctx: Ctx, r: ActionCtx["requester"], classId: string | undefined, name: string | undefined): { open: GroupRecord[]; near: GroupRecord[] } {
+  const all = seesAllClasses(ctx, r);
+  const mine = new Set(visibleClasses(ctx, r));
+  const open = ctx.directory.activeGroups().filter((g) => (all || (g.classId !== undefined && mine.has(g.classId))) && (classId === undefined || g.classId === classId || g.classId === undefined));
+  if (name === undefined) return { open, near: [] };
+  const want = foldVi(name).trim();
+  const hits = open.filter((g) => foldVi(g.name) === want);
+  return { open, near: hits.length > 0 ? hits : open.filter((g) => want.split(/\s+/u).every((w) => foldVi(g.name).includes(w))) };
+}
+const groupLine = (g: GroupRecord): string => `${g.name}: ${KIND_VI[g.kind] ?? g.kind}${g.classId !== undefined ? ` lớp ${g.classId}` : ""}${g.confirmed || g.kind === "unknown" ? "" : " (chưa chắc)"}`;
+
 const zaloOpen = defineAction({
   ...READ,
   id: "zalo.open",
@@ -186,18 +198,10 @@ const zaloOpen = defineAction({
   idempotencyKey: (a) => a.nonce,
   async run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
-    const r = actx.requester;
-    const all = seesAllClasses(ctx, r);
-    const mine = new Set(visibleClasses(ctx, r));
-    const open = ctx.directory.activeGroups().filter((g) => (all || (g.classId !== undefined && mine.has(g.classId))) && (a.classId === undefined || g.classId === a.classId || g.classId === undefined));
-    const line = (g: GroupRecord): string => `${g.name}: ${KIND_VI[g.kind] ?? g.kind}${g.classId !== undefined ? ` lớp ${g.classId}` : ""}${g.confirmed || g.kind === "unknown" ? "" : " (chưa chắc)"}`;
-    if (a.group === undefined) return { data: { groups: open.map(line) } };
-    const want = foldVi(a.group).trim();
-    const words = want.split(/\s+/u);
-    const hits = open.filter((g) => foldVi(g.name) === want);
-    const near = hits.length > 0 ? hits : open.filter((g) => words.every((w) => foldVi(g.name).includes(w)));
+    const { open, near } = groupsFor(ctx, actx.requester, a.classId, a.group);
+    if (a.group === undefined) return { data: { groups: open.map(groupLine) } };
     const g = near[0];
-    if (g === undefined || near.length > 1) return { data: { whichGroup: (near.length > 0 ? near : open).slice(0, 60).map(line) } };
+    if (g === undefined || near.length > 1) return { data: { whichGroup: (near.length > 0 ? near : open).slice(0, 60).map(groupLine) } };
     let members: string[] | undefined;
     try {
       members = (await ctx.pack.channel.groupMembers(g.zaloId)).filter((m) => !m.isSelf).map((m) => m.displayName);
@@ -207,8 +211,63 @@ const zaloOpen = defineAction({
     const since = new Date(ctx.clock.now().getTime() - 14 * 86_400_000);
     const at = (d: Date): string => { const p = vnParts(d); return `${p.d}/${p.m} ${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")}`; };
     const messages = ctx.pack.archive.recent(g.zaloId, MESSAGES, since).map((m) => `[${at(m.at)}] ${m.direction === "out" ? "em" : (m.senderName ?? "?")}: ${m.text?.slice(0, 300) ?? "(không lưu lời)"}${m.attachmentCount > 0 ? ` [${m.attachmentCount} ảnh/tệp]` : ""}`);
-    return { data: { group: line(g), members: members ?? "Zalo chưa trả lời", messages } };
+    return { data: { group: groupLine(g), members: members ?? "Zalo chưa trả lời", messages } };
   },
 });
 
-export const connectors: AnyActionDef[] = [staffTool(classOpen), staffTool(studentOpen), staffTool(sheetOpen), staffTool(sheetEdit), staffTool(zaloOpen)];
+/** Messages this close together went out as one: the words and the pictures under them. */
+const ONE_SENDING_MS = 60_000;
+const MAX_UNSENT = 12;
+
+const zaloUnsend = defineAction({
+  feature: FEATURE_ID,
+  id: "zalo.unsend",
+  description: {
+    vi: "Thu hồi tin em đã gửi trong một nhóm Zalo, cả chữ lẫn ảnh gửi cùng lúc, khi nhân viên bảo thu hồi, gỡ, xoá tin em gửi nhầm. group: tên nhóm (gần đúng cũng được), bỏ trống là nhóm đang nói; text: vài chữ trong tin đó, bỏ trống là lần gửi gần nhất của em trong nhóm. Chỉ thu hồi được tin của chính em.",
+    en: "Takes back what I sent in a Zalo group, the words and the pictures sent with them, when staff ask me to unsend or remove it. group: its name (roughly is fine), empty for this group; text: some words of that message, empty for the last thing I sent there. Only my own messages.",
+  },
+  examples: [{ vi: "thu hồi tin em vừa gửi trong nhóm B1.7 Minh đi", en: "unsend what you just sent in the B1.7 Minh group" }, { vi: "gỡ mấy ảnh chấm sai đó xuống giúp cô", en: "take those wrongly marked pictures down" }],
+  args: z.object({ group: z.string().max(150).optional(), classId: zSaidClass.optional(), text: z.string().max(200).optional(), nonce }),
+  permission: [...READERS],
+  scope: (a) => a.classId,
+  noConfirm: true,
+  bookkeeping: true,
+  idempotencyKey: (a) => a.nonce,
+  describeVi: (a) => `Thu hồi tin đã gửi trong nhóm ${a.group ?? "này"}`,
+  describeEn: (a) => `Take back what was sent in ${a.group ?? "this group"}`,
+  async run(actx, a): Promise<ActionResult> {
+    const ctx = needCtx(actx);
+    const r = actx.requester;
+    const { open, near } = groupsFor(ctx, r, a.classId, a.group);
+    const fit = a.group === undefined ? open.filter((g) => r.kind === "person" && g.zaloId === r.threadId) : near;
+    const g = fit[0];
+    if (g === undefined || fit.length > 1) return { data: { ok: false, why: "chưa rõ tin ở nhóm nào", whichGroup: (fit.length > 0 ? fit : open).slice(0, 60).map(groupLine) } };
+    const { oldMessages, unsend } = ctx.pack.channel;
+    if (!oldMessages || !unsend) return say("Kênh này không thu hồi được tin.");
+    let mine: IncomingEvent[];
+    try {
+      mine = (await oldMessages(g.zaloId)).messages.filter((m) => m.fromSelf === true).sort((x, y) => y.at.getTime() - x.at.getTime());
+    } catch (err) {
+      ctx.log.warn({ err: msgOf(err) }, "a group's messages not read, nothing taken back");
+      return say(`Zalo chưa cho em đọc lại tin trong nhóm “${g.name}” nên chưa thu hồi được.`);
+    }
+    const words = foldVi(a.text ?? "").trim();
+    const from = words === "" ? 0 : mine.findIndex((m) => foldVi(m.text ?? "").includes(words));
+    const meant = mine[from];
+    if (meant === undefined) return say(`Em không thấy tin nào của em${words === "" ? "" : " có những chữ đó"} trong nhóm “${g.name}”.`);
+    const together = mine.filter((m) => Math.abs(m.at.getTime() - meant.at.getTime()) <= ONE_SENDING_MS).slice(0, MAX_UNSENT);
+    let gone = 0;
+    for (const m of together) {
+      try {
+        await unsend(m.ref);
+        gone++;
+      } catch (err) {
+        ctx.log.warn({ err: msgOf(err) }, "a message not taken back");
+      }
+    }
+    if (gone === 0) return say(`Zalo không cho thu hồi tin này nữa (thường là gửi lâu quá rồi). Tin vẫn còn trong nhóm “${g.name}”.`);
+    return { data: { ok: true, group: g.name, takenBack: gone, ...(meant.text !== undefined && meant.text !== "" ? { text: meant.text.slice(0, 120) } : {}), ...(gone < together.length ? { stillThere: together.length - gone } : {}) } };
+  },
+});
+
+export const connectors: AnyActionDef[] = [staffTool(classOpen), staffTool(studentOpen), staffTool(sheetOpen), staffTool(sheetEdit), staffTool(zaloOpen), staffTool(zaloUnsend)];

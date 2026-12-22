@@ -149,7 +149,7 @@ one approval for routine messages.
 | Approvals `#A` | In `confirm` mode and for `requiresApproval` actions the bus opens an approval with a code; the approver answers in the staff group, by code or plainly when only one is open; "sửa: …" makes a new draft; the owner's answer wins. Open 24 h. Never in family groups. |
 | Broadcasts | Always previewed and approved. |
 | Test mode | `machine.yaml` `testMode` limits every send to an allow-list plus the test group. |
-| Quiet hours | No sends to families 23:30–06:00. The audience is derived by the outbox from the directory. |
+| Quiet hours | None by default (`outbox.quietStart` = `quietEnd`): families are written to at any hour. Set two different times to hold sends to them in between. The audience is derived by the outbox from the directory. |
 | Stop sending | "dừng gửi" in the control group pauses everything but the control group and staff DMs. |
 | Idempotency | Every command and send has a key; a send whose fate is unknown is never resent: a loss beats a duplicate. |
 | Send limits | Per minute, per day and per thread limits, random waits, pauses between groups in a broadcast; replies to staff skip the per-thread limits; a cap on answers per hour per thread. Zalo refusing sends holds everything. |

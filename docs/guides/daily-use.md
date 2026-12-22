@@ -29,7 +29,7 @@ Vinh works in five kinds of group: the **operations group** (the management), ea
 | Monday 11:00 | Posts the table with praise; a gentle note to those still missing work | Main group; private groups |
 | From session 23 of a course | Reminds cô Hà to collect the next fees, every 5 days | Operations group |
 
-Work handed in after 20:00 on Sunday counts as not done. From 23:30 to 06:00 Vinh writes nothing to groups with parents or students; he repeats nothing to teachers from 22:30 to 07:00.
+Work handed in after 20:00 on Sunday counts as not done. Vinh repeats nothing to teachers from 22:30 to 07:00.
 
 ## The operations group
 

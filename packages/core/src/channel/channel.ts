@@ -108,6 +108,8 @@ export interface Channel {
   /** Only the outbox calls this. */
   send(msg: OutgoingMessage): Promise<SentRef>;
   react(ref: MessageRef, emoji: string): Promise<void>;
+  /** Takes back a message this account sent ("thu hồi"). Rejects when Zalo refuses: too old, or already gone. */
+  unsend?(ref: MessageRef): Promise<void>;
   /**
    * Shows "typing…" in a thread for a few seconds (Zalo's typing bubble). Best effort and never a send: it goes through
    * no outbox and no send limit, and the caller ignores a failure. Only the core's typing indicator calls it.

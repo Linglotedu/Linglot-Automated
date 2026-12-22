@@ -91,6 +91,13 @@ export class FakeChannel implements Channel {
     return Promise.resolve();
   }
 
+  /** What was taken back. */
+  unsent: MessageRef[] = [];
+  unsend(ref: MessageRef): Promise<void> {
+    this.unsent.push(ref);
+    return Promise.resolve();
+  }
+
   listGroups(): Promise<GroupInfo[]> {
     // As on Zalo, the list says who is in each group: from `members` when the group names nobody itself.
     return Promise.resolve(this.groups.map((g) => (g.memberIds === undefined && this.members.has(g.id) ? { ...g, memberIds: (this.members.get(g.id) ?? []).map((m) => m.id) } : { ...g })));

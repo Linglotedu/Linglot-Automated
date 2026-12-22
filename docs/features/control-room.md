@@ -69,7 +69,7 @@ giáo viên, tin phụ huynh chờ quá lâu, bài nộp muộn hôm qua kèm l�
 
 **Thông báo.** Bản xem trước vào nhóm điều hành với mã #A; BQL đồng ý (ghi mã, trích bản xem trước hoặc thả 👍) thì gửi, từng nhóm
 cách nhau 15–40 giây, báo tiến độ tối đa hai tin. Nội dung không đổi sau khi xem trước: muốn đổi thì gõ lệnh mới. Không kịp gửi xong
-trước giờ im lặng thì giữ tới 06:00 và báo. Trước khi gửi, bot kiểm tra lại chế độ, nơi gửi và quyền; không qua thì bỏ và nói lý do.
+trước giờ im lặng (nếu có đặt) thì giữ tới lúc hết giờ đó và báo. Trước khi gửi, bot kiểm tra lại chế độ, nơi gửi và quyền; không qua thì bỏ và nói lý do.
 
 **Tin vào nhóm chính (BS-1 §4).** Ba tin Vinh tự gửi vào nhóm chính: nhắc lịch học trước 30 phút, bảng thứ Sáu, bảng thứ Hai. Mọi
 tin khác được đưa vào nhóm điều hành (`operations.post`) với nhóm nhận và nguyên văn tin. Ban quản lý trả lời "duyệt" (gửi đúng

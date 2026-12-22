@@ -350,11 +350,11 @@ export function rerouteOpenCases(ctx: HandoffCtx, classId: string): number {
 
 /** When a send Vinh starts may go to a family: now, or the end of quiet hours (`outbox.quietStart`–`quietEnd`). */
 export function familySendAt(ctx: HandoffCtx, now: Date): Date | undefined {
-  let s: Pick<OutboxSettings, "quietStart" | "quietEnd"> = { quietStart: "23:30", quietEnd: "06:00" };
+  let s: Pick<OutboxSettings, "quietStart" | "quietEnd"> = { quietStart: "00:00", quietEnd: "00:00" };
   try {
     s = ctx.pack.settings.effective<OutboxSettings>("outbox");
   } catch {
-    // The outbox scope is the core's; the built-in quiet hours stand in.
+    // The outbox scope is the core's; without it there are no quiet hours.
   }
   if (!inQuietHours(now, s.quietStart, s.quietEnd)) return undefined;
   const end = minutesOfDay(s.quietEnd);

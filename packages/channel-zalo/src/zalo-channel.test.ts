@@ -858,6 +858,9 @@ describe("send", () => {
 
     await c.react({ msgId: sent.msgId, cliMsgId: sent.cliMsgId ?? "", threadId: "5500100", threadKind: "group" }, "👍");
     expect(stub.calls.addReaction[0]).toEqual(["/-strong", { data: { msgId: "70001000", cliMsgId: "80001000" }, threadId: "5500100", type: 1 }]);
+
+    await c.unsend({ msgId: sent.msgId, cliMsgId: sent.cliMsgId ?? "", threadId: "5500100", threadKind: "group" });
+    expect(stub.calls.undo).toEqual([[{ msgId: "70001000", cliMsgId: "80001000" }, "5500100", 1]]);
   });
 
   it("an incoming reaction on our message carries the SentRef msgId", async () => {

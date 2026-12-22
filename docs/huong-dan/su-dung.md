@@ -29,7 +29,7 @@ Vinh làm việc trong năm loại nhóm: **nhóm vận hành** (ban quản lý)
 | Thứ 2, 11h | Đăng bảng thống kê, khen bạn làm tốt; nhắn nhẹ bạn còn thiếu bài | Nhóm chính; nhóm riêng |
 | Từ buổi 23 của khóa | Nhắc cô Hà thu học phí đợt sau, 5 ngày một lần | Nhóm vận hành |
 
-Bài nộp sau 20h Chủ nhật coi như không làm. Từ 23h30 đến 6h Vinh không nhắn nhóm có phụ huynh, học sinh; với thầy cô, Vinh không nhắc lại từ 22h30 đến 7h.
+Bài nộp sau 20h Chủ nhật coi như không làm. Với thầy cô, Vinh không nhắc lại từ 22h30 đến 7h.
 
 ## Nhóm vận hành
 

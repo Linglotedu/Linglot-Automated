@@ -95,7 +95,7 @@ Không có nút **Đăng nhập lại** nghĩa là bot đang tự nối lại ho
 - **Vinh chưa bắt đầu**, hoặc lớp đó chưa được bắt đầu: tin chỉ là nháp. Nhắn Vinh trong nhóm điều hành bảo bắt đầu, hoặc bấm **Bắt đầu** ở trang **Tính năng**.
 - **Tính năng ở mức "nháp" hoặc "cần duyệt"**: xem trang **Tính năng**; tin cần duyệt chờ ban quản lý trả lời mã #A, quá 24 giờ thì hết hạn.
 - **Giai đoạn thử**: bot chỉ gửi vào nhóm thử nghiệm.
-- **Giờ yên lặng 23:30–06:00**: không gửi vào nhóm có phụ huynh, học sinh; tin được giữ tới 06:00.
+- **Giờ yên lặng**: mặc định không có. Nếu có đặt ở mục Cài đặt thì tin vào nhóm phụ huynh, học sinh được giữ tới lúc hết giờ đó.
 - **Nhóm chưa rõ là của ai** (xem cuối trang **Trạng thái**): thêm một thầy cô của trung tâm vào nhóm, hoặc nói cho Vinh nhóm đó của bạn nào, lớp nào.
 - **Nhà đó đã được bảo ngừng nhắn**: bảo Vinh nhắn lại cho nhà đó.
 - **Zalo mất kết nối**: tin chờ và được gửi khi nối lại (mục 2).

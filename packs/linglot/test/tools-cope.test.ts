@@ -116,6 +116,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "watch.unanswered": { classId: "IE8" },
   "week.summary": {},
   "zalo.open": {},
+  "zalo.unsend": { group: "IE8" },
 };
 
 /** What a person must never read: to check a code, to type or repeat a command, that nothing was kept. */
@@ -351,4 +352,18 @@ describe("what the conversation reads about each tool", () => {
     expect(infos.filter((i) => i.description === undefined).map((i) => i.id)).toEqual([]);
     expect(infos.filter((i) => (i.examples?.length ?? 0) < 2).map((i) => i.id)).toEqual([]);
   });
+});
+
+it("takes back the words and pictures of his last sending in a group, and nothing else", async () => {
+  const t = await emptyCentre();
+  const { channel, clock } = t;
+  const g = { zaloId: "g-an", name: "IE8 An" };
+  t.bot.services.directory.upsertGroup({ zaloId: g.zaloId, name: g.name, memberCount: 3 });
+  const at = (sec: number): Date => new Date(clock.now().getTime() - sec * 1000);
+  for (const [msgId, sec, fromSelf] of [["cu", 3600, true], ["chu", 62, true], ["anh", 60, true], ["nha", 30, false]] as const) {
+    channel.wrote({ threadId: g.zaloId, threadKind: "group", senderId: fromSelf ? "fake-account" : "parent", msgId, fromSelf, at: at(sec), ref: { msgId, cliMsgId: `c-${msgId}`, threadId: g.zaloId, threadKind: "group" }, text: msgId });
+  }
+  const out = await run(t, "zalo.unsend", { group: g.name });
+  expect(channel.unsent.map((x) => x.msgId).sort()).toEqual(["anh", "chu"]);
+  expect(dataOf(out)).toMatchObject({ ok: true, takenBack: 2 });
 });
