@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionResult, type Bi, type RuleIntent } from "@linglot/core";
+import { pictureOf, pictureText } from "../../src/class-picture.js";
 import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
@@ -44,12 +45,18 @@ function startQuestion(ctx: Ctx, classes: string[]): Bi {
   const where = nobody
     ? { vi: "Nhưng {{me}} chưa nhận ra nhóm Zalo nào ở đó nên chưa nhắn được ai; nhận ra nhóm nào thì {{me}} nhắn nhóm đó.", en: "But I recognise no Zalo group there yet, so I can write to nobody; I write in each group as soon as I recognise it." }
     : { vi: `Từ lúc đó {{me}} tự nhắn trong ${main} nhóm chính, ${teachers} nhóm giáo viên và ${families} nhóm riêng.`, en: `From then on I write by myself in ${main} main group(s), ${teachers} teacher group(s) and ${families} private group(s).` };
-  // One class named, and he is not in its teachers' or its families' groups: said plainly, so somebody adds him.
-  const absent = !nobody && p.classes.length > 0 ? [...(teachers === 0 ? [{ vi: "nhóm giáo viên", en: "teacher group" }] : []), ...(families === 0 ? [{ vi: "nhóm riêng", en: "private group" }] : [])] : [];
+  // Only the classes this start is about: what he read of each by himself, and what nothing told him.
+  const pictures = classes.filter(isPossibleClass).map((c) => pictureOf(ctx, c));
+  const known = pictures.map((x) => pictureText(x, true)).filter((x) => x.vi !== "");
+  const seen: Bi = known.length === 0 ? { vi: "", en: "" } : { vi: `${known.map((x) => x.vi).join(" ")} `, en: `${known.map((x) => x.en).join(" ")} ` };
+  const unsure = pictures.some((x) => x.groups.unsure.length > 0);
+  // One class named, and he is not in its teachers' or its families' groups: said plainly, so somebody adds him. A group he is in but cannot place may be the very one.
+  const absent = !nobody && !unsure && p.classes.length > 0 ? [...(teachers === 0 ? [{ vi: "nhóm giáo viên", en: "teacher group" }] : []), ...(families === 0 ? [{ vi: "nhóm riêng", en: "private group" }] : [])] : [];
   const missing = absent.length === 0 ? { vi: "", en: "" } : { vi: ` {{Me}} chưa ở ${absent.map((a) => a.vi).join(" hay ")} nào của lớp, {{you}} thêm {{me}} vào là {{me}} làm luôn ở đó.`, en: ` I am in no ${absent.map((a) => a.en).join(" or ")} of the class; add me and I work there at once.` };
+  const place = unsure ? { vi: " {{You}} nói giúp {{me}} mấy nhóm chưa chắc là của ai là {{me}} làm luôn ở đó.", en: " Tell me whose the unsure groups are and I work there at once." } : missing;
   return {
-    vi: `{{Me}} bắt đầu làm thật cho ${who.vi} nhé: ${what.vi}. ${where.vi}${missing.vi}${off.vi === "" ? "" : ` Đang tắt nên {{me}} để yên: ${off.vi}.`} {{You}} đồng ý thì {{me}} bắt đầu ạ?`,
-    en: `Shall I start for real, for ${who.en}: ${what.en}? ${where.en}${missing.en}${off.en === "" ? "" : ` Switched off, so I leave alone: ${off.en}.`} Is that right?`,
+    vi: `${seen.vi}{{Me}} bắt đầu làm thật cho ${who.vi} nhé: ${what.vi}. ${where.vi}${place.vi}${off.vi === "" ? "" : ` Đang tắt nên {{me}} để yên: ${off.vi}.`} {{You}} đồng ý thì {{me}} bắt đầu ạ?`,
+    en: `${seen.en}Shall I start for real, for ${who.en}: ${what.en}? ${where.en}${place.en}${off.en === "" ? "" : ` Switched off, so I leave alone: ${off.en}.`} Is that right?`,
   };
 }
 
@@ -58,8 +65,8 @@ export const startAction = staffTool(defineAction<StartArgs>({
   feature: FEATURE_ID,
   reach: "system",
   description: {
-    vi: "Cho {{me}} bắt đầu làm thật: mọi việc tự nhắn (nhắc lịch, nhắc bài, bảng thống kê, chấm bài, trả lời gia đình) chuyển từ soạn nháp sang tự gửi, cùng một lúc. Đây là lần duyệt duy nhất, không cần bật từng tính năng hay báo từng nhà. classes: chỉ điền khi người ta nói bắt đầu với lớp nào trước, ví dụ [\"B1.9\"]; bỏ trống = mọi lớp.",
-    en: "Lets me start for real: everything I send by myself (lesson and homework reminders, tables, marking, answers to families) goes from drafts to sending, all at once. This is the only approval; no feature or family has to be switched on one by one. classes: only when they name the classes to start with, e.g. [\"B1.9\"]; empty = every class.",
+    vi: "Cho {{me}} bắt đầu làm thật: mọi việc tự nhắn (nhắc lịch, nhắc bài, bảng thống kê, chấm bài, trả lời gia đình) chuyển từ soạn nháp sang tự gửi, cùng một lúc. Đây là lần duyệt duy nhất, không cần bật từng tính năng hay báo từng nhà. classes: chỉ điền khi người ta nói bắt đầu với lớp nào trước, ví dụ [\"B1.9\"]; bỏ trống = mọi lớp. Nêu tên lớp thì gọi class.read cho lớp đó trước.",
+    en: "Lets me start for real: everything I send by myself (lesson and homework reminders, tables, marking, answers to families) goes from drafts to sending, all at once. This is the only approval; no feature or family has to be switched on one by one. classes: only when they name the classes to start with, e.g. [\"B1.9\"]; empty = every class. When a class is named, call class.read for it first.",
   },
   examples: [{ vi: "Vinh bắt đầu đi", en: "Vinh, start" }, { vi: "em bắt đầu với lớp B1.9 trước nhé", en: "start with class B1.9 first" }],
   args: startArgs,
@@ -67,23 +74,25 @@ export const startAction = staffTool(defineAction<StartArgs>({
   requiresApproval: { role: "bql" },
   readBack: (a, feature) => startQuestion(feature as Ctx, a.classes ?? []),
   idempotencyKey: (a) => a.nonce,
-  run(actx, a): Promise<ActionResult> {
+  async run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const classes = a.classes ?? [];
     const unknown = classes.filter((c) => !isPossibleClass(c));
-    if (unknown.length > 0) return Promise.resolve(notDone({ vi: `Trung tâm không có lớp ${unknown.join(", ")} ạ. {{Me}} chưa bắt đầu gì.`, en: `There is no class ${unknown.join(", ")}. I have not started anything.` }, { why: "không có lớp này", need: "mã lớp đúng" }));
-    if (actx.mode === "shadow") return Promise.resolve(notDone({ vi: "Phòng điều khiển đang ở mức nháp nên {{me}} chưa bắt đầu được ạ. Trên Bảng điều khiển, mục Tính năng, có nút “Bắt đầu”.", en: "The control room itself only drafts, so I cannot start from here. The dashboard has a “Start” button under Features." }, { why: "phòng điều khiển đang ở mức nháp", need: "nút Bắt đầu trên Bảng điều khiển" }));
+    if (unknown.length > 0) return notDone({ vi: `Trung tâm không có lớp ${unknown.join(", ")} ạ. {{Me}} chưa bắt đầu gì.`, en: `There is no class ${unknown.join(", ")}. I have not started anything.` }, { why: "không có lớp này", need: "mã lớp đúng" });
+    if (actx.mode === "shadow") return notDone({ vi: "Phòng điều khiển đang ở mức nháp nên {{me}} chưa bắt đầu được ạ. Trên Bảng điều khiển, mục Tính năng, có nút “Bắt đầu”.", en: "The control room itself only drafts, so I cannot start from here. The dashboard has a “Start” button under Features." }, { why: "phòng điều khiển đang ở mức nháp", need: "nút Bắt đầu trên Bảng điều khiển" });
+    // Read once more before anything goes out: the groups, the students and the plan as they are now.
+    for (const classId of classes) await ctx.pack.run({ action: "class.read", args: { classId }, requester: actx.requester, reason: "starting with the class" });
     const s = ctx.pack.start.run(classes, actx.requester);
     const { reach } = ctx.pack.start.preview(s.classes);
     const who = onlyFor(s.classes);
     const none = reach.main + reach.teachers + reach.families === 0;
-    return Promise.resolve({
+    return {
       ...biMessage({
         vi: `Dạ {{me}} bắt đầu rồi ạ, cho ${who.vi}${none ? "; {{me}} chưa nhận ra nhóm Zalo nào ở đó nên chưa nhắn ai" : `: ${reach.main} nhóm chính, ${reach.teachers} nhóm giáo viên, ${reach.families} nhóm riêng`}. Cần dừng thì {{you}} nhắn “Vinh tạm nghỉ”, {{me}} quay về soạn nháp.`,
         en: `Started, for ${who.en}${none ? "; I recognise no Zalo group there yet, so I write to nobody so far" : `: ${reach.main} main group(s), ${reach.teachers} teacher group(s), ${reach.families} private group(s)`}. To stop, say “Vinh pause” and I go back to drafting.`,
       }),
       data: { started: true, classes: s.classes, ...reach },
-    });
+    };
   },
 }));
 

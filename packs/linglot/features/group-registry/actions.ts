@@ -4,6 +4,7 @@ import { biMessage, defineAction, type ActionCtx, type ActionResult } from "@lin
 import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { decides, notDone, saidBy, staffTool } from "../../src/coping.js";
+import { seesAllClasses } from "../../src/visible-classes.js";
 import { addGroups, classGroups, confirmStrangers, dropGroup, familyVoice, setGroup, type Said } from "./groups.js";
 import { readUnplaced } from "./read-names.js";
 import { applyRosterRows, controlRoom, exclusive, FEATURE_ID, importRoster, listUnmatched, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
@@ -71,9 +72,10 @@ const showRosterAction = staffTool(defineAction({
   run(actx, a) {
     const ctx = needCtx(actx);
     const names = namesOf(ctx, a.classId);
-    if (names.length === 0) return Promise.resolve(notDone({ vi: `{{Me}} chưa có danh sách học viên lớp ${a.classId} ạ.`, en: `I have no student list for ${a.classId} yet.` }, { why: "chưa có danh sách của lớp", need: "đọc danh sách từ bảng tính (registry.importRoster), hoặc link bảng tính", facts: classGroups(ctx, a.classId) }));
+    const groups = classGroups(ctx, a.classId, seesAllClasses(ctx, actx.requester));
+    if (names.length === 0) return Promise.resolve(notDone({ vi: `{{Me}} chưa có danh sách học viên lớp ${a.classId} ạ.`, en: `I have no student list for ${a.classId} yet.` }, { why: "chưa có danh sách của lớp", need: "đọc danh sách từ bảng tính (registry.importRoster), hoặc link bảng tính", facts: groups }));
     const list = names.map((n, i) => `${i + 1}. ${n}`).join("\n");
-    return Promise.resolve({ ...biMessage({ vi: `Lớp ${a.classId} có ${names.length} bạn:\n${list}`, en: `${a.classId} has ${names.length} students:\n${list}` }), data: { names, ...classGroups(ctx, a.classId) } });
+    return Promise.resolve({ ...biMessage({ vi: `Lớp ${a.classId} có ${names.length} bạn:\n${list}`, en: `${a.classId} has ${names.length} students:\n${list}` }), data: { names, ...groups } });
   },
 }));
 

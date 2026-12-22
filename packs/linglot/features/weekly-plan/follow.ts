@@ -257,6 +257,23 @@ export async function follow(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: 
   save({ hash, days: JSON.stringify(next), pending: null });
 }
 
+/** The class has another file: what the old one planned from now on counts no more, neither its lessons nor its homework. */
+export function dropFile(ctx: Ctx, classId: string): void {
+  const now = ctx.clock.now();
+  const today = vnDay(now);
+  const last = ctx.pack.calendar.plannedDays(classId, today).at(-1);
+  const weeks = ctx.db.prepare("SELECT monday FROM f_weekly_plan_file WHERE class_id = ? AND monday >= ?").all(classId, thisMonday(now)) as { monday: string }[];
+  for (const { monday } of weeks) {
+    ctx.pack.weeks.replaceAssignments(classId, isoWeekOf(monday), [], FEATURE_ID);
+    ctx.pack.weeks.upsert(classId, isoWeekOf(monday), { planText: "" }, FEATURE_ID);
+  }
+  ctx.db.prepare("DELETE FROM f_weekly_plan_file WHERE class_id = ? AND monday >= ?").run(classId, thisMonday(now));
+  ctx.pack.sheetProblems.dropUnsaid(classId);
+  if (last === undefined) return;
+  ctx.pack.calendar.dropPlan(classId, today);
+  ctx.pack.calendar.generate(classId, today, Math.round((Date.parse(last) - Date.parse(today)) / 86_400_000) + 1);
+}
+
 const lastCycle = (ctx: Ctx, classId: string): number => {
   const now = ctx.clock.now();
   return ctx.pack.calendar.list(classId, vnDate(2000, 1, 1), new Date(now.getTime() + 30 * 86_400_000)).filter((s) => s.cycle !== undefined).at(-1)?.cycle ?? 1;

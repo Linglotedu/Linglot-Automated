@@ -125,6 +125,12 @@ export class StudentStore {
     )();
   }
 
+  /** These were never students (a label of the sheet read as a name): they go, and nobody hears of anyone leaving. */
+  forget(ids: readonly string[]): void {
+    const at = this.clock.now().toISOString();
+    for (const id of ids) this.db.prepare("UPDATE p_linglot_students SET active = 0, left_at = ?, updated_at = ? WHERE id = ? AND active = 1").run(at, at, id);
+  }
+
   /**
    * Applies a diff: moved rows, new students, spelling changes (the student keeps their id) and leavers (kept, inactive).
    * Emits `student.joined` for each new student and `student.left` for each leaver, after the change is stored; a class

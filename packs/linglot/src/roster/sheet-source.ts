@@ -1,5 +1,6 @@
 import { foldVi } from "@linglot/core";
 import { GoogleAuth, RosterNotConfigured, SHEETS_READONLY_SCOPE } from "../sheets/google-auth.js";
+import { refusedWith, SheetError } from "../sheets/errors.js";
 import { parseDanhSach, type RosterEntry } from "./danh-sach.js";
 
 export type { RosterEntry };
@@ -77,7 +78,7 @@ export class GoogleSheetRoster implements RosterSource {
 
   private async get<T>(url: string, token: string): Promise<T> {
     const res = await this.o.fetch(url, { headers: { authorization: `Bearer ${token}` } });
-    if (!res.ok) throw new Error(`Không đọc được Google Sheets (mã ${res.status})`);
+    if (!res.ok) throw refusedWith(res.status, `Không đọc được Google Sheets (mã ${res.status})`);
     return (await res.json()) as T;
   }
 
@@ -89,7 +90,7 @@ export class GoogleSheetRoster implements RosterSource {
     const base = `${SHEETS}/${encodeURIComponent(id)}`;
     const meta = await this.get<{ sheets?: { properties?: { title?: string } }[] }>(`${base}?fields=sheets.properties.title`, token);
     const tab = (meta.sheets ?? []).map((s) => s.properties?.title).find((t): t is string => typeof t === "string" && foldVi(t).startsWith("danh sach"));
-    if (tab === undefined) throw new Error(`Bảng tính của lớp ${classId} không có tab "DANH SÁCH"`);
+    if (tab === undefined) throw new SheetError("no-tab", `Bảng tính của lớp ${classId} không có tab "DANH SÁCH"`);
     const data = await this.get<{ values?: unknown[][] }>(`${base}/values/${encodeURIComponent(`'${tab.replace(/'/g, "''")}'`)}?majorDimension=ROWS`, token);
     const rows = (data.values ?? []).map((r) => r.map((c) => (typeof c === "string" ? c : typeof c === "number" ? String(c) : "")));
     return parseDanhSach(rows);

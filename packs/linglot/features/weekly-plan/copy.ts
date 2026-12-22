@@ -128,7 +128,7 @@ function asSaid(ctx: Ctx, cls: ClassRecord, next: NextWeek): void {
 /** Says it to the class's teachers, tagging the main one; with `reminder` the follow-ups run until the plan is seen in the main group. */
 function tell(ctx: Ctx, cls: ClassRecord, template: string, data: Record<string, unknown>, key: string, reminder?: Bi): void {
   const text = render(ctx, cls, template, data);
-  const told = tellTeachers(ctx, { key, classId: cls.id, text, ...(reminder ? { task: { text: reminder } } : {}) });
+  const told = tellTeachers(ctx, { key, classId: cls.id, text, orOperations: true, ...(reminder ? { task: { text: reminder } } : {}) });
   if (!told.ok) ctx.log.warn({ classId: cls.id, reason: told.reason.en }, "weekly plan: no teacher to tell");
 }
 

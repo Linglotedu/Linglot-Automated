@@ -1,4 +1,5 @@
 import { a1Of, lastUsedRow, parseA1, type SheetCell, type SheetsPort } from "../../src/sheets/client.js";
+import { SheetError } from "../../src/sheets/errors.js";
 
 /** One cell the fake was asked to change. `format` is set for numbers, as the real client formats them. */
 export type FakeWrite = { op: "write" | "append"; sheetId: string; tab: string; a1: string; value: string | number; format?: string };
@@ -48,7 +49,7 @@ export class FakeSheets implements SheetsPort {
     this.calls.push({ op: "tabs", sheetId });
     this.check();
     const s = this.sheets[sheetId];
-    if (s === undefined) return Promise.reject(new Error("Requested entity was not found."));
+    if (s === undefined) return Promise.reject(new SheetError("not-found", "Requested entity was not found."));
     return Promise.resolve(Object.keys(s));
   }
 

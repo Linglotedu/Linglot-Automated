@@ -36,7 +36,7 @@ Mỗi lệnh có cách nói tiếng Việt và tiếng Anh; nói tự nhiên cũ
 | Chi phí AI (`ai.spend`) | "chi phí AI tháng này" / "AI spending this month" | Tiền tháng này, hôm nay, theo tính năng |
 | Gửi thông báo | "gửi các nhóm B1.7, B2.2: <nội dung>" / "send to groups B1.7, B2.2: …" (cả "tất cả nhóm chính", "thử nghiệm") | Xem trước và duyệt |
 | Hủy tin giữ | "hủy tin giữ" / "cancel held" | Bỏ tin đã duyệt đang giữ tới sáng |
-| Bắt đầu (`vinh.start`) | "Vinh bắt đầu đi", "Vinh bắt đầu với lớp B1.9 trước" / "Vinh start" | Hỏi lại một lần, rồi mọi tính năng gửi gia đình và giáo viên sang tự động (trừ báo cáo tháng; tính năng đã tắt để yên); nêu lớp thì chỉ lớp đó (`outbox.classes`). Nút **Bắt đầu** ở trang Tính năng làm cùng việc |
+| Bắt đầu (`vinh.start`) | "Vinh bắt đầu đi", "Vinh bắt đầu với lớp B1.9 trước" / "Vinh start" | Hỏi lại một lần, rồi mọi tính năng gửi gia đình và giáo viên sang tự động (trừ báo cáo tháng; tính năng đã tắt để yên); nêu lớp thì chỉ lớp đó (`outbox.classes`), Vinh đọc cả lớp trước rồi nói đã biết gì, còn thiếu gì, nhóm nào chưa chắc. Nút **Bắt đầu** ở trang Tính năng làm cùng việc |
 | Tạm nghỉ (`vinh.pause`) | "Vinh tạm nghỉ" / "Vinh pause" | Mọi tính năng về nháp, bỏ tin tự động đang chờ |
 | Hủy yêu cầu | "hủy yêu cầu #A1" / "cancel request #A1" | Bỏ một yêu cầu chờ duyệt |
 | Dừng gửi | "dừng gửi" / "stop sending" | Khẩn cấp, không cần duyệt: hủy đợt gửi đang chạy, bỏ tin giữ tới sáng, giữ mọi tin khác; chỉ nhóm điều hành và tin riêng nhân viên còn nhận |

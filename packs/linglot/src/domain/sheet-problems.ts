@@ -29,6 +29,11 @@ export class SheetProblems {
     return (this.o.db.prepare("SELECT * FROM p_linglot_sheet_problems WHERE class_id = ? AND said_at IS NULL ORDER BY noted_at, key").all(classId) as Row[]).map(toProblem);
   }
 
+  /** The class has another file now: what looked wrong in the old one is not asked about any more. */
+  dropUnsaid(classId: string): void {
+    this.o.db.prepare("DELETE FROM p_linglot_sheet_problems WHERE class_id = ? AND said_at IS NULL").run(classId);
+  }
+
   said(classId: string, keys: string[]): void {
     const st = this.o.db.prepare("UPDATE p_linglot_sheet_problems SET said_at = ? WHERE class_id = ? AND key = ? AND said_at IS NULL");
     for (const k of keys) st.run(this.o.clock.now().toISOString(), classId, k);

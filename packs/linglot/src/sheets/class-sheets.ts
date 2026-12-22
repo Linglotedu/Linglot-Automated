@@ -268,7 +268,9 @@ export class ClassSheets {
         const payload = JSON.parse(row.payload_json) as Payload;
         // The mode switch is how an operator stops the bot touching sheets: it holds for writes already queued too.
         const mode = this.o.modeOf(w.feature, w.classId);
-        if (mode === "off") {
+        if (this.o.classes.get(w.classId)?.sheetId !== w.sheetId) {
+          this.store(w.classId, w.sheetId, w.tab, w.header, payload, w.feature, "skipped", { attempted: false, error: "The class has another file now, so the write waiting for the old one was dropped." });
+        } else if (mode === "off") {
           this.store(w.classId, w.sheetId, w.tab, w.header, payload, w.feature, "skipped", { attempted: false, error: `The feature ${w.feature} was switched off, so the queued write was dropped.` });
         } else if (mode === "shadow") {
           this.store(w.classId, w.sheetId, w.tab, w.header, payload, w.feature, "draft", { attempted: false });

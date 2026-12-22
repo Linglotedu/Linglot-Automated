@@ -7,6 +7,9 @@ export type Ctx = FeatureCtx<LinglotServices>;
 
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** A name as one short line: whatever somebody typed into it, it stays one entry of a list. */
+export const oneLine = (s: string, max = 80): string => s.replace(/[\p{Cc}\s]+/gu, " ").trim().slice(0, max);
+
 /** The feature context of an action's run. */
 export function needCtx(c: { feature?: unknown }): Ctx {
   if (!c.feature) throw new Error("The action ran without its feature context");

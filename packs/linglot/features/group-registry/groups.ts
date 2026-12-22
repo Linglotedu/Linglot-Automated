@@ -33,8 +33,11 @@ function candidates(ctx: Ctx, classId: string): Candidate[] {
     .filter((x) => (x.group.classId === classId && x.group.kind !== "unknown") || x.rec.classId === classId);
 }
 
-/** Whose private group is which in a class, who has none, and the groups that may be the class's but are nobody's yet. */
-export function classGroups(ctx: Ctx, classId: string): { privateGroups: Record<string, string[]>; withoutGroup: string[]; unplaced: string[] } {
+/**
+ * Whose private group is which in a class, who has none, and the groups that may be the class's but are nobody's yet. `all`: the
+ * person sees every class, so groups that name no class are told too; anyone else hears only of this class's.
+ */
+export function classGroups(ctx: Ctx, classId: string, all: boolean): { privateGroups: Record<string, string[]>; withoutGroup: string[]; unplaced: string[] } {
   const privateGroups: Record<string, string[]> = {};
   const withoutGroup: string[] = [];
   for (const s of ctx.pack.students.list(classId)) {
@@ -44,7 +47,7 @@ export function classGroups(ctx: Ctx, classId: string): { privateGroups: Record<
   }
   const ofClass = candidates(ctx, classId).filter((c) => kindOf(c) === "private" && c.group.subjectId === undefined).map((c) => c.group);
   const { controlGroupId, testGroupId } = ctx.pack.pinned();
-  const unknown = ctx.directory.activeGroups().filter((g) => g.kind === "unknown" && g.zaloId !== controlGroupId && g.zaloId !== testGroupId && (g.classId ?? classId) === classId);
+  const unknown = ctx.directory.activeGroups().filter((g) => g.kind === "unknown" && g.zaloId !== controlGroupId && g.zaloId !== testGroupId && (g.classId === undefined ? all : g.classId === classId));
   return { privateGroups, withoutGroup, unplaced: [...new Set([...ofClass, ...unknown].map((g) => g.name))].slice(0, 15) };
 }
 
@@ -363,7 +366,7 @@ export function familyVoice(ctx: Ctx, o: { classId: string; students?: string[];
 export function onUnknownWriter(ctx: Ctx, e: IncomingEvent): void {
   const g = ctx.directory.group(e.threadId);
   if (g?.kind !== "private" || !g.confirmed || g.classId === undefined || g.subjectId === undefined || !ctx.directory.voiceOn(g.zaloId)) return;
-  if (e.fromSelf || ctx.directory.rolesOf(e.senderId).length > 0) return;
+  if (e.fromSelf || ctx.directory.rolesOf(e.senderId).length > 0 || ctx.pack.people.isStaffOf(e.senderId, g.classId)) return;
   const known = ctx.directory.memberRole(g.zaloId, e.senderId);
   if (known !== null && (known.role === "hs" || known.role === "ph")) return;
   const student = ctx.pack.students.get(g.subjectId);

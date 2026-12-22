@@ -1,5 +1,3 @@
-import { vnParts } from "@linglot/core";
-import { addDays } from "../domain/calendar.js";
 import type { LinglotServices } from "../services.js";
 
 /** Announcements go to the test group only (somebody set it so); false while the control room is not loaded. */
@@ -15,12 +13,10 @@ function testOnly(s: LinglotServices): boolean {
  * What Vinh may say about the class data he holds (the truthful sheet, core conversation/capabilities.ts): counted from
  * the tables each time, so "chưa có lịch học" stops by itself the day someone enters a timetable.
  */
-export function conversationState(s: LinglotServices, now: Date): string[] {
-  const p = vnParts(now);
-  const today = `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+export function conversationState(s: LinglotServices): string[] {
   const classes = s.classes.list({ status: "active" });
-  // A class has a timetable when it meets on any day of the coming week, not only today.
-  const timed = classes.filter((c) => [0, 1, 2, 3, 4, 5, 6].some((i) => s.classes.slotsOn(c.id, addDays(today, i)).length > 0));
+  // A class has a timetable when its typed one, or the plan in its file, gives it lessons.
+  const timed = classes.filter((c) => s.calendar.usual(c.id).length > 0);
   const taught = classes.filter((c) => c.gvId !== undefined);
   const students = s.students.classes();
   const withStudents = new Set(students);
