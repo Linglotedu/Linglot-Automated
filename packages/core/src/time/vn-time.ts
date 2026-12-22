@@ -7,7 +7,7 @@ const DAY_MS = 86_400_000;
 
 export type VnWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
-export interface VnParts {
+interface VnParts {
   y: number;
   m: number;
   d: number;

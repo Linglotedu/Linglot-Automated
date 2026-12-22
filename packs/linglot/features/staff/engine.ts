@@ -30,7 +30,7 @@ export const STAFF_ROLES: readonly StaffRole[] = ["chuyen_mon", "staff"];
 export type Scope = { kind: "class"; classId: string } | { kind: "level"; level: ClassLevel } | { kind: "all" };
 
 /** "b2" → level B2, "b2.2" → class B2.2, "ielts" → level IELTS, nothing → every class; anything else is "bad". */
-export function readScope(raw: string | undefined): Scope | "bad" {
+function readScope(raw: string | undefined): Scope | "bad" {
   const s = normalClassId((raw ?? "").replace(/^\s*(?:khối|khoi|trình độ|trinh do|level|các lớp|cac lop|mọi lớp|moi lop|tất cả|tat ca|all|every class)(?=\s|$)/iu, ""));
   if (s === "") return { kind: "all" };
   if (isPossibleClass(s)) return { kind: "class", classId: s };
@@ -39,7 +39,7 @@ export function readScope(raw: string | undefined): Scope | "bad" {
 }
 
 /** The scope of a role grant (`dir_roles.class_id`): "" every class, a level ("B2") or a class ("B2.2"). */
-export function scopeOfGrant(classId: string): Scope {
+function scopeOfGrant(classId: string): Scope {
   if (classId === "") return { kind: "all" };
   const level = LEVELS.find((l) => l === classId);
   return level !== undefined ? { kind: "level", level } : { kind: "class", classId };
@@ -66,7 +66,7 @@ export function scopeText(s: Scope): Bi {
 }
 
 /** "chuyên môn trình độ B2" / "head of level B2"; "nhân viên" / "staff" (of a class when scoped). */
-export function roleText(role: string, s: Scope): Bi {
+function roleText(role: string, s: Scope): Bi {
   const where = scopeText(s);
   switch (role) {
     case "chuyen_mon":
@@ -111,7 +111,7 @@ export const REFUSAL: Bi = {
 // --- times -----------------------------------------------------------------------------------------------------------------
 
 /** "8h", "21h30", "8 rưỡi", "9am", "7h tối" → "HH:mm"; undefined when it is not a time of day. */
-export const readTime = (text: string): string | undefined => readClock(text);
+const readTime = (text: string): string | undefined => readClock(text);
 
 // --- finding a person by name --------------------------------------------------------------------------------------------
 
@@ -119,7 +119,7 @@ export const readTime = (text: string): string | undefined => readClock(text);
  * Display names of the people in the staff groups, the control group and, for a class, its main group, by Zalo id. A
  * group whose members cannot be read is left out (and logged).
  */
-export async function memberNames(ctx: Ctx, classId?: string): Promise<Map<string, string>> {
+async function memberNames(ctx: Ctx, classId?: string): Promise<Map<string, string>> {
   const control = ctx.pack.pinned().controlGroupId;
   const groups = [
     ...ctx.directory.activeGroups().filter((g) => g.kind === "staff" || g.zaloId === control),
@@ -149,7 +149,7 @@ const groupsText = (classId?: string): Bi =>
     : { vi: "nhóm giáo viên hay nhóm điều hành", en: "the staff group or the control group" };
 
 /** True when the person holds the role with exactly this scope (a grant for every class does not count for a level). */
-export function holdsExactly(ctx: Ctx, zaloId: string, role: string, scope: Scope): boolean {
+function holdsExactly(ctx: Ctx, zaloId: string, role: string, scope: Scope): boolean {
   return ctx.db.prepare("SELECT 1 FROM dir_roles WHERE person_zalo_id = ? AND role = ? AND class_id = ?").get(zaloId, role, grantScope(scope)) !== undefined;
 }
 

@@ -1,7 +1,7 @@
 import type { Clock } from "@linglot/core";
 
-export const RAW_CACHE_TTL_MS = 7 * 24 * 3600_000;
-export const RAW_CACHE_MAX = 5000;
+const RAW_CACHE_TTL_MS = 7 * 24 * 3600_000;
+const RAW_CACHE_MAX = 5000;
 
 type Entry = { raw: unknown; at: number };
 

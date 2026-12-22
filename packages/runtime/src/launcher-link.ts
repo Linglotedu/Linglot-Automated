@@ -5,7 +5,7 @@ export type OverrideDefault = { scope: string; path: string; classId: string; de
  * What the bot may tell or ask the launcher. `job-error`: a scheduled job failed (the launcher watches these for 24 h
  * after an update). `overrides`: the answer to `overrides-request`.
  */
-export type BotToLauncher =
+type BotToLauncher =
   | { type: "update-request" } | { type: "rollback-request"; from?: string; to?: string } | { type: "status-request" }
   | { type: "job-error"; job: string; at: string }
   | { type: "overrides"; items: OverrideDefault[] };

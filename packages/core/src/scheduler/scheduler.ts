@@ -7,7 +7,7 @@ import { newCorrelationId, withCorrelation } from "../log/correlation.js";
 import type { Clock } from "../time/clock.js";
 import { vnParts } from "../time/vn-time.js";
 
-export type JobRow = {
+type JobRow = {
   key: string;
   feature: string;
   jobId: string;
@@ -22,7 +22,7 @@ export type JobRow = {
   active: boolean;
 };
 
-export type SchedulerDeps = {
+type SchedulerDeps = {
   db: Db;
   clock: Clock;
   bus: Pick<EventBus<CoreEvents>, "emit">;

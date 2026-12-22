@@ -11,17 +11,17 @@ import { UPLOAD } from "./strings.js";
 export const MAX_UPLOAD_BYTES = 2 * 1024 ** 3;
 
 /** Uploaded move files kept in `data/backups` (older ones are removed). */
-export const KEEP_UPLOADS = 2;
+const KEEP_UPLOADS = 2;
 const UPLOAD_RE = /^linglot-move-tai-len-.*\.lglbk$/;
 const GB = 1024 ** 3;
 
 /** Free bytes on the disk that holds `dir`. */
-export const diskFreeBytes = async (dir: string): Promise<number> => {
+const diskFreeBytes = async (dir: string): Promise<number> => {
   const s = await statfs(dir);
   return Number(s.bavail) * Number(s.bsize);
 };
 
-export type UploadResult = { ok: true; name: string; bytes: number } | { ok: false; status: number; message: T };
+type UploadResult = { ok: true; name: string; bytes: number } | { ok: false; status: number; message: T };
 
 /**
  * Receives a machine-move file sent by the browser as the raw request body (admin.js, `fetch` with the file) into

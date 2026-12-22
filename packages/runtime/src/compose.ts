@@ -16,7 +16,7 @@ import { KNOWN_SECRET_NAMES, type Host } from "@linglot/host";
 import { createLauncherLink, type LauncherLink } from "./launcher-link.js";
 import { acquireBotLock, type BotLock } from "./lock.js";
 
-export type ComposeOptions = {
+type ComposeOptions = {
   dataDir: string;
   /** Install root (`C:\Linglot`), or the repository in development. */
   root: string;
@@ -49,9 +49,9 @@ export type ComposeOptions = {
   requestExit?: (code: number) => void;
 };
 
-export type BotPhase = HealthPhase | "stopped";
+type BotPhase = HealthPhase | "stopped";
 
-export type BotStatus = {
+type BotStatus = {
   phase: BotPhase;
   version: string;
   pid: number;

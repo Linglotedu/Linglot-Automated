@@ -30,8 +30,8 @@ import {
   type Step,
 } from "./engine.js";
 
-export const REMIND_CLASS_ACTION = "homework.remindClass";
-export const REMIND_CLASS_SEND_ACTION = "homework.remindClass.send";
+const REMIND_CLASS_ACTION = "homework.remindClass";
+const REMIND_CLASS_SEND_ACTION = "homework.remindClass.send";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const DATE = /^\d{4}-\d{2}-\d{2}$/u;
@@ -94,7 +94,7 @@ function stepRun(actx: ActionCtx, a: StepArgs): Promise<ActionResult> {
  * One of the week's homework messages (BS-1 §6, §7): one message per listed student in their private group. In shadow they
  * are drafts; in confirm the class's GV approves the list first; in auto they go out.
  */
-export const stepAction = defineAction({
+const stepAction = defineAction({
   id: STEP_ACTION,
   feature: FEATURE_ID,
   args: stepArgs,
@@ -162,7 +162,7 @@ function sendRun(actx: ActionCtx, a: SendArgs): Promise<ActionResult> {
 }
 
 /** Step two, reached only through `homework.remindClass`: the person who asked confirms the read-back, then it is sent. */
-export const remindClassSendAction = defineAction({
+const remindClassSendAction = defineAction({
   id: REMIND_CLASS_SEND_ACTION,
   feature: FEATURE_ID,
   args: sendArgs,
@@ -231,7 +231,7 @@ async function remindRun(actx: ActionCtx, a: RemindArgs): Promise<ActionResult> 
 }
 
 /** "Vinh nhắc lớp B2.2 nộp bài giúp chị": each student still missing work gets a message in their private group; nothing is posted in the class group. */
-export const remindClassAction = staffTool(defineAction({
+const remindClassAction = staffTool(defineAction({
   id: REMIND_CLASS_ACTION,
   feature: FEATURE_ID,
   description: {
@@ -295,7 +295,7 @@ function remindStudentRun(actx: ActionCtx): Promise<ActionResult> {
 }
 
 /** "(in Minh's family group) Vinh nhắc bạn nộp bài nhé": the student of that group gets the nudge there, at once. */
-export const remindStudentAction = defineAction({
+const remindStudentAction = defineAction({
   id: "homework.remindStudent",
   feature: FEATURE_ID,
   description: {
@@ -413,7 +413,7 @@ export const pauseAction = staffTool(defineAction({
   run: pauseRun,
 }));
 
-export const resumeAction = staffTool(defineAction({
+const resumeAction = staffTool(defineAction({
   id: "student.resume",
   feature: FEATURE_ID,
   description: {

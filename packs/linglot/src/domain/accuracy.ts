@@ -8,7 +8,7 @@ import type { Disagreement, Grading, GradingStore } from "./gradings.js";
  */
 
 /** A level's agreement window: the last four weeks. */
-export const AGREEMENT_DAYS = 28;
+const AGREEMENT_DAYS = 28;
 const EPS = 1e-9;
 const DAY_MS = 86_400_000;
 
@@ -138,7 +138,7 @@ const ddmm = (d: Date): string => {
 };
 
 /** The eval set's result of a level in a few words; undefined when it was not run. */
-export function evalText(r: EvalResult | undefined): { vi: string; en: string } | undefined {
+function evalText(r: EvalResult | undefined): { vi: string; en: string } | undefined {
   if (r === undefined) return undefined;
   const got = r.items === 0 ? { vi: "không câu nào chấm được", en: "no item graded" } : { vi: `khớp ${pct(r.itemsAgreed / r.items, "vi")} số câu`, en: `${pct(r.itemsAgreed / r.items, "en")} of items agreed` };
   return { vi: `bộ chấm thử ${got.vi} (${r.pages} trang, ngày ${ddmm(r.runAt)})`, en: `eval set: ${got.en} (${r.pages} pages, on ${ddmm(r.runAt)})` };

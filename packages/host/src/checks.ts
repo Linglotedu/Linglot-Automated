@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { existsSync } from "node:fs";
 import type { HostCheck } from "./types.js";
 
-export const MIN_FREE_BYTES = 2 * 1024 ** 3;
+const MIN_FREE_BYTES = 2 * 1024 ** 3;
 
 export const defaultStatfs = async (path: string): Promise<{ bavail: number; bsize: number }> => {
   let p = path;

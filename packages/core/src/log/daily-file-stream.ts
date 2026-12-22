@@ -7,7 +7,7 @@ import { vnParts } from "../time/vn-time.js";
 const FILE_RE = /^bot-(\d{4}-\d{2}-\d{2})\.log$/;
 const DAY_MS = 86_400_000;
 
-export function vnDateStamp(d: Date): string {
+function vnDateStamp(d: Date): string {
   const p = vnParts(d);
   return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
 }

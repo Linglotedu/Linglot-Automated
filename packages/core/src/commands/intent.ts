@@ -4,7 +4,7 @@ import type { Bi } from "../i18n/lang.js";
 import { matchTrigger, residueSegments } from "./fuzzy.js";
 import type { ActionSummary, Requester } from "./types.js";
 
-export type Intent = { action: string; args: unknown; confidence: number; source: "rule" | "ai" };
+type Intent = { action: string; args: unknown; confidence: number; source: "rule" | "ai" };
 
 export interface IntentResolver {
   resolve(input: { text: string; requester: Requester; threadKind: GroupKind | "dm"; allowed: ActionSummary[] }): Promise<Intent | null>;
@@ -50,7 +50,7 @@ export type IntentSuggestion = { action: string; label: Bi; example: Bi; score: 
 
 /** Similarity thresholds (setting scope `commands`): at least `confident` runs a safe guess; at least `suggest` asks. */
 export type FuzzyThresholds = { confident: number; suggest: number };
-export const FUZZY_DEFAULTS: FuzzyThresholds = { confident: 0.8, suggest: 0.6 };
+const FUZZY_DEFAULTS: FuzzyThresholds = { confident: 0.8, suggest: 0.6 };
 /** Two different commands this close are a tie: nothing runs, both are offered. */
 const TIE = 0.06;
 /** A pattern that matches once the typing residue is gone is as good as a confident guess. */
@@ -225,7 +225,7 @@ function valuesFromOriginal(
   return again ? intent.args(again, text) : undefined;
 }
 
-export const INTENT_MIN_CONFIDENCE = 0.7;
+const INTENT_MIN_CONFIDENCE = 0.7;
 
 /** Asks each resolver in turn; the first answer with confidence of at least 0.7 wins. */
 export function chainResolvers(...resolvers: IntentResolver[]): IntentResolver {

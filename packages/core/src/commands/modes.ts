@@ -4,7 +4,7 @@ import type { Directory } from "../directory/directory.js";
 import type { Bi } from "../i18n/lang.js";
 import { actorOf, MODE_ORDER, type Mode, type Requester } from "./types.js";
 
-export type ModeDeclaration = {
+type ModeDeclaration = {
   defaultMode: Mode;
   maxMode?: Mode;
   /** It writes only to the management: the start switch leaves it as it is. */
@@ -12,7 +12,7 @@ export type ModeDeclaration = {
   /** What people call the feature. */
   title?: Bi;
 };
-export type ModeState = { feature: string; mode: Mode; maxMode: Mode; managementOnly?: boolean; title?: Bi };
+type ModeState = { feature: string; mode: Mode; maxMode: Mode; managementOnly?: boolean; title?: Bi };
 
 const rank = (m: Mode): number => MODE_ORDER.indexOf(m);
 

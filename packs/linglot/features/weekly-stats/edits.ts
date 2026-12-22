@@ -77,7 +77,7 @@ const HOW: Record<StatKind, Bi> = {
 };
 
 /** `ok`: the new version was put to the approvers (or, in shadow, would be). */
-export type Edited = { ok: boolean; text: Bi; /** Not done: why, and what is missing. */ why?: string; need?: string };
+type Edited = { ok: boolean; text: Bi; /** Not done: why, and what is missing. */ why?: string; need?: string };
 const no = (vi: string, en: string, why: string, need?: string): Edited => ({ ok: false, text: { vi, en }, why, ...(need !== undefined ? { need } : {}) });
 
 /** Changes the class's waiting table and shows the approvers the new version; a yes given before no longer counts. */

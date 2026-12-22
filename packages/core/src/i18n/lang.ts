@@ -6,7 +6,7 @@ import { splitText } from "../outbox/split.js";
 export type Lang = "vi" | "en";
 /** What an audience reads: one language, or Vietnamese first and English after it in the same message. */
 export type LangMode = "vi" | "en" | "vi+en";
-export const LANG_MODES = ["vi", "en", "vi+en"] as const satisfies readonly LangMode[];
+const LANG_MODES = ["vi", "en", "vi+en"] as const satisfies readonly LangMode[];
 /** The same words in both languages. */
 export type Bi = { vi: string; en: string };
 
@@ -21,7 +21,7 @@ export function isBi(v: unknown): v is Bi {
 }
 
 /** The blank line that separates the Vietnamese from the English in a `vi+en` message. */
-export const LANG_SEPARATOR = "\n\n";
+const LANG_SEPARATOR = "\n\n";
 
 /**
  * The text for `mode`. Without an English text (a person's own words, for example a broadcast body) the Vietnamese
@@ -33,8 +33,6 @@ export function pickText(vi: string, en: string | undefined, mode: LangMode): st
   if (mode === "en") return en;
   return `${vi}${LANG_SEPARATOR}${en}`;
 }
-
-export const pickBi = (b: Bi, mode: LangMode): string => pickText(b.vi, b.en, mode);
 
 /**
  * The parts to send for `mode`, each at most `max` characters (M13). A `vi+en` message that fits is one part; one that
@@ -52,8 +50,8 @@ export function composeParts(vi: string, en: string | undefined, mode: LangMode,
 
 export const LANGUAGE_SCOPE = "language";
 const zMode = z.enum(LANG_MODES);
-export const languageSettingsSchema = z.object({ control: zMode, staff: zMode, family: zMode });
-export type LanguageSettings = z.infer<typeof languageSettingsSchema>;
+const languageSettingsSchema = z.object({ control: zMode, staff: zMode, family: zMode });
+type LanguageSettings = z.infer<typeof languageSettingsSchema>;
 export const LANGUAGE_DEFAULTS: LanguageSettings = { control: "vi", staff: "vi", family: "vi" };
 
 const OPTIONS_VI: Record<LangMode, string> = { vi: "Tiếng Việt", en: "Tiếng Anh", "vi+en": "Song ngữ (tiếng Việt trước, tiếng Anh sau)" };

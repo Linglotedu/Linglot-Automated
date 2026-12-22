@@ -8,7 +8,7 @@ export type OverrideDefault = { scope: string; path: string; classId: string; de
 /** What the bot may ask or tell the launcher. */
 /** A rollback request may name the version it leaves and the one it goes to (as the page showed them). */
 export type BotRequest = { type: "update-request" } | { type: "rollback-request"; from?: string; to?: string } | { type: "status-request" };
-export type BotMessage = BotRequest | { type: "job-error"; job: string; at: string } | { type: "overrides"; items: OverrideDefault[] };
+type BotMessage = BotRequest | { type: "job-error"; job: string; at: string } | { type: "overrides"; items: OverrideDefault[] };
 
 export type UpdateState = "idle" | "checking" | "downloading" | "verifying" | "testing" | "switching" | "watching" | "done" | "rolled_back" | "failed";
 

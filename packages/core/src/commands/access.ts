@@ -14,11 +14,11 @@ import type { PermissionRule } from "./types.js";
 
 /** How far an action reaches. Declared on an action (`ActionDef.reach`), else derived by `reachOf`. */
 export type Reach = "read" | "thread" | "class" | "multi" | "system";
-export const REACH_ORDER: readonly Reach[] = ["read", "thread", "class", "multi", "system"];
+const REACH_ORDER: readonly Reach[] = ["read", "thread", "class", "multi", "system"];
 
 /** A person's rank, highest first. Only the highest role a person holds counts. */
 export type Rank = "admin" | "bql" | "chuyen_mon" | "gv" | "ta" | "staff" | "parent" | "student" | "unknown";
-export const RANK_ORDER: readonly Rank[] = ["admin", "bql", "chuyen_mon", "gv", "ta", "staff", "parent", "student", "unknown"];
+const RANK_ORDER: readonly Rank[] = ["admin", "bql", "chuyen_mon", "gv", "ta", "staff", "parent", "student", "unknown"];
 
 /** Where a message was written: the pipeline's thread class. */
 export type Place = ThreadClass;
@@ -37,7 +37,7 @@ export const PLACES: readonly Place[] = ["dm", "control", "test", "staff", "teac
 export type Verdict = "run" | "private" | "redirect" | "refuse" | "silent";
 
 /** The highest reach each rank may ask for at all. Above it: `refuse` in internal places, `silent` elsewhere. */
-export const RANK_CEILING: Record<Rank, Reach | undefined> = {
+const RANK_CEILING: Record<Rank, Reach | undefined> = {
   admin: "system",
   bql: "system",
   chuyen_mon: "multi",
@@ -50,7 +50,7 @@ export const RANK_CEILING: Record<Rank, Reach | undefined> = {
 };
 
 /** Places where families read along: the account never handles a command in front of them. */
-export const FAMILY_PLACES: readonly Place[] = ["main", "private", "one_to_one", "unknown"];
+const FAMILY_PLACES: readonly Place[] = ["main", "private", "one_to_one", "unknown"];
 export const isFamilyPlace = (p: Place): boolean => FAMILY_PLACES.includes(p);
 
 /** The places where commands belong ("commandable"): the control and test groups. */
@@ -62,13 +62,13 @@ const small = (reach: Reach): boolean => atMost(reach, "class");
 const MANAGEMENT: readonly Rank[] = ["admin", "bql"];
 const STAFF: readonly Rank[] = ["chuyen_mon", "gv", "ta", "staff"];
 /** The ranks family actions are for: parents, students, and anyone else in a family's thread. */
-export const FAMILY_RANKS: readonly Rank[] = ["parent", "student", "unknown"];
+const FAMILY_RANKS: readonly Rank[] = ["parent", "student", "unknown"];
 export const isFamilyRank = (r: Rank): boolean => FAMILY_RANKS.includes(r);
 /** A family's own threads, where a staff member's thread request may run quietly (never the class's main group: every post there is the management's to approve). */
 const THREAD_PLACES: readonly Place[] = ["private", "one_to_one"];
 
 /** An action's flags the table reads besides its reach (`ActionDef.readOnly`, `family`, `classWide`, `quietInThread`). */
-export type AccessFlags = { readOnly?: boolean; family?: "read" | "notice"; classWide?: boolean; quietInThread?: boolean; outsider?: boolean };
+type AccessFlags = { readOnly?: boolean; family?: "read" | "notice"; classWide?: boolean; quietInThread?: boolean; outsider?: boolean };
 /**
  * Facts about the thread: `mapped` when a person confirmed the group's kind and class (M23; an unconfirmed family group
  * gets nothing from the family layer); `ownClass` when the requester holds a role in that class.

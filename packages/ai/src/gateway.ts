@@ -10,7 +10,7 @@ import { complete, listModels, ProviderError, type Image, type Turn } from "./pr
 import type { AiSettings, ProviderConfig } from "./settings.js";
 import { providersForTier, providerState, type ProviderState } from "./tiers.js";
 
-export type AiGatewayDeps = {
+type AiGatewayDeps = {
   db: Db;
   clock: Clock;
   settings: SettingsRegistry;
@@ -24,7 +24,7 @@ export type AiGatewayDeps = {
   mediaRoot: string;
 };
 
-export type ProviderStatus = {
+type ProviderStatus = {
   name: string;
   model: string;
   tiers: Tier[];

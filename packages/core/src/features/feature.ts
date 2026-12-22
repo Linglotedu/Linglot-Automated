@@ -42,7 +42,7 @@ export type PlatformLog = {
 };
 
 /** What the heartbeat reports, as far as a pack needs it for a status line. */
-export type PlatformHealth = {
+type PlatformHealth = {
   phase: string;
   version: string;
   dryRun: boolean;

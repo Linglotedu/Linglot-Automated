@@ -2,7 +2,7 @@ import type { Channel, ThreadKind } from "../channel/channel.js";
 import type { Logger } from "../log/logger.js";
 import type { Clock } from "../time/clock.js";
 
-export type TypingDeps = {
+type TypingDeps = {
   channel: Pick<Channel, "typing">;
   /** Dispatcher.typingAllowed: no typing while held or stopped, off the test allow-list, or toward families in quiet hours. */
   allowed: (threadId: string, threadKind: ThreadKind) => boolean;

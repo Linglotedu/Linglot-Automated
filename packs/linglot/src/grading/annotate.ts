@@ -29,7 +29,7 @@ const HAND_FILE = "Mynerve.ttf";
 export const TEXT_FONT = "LinglotText";
 const HAND_FAMILY = `${HAND_FONT}, ${MARK_FONT}`;
 
-export type OverlayInput = {
+type OverlayInput = {
   /** The normalised page's size in pixels. */
   width: number;
   height: number;
@@ -45,7 +45,7 @@ export type OverlayInput = {
 };
 
 /** The overlay and the size of the picture it belongs on (taller than the page when the comment needed a strip below). */
-export type Overlay = { svg: string; width: number; height: number };
+type Overlay = { svg: string; width: number; height: number };
 
 /** The width of `text` drawn at `px` pixels. */
 export type Measure = (text: string, px: number) => number;
@@ -334,7 +334,7 @@ export async function fontMeasure(family: "table" | "hand" = "table"): Promise<M
   };
 }
 
-export type AnnotateInput = Omit<OverlayInput, "width" | "height" | "ink"> & {
+type AnnotateInput = Omit<OverlayInput, "width" | "height" | "ink"> & {
   /** The normalised page (from `media/pages.ts`). */
   page: { path: string; width: number; height: number };
   /** Where the PNG goes. */

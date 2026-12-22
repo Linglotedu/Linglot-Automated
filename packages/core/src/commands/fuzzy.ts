@@ -26,7 +26,7 @@ function stripResidue(word: string): string {
 const collapse = (s: string): string => s.replace(/(\p{L})\1+/gu, "$1");
 
 /** Folded, punctuation dropped, repeated letters and spaces collapsed. */
-export function plainForm(s: string): string {
+function plainForm(s: string): string {
   return collapse(foldVi(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim());
 }
 

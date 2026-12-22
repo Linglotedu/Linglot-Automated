@@ -15,9 +15,9 @@ export class ProviderError extends Error {
 export type Image = { mime: string; base64: string };
 export type Turn = { role: "user" | "assistant"; text: string; images?: Image[] };
 /** `json`: only a JSON object is wanted, of the form `schema`; a provider that can promise that is asked to. */
-export type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number; json?: boolean; schema?: object };
+type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number; json?: boolean; schema?: object };
 /** `cut`: the answer stopped because it ran out of room, not because it was finished. */
-export type Completion = { text: string; cut?: boolean; inputTokens?: number; outputTokens?: number };
+type Completion = { text: string; cut?: boolean; inputTokens?: number; outputTokens?: number };
 
 type Obj = Record<string, unknown>;
 

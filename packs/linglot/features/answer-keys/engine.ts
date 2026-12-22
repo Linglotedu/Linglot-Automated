@@ -43,7 +43,7 @@ const zUnit = z.string().max(20).nullable().optional();
  * exercise the items with their accepted answers (`open`: only samples); `more`: further workbook pages on the same sheet. An
  * answer it cannot read is left out (the item then has none).
  */
-export const keyPageSchema = z.object({
+const keyPageSchema = z.object({
   unreadable: z.boolean().optional(),
   page: zPageNo,
   unit: zUnit,
@@ -53,7 +53,7 @@ export const keyPageSchema = z.object({
 export type KeyPage = z.infer<typeof keyPageSchema>;
 
 /** The answers of one workbook page on a sheet. */
-export type KeySection = { page?: number; unit?: string; items: KeyItem[]; unread: string[] };
+type KeySection = { page?: number; unit?: string; items: KeyItem[]; unread: string[] };
 
 /** The workbook pages a sheet gives answers for, in the order printed. */
 export const sectionsOf = (p: KeyPage): KeySection[] =>
@@ -114,7 +114,7 @@ export function markPhotoUsed(ctx: Ctx, msgId: string): void {
   ctx.db.prepare("UPDATE f_answer_keys_photos SET used_at = ? WHERE msg_id = ? AND used_at IS NULL").run(ctx.clock.now().toISOString(), msgId);
 }
 
-export type PhotoRead =
+type PhotoRead =
   | { ok: true; page: number | undefined; unit?: string; items: KeyItem[]; unread: string[]; hash: string }
   | { ok: false; reason: "download" | "not-image" | "budget" | "ai" | "unreadable" };
 
@@ -203,7 +203,7 @@ export function notYourBook(ctx: Ctx, by: string, bookId: string): ActionResult 
       );
 }
 
-export type BookPick = { ok: true; bookId: string } | { ok: false; why: "unknown"; named: string; known: string[] } | { ok: false; why: "which"; options: string[] } | { ok: false; why: "class"; classId: string };
+type BookPick = { ok: true; bookId: string } | { ok: false; why: "unknown"; named: string; known: string[] } | { ok: false; why: "which"; options: string[] } | { ok: false; why: "class"; classId: string };
 
 /**
  * The book a command means. A named book is matched (accents, case and spaces ignored) to a book the centre already uses

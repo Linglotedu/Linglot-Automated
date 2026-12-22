@@ -5,7 +5,7 @@ import { pipeline } from "node:stream/promises";
 import { parseManifest, type ReleaseManifest } from "./manifest.js";
 
 /** Where releases come from: GitHub Releases of `machine.releaseRepo` (or a local fake server in tests). */
-export type GithubOptions = {
+type GithubOptions = {
   /** `owner/name`. */
   repo: string;
   /** For a private repository: sent as `Authorization: Bearer`, only to the API host. */
@@ -42,10 +42,10 @@ const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
 const MAX_REDIRECTS = 5;
 
 /** Token, fetch and extra allowed origins (the API base when it is not api.github.com; fake servers in tests). */
-export type Http = { token?: string; fetchImpl?: typeof fetch; origins?: string[] };
+type Http = { token?: string; fetchImpl?: typeof fetch; origins?: string[] };
 
 /** The only places release files are fetched from (GitHub's API, its site, and its asset storage hosts). */
-export const GITHUB_ORIGINS = ["https://api.github.com", "https://github.com", "https://objects.githubusercontent.com", "https://release-assets.githubusercontent.com"];
+const GITHUB_ORIGINS = ["https://api.github.com", "https://github.com", "https://objects.githubusercontent.com", "https://release-assets.githubusercontent.com"];
 const MAX_PAGES = 5;
 
 const originOf = (url: string): string => {
@@ -70,7 +70,7 @@ const where = (url: string): string => {
  * GET with redirects followed by hand, so the token goes only to the host it was meant for: after a redirect to
  * another origin (GitHub's asset storage) the Authorization header is dropped for good.
  */
-export async function githubGet(url: string, o: Http & { accept: string; timeoutMs?: number }): Promise<Response> {
+async function githubGet(url: string, o: Http & { accept: string; timeoutMs?: number }): Promise<Response> {
   const doFetch = o.fetchImpl ?? fetch;
   const signal = AbortSignal.timeout(o.timeoutMs ?? API_TIMEOUT_MS);
   const allowed = new Set([...GITHUB_ORIGINS, ...(o.origins ?? [])]);
@@ -112,7 +112,7 @@ export async function downloadToFile(url: string, dest: string, o: Http): Promis
 }
 
 /** A release asset as text (the `.sha256` file). */
-export async function downloadText(url: string, o: Http): Promise<string> {
+async function downloadText(url: string, o: Http): Promise<string> {
   const res = await githubGet(url, { ...o, accept: "application/octet-stream" });
   return res.text();
 }

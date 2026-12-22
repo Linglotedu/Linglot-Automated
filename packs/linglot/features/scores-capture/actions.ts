@@ -9,8 +9,8 @@ import { studentAmong } from "../../src/student-person.js";
 import { FEATURE_ID, previousIsoWeek, type Ctx } from "./engine.js";
 import { appearsIn, ENTER_KINDS, parseEntries, scoreFor, typedScoresSchema, type EnterKind, type Entry } from "./parse.js";
 
-export const PARSE_PROMPT = "scores-parse";
-export const SAVE_ACTION = "scores.save";
+const PARSE_PROMPT = "scores-parse";
+const SAVE_ACTION = "scores.save";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 /** The class's GV or TA, and the management. */
@@ -82,7 +82,7 @@ type SaveArgs = z.infer<typeof saveArgs>;
  * typed the scores; their "ok" saves them. A person's score replaces the bot's reading of a screenshot of the same work
  * (the store matches a score without an assignment to the reading's row of the same week).
  */
-export const saveAction = defineAction({
+const saveAction = defineAction({
   id: SAVE_ACTION,
   feature: FEATURE_ID,
   args: saveArgs,
@@ -162,7 +162,7 @@ function weekFor(ctx: Ctx, classId: string, kind: EnterKind, which: "this" | "la
   return !has(now) && has(last) ? last : now;
 }
 
-export async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
+async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const roster = ctx.pack.students.list(a.classId);
   if (roster.length === 0) {
@@ -234,7 +234,7 @@ export async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionRes
 }
 
 /** "Shadowing B2.2: Minh 95, An 80": the GV or TA types scores; names are matched to the class list and read back before saving. */
-export const enterAction = staffTool(defineAction({
+const enterAction = staffTool(defineAction({
   id: "scores.enter",
   feature: FEATURE_ID,
   description: {

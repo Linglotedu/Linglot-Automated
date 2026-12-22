@@ -8,9 +8,9 @@ import type { Outbox } from "./outbox.js";
 import type { OutboxSettings } from "./settings.js";
 
 export type BroadcastMessage = Omit<OutgoingMessage, "threadId" | "threadKind">;
-export type BroadcastCreate = { threadIds: string[]; message: BroadcastMessage; requestedBy: string; feature: string };
-export type BroadcastProgress = { total: number; sent: number; skipped: number; failed: number; cancelled: number; nextAt?: Date };
-export type BroadcastState = "pending_confirmation" | "running" | "done" | "cancelled";
+type BroadcastCreate = { threadIds: string[]; message: BroadcastMessage; requestedBy: string; feature: string };
+type BroadcastProgress = { total: number; sent: number; skipped: number; failed: number; cancelled: number; nextAt?: Date };
+type BroadcastState = "pending_confirmation" | "running" | "done" | "cancelled";
 
 type BroadcastRow = {
   id: string; feature: string; requested_by: string; message_json: string; state: string; retry_scheduled: number;

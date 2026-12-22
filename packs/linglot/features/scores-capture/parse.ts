@@ -24,7 +24,7 @@ export const typedScoresSchema = z.object({
 });
 
 /** A piece longer than this is no "name score" pair: it is refused before any matching (no slow regex on long input). */
-export const MAX_ENTRY_CHARS = 120;
+const MAX_ENTRY_CHARS = 120;
 
 /** The score at the end of a piece: "95", "9,5", "18/20", "18 / 20", followed by "điểm" or "đ" or a dot at most. */
 const SCORE_TAIL = /(?<![\d.,])(?<num>\d{1,4}(?:[.,]\d{1,3})?)(?:\s{0,3}\/\s{0,3}(?<of>\d{1,4}))?$/u;

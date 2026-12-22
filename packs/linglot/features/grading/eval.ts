@@ -53,7 +53,7 @@ export type EvalPage = {
 const PHOTO_TYPES: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".heic": "image/heic", ".pdf": "application/pdf" };
 
 /** Every folder under `root` (itself included) holding a `truth.json`, in name order. */
-export async function pageFolders(root: string): Promise<string[]> {
+async function pageFolders(root: string): Promise<string[]> {
   const out: string[] = [];
   const walk = async (dir: string): Promise<void> => {
     const entries = (await readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
@@ -74,7 +74,7 @@ export type EvalDeps = {
 };
 
 /** Grades one page folder and compares with its truth. Throws only when the month's AI budget stops the eval. */
-export async function evalPage(dir: string, index: number, d: EvalDeps): Promise<EvalPage> {
+async function evalPage(dir: string, index: number, d: EvalDeps): Promise<EvalPage> {
   const fail = (problem: string, level?: string): EvalPage => ({ index, ...(level !== undefined ? { level } : {}), items: 0, itemsAgreed: 0, unsure: 0, problem });
   let truth: Truth;
   try {
@@ -128,7 +128,7 @@ export async function evalPage(dir: string, index: number, d: EvalDeps): Promise
 }
 
 /** The pages' results summed per level (pure). Pages with a problem are not counted. */
-export function evalResultsOf(pages: readonly EvalPage[], runAt: Date): EvalResult[] {
+function evalResultsOf(pages: readonly EvalPage[], runAt: Date): EvalResult[] {
   const levels = new Map<string, EvalResult>();
   for (const p of pages) {
     if (p.problem !== undefined || p.level === undefined) continue;

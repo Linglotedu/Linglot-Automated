@@ -24,7 +24,7 @@ const PARENT_NAME = /^\s*(?:mẹ|me|bố|bo|ba|phụ huynh|ph)\s+(?:của\s+|b�
 export type InferredRole = { role: MemberRole; confidence: number; evidence: string };
 
 /** Below this, the role stays unknown until staff confirm (M26). */
-export const ROLE_MIN_CONFIDENCE = 0.7;
+const ROLE_MIN_CONFIDENCE = 0.7;
 
 const DISPLAY_NAME_HS = 0.8;
 const DISPLAY_NAME_PH = 0.95;

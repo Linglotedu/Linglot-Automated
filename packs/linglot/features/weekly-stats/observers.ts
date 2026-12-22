@@ -179,7 +179,7 @@ async function onEdit(ctx: Ctx, by: string, text: string, place: Place, key: str
 }
 
 /** "sửa …" written to Vinh alone, in a class's teacher group, or in the operations group. */
-export async function onEditMessage(ctx: Ctx, e: IncomingEvent): Promise<void> {
+async function onEditMessage(ctx: Ctx, e: IncomingEvent): Promise<void> {
   const mode = modeOf(ctx);
   if (mode === "off" || mode === "shadow" || e.kind !== "message" || e.fromSelf === true || !e.text) return;
   if (e.threadKind === "group" && ctx.directory.group(e.threadId)?.kind !== "teachers" && e.threadId !== ctx.pack.pinned().controlGroupId) return;

@@ -78,7 +78,7 @@ export type PlannedLesson = { start: string; n?: number };
  * What was said in the chat about a day's lessons (`says`). `texts`: what the day's cell in the class's file may say without the
  * word being out of date; empty while the week is in no file. `by`: a Zalo id, or "file" when a person's later cell counts.
  */
-export type DayWord = { date: string; lessons: PlannedLesson[]; texts: string[]; reason: string; by: string; /** The cell in the file is not to be corrected any more. */ keepFile?: true };
+type DayWord = { date: string; lessons: PlannedLesson[]; texts: string[]; reason: string; by: string; /** The cell in the file is not to be corrected any more. */ keepFile?: true };
 
 /** A lesson ends 1 h 45 after it starts (BS-1 §14) when no timetable says otherwise. */
 const DEFAULT_LESSON_MIN = 105;

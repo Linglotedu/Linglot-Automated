@@ -17,7 +17,7 @@ export interface AlertSink {
   status(): Promise<"ok" | "not configured">;
 }
 
-export type GetSecret = (name: string) => Promise<string | undefined>;
+type GetSecret = (name: string) => Promise<string | undefined>;
 
 const ICON: Record<AlertLevel, string> = { critical: "🔴", warn: "🟠", info: "🔵" };
 const TIMEOUT_MS = 10_000;
@@ -35,7 +35,7 @@ export function formatAlertText(a: Alert, mode: LangMode = "vi+en"): string {
 }
 
 /** Telegram refuses a message over 4096 characters; keep a margin. */
-export const TELEGRAM_MAX = 4000;
+const TELEGRAM_MAX = 4000;
 
 /** The subject and body of an alert e-mail in `mode`. */
 export function formatAlertMail(a: Alert, mode: LangMode = "vi+en"): { subject: string; text: string } {

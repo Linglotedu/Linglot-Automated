@@ -24,14 +24,14 @@ const RECENT_MS = 21 * 86_400_000;
 /** An item a family names ("câu 5", "bài 2 câu 3", "item 5"), on folded text; the first one. */
 const ITEM_RE = /(?:\b(?:bai|exercise|ex)\.?\s*(\d{1,3}[a-h]?)\W{0,3}\s*)?\b(?:cau|item|question|q)\.?\s*(\d{1,3}[a-h]?)\b/u;
 
-export function itemNamed(text: string): { exercise?: string; item: string } | undefined {
+function itemNamed(text: string): { exercise?: string; item: string } | undefined {
   const m = ITEM_RE.exec(foldVi(text.slice(0, 1000)));
   if (!m?.[2]) return undefined;
   return m[1] === undefined ? { item: m[2] } : { exercise: m[1], item: m[2] };
 }
 
 /** "tuần trước" / "last week" → the week before; "tuần này" / "this week" → this week; else undefined (the latest work). */
-export function weekNamed(text: string, now: Date): string | undefined {
+function weekNamed(text: string, now: Date): string | undefined {
   const t = foldVi(text.slice(0, 1000));
   const thisWeek = isoWeekVn(now);
   if (/\b(?:tuan truoc|last week)\b/u.test(t)) {
@@ -60,7 +60,7 @@ const GRADING_WORDS_RE = /\b(?:cham|diem|sai|nham|marks?|marked|marking|graded?|
  * True when a family's dispute is about grading: it names an item ("câu 3") or uses grading words. The same notice kind
  * also carries "cháu nộp bài rồi mà báo thiếu" (work marked missing), which is not about the returned work.
  */
-export function aboutGrading(text: string): boolean {
+function aboutGrading(text: string): boolean {
   const t = text.slice(0, 1000);
   return itemNamed(t) !== undefined || GRADING_WORDS_RE.test(foldVi(t));
 }
@@ -114,7 +114,7 @@ function teacherOf(ctx: Ctx, classId: string): Bi {
 }
 
 /** What the answer knows (for the composer) and its template with the same facts. */
-export type MineAnswer = {
+type MineAnswer = {
   template: string;
   facts: Record<string, unknown>;
   data: Record<string, unknown>;

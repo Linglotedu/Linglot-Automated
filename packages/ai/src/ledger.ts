@@ -1,6 +1,6 @@
 import { vnDate, vnParts, type Clock, type Db } from "@linglot/core";
 
-export type LedgerRow = {
+type LedgerRow = {
   at: Date;
   feature: string;
   tier: string;

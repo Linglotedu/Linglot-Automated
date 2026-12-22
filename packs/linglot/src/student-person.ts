@@ -6,7 +6,7 @@ import type { StudentRecord } from "./students.js";
 
 type Ctx = FeatureCtx<LinglotServices>;
 
-export type StudentFound = { ok: true; student: StudentRecord } | { ok: false; options: StudentRecord[] };
+type StudentFound = { ok: true; student: StudentRecord } | { ok: false; options: StudentRecord[] };
 
 /**
  * The student a colleague means among `roster`: the full name, the end of it only one student has ("An", "Gia Bảo"), a nickname

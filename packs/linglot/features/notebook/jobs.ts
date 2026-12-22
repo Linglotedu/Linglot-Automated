@@ -57,7 +57,7 @@ function askDue(ctx: Ctx, s: NotebookSettings, now: Date): void {
 }
 
 /** The follow-up a question is due for now: after some hours, the next day, then the operations group once. */
-export function stepDue(q: Question, s: Pick<NotebookSettings, "followUpAfterMinutes" | "nextDayAt" | "escalateAfterMinutes">, hours: { from: string; to: string }, now: Date): 1 | 2 | "escalated" | undefined {
+function stepDue(q: Question, s: Pick<NotebookSettings, "followUpAfterMinutes" | "nextDayAt" | "escalateAfterMinutes">, hours: { from: string; to: string }, now: Date): 1 | 2 | "escalated" | undefined {
   if (q.escalatedAt !== undefined || q.lastAt === undefined || !inWorkingHours(now, hours)) return undefined;
   const waited = workingMinutesBetween(q.lastAt, now, hours);
   if (q.followUps === 0) return waited >= s.followUpAfterMinutes ? 1 : undefined;
@@ -104,7 +104,7 @@ function tellDone(ctx: Ctx, s: NotebookSettings, now: Date): void {
 
 // --- thread summaries ---------------------------------------------------------------------------------------------------------------
 
-export const SUMMARY_PROMPT = "thread-summary";
+const SUMMARY_PROMPT = "thread-summary";
 const HOUR = 60 * MIN;
 /** A thread with fewer new messages than this since its last summary is quiet. */
 const ENOUGH = 8;
@@ -178,7 +178,7 @@ export const notebookJobs: JobDef[] = [
 
 // --- an answer nobody addressed to Vinh ------------------------------------------------------------------------------------------------
 
-export const MATCH_PROMPT = "question-answer";
+const MATCH_PROMPT = "question-answer";
 const SURE = 0.8;
 
 /**

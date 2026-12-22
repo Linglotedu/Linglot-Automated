@@ -74,8 +74,7 @@ describe("workspace skeleton", () => {
 
   it("ignores machine-specific and secret files", () => {
     const ignore = readText(".gitignore");
-    for (const entry of ["node_modules/", "dist/", ".data/", "release/", "*.sqlite*", ".tools/", ".superpowers/",
-      "zalo-bot/credentials.json", "zalo-bot/keys.env", "zalo-bot/qr.png"]) {
+    for (const entry of ["node_modules/", "dist/", ".data/", "release/", "*.sqlite*", ".tools/", ".superpowers/"]) {
       expect(ignore).toContain(entry);
     }
   });

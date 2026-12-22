@@ -58,7 +58,7 @@ export class CsvRoster implements RosterSource {
 
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 
-export type GoogleSheetRosterOptions = {
+type GoogleSheetRosterOptions = {
   /** The service-account JSON (secret `GOOGLE_SA_JSON`); undefined when it is not set. */
   serviceAccountJson: () => Promise<string | undefined>;
   /** Spreadsheet id per class (setting `group-registry.sheets`). */

@@ -13,7 +13,7 @@ import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 const MONDAY = vnDate(2026, 12, 21);
 
 export const CONTROL = "g-dieu-hanh";
-export const TEST_GROUP = "g-thu-nghiem";
+const TEST_GROUP = "g-thu-nghiem";
 const SELF = "fake-account";
 /** The control group's people: they get the BQL role from the registry's first roles, not by hand. */
 const STAFF: MemberInfo[] = [
@@ -71,7 +71,7 @@ class WeekRoster implements RosterSource {
 
 export type DayCheck = { nameVi: string; ok: boolean; detailVi: string };
 
-export type DayReport = {
+type DayReport = {
   checks: DayCheck[];
   /** Messages the fake channel sent, and how many of them went to main and private groups. */
   sent: number;

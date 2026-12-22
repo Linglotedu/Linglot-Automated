@@ -3,7 +3,7 @@ import { MOVED_FOLDER_VI } from "./admin-client.js";
 import { fileLog, type Command } from "./common.js";
 
 export const CHECK_REFUSAL_VI = "Bot đang không chạy; `check` không đăng nhập Zalo từ bản phát triển.";
-export const CHECK_REJECTED_VI = "Bot đang chạy nhưng từ chối kết nối (sai mã).";
+const CHECK_REJECTED_VI = "Bot đang chạy nhưng từ chối kết nối (sai mã).";
 const CONFIRM_VI = "Bot chính trên máy thật đã DỪNG chưa? Hai phiên Zalo cùng lúc sẽ đá nhau ra. Gõ \"co\" nếu đã dừng: ";
 
 function print(out: (l: string) => void, results: CheckResult[]): number {

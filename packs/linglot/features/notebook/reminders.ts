@@ -175,7 +175,7 @@ export const remindAction = staffTool(defineAction({
   },
 }));
 
-export const remindersAction = staffTool(defineAction({
+const remindersAction = staffTool(defineAction({
   id: "notebook.reminders",
   feature: FEATURE_ID,
   description: { vi: "Những lời hẹn nhắc còn chờ (đặt bằng notebook.remind) của người hỏi, có kèm số. Chỉ đọc.", en: "The reminders still to come (set with notebook.remind) of the person asking, with their numbers. Read-only." },
@@ -200,7 +200,7 @@ export const remindersAction = staffTool(defineAction({
   },
 }));
 
-export const unremindAction = staffTool(defineAction({
+const unremindAction = staffTool(defineAction({
   id: "notebook.unremind",
   feature: FEATURE_ID,
   description: { vi: "Bỏ một lời hẹn nhắc còn chờ (đặt bằng notebook.remind). id: số của nó nếu biết; không thì about: lời họ tả nó. Đổi giờ thì bỏ rồi đặt lại.", en: "Cancels a reminder still to come (set with notebook.remind). id: its number when known; otherwise about: their words for it. To move one, cancel it and set it again." },

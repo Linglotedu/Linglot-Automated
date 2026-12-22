@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-export type ListedFile = { name: string; path: string; bytes: number; at: Date };
+type ListedFile = { name: string; path: string; bytes: number; at: Date };
 
 /** The newest file in `dir` whose name matches `re` (by modification time), or undefined. Only plain files, never a path from a request. */
 export function newestFile(dir: string, re: RegExp): ListedFile | undefined {

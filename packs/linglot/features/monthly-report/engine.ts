@@ -28,9 +28,9 @@ export function ledgerOf(ctx: Ctx): StepLedger {
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 /** `yyyy-mm`: the month a report is about, also its ledger key and the key of its AI snapshot. */
-export const monthKey = (y: number, m: number): string => `${y}-${pad(m)}`;
+const monthKey = (y: number, m: number): string => `${y}-${pad(m)}`;
 /** Ledger key (also the send's idempotency key, after the feature id). */
-export const reportKey = (month: string): string => `monthly:${month}`;
+const reportKey = (month: string): string => `monthly:${month}`;
 
 const prevOf = (y: number, m: number): { y: number; m: number } => (m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 });
 const nextOf = (y: number, m: number): { y: number; m: number } => (m === 12 ? { y: y + 1, m: 1 } : { y, m: m + 1 });
@@ -74,7 +74,7 @@ export function periodOf(now: Date, o: { month?: number; year?: number; which?: 
 // --- the facts ------------------------------------------------------------------------------------------------------------------
 
 /** What one person did in the period. Counts only; a late fact is counted by its state, never with an amount (§1.7). */
-export type PersonRow = {
+type PersonRow = {
   name: string;
   classes: string;
   held: number;
@@ -127,7 +127,7 @@ function snapshotPercent(ctx: Ctx, month: string): number | undefined {
 }
 
 /** Keeps the month's last-seen percentage (written when it changes), so the next month's report can state it. */
-export function recordAi(ctx: Ctx, now: Date): void {
+function recordAi(ctx: Ctx, now: Date): void {
   try {
     const percent = livePercent(ctx);
     if (percent === undefined) return;

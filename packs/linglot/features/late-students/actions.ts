@@ -25,7 +25,7 @@ const SENT: Bi = { vi: "Đã nhắn học sinh vào nhóm riêng.", en: "The stu
  * the lesson still on, the family not switched off, the group still the one confirmed. The send is due before the lesson ends and
  * has a fixed key, so nothing goes out twice and a message stuck in the queue is dropped as late.
  */
-export function notifyRun(actx: ActionCtx, a: NotifyArgs): Promise<ActionResult> {
+function notifyRun(actx: ActionCtx, a: NotifyArgs): Promise<ActionResult> {
   const ctx = actx.feature as Ctx | undefined;
   if (!ctx) throw new Error("late.notify needs its feature context");
   const session = ctx.pack.calendar.get(a.sessionId);
@@ -36,7 +36,7 @@ export function notifyRun(actx: ActionCtx, a: NotifyArgs): Promise<ActionResult>
   return Promise.resolve(biMessage(SENT));
 }
 
-export const notifyAction = defineAction({
+const notifyAction = defineAction({
   id: NOTIFY_ACTION,
   feature: FEATURE_ID,
   args: notifyArgs,

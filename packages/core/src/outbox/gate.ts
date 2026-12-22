@@ -22,13 +22,10 @@ export const REFUSAL_TEXT: Record<Refusal, { reason: string; vi: string; en: str
   "unknown-group": { reason: "group unknown", vi: "nhóm không có trong danh sách nhóm của trung tâm", en: "the group is not on the centre's list" },
 };
 
-export type GateDeps = {
+type GateDeps = {
   directory: Pick<Directory, "group"> & Partial<Pick<Directory, "voiceOn">>;
   pinned?: () => { controlGroupId?: string; testGroupId?: string };
 };
-
-/** Groups that belong to one family: written in unless a person switched it off (`Directory.setVoice`). */
-export const FAMILY_GROUP_KINDS: ReadonlySet<string> = new Set(["private", "one_to_one"]);
 
 /**
  * The centre's rules on where the account may write, for every path (features, commands, the pipeline, broadcasts). A group

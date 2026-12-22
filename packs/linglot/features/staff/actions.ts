@@ -66,7 +66,7 @@ export const assignAction = changeAction({
   },
 });
 
-export const unassignAction = changeAction({
+const unassignAction = changeAction({
   id: "staff.unassign",
   args: roleArgs,
   apply(ctx, _actx, a) {
@@ -74,7 +74,7 @@ export const unassignAction = changeAction({
   },
 });
 
-export const setHoursAction = changeAction({
+const setHoursAction = changeAction({
   id: "staff.setHours",
   args: z
     .object({

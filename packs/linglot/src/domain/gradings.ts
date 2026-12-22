@@ -14,7 +14,7 @@ export type GradedPage = { page?: number; hash: string; path: string; items: Gra
  * recorded. returned: a teacher passed them on to the student. held: the teacher marks this work by hand. superseded: marked
  * again (a new photo, a fixed key).
  */
-export type GradingState = "draft" | "held" | "sent" | "returned" | "superseded";
+type GradingState = "draft" | "held" | "sent" | "returned" | "superseded";
 
 /** The bot's grading of one submission with the given key versions (ids of `AnswerKey` rows). */
 export type Grading = {
@@ -65,9 +65,9 @@ export type NewGrading = {
 /** The teacher marks one item right or wrong, or leaves it out of the score, optionally with the answer to show beside it. `page` picks the book page when two pages share a label. */
 export type ItemCorrection = { kind: "item"; page?: number; exercise: string; item: string; verdict: "right" | "wrong" | "excluded"; key?: string };
 /** The GV's own score for the submission (0–10). */
-export type ScoreOverride = { kind: "score"; score: number };
+type ScoreOverride = { kind: "score"; score: number };
 /** The GV's own words for the comment. */
-export type CommentChange = { kind: "comment"; comment: Bi };
+type CommentChange = { kind: "comment"; comment: Bi };
 export type Correction = ItemCorrection | ScoreOverride | CommentChange;
 
 /**

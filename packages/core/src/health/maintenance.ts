@@ -21,7 +21,7 @@ import { describeDriftEn, describeDriftVi, measureClockDrift, MAX_CLOCK_DRIFT_MS
 export const CORE_MAINTENANCE_ID = "core-maintenance";
 const DAY_MS = 86_400_000;
 
-export const maintenanceSettingsSchema = z.object({
+const maintenanceSettingsSchema = z.object({
   /** Message archive retention. */
   archiveDays: z.number().int().min(1),
   /** Downloaded media retention. */
@@ -32,7 +32,7 @@ export const maintenanceSettingsSchema = z.object({
   maxClockDriftMinutes: z.number().positive(),
 });
 export type MaintenanceSettings = z.infer<typeof maintenanceSettingsSchema>;
-export const MAINTENANCE_DEFAULTS: MaintenanceSettings = { archiveDays: 365, mediaDays: 120, logDays: 90, maxClockDriftMinutes: MAX_CLOCK_DRIFT_MS / 60_000 };
+const MAINTENANCE_DEFAULTS: MaintenanceSettings = { archiveDays: 365, mediaDays: 120, logDays: 90, maxClockDriftMinutes: MAX_CLOCK_DRIFT_MS / 60_000 };
 
 /** The settings scopes the core itself owns (features register theirs when they load). */
 export function registerCoreSettings(settings: SettingsRegistry): void {
@@ -46,7 +46,7 @@ export function registerCoreSettings(settings: SettingsRegistry): void {
   registerConversationSettings(settings);
 }
 
-export type MaintenanceDeps = {
+type MaintenanceDeps = {
   dataDir: string;
   db: Db;
   clock: Clock;

@@ -4,12 +4,12 @@ import { join } from "node:path";
 import type { LogFn } from "./log.js";
 
 /** Runs PowerShell with the script on stdin (values never on the command line) and returns its output. */
-export type RunPowerShell = (script: string) => Promise<string>;
+type RunPowerShell = (script: string) => Promise<string>;
 
 const PS_ARGS = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "-"];
 const PREAMBLE = "$ErrorActionPreference = 'Stop'\nAdd-Type -AssemblyName System.Security\n$scope = [System.Security.Cryptography.DataProtectionScope]::LocalMachine\n";
 
-export const runPowerShell: RunPowerShell = (script) =>
+const runPowerShell: RunPowerShell = (script) =>
   new Promise((resolve, reject) => {
     const child = spawn("powershell", PS_ARGS, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let out = "";
@@ -32,7 +32,7 @@ export const runPowerShell: RunPowerShell = (script) =>
   });
 
 /** Decrypts one LocalMachine-DPAPI blob (base64) the way packages/host does. */
-export async function dpapiDecode(blob: string, run: RunPowerShell = runPowerShell): Promise<string> {
+async function dpapiDecode(blob: string, run: RunPowerShell = runPowerShell): Promise<string> {
   if (!/^[A-Za-z0-9+/=]+$/.test(blob)) throw new Error("Corrupt secret blob");
   const out = await run(`${PREAMBLE}$blob = [Convert]::FromBase64String('${blob}')\n$p = [System.Security.Cryptography.ProtectedData]::Unprotect($blob, $null, $scope)\n[Console]::Out.Write([Convert]::ToBase64String($p))\n`);
   return Buffer.from(out, "base64").toString("utf8");

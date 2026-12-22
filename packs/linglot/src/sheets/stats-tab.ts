@@ -19,7 +19,7 @@ const STATS_TABS = ["thong ke bai tap", "tro giang"];
 
 /** "fix": a column for corrections that does not say of which book; the week's plan decides. */
 type ColumnKind = StatKind | "fix";
-export type StatsBlock = {
+type StatsBlock = {
   monday: string;
   number?: number;
   /** 0-based: the row and column of the week's header. The row below names the work. */
@@ -179,7 +179,7 @@ function sheetValue(kind: StatKind, c: Cell | undefined, o: { own: boolean; fina
 }
 
 /** `final`: the week is over, so what is missing is written too. */
-export type StatsWrite = { feature: string; mode: Mode; final: boolean };
+type StatsWrite = { feature: string; mode: Mode; final: boolean };
 
 /**
  * Puts the week's table into the file: Vinh's own tab always, the teachers' tab where the class allows it. Each cell goes

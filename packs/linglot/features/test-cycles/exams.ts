@@ -18,7 +18,7 @@ const OPEN_DAYS = 10;
 const AHEAD_DAYS = 250;
 const KINDS = ["midterm", "final"] as const;
 
-export type ExamState = "asked" | "fixed" | "moved" | "unknown";
+type ExamState = "asked" | "fixed" | "moved" | "unknown";
 type Row = {
   class_id: string;
   cycle: number;
@@ -33,7 +33,7 @@ type Row = {
   ready_by: string | null;
 };
 /** When the exam is, and who says so: `guess` while only the session number in the settings does. */
-export type ExamWhen = { date: string; n?: number; source: "plan" | "teacher" | "guess" };
+type ExamWhen = { date: string; n?: number; source: "plan" | "teacher" | "guess" };
 
 const rowOf = (ctx: Ctx, classId: string, cycle: number, kind: ExamKind): Row | undefined =>
   ctx.db.prepare("SELECT * FROM f_test_cycles_exams WHERE class_id = ? AND cycle = ? AND kind = ?").get(classId, cycle, kind) as Row | undefined;
@@ -54,7 +54,7 @@ function save(ctx: Ctx, classId: string, cycle: number, kind: ExamKind, change: 
 export const lengthOf = (ctx: Ctx, classId: string): number => Math.max(1, ctx.pack.classes.get(classId)?.cycleLength ?? DEFAULT_CYCLE_LENGTH);
 
 /** The day of session `n` of a course: from the calendar, else counted on from its last lesson by the class's timetable. */
-export function dateOfSession(ctx: Ctx, classId: string, cycle: number, n: number): string | undefined {
+function dateOfSession(ctx: Ctx, classId: string, cycle: number, n: number): string | undefined {
   const known = ctx.pack.tests.sessionAt(classId, cycle, n)?.date;
   if (known !== undefined) return known;
   const last = ctx.db
@@ -74,7 +74,7 @@ export function dateOfSession(ctx: Ctx, classId: string, cycle: number, n: numbe
 }
 
 /** When the class sits the exam of this course, as far as anyone knows. */
-export function examWhen(ctx: Ctx, classId: string, cycle: number, kind: ExamKind): ExamWhen | undefined {
+function examWhen(ctx: Ctx, classId: string, cycle: number, kind: ExamKind): ExamWhen | undefined {
   const said = ctx.pack.exams.of(classId, cycle, kind);
   if (said) {
     const n = said.n ?? ctx.pack.tests.sessionOn(classId, said.date)?.n;
@@ -243,7 +243,7 @@ function nextDate(today: string, d: number, m: number): string | undefined {
   return undefined;
 }
 
-export type ExamReply = { changed: boolean; text: Bi };
+type ExamReply = { changed: boolean; text: Bi };
 
 /**
  * Writes down what a teacher said about the exam, and what to answer. Safe to hear twice: the same words give the same date.

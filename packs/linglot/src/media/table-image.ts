@@ -5,7 +5,7 @@
  */
 import { fontMeasure, MARK_FONT, wrapText, type Measure } from "../grading/annotate.js";
 
-export type TableModel = {
+type TableModel = {
   title: string;
   /** A smaller line under the title; none when empty. */
   subtitle?: string;

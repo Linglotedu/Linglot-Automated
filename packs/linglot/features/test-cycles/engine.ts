@@ -74,7 +74,7 @@ export function tell(ctx: Ctx, o: TellTeachers): void {
 // --- the tests of a course --------------------------------------------------------------------------------------------------------
 
 /** The class's tests of one cycle, as a list: the midterm, and the final when it is another session. */
-export type TestOfCycle = { which: Which; n: number; session?: SessionRecord; entries: TestEntries };
+type TestOfCycle = { which: Which; n: number; session?: SessionRecord; entries: TestEntries };
 export function testsOf(ct: CycleTests): TestOfCycle[] {
   const out: TestOfCycle[] = [{ which: "midterm", n: ct.midtermN, ...(ct.midterm ? { session: ct.midterm } : {}), entries: ct.midtermEntries }];
   if (ct.midtermN !== ct.finalN) out.push({ which: "final", n: ct.finalN, ...(ct.final ? { session: ct.final } : {}), entries: ct.finalEntries });
@@ -93,10 +93,10 @@ export function cycleTestsOf(ctx: Ctx, classId: string, cycle: number): CycleTes
   return ctx.pack.tests.forCycle(classId, cycle, { midtermAt, finalAt, exam: (kind) => ctx.pack.exams.of(classId, cycle, kind) });
 }
 
-export const nowHeld = (s: SessionRecord | undefined, now: Date): s is SessionRecord => s !== undefined && s.startAt.getTime() <= now.getTime();
+const nowHeld = (s: SessionRecord | undefined, now: Date): s is SessionRecord => s !== undefined && s.startAt.getTime() <= now.getTime();
 
 /** What one test looks like to a reader: not in the calendar, still ahead, or held with its scores and comments. */
-export function testState(t: TestOfCycle, students: number, now: Date): Bi {
+function testState(t: TestOfCycle, students: number, now: Date): Bi {
   if (!t.session) return { vi: `buổi ${t.n}: chưa có trong lịch`, en: `session ${t.n}: not in the timetable yet` };
   const date = ddmmOfDate(t.session.date);
   if (!nowHeld(t.session, now)) return { vi: `buổi ${t.n} (${date}): sắp tới`, en: `session ${t.n} (${date}): coming up` };

@@ -1,5 +1,5 @@
 /** The machine settings test mode needs. */
-export type TestModeConfig = { testMode: boolean; testAllowList: string[]; testGroupId?: string };
+type TestModeConfig = { testMode: boolean; testAllowList: string[]; testGroupId?: string };
 
 /**
  * For the dispatcher's `allowedThreads` hook: undefined when test mode is off (no restriction), otherwise the

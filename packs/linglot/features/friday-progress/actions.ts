@@ -55,7 +55,7 @@ async function tableRun(actx: ActionCtx, a: TableArgs): Promise<ActionResult> {
  * Started only by the tick. The Friday table needs no approval (BS-1 §4, §10): in auto it goes out by itself, in shadow it is a
  * draft. In confirm the management is asked first.
  */
-export const tableAction = defineAction({
+const tableAction = defineAction({
   id: TABLE_ACTION,
   feature: FEATURE_ID,
   args: tableArgs,

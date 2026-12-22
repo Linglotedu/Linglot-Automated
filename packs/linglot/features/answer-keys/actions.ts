@@ -95,7 +95,7 @@ function draftText(a: { bookId: string; page: number; items: readonly ShownItem[
  * Step two, reached only through `key.add`: the read-back goes to the person who sent the key, and their "ok" approves
  * the draft as it stands then (an edit made before the "ok" is part of it). Every class on the book uses it from then on.
  */
-export const approveAction = defineAction({
+const approveAction = defineAction({
   id: "key.approve",
   feature: FEATURE_ID,
   args: approveArgs,
@@ -127,7 +127,7 @@ export const approveAction = defineAction({
 
 const noneArgs = z.object({ page: zPage.optional(), book: z.string().min(1).max(80).optional(), classId: zSaidClass.optional(), nonce });
 
-export const noneAction = staffTool(defineAction({
+const noneAction = staffTool(defineAction({
   id: NO_KEY_ACTION,
   feature: FEATURE_ID,
   description: {
@@ -179,7 +179,7 @@ function showOrHow(ctx: Ctx, page: number | undefined, book: string | undefined,
   return biMessage(keyList({ ...k, unit: unitOf(ctx, k.bookId, k.page) }));
 }
 
-export async function addRun(actx: ActionCtx, a: AddArgs): Promise<ActionResult> {
+async function addRun(actx: ActionCtx, a: AddArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const by = byOf(actx.requester);
   const threadId = threadOf(actx.requester);
@@ -276,7 +276,7 @@ export async function addRun(actx: ActionCtx, a: AddArgs): Promise<ActionResult>
 }
 
 /** "Đáp án trang 24 sách B2" with a photo, or typed items: read back as a numbered list; "ok" stores it for the book. */
-export const addAction = staffTool(defineAction({
+const addAction = staffTool(defineAction({
   id: "key.add",
   feature: FEATURE_ID,
   description: {
@@ -303,7 +303,7 @@ export const addAction = staffTool(defineAction({
 const fileArgs = z.object({ fileId: z.string().min(1), by: z.string().min(1), group: zGroup, summary: z.object({ vi: z.string().max(40_000), en: z.string().max(40_000) }) });
 
 /** Reached only through a file or photos that were sent (`files.ts`): the sender's one yes stores every page. */
-export const fileSaveAction = defineAction({
+const fileSaveAction = defineAction({
   id: FILE_ACTION,
   feature: FEATURE_ID,
   args: fileArgs,
@@ -360,7 +360,7 @@ type FixSaveArgs = z.infer<typeof fixSaveArgs>;
  * Step two of `key.fix` on a stored key: after the person's "ok" the key gets a new version (the old one is kept for the
  * gradings made with it) and `key.approved` lets grading score its drafts again.
  */
-export const fixSaveAction = defineAction({
+const fixSaveAction = defineAction({
   id: "key.fix.save",
   feature: FEATURE_ID,
   args: fixSaveArgs,
@@ -409,7 +409,7 @@ function targetOf(ctx: Ctx, a: FixArgs, by: string): { ok: true; key: AnswerKey 
   return { ok: false, result: notDone({ vi: `Trang ${a.page} sách ${pick.bookId} chưa có đáp án nào để sửa ạ. {{You}} gửi {{me}} ảnh trang đáp án nhé?`, en: `There is no key yet for page ${a.page}, book ${pick.bookId}. Could you send me a photo of the answer page?` }, { why: "trang này chưa có đáp án", need: "đáp án của trang (key.add)", facts: { page: a.page, book: pick.bookId } }) };
 }
 
-export async function fixRun(actx: ActionCtx, a: FixArgs): Promise<ActionResult> {
+async function fixRun(actx: ActionCtx, a: FixArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const by = byOf(actx.requester);
   const target = targetOf(ctx, a, by);
@@ -481,7 +481,7 @@ export async function fixRun(actx: ActionCtx, a: FixArgs): Promise<ActionResult>
 }
 
 /** "Bài 3 câu 2 chấp nhận cả 'has gone'", "bỏ câu 4, không tính", "bài 2 câu 3 là went": one item of a key changes. */
-export const fixAction = staffTool(defineAction({
+const fixAction = staffTool(defineAction({
   id: "key.fix",
   feature: FEATURE_ID,
   description: {
@@ -546,7 +546,7 @@ type BookSaveArgs = z.infer<typeof bookSaveArgs>;
 const bookSaid = (a: { classId: string; book: string }): Bi => ({ vi: `lớp ${a.classId} dùng sách ${a.book}`, en: `class ${a.classId} uses book ${a.book}` });
 
 /** Step two of `key.book`: stored after the person's "ok". */
-export const bookSaveAction = defineAction({
+const bookSaveAction = defineAction({
   id: "key.book.save",
   feature: FEATURE_ID,
   args: bookSaveArgs,
@@ -571,7 +571,7 @@ export const bookSaveAction = defineAction({
 });
 
 /** "Lớp B2.2 dùng sách Prepare 6": the answer to "Lớp B2.2 dùng sách nào ạ?", read back before it is stored. */
-export const bookAction = staffTool(defineAction({
+const bookAction = staffTool(defineAction({
   id: "key.book",
   feature: FEATURE_ID,
   description: {

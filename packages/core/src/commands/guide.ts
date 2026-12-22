@@ -11,7 +11,7 @@ import type { ActionInfo, ActionSummary } from "./types.js";
  * access table), with each action's description, exact command, a natural example, what happens next and where it
  * works. Text lives in the core templates `guide-overview` and `guide-topic`.
  */
-export type GuideInput = {
+type GuideInput = {
   /** The actions this person may attempt (CommandBus.summaries). */
   allowed: ActionSummary[];
   info: (id: string) => ActionInfo | undefined;

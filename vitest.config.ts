@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-const exclude = ["**/node_modules/**", "**/dist/**", "zalo-bot/**", ".tools/**", ".superpowers/**"];
+const exclude = ["**/node_modules/**", "**/dist/**", ".tools/**", ".superpowers/**"];
 
 /** Tests that must give the same answer whatever time zone the machine is set to. */
 const timeZoneTests = ["packages/core/src/time/**/*.test.ts", "packages/testkit/src/scheduler.integration.test.ts", "packs/linglot/src/domain/calendar.test.ts"];

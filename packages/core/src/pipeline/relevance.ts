@@ -2,7 +2,7 @@ import type { IncomingEvent } from "../channel/channel.js";
 import type { GroupRecord } from "../directory/directory.js";
 import { foldVi } from "../time/normalize-vi.js";
 
-export type Relevance = "addressed" | "observe" | "ignore";
+type Relevance = "addressed" | "observe" | "ignore";
 export type Me = { id: string; names: string[] };
 export type Pinned = { controlGroupId?: string; testGroupId?: string };
 
@@ -40,7 +40,7 @@ export function stripLeadingName(text: string, names: string[]): string {
 }
 
 /** Mention of the bot, a quote of one of its messages, or a message that starts with one of its names. */
-export function isExplicit(e: IncomingEvent, me: Me): boolean {
+function isExplicit(e: IncomingEvent, me: Me): boolean {
   if (e.kind !== "message") return false;
   return e.mentions.includes(me.id) || e.quote?.senderId === me.id || leadingName(e.text, me.names) !== undefined;
 }

@@ -93,7 +93,7 @@ const stateText = (e: LapseEntry): Bi => {
 };
 
 /** One fact as a numbered line: kind, date, article, the evidence as recorded (facts only, never an amount). */
-export function factLine(n: number, s: Shown): Bi {
+function factLine(n: number, s: Shown): Bi {
   const e = s.entry;
   const kind = KIND_TEXT[e.kind];
   const covered: Bi = e.coveredByBot ? { vi: " ({{Me}} đã làm thay bước này)", en: " (I covered this step)" } : { vi: "", en: "" };
@@ -149,7 +149,7 @@ export function periodRange(now: Date, period: Period | undefined, month: number
 }
 
 /** The count of each kind in words, e.g. "báo cáo muộn 3, link Zoom muộn 2". */
-export function kindCounts(entries: LapseEntry[]): Bi {
+function kindCounts(entries: LapseEntry[]): Bi {
   const by = new Map<LapseKind, number>();
   for (const e of entries) by.set(e.kind, (by.get(e.kind) ?? 0) + 1);
   const parts = [...by].sort((a, b) => b[1] - a[1]);
@@ -173,15 +173,6 @@ export function rankPeople(entries: LapseEntry[], names: Map<string, string>): B
   });
 }
 
-/** "22/12" or "2/1" as the same day-and-month written with two digits each; undefined when it is not a date. */
-export function normalDdmm(text: string): string | undefined {
-  const m = /^(\d{1,2})\s*[/.-]\s*(\d{1,2})$/u.exec(text.trim());
-  if (!m) return undefined;
-  const d = Number(m[1]);
-  const mo = Number(m[2]);
-  return d >= 1 && d <= 31 && mo >= 1 && mo <= 12 ? `${String(d).padStart(2, "0")}/${String(mo).padStart(2, "0")}` : undefined;
-}
-
 /** The facts of a kind in a period, for a person or all, newest decisions included. */
 export function factsFor(ctx: Ctx, o: { since: Date; until: Date; personId?: string; kind?: LapseKind }): LapseEntry[] {
   return ctx.pack.lapseDecisions.list({ since: o.since, until: o.until, ...(o.personId !== undefined ? { personId: o.personId } : {}), ...(o.kind !== undefined ? { kind: o.kind } : {}) });
@@ -201,7 +192,7 @@ export function ledgerOf(ctx: Ctx): StepLedger {
 }
 
 /** The ledger key (also the send's idempotency key, after the feature id): `lapses:week:<isoWeek of the Monday it is sent>`. */
-export const weeklyKey = (week: string): string => `lapses:week:${week}`;
+const weeklyKey = (week: string): string => `lapses:week:${week}`;
 
 /** What a person says to name a week: nothing or “tuần trước” (last week), “tuần này”, or a day of it (“7/12”); undefined when it is neither. */
 export function weekRange(now: Date, when: string | undefined): { since: Date; until: Date; label: Bi } | undefined {
@@ -234,7 +225,7 @@ function shownName(ctx: Ctx, id: string, names: Map<string, string>): string {
 }
 
 /** The week's facts (the dismissed ones left out) as one line per person: "Cô Lan: báo cáo muộn 2, link Zoom muộn 1". Most first. */
-export function weekLines(ctx: Ctx, entries: LapseEntry[], names: Map<string, string>): { lines: Bi[]; total: number } {
+function weekLines(ctx: Ctx, entries: LapseEntry[], names: Map<string, string>): { lines: Bi[]; total: number } {
   const live = entries.filter((e) => e.state !== "dismissed");
   const ids = [...new Set(live.map((e) => e.personId))];
   const mine = (id: string): LapseEntry[] => live.filter((e) => e.personId === id);
@@ -265,7 +256,7 @@ export async function weekMessage(ctx: Ctx, range: { since: Date; until: Date; l
  * Monday 08:30 (setting `weekly`): one short message for the management in the control group about last week, counted from the
  * facts recorded; nothing on a week with none. Never sent late.
  */
-export async function weeklyStep(ctx: Ctx, now: Date): Promise<void> {
+async function weeklyStep(ctx: Ctx, now: Date): Promise<void> {
   const set = ctx.settings.get<LapsesLedgerSettings>();
   const week = isoWeekVn(now);
   const day = addDays(mondayOfIsoWeek(week), set.weekly.weekday - 1);

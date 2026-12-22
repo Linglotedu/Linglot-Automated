@@ -2,7 +2,7 @@ import { posix } from "node:path";
 
 export type Violation = { path: string; rule: string; detail: string };
 
-export type SourceFile = { path: string; source: string };
+type SourceFile = { path: string; source: string };
 
 // CommonJS require() is intentionally not checked: the repository is ESM only.
 const IMPORT_PATTERNS = [

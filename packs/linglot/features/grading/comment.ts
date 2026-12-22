@@ -5,7 +5,7 @@ import { formatScore, normalizeAnswer, normalizeLabel } from "../../src/domain/s
 import type { GradingSettings } from "./settings.js";
 
 /** The prompt file (`prompts/grading-comment.v1.md`) the writer tier reads. */
-export const COMMENT_PROMPT = "grading-comment";
+const COMMENT_PROMPT = "grading-comment";
 /** A comment longer than this is not used (one or two sentences). */
 const MAX_COMMENT = 300;
 

@@ -22,7 +22,7 @@ export type AutoUpdatePort = {
   runUpdate(o?: { auto?: boolean }): Promise<UpdateStatus>;
 };
 
-export type AutoUpdaterOptions = {
+type AutoUpdaterOptions = {
   dataDir: string;
   updater: AutoUpdatePort;
   timers?: Timers;

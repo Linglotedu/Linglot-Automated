@@ -8,7 +8,7 @@ import { readClock } from "../../src/domain/when.js";
  * money, remove a safety or hold keys and roles must never be added.
  */
 export type Change = { scope: string; path: string; value: unknown };
-export type Adjustable = {
+type Adjustable = {
   label: Bi;
   who: "class" | "management";
   /** What the model writes in `value`, for its description. */
@@ -21,7 +21,7 @@ const minutesOf = (hm: string): number => Number(hm.slice(0, 2)) * 60 + Number(h
 const hmOf = (m: number): string => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
 /** "20h", "20h30", "8 rưỡi tối", "20:30" as HH:mm. */
-export const timeOf = (text: string): string | undefined => readClock(text);
+const timeOf = (text: string): string | undefined => readClock(text);
 
 const same = (s: string): Bi => ({ vi: s, en: s });
 

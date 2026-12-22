@@ -59,7 +59,7 @@ export function rightsMask(rights: string): number {
   return mask >>> 0;
 }
 
-export type Allow = { sid: string; mask: number };
+type Allow = { sid: string; mask: number };
 
 /** Allow ACEs of an SDDL string (the `icacls /save` format) with trustee aliases mapped to SIDs; an unknown alias stays an alias. */
 export function parseSddlAllows(sddl: string): Allow[] {

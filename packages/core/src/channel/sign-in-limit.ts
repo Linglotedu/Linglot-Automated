@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type { Clock } from "../time/clock.js";
 
 /** Zalo answered repeated sign-ins with HTTP 429 once: at most one fresh sign-in per 2 minutes and 5 per hour. */
-export const SIGN_IN_GAP_MS = 2 * 60_000;
+const SIGN_IN_GAP_MS = 2 * 60_000;
 export const SIGN_IN_PER_HOUR = 5;
 const HOUR = 60 * 60_000;
 

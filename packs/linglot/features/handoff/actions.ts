@@ -121,7 +121,7 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
   return biMessage(ctx.templates.both(h.asked.length > 0 ? REPLY[a.kind] : "noticed-recorded", {}));
 }
 
-export const familyNoticeAction = defineAction({
+const familyNoticeAction = defineAction({
   id: "family.notice",
   feature: FEATURE_ID,
   family: "notice",
@@ -225,7 +225,7 @@ async function offerToKeep(ctx: Ctx, actx: ActionCtx, n: number, answerText: str
   });
 }
 
-export const handoffAnswerAction = staffTool(defineAction({
+const handoffAnswerAction = staffTool(defineAction({
   id: "handoff.answer",
   feature: FEATURE_ID,
   // The answer goes only to the thread of a question Vinh routed to this very person, and the run refuses anyone who was
@@ -274,7 +274,7 @@ function familyRelay(actx: ActionCtx, a: RelayArgs): Promise<ActionResult> {
   return Promise.resolve(biMessage(ctx.templates.both("relayed", { where, later: sent.at !== undefined, at: sent.at === undefined ? "" : whenOf(sent.at) })));
 }
 
-export const familyRelayAction = staffTool(defineAction({
+const familyRelayAction = staffTool(defineAction({
   id: "family.relay",
   feature: FEATURE_ID,
   reach: "class",
@@ -339,7 +339,7 @@ function absent(actx: ActionCtx, a: AbsentArgs): Promise<ActionResult> {
   });
 }
 
-export const studentAbsentAction = staffTool(defineAction({
+const studentAbsentAction = staffTool(defineAction({
   id: "student.absent",
   feature: FEATURE_ID,
   reach: "class",
@@ -404,7 +404,7 @@ const UNANSWERED = {
 };
 
 /** For the guide and free words: the management for every class, a GV or TA for their own class (named). */
-export const watchUnansweredAction = staffTool(defineAction({
+const watchUnansweredAction = staffTool(defineAction({
   ...UNANSWERED,
   id: "watch.unanswered",
   permission: ["role:bql", "role:admin", "role:chuyen_mon", "role:gv(own-class)", "role:ta(own-class)"],
@@ -415,7 +415,7 @@ export const watchUnansweredAction = staffTool(defineAction({
  * The typed command ("tin phụ huynh nào chưa được trả lời"): a GV's or TA's role is held per class and the command may name
  * none, so the run itself lets only staff read, and only their own classes; anyone else gets nothing.
  */
-export const watchUnansweredTypedAction = defineAction({ ...UNANSWERED, id: "watch.unanswered.typed", permission: ["everyone"], hiddenFromHelp: true });
+const watchUnansweredTypedAction = defineAction({ ...UNANSWERED, id: "watch.unanswered.typed", permission: ["everyone"], hiddenFromHelp: true });
 
 export const handoffActions: AnyActionDef[] = [familyNoticeAction, handoffAnswerAction, familyRelayAction, studentAbsentAction, watchUnansweredAction, watchUnansweredTypedAction];
 

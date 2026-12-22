@@ -23,7 +23,7 @@ export const pageIn = (text: string): number | undefined => {
   return m ? Number(m[1]) : undefined;
 };
 
-export type NoKeyArgs = { page?: number | undefined; book?: string | undefined; classId?: string | undefined };
+type NoKeyArgs = { page?: number | undefined; book?: string | undefined; classId?: string | undefined };
 
 /** The class whose pages are meant: the one named, the teacher group's, else the person's only class still waiting for an answer. */
 function classFor(ctx: Ctx, by: string, threadId: string, named: string | undefined): string | undefined {

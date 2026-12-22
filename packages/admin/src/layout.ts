@@ -150,7 +150,7 @@ section.part { scroll-margin-top: 12px; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 `;
 
-export type PageOptions = {
+type PageOptions = {
   title: T;
   path: string;
   body: Safe;

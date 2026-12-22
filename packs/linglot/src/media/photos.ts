@@ -34,7 +34,7 @@ function loadJxl(): Promise<Decode> {
 
 // --- what a photo is ----------------------------------------------------------------------------------------------------------------
 
-export type PhotoKind = "jpeg" | "png" | "webp" | "gif" | "bmp" | "avif" | "heic" | "jxl" | "tiff";
+type PhotoKind = "jpeg" | "png" | "webp" | "gif" | "bmp" | "avif" | "heic" | "jxl" | "tiff";
 
 export function photoKind(b: Uint8Array): PhotoKind | undefined {
   const at = (from: number, to: number): string => String.fromCharCode(...b.subarray(from, to));

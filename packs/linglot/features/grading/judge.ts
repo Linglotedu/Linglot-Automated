@@ -8,10 +8,10 @@ import { budgetLeft, FEATURE_ID, msgOf, type Ctx } from "./engine.js";
  * Open questions: the key only has sample answers, so an answer that is none of them is read by a model for meaning and grammar
  * (`open-judge.v1.md`). It says right, wrong or unsure; the score is counted in code, and an unsure one is the teacher's.
  */
-export const JUDGE_PROMPT = "open-judge";
+const JUDGE_PROMPT = "open-judge";
 
 export type OpenAnswer = { samples: readonly string[]; answer: string };
-export type OpenVerdict = "right" | "wrong" | "unsure";
+type OpenVerdict = "right" | "wrong" | "unsure";
 
 const judgeSchema = z.object({ items: z.array(z.object({ id: z.number().int(), verdict: z.enum(["right", "wrong", "unsure"]) })).max(100) });
 

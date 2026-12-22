@@ -66,7 +66,7 @@ export const correctAction = staffTool(defineAction({
 const commentArgs = z.object({ classId: zSaidClass.optional(), student: z.string().max(100).default(""), text: z.string().min(1).max(600), nonce });
 type CommentArgs = z.infer<typeof commentArgs>;
 
-export const commentAction = staffTool(defineAction({
+const commentAction = staffTool(defineAction({
   id: "grading.comment",
   feature: FEATURE_ID,
   description: {
@@ -114,7 +114,7 @@ function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "r
   }));
 }
 
-export const holdAction = studentAction(
+const holdAction = studentAction(
   "grading.hold",
   "hold",
   {
@@ -124,7 +124,7 @@ export const holdAction = studentAction(
   [{ vi: "Bài Minh để chị chấm tay", en: "I will grade Minh's work by hand" }, { vi: "bài của An cô tự chấm nhé", en: "leave An's work to me" }],
 );
 
-export const regradeAction = studentAction(
+const regradeAction = studentAction(
   "grading.regrade",
   "regrade",
   {
@@ -307,7 +307,7 @@ function accuracyRun(actx: ActionCtx, a: AccuracyArgs): Promise<ActionResult> {
   );
 }
 
-export const accuracyAction = staffTool(defineAction({
+const accuracyAction = staffTool(defineAction({
   id: "grading.accuracy",
   feature: FEATURE_ID,
   description: {
@@ -361,7 +361,7 @@ function mineRun(actx: ActionCtx, a: MineArgs): ActionResult {
   return { ...biMessage(template), data: answer.facts };
 }
 
-export const mineAction = defineAction({
+const mineAction = defineAction({
   id: "grading.mine",
   feature: FEATURE_ID,
   family: "read",

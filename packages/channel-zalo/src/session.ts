@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 /** What zca-js needs to sign in again without a QR code. Never log this. */
 export type SavedSession = { imei: string; userAgent: string; cookie: unknown[] };
 
-export type SessionFs = { rename?: (from: string, to: string) => void };
+type SessionFs = { rename?: (from: string, to: string) => void };
 
 const isSession = (v: unknown): v is SavedSession => {
   if (typeof v !== "object" || v === null) return false;

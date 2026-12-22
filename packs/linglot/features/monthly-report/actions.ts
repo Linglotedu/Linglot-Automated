@@ -23,7 +23,7 @@ const args = z.object({
 type Args = z.infer<typeof args>;
 
 /** The report of a month, for the management only (it names people and counts lapses): a read of recorded facts, never an amount. */
-export const reportMonthlyAction = staffTool(defineAction({
+const reportMonthlyAction = staffTool(defineAction({
   id: "report.monthly",
   feature: FEATURE_ID,
   description: {

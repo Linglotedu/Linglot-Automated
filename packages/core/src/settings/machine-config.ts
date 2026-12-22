@@ -32,7 +32,7 @@ const list = (v: string): string[] => v.split(",").map((x) => x.trim()).filter((
  * `LINGLOT_ADMIN_HOST`, `LINGLOT_ADMIN_PORT`, `LINGLOT_ADMIN_HOSTS` and `LINGLOT_TRUSTED_PROXIES` (comma lists).
  * A value set here wins over the file; an empty one is ignored.
  */
-export function machineEnvOverrides(env: Record<string, string | undefined>): Record<string, unknown> {
+function machineEnvOverrides(env: Record<string, string | undefined>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (env.LINGLOT_HOST) out.host = env.LINGLOT_HOST;
   if (env.LINGLOT_ADMIN_HOST) out.adminHost = env.LINGLOT_ADMIN_HOST;

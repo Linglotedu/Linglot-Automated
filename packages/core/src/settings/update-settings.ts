@@ -6,12 +6,12 @@ import { type SettingsRegistry, zTime } from "./settings.js";
  * (backup, migrate, 5-minute watch, rollback). `auto: false` pauses it; "Cập nhật bây giờ" still works. The bot
  * hands both to the launcher in `data/health.json`.
  */
-export const updateSettingsSchema = z.object({
+const updateSettingsSchema = z.object({
   auto: z.boolean(),
   autoAt: zTime,
 });
 export type UpdateSettings = z.infer<typeof updateSettingsSchema>;
-export const UPDATE_SETTINGS_DEFAULTS: UpdateSettings = { auto: true, autoAt: "03:00" };
+const UPDATE_SETTINGS_DEFAULTS: UpdateSettings = { auto: true, autoAt: "03:00" };
 export const UPDATES_SCOPE = "updates";
 
 export function registerUpdateSettings(registry: SettingsRegistry): void {

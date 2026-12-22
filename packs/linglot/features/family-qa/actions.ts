@@ -122,7 +122,7 @@ const desc = (vi: string, en: string, family: boolean): Bi =>
 
 // --- homework.status -----------------------------------------------------------------------------------------------------------
 
-export const homeworkStatusAction = defineAction({
+const homeworkStatusAction = defineAction({
   id: "homework.status",
   feature: FEATURE_ID,
   ...FAMILY_READ,
@@ -141,7 +141,7 @@ export const homeworkStatusAction = defineAction({
   run: (actx) => Promise.resolve(aboutChild(actx, (ctx, c) => homeworkStatus(ctx, c.studentId, c.classId))),
 });
 
-export const homeworkStatusStaffAction = staffTool(defineAction({
+const homeworkStatusStaffAction = staffTool(defineAction({
   id: "homework.status.staff",
   feature: FEATURE_ID,
   ...STAFF_READ,
@@ -161,7 +161,7 @@ export const homeworkStatusStaffAction = staffTool(defineAction({
 
 // --- schedule.next ---------------------------------------------------------------------------------------------------------
 
-export const scheduleNextAction = defineAction({
+const scheduleNextAction = defineAction({
   id: "schedule.next",
   feature: FEATURE_ID,
   ...FAMILY_READ,
@@ -180,7 +180,7 @@ export const scheduleNextAction = defineAction({
   run: (actx, a: FamilyArgs) => aboutClass(actx, a, scheduleNext),
 });
 
-export const scheduleNextStaffAction = staffTool(defineAction({
+const scheduleNextStaffAction = staffTool(defineAction({
   id: "schedule.next.staff",
   feature: FEATURE_ID,
   ...STAFF_READ,
@@ -199,7 +199,7 @@ export const scheduleNextStaffAction = staffTool(defineAction({
 
 // --- week.plan -------------------------------------------------------------------------------------------------------------
 
-export const weekPlanAction = defineAction({
+const weekPlanAction = defineAction({
   id: "week.plan",
   feature: FEATURE_ID,
   ...FAMILY_READ,
@@ -215,7 +215,7 @@ export const weekPlanAction = defineAction({
   run: (actx, a: FamilyArgs) => aboutClass(actx, a, weekPlan),
 });
 
-export const weekPlanStaffAction = staffTool(defineAction({
+const weekPlanStaffAction = staffTool(defineAction({
   id: "week.plan.staff",
   feature: FEATURE_ID,
   ...STAFF_READ,
@@ -250,7 +250,7 @@ function howtoAnswer(ctx: Ctx, classId: string): Bi {
   return ctx.templates.both("howto-missing", {});
 }
 
-export const howtoAction = defineAction({
+const howtoAction = defineAction({
   id: "howto",
   feature: FEATURE_ID,
   ...FAMILY_READ,
@@ -267,7 +267,7 @@ export const howtoAction = defineAction({
   run: (actx, a: FamilyArgs) => aboutClass(actx, a, howtoAnswer),
 });
 
-export const howtoStaffAction = staffTool(defineAction({
+const howtoStaffAction = staffTool(defineAction({
   id: "howto.staff",
   feature: FEATURE_ID,
   ...STAFF_READ,
@@ -292,7 +292,7 @@ export const howtoStaffAction = staffTool(defineAction({
 
 // --- scores.mine -----------------------------------------------------------------------------------------------------------
 
-export const scoresMineAction = defineAction({
+const scoresMineAction = defineAction({
   id: "scores.mine",
   feature: FEATURE_ID,
   ...FAMILY_READ,
@@ -311,7 +311,7 @@ export const scoresMineAction = defineAction({
   run: (actx) => Promise.resolve(aboutChild(actx, (ctx, c) => scoresOf(ctx, c.studentId, c.classId))),
 });
 
-export const scoresMineStaffAction = staffTool(defineAction({
+const scoresMineStaffAction = staffTool(defineAction({
   id: "scores.mine.staff",
   feature: FEATURE_ID,
   ...STAFF_READ,

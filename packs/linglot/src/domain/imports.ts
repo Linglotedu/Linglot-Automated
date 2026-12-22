@@ -54,7 +54,7 @@ export type ImportRow = {
   unsure?: string;
 };
 
-export type ReadTable = { source?: ImportSource; rows: ImportRow[]; /** True when a column or a field with hand-in times was on the page. */ hasTimes: boolean };
+type ReadTable = { source?: ImportSource; rows: ImportRow[]; /** True when a column or a field with hand-in times was on the page. */ hasTimes: boolean };
 
 const numberOf = (s: string): number => Number(s.replace(",", "."));
 

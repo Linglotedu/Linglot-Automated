@@ -58,7 +58,7 @@ function npmCli() {
  * taken from the root lock with the same paths, versions, `resolved` URLs and integrity hashes. Nothing is resolved
  * afresh, so what ships is exactly what the repository tested.
  */
-export function lockSubset(rootLock, externals) {
+function lockSubset(rootLock, externals) {
   const all = rootLock.packages ?? {};
   const keep = new Map();
   const find = (from, name) => {
@@ -217,7 +217,7 @@ function readPrevious(file) {
   }
 }
 
-export async function buildRelease(o = {}) {
+async function buildRelease(o = {}) {
   const outDir = resolve(o.outDir ?? join(repo, "release"));
   const buildNumber = o.build ?? Number(process.env.GITHUB_RUN_NUMBER ?? 0);
   const now = o.now ?? new Date();

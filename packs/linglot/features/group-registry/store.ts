@@ -1,9 +1,9 @@
 import type { FeatureDb } from "@linglot/core";
 
-export type PendingState = "open" | "confirmed" | "closed";
+type PendingState = "open" | "confirmed" | "closed";
 
 /** student: who is this group's student? claim: the name is plain, and nobody of the centre is in the group (detail.stranger) or another group says the same (detail.twin)? auto, main, teachers: the same question of an earlier version. leaver: the student left the class. moved: a settled group was renamed to another class, child or kind. person: who is this member of a family's group? */
-export type PendingKind = "student" | "auto" | "leaver" | "moved" | "claim" | "main" | "teachers" | "person";
+type PendingKind = "student" | "auto" | "leaver" | "moved" | "claim" | "main" | "teachers" | "person";
 
 export type Pending = {
   id: number;

@@ -22,7 +22,7 @@ export class SettingsError extends Error {
   }
 }
 
-export type Override = {
+type Override = {
   scope: string;
   path: string;
   /** "" for a global override. */
@@ -44,18 +44,18 @@ export type OverrideProblem = {
 };
 
 /** How a setting is edited: a plain value of one of these kinds, or JSON for lists and objects. */
-export type SettingKind = "string" | "time" | "number" | "boolean" | "enum" | "json";
+type SettingKind = "string" | "time" | "number" | "boolean" | "enum" | "json";
 
 /**
  * How the admin page may change a field: `page` freely, `confirm` only with a typed confirmation word, `readonly`
  * never (shown, Tri changes it). A field the scope gives no `labelVi` is `hidden`: not shown, never editable.
  */
-export type SettingEdit = "page" | "confirm" | "readonly";
+type SettingEdit = "page" | "confirm" | "readonly";
 
 /** What a scope says about one of its fields for people, in both languages. Enum values need `optionsVi` and `optionsEn` to be editable. */
 export type FieldMeta = { labelVi: string; labelEn: string; edit: SettingEdit; optionsVi?: Record<string, string>; optionsEn?: Record<string, string> };
 
-export type RegisterOptions = { fields?: Record<string, FieldMeta> };
+type RegisterOptions = { fields?: Record<string, FieldMeta> };
 
 /** One leaf of a scope (global value, not a class's), with what the admin page may do with it. */
 export type SettingField = {
@@ -76,7 +76,7 @@ export type SettingField = {
 };
 
 /** A string setting without its own limit takes at most this many characters on the admin page. */
-export const DEFAULT_MAX_STRING = 500;
+const DEFAULT_MAX_STRING = 500;
 
 /** Optional, nullable and default wrappers say nothing about how a value is edited. */
 function unwrap(schema: z.ZodType): z.ZodType {
@@ -102,7 +102,7 @@ function leaves(schema: z.ZodType, prefix: string, out: Leaf[]): void {
   else out.push({ path: prefix, kind: "json" });
 }
 
-export type HiddenDefault = { scope: string; path: string; classId: string; default: unknown; override: unknown };
+type HiddenDefault = { scope: string; path: string; classId: string; default: unknown; override: unknown };
 
 type Row = { scope: string; path: string; class_id: string; value_json: string; set_by: string; reason: string; set_at: string };
 type Obj = Record<string, unknown>;

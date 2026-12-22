@@ -15,7 +15,7 @@ export type NotebookPort = {
 export const NO_NOTEBOOK: NotebookPort = { openQuestionsFor: () => [], standingNotesFor: () => [] };
 
 /** A tool that did something in this turn, for `unkeptClaim`. `records`: it is no plain read, and it did not refuse. */
-export type DoneTool = { action: string; records: boolean };
+type DoneTool = { action: string; records: boolean };
 
 const CLAIMS: { what: string; re: RegExp; kept: (t: DoneTool) => boolean }[] = [
   {

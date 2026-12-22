@@ -100,7 +100,7 @@ function saysOf(a: ScheduleArgs): ExamSays {
 
 const threadOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.threadId : "");
 
-export const scheduleAction = staffTool(defineAction({
+const scheduleAction = staffTool(defineAction({
   id: "exam.schedule",
   feature: FEATURE_ID,
   description: {
@@ -143,7 +143,7 @@ export const scheduleAction = staffTool(defineAction({
 const feesArgs = z.object({ classId: zSaidClass.optional(), nonce });
 type FeesArgs = z.infer<typeof feesArgs>;
 
-export const feesAction = staffTool(defineAction({
+const feesAction = staffTool(defineAction({
   id: "fees.collected",
   feature: FEATURE_ID,
   description: {

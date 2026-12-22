@@ -220,7 +220,7 @@ export function tellLatePhoto(ctx: Ctx, g: Grading, submissionId: string): void 
 // --- passed on, or not yet -----------------------------------------------------------------------------------------------------
 
 /** Nothing waits for this work any more: its reminder task is done. */
-export function closeReturn(ctx: Ctx, g: Pick<Grading, "id">): void {
+function closeReturn(ctx: Ctx, g: Pick<Grading, "id">): void {
   const r = ctx.db.prepare("SELECT task_key FROM f_grading_reminded WHERE grading_id = ?").get(g.id) as { task_key: string } | undefined;
   if (!r) return;
   ctx.pack.teacherTasks.done(r.task_key);

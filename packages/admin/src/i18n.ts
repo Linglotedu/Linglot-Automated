@@ -6,7 +6,7 @@ export type T = { readonly vi: string; readonly en: string };
 /** What the page shows: Vietnamese, English, or both (Vietnamese first, English smaller and grey under it). */
 export type UiLang = "vi" | "en" | "both";
 export const UI_LANGS: readonly UiLang[] = ["vi", "en", "both"];
-export const DEFAULT_UI_LANG: UiLang = "both";
+const DEFAULT_UI_LANG: UiLang = "both";
 
 /** The browser's choice, remembered in a cookie. It is a preference of that browser: not a setting, not audited. */
 export const LANG_COOKIE = "lgl_lang";

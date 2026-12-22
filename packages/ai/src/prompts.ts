@@ -6,7 +6,7 @@ import { AiPromptError } from "./errors.js";
 /** This package's own `prompts/` folder (development); a release bundle carries them in `assets/prompts`. */
 export const AI_PROMPTS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "prompts");
 
-export type Prompt = { id: string; version: number; text: string };
+type Prompt = { id: string; version: number; text: string };
 
 export interface Prompts {
   /** Reads `<root>/<id>.v<N>.md` with the highest N. */

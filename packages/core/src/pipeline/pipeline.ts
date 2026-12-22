@@ -35,7 +35,7 @@ import { vnParts } from "../time/vn-time.js";
 import { FAMILY_REPLY_KINDS, mayAnswerIn, type ArchiveSettings, type PipelineSettings, type QaSettings } from "./settings.js";
 import { leadingName, relevance, stripLeadingName, threadClassOf, type Pinned, type ThreadClass } from "./relevance.js";
 
-export type PipelineDeps = {
+type PipelineDeps = {
   archive: Pick<Archive, "record"> & Partial<Pick<Archive, "lastTypedByAccount" | "lastSentByAccount" | "recent">>;
   /** `memberRole` (optional): a person's role in a family group (parent, student), for the access table. */
   directory: Pick<Directory, "group" | "upsertGroup" | "setGroupActive" | "rolesOf"> & Partial<Pick<Directory, "memberRole" | "voiceOn">>;
@@ -189,7 +189,7 @@ const WANTS_FILE = /\b(?:gui (?:lai|anh|file|tep|bai|vao|giup|cho|em)|chup)\b/u;
 type PendingCommand = { asked?: string; action: string; args: unknown; until: number; interrupted?: boolean; interruptedBy?: string; /** Whose command it is, when a colleague answers for them. */ by?: string; /** An approval (workflows/ask.ts) instead of a command. */ approval?: string };
 
 /** How a message reached the account: straight to it, by a name that may mean the city, after his own answer, or as a family's question. */
-export type AddressMode = "direct" | "named" | "followup" | "family";
+type AddressMode = "direct" | "named" | "followup" | "family";
 type Target = { id: string; kind: "user" | "group" };
 
 /** Everything the steps after the address check need about one message. */

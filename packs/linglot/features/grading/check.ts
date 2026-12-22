@@ -4,7 +4,7 @@ import { zoom, type Page } from "../../src/media/pages.js";
 import { FEATURE_ID, msgOf, type Ctx } from "./engine.js";
 import { LONG_CALL, THINK_HARD } from "./solve.js";
 
-export const CHECK_PROMPT = "answer-check";
+const CHECK_PROMPT = "answer-check";
 
 const checkSchema = z.object({
   items: z.array(z.object({ item: z.string().max(20), student: z.string().max(300), right: z.string().max(300), verdict: z.enum(["right", "wrong", "unsure"]) })).max(200),

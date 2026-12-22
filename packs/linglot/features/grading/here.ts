@@ -22,7 +22,7 @@ import { itemsLine, labelOf } from "./work.js";
  * when there is one for the page, else with Vinh's own answers, and the pages marked in red go back with his answer. A try for a
  * colleague: no student, no score kept, no accuracy gate, and it works while the feature only drafts.
  */
-export const READ_PROMPT = "page-read";
+const READ_PROMPT = "page-read";
 const MAX_PAGES = 10;
 /** Pages read in one call: more would make the answer too long. */
 const PER_CALL = 5;

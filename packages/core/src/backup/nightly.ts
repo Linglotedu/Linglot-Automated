@@ -10,12 +10,12 @@ import { vnParts } from "../time/vn-time.js";
 import { createBackup } from "./backup.js";
 import { encryptFile } from "./crypto.js";
 
-export const KEEP_BACKUPS = 30;
+const KEEP_BACKUPS = 30;
 const LOCAL_NAME = /^linglot-\d{8}-\d{6}\.tar\.gz$/;
 const OFFSITE_NAME = /^linglot-\d{8}-\d{6}\.tar\.gz\.lglbk$/;
 const two = (n: number): string => String(n).padStart(2, "0");
 
-export type NightlyDeps = {
+type NightlyDeps = {
   dataDir: string;
   db: Db;
   clock: Clock;

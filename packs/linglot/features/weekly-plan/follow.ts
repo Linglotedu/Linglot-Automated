@@ -7,7 +7,7 @@ import { DEFAULT_WEEK_TIMES } from "../../src/domain/submissions.js";
 import { dayName, dueWork, readCell, weekSpan, type PlanDay, type PlanWeek, type PlanWork } from "../../src/sheets/plan-tab.js";
 import { atTime, FEATURE_ID, isoWeekOf, msgOf, oneLine, settingsOf, thisMonday, type Ctx } from "./engine.js";
 
-export const CELL_PROMPT = "plan-cell";
+const CELL_PROMPT = "plan-cell";
 /** An AI reading of the same words is tried this many times, then left. */
 const CELL_TRIES = 3;
 

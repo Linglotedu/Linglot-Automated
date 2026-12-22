@@ -27,10 +27,10 @@ export type CommandArgs = { flags: Flags; positionals: string[]; dataDir: string
 export type Command = (env: CliEnv, a: CommandArgs) => Promise<number>;
 
 /** A logger that writes nothing (offline commands print to the terminal instead). */
-export const quietLog: PlatformLog = { info: () => {}, warn: () => {}, error: () => {} };
+const quietLog: PlatformLog = { info: () => {}, warn: () => {}, error: () => {} };
 
 /** Offline commands never call an AI: a feature that tries gets a clear error. */
-export const noAi: AiClient = {
+const noAi: AiClient = {
   extract: () => Promise.reject(new Error("AI is not available in offline commands")),
   write: () => Promise.reject(new Error("AI is not available in offline commands")),
   classify: () => Promise.reject(new Error("AI is not available in offline commands")),

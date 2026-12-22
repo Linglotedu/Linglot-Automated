@@ -5,7 +5,7 @@ import { SecretUnreadableError, type SecretMeta, type SecretStore } from "./type
 
 type Entry = { blob: string; setAt: string; expiresAt?: string };
 export type Codec = { encode(plain: string): Promise<string>; decode(blob: string): Promise<string> };
-export type StoreOptions = {
+type StoreOptions = {
   mode?: number;
   /** Runs on the temp file before it replaces the real one (Windows: restrict the ACL). */
   protect?: (path: string) => Promise<void>;

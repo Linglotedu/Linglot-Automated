@@ -12,7 +12,7 @@ import type { Alert, AlertLevel, AlertSink } from "./sinks.js";
 /** Every alert is written in both languages; Telegram, e-mail and the digest show the control room's language. */
 export type AlertInput = { level: AlertLevel; key: string; titleVi: string; detailVi: string; titleEn: string; detailEn: string; at?: Date | undefined };
 
-export type AlertRow = {
+type AlertRow = {
   id: number;
   at: Date;
   level: AlertLevel;
@@ -28,7 +28,7 @@ export type AlertRow = {
   repeatCount: number;
 };
 
-export type AlertsDeps = {
+type AlertsDeps = {
   events: Pick<EventBus<CoreEvents>, "on">;
   clock: Clock;
   db: Db;
@@ -54,8 +54,8 @@ const RETRY_MINUTES = [1, 5, 15, 60];
 const RETRY_FOR_MS = 24 * 3_600_000;
 
 /** What the alert channel last did, per sink: when it last delivered, and its last error since then. */
-export type SinkHealth = { name: string; lastOkAt: Date | undefined; lastError: { at: Date; message: string } | undefined };
-export type SinkTestResult = { name: string; result: "sent" | "skipped" } | { name: string; result: "failed"; error: string };
+type SinkHealth = { name: string; lastOkAt: Date | undefined; lastError: { at: Date; message: string } | undefined };
+type SinkTestResult = { name: string; result: "sent" | "skipped" } | { name: string; result: "failed"; error: string };
 
 const TEST_ALERT = {
   key: "alerts.test",
@@ -65,7 +65,7 @@ const TEST_ALERT = {
   detailEn: "This is a test message from the Linglot dashboard. If it arrived, the alert channel works.",
 };
 
-export const alertSettingsSchema = z.object({
+const alertSettingsSchema = z.object({
   emailTo: z.array(z.string().min(1)),
   maxPerMinute: z.number().int().min(1),
   maxPerMinutePerSink: z.number().int().min(1),

@@ -77,7 +77,7 @@ export type Graded = {
 };
 
 /** Confidence below this makes an item unsure (the setting `grading.unsureBelow` replaces it). */
-export const UNSURE_BELOW = 0.8;
+const UNSURE_BELOW = 0.8;
 
 /** A score rounded to 0.1, halves up (8.64 → 8.6, 7.78 → 7.8, 8.25 → 8.3). */
 export function roundTenth(x: number): number {
@@ -158,7 +158,7 @@ function editDistance(a: string, b: string): number {
 
 /** The answer of a box that is to be ticked, and of one that is not (`exercise-solve.v1.md`, `page-read.v1.md`). */
 export const TICK = "✓";
-export const NOT_TICKED = "empty";
+const NOT_TICKED = "empty";
 const TICKED = /^(?:✓|✔|√|☑|☒|v|x|×|\/|tick|ticked|yes)$/iu;
 
 /**

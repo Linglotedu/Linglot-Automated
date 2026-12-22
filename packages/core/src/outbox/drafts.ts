@@ -3,7 +3,7 @@ import type { Directory } from "../directory/directory.js";
 import type { MessageRef, OutgoingMessage } from "../channel/channel.js";
 import { vnDate, vnParts } from "../time/vn-time.js";
 
-export type DraftItem = {
+type DraftItem = {
   id: string;
   threadId: string;
   feature: string;

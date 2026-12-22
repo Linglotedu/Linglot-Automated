@@ -1,6 +1,6 @@
 import type { Command } from "./common.js";
 
-export const SIMULATE_ONLY_VI =
+const SIMULATE_ONLY_VI =
   "Lệnh simulate chỉ nhận --pilot. Mô phỏng luôn chạy trên kênh giả trong một thư mục tạm: không dùng thư mục dữ liệu thật, không kết nối Zalo.";
 
 /**

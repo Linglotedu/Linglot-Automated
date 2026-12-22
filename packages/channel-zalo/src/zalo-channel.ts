@@ -73,7 +73,7 @@ export type ZcaFactory = () => ZcaClientLike;
 /** selfListen is on so the bot sees posts a person types on the account (the core matches them against the outbox). */
 const defaultFactory: ZcaFactory = () => new Zalo({ selfListen: true, logging: false }) as unknown as ZcaClientLike;
 
-export type ChannelLog = {
+type ChannelLog = {
   info(obj: Record<string, unknown>, msg: string): void;
   warn(obj: Record<string, unknown>, msg: string): void;
   error(obj: Record<string, unknown>, msg: string): void;
@@ -115,19 +115,19 @@ export type ZaloChannelOptions = {
   lookupImpl?: LookupAll;
 };
 
-export const DEV_PRODUCTION_REASON = CHANNEL_REASONS.devProduction;
+const DEV_PRODUCTION_REASON = CHANNEL_REASONS.devProduction;
 export { TAKEOVER_REASON };
 
 const GROUP_BATCH = 50;
 /** Reconnect waits after a drop; the last one repeats. */
-export const RECONNECT_DELAYS_MS: readonly number[] = [5_000, 30_000, 120_000, 300_000];
+const RECONNECT_DELAYS_MS: readonly number[] = [5_000, 30_000, 120_000, 300_000];
 const MAX_QR_EXPIRIES = 10;
 /** Failed reconnects in a row (5 s, 30 s, 2 min, then 5 min each: about 20 minutes) before the channel slows down to `SLOW_RETRY_MS`. */
-export const MAX_RECONNECTS = 6;
+const MAX_RECONNECTS = 6;
 /** A saved-session login with no answer for this long counts as offline. */
 export const SESSION_LOGIN_TIMEOUT_MS = 60_000;
 
-export type LoginOutcome = "ok" | "offline" | "refused" | "none";
+type LoginOutcome = "ok" | "offline" | "refused" | "none";
 
 /** A saved-session login that did not answer in time. */
 export class LoginTimeoutError extends Error {
@@ -144,7 +144,7 @@ export class LoginTimeoutError extends Error {
 const REFUSED_LOGIN = /^(Đăng nhập thất bại|Khởi tạo ngữ cảnh thất bại|Missing required params)/u;
 
 /** A failed saved-session login with no answer from Zalo either: offline. Any HTTP answer means Zalo is reachable. */
-export const defaultZaloReachable = async (): Promise<boolean> => {
+const defaultZaloReachable = async (): Promise<boolean> => {
   try {
     await fetch("https://chat.zalo.me/", { method: "HEAD", signal: AbortSignal.timeout(5_000) });
     return true;
@@ -168,7 +168,7 @@ export function isLoginHttpStatusError(err: unknown): boolean {
 }
 
 /** How long attach() waits for the account name before going on without it. */
-export const ACCOUNT_INFO_TIMEOUT_MS = 30_000;
+const ACCOUNT_INFO_TIMEOUT_MS = 30_000;
 
 export function classifyLoginError(err: unknown): "offline" | "refused" {
   if (err instanceof ZaloApiError && (REFUSED_LOGIN.test(err.message) || typeof err.code === "number")) return "refused";
@@ -181,7 +181,7 @@ export const SLOW_RETRY_MS = 20 * 60_000;
 export const OFFLINE_RETRY_MS: readonly number[] = [60_000, 2 * 60_000, 5 * 60_000];
 /** A QR flow that reports nothing for this long is stuck: it is aborted and counts as failed. */
 export const QR_SILENCE_MS = 3 * 60_000;
-export const QR_EXPIRED_REASON = CHANNEL_REASONS.qrExpired;
+const QR_EXPIRED_REASON = CHANNEL_REASONS.qrExpired;
 
 const PRE_REQUEST_ERROR = /^(Missing|Invalid|Failed to encrypt|Exceed|Thread type|File .* size exceed|This kind of)/u;
 

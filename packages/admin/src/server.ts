@@ -81,7 +81,7 @@ export type AdminServer = {
 const ROUTES: Record<string, Page> = { ...statusRoutes, ...zaloRoutes, ...sendAsVinhRoutes, ...featuresRoutes, ...notebookRoutes, ...settingsRoutes, ...maintenanceRoutes, ...setupRoutes };
 const MAX_BODY = 64 * 1024;
 /** The machine-move file upload: the raw file as the body, the CSRF value in a header (admin.js sends it). */
-export const UPLOAD_PATH = "/bao-tri/tai-len";
+const UPLOAD_PATH = "/bao-tri/tai-len";
 const CSP = "default-src 'self'; img-src 'self' data:; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
 const text = (res: ServerResponse, status: number, body: string, type = "text/plain; charset=utf-8", extra: Record<string, string | string[]> = {}): void => {

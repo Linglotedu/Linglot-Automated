@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { findBoundaryViolations, type Violation } from "./boundaries.js";
 import { findEncodingViolations } from "./encoding.js";
 
-const SKIPPED_DIRS = new Set(["node_modules", ".git", ".tools", ".superpowers", "zalo-bot", "dist"]);
+const SKIPPED_DIRS = new Set(["node_modules", ".git", ".tools", ".superpowers", "dist"]);
 const FIXTURES = "test/repo/fixtures/";
 
 export const repoRoot = resolve(import.meta.dirname, "../..");

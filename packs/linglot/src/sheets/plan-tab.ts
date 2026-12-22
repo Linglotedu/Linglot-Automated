@@ -9,7 +9,7 @@ import type { ExamKind } from "../domain/exams.js";
  */
 
 /** `n`: the session number, counted on from the lessons before it when the one written breaks the count. */
-export type PlanLesson = { start?: string; n?: number };
+type PlanLesson = { start?: string; n?: number };
 /** Work handed in that day. `weak`: the cell says to do it ("làm Workbook"), not to hand it in. */
 export type PlanWork = { kind: AssignmentKind; title: string; weak?: true };
 export type CellReading = { lessons: PlanLesson[]; work: PlanWork[]; /** The Workbook set that day ("nhận Workbook 12"), by its title. */ workbookSet?: string; exam?: ExamKind; /** "Nghỉ học". */ off: boolean; /** Work named in words the rules do not know. */ unread: string[] };
@@ -26,7 +26,7 @@ export type PlanWeek = {
   col: number;
 };
 /** Something in the file that looks wrong. `key` is stable while the cell stays as it is. */
-export type PlanProblem = { key: string; monday: string; text: Bi };
+type PlanProblem = { key: string; monday: string; text: Bi };
 
 const MAX_AHEAD_DAYS = 60;
 const DAY_VI = ["", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
@@ -283,7 +283,7 @@ function blocksOf(rows: string[][]): Block[] {
   return out.filter((b) => b.days.length > 0);
 }
 
-export type ParseOptions = { /** The lesson of that day was called off: its number is used again for the next one. */ cancelled?: (date: string) => boolean };
+type ParseOptions = { /** The lesson of that day was called off: its number is used again for the next one. */ cancelled?: (date: string) => boolean };
 
 /**
  * The weeks of a KẾ HOẠCH tab in the order of their dates, and what looks wrong in it. Of two blocks for one week the lower one

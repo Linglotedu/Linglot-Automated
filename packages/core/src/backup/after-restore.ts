@@ -4,15 +4,15 @@ import type { AlertInput } from "../alerts/alerts.js";
 import type { Db } from "../db/database.js";
 
 /** Written by a restore; the next bot start settles the restored database (see `settleAfterRestore`) and removes it. */
-export const RESTORED_FILE = "RESTORED.json";
+const RESTORED_FILE = "RESTORED.json";
 
-export type RestoredMarker = { restoredAt: string; backupCreatedAt?: string };
+type RestoredMarker = { restoredAt: string; backupCreatedAt?: string };
 
 export function writeRestoredMarker(dataDir: string, m: RestoredMarker): void {
   writeFileSync(join(dataDir, RESTORED_FILE), JSON.stringify(m));
 }
 
-export type AfterRestoreCounts = { messages: number; broadcasts: number; jobs: number; timers: number; held: number };
+type AfterRestoreCounts = { messages: number; broadcasts: number; jobs: number; timers: number; held: number };
 
 /**
  * A restored database is older than what really happened: messages it holds as queued or sending may already have

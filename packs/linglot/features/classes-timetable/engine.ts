@@ -14,7 +14,7 @@ import type { TimetableSettings } from "./settings.js";
 export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "classes-timetable";
-export const PROMPT_ID = "timetable-parse";
+const PROMPT_ID = "timetable-parse";
 const SHEETS_COPIED_KEY = "registry_sheets_copied";
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
@@ -28,7 +28,7 @@ export const needCtx = (c: { feature?: unknown }): Ctx => {
 
 // --- argument schemas shared by the actions and the AI ------------------------------------------------------------------
 
-export const zHm = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "HH:mm");
+const zHm = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "HH:mm");
 export const zDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "yyyy-mm-dd").refine((d) => {
   try {
     assertDate(d);
@@ -44,11 +44,11 @@ export const zSlot = z.object({ weekday: z.number().int().min(1).max(7), start: 
 const VI_DAYS = ["", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"];
 const EN_DAYS = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export function slotText(s: Slot): Bi {
+function slotText(s: Slot): Bi {
   return { vi: `${VI_DAYS[s.weekday]} ${s.start} (${s.durationMin} phút)`, en: `${EN_DAYS[s.weekday]} ${s.start} (${s.durationMin} min)` };
 }
 
-export function slotsText(slots: Slot[]): Bi {
+function slotsText(slots: Slot[]): Bi {
   if (slots.length === 0) return { vi: "chưa có", en: "none" };
   const sorted = [...slots].sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
   return { vi: sorted.map((s) => slotText(s).vi).join(", "), en: sorted.map((s) => slotText(s).en).join(", ") };
@@ -105,7 +105,7 @@ export const REFUSAL: Bi = {
   en: "Only the management can change a class's timetable, teacher or TA. Please ask someone in the management team.",
 };
 
-export const zoomRefusal = (classId: string): Bi => ({
+const zoomRefusal = (classId: string): Bi => ({
   vi: `Bạn chỉ đổi được link phòng học của lớp mình dạy. Link của lớp ${classId} do GV lớp đó hoặc ban quản lý đổi; bạn nhờ ban quản lý giúp nhé.`,
   en: `You can only change the lesson link of a class you teach. The link of class ${classId} is changed by its GV or the management; please ask the management.`,
 });
@@ -183,7 +183,7 @@ export function readTimes(folded: string): string[] {
   return [...found];
 }
 
-export function readDuration(folded: string): number | undefined {
+function readDuration(folded: string): number | undefined {
   const m = /\b(\d{2,3})\s*(?:phut|p|min|mins|minute|minutes)\b/.exec(folded);
   return m ? Number(m[1]) : undefined;
 }
@@ -205,7 +205,7 @@ const DM = String.raw`(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?`;
 const mondayOf = (date: string): string => addDays(date, 1 - weekdayOf(date));
 
 /** "từ tuần sau", "from 4/1", "từ hôm nay"… The day a change starts (`date` absent when none is named); `bad` when unreadable. */
-export function readFrom(folded: string, today: string): { date?: string; bad: boolean } {
+function readFrom(folded: string, today: string): { date?: string; bad: boolean } {
   const m = new RegExp(String.raw`\b(?:tu|from|starting|ap dung tu)\s+(?:ngay\s+)?(?:(tuan sau|tuan toi|next week)|(hom nay|today)|(mai|tomorrow)|${DM})`).exec(folded);
   if (m) {
     if (m[1]) return { date: addDays(mondayOf(today), 7), bad: false };
@@ -324,7 +324,7 @@ function reasonOf(original: string): string {
 const foldChar = (c: string): string => c.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gu, "d");
 
 /** The part of `original` whose folded form spans [start, end) of `foldVi(original)`, with its diacritics. */
-export function cutFolded(original: string, start: number, end: number): string {
+function cutFolded(original: string, start: number, end: number): string {
   const text = normalizeVi(original);
   const offsets: number[] = [];
   let pos = 0;
@@ -441,7 +441,7 @@ const ROLE = new RegExp(String.raw`(?:^|[\s,;.:])(?:(?<gv>${GV_WORD})|(?<ta>${TA
  * "GV chính cô Lan, trợ giảng cô Mai" (either part alone too): the names as typed, with their "cô" or "thầy". Undefined when
  * no name follows a role.
  */
-export function readTeachers(text: string): { gv?: string; ta?: string } | undefined {
+function readTeachers(text: string): { gv?: string; ta?: string } | undefined {
   const folded = foldVi(text);
   const found = [...folded.matchAll(ROLE)];
   const out: { gv?: string; ta?: string } = {};
@@ -460,7 +460,7 @@ export function readTeachers(text: string): { gv?: string; ta?: string } | undef
 }
 
 /** A Google spreadsheet id from a link or the id itself. */
-export function sheetIdIn(text: string): string | undefined {
+function sheetIdIn(text: string): string | undefined {
   const t = text.trim();
   const link = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(t);
   if (link) return link[1];
@@ -470,7 +470,7 @@ export function sheetIdIn(text: string): string | undefined {
 // --- the AI ------------------------------------------------------------------------------------------------------------
 
 /** What the fast tier returns for a free-form request (prompt `timetable-parse`). */
-export const aiRequestSchema = z.object({
+const aiRequestSchema = z.object({
   action: z.enum(["setSlots", "cancelSession", "addBreak", "setStartDate", "setGv", "setTa", "setZoomLink", "setSheet", "none"]),
   classId: z.string().optional(),
   slots: z.array(z.object({ weekday: z.number().int().min(1).max(7), start: zHm, durationMin: z.number().int().min(15).max(300).optional() })).optional(),
@@ -486,10 +486,10 @@ export const aiRequestSchema = z.object({
   url: z.string().max(500).optional(),
   sheetId: z.string().max(300).optional(),
 });
-export type AiRequest = z.infer<typeof aiRequestSchema>;
+type AiRequest = z.infer<typeof aiRequestSchema>;
 
 /** The AI's answer as a request, or undefined when it misses something the action needs. */
-export function requestFromAi(a: AiRequest, today: string, defaultDurationMin: number): Request | undefined {
+function requestFromAi(a: AiRequest, today: string, defaultDurationMin: number): Request | undefined {
   const classId = a.classId?.toUpperCase().replace(/\s+/g, "");
   if (classId === undefined || !isPossibleClass(classId)) return undefined;
   switch (a.action) {
@@ -626,7 +626,7 @@ const pastDay = (date: string): ActionResult =>
   notDone({ vi: `${dateText(date).vi} đã qua rồi ạ. {{You}} nói ngày nào ạ?`, en: `${dateText(date).en} is already past. Which day do you mean?` }, { why: "ngày này đã qua", need: "ngày đúng", facts: { date } });
 
 /** The slots in force on the week of `date` (each weekday read on its own day). */
-export function currentSlots(ctx: Ctx, classId: string, date: string): Slot[] {
+function currentSlots(ctx: Ctx, classId: string, date: string): Slot[] {
   const out: Slot[] = [];
   for (let i = 0; i < 7; i++) out.push(...ctx.pack.classes.slotsOn(classId, addDays(date, i)));
   return out.sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
@@ -642,7 +642,7 @@ export async function findStaff(ctx: Ctx, classId: string, name: string): Promis
 
 // --- who teaches, by a name nobody on Zalo has yet ----------------------------------------------------------------------------
 
-export type RoleOfClass = "gv" | "ta";
+type RoleOfClass = "gv" | "ta";
 /** "cô Lan" → the title and the name; "Lan" → no title. */
 const TITLE = /^(cô|thầy|anh|chị)\s+(.+)$/iu;
 
@@ -693,7 +693,7 @@ export async function matchNames(ctx: Ctx): Promise<number> {
 export type ChangeAction = "class.setSlots" | "class.cancelSession" | "class.moveSession" | "class.addBreak" | "class.setStartDate" | "class.setCourse" | "class.setZoomLink" | "class.setSheet";
 
 /** `note`: what the approver should know besides the change itself. */
-export type Described = { title: Bi; lines: Bi[]; note?: Bi };
+type Described = { title: Bi; lines: Bi[]; note?: Bi };
 
 /** The title and the lines of a change, from the action's own arguments (so the approval shows what will run). */
 export function describeChange(action: ChangeAction, a: Record<string, unknown>): Described {
@@ -919,7 +919,7 @@ export function generateAll(ctx: Ctx): { classes: number; added: number; superse
  * (only where a class has none), so the registry reads them from there; the setting stays as it was (a rollback still
  * finds it).
  */
-export function copyRegistrySheetsOnce(ctx: Ctx): number {
+function copyRegistrySheetsOnce(ctx: Ctx): number {
   if (ctx.db.prepare("SELECT 1 FROM f_classes_timetable_state WHERE key = ?").get(SHEETS_COPIED_KEY)) return 0;
   let sheets: { classId: string; sheetId: string }[] = [];
   try {

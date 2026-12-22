@@ -9,7 +9,7 @@ const SIZE = 25;
 const LINE = 1.42;
 
 type Piece = Run & { width: number; px: number };
-export type DrawnPage = { png: Uint8Array; width: number; height: number };
+type DrawnPage = { png: Uint8Array; width: number; height: number };
 
 /**
  * The pages, at most `limit` of them, and how many there would be. `openPicture`: a picture of the document as something the canvas

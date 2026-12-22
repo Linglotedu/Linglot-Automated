@@ -54,7 +54,7 @@ const sessionsLine = (r: { added: number; superseded: number }): Bi => ({
   en: `Sessions updated: ${r.added} added, ${r.superseded} replaced from the old timetable.`,
 });
 
-export const setSlotsAction = changeAction({
+const setSlotsAction = changeAction({
   id: "class.setSlots",
   args: z.object({ classId: zClassId, slots: z.array(zSlot).min(1).max(14), fromDate: zDate, before: z.array(zSlot).max(50).default([]), nonce }),
   async apply(ctx, actx, a) {
@@ -70,7 +70,7 @@ export const setSlotsAction = changeAction({
   },
 });
 
-export const cancelSessionAction = changeAction({
+const cancelSessionAction = changeAction({
   id: "class.cancelSession",
   args: z.object({ classId: zClassId, date: zDate, reason: z.string().max(200).default(""), nonce }),
   permission: ONE_LESSON,
@@ -89,7 +89,7 @@ export const cancelSessionAction = changeAction({
 });
 
 /** "B1.9 buổi thứ 3 tuần này chuyển sang thứ 4 lúc 19h30": one lesson on another day or at another hour, with its own number. */
-export const moveSessionAction = changeAction({
+const moveSessionAction = changeAction({
   id: "class.moveSession",
   args: z.object({ classId: zClassId, date: zDate, to: zDate, start: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/), was: z.string(), nonce }),
   permission: ONE_LESSON,
@@ -108,7 +108,7 @@ export const moveSessionAction = changeAction({
   },
 });
 
-export const addBreakAction = changeAction({
+const addBreakAction = changeAction({
   id: "class.addBreak",
   args: z.object({ classId: zClassId, from: zDate, to: zDate, reason: z.string().max(200).default(""), nonce }),
   async apply(ctx, actx, a) {
@@ -128,7 +128,7 @@ export const addBreakAction = changeAction({
   },
 });
 
-export const setStartDateAction = changeAction({
+const setStartDateAction = changeAction({
   id: "class.setStartDate",
   args: z.object({ classId: zClassId, startDate: zDate, cycleOffset: z.number().int().min(0).max(199).optional(), cycleLength: z.number().int().min(1).max(200).optional(), nonce }),
   apply(ctx, actx, a) {
@@ -143,7 +143,7 @@ export const setStartDateAction = changeAction({
 });
 
 /** "IE8 có 28 buổi": how many sessions a course has; no start date is needed for it. */
-export const setCourseAction = changeAction({
+const setCourseAction = changeAction({
   id: "class.setCourse",
   args: z.object({ classId: zClassId, cycleLength: z.number().int().min(1).max(200), nonce }),
   apply(ctx, actx, a) {
@@ -217,7 +217,7 @@ export const assignAction = defineAction({
   },
 });
 
-export const setZoomLinkAction = changeAction({
+const setZoomLinkAction = changeAction({
   id: "class.setZoomLink",
   args: z.object({ classId: zClassId, url: z.string().min(1).max(500).refine((u) => zoomUrlIn(u) === u, "not a Zoom or Google Meet link"), nonce }),
   permission: [...PERMISSION, "role:gv(own-class)"],
@@ -228,7 +228,7 @@ export const setZoomLinkAction = changeAction({
   },
 });
 
-export const setSheetAction = changeAction({
+const setSheetAction = changeAction({
   id: "class.setSheet",
   args: z.object({ classId: zClassId, sheetId: z.string().regex(/^[A-Za-z0-9_-]{3,200}$/), nonce }),
   apply(ctx, actx, a) {
@@ -339,7 +339,7 @@ export const requestAction = defineAction({ ...commandAction, id: "class.request
  * addressed to the bot goes to the AI; its reading is shown as the same preview approval. Chat that merely mentions a
  * class gets no answer.
  */
-export const freeformAction = staffTool(defineAction({
+const freeformAction = staffTool(defineAction({
   id: "class.freeform",
   feature: FEATURE_ID,
   args: z.object({ text: z.string().min(1).max(1000), nonce }),

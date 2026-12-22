@@ -5,9 +5,9 @@ import type { AttachmentRef, IncomingEvent } from "../channel/channel.js";
 export const HISTORY_LINES = 20;
 const KEEP_LINES_MS = 12 * 3_600_000;
 /** A photo the same person sent this recently belongs to what they say now. */
-export const PHOTO_WINDOW_MS = 10 * 60_000;
+const PHOTO_WINDOW_MS = 10 * 60_000;
 /** At most this many photos are looked at in one turn. */
-export const MAX_PHOTOS = 4;
+const MAX_PHOTOS = 4;
 const KEEP_PHOTOS = 30;
 /** Photos sent one after the other with no longer pause than this are one piece of work. */
 const BURST_MS = 2 * 60_000;

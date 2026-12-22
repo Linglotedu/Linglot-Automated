@@ -140,11 +140,6 @@ export function templateVariables(source: string): string[] {
   return [...names].sort();
 }
 
-/** Renders `source` in Vietnamese and English (the two files of one template) with the same data. */
-export function renderBoth(sources: Bi, data: Record<string, unknown>): Bi {
-  return { vi: renderTemplate(sources.vi, data, "vi"), en: renderTemplate(sources.en, data, "en") };
-}
-
 export type LoadedTemplate = { name: string; lang: string; source: string; sample: Record<string, unknown> };
 
 /**

@@ -5,7 +5,7 @@ import type { ExamKind } from "../../src/domain/exams.js";
  * What a teacher's answer about an exam says. `clear`: the words are about an exam by themselves ("thi luôn em", "dời sang buổi
  * 14"); without it they mean something only as an answer to Vinh's question ("buổi 14", "chưa biết").
  */
-export type ExamAnswer = { kind?: ExamKind; clear: boolean; says: ExamSays };
+type ExamAnswer = { kind?: ExamKind; clear: boolean; says: ExamSays };
 export type ExamSays =
   | { what: "keep" }
   /** "ok", "đúng rồi ạ": an answer only to "giữ lịch này ạ?". */

@@ -61,7 +61,7 @@ export const KIND_NAMES: Record<AssignmentKind, Bi> = {
 };
 
 /** Names, the first `NAMES_SHOWN` of them and how many more. */
-export function namesText(names: string[]): Bi {
+function namesText(names: string[]): Bi {
   const shown = names.slice(0, NAMES_SHOWN).join(", ");
   const more = names.length - NAMES_SHOWN;
   return more > 0 ? { vi: `${shown} và ${more} bạn khác`, en: `${shown} and ${more} more` } : { vi: shown, en: shown };
@@ -88,7 +88,7 @@ function seenKinds(ctx: Ctx, classId: string): (k: AssignmentKind) => boolean {
 export type Work = { assignment: Assignment; expected: number; received: number; missing: { id: string; name: string }[]; late: number };
 
 /** Where the week's plan stands: posted, not made, or skipped on purpose (a break). */
-export type PlanState = "posted" | "missing" | "skipped" | "none";
+type PlanState = "posted" | "missing" | "skipped" | "none";
 
 export type ClassFacts = {
   classId: string;
@@ -269,7 +269,7 @@ export function classWeekText(ctx: Ctx, cls: Pick<ClassRecord, "id">, now: Date)
 // --- staff.remind ----------------------------------------------------------------------------------------------------------
 
 /** One step a class's GV is waited on for, as the GV reads it. `key` names it in the reminder's once-a-day key. */
-export type WaitingStep = { key: string; what: Bi };
+type WaitingStep = { key: string; what: Bi };
 
 /** What the class's GV is waited on for now: last week's stats, family messages, a lesson report done late. */
 export function waitingSteps(ctx: Ctx, classId: string, now: Date): WaitingStep[] {

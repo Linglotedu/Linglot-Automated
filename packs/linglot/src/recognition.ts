@@ -39,7 +39,7 @@ export function plainName(name: string): boolean {
 }
 
 /** The child's name in a 1-1 group's name ("IELTS - NGỌC ÁNH 1-1"): what is left without the class, "1-1" and general words. */
-export function nameInOneToOne(name: string): string {
+function nameInOneToOne(name: string): string {
   return normalizeVi(name)
     .replace(/1\s*-\s*1/gu, " ")
     .replace(/(?<![\p{L}\p{N}])(?:[abc][12]\s?\.\s?\d+|ie\s?\d+|ielts|linglot|gv|nhóm|nhom|lớp|lop|riêng|rieng)(?![\p{L}\p{N}])/giu, " ")

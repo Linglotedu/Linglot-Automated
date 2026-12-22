@@ -44,7 +44,7 @@ const UPDATE_RUNNING = new Set(["checking", "downloading", "verifying", "testing
  * The launcher's "Already on the newest version" is only true at the moment it checked (it checks at most every
  * 10 minutes, and only when asked): the page never repeats it as a fact. It says when the check was and what it found.
  */
-export function upToDateAtCheck(st: LauncherUpdateStatus | undefined): string | undefined {
+function upToDateAtCheck(st: LauncherUpdateStatus | undefined): string | undefined {
   if (!st || st.state !== "idle" || st.to) return undefined;
   const said = (st.messageEn ?? "").startsWith("Already on the newest version") || st.messageVi.startsWith("Đang dùng bản mới nhất");
   return said ? st.from ?? "" : undefined;

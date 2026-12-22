@@ -22,8 +22,8 @@ import { admitsAutomated, asksIfAutomated } from "./words.js";
  */
 
 /** The prompt file (`packages/ai/prompts/conversation.v<N>.md`) and the feature name the AI ledger records. */
-export const CONVERSATION_PROMPT = "conversation";
-export const CONVERSATION_FEATURE = "core-conversation";
+const CONVERSATION_PROMPT = "conversation";
+const CONVERSATION_FEATURE = "core-conversation";
 const TOOL_ROUNDS = 3;
 const TOOLS_PER_ROUND = 4;
 const RESULT_CHARS = 3_000;
@@ -32,14 +32,14 @@ const RESULT_CHARS = 3_000;
 export const NEW_MESSAGE = "TIN MỚI";
 export const TOOL_RESULT = "KẾT QUẢ";
 
-export const turnReplySchema = z.object({
+const turnReplySchema = z.object({
   reply: z.string().max(6_000).nullish(),
   tools: z.array(z.object({ action: z.string(), args: z.record(z.string(), z.unknown()).nullish() })).max(8).nullish(),
   silent: z.boolean().nullish(),
   /** The message agrees to what he asked just before (`TurnInput.offered`). */
   agreed: z.boolean().nullish(),
 });
-export type TurnReply = z.infer<typeof turnReplySchema>;
+type TurnReply = z.infer<typeof turnReplySchema>;
 
 export type FamilyCheckInput = {
   reply: string;
@@ -112,7 +112,7 @@ export type TurnOutcome =
   /** `why`: "unavailable" (no key), "budget", "failed" (an error or no answer in time), "unchecked" (a family reply that did not pass). */
   | { kind: "failed"; why: "unavailable" | "budget" | "failed" | "unchecked" };
 
-export type ConversationDeps = {
+type ConversationDeps = {
   ai: Pick<AiClient, "extract">;
   clock: Pick<Clock, "now" | "setTimer">;
   log: Pick<Logger, "info" | "warn">;
@@ -168,7 +168,7 @@ const nowLine = (d: Date): string => {
 const cut = (s: string, max: number): string => (s.length <= max ? s : `${s.slice(0, max)}…`);
 
 /** The part of the prompt that stays the same for a person in a place: the tools and what he can do. */
-export function systemOf(i: Pick<TurnInput, "tools" | "sheet">): string {
+function systemOf(i: Pick<TurnInput, "tools" | "sheet">): string {
   return [
     `CÔNG CỤ (chỉ dùng những cái này):\n${i.tools.length > 0 ? toolLines(i.tools) : "(không có công cụ nào ở đây; trả lời bằng những gì đã biết)"}`,
     `EM LÀM ĐƯỢC GÌ:\n${i.sheet}`,
@@ -176,7 +176,7 @@ export function systemOf(i: Pick<TurnInput, "tools" | "sheet">): string {
 }
 
 /** The part that changes with every message: who, where, the conversation so far, the message, the results. */
-export function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes: readonly string[]): string {
+function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes: readonly string[]): string {
   const history = i.history.map((l) => `[${clockOf(l.at)}] ${l.mine ? i.self : i.nameOf(l)}: ${cut(l.text.replace(/\s*\n\s*/gu, " / "), 600)}`);
   return [
     `THÔNG TIN:\n${[`Bây giờ: ${nowLine(now)}`, ...i.situation, i.mustAnswer ? "Tin này nói với em: phải trả lời." : i.overheard === true ? "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng, trả {\"silent\": true}; chỉ lên tiếng khi rõ là có việc cho em." : "Chưa chắc tin này nói với em: không phải thì trả {\"silent\": true}."].map((x) => `- ${x}`).join("\n")}`,

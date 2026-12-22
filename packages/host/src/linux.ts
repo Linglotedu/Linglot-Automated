@@ -11,7 +11,7 @@ const unsupported = (what: string): (() => Promise<never>) => () => Promise.reje
  * Inside Docker the container runtime owns the process: install/start/stop/disable are not ours to do.
  * `status` reports "running" because only a running process can ask.
  */
-export const linuxService: ServiceControl = {
+const linuxService: ServiceControl = {
   install: unsupported("install"),
   uninstall: unsupported("uninstall"),
   start: unsupported("start"),

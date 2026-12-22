@@ -10,7 +10,7 @@ const VN_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", 
 /** `2026-12-18`, the Vietnam calendar day of `d`. */
 export const vnDay = (d: Date): string => VN_DAY.format(d);
 
-export function doctorText(lines: DoctorLine[]): string {
+function doctorText(lines: DoctorLine[]): string {
   const tag = { ok: "[ok]  ", warn: "[chú ý]", fail: "[lỗi] " } as const;
   return lines.map((l) => `${tag[l.status]} ${l.textVi}${l.fixVi ? `\n        Việc cần làm: ${l.fixVi}` : ""}`).join("\n") + "\n";
 }

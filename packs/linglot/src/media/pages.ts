@@ -26,12 +26,12 @@ import { openDocumentFile, type Refused } from "./documents.js";
 import { drawDocument } from "./draw-document.js";
 import { openPhoto, photoKind, tiffPages } from "./photos.js";
 
-export type MediaIn = { path: string; mime: string };
-export type PageFrom = { mediaPath: string; pdfPage?: number };
+type MediaIn = { path: string; mime: string };
+type PageFrom = { mediaPath: string; pdfPage?: number };
 export type Page = { path: string; width: number; height: number; hash: string; from: PageFrom };
 
 /** Why a piece of media gave no page. `index` is the media's place in the input, from 1 ("Ảnh 2"). */
-export type PageErrorCode = "unreadable" | "unsupported" | "too-small" | "too-large" | "too-heavy" | "pdf-too-long" | Exclude<Refused, "unknown" | "too-large">;
+type PageErrorCode = "unreadable" | "unsupported" | "too-small" | "too-large" | "too-heavy" | "pdf-too-long" | Exclude<Refused, "unknown" | "too-large">;
 export type PageError = {
   error: {
     code: PageErrorCode;
@@ -47,7 +47,7 @@ export type PageError = {
 };
 export type PageResult = Page | PageError;
 
-export type PagesOptions = {
+type PagesOptions = {
   /** Where the page files go. Default: a `pages` folder beside each source file. */
   outDir?: string;
   /** Setting `grading.maxPdfPages`. */
@@ -66,7 +66,7 @@ export type PagesOptions = {
   pdfMemoryMb?: number;
 };
 
-export const PAGE_DEFAULTS = {
+const PAGE_DEFAULTS = {
   maxPdfPages: 10,
   maxSide: 2000,
   minSide: 480,

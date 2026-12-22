@@ -13,21 +13,21 @@ const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 
 /** After a crash: 5 s, 30 s, 2 min, then every 10 min. */
-export const CRASH_BACKOFF_MS = [5 * SECOND, 30 * SECOND, 2 * MINUTE, 10 * MINUTE];
+const CRASH_BACKOFF_MS = [5 * SECOND, 30 * SECOND, 2 * MINUTE, 10 * MINUTE];
 /** After exit code 3 (another bot holds the lock, or a start refusal). */
-export const LOCKED_BACKOFF_MS = [30 * SECOND, 2 * MINUTE, 10 * MINUTE];
+const LOCKED_BACKOFF_MS = [30 * SECOND, 2 * MINUTE, 10 * MINUTE];
 /** Refused the lock for this long without a break: tell Telegram (the bot is down, so it cannot raise alerts itself). */
-export const LOCKED_ALERT_AFTER_MS = 30 * MINUTE;
-export const LOCKED_ALERT_EVERY_MS = 6 * HOUR;
-export const STABLE_AFTER_MS = 60 * MINUTE;
-export const MOVED_CHECK_MS = MINUTE;
-export const HEARTBEAT_CHECK_MS = 30 * SECOND;
+const LOCKED_ALERT_AFTER_MS = 30 * MINUTE;
+const LOCKED_ALERT_EVERY_MS = 6 * HOUR;
+const STABLE_AFTER_MS = 60 * MINUTE;
+const MOVED_CHECK_MS = MINUTE;
+const HEARTBEAT_CHECK_MS = 30 * SECOND;
 export const STALE_MS = 3 * MINUTE;
-export const STALE_STARTING_MS = 10 * MINUTE;
-export const STOP_GRACE_MS = 30 * SECOND;
-export const STOP_AFTER_KILL_MS = 10 * SECOND;
-export const CRASH_LOOP_COUNT = 5;
-export const CRASH_LOOP_WINDOW_MS = 30 * MINUTE;
+const STALE_STARTING_MS = 10 * MINUTE;
+const STOP_GRACE_MS = 30 * SECOND;
+const STOP_AFTER_KILL_MS = 10 * SECOND;
+const CRASH_LOOP_COUNT = 5;
+const CRASH_LOOP_WINDOW_MS = 30 * MINUTE;
 
 export type Timers = { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(handle: unknown): void; now(): number };
 export const realTimers: Timers = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as NodeJS.Timeout), now: () => Date.now() };
@@ -46,7 +46,7 @@ export type ForkFn = (modulePath: string, args: string[], o: { cwd: string; env:
 const realFork: ForkFn = (modulePath, args, o) =>
   nodeFork(modulePath, args, { cwd: o.cwd, env: o.env, execPath: o.execPath, stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true });
 
-export type SupervisorOptions = {
+type SupervisorOptions = {
   root: string;
   nodeExe: string;
   /** Default `<root>/data`. */
@@ -67,7 +67,7 @@ export type SupervisorOptions = {
   onCrashLoop?: () => boolean;
 };
 
-export type SupervisorState = "stopped" | "running" | "waiting" | "moved";
+type SupervisorState = "stopped" | "running" | "waiting" | "moved";
 
 /** Starts the bot, restarts it, watches its heartbeat and relays its update requests. */
 export class Supervisor {

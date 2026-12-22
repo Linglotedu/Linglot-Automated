@@ -27,7 +27,7 @@ function waiting(ctx: PageCtx): T[] {
 }
 
 /** A light needs a person when it is red or yellow, or when it says what to do (Telegram never tested, the bot stopping). */
-export const needsPerson = (l: Light): boolean => l.level === "bad" || l.level === "warn" || l.fix !== undefined;
+const needsPerson = (l: Light): boolean => l.level === "bad" || l.level === "warn" || l.fix !== undefined;
 
 /** "Mở Cài đặt" / "Open Settings": the button names the menu page it opens. */
 function openButton(ctx: PageCtx, path: string): Safe {

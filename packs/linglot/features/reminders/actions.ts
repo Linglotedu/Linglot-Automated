@@ -30,7 +30,7 @@ const NOT_NEEDED: Bi = {
  * lets out without asking (`cleared`). The calendar is read again: a lesson cancelled, moved or begun meanwhile gets nothing. A
  * reminder still queued when the lesson starts is dropped by the `send.late` observer.
  */
-export function soonRun(actx: ActionCtx, a: SessionArgs): Promise<ActionResult> {
+function soonRun(actx: ActionCtx, a: SessionArgs): Promise<ActionResult> {
   const ctx = actx.feature as Ctx | undefined;
   if (!ctx) throw new Error("reminder.sessionSoon needs its feature context");
   const s = ctx.pack.calendar.get(a.sessionId);
@@ -46,7 +46,7 @@ export function soonRun(actx: ActionCtx, a: SessionArgs): Promise<ActionResult> 
 }
 
 /** Started only by the tick. In shadow the post is a draft; in confirm the management is asked first; in auto it goes out. */
-export const sessionSoonAction = defineAction({
+const sessionSoonAction = defineAction({
   id: SOON_ACTION,
   feature: FEATURE_ID,
   args: sessionArgs,

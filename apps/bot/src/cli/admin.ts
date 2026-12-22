@@ -6,7 +6,7 @@ import type { Host } from "@linglot/host";
 import { acquireBotLock, type Bot } from "@linglot/runtime";
 import { moveHost, stamp } from "./common.js";
 
-export type StartAdminForBotOptions = {
+type StartAdminForBotOptions = {
   bot: Bot;
   channel: Channel;
   host: Host;

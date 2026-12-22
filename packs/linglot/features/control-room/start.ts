@@ -36,7 +36,7 @@ const WORK: { features: string[]; vi: string; en: string }[] = [
 ];
 
 /** What a start will do, as the question it is asked back with. */
-export function startQuestion(ctx: Ctx, classes: string[]): Bi {
+function startQuestion(ctx: Ctx, classes: string[]): Bi {
   const p = ctx.pack.start.preview(classes);
   const on = new Set([...p.state.drafting, ...p.state.running].map((f) => f.feature));
   const work = WORK.filter((w) => w.features.some((f) => on.has(f)));

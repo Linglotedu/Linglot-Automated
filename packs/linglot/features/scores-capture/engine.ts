@@ -19,13 +19,13 @@ const msgOf = (err: unknown): string => (err instanceof Error ? err.message : St
  * What the vision tier reads from a result screenshot: a TAK12 result as `{correct, assigned}` ("18/20"), a shadowing
  * app's score as `{score}`, or `unreadable`. A field the screen does not show is left out, never guessed.
  */
-export const screenScoreSchema = z.object({
+const screenScoreSchema = z.object({
   unreadable: z.boolean().optional(),
   correct: z.number().int().min(0).max(1000).optional(),
   assigned: z.number().int().min(1).max(1000).optional(),
   score: z.number().min(0).max(1000).optional(),
 });
-export type ScreenScore = z.infer<typeof screenScoreSchema>;
+type ScreenScore = z.infer<typeof screenScoreSchema>;
 
 /** The ISO week before `isoWeek`. */
 export function previousIsoWeek(isoWeek: string): string {

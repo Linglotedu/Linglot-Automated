@@ -12,7 +12,7 @@ import { settingsOf, storeOf, type Ctx } from "./engine.js";
  * Whatever is left is doubtful: nothing is sent there, and it goes into the one weekly question. A person's word always wins.
  */
 
-export type ClassifyOutcome = "kept" | "pinned" | "rule" | "matched" | "kept-student" | "asked" | "no-roster";
+type ClassifyOutcome = "kept" | "pinned" | "rule" | "matched" | "kept-student" | "asked" | "no-roster";
 
 /** What a name says a group is. `who`: the child or the 1-1 learner as written there. */
 type Reading = { kind: GroupKind; classId?: string; subjectId?: string; who?: string; score: number; detail: string };

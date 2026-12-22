@@ -10,7 +10,7 @@ import type { Line } from "./memory.js";
  * - "open": said to the room.
  * What is for others he leaves alone, whatever it is about.
  */
-export type Addressee = "me" | "others" | "open";
+type Addressee = "me" | "others" | "open";
 
 /** A talk between two people goes on this long after its last line. */
 const TALK_MS = 10 * 60_000;

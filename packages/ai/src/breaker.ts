@@ -1,8 +1,8 @@
 import type { Clock } from "@linglot/core";
 
-export type BreakerOptions = { failures: number; windowMs: number; openMs: number };
+type BreakerOptions = { failures: number; windowMs: number; openMs: number };
 
-export const DEFAULT_BREAKER: BreakerOptions = { failures: 3, windowMs: 5 * 60_000, openMs: 10 * 60_000 };
+const DEFAULT_BREAKER: BreakerOptions = { failures: 3, windowMs: 5 * 60_000, openMs: 10 * 60_000 };
 
 type State = { failures: number[]; openUntil: number; halfOpen: boolean; trialTaken: boolean };
 

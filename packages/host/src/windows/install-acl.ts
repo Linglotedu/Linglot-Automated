@@ -180,7 +180,7 @@ export async function readOwnerAccessSddl(run: RunCommand, path: string): Promis
 }
 
 /** `complete` is false when any part of the string (an ACE, a trailing section) was not fully understood. */
-export type ParsedSddl = { owner: string | undefined; protected: boolean; aces: { type: string; sid: string; mask: number }[]; complete: boolean };
+type ParsedSddl = { owner: string | undefined; protected: boolean; aces: { type: string; sid: string; mask: number }[]; complete: boolean };
 
 const sidOf = (t: string): string => SDDL_ALIASES[t] ?? t;
 

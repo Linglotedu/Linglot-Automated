@@ -9,7 +9,7 @@ import { describeDriftVi, MAX_CLOCK_DRIFT_MS, measureClockDrift } from "./clock-
 import { HEARTBEAT_STALE_MS, heartbeatAgeMs, readHeartbeat } from "./heartbeat.js";
 import { DB_FILE } from "./self-test.js";
 
-export type DoctorStatus = "ok" | "warn" | "fail";
+type DoctorStatus = "ok" | "warn" | "fail";
 export type DoctorLine = { status: DoctorStatus; textVi: string; fixVi?: string };
 
 export type DoctorSecrets = {
@@ -17,7 +17,7 @@ export type DoctorSecrets = {
   meta(name: string): Promise<{ setAt: string; expiresAt?: string; unreadable?: true } | undefined>;
 };
 
-export type DoctorDeps = {
+type DoctorDeps = {
   dataDir: string;
   clock: Pick<Clock, "now">;
   /** For the clock check; leave out to skip it (no network). */

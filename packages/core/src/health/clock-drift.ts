@@ -1,11 +1,11 @@
 import type { Clock } from "../time/clock.js";
 
 /** A well-known server whose HTTP `Date` header is trusted for the clock check. */
-export const CLOCK_CHECK_URL = "https://www.google.com";
+const CLOCK_CHECK_URL = "https://www.google.com";
 /** More drift than this and quiet hours cannot be trusted. */
 export const MAX_CLOCK_DRIFT_MS = 2 * 60_000;
 
-export type ClockDrift = { ok: true; driftMs: number } | { ok: false; error: string };
+type ClockDrift = { ok: true; driftMs: number } | { ok: false; error: string };
 
 /**
  * Compares the local clock with the `Date` header of `url` (default https://www.google.com). Positive drift means

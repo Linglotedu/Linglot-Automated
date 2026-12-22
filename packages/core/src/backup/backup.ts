@@ -45,9 +45,9 @@ async function keepMachineKeys(restored: string, live: string): Promise<void> {
   }
   await writeFile(restored, stringify(theirs));
 }
-export const MOVED_FILE = "MOVED.txt";
+const MOVED_FILE = "MOVED.txt";
 
-export type BackupManifest = {
+type BackupManifest = {
   createdAt: string;
   version: string;
   host: string;
@@ -59,7 +59,7 @@ export type BackupManifest = {
 };
 
 /** This install's identity: the first 16 hex of the SHA-256 of `config/admin-token` (unique per install, never backed up). */
-export function machineIdOf(dataDir: string): string | undefined {
+function machineIdOf(dataDir: string): string | undefined {
   try {
     const token = readFileSync(join(dataDir, "config", "admin-token"), "utf8").trim();
     return token ? createHash("sha256").update(token).digest("hex").slice(0, 16) : undefined;
@@ -78,7 +78,7 @@ export interface MoveHost {
   disableService(): Promise<void>;
 }
 
-export type CreateBackupOptions = {
+type CreateBackupOptions = {
   dataDir: string;
   outFile: string;
   includeMedia: boolean;
@@ -171,9 +171,9 @@ async function createBackupUnlocked(o: CreateBackupOptions): Promise<{ file: str
 }
 
 /** `sessionDropped`: the backup came from another computer, so its Zalo session was not restored (sign in with a QR). */
-export type RestoreResult = { sessionDropped: boolean };
+type RestoreResult = { sessionDropped: boolean };
 
-export type RestoreOptions = { clock: Clock; file: string; dataDir: string; passphrase?: string; force?: boolean; host?: Pick<MoveHost, "secretsImport"> };
+type RestoreOptions = { clock: Clock; file: string; dataDir: string; passphrase?: string; force?: boolean; host?: Pick<MoveHost, "secretsImport"> };
 
 /**
  * Restores a backup into `dataDir`. Refuses when a database is already there unless `force`. Everything is
@@ -246,7 +246,7 @@ async function restoreBackupUnlocked(o: RestoreOptions): Promise<RestoreResult> 
   }
 }
 
-export type PrepareMoveOptions = {
+type PrepareMoveOptions = {
   dataDir: string;
   db: Db;
   host: MoveHost;

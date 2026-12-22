@@ -5,7 +5,7 @@ import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 
 /** File header: marks an encrypted Linglot backup, version 1. */
-export const BACKUP_HEADER = "LGLBK1";
+const BACKUP_HEADER = "LGLBK1";
 const SALT_LEN = 16;
 const IV_LEN = 12;
 const TAG_LEN = 16;

@@ -57,7 +57,7 @@ export type SheetWriteRow = {
 };
 
 /** In a `fillColumn` label, separates the name from the 1-based sheet row it belongs on ("Nguyễn An\u001f7"). */
-export const ROW_MARK = "\u001f";
+const ROW_MARK = "\u001f";
 
 type Payload = { kind: "block"; block: SheetBlock } | { kind: "column"; tab: string; columnHeader: string; values: Record<string, string> } | {
       kind: "cells"; tab: string; cells: SheetCell[];

@@ -13,7 +13,7 @@ import { contentWords, forbiddenIn, isPrivate, likeness, SAME, scrub } from "./t
 export * from "./model.js";
 
 /** The most characters `memoryFor` gives. */
-export const MEMORY_BUDGET = 1500;
+const MEMORY_BUDGET = 1500;
 const SUMMARY_MAX = 500;
 const HOUR = 60 * MIN;
 const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);

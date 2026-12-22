@@ -1,6 +1,6 @@
 import type { Violation } from "./boundaries.js";
 
-export type BinaryFile = { path: string; bytes: Buffer };
+type BinaryFile = { path: string; bytes: Buffer };
 
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 

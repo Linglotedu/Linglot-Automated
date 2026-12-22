@@ -10,12 +10,12 @@ import { fillPersona, personaOf, type ToneAudience } from "../i18n/persona.js";
 
 /** 0 deadline-bound, 1 reply, 2 nudge, 3 digest/broadcast. */
 export type Priority = 0 | 1 | 2 | 3;
-export type OutboxState = "queued" | "sending" | "sent" | "sent_unrecorded" | "failed" | "skipped" | "cancelled" | "draft";
+type OutboxState = "queued" | "sending" | "sent" | "sent_unrecorded" | "failed" | "skipped" | "cancelled" | "draft";
 export type OutboxPurpose = "message" | "reaction" | "return";
 /** How a feature may act: off drops its sends, shadow only records drafts, confirm and auto queue normally. */
 export type OutboxMode = "off" | "shadow" | "confirm" | "auto";
 /** States an item never leaves. */
-export const TERMINAL_STATES: readonly OutboxState[] = ["sent", "sent_unrecorded", "failed", "skipped", "cancelled"];
+const TERMINAL_STATES: readonly OutboxState[] = ["sent", "sent_unrecorded", "failed", "skipped", "cancelled"];
 
 export type EnqueueOptions = {
   priority: Priority;

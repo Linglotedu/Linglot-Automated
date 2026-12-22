@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import type { CheckResult } from "@linglot/core";
 
 /** `down`: no bot answers. `refused`: a bot answers but rejects us (wrong token). `ok`: the check ran. */
-export type AdminCheck = { state: "down" } | { state: "refused"; status: number } | { state: "ok"; results: CheckResult[] };
+type AdminCheck = { state: "down" } | { state: "refused"; status: number } | { state: "ok"; results: CheckResult[] };
 
 /** The answer of `POST /api/settings/reset`. `missing`: no such override is stored. */
-export type AdminReset = { state: "down" } | { state: "refused"; status: number } | { state: "missing" } | { state: "moved" } | { state: "ok"; old: unknown };
+type AdminReset = { state: "down" } | { state: "refused"; status: number } | { state: "missing" } | { state: "moved" } | { state: "ok"; old: unknown };
 
 /** The admin page of a moved folder answers every API call 503 (it only hands out the move file). */
 export const MOVED_FOLDER_VI = "Thư mục này đã chuyển máy (có MOVED.txt): bot ở đây không chạy nữa, nên không làm việc này ở đây.";

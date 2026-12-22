@@ -12,7 +12,7 @@ import { isConversation, type Audience, type Limiter } from "./limiter.js";
 import type { Outbox, OutboxItem } from "./outbox.js";
 import { REPLY_GAP_MS, type OutboxSettings } from "./settings.js";
 
-export type DispatcherDeps = {
+type DispatcherDeps = {
   outbox: Outbox;
   limiter: Limiter;
   channel: Channel;
@@ -32,7 +32,7 @@ export type DispatcherDeps = {
   allowedThreads?: () => ReadonlySet<string> | undefined;
 };
 
-export type TickResult = { sent: boolean; /** When something may become sendable, if known. */ nextAt?: Date };
+type TickResult = { sent: boolean; /** When something may become sendable, if known. */ nextAt?: Date };
 
 type Inspection = { skip: string } | { audience: Audience };
 
@@ -46,7 +46,7 @@ const FAILURES_BEFORE_PAUSE = 3;
  */
 const REFUSAL_CHATS_BEFORE_HOLD = 3;
 /** While held, one probe to the control group after this long, then again after twice as long each time it is refused. */
-export const ACCOUNT_PROBE_FIRST_MS = 30 * 60_000;
+const ACCOUNT_PROBE_FIRST_MS = 30 * 60_000;
 const ACCOUNT_PROBE_MAX_MS = 4 * 3_600_000;
 const ACCOUNT_HOLD_VI = "Zalo đang từ chối gửi tin từ tài khoản Linglot, nên bot đã ngừng gửi mọi tin để tài khoản không bị khoá. Sau 30 phút bot thử gửi một tin vào nhóm điều khiển; nếu được, bot tự gửi lại như thường.";
 const ACCOUNT_HOLD_EN = "Zalo is refusing sends from the Linglot account, so the bot has stopped sending anything to keep the account from being locked. After 30 minutes the bot tries one message to the control group; if it goes through, the bot sends again as usual.";
@@ -57,11 +57,11 @@ const PROBE_TEXT = "Tin thử: kiểm tra gửi lại sau khi Zalo từ chối g
  * messages (digests, nudges, batches) are dropped when they became due on an earlier Vietnam day. Broadcast items are
  * never dropped here: the broadcast has its own expiry.
  */
-export const STALE_REPLY_MS = 2 * 3_600_000;
-export const STALE_AFTER_DISCONNECT = "stale after disconnect";
-export const CHANNEL_DISCONNECTED = "channel disconnected";
+const STALE_REPLY_MS = 2 * 3_600_000;
+const STALE_AFTER_DISCONNECT = "stale after disconnect";
+const CHANNEL_DISCONNECTED = "channel disconnected";
 /** The reason on a row held by "dừng gửi" / "stop sending". */
-export const SENDING_STOPPED = "sending stopped";
+const SENDING_STOPPED = "sending stopped";
 
 const vnDay = (d: Date): string => {
   const p = vnParts(d);

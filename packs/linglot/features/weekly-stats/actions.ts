@@ -128,7 +128,7 @@ export const correctAction = staffTool(defineAction({
 const seenArgs = z.object({ classId: zSaidClass, nonce });
 
 /** "thống kê B1.9 đăng rồi": a person says the week's table is in the main group (a picture Vinh could not read): he stops asking. */
-export const seenAction = staffTool(defineAction({
+const seenAction = staffTool(defineAction({
   id: "stats.seen",
   feature: FEATURE_ID,
   description: {

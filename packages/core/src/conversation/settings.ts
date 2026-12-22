@@ -2,9 +2,9 @@ import { z } from "zod";
 import type { SettingsRegistry } from "../settings/settings.js";
 
 /** Setting scope `conversation`: the one safety cap on replies per thread (two bots, or two people bantering, cannot loop him). */
-export const CONVERSATION_SCOPE = "conversation";
+const CONVERSATION_SCOPE = "conversation";
 
-export const conversationSettingsSchema = z.object({
+const conversationSettingsSchema = z.object({
   /** Most answers an hour in one staff, control or test group or direct message. When it is reached he says so, once. */
   staffPerHour: z.number().int().min(5).max(500),
   /** Most answers an hour in one family thread. */
@@ -12,8 +12,8 @@ export const conversationSettingsSchema = z.object({
   /** Most answers an hour to someone with no role who writes by direct message. */
   outsiderPerHour: z.number().int().min(0).max(60),
 });
-export type ConversationSettings = z.infer<typeof conversationSettingsSchema>;
-export const CONVERSATION_DEFAULTS: ConversationSettings = { staffPerHour: 60, familyPerHour: 30, outsiderPerHour: 0 };
+type ConversationSettings = z.infer<typeof conversationSettingsSchema>;
+const CONVERSATION_DEFAULTS: ConversationSettings = { staffPerHour: 60, familyPerHour: 30, outsiderPerHour: 0 };
 
 export function registerConversationSettings(registry: SettingsRegistry): void {
   registry.register(CONVERSATION_SCOPE, conversationSettingsSchema, CONVERSATION_DEFAULTS, {

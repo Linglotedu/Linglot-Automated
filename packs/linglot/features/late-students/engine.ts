@@ -24,7 +24,7 @@ const hhmm = (d: Date): string => new Intl.DateTimeFormat("en-GB", { timeZone: "
 
 type StudentRef = { id: string; name: string; classId: string };
 
-export type WatchRow = {
+type WatchRow = {
   key: string;
   class_id: string;
   student_id: string;

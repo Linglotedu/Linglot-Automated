@@ -24,13 +24,13 @@ export { VERIFIED_FILE };
 export { tarExtract, type Extract };
 
 /** Waits between tries of a pointer write Windows refused for a moment (about 20 s in all). */
-export const POINTER_RETRY_DELAYS_MS: readonly number[] = [100, 200, 400, 800, 1600, 3200, 3200, 3200, 3200, 3200];
+const POINTER_RETRY_DELAYS_MS: readonly number[] = [100, 200, 400, 800, 1600, 3200, 3200, 3200, 3200, 3200];
 
 /** Exit code that tells the service (WinSW) to start the launcher again; the boot shim then picks the staged one. */
-export const EXIT_RESTART_LAUNCHER = 75;
+const EXIT_RESTART_LAUNCHER = 75;
 
 /** Runs `node <script> <args>` and resolves with its exit code (1 when it could not start or timed out). */
-export type RunNode = (script: string, args: string[], o: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number }) => Promise<number>;
+type RunNode = (script: string, args: string[], o: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number }) => Promise<number>;
 
 /** The parts of the Supervisor the updater uses. */
 export type SupervisorPort = {
@@ -86,7 +86,7 @@ const WINDOWS_LOCK_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
  * Runs `fn`, retrying it with growing waits while Windows refuses it for a moment because a scanner or indexer holds
  * a file (EPERM, EBUSY, EACCES; about 20 s with the default waits). Any other error, or the last refusal, is thrown.
  */
-export async function retryWindowsLock<T>(fn: () => T, delays: readonly number[], log?: (line: string) => void): Promise<T> {
+async function retryWindowsLock<T>(fn: () => T, delays: readonly number[], log?: (line: string) => void): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       return fn();
@@ -111,7 +111,7 @@ const netMsg = (e: unknown): Bi =>
     : bi(msgOf(e), msgOf(e));
 
 /** Spawns the bundled Node on a bot script with no window; output is dropped (the bot logs to its own files). */
-export const spawnNode = (nodeExe: string): RunNode => (script, args, o) =>
+const spawnNode = (nodeExe: string): RunNode => (script, args, o) =>
   new Promise((resolve) => {
     let child;
     try {

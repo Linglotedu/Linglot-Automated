@@ -31,10 +31,10 @@ const settingsOf = (ctx: Ctx): ResultsImportSettings => ctx.settings.get<Results
 
 /** The roles whose pictures, files and tables count: the management and the staff. A student or a parent in the group is never read. */
 const SENDER_ROLES = new Set(["admin", "bql", "owner", "staff", "chuyen_mon", "gv", "ta"]);
-export const maySend = (ctx: Ctx, zaloId: string): boolean => ctx.directory.rolesOf(zaloId).some((r) => SENDER_ROLES.has(r.role));
+const maySend = (ctx: Ctx, zaloId: string): boolean => ctx.directory.rolesOf(zaloId).some((r) => SENDER_ROLES.has(r.role));
 
 /** A role with no class scope is centre-wide; one with a class (or a level, "B1") covers only that class. A teacher or assistant of the class is covered too. */
-export function maySendFor(ctx: Ctx, zaloId: string, classId: string): boolean {
+function maySendFor(ctx: Ctx, zaloId: string, classId: string): boolean {
   const cls = ctx.pack.classes.get(classId);
   if (cls?.gvId === zaloId || cls?.ta === zaloId) return true;
   return ctx.directory.rolesOf(zaloId).some((r) => SENDER_ROLES.has(r.role) && (r.classId === undefined ? !["gv", "ta"].includes(r.role) : r.classId === classId || classId.startsWith(`${r.classId}.`)));
@@ -50,7 +50,7 @@ const whereOf = (s: ImportSource[]): Bi => joinBi(s.map((x) => WHERE_LABEL[x]));
 const ddmm = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 const rangeOf = (week: string): { from: string; to: string } => ({ from: ddmm(mondayOfIsoWeek(week)), to: ddmm(addDays(mondayOfIsoWeek(week), 6)) });
 
-export function shiftWeek(isoWeek: string, weeks: number): string {
+function shiftWeek(isoWeek: string, weeks: number): string {
   const [y, m, d] = addDays(mondayOfIsoWeek(isoWeek), weeks * 7).split("-").map(Number) as [number, number, number];
   return isoWeekVn(vnDate(y, m, d, 12));
 }
@@ -81,7 +81,7 @@ const sourcesOf = (csv: string): ImportSource[] => csv.split(",").filter((x): x 
 const hasStudents = (ctx: Ctx): boolean => ctx.pack.classes.list({ status: "active" }).some((c) => ctx.pack.students.list(c.id).length > 0);
 
 /** The three fixed asks of the week: Friday (both), Sunday (K12), Monday (the web page, for the week that ended). */
-export function startAsks(ctx: Ctx): void {
+function startAsks(ctx: Ctx): void {
   const set = settingsOf(ctx);
   const now = ctx.clock.now();
   const p = vnParts(now);
@@ -163,7 +163,7 @@ export function weekFor(ctx: Ctx, source: ImportSource): string {
 const extOf = (a: AttachmentRef): string => (/\.([a-z0-9]{1,5})$/iu.exec(a.name ?? "")?.[1] ?? "").toLowerCase();
 
 /** "k12" or "web" said in words (the name of a file counts): both together say nothing. */
-export function sourceIn(text: string): ImportSource | undefined {
+function sourceIn(text: string): ImportSource | undefined {
   const t = foldVi(text);
   const k = /(?<![a-z0-9])(k12|tak12)(?![a-z0-9])/u.test(t);
   const w = /(?<![a-z0-9])(web|linglot|shadowing|tom tat|summary)(?![a-z0-9])/u.test(t);
@@ -203,7 +203,7 @@ export function onMessage(ctx: Ctx, e: IncomingEvent): void {
 // --- reading ---------------------------------------------------------------------------------------------------------------------
 
 /** What the vision tier reads from one picture of a result list (`results-extract.v1.md`). */
-export const pageSchema = z.object({
+const pageSchema = z.object({
   unreadable: z.boolean().optional(),
   source: z.enum(["k12", "web"]).nullable().optional(),
   classId: z.string().max(20).nullable().optional(),
@@ -226,7 +226,7 @@ export const pageSchema = z.object({
 export type Page = z.infer<typeof pageSchema>;
 
 /** The lines of a read picture, checked like the lines of a table. */
-export function rowsOfPage(page: Page, source: ImportSource, week: string): { rows: ImportRow[]; hasTimes: boolean } {
+function rowsOfPage(page: Page, source: ImportSource, week: string): { rows: ImportRow[]; hasTimes: boolean } {
   const hasTimes = page.rows.some((r) => r.handedIn != null && r.handedIn.trim() !== "");
   const rows = page.rows.map((r): ImportRow => {
     const row: ImportRow = { name: r.name.replace(/\s+/gu, " ").trim() };
@@ -370,7 +370,7 @@ async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: Impo
 // --- which class -----------------------------------------------------------------------------------------------------------------
 
 /** The one class whose code the words name ("B1.9"); none, or two, say nothing. */
-export function classIn(ctx: Ctx, text: string): string | undefined {
+function classIn(ctx: Ctx, text: string): string | undefined {
   const t = foldVi(text);
   const found = ctx.pack.classes
     .list({ status: "active" })
@@ -382,7 +382,7 @@ export function classIn(ctx: Ctx, text: string): string | undefined {
 const sameClass = (ctx: Ctx, id: string | null | undefined): string | undefined => (id ? ctx.pack.classes.list({ status: "active" }).find((c) => foldVi(c.id) === foldVi(id))?.id : undefined);
 
 /** The class most of the names belong to: at least half of the lines and clearly more than any other class. */
-export function classOfNames(ctx: Ctx, names: string[]): string | undefined {
+function classOfNames(ctx: Ctx, names: string[]): string | undefined {
   if (names.length === 0) return undefined;
   const scores = ctx.pack.classes
     .list({ status: "active" })
@@ -572,7 +572,7 @@ async function readMessage(ctx: Ctx, row: InboxRow): Promise<string> {
 }
 
 /** Reads the messages waiting, oldest first. Claimed first: a crash never reads one twice (prefer loss over a duplicate). */
-export async function processInbox(ctx: Ctx): Promise<void> {
+async function processInbox(ctx: Ctx): Promise<void> {
   const now = ctx.clock.now();
   ctx.db.prepare("UPDATE f_results_import_inbox SET state = 'done', outcome = 'interrupted' WHERE state = 'working' AND worked_at < ?").run(new Date(now.getTime() - INTERRUPTED_MS).toISOString());
   for (const row of ctx.db.prepare("SELECT * FROM f_results_import_inbox WHERE state = 'open' ORDER BY at, rowid").all() as InboxRow[]) {

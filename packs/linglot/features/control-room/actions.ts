@@ -39,7 +39,7 @@ export const statusAction = staffTool(defineAction({
   },
 }));
 
-export const sentTodayAction = staffTool(defineAction({
+const sentTodayAction = staffTool(defineAction({
   id: "control.sentToday",
   examples: [{ vi: "hôm nay gửi mấy tin rồi em", en: "how many messages went out today?" }, { vi: "nay em nhắn gì cho lớp B2.2 rồi", en: "what did you send B2.2 today?" }],
   feature: FEATURE_ID,
@@ -58,7 +58,7 @@ export const sentTodayAction = staffTool(defineAction({
 }));
 
 /** "Chi phí AI tháng này?": a read of the AI gateway's ledger, never a call to a provider. */
-export const aiSpendAction = staffTool(defineAction({
+const aiSpendAction = staffTool(defineAction({
   id: "ai.spend",
   examples: [{ vi: "chi phí AI tháng này bao nhiêu rồi em?", en: "how much has AI cost this month?" }, { vi: "tháng này hết bao nhiêu tiền AI", en: "this month's AI bill?" }],
   feature: FEATURE_ID,
@@ -80,7 +80,7 @@ export const aiSpendAction = staffTool(defineAction({
  * registry for this person here (core `guide`), so every feature's commands appear as soon as they are declared. Open to
  * every staff role; each sees only what they may use.
  */
-export const helpAction = staffTool(defineAction({
+const helpAction = staffTool(defineAction({
   id: "control.help",
   feature: FEATURE_ID,
   description: {
@@ -101,7 +101,7 @@ export const helpAction = staffTool(defineAction({
 }));
 
 /** What anyone else gets for one of the commands above: a polite no that never repeats what they wrote. */
-export const refuseAction = defineAction({
+const refuseAction = defineAction({
   id: "control.refuse",
   feature: FEATURE_ID,
   readOnly: true,
@@ -126,7 +126,7 @@ const PASSED_A_DAY = 3;
  * Someone nobody knows writes by direct message about something real (a course, a fee, a child): their words go to the
  * control group and, as an alert, to whoever reads those. Vinh may then say he passed them on.
  */
-export const passOnAction = defineAction({
+const passOnAction = defineAction({
   id: "outsider.passOn",
   feature: FEATURE_ID,
   outsider: true,
@@ -168,7 +168,7 @@ export const passOnAction = defineAction({
   },
 });
 
-export const cancelHeldAction = staffTool(defineAction({
+const cancelHeldAction = staffTool(defineAction({
   id: "control.cancelHeld",
   reach: "system",
   examples: [{ vi: "bỏ hết mấy tin đang giữ đi em", en: "drop the held messages" }, { vi: "mấy tin chờ gửi thôi đừng gửi nữa", en: "do not send the waiting messages" }],
@@ -194,7 +194,7 @@ export const cancelHeldAction = staffTool(defineAction({
  * Step one of a broadcast: works out the groups and shows the preview. Nothing is queued. The preview goes to the control
  * room as an approval (`#A`); `control.broadcastSend` is what runs once it is approved.
  */
-export const broadcastAction = staffTool(defineAction({
+const broadcastAction = staffTool(defineAction({
   id: "control.broadcast",
   reach: "multi",
   examples: [{ vi: "nhắn lớp B1.7 là mai cả lớp nghỉ học nhé", en: "tell class B1.7 there is no class tomorrow" }, { vi: "thông báo tất cả các lớp thứ 7 trung tâm nghỉ", en: "tell every class the centre is closed on Saturday" }],
@@ -236,7 +236,7 @@ export const broadcastAction = staffTool(defineAction({
  * Step two, reached only through `control.broadcast`: runs after the preview was approved (in every mode, M22). The approval
  * text is built from these very groups; the place and the groups are checked again here.
  */
-export const broadcastSendAction = defineAction({
+const broadcastSendAction = defineAction({
   id: "control.broadcastSend",
   feature: FEATURE_ID,
   args: z.object({ threadIds: z.array(z.string().min(1)).min(1).max(300), text: z.string().min(1).max(4000), nonce }),
@@ -291,7 +291,7 @@ export const broadcastSendAction = defineAction({
  * dropped (a resume must never start what someone meant to stop). It works in every mode but off, shadow included
  * (another feature may be live and sending), and its reply is always said aloud.
  */
-export const stopSendingAction = staffTool(defineAction({
+const stopSendingAction = staffTool(defineAction({
   id: "control.stopSending",
   direct: true,
   reach: "system",
@@ -314,7 +314,7 @@ export const stopSendingAction = staffTool(defineAction({
 }));
 
 /** "Tiếp tục gửi" / "resume sending", step one: says when nothing is stopped; otherwise asks for the approval of step two. */
-export const resumeSendingAction = staffTool(defineAction({
+const resumeSendingAction = staffTool(defineAction({
   id: "control.resumeSending",
   direct: true,
   reach: "system",
@@ -342,7 +342,7 @@ export const resumeSendingAction = staffTool(defineAction({
 }));
 
 /** Step two, reached only through `control.resumeSending` and only after its approval. */
-export const resumeSendAction = defineAction({
+const resumeSendAction = defineAction({
   id: "control.resumeSend",
   feature: FEATURE_ID,
   args: z.object({ nonce }),

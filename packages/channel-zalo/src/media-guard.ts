@@ -9,7 +9,7 @@ export type LookupAll = (host: string) => Promise<{ address: string; family: num
 export const defaultLookup: LookupAll = (host) => lookup(host, { all: true, verbatim: true });
 
 /** Loopback, private, link-local, carrier-grade NAT, multicast, unspecified or reserved: never a public CDN. */
-export function isPrivateAddress(address: string): boolean {
+function isPrivateAddress(address: string): boolean {
   const v = isIP(address);
   if (v === 4) return privateV4(address);
   if (v === 6) {

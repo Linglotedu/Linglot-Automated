@@ -80,7 +80,7 @@ export const answersPageSchema = z.object({
     .max(40)
     .default([]),
 });
-export type AnswersPage = z.infer<typeof answersPageSchema>;
+type AnswersPage = z.infer<typeof answersPageSchema>;
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 

@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Db } from "../db/database.js";
 import { SettingsRegistry, zTime, type FieldMeta } from "../settings/settings.js";
 
-export const outboxSettingsSchema = z.object({
+const outboxSettingsSchema = z.object({
   globalPerMinute: z.number().int().min(1).max(60),
   globalPerDay: z.number().int().min(1).max(5000),
   threadSpacingSeconds: z.number().min(1).max(60),
@@ -44,7 +44,7 @@ export const REPLY_GAP_MS = 1_000;
 
 export type OutboxSettings = z.infer<typeof outboxSettingsSchema>;
 
-export const OUTBOX_SETTINGS_DEFAULTS: OutboxSettings = {
+const OUTBOX_SETTINGS_DEFAULTS: OutboxSettings = {
   globalPerMinute: 40,
   globalPerDay: 3000,
   threadSpacingSeconds: 2,
@@ -69,7 +69,7 @@ export const OUTBOX_SETTINGS_DEFAULTS: OutboxSettings = {
 };
 
 /** Rate limits and quiet hours need a typed confirmation on the admin page; the rest is Tri's. */
-export const OUTBOX_FIELDS: Record<string, FieldMeta> = {
+const OUTBOX_FIELDS: Record<string, FieldMeta> = {
   globalPerMinute: { labelVi: "Số tin tối đa mỗi phút (tất cả nhóm)", labelEn: "Most messages per minute (all groups)", edit: "confirm" },
   globalPerDay: { labelVi: "Số tin tối đa mỗi ngày (tất cả nhóm)", labelEn: "Most messages per day (all groups)", edit: "confirm" },
   threadSpacingSeconds: { labelVi: "Số giây tối thiểu giữa hai tin trong một nhóm", labelEn: "Fewest seconds between two messages in one group", edit: "confirm" },

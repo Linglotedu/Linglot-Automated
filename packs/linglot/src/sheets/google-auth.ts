@@ -21,7 +21,7 @@ type ServiceAccount = { client_email: string; private_key: string; token_uri?: s
 
 const b64url = (b: Buffer | string): string => Buffer.from(b).toString("base64url");
 
-export type GoogleAuthOptions = {
+type GoogleAuthOptions = {
   /** The service-account JSON (secret `GOOGLE_SA_JSON`); undefined when it is not set. */
   serviceAccountJson: () => Promise<string | undefined>;
   fetch: typeof fetch;

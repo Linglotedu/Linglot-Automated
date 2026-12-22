@@ -38,7 +38,7 @@ export const WRONG_PLACE: Bi = {
   vi: "Việc này {{me}} chỉ làm khi được bảo trong nhóm điều hành hoặc nhắn riêng ạ.",
   en: "I only do this when asked in the control group or by direct message.",
 };
-export const TRIAL_NOTE: Bi = { vi: "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm", en: "Trial phase: messages go to the test group only" };
+const TRIAL_NOTE: Bi = { vi: "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm", en: "Trial phase: messages go to the test group only" };
 export const TRIAL_REFUSAL: Bi = {
   vi: "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm. Tin này chưa được gửi đi.",
   en: "Trial phase: messages go to the test group only. This message was not sent.",
@@ -202,7 +202,7 @@ export const statusText = (ctx: Ctx): Bi => {
 };
 
 /** A broadcast held for the morning that "dừng gửi" dropped. */
-export type DroppedHeld = { groups: number; releaseAt: Date };
+type DroppedHeld = { groups: number; releaseAt: Date };
 
 /** "Dừng gửi" drops every broadcast held for the morning: a later "tiếp tục gửi" must never start one of them. */
 export function dropAllHeld(ctx: Ctx): DroppedHeld[] {
@@ -248,7 +248,7 @@ export function stopSendingText(results: { sent: number; total: number }[], held
 type SentRow = { thread_id: string; feature: string; n: number };
 
 /** Messages that went out between two instants (the outbox's own record; no text is read). */
-export function sentBetween(ctx: Ctx, from: Date, to: Date): { total: number; rows: SentRow[] } {
+function sentBetween(ctx: Ctx, from: Date, to: Date): { total: number; rows: SentRow[] } {
   const rows = ctx.db
     .prepare(
       `SELECT thread_id, feature, COUNT(*) AS n FROM outbox
@@ -396,7 +396,7 @@ export function targetsAllowed(ctx: Ctx, threadIds: string[]): boolean {
 
 // --- starting a broadcast ---------------------------------------------------------------------------------------------
 
-export type BroadcastJob = { threadIds: string[]; text: string; nonce: string; by: string; approver: string; where: ReplyTo[] };
+type BroadcastJob = { threadIds: string[]; text: string; nonce: string; by: string; approver: string; where: ReplyTo[] };
 
 /**
  * Makes the broadcast, confirms it and writes down its nonce in ONE transaction: it either all happens or none of it does,

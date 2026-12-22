@@ -94,7 +94,7 @@ export const askAction = staffTool(defineAction({
 
 const answerArgs = z.object({ questionId: z.number().int().positive(), answer: z.string().min(1).max(1000), nonce });
 
-export const answerAction = staffTool(defineAction({
+const answerAction = staffTool(defineAction({
   id: "notebook.answer",
   feature: FEATURE_ID,
   description: {
@@ -147,7 +147,7 @@ const adjustArgs = z.object({
 });
 const SETTINGS_LIST = Object.entries(ADJUSTABLE).map(([id, s]) => `${id} (${s.label.en}; ${s.takes})`).join("; ");
 
-export const adjustAction = staffTool(defineAction({
+const adjustAction = staffTool(defineAction({
   id: "notebook.adjust",
   feature: FEATURE_ID,
   description: {
@@ -203,7 +203,7 @@ export const rememberAction = staffTool(defineAction({
  * The same for a parent or student in their own group (a family tool is offered to families only, a staff tool to staff
  * only): how to address them, whose parent they are, their child's nickname. The engine allows nothing else.
  */
-export const familyRememberAction = defineAction({
+const familyRememberAction = defineAction({
   id: "notebook.familyRemember",
   feature: FEATURE_ID,
   description: {
@@ -223,7 +223,7 @@ export const familyRememberAction = defineAction({
 
 const learnArgs = z.object({ misunderstood: z.string().min(1).max(200), meant: z.string().min(1).max(200), scope: z.enum(["me", "class", "centre"]).default("me"), classId: zSaidClass.optional(), nonce });
 
-export const learnAction = staffTool(defineAction({
+const learnAction = staffTool(defineAction({
   id: "notebook.learn",
   feature: FEATURE_ID,
   description: {
@@ -249,7 +249,7 @@ export const learnAction = staffTool(defineAction({
 
 const recallArgs = z.object({ about: z.enum(["me", "class", "all"]).default("all"), classId: zSaidClass.optional(), nonce });
 
-export const recallAction = staffTool(defineAction({
+const recallAction = staffTool(defineAction({
   id: "notebook.recall",
   feature: FEATURE_ID,
   description: {
@@ -331,7 +331,7 @@ function noteRun(actx: ActionCtx, a: z.infer<typeof noteArgs>): Promise<ActionRe
   return done({ ...biMessage(said), data: { ok: true, ...kept } });
 }
 
-export const noteAction = staffTool(defineAction({
+const noteAction = staffTool(defineAction({
   id: "notebook.note",
   feature: FEATURE_ID,
   description: {
@@ -353,7 +353,7 @@ export const noteAction = staffTool(defineAction({
 }));
 
 /** A family's remark about how Vinh works: it changes nothing, staff read it, without names. */
-export const familyNoteAction = defineAction({
+const familyNoteAction = defineAction({
   id: "notebook.familyNote",
   feature: FEATURE_ID,
   description: {

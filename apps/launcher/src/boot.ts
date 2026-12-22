@@ -14,7 +14,7 @@ import { newestVersion, readPointer, writeFileSynced, writePointer } from "./poi
  * If `current.txt` is missing, empty or invalid, it falls back to the last launcher it ran, the one before, or the newest
  * folder on disk, repairs the pointer and leaves a warning for the bot to raise.
  */
-export type BootDeps = { run(launcherFile: string): Promise<number>; now(): number; log(line: string): void };
+type BootDeps = { run(launcherFile: string): Promise<number>; now(): number; log(line: string): void };
 type BootState = { lastSeen: string | null; previous: string | null };
 
 const QUICK_MS = 60_000;

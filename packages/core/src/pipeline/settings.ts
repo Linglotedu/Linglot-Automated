@@ -3,7 +3,7 @@ import type { Directory } from "../directory/directory.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import type { ThreadClass } from "./relevance.js";
 
-export const pipelineSettingsSchema = z.object({
+const pipelineSettingsSchema = z.object({
   /** Thread classes the bot may answer in. Phase 0 answers only the control and test groups and direct messages from staff. */
   replyKinds: z.array(z.enum(["control", "test", "dm", "staff", "teachers", "main", "private", "one_to_one", "unknown"])),
   /** Names a message may start with to address the bot. */
@@ -29,21 +29,21 @@ export function mayAnswerIn(cls: ThreadClass, threadId: string, s: Pick<Pipeline
 }
 
 /** Answers to families (setting scope `qa`); may differ per class. */
-export const qaSettingsSchema = z.object({
+const qaSettingsSchema = z.object({
   /** An untagged question in a family's private or 1-1 group is answered after this many minutes, unless staff wrote there first. */
   pgAnswerAfterMinutes: z.number().int().min(0).max(240),
   /** One fixed line in a private or 1-1 group for fees, policy, or heat right after the account spoke there; main groups stay silent. */
   holdingLine: z.boolean(),
 });
 export type QaSettings = z.infer<typeof qaSettingsSchema>;
-export const QA_SETTINGS_DEFAULTS: QaSettings = { pgAnswerAfterMinutes: 5, holdingLine: true };
+const QA_SETTINGS_DEFAULTS: QaSettings = { pgAnswerAfterMinutes: 5, holdingLine: true };
 
-export const archiveSettingsSchema = z.object({
+const archiveSettingsSchema = z.object({
   /** Store the text of family threads (main, private, one-to-one, unknown groups, DMs from non-staff). Off until the consent notice has gone out. */
   familyText: z.boolean(),
 });
 export type ArchiveSettings = z.infer<typeof archiveSettingsSchema>;
-export const ARCHIVE_SETTINGS_DEFAULTS: ArchiveSettings = { familyText: false };
+const ARCHIVE_SETTINGS_DEFAULTS: ArchiveSettings = { familyText: false };
 
 export function registerPipelineSettings(registry: SettingsRegistry): void {
   registry.register("pipeline", pipelineSettingsSchema, PIPELINE_SETTINGS_DEFAULTS, {

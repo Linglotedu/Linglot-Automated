@@ -8,7 +8,7 @@ import { sheetComplete } from "./sheet-check.js";
 const SEEN_IS_ENOUGH = new Set<string>(["heading", "marking"]);
 const seenIsEnough = (t: TeacherTask): boolean => SEEN_IS_ENOUGH.has(ownTask(t.key)?.what ?? "");
 
-export type LadderStep = TeacherTaskStep | "again";
+type LadderStep = TeacherTaskStep | "again";
 
 /**
  * The one ladder for everything asked of a teacher (BS-1 §12): no heart or reply after 1 hour, ask whether it was seen; undone 8

@@ -47,7 +47,7 @@ function classOf(ctx: Ctx, actx: ActionCtx, said: string | undefined): { ok: tru
 const whoArgs = z.object({ classId: zSaidClass.optional(), nonce });
 type WhoArgs = z.infer<typeof whoArgs>;
 
-export const whoAction = staffTool(defineAction({
+const whoAction = staffTool(defineAction({
   id: "handmarked.who",
   feature: FEATURE_ID,
   description: {
@@ -103,7 +103,7 @@ export const whoAction = staffTool(defineAction({
 const setArgs = z.object({ classId: zSaidClass.optional(), students: z.array(z.string().min(1).max(100)).min(1).max(2), nonce });
 type SetArgs = z.infer<typeof setArgs>;
 
-export const setAction = staffTool(defineAction({
+const setAction = staffTool(defineAction({
   id: "handmarked.set",
   feature: FEATURE_ID,
   description: {

@@ -7,7 +7,7 @@ import { EvalResults, evalLine, GRADING_DEFAULTS, gradingSettingsSchema, runGrad
 import type { Command } from "./common.js";
 import type { CliEnv } from "./env.js";
 
-export const GRADING_EVAL_USAGE_VI = "Cách dùng: grading-eval --folder <thư mục bộ chấm thử> [--data <thư mục dữ liệu>]";
+const GRADING_EVAL_USAGE_VI = "Cách dùng: grading-eval --folder <thư mục bộ chấm thử> [--data <thư mục dữ liệu>]";
 
 /** The AI the eval grades with: the test's fake, else the machine's real gateway (its keys, its budget and the grading share). */
 function aiFor(env: CliEnv, db: Db, registry: SettingsRegistry, dataDir: string, mediaRoot: string): AiClient {

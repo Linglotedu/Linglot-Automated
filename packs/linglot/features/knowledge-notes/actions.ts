@@ -9,8 +9,8 @@ import { maySeeClass } from "../../src/visible-classes.js";
 import { contentWords } from "../../src/words.js";
 import { audienceOf, audienceText, endAfterDays, endOf, FEATURE_ID, noteLine, notesFor, scopeOf, scopeText, teachingOnly, untilText, type Ctx } from "./engine.js";
 
-export const REMEMBER_APPLY = "knowledge.remember.apply";
-export const FORGET_APPLY = "knowledge.forget.apply";
+const REMEMBER_APPLY = "knowledge.remember.apply";
+const FORGET_APPLY = "knowledge.forget.apply";
 export const KEEP = "knowledge.keep";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -60,7 +60,7 @@ const describeNote = (a: { text: string; scope: { classId?: string | undefined; 
   return { vi: `“${a.text}”\nPhạm vi: ${s.vi}. Ai được nghe: ${au.vi}. Thời hạn: ${u.vi}.`, en: `“${a.text}”\nScope: ${s.en}. Who may hear it: ${au.en}. Time: ${u.en}.` };
 };
 
-export const rememberApplyAction = defineAction({
+const rememberApplyAction = defineAction({
   id: REMEMBER_APPLY,
   feature: FEATURE_ID,
   args: applyArgs,
@@ -172,7 +172,7 @@ export const listAction = staffTool(defineAction({
 const forgetApplyArgs = z.object({ id: z.number().int().min(1), text: z.string().max(1000), by: z.string().min(1), nonce });
 type ForgetApplyArgs = z.infer<typeof forgetApplyArgs>;
 
-export const forgetApplyAction = defineAction({
+const forgetApplyAction = defineAction({
   id: FORGET_APPLY,
   feature: FEATURE_ID,
   args: forgetApplyArgs,
@@ -299,9 +299,9 @@ const keepArgs = z.object({
 type KeepArgs = z.infer<typeof keepArgs>;
 
 /** The note kept from a question and the answer a person gave it: both, in their own words. */
-export const keptText = (question: string, answer: string): string => `${question.trim()} → ${answer.trim()}`;
+const keptText = (question: string, answer: string): string => `${question.trim()} → ${answer.trim()}`;
 
-export const keepAction = defineAction({
+const keepAction = defineAction({
   id: KEEP,
   feature: FEATURE_ID,
   args: keepArgs,

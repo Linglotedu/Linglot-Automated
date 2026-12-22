@@ -33,11 +33,11 @@ import { loadTemplates, renderTemplate, TemplateError, type LoadedTemplate } fro
 
 /** `reasonVi`/`reasonEn`: why a feature did not load, for people (the admin page, the alert, the control room). */
 export type LoadReport = { loaded: string[]; failed: { id: string; reasonVi: string; reasonEn: string }[] };
-export type HostReport = LoadReport & {
+type HostReport = LoadReport & {
   jobs: { feature: string; job: JobDef }[];
   workflows: { feature: string; workflow: WorkflowDef }[];
 };
-export type HostOptions = {
+type HostOptions = {
   /** Applied first (idempotent). Compose normally migrates the core schema itself and leaves these out. */
   coreMigrations?: Migration[];
   aiMigrations?: Migration[];
@@ -502,7 +502,7 @@ export class PluginHost {
   }
 }
 
-export type SelfTestFeature = {
+type SelfTestFeature = {
   id: string;
   loaded: boolean;
   reasonVi?: string;
@@ -512,7 +512,7 @@ export type SelfTestFeature = {
 };
 export type SelfTestReport = { ok: boolean; features: SelfTestFeature[]; pack: { selfTest: "passed" | "failed" | "none"; errorVi?: string } };
 
-export type SelfTestOptions = {
+type SelfTestOptions = {
   clock: Clock;
   log: PlatformLog;
   ai: AiClient;
@@ -523,7 +523,7 @@ export type SelfTestOptions = {
   schedule?: SchedulePort;
 };
 
-export type OfflinePlatformOptions = {
+type OfflinePlatformOptions = {
   clock: Clock;
   log: PlatformLog;
   ai: AiClient;

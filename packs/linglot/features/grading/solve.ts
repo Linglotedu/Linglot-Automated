@@ -9,7 +9,7 @@ import { FEATURE_ID, type Ctx } from "./engine.js";
  * Solving an exercise nobody has the key of (`exercise-solve.v1.md`). The model only gives answers and says which it is sure of; an
  * unsure one, or one the page lacks something for, becomes an item that is always left to the teacher. Scores are counted in code.
  */
-export const SOLVE_PROMPT = "exercise-solve";
+const SOLVE_PROMPT = "exercise-solve";
 /** A whole page of answers is longer, and takes longer, than an ordinary call. */
 export const LONG_CALL = { maxTokens: 24_000, timeoutMs: 180_000 };
 /** Solving, and judging whether an answer really is wrong, is where a hasty answer harms a student: here the model takes its time ("high" takes minutes and is no better). */

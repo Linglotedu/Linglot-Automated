@@ -100,7 +100,7 @@ export type ToneAudience = "staff" | "parent" | "student";
  * How the account calls itself and the reader. `zaloId`: the reader, when known (a direct message): a staff member's
  * own title (`titles`) wins over the default.
  */
-export function addressFor(p: PersonaSettings, audience: ToneAudience, zaloId?: string): { self: string; other: string } {
+function addressFor(p: PersonaSettings, audience: ToneAudience, zaloId?: string): { self: string; other: string } {
   switch (audience) {
     case "parent":
       return { self: p.parentSelf, other: p.parentAddress };

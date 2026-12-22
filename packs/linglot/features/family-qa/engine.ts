@@ -38,7 +38,7 @@ export const dayText = (date: string): Bi => {
   return { vi: `${WEEKDAY_VI[wd] ?? ""}, ${ddmmOf(date)}`, en: `${WEEKDAY_EN[wd] ?? ""} ${ddmmOf(date)}` };
 };
 /** hh:mm of a Vietnam instant. */
-export const hhmmOf = (d: Date): string => {
+const hhmmOf = (d: Date): string => {
   const p = vnParts(d);
   return `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")}`;
 };
@@ -211,7 +211,7 @@ const scoreText = (s: Score): Bi => {
 };
 
 /** The weeks of a class whose stats were posted, latest first. */
-export function postedWeeks(ctx: Ctx, classId: string, limit: number): string[] {
+function postedWeeks(ctx: Ctx, classId: string, limit: number): string[] {
   const rows = ctx.db.prepare("SELECT iso_week FROM f_family_qa_stats_posted WHERE class_id = ? ORDER BY iso_week DESC LIMIT ?").all(classId, limit) as { iso_week: string }[];
   return rows.map((r) => r.iso_week);
 }

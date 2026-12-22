@@ -39,7 +39,7 @@ export function writeFailedHeartbeat(file: string, o: { at: Date; reasonVi: stri
   });
 }
 
-export const HEARTBEAT_INTERVAL_MS = 30_000;
+const HEARTBEAT_INTERVAL_MS = 30_000;
 /** Older than this, the bot counts as hung (the launcher restarts it, `doctor` says so). */
 export const HEARTBEAT_STALE_MS = 3 * 60_000;
 

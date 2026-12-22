@@ -23,7 +23,7 @@ import {
   type Ctx,
 } from "./engine.js";
 
-export const REMIND_SEND_ACTION = "staff.remind.send";
+const REMIND_SEND_ACTION = "staff.remind.send";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 /** The class's GV or TA, the management and chuyên môn. */
@@ -146,7 +146,7 @@ type ClassArgs = z.infer<typeof classArgs>;
 const MISSING_EN: Record<string, string> = { "lịch học": "the timetable", "giáo viên chính": "the main teacher", "danh sách học viên": "the student list" };
 
 /** "Lớp mình tuần này thế nào?", "sao C1.2 chưa có kế hoạch?": one class's week for its staff. */
-export const classWeekAction = staffTool(defineAction({
+const classWeekAction = staffTool(defineAction({
   id: "class.week",
   feature: FEATURE_ID,
   description: {
@@ -180,7 +180,7 @@ export const classWeekAction = staffTool(defineAction({
 const summaryArgs = z.object({ nonce });
 
 /** The week of every class in a few lines: work handed in, classes behind, stats, skipped steps, families waiting, late steps. */
-export function summaryText(ctx: Ctx): Bi {
+function summaryText(ctx: Ctx): Bi {
   const now = ctx.clock.now();
   const classes = ctx.pack.classes.list({ status: "active" });
   if (classes.length === 0) return NO_CLASS;
@@ -225,7 +225,7 @@ export function summaryText(ctx: Ctx): Bi {
 }
 
 /** "Tuần này ổn không Vinh?": every feature's facts of the week in a few lines. */
-export const summaryAction = staffTool(defineAction({
+const summaryAction = staffTool(defineAction({
   id: "week.summary",
   feature: FEATURE_ID,
   description: {
@@ -283,7 +283,7 @@ function sendRun(actx: ActionCtx, a: SendArgs): Promise<ActionResult> {
   );
 }
 
-export const remindSendAction = defineAction({
+const remindSendAction = defineAction({
   id: REMIND_SEND_ACTION,
   feature: FEATURE_ID,
   args: sendArgs,

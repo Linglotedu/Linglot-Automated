@@ -19,7 +19,7 @@ import { userDesktop, writeShortcuts } from "./shortcuts.js";
  * stopped, `data\` is left as it is, the service is installed only when missing. Every Windows effect goes through `run`
  * (tests inject a fake).
  */
-export type InstallIo = { print(line: string): void; promptHidden(labelVi: string): Promise<string>; ask(labelVi: string): Promise<string> };
+type InstallIo = { print(line: string): void; promptHidden(labelVi: string): Promise<string>; ask(labelVi: string): Promise<string> };
 
 export type InstallDeps = {
   /** `C:\Linglot`. */
@@ -64,7 +64,7 @@ const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const TOKEN = /^[0-9a-f]{64}$/;
 const SHA = /^[0-9a-f]{64}$/;
 /** Written by an elevated run right after it created and locked an empty root; its owner proves an administrator wrote it. */
-export const ROOT_MARKER = ".linglot-root";
+const ROOT_MARKER = ".linglot-root";
 const SERVICE: Pick<ServiceInstall, "name" | "display"> = { name: "LinglotAssistant", display: "Linglot Assistant" };
 
 /** A failure the user can act on, in Vietnamese and in English. */
@@ -184,7 +184,7 @@ const isLink = (p: string): boolean => {
 };
 
 /** The first link (junction or symbolic link) at or below `dir`, found with lstat only (links are never followed). */
-export function findLink(dir: string): string | undefined {
+function findLink(dir: string): string | undefined {
   if (isLink(dir)) return dir;
   let entries;
   try {

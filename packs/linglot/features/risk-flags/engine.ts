@@ -88,7 +88,7 @@ export function prevIsoWeek(week: string): string {
 export const closeOf = (ctx: Ctx, classId: string, week: string): Date => weekClosesAt(week, ctx.pack.submissions.weekTimes(classId));
 
 /** The last `n` weeks of the class that closed by `now`, oldest first. */
-export function closedWeeks(ctx: Ctx, classId: string, now: Date, n: number): string[] {
+function closedWeeks(ctx: Ctx, classId: string, now: Date, n: number): string[] {
   let w = isoWeekVn(now);
   if (closeOf(ctx, classId, w).getTime() > now.getTime()) w = prevIsoWeek(w);
   const out: string[] = [];
@@ -119,7 +119,7 @@ function pausedDuring(ctx: Ctx, studentId: string, from: Date, to: Date): boolea
 }
 
 /** When a student joined the class after its first list; undefined for a student of the first list. */
-export function joinedAtOf(ctx: Ctx, studentId: string): Date | undefined {
+function joinedAtOf(ctx: Ctx, studentId: string): Date | undefined {
   const r = ctx.db
     .prepare("SELECT created_at, (SELECT MIN(created_at) FROM p_linglot_students WHERE class_id = s.class_id) AS first FROM p_linglot_students s WHERE id = ?")
     .get(studentId) as { created_at: string; first: string } | undefined;
@@ -127,7 +127,7 @@ export function joinedAtOf(ctx: Ctx, studentId: string): Date | undefined {
 }
 
 /** One closed week of a student: the WeekWork the rules read, and what was handed in and scored. */
-export type StudentWeek = WeekWork & {
+type StudentWeek = WeekWork & {
   closesAt: Date;
   /** The week had homework of the kinds Vinh sees. */
   hasWork: boolean;
@@ -140,7 +140,7 @@ export type StudentWeek = WeekWork & {
 };
 
 /** What the student handed in for a closed week, what was missing, the marks, and whether the week is left out (paused, excused). */
-export function studentWeek(ctx: Ctx, classId: string, studentId: string, week: string, set: RiskFlagsSettings): StudentWeek {
+function studentWeek(ctx: Ctx, classId: string, studentId: string, week: string, set: RiskFlagsSettings): StudentWeek {
   const seen = seenKinds(ctx, classId);
   const monday = mondayOfIsoWeek(week);
   const closesAt = closeOf(ctx, classId, week);
@@ -211,7 +211,7 @@ const tellOperations = (ctx: Ctx, classId: string, key: string, text: Bi): void 
  * Tells a new flag at once: the operations group (BS-1 §12). Whether homework is the student's own is a question only the teacher
  * can answer: it goes to the class's teacher group, with what Vinh saw and no verdict, and never to a family.
  */
-export function tellNew(ctx: Ctx, f: Flag): void {
+function tellNew(ctx: Ctx, f: Flag): void {
   const name = nameOf(ctx, f.studentId);
   const data = { classId: f.classId, name, evidence: joinEvidence(f.evidence) };
   if (f.type !== "check-own-work") {
@@ -237,7 +237,7 @@ const sinceClosed = (ctx: Ctx, studentId: string, type: FlagType, shadow: boolea
 // --- the rules over a student's facts --------------------------------------------------------------------------------------
 
 /** `absent` (Điều 12.2): after a lesson report, the student's missed sessions among the last four held. */
-export function checkAbsent(ctx: Ctx, classId: string, studentId: string, now: Date, shadow: boolean): Flag | undefined {
+function checkAbsent(ctx: Ctx, classId: string, studentId: string, now: Date, shadow: boolean): Flag | undefined {
   const set = ctx.settings.get<RiskFlagsSettings>(classId);
   const after = sinceClosed(ctx, studentId, "absent", shadow);
   const absences = ctx.pack.attendance.absences(studentId, set.absent.lastSessions, new Date(now.getTime() + 1)).filter((a) => (ctx.pack.calendar.get(a.sessionId)?.endAt.getTime() ?? 0) > after);
@@ -248,7 +248,7 @@ export function checkAbsent(ctx: Ctx, classId: string, studentId: string, now: D
 }
 
 /** `missing-work` and `falling` over the closed weeks in the window. */
-export function checkWeeks(ctx: Ctx, classId: string, studentId: string, now: Date, shadow: boolean): void {
+function checkWeeks(ctx: Ctx, classId: string, studentId: string, now: Date, shadow: boolean): void {
   const set = ctx.settings.get<RiskFlagsSettings>(classId);
   const weeks = weeksOf(ctx, classId, studentId, now, set);
   const missAfter = sinceClosed(ctx, studentId, "missing-work", shadow);
@@ -348,7 +348,7 @@ function noHomeworkWeekOf(ctx: Ctx, flagId: string): string | undefined {
  * The week `week` closed: a student who handed in nothing (and was not paused or excused) gets a `no-homework` flag; an open flag
  * of an earlier week with still nothing is told again to the management; anything handed in closes it.
  */
-export function checkNoHomework(ctx: Ctx, classId: string, studentId: string, week: string, shadow: boolean): void {
+function checkNoHomework(ctx: Ctx, classId: string, studentId: string, week: string, shadow: boolean): void {
   const set = ctx.settings.get<RiskFlagsSettings>(classId);
   const joined = joinedAtOf(ctx, studentId);
   const w = studentWeek(ctx, classId, studentId, week, set);
@@ -385,7 +385,7 @@ function tellEscalated(ctx: Ctx, f: Flag, monday: string): void {
 }
 
 /** Closes a flag; one that closes by itself is told where it was raised. A question about own work simply ends. */
-export function closeWithNote(ctx: Ctx, f: Flag, by: string, why: Bi): void {
+function closeWithNote(ctx: Ctx, f: Flag, by: string, why: Bi): void {
   const closed = ctx.pack.flags.close(f.id, by, why.vi);
   if (closed.closedBy !== by || by !== "bot" || f.type === "check-own-work") return;
   tellOperations(ctx, f.classId, `closed:${f.classId}:${f.id}`, ctx.templates.both("flag-closed", { classId: f.classId, name: nameOf(ctx, f.studentId), what: TYPE_TEXT[f.type], why }));
@@ -404,7 +404,7 @@ function absentInWeek(ctx: Ctx, classId: string, studentId: string, week: string
 }
 
 /** After `autoCloseWeeks` clean closed weeks since a flag was raised (everything handed in, no absence), it closes by itself. */
-export function autoClose(ctx: Ctx, classId: string, now: Date, shadow: boolean): void {
+function autoClose(ctx: Ctx, classId: string, now: Date, shadow: boolean): void {
   const set = ctx.settings.get<RiskFlagsSettings>(classId);
   for (const f of ctx.pack.flags.open({ classId, shadow })) {
     const weeks = closedWeeks(ctx, classId, now, Math.max(set.window, set.autoCloseWeeks) + 1).filter((w) => atTime(mondayOfIsoWeek(w), "00:00").getTime() > f.raisedAt.getTime());

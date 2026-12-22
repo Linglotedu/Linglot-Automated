@@ -1,7 +1,7 @@
 /** zca-js close codes for "another session took over this account". */
-export const TAKEOVER_CODES: readonly number[] = [3000, 3003];
+const TAKEOVER_CODES: readonly number[] = [3000, 3003];
 
-export const TAKEOVER_WINDOW_MS = 10 * 60_000;
+const TAKEOVER_WINDOW_MS = 10 * 60_000;
 
 /** `ChannelStatus.reason` of a channel that stopped because another session took the account over. The bot raises a critical alert on it. */
 export const TAKEOVER_REASON = "another session";

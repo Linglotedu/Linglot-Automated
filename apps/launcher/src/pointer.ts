@@ -2,7 +2,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, rea
 import { dirname, join } from "node:path";
 
 /** The file operations `writePointer` uses (injected in tests to interrupt it between the two steps). */
-export type PointerFs = { writeFileSync(path: string, data: string): void; renameSync(from: string, to: string): void };
+type PointerFs = { writeFileSync(path: string, data: string): void; renameSync(from: string, to: string): void };
 
 /** Writes and fsyncs, so a power cut cannot leave an empty file behind after the rename. */
 export function writeFileSynced(path: string, data: string): void {
@@ -16,7 +16,7 @@ export function writeFileSynced(path: string, data: string): void {
 }
 
 /** Best effort: flush the directory entry (Windows refuses to open a directory; that is fine). */
-export function syncDir(dir: string): void {
+function syncDir(dir: string): void {
   try {
     const fd = openSync(dir, "r");
     try {
@@ -36,7 +36,7 @@ const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 /** Written into `versions/<v>/` after the SHA-256 check (shared with the installer and the launcher's recovery). */
 export const VERIFIED_FILE = "VERIFIED";
 
-export const pointerFile = (root: string): string => join(root, "current.txt");
+const pointerFile = (root: string): string => join(root, "current.txt");
 export const versionDir = (root: string, version: string): string => join(root, "versions", version);
 
 /** The version `current.txt` names, or null when the file is missing, empty or not a plain version string. */

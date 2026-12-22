@@ -22,19 +22,19 @@ export type BotLock = { file: string; release(): void };
 type LockBody = { pid: number; startedAt: string };
 
 /** How long a `starting` heartbeat keeps the lock without beating again. */
-export const STARTING_GRACE_MS = 15 * 60_000;
+const STARTING_GRACE_MS = 15 * 60_000;
 
 /** How far before the last boot a lock must have been taken to count as left over from before it (clock adjustments at boot). */
-export const BOOT_SLACK_MS = 5 * 60_000;
+const BOOT_SLACK_MS = 5 * 60_000;
 
 /** When this computer last started, on the wall clock. */
-export const lastBootAt = (): number => Date.now() - uptime() * 1000;
+const lastBootAt = (): number => Date.now() - uptime() * 1000;
 
 /** Lock files this process holds: a second bot in the same process is refused too. */
 const heldHere = new Set<string>();
 
 /** True when a process with this id exists (signal 0 checks without touching it). */
-export function processAlive(pid: number): boolean {
+function processAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -55,7 +55,7 @@ function readLock(file: string): LockBody | undefined {
 
 const same = (a: LockBody | undefined, b: LockBody | undefined): boolean => a?.pid === b?.pid && a?.startedAt === b?.startedAt;
 
-export type LockCheck = { alive?: (pid: number) => boolean; bootedAt?: number };
+type LockCheck = { alive?: (pid: number) => boolean; bootedAt?: number };
 
 /**
  * True while the holder still counts as a running bot: its PID is alive and, if `health.json` carries the same PID,

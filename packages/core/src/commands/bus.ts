@@ -57,7 +57,7 @@ export type CommandInput = {
   attachments?: AttachmentRef[];
 };
 
-export type CommandStatus = "done" | "duplicate" | "denied" | "invalid" | "awaiting_confirmation" | "dropped" | "error";
+type CommandStatus = "done" | "duplicate" | "denied" | "invalid" | "awaiting_confirmation" | "dropped" | "error";
 
 export type CommandOutcome = {
   status: CommandStatus;
@@ -72,7 +72,7 @@ export type CommandOutcome = {
   sentTo?: string[];
 };
 
-export type BusDeps = {
+type BusDeps = {
   db: Db;
   clock: Pick<Clock, "now">;
   directory: Pick<Directory, "hasRole" | "rolesOf">;

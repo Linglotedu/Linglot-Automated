@@ -36,7 +36,7 @@ const orderArgs = z.object({
 });
 type OrderArgs = z.infer<typeof orderArgs>;
 
-export const orderAction = staffTool(defineAction({
+const orderAction = staffTool(defineAction({
   id: "makeup.order",
   feature: FEATURE_ID,
   description: {

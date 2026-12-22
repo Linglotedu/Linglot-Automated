@@ -84,7 +84,7 @@ const withTrial = (shadow: boolean, b: Bi): Bi => (shadow ? { vi: TRIAL.vi + b.v
 const markArgs = z.object({ classId: zSaidClass, student: z.string().min(1).max(100), kind: zKind.optional(), week: zWeek.optional(), onTime: z.boolean().optional(), nonce });
 type MarkArgs = z.infer<typeof markArgs>;
 
-export function markRun(actx: ActionCtx, a: MarkArgs): Promise<ActionResult> {
+function markRun(actx: ActionCtx, a: MarkArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const st = findStudent(ctx, a.classId, a.student);
   if (!st.ok) return Promise.resolve(st.result);
@@ -120,7 +120,7 @@ export function markRun(actx: ActionCtx, a: MarkArgs): Promise<ActionResult> {
 }
 
 /** "Bài của An cô nhận qua tin riêng rồi", "tính đúng hạn cho Minh": the GV or TA counts work the bot did not see, or counts it on time. */
-export const markAction = staffTool(defineAction({
+const markAction = staffTool(defineAction({
   id: "submission.mark",
   feature: FEATURE_ID,
   description: {
@@ -162,7 +162,7 @@ type ExtendArgs = z.infer<typeof extendArgs>;
 /** The given name, for the line to the family ("Phạm Minh Hiền" → "Hiền"). */
 const givenName = (full: string): string => full.trim().split(/\s+/u).at(-1) ?? full;
 
-export function extendRun(actx: ActionCtx, a: ExtendArgs): Promise<ActionResult> {
+function extendRun(actx: ActionCtx, a: ExtendArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const st = findStudent(ctx, a.classId, a.student);
   if (!st.ok) return Promise.resolve(st.result);
@@ -210,7 +210,7 @@ export function extendRun(actx: ActionCtx, a: ExtendArgs): Promise<ActionResult>
 }
 
 /** "Cho Minh nộp đến chủ nhật": the GV or TA gives a student more time; after 'đúng' the family's group is told. */
-export const extendAction = staffTool(defineAction({
+const extendAction = staffTool(defineAction({
   id: "submission.extend",
   feature: FEATURE_ID,
   description: {
@@ -280,7 +280,7 @@ export function missingText(ctx: Ctx, classId: string, isoWeek: string, kind: As
 }
 
 /** "B2.2 ai chưa nộp workbook?": staff read; in a family place the access table sends the answer by DM. */
-export const missingAction = staffTool(defineAction({
+const missingAction = staffTool(defineAction({
   id: "homework.missing",
   feature: FEATURE_ID,
   description: {
@@ -363,7 +363,7 @@ function claimRun(actx: ActionCtx, a: ClaimArgs): Promise<ActionResult> {
   return Promise.resolve(answer({ ...(site.length > 0 ? { done: namesOf(site) } : {}), ...(paper.length > 0 ? { paper: namesOf(paper) } : {}) }));
 }
 
-export const claimAction = defineAction({
+const claimAction = defineAction({
   id: "homework.claim",
   feature: FEATURE_ID,
   family: "notice",

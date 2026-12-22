@@ -5,14 +5,14 @@ import { copyDatabase, DB_FILE, isMoved, loadMachineConfig, openDatabase, type A
 import { z } from "zod";
 import type { Command } from "./common.js";
 
-export const TALK_USAGE_VI = "Cách dùng: talk --file <kịch bản.json> [--live | --print-prompt] [--data <thư mục dữ liệu>]. Không gửi gì ra Zalo.";
+const TALK_USAGE_VI = "Cách dùng: talk --file <kịch bản.json> [--live | --print-prompt] [--data <thư mục dữ liệu>]. Không gửi gì ra Zalo.";
 /** With `--live`: at most this many calls to the AI provider, retries included. */
-export const TALK_MAX_AI_CALLS = 20;
+const TALK_MAX_AI_CALLS = 20;
 
 const WHERE = ["control", "test", "staff", "dm", "family"] as const;
 
 /** A scripted conversation. `ai`: what the fake AI answers to this message, in order (without `--live`). */
-export const talkScriptSchema = z.object({
+const talkScriptSchema = z.object({
   /** When the conversation starts; default now. */
   at: z.iso.datetime({ offset: true }).optional(),
   messages: z.array(z.object({
@@ -38,7 +38,7 @@ export const talkScriptSchema = z.object({
     ai: z.array(z.unknown()).optional(),
   })).min(1).max(50),
 });
-export type TalkScript = z.infer<typeof talkScriptSchema>;
+type TalkScript = z.infer<typeof talkScriptSchema>;
 
 const MIME: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".pdf": "application/pdf" };
 const STAFF_GROUP = "talk-staff";

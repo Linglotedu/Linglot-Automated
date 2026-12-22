@@ -47,7 +47,7 @@ export function lastUsedRow(rows: string[][]): number {
  * The first row of an append, from the `updatedRange` of the response ("'TAB'!A7:B8" or "TAB!A7"). Throws when the
  * range is missing, unreadable or does not span exactly `count` rows: the caller must not write by a guessed row.
  */
-export function appendedFirstRow(updatedRange: string | undefined, count: number): number {
+function appendedFirstRow(updatedRange: string | undefined, count: number): number {
   const m = /^\$?[A-Z]+\$?(\d+)(?::\$?[A-Z]+\$?(\d+))?$/.exec(updatedRange?.slice(updatedRange.lastIndexOf("!") + 1) ?? "");
   const first = Number(m?.[1]);
   const last = m?.[2] === undefined ? first : Number(m[2]);

@@ -27,7 +27,7 @@ export const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
  * address to fetch it from), "unsupported" (a kind the bot does not download, such as a link), "not-found" (the
  * service no longer has it), "offline" (no channel to fetch it with), "failed" (anything else: network, disk).
  */
-export type MediaErrorReason = "too-large" | "no-link" | "unsupported" | "not-found" | "offline" | "failed";
+type MediaErrorReason = "too-large" | "no-link" | "unsupported" | "not-found" | "offline" | "failed";
 
 /**
  * The only error a media download or `FeatureCtx.media.get` ends with. A caller catches it and asks the person to send

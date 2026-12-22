@@ -13,7 +13,7 @@ import { tellTeachers } from "../teachers.js";
  * that feature calls this library, with its own context, so every send follows its mode (drafts in shadow).
  */
 
-export type HandoffCtx = FeatureCtx<LinglotServices>;
+type HandoffCtx = FeatureCtx<LinglotServices>;
 
 const MIN = 60_000;
 /** Family threads where Vinh may say a holding line (never the class main group). */
@@ -124,7 +124,7 @@ export function classHours(ctx: HandoffCtx, classId: string): WorkingHours {
 // --- places ----------------------------------------------------------------------------------------------------------------
 
 /** True when an answer may go into the thread: a family's group that is not switched off, a class's confirmed main group (with an approval). */
-export function voicedIn(ctx: HandoffCtx, threadId: string): boolean {
+function voicedIn(ctx: HandoffCtx, threadId: string): boolean {
   const g = ctx.directory.group(threadId);
   if (!g?.active) return false;
   return FAMILY_KINDS.has(g.kind) ? ctx.directory.voiceOn(threadId) : g.kind === "main" && g.confirmed;
@@ -364,7 +364,7 @@ export function familySendAt(ctx: HandoffCtx, now: Date): Date | undefined {
 }
 
 /** How the person who answered is named to the family: the class's teachers, or the person in charge. */
-export function speakerOf(ctx: HandoffCtx, zaloId: string, classId: string): Bi {
+function speakerOf(ctx: HandoffCtx, zaloId: string, classId: string): Bi {
   const management = ctx.directory.rolesOf(zaloId).some((r) => r.role === "bql" || r.role === "admin");
   const ofClass = ctx.pack.people.gvOf(classId) === zaloId || ctx.directory.hasRole(zaloId, "gv", classId) || ctx.directory.hasRole(zaloId, "ta", classId);
   return ofClass || !management ? { vi: `thầy cô lớp ${classId}`, en: `The teacher of ${classId}` } : { vi: "cô phụ trách", en: "The person in charge" };
@@ -385,7 +385,7 @@ export function relay(ctx: HandoffCtx, o: { threadId: string; classId: string; b
   return { ok: true, ...(at ? { at } : {}) };
 }
 
-export type AnswerOutcome =
+type AnswerOutcome =
   | { kind: "unknown" }
   | { kind: "not-asked" }
   | { kind: "already"; at: Date }
@@ -398,7 +398,7 @@ const isCentreManagement = (ctx: HandoffCtx, zaloId: string): boolean =>
   ctx.directory.rolesOf(zaloId).some((x) => (x.role === "bql" || x.role === "admin") && x.classId === undefined);
 
 /** Whether this person may still speak for the class to its families: its staff today, or the centre's management. */
-export function mayAnswerFor(ctx: HandoffCtx, zaloId: string, classId: string): boolean {
+function mayAnswerFor(ctx: HandoffCtx, zaloId: string, classId: string): boolean {
   return isCentreManagement(ctx, zaloId) || ctx.pack.people.isStaffOf(zaloId, classId);
 }
 

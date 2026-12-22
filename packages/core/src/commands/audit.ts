@@ -1,6 +1,6 @@
 import type { Db } from "../db/database.js";
 
-export type AuditRow = {
+type AuditRow = {
   id: string;
   at: Date;
   correlationId: string;

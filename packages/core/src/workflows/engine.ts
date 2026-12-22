@@ -6,7 +6,7 @@ import type { CoreEvents } from "../events/types.js";
 import type { PlatformLog, SchedulePort } from "../features/feature.js";
 import type { AskHandle, AskQuestion, Asks } from "./ask.js";
 
-export type WorkflowCtx = {
+type WorkflowCtx = {
   workflowId: string;
   now(): Date;
   /** Asks a person; the answer arrives as the event `ask.resolved` with an `AskResult & { askId }` payload. */
@@ -14,7 +14,7 @@ export type WorkflowCtx = {
   log: Pick<PlatformLog, "info" | "warn" | "error">;
 };
 
-export type StateDef<S extends string, D> = {
+type StateDef<S extends string, D> = {
   /** Runs when the state is entered; may return the next state. */
   onEnter?: (ctx: WorkflowCtx, data: D) => Promise<S | void>;
   /** Handlers by event name. Each may change `data` and returns the next state. */
@@ -38,7 +38,7 @@ export function defineWorkflow<S extends string, D>(w: WorkflowDef<S, D>): Workf
   return w;
 }
 
-export type WorkflowEngineDeps = {
+type WorkflowEngineDeps = {
   db: Db;
   clock: Pick<Clock, "now">;
   schedule: SchedulePort;

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Migration } from "../db/migrate.js";
 
-export type CoreMigrationsOptions = {
+type CoreMigrationsOptions = {
   /** Folder that holds `migrations/`. Bundled builds pass their `assets/` folder; default is the package's own folder. */
   assetsRoot?: string;
 };

@@ -16,7 +16,7 @@ type Ctx = FeatureCtx<LinglotServices>;
 /** Roles that make someone staff. */
 export const STAFF_TYPE_ROLES: readonly string[] = ["admin", "bql", "chuyen_mon", "gv", "ta", "staff"];
 
-export type StaffCandidate = { id: string; name: string; foundIn: string };
+type StaffCandidate = { id: string; name: string; foundIn: string };
 /** `options`: who it could be, when more than one person (or nobody surely) has the name. */
 export type StaffFound = ({ ok: true } & StaffCandidate) | { ok: false; reply: Bi; options: StaffCandidate[] };
 
@@ -25,7 +25,7 @@ const HONORIFIC = /^(?:cô|co|thầy|thay|anh|chị|chi|bạn|ban|ms\.?|mr\.?|mr
 export const bareName = (name: string): string => staffNameOf(name).replace(HONORIFIC, "").trim();
 
 /** The last four characters of a Zalo id, for previews: enough to tell two accounts apart, not enough to reuse. */
-export const maskId = (id: string): string => `…${id.slice(-4)}`;
+const maskId = (id: string): string => `…${id.slice(-4)}`;
 
 const isStaff = (ctx: Ctx, id: string): boolean => ctx.directory.rolesOf(id).some((r) => STAFF_TYPE_ROLES.includes(r.role));
 

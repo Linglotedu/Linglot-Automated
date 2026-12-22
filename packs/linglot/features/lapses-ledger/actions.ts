@@ -26,7 +26,7 @@ import {
 } from "./engine.js";
 import type { LapsesLedgerSettings } from "./settings.js";
 
-export const DECIDE_APPLY = "lapse.decide.apply";
+const DECIDE_APPLY = "lapse.decide.apply";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 /** Lapses are for BQL only (feature design §1.7). Reach `system`: a GV or TA is refused, and a family place is answered by DM. */
@@ -135,7 +135,7 @@ export const listAction = staffTool(defineAction({
 const weekArgs = z.object({ when: z.string().max(60).optional(), nonce });
 type WeekArgs = z.infer<typeof weekArgs>;
 
-export const weekAction = staffTool(defineAction({
+const weekAction = staffTool(defineAction({
   id: "lapses.week",
   feature: FEATURE_ID,
   description: {
@@ -257,7 +257,7 @@ async function decide(actx: ActionCtx, p: Promise<Plan>): Promise<ActionResult> 
 
 const listOf = (items: Item[], key: "vi" | "en"): string => items.map((i) => i[key]).join("; ");
 
-export const decideApplyAction = defineAction({
+const decideApplyAction = defineAction({
   id: DECIDE_APPLY,
   feature: FEATURE_ID,
   args: applyArgs,
@@ -335,7 +335,7 @@ type DismissArgs = z.infer<typeof dismissArgs>;
 const byNameOf = (decision: Decision, a: { person?: string | undefined; date?: string | undefined; reason?: string | undefined }) =>
   a.person !== undefined && a.person.trim() !== "" && a.date !== undefined && a.date.trim() !== "" ? { decision, person: a.person, date: a.date, reason: (a.reason ?? "").trim() } : undefined;
 
-export const confirmAction = staffTool(defineAction({
+const confirmAction = staffTool(defineAction({
   id: "lapse.confirm",
   feature: FEATURE_ID,
   description: {
@@ -364,7 +364,7 @@ export const confirmAction = staffTool(defineAction({
   },
 }));
 
-export const dismissAction = staffTool(defineAction({
+const dismissAction = staffTool(defineAction({
   id: "lapse.dismiss",
   feature: FEATURE_ID,
   description: {

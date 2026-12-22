@@ -78,7 +78,7 @@ function zip(stage: string, zipFile: string): void {
   else run("zip", ["-q", "-r", zipFile, "."], stage);
 }
 
-export type BuildInstallerOptions = {
+type BuildInstallerOptions = {
   repo: string;
   outDir?: string;
   pins?: { node: Pin; winsw: Pin };

@@ -18,7 +18,7 @@ export type Ctx = FeatureCtx<LinglotServices>;
 export const FEATURE_ID = "weekly-stats";
 export const POST_ACTION = "stats.post";
 /** The rule a teacher breaks with work left unmarked when the table is due. */
-export const STATS_RULE = "Điều 19 b";
+const STATS_RULE = "Điều 19 b";
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
@@ -45,7 +45,7 @@ export function ledgerOf(ctx: Ctx): StepLedger {
 
 /** The idempotency key of the main-group post (after the feature id): one post per class and week, whatever the version. */
 export const POST_KEY_PREFIX = `${FEATURE_ID}:stats:`;
-export const postSendKey = (classId: string, week: string): string => `${POST_KEY_PREFIX}${classId}:${week}`;
+const postSendKey = (classId: string, week: string): string => `${POST_KEY_PREFIX}${classId}:${week}`;
 
 // --- time ----------------------------------------------------------------------------------------------------------------
 
@@ -82,7 +82,7 @@ export const closesAt = (set: WeeklyStatsSettings, week: string): Date => atTime
 // --- versions of a table ---------------------------------------------------------------------------------------------------
 
 /** One version of a class's table as it is put to the approvers: what they see is what is posted. */
-export const statsArgs = z.object({
+const statsArgs = z.object({
   classId: zClassId,
   isoWeek: z.string().regex(/^\d{4}-W\d{2}$/u),
   table: zTable,
@@ -93,7 +93,7 @@ export const statsArgs = z.object({
 });
 export type StatsArgs = z.infer<typeof statsArgs>;
 
-export type RoundStatus = "drafting" | "approved" | "posted" | "skipped";
+type RoundStatus = "drafting" | "approved" | "posted" | "skipped";
 export type Round = { round: number; askId?: string; askCode?: string; askedAt?: Date; /** When this version was shown. */ at: Date; args: StatsArgs; status: RoundStatus; approvedBy?: string; postedAt?: Date };
 
 type RoundRow = { round: number; ask_id: string | null; ask_code: string | null; asked_at: string | null; at: string; args_json: string; status: string; approved_by: string | null; posted_at: string | null };
@@ -327,7 +327,7 @@ export const givenName = (full: string): string => full.trim().split(/\s+/u).at(
  * One gentle private message to each child who still lacks something, with a kind word first where the figures give one
  * (BS-1 §5, §10). Only where the family switched Vinh on and the child is not ill.
  */
-export function sendNotes(ctx: Ctx, a: Pick<StatsArgs, "classId" | "isoWeek" | "table">): void {
+function sendNotes(ctx: Ctx, a: Pick<StatsArgs, "classId" | "isoWeek" | "table">): void {
   if (!settingsOf(ctx, a.classId).notes) return;
   const shadow = modeOf(ctx, a.classId) === "shadow";
   const deadline = atTime(statsDay(a.isoWeek), "21:00");

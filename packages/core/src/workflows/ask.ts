@@ -15,8 +15,8 @@ import type { Bi } from "../i18n/lang.js";
 import { PARTICLES, VOCATIVES } from "../i18n/politeness.js";
 import { PIPELINE_SETTINGS_DEFAULTS } from "../pipeline/settings.js";
 
-export type AskKind = "approval" | "question";
-export type AskOutcome = "approved" | "answered" | "rejected" | "expired";
+type AskKind = "approval" | "question";
+type AskOutcome = "approved" | "answered" | "rejected" | "expired";
 
 export type AskQuestion = {
   /** Who is asked: a group thread, and/or each person's DM. */
@@ -39,11 +39,11 @@ export type AskQuestion = {
 export type AskResult = { outcome: AskOutcome | "open"; text?: string; by?: string };
 export type AskHandle = { id: string; code: string; result(): Promise<AskResult> };
 
-export type AskCommands = { run(cmd: CommandInput): Promise<CommandOutcome>; releasePending(askId: string): void } & Partial<
+type AskCommands = { run(cmd: CommandInput): Promise<CommandOutcome>; releasePending(askId: string): void } & Partial<
   Pick<CommandBus, "revised" | "revisable" | "reopenPending" | "takeBack">
 >;
 
-export type AsksDeps = {
+type AsksDeps = {
   db: Db;
   clock: Pick<Clock, "now">;
   schedule: SchedulePort;
@@ -89,8 +89,8 @@ const REMIND = "core-ask.remind";
 const DEADLINE = "core-ask.deadline";
 const MIN_WINDOW_MS = 3_600_000;
 /** Strict (M25): after the code and punctuation are removed, the whole reply must be one of these. Never fuzzy. */
-export const APPROVE_WORDS: ReadonlySet<string> = new Set(["ok", "oke", "okay", "yes", "approve", "dong y", "duyet", "chuan", "👍"]);
-export const REJECT_WORDS: ReadonlySet<string> = new Set(["khong", "no", "reject", "tu choi", "huy", "cancel"]);
+const APPROVE_WORDS: ReadonlySet<string> = new Set(["ok", "oke", "okay", "yes", "approve", "dong y", "duyet", "chuan", "👍"]);
+const REJECT_WORDS: ReadonlySet<string> = new Set(["khong", "no", "reject", "tu choi", "huy", "cancel"]);
 /** With its code named, saying to drop the request is a no too ("hủy yêu cầu #A1 đi"). */
 const DROP = /^(?:thoi )?(?:huy|bo|cancel|drop)(?: (?:yeu cau|request))?(?: (?:di|nay|do))*$/u;
 const isNo = (word: string): boolean => REJECT_WORDS.has(word) || DROP.test(word);
@@ -123,7 +123,7 @@ const textOf = (r: Row): Bi => ({ vi: r.text_vi, en: r.text_en === "" ? r.text_v
  * address ("@Linglot #A1 ok ạ", "dạ #A1 đồng ý cô"). The words are compared with their diacritics, so "à" (a question)
  * and "có" stay. What is left must still be exactly an approval or rejection word.
  */
-export function stripPoliteness(s: string, names: string[]): string {
+function stripPoliteness(s: string, names: string[]): string {
   const own = new Set(names.map((n) => foldVi(n)));
   const wrap = (w: string): boolean => {
     const bare = w.replace(/[.,!;:"'()]/gu, "");

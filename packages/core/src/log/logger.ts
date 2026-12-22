@@ -7,7 +7,7 @@ import { DailyFileStream } from "./daily-file-stream.js";
 export type Logger = pino.Logger;
 export type ClosableLogger = Logger & { close(): Promise<void> };
 
-export interface LoggerOptions {
+interface LoggerOptions {
   dir: string;
   level?: "debug" | "info" | "warn" | "error";
   /** Log files older than this many days are deleted at start. Default 90. */
@@ -22,7 +22,7 @@ const REDACT_PATHS = REDACT_KEYS.flatMap((k) => [k, `*.${k}`]);
  * Only these fields of an incoming event are ever logged. The text, the attachments' contents and
  * the raw zca-js payload are never written to disk.
  */
-export function serializeEvent(value: unknown): Record<string, unknown> {
+function serializeEvent(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null) return {};
   const e = value as Record<string, unknown>;
   return {

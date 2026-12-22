@@ -96,7 +96,7 @@ const nameOf = (i: MissingItem, list: MissingItem[]): Bi =>
 const namesOf = (list: MissingItem[]): Bi => listBi(list.map((i) => nameOf(i, list)));
 
 /** The same with its due day, for a reminder a teacher asked for. */
-export function itemText(i: MissingItem, list: MissingItem[]): Bi {
+function itemText(i: MissingItem, list: MissingItem[]): Bi {
   const what = nameOf(i, list);
   const due = dayText(i.dueAt);
   return i.extended ? { vi: `${what.vi} (được gia hạn đến ${due.vi})`, en: `${what.en} (extended to ${due.en})` } : { vi: `${what.vi} (hạn ${due.vi})`, en: `${what.en} (due ${due.en})` };
@@ -192,7 +192,7 @@ type Outcome = Awaited<ReturnType<Ctx["pack"]["run"]>>;
 type Window = { step: Step; date: string; dueAt: Date; until: Date };
 
 /** The timed steps of an ISO week. */
-export function windowsOf(set: NudgesSettings, week: string): Window[] {
+function windowsOf(set: NudgesSettings, week: string): Window[] {
   const monday = mondayOfIsoWeek(week);
   const on = (step: Step, weekday: number, w: { at: string; until: string }): Window[] => {
     const date = addDays(monday, weekday - 1);
@@ -302,7 +302,7 @@ export function openMissing(ctx: Ctx, classId: string, now: Date, o: { kind?: As
 }
 
 /** Students with missing work, split by whether they can be written to now. */
-export type Selection = { nudge: Missing[]; paused: Missing[]; noGroup: Missing[] };
+type Selection = { nudge: Missing[]; paused: Missing[]; noGroup: Missing[] };
 
 export function select(ctx: Ctx, list: Missing[], shadow: boolean): Selection {
   const s: Selection = { nudge: [], paused: [], noGroup: [] };

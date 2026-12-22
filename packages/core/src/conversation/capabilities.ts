@@ -4,7 +4,7 @@ import type { Mode } from "../commands/types.js";
  * The truthful sheet Vinh reads before he says what he can do: built from the features' real modes and the live state, so
  * it can never promise more than what runs today.
  */
-export type CapabilityInput = {
+type CapabilityInput = {
   features: { title: string; description?: string; mode: Mode }[];
   /** Live state in plain Vietnamese: what data has been entered, whether sending is stopped, the trial phase. Left out for someone without a role. */
   state?: string[];

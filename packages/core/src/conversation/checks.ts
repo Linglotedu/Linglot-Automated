@@ -22,7 +22,7 @@ const CLASS_RE = /\b(?:[abc][12]\.\d+|ie\s?\d+)\b/gu;
 const SCORE_RE = /\b(\d{1,2}(?:[.,]\d)?)\s*(?:\/\s*10\b|diem\b)|\bdiem\s*(?:la|:)?\s*(\d{1,2}(?:[.,]\d)?)\b/gu;
 const key = (n: string): string => String(Number(n.replace(",", ".")));
 
-export type StaffCorpus = {
+type StaffCorpus = {
   /** Everything he was shown this turn: the message, the earlier lines, the tools' results, the state. */
   seen: string;
   /** Real class codes of the centre may always be named. */

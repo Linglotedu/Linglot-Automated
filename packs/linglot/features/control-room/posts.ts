@@ -29,7 +29,7 @@ const unquote = (s: string): string => s.trim().replace(/^["“”'‘’]+|["�
  * The draft after "sửa: …". "đổi X thành Y" (or "X -> Y") and "bỏ X" change those words when they are in the draft; anything
  * else is the new text itself. Either way the new draft is shown and approved again, so a misreading never goes out.
  */
-export function editedText(text: string, edit: string): string {
+function editedText(text: string, edit: string): string {
   const e = edit.normalize("NFC").trim();
   const swap = /^(?:đổi|thay|sửa)?\s*(.+?)\s+(?:thành|bằng|->|→|=>)\s+(.+)$/isu.exec(e);
   if (swap) {

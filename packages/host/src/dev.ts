@@ -5,7 +5,7 @@ import { hostPaths, NotSupportedError, type Host, type HostDeps, type ServiceCon
 
 const unsupported = (): Promise<never> => Promise.reject(new NotSupportedError("service control on the dev host"));
 
-export const devService: ServiceControl = {
+const devService: ServiceControl = {
   install: unsupported,
   uninstall: unsupported,
   start: unsupported,

@@ -20,7 +20,7 @@ export type PageResult = {
 };
 
 /** The dashboard password as the pages see it. */
-export type PageAuth = {
+type PageAuth = {
   passwords: PasswordStore;
   limit: LoginLimit;
   /** The address the request came from (the sign-in limit counts per address). */

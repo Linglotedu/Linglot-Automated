@@ -18,7 +18,7 @@ export function copyWindow(set: WeeklyPlanSettings, now: Date): { monday: string
 }
 
 /** The holidays (setting `holidays`) that touch the week of `monday`: "Tết Dương lịch (01/01)". */
-export function holidaysIn(set: WeeklyPlanSettings, monday: string): string[] {
+function holidaysIn(set: WeeklyPlanSettings, monday: string): string[] {
   const sunday = addDays(monday, 6);
   return set.holidays.flatMap((h) => {
     const [d, m, y] = h.from.split("/") as [string, string, string?];

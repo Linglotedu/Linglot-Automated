@@ -37,9 +37,9 @@ const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"])
 /** Family threads: the student's private group and a 1-1 class group. */
 const FAMILY_KINDS = new Set(["private", "one_to_one"]);
 /** Kinds handed in as a result screenshot (scores-capture reads the score); the others are pages. */
-export const SCREEN_KINDS: readonly AssignmentKind[] = ["k12", "shadowing"];
+const SCREEN_KINDS: readonly AssignmentKind[] = ["k12", "shadowing"];
 /** Kinds handed in as pages, in the order the rules prefer when two are equally near ("workbook photos on/after the session"). */
-export const PAGE_KINDS: readonly AssignmentKind[] = ["workbook", "notebook", "workbook_fix", "writing_fix", "summary", "supplementary", "test"];
+const PAGE_KINDS: readonly AssignmentKind[] = ["workbook", "notebook", "workbook_fix", "writing_fix", "summary", "supplementary", "test"];
 const KIND_ORDER: readonly AssignmentKind[] = [...PAGE_KINDS, ...SCREEN_KINDS];
 
 /** How sure the rules are, by what they saw. Below `minConfidence` (0.7) the vision tier decides when there is a choice. */
@@ -116,7 +116,7 @@ export const captionKind = (text: string | undefined): AssignmentKind | undefine
 const unclearBook = (text: string | undefined): boolean => text !== undefined && correctionsSaid(text) && kindsIn(text).length === 0;
 
 /** A phone screenshot rather than a photo of paper, by its file name ("Screenshot_…", "ảnh chụp màn hình"). */
-export function looksLikeScreenshot(atts: AttachmentRef[]): boolean {
+function looksLikeScreenshot(atts: AttachmentRef[]): boolean {
   return atts.some((a) => a.name !== undefined && /screen\s?shot|chup man hinh|^scr[_-]/u.test(foldVi(a.name)));
 }
 
@@ -132,7 +132,7 @@ function previousIsoWeek(isoWeek: string): string {
  * `earlier`: also last week's, for the vision tier alone, which may see that the pages are plainly that week's; such work
  * counts as late and never makes that week done.
  */
-export function openAssignments(ctx: Ctx, classId: string, at: Date, o: { earlier?: boolean } = {}): Assignment[] {
+function openAssignments(ctx: Ctx, classId: string, at: Date, o: { earlier?: boolean } = {}): Assignment[] {
   const now = isoWeekVn(at);
   const weeks = o.earlier === true ? [previousIsoWeek(now), now] : [now];
   return weeks.flatMap((w) => ctx.pack.weeks.assignments(classId, w));
@@ -148,7 +148,7 @@ function nearest(list: Assignment[], at: Date): Assignment[] {
  * `mayBeScreen`: no caption and no screenshot-style file name, while a TAK12 or shadowing result is still open for the
  * student. The photo could be that screenshot as easily as a page, so the vision tier decides whatever the confidence.
  */
-export type Guess = { kind?: AssignmentKind; kindNamed: boolean; assignment?: Assignment; confidence: number; options: Assignment[]; mayBeScreen?: boolean };
+type Guess = { kind?: AssignmentKind; kindNamed: boolean; assignment?: Assignment; confidence: number; options: Assignment[]; mayBeScreen?: boolean };
 
 /**
  * The rules' reading (feature design §4.1, cheapest first): a caption naming the kind (a TAK12 or shadowing result, "vở",

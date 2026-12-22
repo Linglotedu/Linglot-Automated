@@ -10,7 +10,7 @@ import { CLASS_ID_PATTERN } from "../../src/class-id.js";
  * - `excused`: absent with a reason or leave ("Minh vắng có phép", "Lan nghỉ vì ốm"): nobody is written to.
  * - `joined`: the child arrived ("Minh vào rồi", "Minh đã vào lớp").
  */
-export type AttendanceEntry = { status: "notify" | "excused" | "joined"; names: string[]; classCode?: string };
+type AttendanceEntry = { status: "notify" | "excused" | "joined"; names: string[]; classCode?: string };
 
 type Tok = { raw: string; f: string };
 

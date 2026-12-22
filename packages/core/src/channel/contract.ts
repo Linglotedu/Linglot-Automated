@@ -3,7 +3,7 @@ import type { Channel, IncomingEvent, MessageRef } from "./channel.js";
 /** `skipped` means the check was not verified (it is not a pass). */
 export type CheckResult = { id: string; ok: boolean; detailVi: string; skipped?: boolean };
 
-export type ChannelContractOptions = {
+type ChannelContractOptions = {
   /** True only for a channel that may post to `testThreadId` (never a production group). */
   canSend: boolean;
   testThreadId?: string;

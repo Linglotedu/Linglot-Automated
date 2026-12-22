@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import { EN_MARKER, parseNote, splitNoteBody, VI_MARKER, type Note, type NoteKind } from "./repo-checks/changes.js";
 
 /** Section headings of the release body, in the order they appear ("Thay đổi lõi" first: Tri reads those first). */
-export const HEADINGS: Record<NoteKind, string> = {
+const HEADINGS: Record<NoteKind, string> = {
   core: "Thay đổi lõi",
   feature: "Tính năng mới",
   fix: "Sửa lỗi",
@@ -13,7 +13,7 @@ export const HEADINGS: Record<NoteKind, string> = {
 };
 
 /** The same headings in English, for the English part of the release body. */
-export const HEADINGS_EN: Record<NoteKind, string> = {
+const HEADINGS_EN: Record<NoteKind, string> = {
   core: "Core changes",
   feature: "New features",
   fix: "Fixes",
@@ -47,7 +47,7 @@ export function renderNotes(notes: Note[]): string {
 }
 
 /** Change notes added after `sinceTag` (all of history when there is none), oldest first. */
-export function notesSince(sinceTag: string | undefined): Note[] {
+function notesSince(sinceTag: string | undefined): Note[] {
   const range = sinceTag ? [`${sinceTag}..HEAD`] : [];
   const files = execFileSync("git", ["-c", "core.quotePath=false", "log", "--diff-filter=A", "--name-only", "--format=", "--reverse", ...range, "--", "changes/*.md"], { encoding: "utf8" })
     .split("\n")

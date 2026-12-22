@@ -10,7 +10,7 @@ import { ADMIN_PASSWORD_FILE as PASSWORD_FILE, ADMIN_RESET_CODE_FILE as RESET_CO
 export { ADMIN_PASSWORD_FILE as PASSWORD_FILE, ADMIN_RESET_CODE_FILE as RESET_CODE_FILE } from "@linglot/core";
 export const SESSION_COOKIE = "lgl_session";
 export const MIN_PASSWORD = 8;
-export const MAX_PASSWORD = 200;
+const MAX_PASSWORD = 200;
 /** A session lasts 30 days; changing the password ends every session at once. */
 export const SESSION_MS = 30 * 24 * 3600_000;
 /** A reset code printed on the machine is good for 15 minutes, once. */
@@ -162,7 +162,7 @@ export function addressKey(address: string): string {
 }
 
 /** A shared token bucket: `burst` attempts at once, refilled at `perMinute`. Empty means everyone waits a moment. */
-export class TokenBucket {
+class TokenBucket {
   private tokens: number;
   private at: number | undefined;
   constructor(private readonly perMinute: number, private readonly burst: number) {
@@ -181,7 +181,7 @@ export class TokenBucket {
 }
 
 /** The key all new addresses share once the table is full: they are throttled together, never refused outright. */
-export const OVERFLOW_KEY = "overflow";
+const OVERFLOW_KEY = "overflow";
 
 /**
  * The limits on sign-in attempts. This is the chosen trade-off, kept as it is on purpose:

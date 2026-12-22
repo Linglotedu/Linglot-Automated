@@ -101,7 +101,7 @@ export const FACETS = ["nickname", "address", "parent", "answers", "dialect", "a
 /** What is known of a person. `other`: anything else that helps recognise or talk to them (never shown in a family thread). */
 export type Facet = (typeof FACETS)[number];
 export type Stored = { change: Change; before?: unknown; had: boolean };
-export type MemoryValue = { setting?: string; changes?: Stored[]; facet?: Facet; pausedStudent?: { classId: string; name: string }; /** What someone said that a tool could not act on yet: which tool. */ waits?: { action: string } };
+type MemoryValue = { setting?: string; changes?: Stored[]; facet?: Facet; pausedStudent?: { classId: string; name: string }; /** What someone said that a tool could not act on yet: which tool. */ waits?: { action: string } };
 /** Who said it: the higher one wins. */
 export type Authority = "management" | "gv" | "ta" | "self";
 export const RANK: Record<Authority, number> = { management: 3, gv: 2, ta: 1, self: 0 };

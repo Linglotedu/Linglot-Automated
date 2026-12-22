@@ -22,9 +22,9 @@ import { CLASS, CONTROL, COORDINATOR, MAIN, MEMBERS, OWNER, STAFF_GROUP, STUDENT
  */
 
 const MONDAY = vnDate(2026, 12, 21);
-export const PILOT_PARTS: PilotPart[] = [t1, t2, t3, t4, t5, t6, t7, t8, t9, t10];
+const PILOT_PARTS: PilotPart[] = [t1, t2, t3, t4, t5, t6, t7, t8, t9, t10];
 
-export type PilotReport = { checks: (DayCheck & { task: string })[]; sent: number; familySent: number; simulationOnlyVi: string[]; ok: boolean };
+type PilotReport = { checks: (DayCheck & { task: string })[]; sent: number; familySent: number; simulationOnlyVi: string[]; ok: boolean };
 
 class PilotRoster implements RosterSource {
   read(): Promise<RosterEntry[]> {

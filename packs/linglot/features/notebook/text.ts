@@ -34,7 +34,7 @@ export function scrub(text: string, names: readonly string[]): string {
 }
 
 /** Who may change what this way cannot: told to the person who asked. */
-export type Forbidden = { topic: string; who: Bi };
+type Forbidden = { topic: string; who: Bi };
 const PAGE: Bi = { vi: "ban quản lý đổi trên Bảng điều khiển", en: "the management changes it on the dashboard" };
 const BUILDER: Bi = { vi: "Trí đổi", en: "Tri changes it" };
 

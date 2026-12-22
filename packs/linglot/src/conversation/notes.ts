@@ -10,11 +10,11 @@ import type { LinglotServices } from "../services.js";
  */
 
 /** The prompt file (`prompts/note-match.v1.md`) the fast tier reads. */
-export const NOTE_MATCH_PROMPT = "note-match";
+const NOTE_MATCH_PROMPT = "note-match";
 /** A pick below this is no answer: the question goes to a person as before. */
-export const NOTE_MIN_CONFIDENCE = 0.8;
+const NOTE_MIN_CONFIDENCE = 0.8;
 /** At most this many notes are offered to the model at once. */
-export const MAX_NOTE_OPTIONS = 30;
+const MAX_NOTE_OPTIONS = 30;
 const NONE = "none";
 /** The feature that keeps the notes; while it is off, no note answers anyone. */
 const NOTES_FEATURE = "knowledge-notes";
@@ -23,7 +23,7 @@ const NOTES_FEATURE = "knowledge-notes";
  * The notes offered to the matcher: the class's own first, then its level's, then the whole centre's; the newest first
  * within each; at most `MAX_NOTE_OPTIONS`.
  */
-export function noteCandidates(notes: Note[]): Note[] {
+function noteCandidates(notes: Note[]): Note[] {
   const rank = (n: Note): number => (n.scope.classId !== undefined ? 0 : n.scope.level !== undefined ? 1 : 2);
   return [...notes].sort((a, b) => rank(a) - rank(b) || b.id - a.id).slice(0, MAX_NOTE_OPTIONS);
 }

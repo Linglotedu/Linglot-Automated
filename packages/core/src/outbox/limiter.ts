@@ -5,7 +5,7 @@ import type { OutboxPurpose } from "./outbox.js";
 import { REPLY_GAP_MS, type OutboxSettings } from "./settings.js";
 
 export type Audience = "family" | "staff" | "control";
-export type LimitVerdict = { ok: true } | { ok: false; retryAt: Date; reason: string };
+type LimitVerdict = { ok: true } | { ok: false; retryAt: Date; reason: string };
 
 const MINUTE_MS = 60_000;
 const KEEP_DAYS = 3;

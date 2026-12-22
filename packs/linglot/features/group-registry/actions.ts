@@ -27,7 +27,7 @@ async function exclusive<T>(ctx: Ctx, name: string, busy: Bi, fn: () => Promise<
   }
 }
 
-export const syncAction = staffTool(defineAction({
+const syncAction = staffTool(defineAction({
   id: "registry.sync",
   feature: FEATURE_ID,
   description: { vi: "Xem lại các nhóm Zalo {{me}} đang ở trong, để nhận ra nhóm mới hoặc nhóm vừa đổi tên. Dùng khi vừa thêm {{me}} vào nhóm, vừa đổi tên nhóm.", en: "Looks through the Zalo groups I am in, to recognise new or renamed ones. For when I was just added to a group or a group was renamed." },
@@ -48,7 +48,7 @@ export const syncAction = staffTool(defineAction({
   },
 }));
 
-export const listUnmatchedAction = staffTool(defineAction({
+const listUnmatchedAction = staffTool(defineAction({
   id: "registry.listUnmatched",
   feature: FEATURE_ID,
   description: { vi: "Các nhóm Zalo {{me}} chưa biết là của lớp nào hay của bạn nào. Chỉ đọc.", en: "The Zalo groups I cannot place with a class or a student yet. Read-only." },
@@ -65,7 +65,7 @@ export const listUnmatchedAction = staffTool(defineAction({
 const namesOf = (ctx: Ctx, classId: string): string[] => ctx.pack.students.list(classId).map((s) => s.name);
 
 /** "lớp B2.2 có những bạn nào": the names, read from the class's file first when he has none yet. */
-export const showRosterAction = staffTool(defineAction({
+const showRosterAction = staffTool(defineAction({
   id: "class.students",
   feature: FEATURE_ID,
   description: {
@@ -90,7 +90,7 @@ export const showRosterAction = staffTool(defineAction({
   },
 }));
 
-export const importRosterAction = staffTool(defineAction({
+const importRosterAction = staffTool(defineAction({
   id: "registry.importRoster",
   feature: FEATURE_ID,
   grounded: ["classId"],
@@ -129,7 +129,7 @@ export const importRosterAction = staffTool(defineAction({
   },
 }));
 
-export const applyRosterAction = defineAction({
+const applyRosterAction = defineAction({
   id: "registry.applyRoster",
   feature: FEATURE_ID,
   // A step of "nhập danh sách" (its rows come from the import), never a command of its own.
@@ -165,7 +165,7 @@ const MANAGEMENT = ["role:bql", "role:admin"] as const;
 const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
 const inTrial = (): ActionResult => notDone({ vi: "Sổ nhóm đang ở chế độ thử nên {{me}} chưa làm được ạ.", en: "The group registry is in trial mode, so I cannot do this yet." }, { why: "sổ nhóm đang ở chế độ thử", need: "bật tính năng sổ nhóm trên Bảng điều khiển" });
 
-export const addGroupsAction = staffTool(defineAction({
+const addGroupsAction = staffTool(defineAction({
   id: "registry.addGroups",
   feature: FEATURE_ID,
   description: {
@@ -188,7 +188,7 @@ export const addGroupsAction = staffTool(defineAction({
   },
 }));
 
-export const dropGroupAction = staffTool(defineAction({
+const dropGroupAction = staffTool(defineAction({
   id: "registry.dropGroup",
   feature: FEATURE_ID,
   description: {
@@ -205,7 +205,7 @@ export const dropGroupAction = staffTool(defineAction({
   run: (actx, a) => Promise.resolve(actx.mode === "shadow" ? inTrial() : saidOf(dropGroup(needCtx(actx), a.name, byOf(actx.requester)))),
 }));
 
-export const setGroupAction = staffTool(defineAction({
+const setGroupAction = staffTool(defineAction({
   id: "registry.setGroup",
   feature: FEATURE_ID,
   description: {
@@ -223,7 +223,7 @@ export const setGroupAction = staffTool(defineAction({
   run: (actx, a) => Promise.resolve(actx.mode === "shadow" ? inTrial() : saidOf(setGroup(needCtx(actx), { name: a.name, kind: a.kind, classId: a.classId, ...(a.student !== undefined ? { student: a.student } : {}) }, byOf(actx.requester)))),
 }));
 
-export const familyVoiceAction = staffTool(defineAction({
+const familyVoiceAction = staffTool(defineAction({
   id: "family.voice",
   feature: FEATURE_ID,
   description: {

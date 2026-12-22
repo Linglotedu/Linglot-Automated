@@ -39,7 +39,7 @@ export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEAT
 const groupOf = (p: Pending): string => p.detail.groupId ?? p.groupId;
 
 /** Open items of groups the bot is still in. */
-export function activeItems(ctx: Ctx): Pending[] {
+function activeItems(ctx: Ctx): Pending[] {
   return storeOf(ctx).openItems().filter((p) => ctx.directory.group(groupOf(p))?.active === true);
 }
 
@@ -81,7 +81,7 @@ export async function refreshMembers(ctx: Ctx, group: GroupRecord, studentName: 
  * every private group needs one: about 100 groups would be some 200 calls in a few seconds on the production account,
  * which risks it being flagged. A few per look (every 10 minutes) spreads them over hours.
  */
-export const MEMBER_REFRESHES_PER_LOOK = 2;
+const MEMBER_REFRESHES_PER_LOOK = 2;
 
 /** Re-reads the members of at most `limit` private groups whose size changed since the last look; the rest wait for the next look. */
 export async function refreshChangedMembers(ctx: Ctx, limit = MEMBER_REFRESHES_PER_LOOK): Promise<number> {
@@ -109,7 +109,7 @@ export async function refreshChangedMembers(ctx: Ctx, limit = MEMBER_REFRESHES_P
 
 // --- sync ---------------------------------------------------------------------------------------------------------
 
-export type SyncReport =
+type SyncReport =
   | { skipped: Bi }
   | { total: number; created: number; renamed: number; deactivated: number; reactivated: number; byKind: Record<string, number>; open: number };
 
@@ -483,7 +483,7 @@ export function listUnmatched(ctx: Ctx): Bi {
 
 // --- rosters ------------------------------------------------------------------------------------------------------
 
-export type RosterRun =
+type RosterRun =
   | { status: "not-configured"; message: Bi }
   | { status: "empty"; message: Bi }
   | { status: "first"; message: Bi }

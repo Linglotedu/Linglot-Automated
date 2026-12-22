@@ -9,7 +9,7 @@ export class DbAccessError extends Error {
 }
 
 /** A prepared statement as a feature sees it: it can run, but it cannot reach the database behind it. */
-export type FeatureStatement = {
+type FeatureStatement = {
   run(...params: unknown[]): { changes: number; lastInsertRowid: number | bigint };
   get(...params: unknown[]): unknown;
   all(...params: unknown[]): unknown[];
@@ -72,7 +72,7 @@ function explain(db: Db, sql: string): ExplainRow[] {
   throw new DbAccessError("Too many parameters to check");
 }
 
-export type GuardOptions = {
+type GuardOptions = {
   /** Tables the feature owns: the ones its own migrations create. Exact names, lower case. */
   owned: ReadonlySet<string>;
   /** Prefix of the pack's tables, for a clearer message. */

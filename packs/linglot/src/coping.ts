@@ -39,7 +39,7 @@ function distance(a: string, b: string): number {
 }
 
 /** The classes whose code is closest to one that cannot exist, among those set up and those that have a Zalo group. */
-export function closestClasses(ctx: Ctx, code: string): string[] {
+function closestClasses(ctx: Ctx, code: string): string[] {
   const known = [...new Set([...ctx.pack.classes.list().map((c) => c.id), ...ctx.directory.activeGroups().flatMap((g) => (g.classId !== undefined && isPossibleClass(g.classId) ? [g.classId] : []))])];
   return known.map((id) => ({ id, far: distance(code, id) })).filter((x) => x.far <= 2).sort((a, b) => a.far - b.far || a.id.localeCompare(b.id)).slice(0, 3).map((x) => x.id);
 }

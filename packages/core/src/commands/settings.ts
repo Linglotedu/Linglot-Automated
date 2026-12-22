@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { SettingsRegistry } from "../settings/settings.js";
 
-export const commandSettingsSchema = z
+const commandSettingsSchema = z
   .object({
     /** How long an approval stays open before the command may be asked again. */
     approvalHours: z.number().min(0.1),
@@ -18,7 +18,7 @@ export const commandSettingsSchema = z
   })
   .refine((s) => s.fuzzySuggest <= s.fuzzyConfident, { message: "fuzzySuggest must not be above fuzzyConfident", path: ["fuzzySuggest"] });
 export type CommandSettings = z.infer<typeof commandSettingsSchema>;
-export const COMMAND_SETTINGS_DEFAULTS: CommandSettings = {
+const COMMAND_SETTINGS_DEFAULTS: CommandSettings = {
   approvalHours: 24, fuzzyConfident: 0.8, fuzzySuggest: 0.6, suggestionMinutes: 10,
   naturalLanguage: true, naturalTimeoutMs: 90_000,
 };

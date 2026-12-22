@@ -33,7 +33,7 @@ const cleanMime = (m: string): string => {
 };
 
 /** What the file is, by its first bytes: the server's label is only believed when they say nothing (Zalo says "image/jpg", or nothing useful). */
-export function mimeOf(bytes: Uint8Array, label: string): string {
+function mimeOf(bytes: Uint8Array, label: string): string {
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.byteLength, 16));
   const text = b.toString("latin1");
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";

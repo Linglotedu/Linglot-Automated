@@ -9,9 +9,9 @@ export type Migration = {
   sql: string;
 };
 
-export type MigrationFailure = { owner: string; id: string; error: Error };
+type MigrationFailure = { owner: string; id: string; error: Error };
 
-export type MigrateOptions = {
+type MigrateOptions = {
   /** Application order of owners: core, ai, pack:<id>, then features in load order. Unknown owners go last, alphabetically. */
   ownerOrder: string[];
   /** Source of the `applied_at` timestamp. */
@@ -20,7 +20,7 @@ export type MigrateOptions = {
   beforeFirst?: () => void;
 };
 
-export type MigrateResult = {
+type MigrateResult = {
   /** "owner/id" of every migration applied by this call, in order. */
   applied: string[];
   /** Failed migrations; each one rolled back alone and the rest of its owner was skipped. */

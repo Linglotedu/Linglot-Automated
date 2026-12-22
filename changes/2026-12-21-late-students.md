@@ -1,6 +1,0 @@
----
-kind: feature
----
-Vinh đọc tin điểm danh của giáo viên trong nhóm GV LINGLOT ONLINE ("B2.11 vắng Minh ạ", "An vào muộn ạ") và nhắn ngay vào nhóm riêng của em đó, kèm link học hôm nay, với em có nhóm riêng đã bật. Vinh không bao giờ viết vào GV LINGLOT ONLINE. Em có phép, "đủ ạ" hay tin về việc khác thì không nhắn. Tên không chắc (hai bạn cùng tên, hay không có trong lớp) thì Vinh hỏi nhóm giáo viên của lớp, không đoán. Giáo viên báo "vào rồi", hoặc em nói đang vào, thì dừng; gia đình trả lời lý do, hoặc 10 phút không ai trả lời, thì báo nhóm giáo viên một lần. Tính năng bắt đầu ở chế độ nháp.
-<!-- en -->
-Vinh reads the teachers' attendance lines in GV LINGLOT ONLINE ("B2.11 vắng Minh ạ", "An vào muộn ạ") and writes at once in that student's private group with today's lesson link, for students whose private group is switched on. He never writes in GV LINGLOT ONLINE. A student with leave, "đủ ạ" or talk about anything else gets nothing. A name he is not sure of (two students with the same name, or nobody in the class) is asked in the class's teacher group, never guessed. A teacher saying "vào rồi", or the student saying they are joining, stops it; a reason from the family, or 10 minutes without an answer, is passed to the teacher group once. The feature starts in shadow mode.

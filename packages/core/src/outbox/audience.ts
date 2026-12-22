@@ -2,7 +2,7 @@ import type { ThreadKind } from "../channel/channel.js";
 import type { Directory } from "../directory/directory.js";
 import type { Audience } from "./limiter.js";
 
-export type AudienceDeps = {
+type AudienceDeps = {
   directory: Pick<Directory, "group" | "rolesOf">;
   /** Roles that make a direct-message recipient staff (`outbox.staffRoles`). */
   staffRoles: () => string[];

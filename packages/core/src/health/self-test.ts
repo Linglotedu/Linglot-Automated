@@ -122,12 +122,12 @@ export function migrateDatabase(db: Db, o: LoadPackOptions): MigrationRun {
 /** An override of a feature or setting this version no longer has: ignored, and no reason to refuse an update. */
 const OVER_AND_DONE: ReadonlySet<string> = new Set(["unknown-scope", "unknown-path"]);
 
-export type SelfTestRunOptions = LoadPackOptions & {
+type SelfTestRunOptions = LoadPackOptions & {
   /** The data folder whose machine config, overrides and database are checked. Without it only the pack is checked. */
   dataDir?: string;
 };
 
-export type SelfTestRun = {
+type SelfTestRun = {
   ok: boolean;
   linesVi: string[];
   report: SelfTestReport;

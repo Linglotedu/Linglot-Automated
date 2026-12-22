@@ -6,17 +6,17 @@
  */
 
 /** One item's verdict as the GV gives it, with the answer to show beside it when given ("đáp án là went"). */
-export type ItemChange = { kind: "item"; exercise?: string; item: string; verdict: "right" | "wrong"; key?: string };
+type ItemChange = { kind: "item"; exercise?: string; item: string; verdict: "right" | "wrong"; key?: string };
 /** The GV's own score for the work (0–10). */
-export type ScoreChange = { kind: "score"; score: number };
+type ScoreChange = { kind: "score"; score: number };
 /** A whole exercise: it was set (what was left blank is wrong), or it was not (nothing of it counts). */
-export type ExerciseChange = { kind: "exercise"; exercise: string; set: boolean };
+type ExerciseChange = { kind: "exercise"; exercise: string; set: boolean };
 export type Change = ItemChange | ScoreChange | ExerciseChange;
 /** The changes for one student, as typed: `name` is absent when the text names nobody (a reply to a page). */
-export type CorrectionEntry = { name?: string; changes: Change[] };
-export type ParsedCorrections = { ok: true; classId?: string; entries: CorrectionEntry[] } | { ok: false; bad: string[] };
+type CorrectionEntry = { name?: string; changes: Change[] };
+type ParsedCorrections = { ok: true; classId?: string; entries: CorrectionEntry[] } | { ok: false; bad: string[] };
 
-export const MAX_CORRECTION = 600;
+const MAX_CORRECTION = 600;
 const MAX_PIECE = 160;
 
 /** A class code at the start ("B2.2: …"), folded. */

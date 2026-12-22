@@ -8,8 +8,8 @@ import { studentAmong, whichStudent } from "../../src/student-person.js";
 import { maySeeClass, visibleClasses } from "../../src/visible-classes.js";
 import { FEATURE_ID, flagLine, overviewText, TYPE_TEXT, type Ctx } from "./engine.js";
 
-export const REMIND_APPLY = "flag.reminded.apply";
-export const CLOSE_APPLY = "flag.close.apply";
+const REMIND_APPLY = "flag.reminded.apply";
+const CLOSE_APPLY = "flag.close.apply";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 /**
@@ -156,7 +156,7 @@ const applyArgs = z.object({
 });
 type ApplyArgs = z.infer<typeof applyArgs>;
 
-export const remindApplyAction = defineAction({
+const remindApplyAction = defineAction({
   id: REMIND_APPLY,
   feature: FEATURE_ID,
   args: applyArgs,
@@ -184,7 +184,7 @@ export const remindApplyAction = defineAction({
   },
 });
 
-export const closeApplyAction = defineAction({
+const closeApplyAction = defineAction({
   id: CLOSE_APPLY,
   feature: FEATURE_ID,
   args: applyArgs,
@@ -233,7 +233,7 @@ async function stepRun(actx: ActionCtx, a: StepArgs, apply: string): Promise<Act
   return saidBy(out);
 }
 
-export const remindedAction = staffTool(defineAction({
+const remindedAction = staffTool(defineAction({
   id: "flag.reminded",
   feature: FEATURE_ID,
   description: {
@@ -257,7 +257,7 @@ export const remindedAction = staffTool(defineAction({
   run: (actx, a: StepArgs) => stepRun(actx, a, REMIND_APPLY),
 }));
 
-export const closeAction = staffTool(defineAction({
+const closeAction = staffTool(defineAction({
   id: "flag.close",
   feature: FEATURE_ID,
   description: {

@@ -11,7 +11,7 @@ export type MemberRow = {
   confidence: number; evidence_source: string; evidence_detail: string; evidence_at: string;
 };
 
-export type RoleRow = { role: string; class_id: string };
+type RoleRow = { role: string; class_id: string };
 
 /** SQL for the directory tables. No rules live here. */
 export class DirectoryRepo {

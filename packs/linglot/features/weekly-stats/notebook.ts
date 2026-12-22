@@ -10,7 +10,7 @@ import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { Ctx, StatsArgs } from "./engine.js";
 import type { WeeklyStatsSettings } from "./settings.js";
 
-export const NOTEBOOK_PROMPT = "best-notebook";
+const NOTEBOOK_PROMPT = "best-notebook";
 const lookSchema = z.object({ readable: z.boolean(), complete: z.number().min(0).max(10), neat: z.number().min(0).max(10), personal: z.boolean() });
 /** A page is shown to the class only when it is at least this full and this neat. */
 const LEAST = 7;

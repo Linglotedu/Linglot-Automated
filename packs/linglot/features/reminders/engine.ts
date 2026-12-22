@@ -30,7 +30,7 @@ export function ledgerOf(ctx: Ctx): StepLedger {
 export const soonKey = (sessionId: string): string => `soon:${sessionId}`;
 
 /** The reminder before a session: `soonBeforeMin` minutes before it, until it starts. */
-export function soonWindow(set: RemindersSettings, s: Pick<SessionRecord, "startAt">): { dueAt: Date; until: Date } {
+function soonWindow(set: RemindersSettings, s: Pick<SessionRecord, "startAt">): { dueAt: Date; until: Date } {
   return { dueAt: new Date(s.startAt.getTime() - set.soonBeforeMin * MIN), until: s.startAt };
 }
 

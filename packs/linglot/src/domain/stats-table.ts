@@ -35,7 +35,7 @@ export const namesOf = (kinds: readonly StatKind[]): Bi => ({ vi: kinds.map((k) 
 /** Who can fill a blank: the teacher who has not marked it, or the result page nobody has sent yet. */
 export type Owner = "teacher" | ImportSource;
 
-export const zCell = z.object({
+const zCell = z.object({
   /**
    * `mark`: a result; `done`: handed in, and nothing to mark; `partial`: a person wrote that some of it is missing; `missing`:
    * not done; `handed`: received and not marked; `waiting`: nothing known yet; `excused`: not asked of this student; `text`: a

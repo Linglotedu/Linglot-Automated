@@ -10,7 +10,7 @@ type Row = { id: string; book_id: string; page: number; version: number; items_j
 export type SolvedKey = AnswerKey & { cut: boolean };
 
 /** A correction of a solved key: as for a teacher's key, or an answer that turned out wrong with no better one given. */
-export type SolvedChange = KeyItemChange | { kind: "reject"; exercise: string; item: string; answer: string };
+type SolvedChange = KeyItemChange | { kind: "reject"; exercise: string; item: string; answer: string };
 
 /** Who made a solved key. Never a person: nobody approved it. */
 const SELF = "vinh";

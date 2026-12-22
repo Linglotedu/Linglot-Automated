@@ -33,7 +33,7 @@ export type GroupRecord = {
   confirmed: boolean;
 };
 
-export type MemberRecord = {
+type MemberRecord = {
   groupZaloId: string;
   personZaloId: string;
   role: Role;
@@ -43,7 +43,7 @@ export type MemberRecord = {
   confirmed: boolean;
 };
 
-export type Classification = {
+type Classification = {
   kind: GroupKind;
   classId?: string;
   subjectId?: string;
@@ -51,7 +51,7 @@ export type Classification = {
   evidence: Evidence;
 };
 
-export type DirectoryLogger = { warn(obj: Record<string, unknown>, msg?: string): void };
+type DirectoryLogger = { warn(obj: Record<string, unknown>, msg?: string): void };
 
 /** "GV- MINH ANH 1-1", "gv Minh Anh": a teachers' group by its name, whatever it was once taken for. */
 export const namedForTeachers = (name: string): boolean => /^\s*(?:gv|giao vien)(?![\p{L}\p{N}])/iu.test(foldVi(name));
