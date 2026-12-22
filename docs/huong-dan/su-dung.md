@@ -161,7 +161,7 @@ Cứ nhắn như nói với người: có dấu hay không, tiếng Việt, gi�
 
 ## Bảng điều khiển
 
-Bấm đúp biểu tượng **Bảng điều khiển Linglot** trên màn hình nền. Thanh menu có **Trạng thái**, **Zalo**, **Tính năng**, **Sổ tay**, **Cài đặt**, **Bảo trì**; góc phải chọn ngôn ngữ trang.
+Bấm đúp biểu tượng **Bảng điều khiển Linglot** trên màn hình nền. Thanh menu có **Trạng thái**, **Zalo**, **Tính năng**, **Sách**, **Sổ tay**, **Cài đặt**, **Bảo trì**; góc phải chọn ngôn ngữ trang.
 
 ### Trang Trạng thái
 
@@ -181,9 +181,10 @@ Khung **Cho Vinh bắt đầu** ở trên cùng: nút **Bắt đầu** bật m�
 - **Sửa cài đặt** (phần Nâng cao): giờ nhắc, giờ đăng thống kê… sửa ô rồi bấm **Lưu** ở đúng dòng. Giới hạn gửi tin và giờ im lặng cần gõ thêm `THAY DOI`; dòng "Chỉ xem" thì nhờ Tri. Nút **Đặt lại** đưa về mặc định.
 - **Ngôn ngữ**: tin cho nhóm vận hành, thầy cô, gia đình, mỗi loại chọn Tiếng Việt (mặc định), Tiếng Anh hoặc Song ngữ. Trả lời một người thì Vinh dùng thứ tiếng người đó vừa viết.
 
-### Trang Zalo và trang Sổ tay
+### Trang Zalo, trang Sách và trang Sổ tay
 
 - **Zalo**: tình trạng kết nối, và khung gửi một tin với tên Vinh vào nhóm vận hành, nhóm thử nghiệm hoặc cho một người trong ban quản lý.
+- **Sách**: tải sách PDF lên một lần, chọn lớp dùng, xem từng trang, xem đáp án đã lưu, đổi tên, xóa. Vinh mở đúng trang ở đây khi bài chỉ có câu trả lời.
 - **Sổ tay**: câu Vinh đang chờ trả lời, những điều Vinh nhớ (bỏ, sửa được), và việc Vinh chưa làm được kèm nút "Chép cho người làm phần mềm".
 
 ## Dừng Vinh, tắt một tính năng
