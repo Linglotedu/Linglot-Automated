@@ -85,6 +85,16 @@ describe("a class's link", () => {
     expect((await troubleText({ google }, CLASS, "no-access")).text.vi).toContain("vinh@example.com");
   });
 
+  it("of a class with no teacher group: what is unclear in it goes to the operations group, once", async () => {
+    await start();
+    t.channel.groups = t.channel.groups.slice(0, 1);
+    sheets.sheets.one!["KẾ HOẠCH"] = plan(1).map((r) => r.map((c) => c.replace("BUỔI 2", "BUỔI 5")));
+    await link("one");
+    await passTo(t, vnDate(2026, 12, 21, 10, 30));
+    await t.flush();
+    expect(t.channel.sent.filter((m) => m.threadId === CONTROL && (m.text ?? "").includes("chưa biết nhắn thầy cô nào"))).toHaveLength(1);
+  });
+
   it("replaced by another takes the old plan and what he had worked out with it, never what a person said", async () => {
     await start();
     await run("registry.sync", {});
