@@ -161,7 +161,7 @@ describe("pipeline", () => {
   });
 
   it("also works in the test group and in a DM from staff, and strips a leading name", async () => {
-    say({ threadId: TEST, msgId: "m1", text: "trạng thái" });
+    say({ threadId: TEST, msgId: "m1", text: "trạng thái", mentions: ["fake-account"] });
     say({ threadId: "bql1", threadKind: "user", msgId: "m2", text: "Linglot, Trạng thái" });
     await settle(60_000);
     expect(ran).toEqual(["status", "status"]);
@@ -211,11 +211,11 @@ describe("pipeline", () => {
     await settle();
     expect(out.status).toBe("awaiting_confirmation");
     say({ msgId: "a1", text: `${out.askCode as string} ok` });
-    say({ msgId: "a2", text: "ok" }); // not an answer (the code is missing, the thread is a group): an ordinary "ok" intent
+    say({ msgId: "a2", text: "ok" }); // not an answer (the code is missing, the thread is a group), and said to nobody
     await settle();
     expect(asks.result(out.askId as string).outcome).toBe("approved");
     expect(seen).toEqual(["a2"]);
-    expect(ran).toEqual(["ok"]);
+    expect(ran).toEqual([]);
   });
 
   it("keeps running the intent when an observer throws", async () => {

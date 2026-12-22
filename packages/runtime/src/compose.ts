@@ -9,7 +9,7 @@ import {
   TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
-  type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type Mode, type OutgoingMessage, type PackDef, type Platform, type SentRef, vnDate, vnParts
+  type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type Mode, type OutgoingMessage, type PackDef, type Platform, type SentRef
 } from "@linglot/core";
 import { AI_PROMPTS_DIR, aiMigrations, createAiGateway, registerAiSettings } from "@linglot/ai";
 import { KNOWN_SECRET_NAMES, type Host } from "@linglot/host";
@@ -540,13 +540,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       enabled: () => commandSettings().naturalLanguage,
       timeoutMs: () => commandSettings().naturalTimeoutMs,
       knownClass: (code) => theDb2.prepare("SELECT 1 FROM dir_groups WHERE class_id = ? LIMIT 1").get(code) !== undefined,
-      // Following a talk needs the stronger model; when 70 % of the day's AI money is spent, the light one goes on alone.
-      strong: () => {
-        const cap = (settings.effective<{ dailyUsd?: number }>("ai").dailyUsd ?? 0) * 0.7;
-        const p = vnParts(clock.now());
-        const spent = (theDb2.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS n FROM ai_calls WHERE at >= ?").get(vnDate(p.y, p.m, p.d, 0, 0).toISOString()) as { n: number }).n;
-        return spent < cap;
-      },
       ...(o.pack.conversation?.keepWith ? { keepWith: o.pack.conversation.keepWith } : {}),
       ...(o.pack.conversation?.checkFamilyReply ? { familyCheck: o.pack.conversation.checkFamilyReply } : {}),
       record: (r) => {

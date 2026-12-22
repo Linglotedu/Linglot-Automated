@@ -14,6 +14,10 @@ import {
 import { createHost } from "@linglot/host";
 import { acquireBotLock, BotLockedError, BotRefusedError, BotStartError, compose, DB_BROKEN_VI, FakeLauncherLink, startFailureVi, type Bot } from "@linglot/runtime";
 import { FakeAi, FakeChannel, FakeClock } from "@linglot/testkit";
+import { calls, hears } from "@linglot/testkit/test-bot";
+
+/** The model as these tests need it: "trạng thái" and "việc chậm" are the two fixture actions. */
+const thinking = (): FakeAi => new FakeAi().reply(hears(/trang thai/), calls("fixture-status/status")).reply(hears(/viec cham/), calls("fixture-status/slow"));
 import { FakeAdminClient, type AdminClient } from "./cli/admin-client.js";
 import { devCoreFolder, type CliEnv } from "./cli/env.js";
 import { CHECK_REFUSAL_VI } from "./cli/check.js";
@@ -37,12 +41,12 @@ const statusFeature: FeatureDef = defineFeature({
   settings: { schema: z.object({ replyAt: z.string().regex(/^\d\d:\d\d$/) }), defaults: { replyAt: "08:00" } },
   actions: [
     defineAction({
-      id: "fixture-status/status", feature: "fixture-status", args: z.object({}), permission: ["role:bql"],
+      id: "fixture-status/status", feature: "fixture-status", args: z.object({}), permission: ["role:bql"], readOnly: true, noConfirm: true,
       idempotencyKey: () => "status-once",
       run: () => Promise.resolve({ messageVi: "Bot vẫn chạy tốt." }),
     }),
     defineAction({
-      id: "fixture-status/slow", feature: "fixture-status", args: z.object({}), permission: ["role:bql"],
+      id: "fixture-status/slow", feature: "fixture-status", args: z.object({}), permission: ["role:bql"], readOnly: true, noConfirm: true,
       idempotencyKey: () => "slow-once",
       run: async () => {
         slowStarted = true;
@@ -73,7 +77,7 @@ function writeMachine(yaml: string): void {
 
 async function makeBot(over: Partial<Parameters<typeof compose>[0]> = {}): Promise<Bot> {
   const bot = await compose({
-    dataDir: dir, root: dir, host: over.host ?? createHost(loadMachineConfig(dir), dir, { warn: () => {} }), channel, ai: new FakeAi(), clock, dryRun: false,
+    dataDir: dir, root: dir, host: over.host ?? createHost(loadMachineConfig(dir), dir, { warn: () => {} }), channel, ai: thinking(), clock, dryRun: false,
     pack: fixturePack, assetsRoot, fetchImpl: fakeFetch, launcher: new FakeLauncherLink(false), random: () => 0.5, ...over,
   });
   bots.push(bot);

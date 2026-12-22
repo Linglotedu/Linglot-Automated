@@ -481,7 +481,7 @@ export class Pipeline {
       const colleague = !isFamilyPlace(cls) && stranger !== "outsider" && this.d.conversation?.enabled() === true;
       // The control group is where the management works with him: whatever a colleague with a role writes there he reads, called
       // or not, and he stays silent when it is not for him. Elsewhere he waits to be called.
-      const works = colleague && cls === "control" && senderIsStaff && e.attachments.every((a) => a.kind === "link") && hasContent(e.text ?? "", me.names);
+      const works = colleague && (cls === "control" || cls === "test") && senderIsStaff && e.attachments.every((a) => a.kind === "link") && hasContent(e.text ?? "", me.names);
       const toHim = e.threadKind === "user" || e.mentions.includes(meId) || e.quote?.senderId === meId || named;
       const open = isFamilyPlace(cls) ? undefined : offered !== undefined && offered.until > now && !this.pending.has(key) ? offered : (toHim ? this.offeredHere(e, cls, allowed) : undefined) ?? this.approvalHere(e, toHim);
       const said = mode ?? (asked.rule !== undefined || works || open?.approval !== undefined ? "followup" : undefined);

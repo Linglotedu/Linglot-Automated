@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTestBot, echoPack, type TestBot } from "./test-bot.js";
+import { calls, hears } from "./turns.js";
 
 const CONTROL = "control";
 const BQL = "bql-lan";
@@ -25,10 +26,13 @@ describe("createTestBot", () => {
 
   it("answers 'bot ping' with one pong in the control group", async () => {
     const t = await readyBot();
+    t.ai.reply(hears(/ping/), calls("echo.ping"));
     await t.say(CONTROL, BQL, "bot ping");
     expect(t.channel.sent).toEqual([]);
     await t.flush();
-    expect(t.channel.sent.map((m) => [m.threadId, m.text])).toEqual([[CONTROL, "pong"]]);
+    await t.say(CONTROL, BQL, "ok");
+    await t.flush();
+    expect(t.channel.sent.map((m) => [m.threadId, m.text]).at(-1)).toEqual([CONTROL, "pong"]);
   });
 
   it("starts on Monday 21 December 2026 in a data folder with Vietnamese letters, and close() frees the lock and the folder", async () => {

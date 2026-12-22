@@ -123,8 +123,6 @@ type ConversationDeps = {
   familyCheck?: (i: FamilyCheckInput) => string | undefined;
   /** The tool that keeps what a colleague told him, called with `{ text }`: used when he says he will remember and did not. */
   keepWith?: string;
-  /** May colleagues be answered by the stronger model now? Off when much of the day's AI money is gone; default yes. */
-  strong?: () => boolean;
   record?: (r: IntentLogRow) => void;
 };
 
@@ -445,7 +443,7 @@ export class Conversation {
     // A tool looked at the pages and says what is on them: they are not sent (and paid for) again.
     const i = results.some((r) => r.images !== undefined) ? { ...turn, images: [] } : turn;
     const input = { text: situationOf(i, this.d.clock.now(), results, notes), system: systemOf(i), ...(i.images.length > 0 ? { images: i.images } : {}) };
-    const opts = { tier: i.images.length > 0 || (this.d.strong?.() ?? true) ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "medium" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
+    const opts = { tier: i.images.length > 0 ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "medium" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
     const once = async (tier: "vision" | "writer"): Promise<TurnReply> => {
       let cancel: (() => void) | undefined;
       const ms = this.d.timeoutMs();
@@ -464,7 +462,7 @@ export class Conversation {
       return await once(opts.tier);
     } catch (err) {
       if (errorKind(err) !== "failed") throw err;
-      // The stronger model is not answering: a plainer answer is better than none. Pictures need it.
+      // The model is not answering: once more, the same tier.
       return await once(i.images.length > 0 ? "vision" : "writer");
     }
   }
