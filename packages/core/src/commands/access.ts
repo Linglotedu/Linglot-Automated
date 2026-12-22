@@ -99,7 +99,7 @@ export type PlaceFacts = { mapped?: boolean; ownClass?: boolean };
  *   A member nobody has placed yet (unknown) gets a "notice" and class facts (`classWide`), never a student's. In a class
  *   main group, a DM and the internal groups they stay as above.
  * - **Thread requests in one's own class** (`quietInThread`, reach "thread"): staff in a private or 1-1 group of
- *   a class they hold a role in (`at.ownClass`) run them there, quietly. In another class's group: redirect, as above.
+ *   a class they hold a role in (`at.ownClass`), and the management in any, run them there, quietly. In another class's group: redirect, as above.
  */
 export function placeVerdict(rank: Rank, place: Place, reach: Reach, flags: AccessFlags = {}, at: PlaceFacts = {}): Verdict {
   const family = isFamilyPlace(place);
@@ -114,13 +114,15 @@ export function placeVerdict(rank: Rank, place: Place, reach: Reach, flags: Acce
     if (family || (place === "dm" && ceiling === undefined)) return "silent";
     return "refuse";
   }
+  const quietHere = flags.quietInThread === true && reach === "thread" && at.mapped === true && THREAD_PLACES.includes(place);
   if (MANAGEMENT.includes(rank)) {
+    if (quietHere) return "run";
     return family ? "private" : "run";
   }
   if (STAFF.includes(rank)) {
     if (COMMAND_PLACES.includes(place)) return "run";
     if (place === "staff" || place === "teachers" || place === "dm") return small(reach) || flags.readOnly === true ? "run" : "redirect";
-    if (flags.quietInThread === true && reach === "thread" && at.mapped === true && at.ownClass === true && THREAD_PLACES.includes(place)) return "run";
+    if (quietHere && at.ownClass === true) return "run";
     return reach === "read" ? "private" : "redirect";
   }
   return family || place === "dm" ? "silent" : "refuse";

@@ -752,7 +752,7 @@ export class Pipeline {
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
-      ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && o.facts.ownClass === true,
+      ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && (o.facts.ownClass === true || rank === "admin" || rank === "bql"),
       ...(o.taken !== undefined ? { taken: o.taken } : {}), ...(o.overheard === true ? { overheard: true } : {}),
       ...(o.rule !== undefined ? { typed: { action: o.rule.action, args: o.rule.args as Record<string, unknown> } } : {}),
       run: async (action, args, agreed) => {

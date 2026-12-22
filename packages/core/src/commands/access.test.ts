@@ -108,7 +108,8 @@ describe("the access table", () => {
     expect(placeVerdict("gv", "main", "thread", quiet, own)).toBe("redirect");
     expect(placeVerdict("staff", "private", "thread", quiet, own)).toBe("silent"); // above the read-only ceiling
     expect(placeVerdict("parent", "private", "thread", quiet, own)).toBe("silent");
-    expect(placeVerdict("bql", "private", "thread", quiet, own)).toBe("private");
+    expect(placeVerdict("bql", "private", "thread", quiet, { mapped: true })).toBe("run");
+    expect(placeVerdict("bql", "private", "thread", quiet, {})).toBe("private");
   });
 
   it("never refuses or redirects management, wherever they write", () => {

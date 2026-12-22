@@ -302,7 +302,10 @@ const remindStudentAction = defineAction({
     vi: "Trong nhóm riêng của gia đình một học viên: nhắc bạn đó các bài còn thiếu, kèm hạn nộp. Chỉ thầy cô của lớp và ban quản lý; không nêu tên bạn nào khác. Không cần tham số.",
     en: "In one student's family group: nudge that student about the homework still missing, with due days. The class's teachers and the management only; never names anyone else. No arguments.",
   },
-  examples: [{ vi: "Vinh nhắc bạn nộp bài nhé", en: "please remind him to hand in his homework" }],
+  examples: [
+    { vi: "Vinh nhắc bạn nộp bài nhé", en: "please remind him to hand in his homework" },
+    { vi: "nhắc con làm nốt bài còn thiếu giúp cô", en: "nudge her about the missing homework please" },
+  ],
   reach: "thread",
   quietInThread: true,
   // The run checks the person against the group's class (anyone else gets nothing); the only effect is the nudge in this thread.

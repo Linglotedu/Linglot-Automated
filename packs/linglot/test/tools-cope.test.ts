@@ -20,7 +20,7 @@ const teacher: Requester = { kind: "person", zaloId: TEACHER, threadId: TEACHER 
 /** One plain call of each tool the management is offered, about a class nobody has set up. */
 const CALLS: Record<string, Record<string, unknown>> = {
   "ai.spend": {},
-  "class.request": { op: "slots", classId: "IE8", text: "IE8 học tối thứ 3 với thứ 5 lúc 8 rưỡi nhé" },
+  "class.request": { op: "slots", classId: "IE8", text: "IE8 học tối thứ 3 với thứ 5 lúc 8 rưỡi nhé", days: ["thứ 3 8 rưỡi tối", "thứ 5 8 rưỡi tối"] },
   "class.show": { classId: "ie 8" },
   "class.week": { classId: "IE8" },
   "control.broadcast": { targets: "lớp IE8", text: "Mai cả lớp nghỉ nhé" },
@@ -53,6 +53,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "handoff.answer": { code: 7, text: "Thứ 6 lớp học bù nhé" },
   "homework.missing": { classId: "IE8" },
   "homework.remindClass": { classId: "IE8" },
+  "homework.remindStudent": {},
   "homework.status.staff": { classId: "IE8", student: "An" },
   "howto.staff": { classId: "IE8" },
   "key.add": { page: 24, book: "Mindset", items: "1 went, 2 saw", exercise: "1" },
@@ -168,7 +169,7 @@ describe("every staff tool copes with a centre nobody has set up", () => {
   it("calls only an impossible code unknown, with the closest classes, whatever the tool", async () => {
     const t = await emptyCentre();
     t.bot.services.directory.upsertGroup({ zaloId: "g-b19", name: "B1.9 NHÓM CHÍNH", memberCount: 9 });
-    await run(t, "class.request", { op: "length", classId: "B1.9", text: "B1.9 có 24 buổi" });
+    await run(t, "class.request", { op: "length", classId: "B1.9", text: "B1.9 có 24 buổi", sessions: 24 });
     for (const id of offered(t)) {
       const args = CALLS[id] ?? {};
       if (typeof args.classId !== "string") continue;
@@ -184,7 +185,7 @@ describe("every staff tool copes with a centre nobody has set up", () => {
 describe("what the management says about a class nobody has set up", () => {
   it("sets the class up from plain sentences: sessions, days, a day off, who teaches", async () => {
     const t = await emptyCentre();
-    expect((await run(t, "class.request", { op: "start", classId: "IE8", text: "IE8 has 28 sessions" })).messageVi).toContain("28 buổi");
+    expect((await run(t, "class.request", { op: "start", classId: "IE8", text: "IE8 has 28 sessions", sessions: 28 })).messageVi).toContain("28 buổi");
     await run(t, "class.request", { op: "slots", classId: "IE8", text: "thứ 3 với thứ 7 nhé", days: ["thứ 3 8 rưỡi tối", "thứ 7 9h"] });
     await run(t, "class.request", { op: "cancel", classId: "IE8", text: "IE8 mai nghỉ nhé", date: "mai" });
     expect(rows(t, "SELECT id, level, cycle_length FROM p_linglot_classes")).toEqual([{ id: "IE8", level: "IELTS", cycle_length: 28 }]);
@@ -195,13 +196,13 @@ describe("what the management says about a class nobody has set up", () => {
 
   it("does all a sentence says at once, with one answer; a name nobody on Zalo has yet is kept and matched later", async () => {
     const t = await emptyCentre();
-    const o = await say(t, "class.request", { op: "slots", classId: "B1.9", text: "Lớp B1.9 học thứ 3 với thứ 6 lúc 8h tối, cô Mai dạy, trợ giảng cô Lan" });
+    const o = await say(t, "class.request", { op: "slots", classId: "B1.9", text: "Lớp B1.9 học thứ 3 với thứ 6 lúc 8h tối, cô Mai dạy, trợ giảng cô Lan", days: ["thứ 3 8h tối", "thứ 6 8h tối"], teacher: "cô Mai", assistant: "cô Lan" });
     expect(o.status).toBe("done");
     expect(dataOf(o)).toMatchObject({ notOnZaloYet: ["cô Mai", "cô Lan"] });
     expect(o.messageVi?.match(/đổi lại thì/gu)).toHaveLength(1);
     expect(rows(t, "SELECT weekday, start FROM p_linglot_class_slots ORDER BY weekday")).toEqual([{ weekday: 2, start: "20:00" }, { weekday: 5, start: "20:00" }]);
     expect((await say(t, "class.show", { classId: "B1.9" })).messageVi).toContain("cô Mai (chưa thấy trên Zalo)");
-    const off = await say(t, "class.request", { op: "cancel", classId: "B1.9", text: "Thứ 6 này B1.9 nghỉ nhé, cô Mai bận" });
+    const off = await say(t, "class.request", { op: "cancel", classId: "B1.9", text: "Thứ 6 này B1.9 nghỉ nhé, cô Mai bận", date: "thứ 6 này", reason: "cô Mai bận" });
     expect(off.status).toBe("done");
     expect(rows(t, "SELECT status, cancel_reason FROM p_linglot_sessions WHERE date = '2026-12-25'")).toMatchObject([{ status: "cancelled" }]);
     expect(rows(t, "SELECT id FROM asks WHERE state = 'open'")).toEqual([]);
@@ -222,9 +223,9 @@ describe("what the management says about a class nobody has set up", () => {
     const t = await emptyCentre();
     const asks = offered(t).filter((id) => {
       const i = t.bot.services.commands.info(id) as ActionInfo;
-      return i.readOnly !== true && i.bookkeeping !== true;
+      return i.readOnly !== true && (i.bookkeeping !== true || i.asksFirst === true);
     });
-    expect(asks).toEqual(["control.broadcast", "control.cancelHeld", "control.resumeSending", "family.relay", "handoff.answer", "homework.remindClass", "makeup.order", "staff.remind", "staff.request", "submission.extend", "vinh.start"]);
+    expect(asks).toEqual(["control.broadcast", "control.cancelHeld", "control.resumeSending", "family.relay", "handoff.answer", "homework.remindClass", "homework.remindStudent", "makeup.order", "staff.remind", "staff.request", "submission.extend", "vinh.start"]);
     // A teacher may not decide the link of the lesson alone: that still goes to the management.
     const link = await say(t, "class.request", { op: "zoom", classId: "IE8", text: "IE8 link phòng học https://zoom.us/j/123456" }, teacher);
     expect(link.messageVi).toContain("chờ ban quản lý duyệt");
@@ -232,8 +233,8 @@ describe("what the management says about a class nobody has set up", () => {
 
   it("keeps a day off said before there is a timetable, and makes no lesson on it later", async () => {
     const t = await emptyCentre();
-    await run(t, "class.request", { op: "cancel", classId: "B1.9", text: "B1.9 thứ 4 tuần này nghỉ" });
-    await run(t, "class.request", { op: "slots", classId: "B1.9", text: "B1.9 học thứ 4 lúc 20h" });
+    await run(t, "class.request", { op: "cancel", classId: "B1.9", text: "B1.9 thứ 4 tuần này nghỉ", date: "thứ 4 tuần này" });
+    await run(t, "class.request", { op: "slots", classId: "B1.9", text: "B1.9 học thứ 4 lúc 20h", days: ["thứ 4 20h"] });
     expect(rows(t, "SELECT date, status FROM p_linglot_sessions WHERE class_id = 'B1.9' AND date < '2026-12-31' ORDER BY date")).toEqual([{ date: "2026-12-30", status: "planned" }]);
   });
 
@@ -242,7 +243,7 @@ describe("what the management says about a class nobody has set up", () => {
     const waiting = (): number => rows(t, "SELECT id FROM f_notebook_memories WHERE value_json LIKE '%waits%' AND ended_at IS NULL").length;
     await run(t, "class.request", { op: "slots", classId: "IE8", text: "IE8 đổi lịch" });
     expect(waiting()).toBe(1);
-    await run(t, "class.request", { op: "slots", classId: "IE8", text: "IE8 học thứ 3 lúc 20h" });
+    await run(t, "class.request", { op: "slots", classId: "IE8", text: "IE8 học thứ 3 lúc 20h", days: ["thứ 3 20h"] });
     expect(waiting()).toBe(0);
   });
 
@@ -260,7 +261,7 @@ describe("what the management says about a class nobody has set up", () => {
   it("keeps it in trial mode too", async () => {
     const t = await emptyCentre();
     t.bot.services.modes.set("classes-timetable", "shadow", { kind: "admin-page" }, "test");
-    await run(t, "class.request", { op: "length", classId: "IE8", text: "IE8 có 28 buổi" });
+    await run(t, "class.request", { op: "length", classId: "IE8", text: "IE8 có 28 buổi", sessions: 28 });
     expect(rows(t, "SELECT id FROM p_linglot_classes")).toEqual([{ id: "IE8" }]);
   });
 });
@@ -268,7 +269,7 @@ describe("what the management says about a class nobody has set up", () => {
 describe("students as teachers name them", () => {
   it("finds a child by first name, nickname or with a slip, and asks between two", async () => {
     const t = await emptyCentre();
-    await run(t, "class.request", { op: "length", classId: "IE8", text: "IE8 có 28 buổi" });
+    await run(t, "class.request", { op: "length", classId: "IE8", text: "IE8 có 28 buổi", sessions: 28 });
     const add = t.bot.services.db.prepare("INSERT INTO p_linglot_students (id, class_id, name, sheet_row, active, created_at, updated_at) VALUES (?, 'IE8', ?, ?, 1, '2026-12-21', '2026-12-21')");
     ["Nguyễn Gia Bảo", "Lê Minh Khôi", "Trần Hà An", "Phạm Bình An"].forEach((n, i) => add.run(`s${i}`, n, i + 2));
     await run(t, "notebook.remember", { facet: "nickname", value: "Bin", student: "bạn Bảo", classId: "IE8" });
@@ -276,7 +277,7 @@ describe("students as teachers name them", () => {
     expect((await paused("bin")).messageVi).toContain("Nguyễn Gia Bảo");
     expect((await paused("em khoi")).messageVi).toContain("Lê Minh Khôi");
     expect((await paused("minh khooi")).messageVi).toContain("Lê Minh Khôi");
-    await say(t, "class.request", { op: "slots", classId: "IE8", text: "IE8 học thứ 2 lúc 20h" });
+    await say(t, "class.request", { op: "slots", classId: "IE8", text: "IE8 học thứ 2 lúc 20h", days: ["thứ 2 20h"] });
     const away = await say(t, "student.absent", { classId: "IE8", student: "Khôi", text: "bạn Khôi lớp chị ốm nghỉ tối nay", date: "tối nay" }, teacher);
     expect(away.messageVi).toContain("Lê Minh Khôi lớp IE8 nghỉ có phép ngày 21/12");
     expect(rows(t, "SELECT session_id, student_id, present, excused FROM p_linglot_absences")).toEqual([{ session_id: "IE8-2026-12-21-2000", student_id: "s1", present: 0, excused: 1 }]);

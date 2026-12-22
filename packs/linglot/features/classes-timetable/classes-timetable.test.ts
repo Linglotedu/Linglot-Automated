@@ -5,7 +5,7 @@ import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test
 import { ClassStore, createLinglotPack, RosterNotConfigured, SessionCalendar, type RosterEntry, type RosterSource, type SessionRecord, type Slot } from "../../src/index.js";
 import { timetableMigrations } from "./migrations.js";
 import { TIMETABLE_DEFAULTS } from "./settings.js";
-import { readDay, readTimes, readWeekdays } from "./engine.js";
+import { readTimes, readWeekdays } from "./engine.js";
 
 const CONTROL = "control";
 const TEST = "test";
@@ -152,16 +152,6 @@ describe("classes-timetable: reading days and times", () => {
     expect(readWeekdays("thu 7 19h").days).toEqual([6]);
     expect(readWeekdays("thu 3, 5 20:00").days).toEqual([2, 4]);
     expect(readWeekdays("thu 7 hoac cn").days).toEqual([6, 7]);
-    expect(readDay("no class thu 20:00", "2026-12-21")).toBe("2026-12-24");
-  });
-
-  it("reads 'this Thursday' and 'next week' from Monday 21/12", () => {
-    expect(readDay("nghi thu 5 tuan nay", "2026-12-21")).toBe("2026-12-24");
-    expect(readDay("no class this thursday", "2026-12-21")).toBe("2026-12-24");
-    expect(readDay("nghi thu 5 tuan sau", "2026-12-21")).toBe("2026-12-31");
-    expect(readDay("nghi 2/1", "2026-12-21")).toBe("2027-01-02");
-    // A name that reads like "mai" (tomorrow) does not win over the weekday.
-    expect(readDay("nghi thu 5 tuan nay co mai om", "2026-12-21")).toBe("2026-12-24");
   });
 });
 

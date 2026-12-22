@@ -4,7 +4,7 @@ import { addDays, assertDate, vnDay, weekdayOf } from "../../src/domain/calendar
 import { decides, notDone, saidBy, unknownClass } from "../../src/coping.js";
 import { isPossibleClass, levelOf, type Slot } from "../../src/domain/classes.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
-import { plainTimes, readClock, readDate, TOMORROW } from "../../src/domain/when.js";
+import { plainTimes, readClock, readDate, } from "../../src/domain/when.js";
 import { correctPlan, planTexts } from "../../src/plan-file.js";
 import { tellTeachers } from "../../src/teachers.js";
 import { pickStaff, staffCandidates, type StaffFound } from "../../src/staff-person.js";
@@ -199,27 +199,6 @@ export function dayOf(d: number, m: number, y: number | undefined, today: string
   }
   if (y === undefined && date < addDays(today, -60)) return dayOf(d, m, year + 1, today);
   return date;
-}
-
-const DM = String.raw`(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?`;
-const mondayOf = (date: string): string => addDays(date, 1 - weekdayOf(date));
-
-/** One day: "thứ 5 tuần này", "this Thursday", "hôm nay", "mai", "24/12". */
-export function readDay(folded: string, today: string): string | undefined {
-  const dm = new RegExp(`\\b${DM}`).exec(folded);
-  if (dm) return dayOf(Number(dm[1]), Number(dm[2]), dm[3] === undefined ? undefined : Number(dm[3]), today);
-  const { days } = readWeekdays(folded);
-  if (days.length === 1) {
-    const wd = days[0] as VnWeekday;
-    if (/\b(?:tuan sau|tuan toi|next week|next)\b/.test(folded)) return addDays(mondayOf(today), 7 + wd - 1);
-    if (/\b(?:tuan nay|this week|this)\b/.test(folded)) return addDays(mondayOf(today), wd - 1);
-    // No week named: the next such day, today included.
-    return addDays(today, (wd - weekdayOf(today) + 7) % 7);
-  }
-  if (days.length > 1) return undefined;
-  if (/\b(?:hom nay|today)\b/.test(folded)) return today;
-  if (TOMORROW.test(folded)) return addDays(today, 1);
-  return undefined;
 }
 
 /** What the conversation understood of a change, in the person's words ("thứ 3 19h30", "mai", "tuần sau"). */

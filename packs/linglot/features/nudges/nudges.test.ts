@@ -226,6 +226,15 @@ describe("nudges: a teacher's requests", () => {
     expect(textsTo(t, PG.an)).toHaveLength(1);
   }, 240_000);
 
+  it.each([["the class's GV", GV, undefined], ["the management", "bql-ha", "bql"]] as const)("nudges the student when %s asks for it in the family's group, in plain words", async (_, who, role) => {
+    const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    if (role) t.bot.services.directory.grantRole(who, role);
+    t.ai.reply(hears(/nhac ban nop bai/), calls("homework.remindStudent"));
+    await t.say(PG.hien, who, "Vinh nhắc bạn nộp bài nhé");
+    await t.flush();
+    expect(textsTo(t, PG.hien)).toHaveLength(1);
+  }, 240_000);
+
   it("reminds the student of the family group the GV asks in, at once, once a day", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
     expect((await run(t, "homework.remindStudent", GV, PG.hien, {})).status).toBe("done");
