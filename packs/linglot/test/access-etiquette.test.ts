@@ -171,6 +171,7 @@ describe("a GV by direct message, with a role in one class only (scenarios §3)"
 
   it("answers “Hướng dẫn” with the guide, not a refusal", async () => {
     const t = await gvStart();
+    t.ai.reply(hears(/huong dan/), calls("control.help"));
     await t.say(LAN, LAN, "Hướng dẫn", DM);
     await t.flush();
     const said = textsTo(t, LAN);
