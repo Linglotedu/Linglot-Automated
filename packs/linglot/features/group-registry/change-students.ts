@@ -85,6 +85,21 @@ export function planList(tab: string[][], formulas: ReadonlySet<string>, here: r
     else if (goneRow(s.name) === 0) plan.missing.push(s.name);
   }
   for (let row = among(); row > 0; row = among()) down(row, name(row));
+  // One or two standing under the line that closes the list ("Tổng", "Vắng"): back up, under the last student.
+  const closing = parseDanhSach(rows).filter((e) => !ours.has(normalizeVi(e.name))).at(-1)?.row ?? 0;
+  const under = closing === 0 ? [] : list().filter((e) => e.row > closing);
+  if (under.length > 0 && under.length <= 2 && list().length > 2 * under.length) {
+    under.forEach((e, i) => {
+      const at = closing + i;
+      if ((rows[e.row - 1] ?? []).some((c, k) => k !== col && k !== numbers && used([c]))) return move(e.row, at);
+      insert(at, 1, true);
+      set(at, col, e.name);
+      // Their old row came down by one.
+      set(e.row + 1, col, "");
+      if (numbers >= 0) set(e.row + 1, numbers, "");
+      for (const later of under.slice(i + 1)) later.row++;
+    });
+  }
   for (const who of join) {
     let row = end() + 1;
     // Back again: their own row is still there.

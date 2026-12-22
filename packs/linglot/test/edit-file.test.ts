@@ -78,6 +78,22 @@ describe("who left and who joined", () => {
     expect(rows.slice(-4)).toEqual([["", "HỌC SINH ĐÃ NGHỈ"], ["", "Đỗ Đức Minh (nghỉ từ 20/12)", "ok", "no"], ["", "Lê Bảo An (nghỉ từ 20/12)", "ok", "ok"], []]);
   });
 
+  it("brings a student standing under the closing line back under the last one, tick boxes and all", async () => {
+    const { t, sheets, run } = await start();
+    new StudentStore(t.bot.services.db, t.clock).addMany(CLASS, [{ name: "Ngô Gia Hân", row: 9 }]);
+    const tab = sheets.sheets.s1?.[LIST] as string[][];
+    // No free row between the list and its closing line, as in a full class.
+    for (let i = tab.findIndex((r) => r[1] === "Tổng") - 1; (tab[i]?.[1] ?? "") === ""; i--) tab.splice(i, 1);
+    const total = tab.findIndex((r) => r[1] === "Tổng");
+    tab.splice(total + 1, 0, ["4", "Ngô Gia Hân"]);
+    await run("registry.changeStudents", { leave: ["Đức Minh"] });
+    const rows = sheets.sheets.s1?.[LIST] as string[][];
+    expect(rows.filter((r) => /^\d+$/u.test(r[0] ?? "") && (r[1] ?? "") !== "").map((r) => r.slice(0, 2))).toEqual([["1", "Lê Bảo An"], ["2", "Phạm Gia Khôi"], ["3", "Ngô Gia Hân"]]);
+    const names = rows.map((r) => r[1] ?? "").filter((x) => x !== "");
+    expect(names.indexOf("Ngô Gia Hân")).toBeLessThan(names.indexOf("Tổng"));
+    expect(names.filter((x) => x === "Ngô Gia Hân")).toHaveLength(1);
+  });
+
   it("brings a student back with everything on file", async () => {
     const { t, sheets, names, run } = await start();
     const id = t.bot.services.db.prepare("SELECT id FROM p_linglot_students WHERE name = 'Lê Bảo An'").get();
