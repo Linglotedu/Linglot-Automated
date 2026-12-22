@@ -175,6 +175,23 @@ const changeAction = defineAction({
   },
 });
 
+/** One class's book, picked on the page; empty: none. False when a setting names another book for the class, which wins. */
+const assignAction = defineAction({
+  id: "book.assign",
+  feature: FEATURE_ID,
+  internal: true,
+  args: z.object({ classId: zSaidClass, bookId: z.string().trim().max(120), nonce }),
+  permission: [...MANAGEMENT],
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  run(actx, a): Promise<ActionResult> {
+    const { books } = needCtx(actx).pack;
+    if (a.bookId === "") books.clear(a.classId);
+    else books.set(a.classId, a.bookId, byOf(actx.requester));
+    return Promise.resolve({ data: { ok: (books.of(a.classId) ?? "") === a.bookId } });
+  },
+});
+
 const removeAction = defineAction({
   id: "book.remove",
   feature: FEATURE_ID,
@@ -194,7 +211,7 @@ const removeAction = defineAction({
   },
 });
 
-export const libraryActions = [keepAction, listAction, receiveAction, changeAction, removeAction];
+export const libraryActions = [keepAction, listAction, receiveAction, changeAction, assignAction, removeAction];
 
 // --- reading a book ----------------------------------------------------------------------------------------------------------------
 

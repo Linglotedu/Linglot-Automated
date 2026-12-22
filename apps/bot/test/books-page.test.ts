@@ -59,6 +59,10 @@ it("takes a book in, shows its pages and classes, and changes and deletes it", a
   await post("sua", { id, ten: "Prepare 5 Workbook", lop: "B2.3" });
   expect(await get()).toContain("Prepare 5 Workbook");
   expect([bookOf("B2.2"), bookOf("B2.3")]).toEqual([undefined, "Prepare 5"]);
+  await post("lop", { lop: "B2.2", sach: "Prepare 5", nonce: "c1" });
+  await post("lop", { lop: "B2.3", sach: "", nonce: "c2" });
+  expect([bookOf("B2.2"), bookOf("B2.3")]).toEqual(["Prepare 5", undefined]);
+  expect(await get()).toContain('<option value="Prepare 5" selected>');
   await post("xoa", { id });
   expect(await get()).toContain("Prepare 5 Workbook");
   await post("xoa", { id, chac: "yes", nonce: "again" });
