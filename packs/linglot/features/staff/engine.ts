@@ -14,13 +14,6 @@ export const FEATURE_ID = "staff";
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const settingsOf = (ctx: Ctx): StaffSettings => ctx.settings.get<StaffSettings>();
-export const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
-
-export const needCtx = (c: { feature?: unknown }): Ctx => {
-  if (!c.feature) throw new Error("The action ran without its feature context");
-  return c.feature as Ctx;
-};
-
 /** Roles this feature gives and takes back by command. GV and TA of a class are `class.setGv` / `class.setTa`. */
 export type StaffRole = "chuyen_mon" | "staff";
 export const STAFF_ROLES: readonly StaffRole[] = ["chuyen_mon", "staff"];

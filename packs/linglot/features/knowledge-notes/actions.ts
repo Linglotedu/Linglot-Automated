@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { hearClass, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { LEVELS } from "../../src/domain/classes.js";
 import { matchNote } from "../../src/conversation/notes.js";
 import { maySeeClass } from "../../src/visible-classes.js";
 import { contentWords } from "../../src/words.js";
-import { audienceOf, audienceText, endAfterDays, endOf, FEATURE_ID, noteLine, notesFor, scopeOf, scopeText, teachingOnly, untilText, type Ctx } from "./engine.js";
+import { audienceOf, audienceText, endAfterDays, endOf, FEATURE_ID, noteLine, notesFor, scopeOf, scopeText, teachingOnly, untilText } from "./engine.js";
 
 const REMEMBER_APPLY = "knowledge.remember.apply";
 const FORGET_APPLY = "knowledge.forget.apply";
@@ -24,13 +25,6 @@ const READERS = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:g
 const CLASS_STAFF = ["role:bql", "role:admin", "role:chuyen_mon", "role:gv(own-class)", "role:ta(own-class)"] as const;
 const TRIAL: Bi = { vi: "(Chế độ thử: {{me}} chưa lưu hay bỏ ghi nhớ nào.) ", en: "(Trial mode: no note was saved or dropped.) " };
 
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("knowledge-notes actions need their feature context");
-  return ctx;
-}
-
-const byOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
 const trial = (b: Bi): Bi => ({ vi: `${TRIAL.vi}${b.vi}`, en: `${TRIAL.en}${b.en}` });
 /** A note whose last day is over would never be used. */
 const PAST = (): ActionResult => notDone({ vi: "Ngày cuối trong điều này đã qua rồi ạ. {{You}} nói năm nào ạ?", en: "The last day in this is already past. Which year do you mean?" }, { why: "ngày cuối đã qua nên lưu cũng không dùng được", need: "ngày cuối đúng" });

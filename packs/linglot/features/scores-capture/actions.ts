@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, foldVi, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type Requester } from "@linglot/core";
+import { biMessage, defineAction, foldVi, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { notDone, saidBy, saidLately, staffTool } from "../../src/coping.js";
 import { addDays } from "../../src/domain/calendar.js";
@@ -34,13 +35,6 @@ const HOW: Record<EnterKind, Bi> = {
   test: { vi: "điểm trên 10, ví dụ “An 7,5”", en: "a mark out of 10, e.g. “An 7.5”" },
 };
 
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("scores-capture actions need their feature context");
-  return ctx;
-}
-
-const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
 const ddmmOf = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 const weekText = (isoWeek: string): Bi => {
   const monday = mondayOfIsoWeek(isoWeek);

@@ -1,7 +1,8 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
-import { MEDIA_KEEP_DAYS, MediaError, personaOf, type ActionCtx, type AttachmentRef, type Bi, type FeatureCtx, type Mode } from "@linglot/core";
+import { MEDIA_KEEP_DAYS, MediaError, personaOf, type AttachmentRef, type Bi, type FeatureCtx, type Mode } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { GradedPage, Grading } from "../../src/domain/gradings.js";
@@ -38,7 +39,6 @@ export const AFTER_MARKED = "after-marked";
 const PAGES_DIR = "grading-pages";
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
-export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 export const isBudgetError = (err: unknown): boolean => err instanceof Error && err.name === "AiBudgetError";
 export const isPhotoOrFile = (a: AttachmentRef): boolean => a.kind === "photo" || a.kind === "file";
 /** One item of a page or a key, for matching. */
@@ -46,11 +46,6 @@ export const labelKey = (x: { exercise: string; item: string }): string => `${no
 /** Staff of any kind, or the class's GV or TA. */
 export const isStaff = (ctx: Ctx, zaloId: string, classId: string): boolean =>
   ctx.directory.rolesOf(zaloId).some((r) => STAFF_TYPE_ROLES.includes(r.role)) || ctx.pack.people.isStaffOf(zaloId, classId);
-export function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("grading actions need their feature context");
-  return ctx;
-}
 /** Who may look at marking without changing it: the management, the chuyên môn and the teachers. */
 export const VIEWERS = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"] as const;
 export const settingsOf = (ctx: Ctx, classId: string): GradingSettings => ctx.settings.get<GradingSettings>(classId);

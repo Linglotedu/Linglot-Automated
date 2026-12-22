@@ -1,7 +1,8 @@
 import type { ChannelStatus, IncomingEvent, Observer } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { onUnknownWriter } from "./groups.js";
 import { changeMembers, classifyOne, keepMembers, recheckDoubtful } from "./classify.js";
-import { answerPending, modeOf, msgOf, refreshMembers, storeOf, syncQuietly, type Ctx } from "./engine.js";
+import { answerPending, modeOf, refreshMembers, storeOf, syncQuietly, type Ctx } from "./engine.js";
 
 /** The ids of the observers, for the admin page and tests. */
 export const OBSERVERS = { reclassify: "reclassify", answers: "answers", unknownWriter: "unknown-writer", unknownGroup: "unknown-group", syncOnConnect: "sync-on-connect" } as const;

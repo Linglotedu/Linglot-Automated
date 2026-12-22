@@ -1,6 +1,7 @@
 import { foldVi, isoWeekVn, type IncomingEvent, type Observer } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { saysStats, showsResults, staffPostOf } from "../../src/stats.js";
-import { atTime, FEATURE_ID, ledgerOf, markByPerson, modeOf, msgOf, tableDay, tableDone, tableKey, tableWindow, type Ctx } from "./engine.js";
+import { atTime, FEATURE_ID, ledgerOf, markByPerson, modeOf, tableDay, tableDone, tableKey, tableWindow, type Ctx } from "./engine.js";
 import type { FridayProgressSettings } from "./settings.js";
 
 const MARKS = /[✅✔✓☑❌✗✘✖❎]/gu;

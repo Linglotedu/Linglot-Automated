@@ -1,4 +1,5 @@
 import { foldVi, type Bi, type FeatureCtx, type IncomingEvent, type Mode } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { vnDay, type SessionRecord } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { resolveName } from "../../src/matching.js";
@@ -18,7 +19,6 @@ const MIN = 60_000;
 const ANSWER_WINDOW_MS = 30 * MIN;
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
-const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const given = (name: string): string => name.trim().split(/\s+/u).at(-1) ?? name;
 const hhmm = (d: Date): string => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
 

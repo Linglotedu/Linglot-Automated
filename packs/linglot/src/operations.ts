@@ -1,4 +1,5 @@
 import { classOpen, type AlertEvent, type Bi, type EnqueueOptions, type OutgoingMessage, type Platform } from "@linglot/core";
+import { msgOf } from "./common.js";
 
 /** A post waiting for the management: exactly what goes out, and where. */
 export type OperationsPost = {
@@ -24,8 +25,6 @@ export type AskedOperations = { /** False when this key was put to the group bef
 
 /** The action (feature `control-room`) that holds a post for approval and sends it. */
 export const POST_ACTION = "operations.post";
-
-const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
  * The operations group: where Vinh asks the management, and where every post to a class's main group waits for "duyệt"

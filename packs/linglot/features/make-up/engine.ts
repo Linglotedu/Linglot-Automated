@@ -1,4 +1,5 @@
 import { fillPersona, personaOf, vnDate, type Bi, type FeatureCtx, type FeatureDb, type IncomingEvent, type Mode } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { answersTo, saidToVinh, teacherWords } from "../../src/addressing.js";
 import { familySendAt } from "../../src/conversation/handoff.js";
 import { addDays, vnDay, weekdayOf, type SessionRecord } from "../../src/domain/calendar.js";
@@ -30,7 +31,6 @@ const HELP_DAYS = 3;
 const SAME_WORD_MS = 10 * 60_000;
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
-const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 export const given = (name: string): string => name.trim().split(/\s+/u).at(-1) ?? name;
 const ddmm = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 

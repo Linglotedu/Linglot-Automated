@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { byOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
@@ -15,13 +16,6 @@ const OWNERS = ["role:bql", "role:admin", "role:gv(any-class)"] as const;
 const READERS = [...OWNERS, "role:chuyen_mon(any-class)", "role:ta(any-class)"] as const;
 const TRIAL: Bi = { vi: "(Chế độ thử: chưa lưu gì.) ", en: "(Trial mode: nothing is stored.) " };
 
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("hand-marked actions need their feature context");
-  return ctx;
-}
-
-const byOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
 const week = (ctx: Ctx): string => isoWeekVn(ctx.clock.now());
 
 /** The one class a request is about: the class said, or the only one the person may see. Otherwise what to say. */

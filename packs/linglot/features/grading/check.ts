@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { msgOf } from "../../src/common.js";
 import type { Box, Graded } from "../../src/domain/scoring.js";
 import { zoom, type Page } from "../../src/media/pages.js";
-import { FEATURE_ID, isBudgetError, labelKey, msgOf, type Ctx } from "./engine.js";
+import { FEATURE_ID, isBudgetError, labelKey, type Ctx } from "./engine.js";
 import { LONG_CALL, THINK_HARD } from "./solve.js";
 
 const CHECK_PROMPT = "answer-check";

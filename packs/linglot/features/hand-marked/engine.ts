@@ -1,4 +1,5 @@
 import { isoWeekVn, vnDate, type Bi, type FeatureCtx, type IncomingEvent, type Mode } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { addDays } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { StepLedger } from "../../src/domain/steps.js";
@@ -22,7 +23,6 @@ const FAMILY_KINDS = new Set(["private", "one_to_one"]);
 const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
 
 export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
-export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 export const ddmmOfDate = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 
 /** One ledger per feature context, so the steps this run of the bot claimed are known to it until they finish. */

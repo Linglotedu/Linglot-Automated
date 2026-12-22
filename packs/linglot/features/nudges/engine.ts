@@ -1,4 +1,5 @@
 import { fillPersona, isoWeekVn, personaOf, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
+import { givenName, msgOf } from "../../src/common.js";
 import { familySendAt } from "../../src/conversation/handoff.js";
 import { addDays, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import type { AssignmentKind, LinglotEvents } from "../../src/domain/events.js";
@@ -22,8 +23,6 @@ const SATURDAY = 6;
 const SUNDAY = 7;
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
-export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 /** One ledger per database handle, so the steps this run of the bot claimed are known to it until they finish. */
 const ledgers = new WeakMap<FeatureDb, StepLedger>();
 export function ledgerOf(ctx: Ctx): StepLedger {
@@ -72,8 +71,6 @@ export function dayText(d: Date): Bi {
 export const hhmm = (d: Date): string => `${two(vnParts(d).hh)}:${two(vnParts(d).mm)}`;
 /** hh:mm dd/mm of a Vietnam instant. */
 export const whenOf = (d: Date): string => `${hhmm(d)} ${two(vnParts(d).d)}/${two(vnParts(d).m)}`;
-/** The given name ("Phạm Minh Hiền" → "Hiền"). */
-export const givenName = (full: string): string => full.trim().split(/\s+/u).at(-1) ?? full;
 export const joinBi = (items: Bi[], sep = ", "): Bi => ({ vi: items.map((x) => x.vi).join(sep), en: items.map((x) => x.en).join(sep) });
 /** "Workbook, vở ghi và TAK12" / "Workbook, the notebook and TAK12". */
 const listBi = (items: Bi[]): Bi => {

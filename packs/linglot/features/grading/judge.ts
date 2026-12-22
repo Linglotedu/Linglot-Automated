@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { AiClient } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { normalizeAnswer } from "../../src/domain/scoring.js";
-import { budgetLeft, FEATURE_ID, msgOf, type Ctx } from "./engine.js";
+import { budgetLeft, FEATURE_ID, type Ctx } from "./engine.js";
 
 /**
  * Open questions: the key only has sample answers, so an answer that is none of them is read by a model for meaning and grammar

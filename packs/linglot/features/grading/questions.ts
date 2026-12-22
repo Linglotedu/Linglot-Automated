@@ -1,11 +1,12 @@
 import { biText, foldVi, type Bi, type IncomingEvent } from "@linglot/core";
+import { givenName } from "../../src/common.js";
 import { familySendAt } from "../../src/conversation/handoff.js";
 import type { GradedPage } from "../../src/domain/gradings.js";
 import { normalizeAnswer, normalizeLabel } from "../../src/domain/scoring.js";
 import type { Submission } from "../../src/domain/submissions.js";
 import { FEATURE_ID, isStaff, modeOf, reopen, selfToStudent, settingsOf, settled, type Ctx } from "./engine.js";
 import { tellLateAnswer } from "./flow.js";
-import { givenName, kindName, labelOf, nameOf } from "./work.js";
+import { kindName, labelOf, nameOf } from "./work.js";
 
 /**
  * What Vinh asks the student about their own work (BS-1 §8): an answer he cannot read ("câu 2 em viết 1999 hay 1995?"), or a

@@ -1,5 +1,6 @@
+import { msgOf } from "../../src/common.js";
 import { lieOf, turnPage, type Page, type TopSide } from "../../src/media/pages.js";
-import { FEATURE_ID, isBudgetError, msgOf, type Ctx } from "./engine.js";
+import { FEATURE_ID, isBudgetError, type Ctx } from "./engine.js";
 
 const TURN_PROMPT = "page-turn";
 

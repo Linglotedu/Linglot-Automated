@@ -1,16 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef } from "@linglot/core";
+import { biMessage, defineAction, type ActionResult, type AnyActionDef } from "@linglot/core";
+import { needCtx } from "../../src/common.js";
 import { notDone, staffTool } from "../../src/coping.js";
-import { buildReport, FEATURE_ID, periodOf, renderReport, staffNames, type Ctx } from "./engine.js";
+import { buildReport, FEATURE_ID, periodOf, renderReport, staffNames } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
-
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("monthly-report actions need their feature context");
-  return ctx;
-}
 
 const args = z.object({
   /** 1…12; with no year, the latest such month that is not in the future. */

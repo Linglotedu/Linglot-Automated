@@ -2,6 +2,7 @@ import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { foldVi, MediaError, type AttachmentRef, type FeatureCtx, type IncomingEvent } from "@linglot/core";
+import { msgOf } from "./common.js";
 import { addDays } from "./domain/calendar.js";
 import type { ClassRecord } from "./domain/classes.js";
 import { buildTable, isStatKind, STAT_NAMES, type FileWeek, type StatKind, type StatsTable } from "./domain/stats-table.js";
@@ -18,8 +19,6 @@ type Ctx = FeatureCtx<LinglotServices>;
 export const ddmmOf = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 /** The dates of a week as both tables write them. */
 export const spanOf = (week: string): { from: string; to: string } => ({ from: ddmmOf(mondayOfIsoWeek(week)), to: ddmmOf(addDays(mondayOfIsoWeek(week), 6)) });
-const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 const depsOf = (ctx: Ctx, classId: string): StatsTabDeps => ({ sheets: ctx.pack.sheets, roster: ctx.pack.students.list(classId), now: ctx.clock.now() });
 
 /** The week's table of a class, with what people wrote in its file. A file that cannot be read now is left out, and the log says so. */

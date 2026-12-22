@@ -1,9 +1,10 @@
 import { foldVi, type Bi, type Mode } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { levelOf } from "../../src/domain/classes.js";
 import type { GradedPage, Grading, ItemCorrection } from "../../src/domain/gradings.js";
 import { formatScore, normalizeLabel, scoreOf } from "../../src/domain/scoring.js";
 import { resolveName } from "../../src/matching.js";
-import { AFTER_MARKED, FEATURE_ID, msgOf, reopen, type Ctx } from "./engine.js";
+import { AFTER_MARKED, FEATURE_ID, reopen, type Ctx } from "./engine.js";
 import { markedData, noteSent, sendMarked } from "./flow.js";
 import { parseCorrections, type Change } from "./parse.js";
 import { learnFrom, solvedKeysOf } from "./solve.js";

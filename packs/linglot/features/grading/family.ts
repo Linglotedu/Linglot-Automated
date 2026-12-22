@@ -1,10 +1,11 @@
 import { foldVi, isoWeekVn, personaOf, type Bi } from "@linglot/core";
+import { givenName } from "../../src/common.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import { formatScore } from "../../src/domain/scoring.js";
 import { gvTitleOf } from "./comment.js";
 import { FEATURE_ID, modeOf, settingsOf, type Ctx } from "./engine.js";
 import { sendMarked } from "./flow.js";
-import { givenName, itemsAt, kindName, labelOf, nameOf, weekWords, workOf } from "./work.js";
+import { itemsAt, kindName, labelOf, nameOf, weekWords, workOf } from "./work.js";
 
 /**
  * Families and returned work: `grading.mine` answers a student or parent about the child's own

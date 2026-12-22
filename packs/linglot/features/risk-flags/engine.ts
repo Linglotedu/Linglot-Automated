@@ -1,4 +1,5 @@
 import { isoWeekVn, vnDate, type Bi, type FeatureCtx, type Mode } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { teacherWords } from "../../src/addressing.js";
 import { absenteeOf } from "../../src/domain/attendance.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
@@ -31,8 +32,6 @@ export type Ctx = FeatureCtx<LinglotServices>;
 export const FEATURE_ID = "risk-flags";
 
 const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
-const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 /** The article each flag rests on. */
 const RULES: Record<FlagType, string> = {
   absent: "Điều 12.2",

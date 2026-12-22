@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -18,12 +18,13 @@ const message = (id: string): IncomingEvent => ({
 
 function setup(read: (id: string, from?: OldMessagesPage["next"]) => Promise<OldMessagesPage>) {
   let now = new Date("2026-12-22T05:00:00Z");
+  const groups = [{ zaloId: "g1" }];
   const oldMessages = vi.fn(read);
   const reader = new OldMessages({
     dataDir: dir, clock: { now: () => now }, log: { info: () => undefined, warn: () => undefined },
-    groups: () => [{ zaloId: "g1" }], channel: { status: () => ({ connected: true }), oldMessages }, pause: () => Promise.resolve(),
+    groups: () => groups, channel: { status: () => ({ connected: true }), oldMessages }, pause: () => Promise.resolve(),
   });
-  return { reader, oldMessages, later: (days: number) => (now = new Date(now.getTime() + days * 86_400_000)) };
+  return { reader, oldMessages, groups, later: (days: number) => (now = new Date(now.getTime() + days * 86_400_000)) };
 }
 const file = (): string => join(dir, "old-messages", "g1.jsonl");
 
@@ -41,6 +42,19 @@ it("gives a group up after three failures", async () => {
   await reader.run(true);
   await reader.run(true);
   expect(oldMessages).toHaveBeenCalledTimes(3);
+});
+
+it("deletes a group's copy after a week although the account left the group, and starts afresh from a damaged note", async () => {
+  const { reader, groups, later } = setup(() => Promise.resolve({ messages: [message("1")] }));
+  await reader.run(true);
+  groups.length = 0;
+  later(8);
+  await reader.run(true);
+  expect(existsSync(file())).toBe(false);
+  writeFileSync(file(), "{}\n");
+  writeFileSync(join(dir, "old-messages", "progress.json"), "{broken");
+  await reader.run(true);
+  expect(existsSync(file())).toBe(false);
 });
 
 it("deletes the copy when switched off, and after a week by itself", async () => {

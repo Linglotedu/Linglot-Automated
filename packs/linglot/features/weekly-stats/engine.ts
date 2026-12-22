@@ -1,5 +1,6 @@
 import { biText, isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
 import { z } from "zod";
+import { givenName, msgOf } from "../../src/common.js";
 import { zClassId } from "../../src/class-id.js";
 import { addDays } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
@@ -30,8 +31,6 @@ const LOOK_MS = 5 * MIN;
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const settingsOf = (ctx: Ctx, classId: string): WeeklyStatsSettings => ctx.settings.get<WeeklyStatsSettings>(classId);
-export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 /** One ledger per database handle, so the steps this run of the bot claimed are known to it until they finish. */
 const ledgers = new WeakMap<FeatureDb, StepLedger>();
 export function ledgerOf(ctx: Ctx): StepLedger {
@@ -320,9 +319,6 @@ function keepCorrections(ctx: Ctx, a: StatsArgs, by: string | undefined): void {
     }
   });
 }
-
-/** The given name of a full Vietnamese name: the last word ("Lê An" → "An"). */
-export const givenName = (full: string): string => full.trim().split(/\s+/u).at(-1) ?? full;
 
 /**
  * One gentle private message to each child who still lacks something, with a kind word first where the figures give one

@@ -86,8 +86,6 @@ export function recordScore(ctx: Ctx, g: Grading): void {
 }
 
 export const nameOf = (ctx: Ctx, studentId: string): string => ctx.pack.students.get(studentId)?.name ?? studentId;
-export const givenName = (full: string): string => full.trim().split(/\s+/u).at(-1) ?? full;
-
 export type Located = { pageIndex: number; itemIndex: number; page?: number; item: Graded };
 
 /** The items of a grading a label names ("câu 3", "bài 2 câu 3"). */

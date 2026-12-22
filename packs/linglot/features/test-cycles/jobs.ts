@@ -1,6 +1,7 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
-import { cyclesOf, cycleTestsOf, inHours, modeOf, msgOf, testsOf, type Ctx } from "./engine.js";
+import { cyclesOf, cycleTestsOf, inHours, modeOf, testsOf, type Ctx } from "./engine.js";
 import { examStep, settleSeen } from "./exams.js";
 import { feesTick } from "./fees.js";
 import type { TestCyclesSettings } from "./settings.js";

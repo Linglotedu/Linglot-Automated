@@ -1,4 +1,5 @@
 import { vnParts, type Bi, type FeatureCtx, type FeatureDb, type IncomingEvent, type Mode } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { vnDay, type SessionRecord } from "../../src/domain/calendar.js";
 import { StepLedger } from "../../src/domain/steps.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
@@ -55,8 +56,6 @@ export const ddmm = (d: Date): string => {
   const p = vnParts(d);
   return `${pad(p.d)}/${pad(p.m)}`;
 };
-export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 /** "hôm nay", "hôm qua" or "ngày 22/12", as a teacher reads it at `now`. */
 export function dayWord(d: Date, now: Date): Bi {
   if (vnDay(d) === vnDay(now)) return { vi: "hôm nay", en: "today" };

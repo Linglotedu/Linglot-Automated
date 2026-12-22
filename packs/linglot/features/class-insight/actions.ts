@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, biText, defineAction, isoWeekVn, vnDate, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { missingOf, noClasses, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { LEVELS, levelOf, type ClassRecord } from "../../src/domain/classes.js";
@@ -35,12 +36,6 @@ const CLASS_READERS = ["role:bql", "role:admin", "role:chuyen_mon", "role:gv(own
  */
 const ALL_CLASS_READERS = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"] as const;
 const OVERSEERS = new Set(["admin", "bql", "chuyen_mon"]);
-
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("class-insight actions need their feature context");
-  return ctx;
-}
 
 const NOT_YOURS: Bi = {
   vi: "Phần của cả trung tâm chỉ ban quản lý và chuyên môn xem được ạ. Lớp của {{you}} thì {{me}} xem được, {{you}} cần lớp nào ạ?",

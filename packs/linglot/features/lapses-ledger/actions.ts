@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, foldVi, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { byOf, needCtx } from "../../src/common.js";
 import { notDone, saidBy, staffTool } from "../../src/coping.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { LapseDecision, LapseEntry } from "../../src/domain/lapse-decisions.js";
@@ -34,13 +35,6 @@ const nonce = z.string().min(1).default(() => randomUUID());
 const BQL_ONLY = ["role:bql", "role:admin"] as const;
 const TRIAL: Bi = { vi: "(Chế độ thử) ", en: "(Trial mode) " };
 
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("lapses-ledger actions need their feature context");
-  return ctx;
-}
-
-const byOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
 const kindEnum = z.enum(LAPSE_KINDS);
 
 // --- lapses.list ------------------------------------------------------------------------------------------------------------

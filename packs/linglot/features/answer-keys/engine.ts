@@ -1,6 +1,7 @@
 import { isPage, pagesOf } from "../../src/media/pages.js";
 import { z } from "zod";
 import { compactVi, MediaError, type ActionResult, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { normalClassId } from "../../src/class-id.js";
 import { notDone } from "../../src/coping.js";
 import { isPossibleClass, levelOf, LEVELS } from "../../src/domain/classes.js";
@@ -18,7 +19,6 @@ export const EXTRACT_PROMPT = "key-extract";
 export const RECENT_MS = 24 * 3_600_000;
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
-export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 export const settingsOf = (ctx: Ctx): AnswerKeysSettings => ctx.settings.get<AnswerKeysSettings>();
 export const isBudgetError = (err: unknown): boolean => err instanceof Error && err.name === "AiBudgetError";
 export const isPhotoOrFile = (a: AttachmentRef): boolean => a.kind === "photo" || a.kind === "file";

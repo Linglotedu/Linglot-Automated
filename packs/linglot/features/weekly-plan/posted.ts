@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { foldVi, vnParts, type AttachmentRef, type Bi, type IncomingEvent } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { dayName, parsePlanTab, readCell, weekSpan, type CellReading, type PlanWork } from "../../src/sheets/plan-tab.js";
-import { FEATURE_ID, isoWeekOf, modeOf, msgOf, oneLine, postTaskKey, settingsOf, thisMonday, type Ctx } from "./engine.js";
+import { FEATURE_ID, isoWeekOf, modeOf, oneLine, postTaskKey, settingsOf, thisMonday, type Ctx } from "./engine.js";
 import { followed, hashOf, type FollowedDay } from "./follow.js";
 
 export const PICTURE_PROMPT = "plan-picture";

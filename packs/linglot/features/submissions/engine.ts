@@ -13,6 +13,7 @@ import {
   type IncomingEvent,
   type Mode,
 } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
 import { BOOK_KINDS } from "../../src/domain/submissions.js";
@@ -28,7 +29,6 @@ export const FEATURE_ID = "submissions";
 export const CLASSIFY_PROMPT = "submission-classify";
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
-const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const MIN = 60_000;
 /** A child's answer to "which book is it?" is read for this long. */
 const BOOK_ANSWER_MS = 24 * 60 * MIN;

@@ -2,6 +2,7 @@ import { spreadsheet } from "../../src/media/documents.js";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { biText, foldVi, isoWeekVn, MediaError, vnDate, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode, takeMessage } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { addDays } from "../../src/domain/calendar.js";
 import { parseHm } from "../../src/domain/text.js";
 import { parseHandIn, readK12Cell, readTable, readWebCell, splitTable, timeVerdict, weekCutoff, type ImportRow, type ImportSource, type WebKind } from "../../src/domain/imports.js";
@@ -27,7 +28,6 @@ const INTERRUPTED_MS = 10 * MIN;
 const LIST_MAX = 6;
 
 const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
-const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const settingsOf = (ctx: Ctx): ResultsImportSettings => ctx.settings.get<ResultsImportSettings>();
 
 /** The roles whose pictures, files and tables count: the management and the staff. A student or a parent in the group is never read. */

@@ -1,4 +1,5 @@
 import { isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type Requester } from "@linglot/core";
+import { givenName } from "../../src/common.js";
 import { addDays, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import { levelOf } from "../../src/domain/classes.js";
 import type { AssignmentKind, LinglotEvents } from "../../src/domain/events.js";
@@ -54,9 +55,6 @@ export function previousIsoWeek(isoWeek: string): string {
   const [y, m, d] = addDays(mondayOfIsoWeek(isoWeek), -7).split("-").map(Number) as [number, number, number];
   return isoWeekVn(vnDate(y, m, d, 12));
 }
-
-/** The given name ("Phạm Minh Hiền" → "Hiền"). */
-export const givenName = (full: string): string => full.trim().split(/\s+/u).at(-1) ?? full;
 
 // --- whose child -------------------------------------------------------------------------------------------------------------
 

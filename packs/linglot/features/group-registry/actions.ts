@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, type ActionCtx, type ActionResult, type Requester } from "@linglot/core";
+import { biMessage, defineAction, type ActionCtx, type ActionResult } from "@linglot/core";
+import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { decides, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { addGroups, confirmStrangers, dropGroup, familyVoice, setGroup, type Said } from "./groups.js";
@@ -8,11 +9,6 @@ import { applyRosterRows, controlRoom, exclusive, FEATURE_ID, importRoster, list
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const zBi = z.object({ vi: z.string().min(1), en: z.string().min(1) });
-
-const needCtx = (c: { feature?: unknown }): Ctx => {
-  if (!c.feature) throw new Error("The action ran without its feature context");
-  return c.feature as Ctx;
-};
 
 const saidOf = (b: Said): ActionResult => (b.not === undefined ? biMessage(b) : notDone({ vi: b.vi, en: b.en }, b.not));
 
@@ -152,7 +148,6 @@ const applyRosterAction = defineAction({
 
 /** Only cô Hà, cô Hiền and Tri change which groups Vinh works in and which families he writes to. */
 const MANAGEMENT = ["role:bql", "role:admin"] as const;
-const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
 const inTrial = (): ActionResult => notDone({ vi: "Sổ nhóm đang ở chế độ thử nên {{me}} chưa làm được ạ.", en: "The group registry is in trial mode, so I cannot do this yet." }, { why: "sổ nhóm đang ở chế độ thử", need: "bật tính năng sổ nhóm trên Bảng điều khiển" });
 /** A change to groups or families: nothing happens in trial mode. */
 const change = <A>(fn: (ctx: Ctx, a: A, by: string) => Said | Promise<Said>) => async (actx: ActionCtx, a: A): Promise<ActionResult> =>

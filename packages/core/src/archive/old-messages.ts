@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Channel, OldMessagesPage } from "../channel/channel.js";
 import type { Clock } from "../time/clock.js";
@@ -38,7 +38,8 @@ export class OldMessages {
     const now = this.d.clock.now();
     const p = await this.progress(now);
     if (now.getTime() - new Date(p.startedAt).getTime() > KEEP_MS) {
-      for (const g of this.d.groups()) await rm(join(this.dir, `${g.zaloId}.jsonl`), { force: true });
+      // By what is on disk: the account may have left a group since.
+      for (const f of await readdir(this.dir)) if (f.endsWith(".jsonl")) await rm(join(this.dir, f), { force: true });
       return;
     }
     if (!this.d.channel.oldMessages) return;
@@ -73,7 +74,15 @@ export class OldMessages {
 
   private async progress(now: Date): Promise<Progress> {
     const text = await readFile(this.progressFile(), "utf8").catch(() => undefined);
-    if (text !== undefined) return JSON.parse(text) as Progress;
+    if (text !== undefined) {
+      try {
+        const p = JSON.parse(text) as Progress;
+        if (!Number.isNaN(Date.parse(p.startedAt)) && typeof p.groups === "object") return p;
+      } catch {
+        // unreadable: its age is unknown, so the copy goes and the reading starts afresh
+      }
+      await rm(this.dir, { recursive: true, force: true });
+    }
     await mkdir(this.dir, { recursive: true });
     const fresh: Progress = { startedAt: now.toISOString(), groups: {} };
     await writeFile(this.progressFile(), JSON.stringify(fresh));

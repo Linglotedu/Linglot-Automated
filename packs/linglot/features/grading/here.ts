@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { biMessage, compactVi, defineAction, foldVi, MediaError, type ActionCtx, type ActionResult, type AttachmentRef, type Bi } from "@linglot/core";
+import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { clearOld } from "../../src/conversation/chat-pages.js";
@@ -9,7 +10,7 @@ import { formatScore, scoreItems, scoreOf, type ExtractedAnswer, type Graded, ty
 import { annotate } from "../../src/grading/annotate.js";
 import { recognizeGroup } from "../../src/recognition.js";
 import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, budgetLeft, FEATURE_ID, isBudgetError, keyOf, labelKey, msgOf, needCtx, VIEWERS, type Ctx } from "./engine.js";
+import { answersOf, answersPageSchema, budgetLeft, FEATURE_ID, isBudgetError, keyOf, labelKey, VIEWERS, type Ctx } from "./engine.js";
 import { judged, judgeNew } from "./judge.js";
 import { checkWrong } from "./check.js";
 import type { GradingSettings } from "./settings.js";

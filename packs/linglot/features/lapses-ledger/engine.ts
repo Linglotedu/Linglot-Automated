@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { biText, foldVi, isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { LapseEntry, LapseState } from "../../src/domain/lapse-decisions.js";
 import type { LapseKind } from "../../src/domain/lapses.js";
@@ -19,8 +20,6 @@ const MIN = 60_000;
 const DAY = 86_400_000;
 
 const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
-const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 export const ddmmOfDate = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 const ddmmOf = (d: Date): string => ddmmOfDate(vnDay(d));
 

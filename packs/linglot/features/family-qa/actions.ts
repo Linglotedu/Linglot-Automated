@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type PermissionRule } from "@linglot/core";
+import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { staffTool } from "../../src/coping.js";
 import { familyAnswerFromNotes } from "../../src/conversation/notes.js";
@@ -36,12 +37,6 @@ const FAMILY_ONLY = {
   vi: "Chỉ dùng khi phụ huynh, học viên hoặc người nhà hỏi trong nhóm của gia đình hay nhóm lớp; con được lấy từ nhóm, không từ câu hỏi, nên không có tham số lớp hay tên. Không bao giờ cho đáp án bài tập.",
   en: "Only for a parent, student or family member asking in their family's group or the class group; the child comes from the group, never from the words, so there is no class or name argument. Never gives answers to exercises.",
 };
-
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("family-qa actions need their feature context");
-  return ctx;
-}
 
 /** Said to a staff member who reaches a family form outside a family's group: the staff form takes the class and the name. */
 const ASK_STAFF_FORM: Bi = {

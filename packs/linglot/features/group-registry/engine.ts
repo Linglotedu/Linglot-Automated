@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { foldVi, type Bi, type FeatureCtx, type GroupRecord, type IncomingEvent, type Mode } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import { inferMemberRole } from "../../src/member-roles.js";
 import { matchStudent, type MatchThresholds } from "../../src/matching.js";
@@ -29,8 +30,6 @@ export const thresholdsOf = (ctx: Ctx): MatchThresholds => {
   const { apply, confirm } = settingsOf(ctx);
   return { apply, confirm };
 };
-export const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 
 /** The group an item is about; an item about a person keeps it in its detail. */

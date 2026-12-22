@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { LEVELS } from "../../src/domain/classes.js";
@@ -21,14 +22,6 @@ const ANY_READERS = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "ro
 /** A change to one class's flags: its GV or TA, chuyên môn, the management. */
 const CLASS_STAFF = ["role:bql", "role:admin", "role:chuyen_mon", "role:gv(own-class)", "role:ta(own-class)"] as const;
 const TRIAL: Bi = { vi: "(Chế độ thử: cờ theo dõi chỉ là bản nháp, chưa báo ai.) ", en: "(Trial mode: flags are drafts, nobody was told.) " };
-
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("risk-flags actions need their feature context");
-  return ctx;
-}
-
-const byOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
 
 /** The classes the person may see, of one level when it is named. */
 const visibleOf = (ctx: Ctx, actx: ActionCtx, level?: string): string[] => visibleClasses(ctx, actx.requester).filter((c) => level === undefined || ctx.pack.classes.view(c).level === level);

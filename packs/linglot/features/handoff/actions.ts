@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, isoWeekVn, vnDate, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { answerCase, codeOf, handOff, lastMessagesOf, relay, tellPeople, whenOf, whereOf } from "../../src/conversation/handoff.js";
@@ -15,12 +16,6 @@ import { FEATURE_ID, STAFF_ROLES, WHAT, unansweredLines, type Ctx } from "./engi
 import type { HandoffSettings } from "./settings.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
-
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("handoff actions need their feature context");
-  return ctx;
-}
 
 const MANAGEMENT_ROLES = new Set(["admin", "bql", "chuyen_mon"]);
 

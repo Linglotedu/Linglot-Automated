@@ -1,5 +1,6 @@
 import { biMessage, biText, foldVi, vnDate, type ActionCtx, type ActionResult, type Bi, type FeatureCtx, type Mode, type Requester, type VnWeekday } from "@linglot/core";
 import { z } from "zod";
+import { byOf } from "../../src/common.js";
 import { addDays, assertDate, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import { decides, notDone, saidBy, unknownClass } from "../../src/coping.js";
 import { isPossibleClass, levelOf, type Slot } from "../../src/domain/classes.js";
@@ -20,11 +21,6 @@ const SHEETS_COPIED_KEY = "registry_sheets_copied";
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const settingsOf = (ctx: Ctx): TimetableSettings => ctx.settings.get<TimetableSettings>();
 export const todayOf = (ctx: Ctx): string => vnDay(ctx.clock.now());
-
-export const needCtx = (c: { feature?: unknown }): Ctx => {
-  if (!c.feature) throw new Error("The action ran without its feature context");
-  return c.feature as Ctx;
-};
 
 // --- argument schemas shared by the actions and the AI ------------------------------------------------------------------
 
@@ -659,8 +655,6 @@ function tellOwners(ctx: Ctx, actx: ActionCtx, classId: string, days: Bi, tab: s
 }
 
 // --- applying a change ----------------------------------------------------------------------------------------------------
-
-export const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
 
 /** Brings the class's sessions in line with its timetable for the coming days. */
 export function regenerate(ctx: Ctx, classId: string): { added: number; superseded: number } {

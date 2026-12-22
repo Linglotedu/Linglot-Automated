@@ -1,7 +1,8 @@
 import type { Bi, IncomingEvent } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import type { TeacherTask, TeacherTaskStep } from "../../src/domain/teacher-tasks.js";
 import { addressOf } from "../../src/teachers.js";
-import { FEATURE_ID, isQuiet, MIN, modeOf, msgOf, ownTask, tell, type Ctx } from "./engine.js";
+import { FEATURE_ID, isQuiet, MIN, modeOf, ownTask, tell, type Ctx } from "./engine.js";
 import type { WatchSettings } from "./settings.js";
 import { sheetComplete } from "./sheet-check.js";
 

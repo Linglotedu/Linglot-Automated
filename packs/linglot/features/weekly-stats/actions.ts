@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { STAT_KINDS, STAT_NAMES } from "../../src/domain/stats-table.js";
@@ -10,12 +11,6 @@ import { byPersonOf, FEATURE_ID, hhmm, markByPerson, POST_ACTION, postRound, rou
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const zWeek = z.string().regex(/^\d{4}-W\d{2}$/u);
-
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("weekly-stats actions need their feature context");
-  return ctx;
-}
 
 // --- stats.post (started by the tick and by corrections) -------------------------------------------------------------------
 

@@ -17,8 +17,6 @@ const DAY = 86_400_000;
 /** How many names a line lists before "and n more". */
 const NAMES_SHOWN = 10;
 
-export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 // --- time and words ---------------------------------------------------------------------------------------------------
 
 const pad = (n: number): string => String(n).padStart(2, "0");

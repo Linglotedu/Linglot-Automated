@@ -15,8 +15,6 @@ export const FEATURE_ID = "test-cycles";
 const DAY_ENDS = "20:00";
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
-export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 /** One ledger per database handle, so the steps this run of the bot claimed are known to it until they finish. */
 const ledgers = new WeakMap<FeatureDb, StepLedger>();
 export function ledgerOf(ctx: Ctx): StepLedger {

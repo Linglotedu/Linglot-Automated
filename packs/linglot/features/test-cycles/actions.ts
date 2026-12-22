@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef } from "@linglot/core";
+import { byOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { maySeeClass, visibleClasses } from "../../src/visible-classes.js";
@@ -12,12 +13,6 @@ import type { ExamSays } from "./parse.js";
 const nonce = z.string().min(1).default(() => randomUUID());
 /** Asked without a class: every staff role may ask; `run` keeps a GV or TA to their own classes. Never a family tool. */
 const ANY_READERS = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"] as const;
-
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("test-cycles actions need their feature context");
-  return ctx;
-}
 
 const statusArgs = z.object({ classId: zSaidClass.optional(), onlyMissing: z.boolean().optional(), nonce });
 type StatusArgs = z.infer<typeof statusArgs>;
@@ -62,9 +57,6 @@ export const statusAction = staffTool(defineAction({
 // --- exam.schedule: what a teacher says about an exam ----------------------------------------------------------------------------
 
 const trialOnly = (classId: string): ActionResult => biMessage({ vi: `(Chế độ thử) Lớp ${classId}.`, en: `(Trial mode) Class ${classId}.` });
-/** Who did it: the person's Zalo id, else the kind of caller. */
-const byOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
-
 const scheduleArgs = z.object({
   classId: zSaidClass.optional(),
   kind: z.enum(["midterm", "final"]).optional(),

@@ -1,10 +1,11 @@
 import { biText, foldVi, type AttachmentRef, type IncomingEvent, type Observer } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import { isStatKind } from "../../src/domain/stats-table.js";
 import { DEFAULT_THRESHOLDS, matchStudent, type RosterName } from "../../src/matching.js";
 import { saysStats, showsResults, staffPostOf } from "../../src/stats.js";
 import { applyEdit, CLS, parseEdit, waitingRound } from "./edits.js";
-import { atTime, byPersonOf, FEATURE_ID, lookAgain, markByPerson, modeOf, msgOf, onPostSent, POST_KEY_PREFIX, settingsOf, statsDay, statsTimes, statsWeekAt, type Ctx } from "./engine.js";
+import { atTime, byPersonOf, FEATURE_ID, lookAgain, markByPerson, modeOf, onPostSent, POST_KEY_PREFIX, settingsOf, statsDay, statsTimes, statsWeekAt, type Ctx } from "./engine.js";
 
 // --- a table somebody posted ---------------------------------------------------------------------------------------------------
 

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { byOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { maySeeClass, visibleClasses } from "../../src/visible-classes.js";
@@ -10,13 +11,6 @@ const nonce = z.string().min(1).default(() => randomUUID());
 /** Asked without a class: every staff role may, and `run` keeps a teacher to their own classes. Never a family tool. */
 const ANY_STAFF = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"] as const;
 const TRIAL: Bi = { vi: "(Chế độ thử) {{Me}} hiểu rồi, bật tính năng kèm bù lên thì {{me}} mới ghi và giao ạ.", en: "(Trial mode) Understood; I record and assign it once the make-up feature is switched on." };
-
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("make-up actions need their feature context");
-  return ctx;
-}
-const byOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
 
 /** The classes meant: the one named, the one whose teacher group this is, else all the person may see. Empty when they may not see it. */
 function classesOf(ctx: Ctx, actx: ActionCtx, classId: string | undefined): string[] {

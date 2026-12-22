@@ -1,9 +1,10 @@
 import type { Bi, IncomingEvent } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { answersTo, saidToVinh, sentKey, teacherWords } from "../../src/addressing.js";
 import { addDays, DEFAULT_CYCLE_LENGTH, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import type { ExamKind } from "../../src/domain/exams.js";
 import { finalOf, midtermOf } from "../../src/domain/tests.js";
-import { atTime, claimDay, cyclesOf, dayText, ddmmOfDate, FEATURE_ID, ledgerOf, modeOf, mondayOf, msgOf, tell, WORDS, type Ctx } from "./engine.js";
+import { atTime, claimDay, cyclesOf, dayText, ddmmOfDate, FEATURE_ID, ledgerOf, modeOf, mondayOf, tell, WORDS, type Ctx } from "./engine.js";
 import { parseExamAnswer, type ExamSays } from "./parse.js";
 import type { TestCyclesSettings } from "./settings.js";
 

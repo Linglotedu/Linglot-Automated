@@ -1,6 +1,7 @@
 import type { Bi } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { addDays } from "../../src/domain/calendar.js";
-import { claimDay, FEATURE_ID, ledgerOf, msgOf, type Ctx } from "./engine.js";
+import { claimDay, FEATURE_ID, ledgerOf, type Ctx } from "./engine.js";
 import { lengthOf } from "./exams.js";
 import type { TestCyclesSettings } from "./settings.js";
 

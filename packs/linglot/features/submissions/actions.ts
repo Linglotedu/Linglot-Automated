@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, biText, defineAction, isoWeekVn, vnDate, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type Requester } from "@linglot/core";
+import { biMessage, biText, defineAction, isoWeekVn, vnDate, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { byOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { vnDay } from "../../src/domain/calendar.js";
@@ -31,14 +32,6 @@ export const KIND_NAMES: Record<AssignmentKind, Bi> = {
   supplementary: { vi: "bài bổ trợ", en: "supplementary work" },
   test: { vi: "bài kiểm tra", en: "test" },
 };
-
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("submissions actions need their feature context");
-  return ctx;
-}
-
-const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
 
 /** The ISO week asked for: this calendar week (Monday to Sunday) or the one before. */
 const weekOf = (ctx: Ctx, which: "this" | "last" | undefined): string => (which === "last" ? weekBefore(ctx.clock.now()) : isoWeekVn(ctx.clock.now()));

@@ -1,10 +1,11 @@
 import type { Bi } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { dayName, nextWeekOf, parsePlanTab, weekSpan, type NextWeek, type PlanWeek } from "../../src/sheets/plan-tab.js";
 import { changedDays } from "../../src/sheets/plan-words.js";
 import { tellTeachers } from "../../src/teachers.js";
-import { atTime, copyKey, ddmmOf, FEATURE_ID, isoWeekOf, ledgerOf, linkOf, modeOf, msgOf, PLAN_TAB, postTaskKey, settingsOf, thisMonday, type Ctx } from "./engine.js";
+import { atTime, copyKey, ddmmOf, FEATURE_ID, isoWeekOf, ledgerOf, linkOf, modeOf, PLAN_TAB, postTaskKey, settingsOf, thisMonday, type Ctx } from "./engine.js";
 import { follow, followed } from "./follow.js";
 import type { WeeklyPlanSettings } from "./settings.js";
 

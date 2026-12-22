@@ -1,7 +1,8 @@
 import { foldVi, vnParts, type Bi } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import type { SessionRecord } from "../../src/domain/calendar.js";
 import { addressOf } from "../../src/teachers.js";
-import { DAY_MS, dayWord, ddmm, modeOf, msgOf, ownKey, tell, type Ctx } from "./engine.js";
+import { DAY_MS, dayWord, ddmm, modeOf, ownKey, tell, type Ctx } from "./engine.js";
 
 /**
  * The teacher writes the lesson's report in GV CHÍNH and the attendance in the lesson's date column of DANH SÁCH. The morning

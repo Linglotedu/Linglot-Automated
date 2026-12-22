@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isoWeekVn, MediaError, vnDate, type AttachmentRef, type FeatureCtx, type Mode } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { addDays } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { Score } from "../../src/domain/scores.js";
@@ -13,8 +14,6 @@ export const FEATURE_ID = "scores-capture";
 export const EXTRACT_PROMPT = "score-extract";
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
-const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
 /**
  * What the vision tier reads from a result screenshot: a TAK12 result as `{correct, assigned}` ("18/20"), a shadowing
  * app's score as `{score}`, or `unreadable`. A field the screen does not show is left out, never guessed.

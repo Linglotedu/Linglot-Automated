@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionResult, type Bi, type RuleIntent } from "@linglot/core";
+import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
 import { notDone, staffTool } from "../../src/coping.js";
-import { FEATURE_ID, needCtx, type Ctx } from "./engine.js";
+import { FEATURE_ID, type Ctx } from "./engine.js";
 
 /*
  * The one start switch (core `commands/start.ts`): "Vinh bắt đầu đi", for every class or for the ones named. It is asked back

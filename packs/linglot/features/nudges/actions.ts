@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { notDone, saidBy, staffTool } from "../../src/coping.js";
 import { familySendAt } from "../../src/conversation/handoff.js";
@@ -26,7 +27,6 @@ import {
   STEP_ACTION,
   STEPS,
   whenOf,
-  type Ctx,
   type Step,
 } from "./engine.js";
 
@@ -42,14 +42,6 @@ const KINDS = ["workbook", "k12", "shadowing", "summary", "notebook", "workbook_
 const zKind = z.enum(KINDS);
 const TRIAL: Bi = { vi: "(Chế độ thử: chưa gửi gì, chỉ lưu bản nháp.) ", en: "(Trial mode: nothing was sent, only drafts were kept.) " };
 
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("nudges actions need their feature context");
-  return ctx;
-}
-
-/** Who did it: the person's Zalo id, else the kind of caller. */
-const byOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
 const names = (list: { name: string }[]): string => list.map((m) => m.name).join(", ");
 const withTrial = (actx: ActionCtx, b: Bi): ActionResult => biMessage(actx.mode === "shadow" ? { vi: `${TRIAL.vi}${b.vi}`, en: `${TRIAL.en}${b.en}` } : b);
 

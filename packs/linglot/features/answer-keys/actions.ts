@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type CommandOutcome, type Requester } from "@linglot/core";
+import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { notDone, saidBy, staffTool } from "../../src/coping.js";
 import type { KeyItemChange } from "../../src/domain/keys.js";
@@ -42,13 +43,6 @@ const nonce = z.string().min(1).default(() => randomUUID());
  */
 const KEY_PEOPLE = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"] as const;
 
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("answer-keys actions need their feature context");
-  return ctx;
-}
-
-const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
 const threadOf = (r: Requester): string => (r.kind === "person" ? r.threadId : r.kind);
 
 const zItem = z.object({

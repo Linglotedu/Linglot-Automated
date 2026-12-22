@@ -1,4 +1,5 @@
 import { biMessage, biText, canFinishBeforeQuiet, foldVi, same, vnDate, vnParts, type ActionCtx, type Bi, type ActionResult, type ActionView, type FeatureCtx, type GroupRecord, type Mode, type OutboxSettings, type Requester } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { normalClassId } from "../../src/class-id.js";
 import { accuracyLine } from "../../src/domain/accuracy.js";
 import { vnDay } from "../../src/domain/calendar.js";
@@ -23,15 +24,8 @@ const MAX_STORED_JOINERS = 100;
 /** A progress row that cannot be read this many times in a row is closed with a warning. */
 const MAX_PROGRESS_FAILURES = 10;
 const DIGEST_LOOKBACK_MS = 7 * 86_400_000;
-const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const settingsOf = (ctx: Ctx): ControlRoomSettings => ctx.settings.get<ControlRoomSettings>();
-export const needCtx = (c: { feature?: unknown }): Ctx => {
-  if (!c.feature) throw new Error("The action ran without its feature context");
-  return c.feature as Ctx;
-};
-
 // --- texts that are not templates (both languages) ----------------------------------------------------------------------
 
 /** Said to anyone without the BQL or admin role. It never repeats what they asked for. */
