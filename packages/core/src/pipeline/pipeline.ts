@@ -635,8 +635,8 @@ export class Pipeline {
         return this.withoutAi(o, out.why === "unchecked" ? "failed" : out.why);
       case "reply": {
         if (!isFamily) {
-          // Asked in a family's group: it goes there. Asked elsewhere, for a named child: to that family's group.
-          const home = privately ? e.threadId : out.forFamily?.threadId;
+          // For a named child it goes to that family's group, wherever it was asked: never to another family. Else to the family's group it was asked in.
+          const home = out.forFamily?.threadId ?? (privately ? e.threadId : undefined);
           if (home !== undefined && out.forFamily !== undefined && this.toFamily(o, home, out.forFamily, out.images)) return;
           if (privately && o.voiced && out.tools.length > 0) this.speak(o, this.core("access-private", {}));
           this.answerTo(o, to, out.text, "reply", undefined, out.images);

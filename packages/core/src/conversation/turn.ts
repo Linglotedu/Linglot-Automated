@@ -145,7 +145,7 @@ function sameCall(a: { action: string; args?: unknown }, b: { action: string; ar
 const NOTHING_KNOWN = "Không có dữ liệu nào về việc này: em chưa biết.";
 
 /** `open`: a record he had in front of him, not something he looked up. */
-type Result = { id?: string; action: string; status: string; text: string; data?: unknown; open?: true; images?: string[]; forFamily?: ActionResult["forFamily"] };
+type Result = { id?: string; action: string; status: string; text: string; data?: unknown; open?: true; images?: string[]; forFamily?: ActionResult["forFamily"]; final?: true };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 const DAYS = ["", "thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"];
@@ -240,6 +240,8 @@ export class Conversation {
         for (const p of results.flatMap((r) => r.images ?? [])) if (!pictures.includes(p)) pictures.push(p);
         const family = results.findLast((r) => r.forFamily !== undefined)?.forFamily;
         if (family !== undefined) told.forFamily = family;
+        const undone = results.findLast((r) => r.final === true && r.text !== "");
+        if (undone !== undefined) return { kind: "reply", text: undone.text, tools: [...used], template: true };
         const back = (): void => void steps.push(resultsStep(answer.calls, new Map(results.flatMap((r) => (r.id !== undefined ? [[r.id, resultText(r)] as const] : [])))));
         if (step?.kind === "confirm" && step.text === undefined && !rephrased && round < TOOL_ROUNDS - 1) {
           // He offered it without a sentence of his own: once more, so nobody is asked with the bare command.
@@ -346,7 +348,7 @@ export class Conversation {
         ran.add(once);
         const o = await i.run(a.action, args);
         used.push(a.action);
-        results.push({ id: a.id, action: a.action, status: o.status, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}) });
+        results.push({ id: a.id, action: a.action, status: o.status, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}) , ...(o.result?.final === true ? { final: true as const } : {}) });
         continue;
       }
       // A slow connection does not keep a person waiting for a question: it goes on reading behind it.

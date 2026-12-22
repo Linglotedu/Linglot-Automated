@@ -344,6 +344,13 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("7,5 điểm") as string }]);
     expect(textsTo(t, STAFF_GROUP).at(-1)).toContain("gửi vào nhóm");
 
+    // Asked in another family's group: it still goes to Minh's alone.
+    await t.run(11 * 60_000);
+    await t.say(AN.group, GV, "@Linglot chấm bài của Minh nhé", { mentions: ["fake-account"] });
+    await t.flush();
+    expect(sentTo(t, AN.group)).toEqual([]);
+    expect(pictures(m, MINH.group)).toHaveLength(2);
+
     // Nothing there: he says so, and promises nothing.
     t.ai.reply(hears(/bai cua an/), calls("grading.here", { student: "An", classId: CLASS, sentByFamily: true }));
     await t.say(STAFF_GROUP, GV, "Vinh chấm bài của An nhé");

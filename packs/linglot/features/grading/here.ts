@@ -390,11 +390,19 @@ async function lastWorkIn(ctx: Ctx, groupId: string): Promise<AttachmentRef[]> {
 
 const NO_BUDGET: Bi = { vi: "Tháng này hết phần chi phí AI dành cho chấm bài rồi ạ, nên {{me}} chưa chấm được.", en: "This month's AI budget for marking is used up, so I cannot mark this now." };
 
+/** Handed-in work that could not be marked is said in these very words: the person counts on it being done. */
 async function hereRun(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
+  const out = await markHere(actx, a);
+  return a.sentByFamily && (out.data as { ok?: boolean } | undefined)?.ok === false ? { ...out, final: true } : out;
+}
+
+async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const r = actx.requester;
   // Whose it is was said: it goes to that family's group at once. A name that fits no group, or several, is said and asked about.
-  const homes = a.student === undefined || r.kind !== "person" ? [] : familyGroups(ctx, r.zaloId, a.student, a.classId);
+  const fitting = a.student === undefined || r.kind !== "person" ? [] : familyGroups(ctx, r.zaloId, a.student, a.classId);
+  const thisOne = fitting.filter((g) => r.kind === "person" && g.id === r.threadId);
+  const homes = thisOne.length > 0 ? thisOne : fitting;
   const [home] = homes;
   let refs = actx.attachments ?? [];
   if (a.student !== undefined && (a.sentByFamily || refs.length === 0)) {
@@ -417,11 +425,13 @@ async function hereRun(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
   const { pages, problems } = await pagesFor(ctx, refs);
   if (pages.length === 0) return no(joined([{ vi: "{{Me}} chưa mở được bài này ạ", en: "I could not open this" }, ...problems, { vi: "{{you}} gửi lại hoặc chụp ảnh rõ giúp {{me}} nhé", en: "please send it again or take a clear photo" }]), "không mở được tệp hay ảnh", "gửi lại, hoặc ảnh chụp rõ");
   try {
-    if (a.solve) return answersText(await solutionOf(ctx, pages, ""), problems);
+    if (a.solve && !a.sentByFamily) return answersText(await solutionOf(ctx, pages, ""), problems);
     const group = r.kind === "person" ? ctx.directory.group(r.threadId)?.classId : undefined;
     if (a.student !== undefined && homes.length !== 1) problems.push(homes.length === 0 ? { vi: `{{me}} chưa ở trong nhóm riêng nào của nhà ${a.student} nên chưa gửi về được, {{you}} thêm {{me}} vào nhé`, en: `I am in no private group of ${a.student}'s family, so I could not send it there; please add me` } : { vi: `có ${homes.length} nhóm hợp với tên ${a.student}, {{you}} nói rõ lớp để {{me}} gửi về nhé`, en: `${homes.length} groups fit the name ${a.student}; tell me the class and I send it` });
     const out = await mark(ctx, pages, problems, a.classId ?? group, homes.length === 1 ? homes[0] : undefined);
     if (r.kind === "person" && out.forFamily !== undefined && out.images !== undefined) lastOf(ctx).set(r.zaloId, { images: out.images, forFamily: out.forFamily, at: ctx.clock.now().getTime() });
+    // The named child's group is not known: it goes to the colleague alone, never into the group they happen to ask in.
+    if (a.student !== undefined && homes.length !== 1) return { ...biMessage({ vi: out.messageVi ?? "", en: out.messageEn ?? "" }), data: out.data, ...(out.images !== undefined ? { images: out.images } : {}) };
     return out;
   } catch (err) {
     if (isBudgetError(err)) return no(NO_BUDGET, "hết chi phí AI chấm bài tháng này");

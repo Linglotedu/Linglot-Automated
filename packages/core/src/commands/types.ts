@@ -45,6 +45,8 @@ export type ActionResult = {
    * `note` to the colleague alone. `threadId`: the group, when the action was told which one from elsewhere.
    */
   forFamily?: { text: Bi; note: Bi; threadId?: string };
+  /** A deed that was asked for and could not be done: these words are the answer as they are, so that nothing is promised around them. */
+  final?: true;
 };
 
 /** What a message is about: its words with the quoted ones, the last lines before it, and the class of the group or person. */
