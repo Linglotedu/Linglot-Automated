@@ -251,7 +251,7 @@ export function syncDue(ctx: Ctx): boolean {
 
 type Line = {
   code: string; groupName: string; classId: string; studentName: string; newClassId: string;
-  learner: boolean; twin: string; staff: boolean; was: string; proposed: boolean; unmatched: boolean; leaver: boolean; moved: boolean; person: boolean; who: string; guess: Bi;
+  learner: boolean; twin: string; was: string; proposed: boolean; unmatched: boolean; leaver: boolean; moved: boolean; person: boolean; who: string; guess: Bi;
 };
 
 function lineOf(ctx: Ctx, p: Pending): Line {
@@ -261,7 +261,7 @@ function lineOf(ctx: Ctx, p: Pending): Line {
   return {
     code: codeOf(p.id), groupName: group?.name ?? p.candidateName, classId: p.classId, studentName: name, newClassId: p.detail.newClassId ?? "",
     proposed: p.kind === "student" && student !== null, unmatched: p.kind === "student" && student === null,
-    twin: p.detail.twin ?? "", staff: p.detail.staff !== undefined, was: p.detail.wasText ?? "",
+    twin: p.detail.twin ?? "", was: p.detail.wasText ?? "",
     leaver: p.kind === "leaver", moved: p.kind === "moved", learner: p.detail.learner !== undefined, person: p.kind === "person", who: p.kind === "person" ? p.candidateName : "", guess: p.kind === "claim" && isGuess(p) ? guessOf(ctx, p) : { vi: "", en: "" },
   };
 }
@@ -282,10 +282,8 @@ export function sendConfirmBatch(ctx: Ctx): "sent" | "none" | "held" | "already"
   if (batch?.done === true && Date.parse(today) - Date.parse(batch.day) < ASK_EVERY_DAYS * 86_400_000) return "already";
   let ids = batch?.day === today ? batch.ids : [];
   const all = activeItems(ctx);
-  // Who belongs to the centre is read from its staff group: until that one is settled, it alone is asked about, not every group it would vouch for.
-  const staffFirst = all.some((p) => p.detail.staff !== undefined);
   // A group he has a guess for is asked about by `askGuesses`.
-  const waiting = all.filter((p) => !isGuess(p)).filter((p) => !staffFirst || p.detail.stranger === undefined || p.detail.staff !== undefined);
+  const waiting = all.filter((p) => !isGuess(p));
   if (ids.length === 0) ids = waiting.slice(0, settingsOf(ctx).maxConfirmPerDay).map((p) => p.id);
   if (ids.length === 0) return "none";
   const control = ctx.pack.pinned().controlGroupId;
@@ -305,9 +303,9 @@ export function sendConfirmBatch(ctx: Ctx): "sent" | "none" | "held" | "already"
   return "sent";
 }
 
-/** He has a fair idea what the group is and needs a yes: nobody he knows is in it, or the name leaves some doubt. Two groups that claim the same are another question. */
+/** He has a fair idea what the group is and needs a yes. Two groups that claim the same are another question. */
 const isGuess = (p: Pending): boolean =>
-  (p.kind === "claim" && p.detail.twin === undefined && p.detail.staff === undefined) || (p.kind === "student" && p.proposedStudentId !== null);
+  (p.kind === "claim" && p.detail.twin === undefined) || (p.kind === "student" && p.proposedStudentId !== null);
 
 const guessKind = (p: Pending): string => p.detail.as ?? "private";
 const guessKey = (ctx: Ctx, p: Pending): string => [p.groupId, ctx.directory.group(p.groupId)?.name ?? "", guessKind(p), p.classId, p.proposedStudentId ?? ""].join("|");
@@ -317,11 +315,9 @@ function guessOf(ctx: Ctx, p: Pending): Bi {
   const as = guessKind(p);
   const child = p.proposedStudentId === null ? p.candidateName : (ctx.pack.students.get(p.proposedStudentId)?.name ?? p.candidateName);
   const name = ctx.directory.group(p.groupId)?.name ?? p.candidateName;
-  // A family's group he knows nobody in: said, so the yes is given knowing it.
-  const nobody = p.detail.stranger !== undefined;
   const vi = as === "main" ? "nhóm chính" : as === "teachers" ? "nhóm giáo viên" : as === "one_to_one" ? `nhóm 1-1 của ${child}` : `nhóm riêng của ${child}`;
   const en = as === "main" ? "main group" : as === "teachers" ? "teacher group" : as === "one_to_one" ? `1-1 group of ${child}` : `private group of ${child}`;
-  return { vi: `“${name}” (${vi}${nobody ? ", {{me}} chưa thấy thầy cô mình trong đó" : ""})`, en: `“${name}” (${en}${nobody ? ", I see none of our teachers in it" : ""})` };
+  return { vi: `“${name}” (${vi})`, en: `“${name}” (${en})` };
 }
 
 const ASKED = "guesses_asked";

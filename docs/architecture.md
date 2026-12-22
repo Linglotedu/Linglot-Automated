@@ -133,7 +133,7 @@ is sent. A refused message stays in the outbox as skipped with its reason, and o
 | `private`, `one_to_one` | "<lớp>. <tên>", "… 1-1" | on, unless that family was switched off (`directory.voiceOn`) |
 | `staff` | "GV LINGLOT ONLINE" | never |
 
-A plain recognised name settles a group when somebody of the centre is in it and no other group claims the same place; a
+A plain recognised name settles a group when no other group claims the same place; a
 person's word always wins, and what stays unclear is asked once a week. Staff roles come from the management; a member of
 a private group is guessed as student or parent only.
 

@@ -1,14 +1,11 @@
 import { foldVi, type GroupKind, type GroupRecord, type MemberInfo } from "@linglot/core";
 import { matchStudent } from "../../src/matching.js";
 import { plainName, recognizeGroup, type Recognition } from "../../src/recognition.js";
-import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
 import { settingsOf, storeOf, thresholdsOf, type Ctx } from "./engine.js";
 
 /*
  * What a Zalo group is, from its name. A plain name settles it at once, with nobody asked, when
  * - it is the first time the group is recognised: a group renamed to another class, child or kind later does not move over;
- * - for a family's own group (and the staff group, which vouches for people), somebody of the centre is in it: anyone can make a
- *   group with a child's name and add the account, and would get that child's marks. A person's yes does as well;
  * - no other group says it is the same thing.
  * Whatever is left is doubtful: nothing is sent there, and he asks about it, with his guess (`askGuesses`). A person's word always wins.
  */
@@ -26,12 +23,12 @@ const sameWords = (a: string, b: string): boolean => {
   const [x, y] = [wordsOf(a), wordsOf(b)];
   return x.length > 0 && y.length > 0 && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w)));
 };
-// --- somebody of the centre is in the group -----------------------------------------------------------------------------------------
+// --- who is in the group -----------------------------------------------------------------------------------------
 
 /** Keeps who is in a group, from a list Zalo gave anyway. The account itself never counts. */
 export function keepMembers(ctx: Ctx, groupId: string, members: readonly { id: string; name?: string }[]): void {
   const self = ctx.pack.channel.status().account?.id;
-  // Without knowing which one is the account, it could vouch for every group it was added to.
+  // Without knowing which one is the account, it would count as one of the people there.
   if (self === undefined) return;
   ctx.pack.people.keepMembers(groupId, members.filter((m) => m.id !== self));
 }
@@ -44,46 +41,12 @@ export async function readMembers(ctx: Ctx, groupId: string): Promise<MemberInfo
   return members;
 }
 
-const membersOf = (ctx: Ctx, groupId: string): string[] => ctx.pack.people.membersOf(groupId).map((m) => m.id);
-
 export function changeMembers(ctx: Ctx, groupId: string, ids: readonly string[], joined: boolean): void {
   const now = ctx.pack.people.membersOf(groupId);
   if (now.length === 0 && !joined) return;
   const others = now.filter((m) => !ids.includes(m.id));
   keepMembers(ctx, groupId, joined ? [...others, ...ids.map((id) => now.find((m) => m.id === id) ?? { id })] : others);
 }
-
-const hasStaffRole = (ctx: Ctx, id: string): boolean => ctx.directory.rolesOf(id).some((r) => STAFF_TYPE_ROLES.includes(r.role));
-
-/**
- * Who works with the class, by the groups they are in: somebody in its confirmed teacher group, or in the confirmed private groups of
- * two different children. A parent is in one family's group and the main group, so being there proves nothing.
- */
-function worksWith(ctx: Ctx, id: string, classId: string, except: string): boolean {
-  const { people } = ctx.pack;
-  const groups = ctx.directory.groupsOfClass(classId).filter((g) => g.active && g.confirmed && g.zaloId !== except && people.membersOf(g.zaloId).some((m) => m.id === id));
-  return !people.isFamily(id) && (groups.some((g) => people.provesStaff(g)) || new Set(groups.flatMap((g) => (g.kind === "private" && g.subjectId !== undefined ? [g.subjectId] : []))).size > 1);
-}
-
-/**
- * True when somebody of the centre is known to be in the group: a person with a staff role, a member of the control group or of
- * the centre's staff group, or one who works with the class it names. The staff group itself needs somebody with a role: its name
- * alone vouches for nobody.
- */
-function vouched(ctx: Ctx, groupId: string, { kind, classId }: Pick<Reading, "kind" | "classId">): boolean {
-  const members = membersOf(ctx, groupId);
-  if (members.some((id) => hasStaffRole(ctx, id))) return true;
-  if (kind === "staff" || members.length === 0) return false;
-  const control = ctx.pack.pinned().controlGroupId;
-  const known = new Set([
-    ...(control === undefined ? [] : membersOf(ctx, control)),
-    ...ctx.directory.activeGroups().filter((g) => g.kind === "staff" && g.confirmed).flatMap((g) => membersOf(ctx, g.zaloId)),
-  ]);
-  return members.some((id) => known.has(id) || (classId !== undefined && worksWith(ctx, id, classId, groupId)));
-}
-
-/** A class's main and teacher groups need nobody he knows in them: such a teacher group makes nobody staff until it has (`People.provesStaff`). */
-const mayStand = (ctx: Ctx, groupId: string, r: Reading): boolean => r.kind === "main" || r.kind === "teachers" || vouched(ctx, groupId, r);
 
 // --- what the name says -----------------------------------------------------------------------------------------------------------------
 
@@ -238,7 +201,7 @@ function rivalOf(ctx: Ctx, group: GroupRecord, r: Reading): GroupRecord | undefi
     if (g.confirmed) return same(g.kind, g.classId, g.subjectId, g.kind === "main" ? undefined : who);
     if (g.evidence?.source === "person" || anchorOf(ctx, g.zaloId) !== undefined || rec.kind !== r.kind) return false;
     const read = readName(ctx, g).sure;
-    return read !== undefined && same(read.kind, read.classId, read.subjectId, read.who) && mayStand(ctx, g.zaloId, read);
+    return read !== undefined && same(read.kind, read.classId, read.subjectId, read.who);
   };
   return r.kind === "staff" ? undefined : ctx.directory.activeGroups().find(claims);
 }
@@ -292,9 +255,9 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
     store.setState(anchorKey(group.zaloId), JSON.stringify({ kind: r.kind, classId: r.classId, subjectId: r.subjectId, who: r.who } satisfies Record<keyof Anchor, unknown>));
     return done(r.kind === "private" && r.subjectId === undefined ? "no-roster" : r.subjectId !== undefined ? "matched" : "rule");
   };
-  /** The name is plain and something else is in the way (nobody of the centre in it, another group with the same claim): it is asked about. */
+  /** The name is plain and something else is in the way (another group with the same claim), or it is a guess: it is asked about. */
   const asked = (r: Reading, detail: Record<string, string>): ClassifyOutcome => {
-    write(r, "rule", Math.min(0.9, r.score), `${r.detail}; ${detail.twin !== undefined ? `trùng với nhóm “${detail.twin}”` : detail.doubt !== undefined ? "đoán theo tên, chưa chắc" : "chưa thấy ai của trung tâm trong nhóm"}`);
+    write(r, "rule", Math.min(0.9, r.score), `${r.detail}; ${detail.twin !== undefined ? `trùng với nhóm “${detail.twin}”` : "đoán theo tên, chưa chắc"}`);
     store.propose({ groupId: group.zaloId, classId: r.classId ?? "", candidateName: r.who ?? group.name, studentId: r.subjectId ?? null, score: r.score, kind: "claim", detail: { as: r.kind, ...detail } }, at);
     return done("asked");
   };
@@ -345,10 +308,7 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
   if (unlisted) dropAnchor(ctx, group.zaloId);
 
   // The first time: what does the name say?
-  if (read.sure !== undefined) {
-    if (!mayStand(ctx, group.zaloId, read.sure)) return asked(read.sure, { stranger: "1", ...(read.sure.kind === "staff" ? { staff: "1" } : {}) });
-    return unlessTwin(read.sure);
-  }
+  if (read.sure !== undefined) return unlessTwin(read.sure);
   if (read.guess !== undefined) return asked(read.guess, { doubt: "1" });
   if (read.ask !== undefined) {
     const a = read.ask;
@@ -372,7 +332,7 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
 
 // --- many groups --------------------------------------------------------------------------------------------------------------------------------
 
-/** Every group again, the staff group first, then the classes' main and teacher groups (their members vouch for the rest), the teachers' groups of 1-1 learners last (they go with a chat). */
+/** Every group again, the staff group first, then the classes' main and teacher groups, the teachers' groups of 1-1 learners last (they go with a chat). */
 export function classifyAll(ctx: Ctx, only: (g: GroupRecord) => boolean = () => true): void {
   const { names } = settingsOf(ctx);
   const rank = (g: GroupRecord): number => {

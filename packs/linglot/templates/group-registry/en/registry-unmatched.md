@@ -4,7 +4,6 @@
 {{/if}}{{#if twin}}{{code}} "{{groupName}}" says the same as the group "{{twin}}"
 {{/if}}{{#if leaver}}{{code}} {{studentName}} left class {{classId}}; keep or close the group "{{groupName}}"?
 {{/if}}{{#if moved}}{{code}} group "{{groupName}}" was renamed; it was {{was}} before
-{{/if}}{{#if staff}}{{code}} is "{{groupName}}" the centre's staff group?
 {{/if}}{{#if guess}}{{code}} I take it for {{classId}}: {{guess}}
 {{/if}}{{#if learner}}{{code}} "{{groupName}}" is the teachers' group of which 1-1 learner?
 {{/if}}{{#if person}}{{code}} who is “{{who}}” in the group "{{groupName}}"?

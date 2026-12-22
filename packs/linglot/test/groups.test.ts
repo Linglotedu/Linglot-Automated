@@ -62,8 +62,7 @@ const post = (t: TestBot, threadId: string, text: string) =>
 describe("the groups of a class", () => {
   it("take messages once confirmed, a private group without a word about its family; GV LINGLOT ONLINE never", async () => {
     const t = await start();
-    // A class's own groups count by their names; a family's needs somebody he knows in it, or a yes.
-    expect([MAIN, TEACHERS, PG.minh].map((g) => post(t, g, "x").refused)).toEqual([undefined, undefined, "not-confirmed"]);
+    expect([MAIN, TEACHERS, PG.minh].map((g) => post(t, g, "x").refused)).toEqual([undefined, undefined, undefined]);
     const added = await say(t, COORDINATOR, "thêm nhóm lớp B1.9", "registry.addGroups", { classId: CLASS });
     expect(added).toContain("nhóm giáo viên");
     expect(added).not.toMatch(/#A\d/u);
@@ -82,7 +81,7 @@ describe("the groups of a class", () => {
 
   it("GV LINGLOT ONLINE is confirmed by name, so it is read, and still never written to", async () => {
     const t = await start();
-    expect(t.bot.services.directory.group(ONLINE)?.confirmed).toBe(false);
+    expect(t.bot.services.directory.group(ONLINE)?.confirmed).toBe(true);
     const said = await say(t, COORDINATOR, "thêm nhóm GV LINGLOT ONLINE", "registry.addGroups", { name: "GV LINGLOT ONLINE" });
     expect(said).toContain("nhóm giáo viên chung");
     const g = t.bot.services.directory.group(ONLINE);

@@ -23,7 +23,6 @@
       "unmatched": false,
       "leaver": false,
       "moved": false,
-      "staff": false,
       "learner": false,
       "person": false,
       "guess": {
@@ -44,7 +43,6 @@
       "unmatched": true,
       "leaver": false,
       "moved": false,
-      "staff": false,
       "learner": false,
       "person": false,
       "guess": {
@@ -65,7 +63,6 @@
       "unmatched": false,
       "leaver": false,
       "moved": false,
-      "staff": false,
       "learner": false,
       "person": false,
       "guess": {
@@ -86,7 +83,6 @@
       "unmatched": false,
       "leaver": true,
       "moved": false,
-      "staff": false,
       "learner": false,
       "person": false,
       "guess": {
@@ -107,28 +103,6 @@
       "unmatched": false,
       "leaver": false,
       "moved": true,
-      "staff": false,
-      "learner": false,
-      "person": false,
-      "guess": {
-        "vi": "",
-        "en": ""
-      }
-    },
-    {
-      "code": "#G12",
-      "groupName": "GV LINGLOT ONLINE",
-      "classId": "B2.2",
-      "studentName": "Lê Bảo An",
-      "newClassId": "",
-      "twin": "",
-      "was": "",
-      "who": "",
-      "proposed": false,
-      "unmatched": false,
-      "leaver": false,
-      "moved": false,
-      "staff": true,
       "learner": false,
       "person": false,
       "guess": {
@@ -149,7 +123,6 @@
       "unmatched": false,
       "leaver": false,
       "moved": false,
-      "staff": false,
       "learner": false,
       "person": false,
       "guess": {
@@ -170,7 +143,6 @@
       "unmatched": false,
       "leaver": false,
       "moved": false,
-      "staff": false,
       "learner": true,
       "person": false,
       "guess": {
@@ -191,7 +163,6 @@
       "unmatched": false,
       "leaver": false,
       "moved": false,
-      "staff": false,
       "learner": false,
       "person": true,
       "guess": {

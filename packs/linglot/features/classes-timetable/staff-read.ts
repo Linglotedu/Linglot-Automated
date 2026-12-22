@@ -18,7 +18,7 @@ export function forgetStaffRead(ctx: Ctx, classId: string): void {
 
 /** Who is in the class's confirmed teacher group, with the names shown there; read from Zalo only while no name is known. */
 async function inTeacherGroup(ctx: Ctx, classId: string): Promise<{ id: string; name: string; foundIn: string }[]> {
-  const g = ctx.directory.groupsOfClass(classId).find((x) => x.active && ctx.pack.people.provesStaff(x));
+  const g = ctx.directory.groupsOfClass(classId).find((x) => x.active && x.confirmed && x.kind === "teachers");
   if (g === undefined) return [];
   const known = (): { id: string; name: string; foundIn: string }[] => ctx.pack.people.membersOf(g.zaloId).filter((m) => m.name !== "" && !ctx.pack.people.isFamily(m.id)).map((m) => ({ ...m, foundIn: g.name }));
   if (known().length === 0 && ctx.pack.channel.status().connected) {

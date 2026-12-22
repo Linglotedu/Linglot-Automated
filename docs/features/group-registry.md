@@ -9,10 +9,9 @@ năng khác dựa vào đây để không gửi nhầm nhóm.
 "GV LINGLOT ONLINE" là nhóm chung của trung tâm, Vinh chỉ đọc; `<lớp>. <tên học sinh>` là nhóm riêng; tên có `1-1` là nhóm 1-1.
 Tên bắt đầu bằng GV không bao giờ là nhóm gia đình. Nhóm điều hành và nhóm thử nghiệm được chọn trên Bảng điều khiển.
 
-**Nhóm tự được nhận theo tên** ngay, không ai phải duyệt: nhóm chính và nhóm giáo viên chỉ cần tên nói rõ. Nhóm riêng của một nhà
-thì trong nhóm còn phải có người của trung tâm (có vai trò, ở nhóm giáo viên của lớp, hay ở nhóm riêng của hai bạn khác nhau), vì ai
-cũng lập được một nhóm mang tên một bạn rồi thêm Vinh vào. Tên không theo mẫu thì Vinh đọc cạnh danh sách lớp và vài tên người trong
-nhóm. Nhóm đã nhận mà đổi tên sang lớp, bạn hay loại khác thì ngừng gửi vào đó và hỏi.
+**Nhóm tự được nhận theo tên** ngay, không ai phải duyệt, bất kể trong nhóm có ai: nhóm chính, nhóm giáo viên, nhóm riêng, nhóm 1-1 và
+nhóm giáo viên chung. Tên không theo mẫu thì Vinh đọc cạnh danh sách lớp và vài tên người trong nhóm. Nhóm đã nhận mà đổi tên sang
+lớp, bạn hay loại khác thì ngừng gửi vào đó và hỏi.
 
 **Nhóm Vinh đoán được mà chưa chắc** thì hỏi hết trong một tin, kèm điều Vinh đoán ("em thấy mấy nhóm này chắc là của lớp B1.9: … Đúng
 không ạ?"). Một lời ừ là ghi nhận cả danh sách; nói "trừ nhóm X" thì nhóm đó để lại. Mỗi nhóm chỉ hỏi một lần. Câu hỏi trước khi bắt
@@ -25,7 +24,7 @@ nhóm Vinh không đoán được, thì hỏi gộp nhiều nhất mỗi tuần 
 **Ô không phải học viên.** Cột tên trong DANH SÁCH có ô như "Vắng", "Tổng" hay tên giáo viên: Vinh tự nhận ra và bỏ, không cần duyệt.
 Không đọc được thì giữ cách cũ (mọi ô là học viên).
 
-**Người trong nhóm giáo viên của lớp** được tính là người của lớp đó khi trong nhóm có người của trung tâm, hoặc có người nói đó đúng là nhóm giáo viên, trừ người đã biết là phụ huynh hay học sinh. Các
+**Người trong nhóm giáo viên của lớp** được tính là người của lớp đó, trừ người đã biết là phụ huynh hay học sinh. Các
 lệnh chỉ dành cho GV của lớp vẫn cần được phân công.
 
 **Vai trò trong nhóm riêng.** Vinh chỉ đoán học sinh hay phụ huynh (từ tên hiển thị); vai trò nhân viên do ban quản lý phân công.

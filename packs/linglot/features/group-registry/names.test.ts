@@ -4,7 +4,7 @@ import { calls, createTestBot, isTurn, messageOf, type TestBot } from "@linglot/
 import { ClassStore, createLinglotPack, StudentStore } from "../../src/index.js";
 
 /**
- * Groups settle by their plain name, with nobody asked (a family's own group also needs somebody of the centre in it); he asks about the
+ * Groups settle by their plain name, with nobody asked; he asks about the
  * rest with his guess, once. A name never moves a group, never takes another's place, and never makes a teachers' group a family's.
  */
 
@@ -53,7 +53,7 @@ let n = 0;
 const refused = (t: TestBot, id: string) => t.bot.services.outbox.enqueue({ threadId: id, threadKind: "group", text: "x" }, { priority: 1, idempotencyKey: `n${++n}`, feature: "control-room", correlationId: "t", cleared: "ask:1" }).refused;
 const asked = (t: TestBot): string[] => t.channel.sent.filter((m) => m.threadId === CONTROL && (m.text ?? "").includes("chưa chắc, ")).map((m) => m.text ?? "");
 
-describe("a plain name with somebody of the centre in the group", () => {
+describe("a plain name", () => {
   it("is known the moment he is added, or when somebody writes there though nobody told him he was added", async () => {
     const t = await start({});
     add(t, "GV B1.9", [TEACHER, BOSS]);
@@ -80,44 +80,30 @@ describe("a plain name with somebody of the centre in the group", () => {
     expect(t.bot.services.directory.unconfirmed()).toEqual([]);
   });
 
-  it("needs nobody he knows for a class's main or teacher group, but a family's group waits for a yes: one message with his guesses, asked once", async () => {
-    const t = await start({ "GV B1.9": ["u-gv"], "B1.9. Đức Minh": [NOBODY], "B1.9 Lê Bảo An": ["u-2"] });
+  it("needs nobody he knows in the group, whatever kind it is", async () => {
+    const t = await start({ "GV LINGLOT ONLINE": [NOBODY], "GV B1.9": ["u-gv"], "B1.9. Đức Minh": [NOBODY], "B1.9 Lê Bảo An": ["u-2"] });
     await t.run(40 * 60_000);
-    expect(group(t, "GV B1.9")).toMatchObject({ kind: "teachers", classId: CLASS, confirmed: true });
-    expect(refused(t, "B1.9. Đức Minh")).toBe("not-confirmed");
+    expect(["GV LINGLOT ONLINE", "GV B1.9", "B1.9. Đức Minh", "B1.9 Lê Bảo An"].map((x) => group(t, x)?.confirmed)).toEqual([true, true, true, true]);
+    expect(refused(t, "B1.9. Đức Minh")).toBeUndefined();
+    expect(t.channel.sent.filter((m) => m.threadId === CONTROL)).toEqual([]);
+  });
+
+  it("that leaves a doubt is asked about in one message with his guesses, once; a yes takes them but the ones named", async () => {
+    const guess: Record<string, string> = { "bé Minh lớp cô Lan": "Đỗ Đức Minh", "mẹ An": "Lê Bảo An", "nhà An B1": "Lê Bảo An" };
+    const t = await start({});
+    t.ai.reply(/CÁC NHÓM:/u, (i: { text?: string }) => ({ groups: [...(i.text ?? "").matchAll(/^(\d+)\. (.+)$/gmu)].flatMap((m) => (guess[m[2] as string] ? [{ n: Number(m[1]), kind: "private", classId: CLASS, student: guess[m[2] as string], sure: false }] : [])) }));
+    for (const x of ["bé Minh lớp cô Lan", "mẹ An"]) add(t, x, [NOBODY]);
+    await sync(t);
+    await t.run(40 * 60_000);
     const questions = () => t.channel.sent.filter((m) => m.threadId === CONTROL && (m.text ?? "").includes("Đúng không ạ?")).map((m) => m.text ?? "");
-    expect(questions()).toEqual([expect.stringMatching(/chắc là của lớp B1\.9: “B1\.9 Lê Bảo An” .*“B1\.9\. Đức Minh” \(nhóm riêng của Đỗ Đức Minh, /u)]);
-    // One came since: the yes is not for it.
-    add(t, "B1.9 Bảo An", ["u-3"]);
-    await tell(t, "đúng, trừ nhóm Lê Bảo An", "registry.agreeGroups", { except: ["Học vui"] });
-    expect(group(t, "B1.9. Đức Minh")?.confirmed).toBe(false); // no such group in the list: nothing is taken for granted
-    await tell(t, "đúng, trừ nhóm Bảo An nhé", "registry.agreeGroups", { except: ["Lê Bảo An"] });
+    expect(questions()).toEqual([expect.stringMatching(/“bé Minh lớp cô Lan” \(nhóm riêng của Đỗ Đức Minh\).*“mẹ An” \(nhóm riêng của Lê Bảo An\)/u)]);
+    await tell(t, "đúng, trừ nhóm vui", "registry.agreeGroups", { except: ["Học vui"] });
+    expect(group(t, "bé Minh lớp cô Lan")?.confirmed).toBe(false); // no such group in the list: nothing is taken for granted
+    await tell(t, "đúng, trừ nhóm mẹ An nhé", "registry.agreeGroups", { except: ["mẹ An"] });
     await t.flush();
-    expect(group(t, "B1.9. Đức Minh")).toMatchObject({ kind: "private", confirmed: true });
-    expect([group(t, "B1.9 Lê Bảo An")?.confirmed, group(t, "B1.9 Bảo An")?.confirmed ?? false]).toEqual([false, false]);
+    expect([group(t, "bé Minh lớp cô Lan")?.confirmed, group(t, "mẹ An")?.confirmed]).toEqual([true, false]);
     await t.run(60 * 60_000);
     expect(questions()).toHaveLength(1);
-  });
-
-  it("takes nobody for staff because of a teacher group known only by its name", async () => {
-    const t = await start({ "GV B1.9": [NOBODY], "B1.9. Đức Minh": [NOBODY] });
-    expect([group(t, "GV B1.9")?.confirmed, group(t, "B1.9. Đức Minh")?.confirmed]).toEqual([true, false]);
-  });
-
-  it("settles a family's group once somebody in it is known for staff", async () => {
-    const t = await start({ "B1.9. Đức Minh": [NOBODY] });
-    expect(refused(t, "B1.9. Đức Minh")).toBe("not-confirmed");
-    t.bot.services.directory.grantRole(NOBODY, "gv", { classId: CLASS });
-    await t.run(15 * 60_000);
-    expect(refused(t, "B1.9. Đức Minh")).toBeUndefined();
-  });
-
-  it("is no proof for the staff group by its name alone: it vouches for nobody until somebody with a role is in it", async () => {
-    const t = await start({ "GV LINGLOT ONLINE": [NOBODY, TEACHER], "B1.9 NHÓM CHÍNH": [TEACHER] });
-    expect([group(t, "GV LINGLOT ONLINE")?.confirmed, group(t, "B1.9 NHÓM CHÍNH")?.confirmed]).toEqual([false, true]);
-    await tell(t, "thêm nhóm GV LINGLOT ONLINE", "registry.addGroups", { name: "GV LINGLOT ONLINE" });
-    await t.run(15 * 60_000);
-    expect([group(t, "GV LINGLOT ONLINE")?.confirmed, group(t, "B1.9 NHÓM CHÍNH")?.confirmed]).toEqual([true, true]);
   });
 });
 
@@ -174,26 +160,5 @@ describe("teachers' groups of 1-1 learners", () => {
     await sync(t);
     expect(group(t, "GV Minh Anh 1-1")).toMatchObject({ kind: "teachers", confirmed: true });
     expect(group(t, "GV Quốc Huy 1-1")).toMatchObject({ kind: "one_to_one", confirmed: true });
-  });
-});
-
-describe("the staff group", () => {
-  it("is asked about and taken only when a person names it", async () => {
-    const t = await start({ "GV LINGLOT ONLINE": [NOBODY] }, { at: vnDate(2026, 12, 21, 16, 0) });
-    await t.run(3 * 3_600_000);
-    await t.flush();
-    expect(asked(t)).toEqual([expect.stringContaining("nhóm giáo viên chung của trung tâm không ạ?")]);
-    await tell(t, "đúng rồi", "registry.agreeGroups");
-    expect(group(t, "GV LINGLOT ONLINE")?.confirmed).toBe(false);
-    await tell(t, "thêm nhóm GV LINGLOT ONLINE", "registry.addGroups", { name: "GV LINGLOT ONLINE" });
-    expect(group(t, "GV LINGLOT ONLINE")?.confirmed).toBe(true);
-  });
-});
-
-describe("somebody who works with the class", () => {
-  it("vouches for its other groups, and counts as its staff; a name that fits a child does not vouch by itself", async () => {
-    const t = await start({ "GV B1.9": [TEACHER, BOSS], "B1.9 - Đỗ Đức Minh": [TEACHER], "B1.9 - Lê Bảo An": [NOBODY] });
-    expect(group(t, "B1.9 - Đỗ Đức Minh")).toMatchObject({ kind: "private", confirmed: true });
-    expect(group(t, "B1.9 - Lê Bảo An")?.confirmed).toBe(false);
   });
 });

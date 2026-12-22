@@ -63,7 +63,7 @@ Agree and Vinh sends it; ask for a change and he puts up the new text; say no an
 
 **#A** is something to approve (an announcement, something a teacher asks for that the management decides). Answer yes or no, with the code when several things wait (`#A1 ok`); replying to the preview itself works too. A conditional answer ("ok but change the time") is not taken as a yes. After 24 hours without an answer it expires. When the management itself changes a timetable or a class file, Vinh does it at once, with no code.
 
-**#G** is a group Vinh is not sure about. A group with a plain name and somebody of the centre in it he recognises by himself. He asks about the rest in one message at 18:00, at most once a week, for example "Nhóm “B1.9. Bé Khôi” là của bạn nào lớp B1.9 ạ? (#G7)". Answer in a normal sentence; meanwhile he sends nothing to that group.
+**#G** is a group Vinh is not sure about. A group with a plain name he recognises by himself. Where he has a guess he asks at once, all in one message; the rest at 18:00, at most once a week, for example "Nhóm “B1.9. Bé Khôi” là của bạn nào lớp B1.9 ạ? (#G7)". Answer in a normal sentence; meanwhile he sends nothing to that group.
 
 ### The morning message
 

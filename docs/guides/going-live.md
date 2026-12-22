@@ -51,7 +51,7 @@ Vinh bắt đầu đi
 
 ## What you do not have to do
 
-- **Confirm each group.** Vinh recognises groups with a plain name (`B1.9 NHÓM CHÍNH`, `GV B1.9`, `B1.9. Student name`) by himself when somebody of the centre is in them. The really unclear ones he asks about together, at most once a week.
+- **Confirm each group.** Vinh recognises groups with a plain name (`B1.9 NHÓM CHÍNH`, `GV B1.9`, `B1.9. Student name`) by himself. The ones he can only guess he asks about in one message; one yes settles them.
 - **Report each family.** Private groups are on from the start. For a family that does not want it, tell Vinh to stop writing to them.
 - **Switch features on one by one, wait for a marking test, or approve the Monday table.** Marked pages go only to the teacher group, and the teacher looks at them before passing them on. The Monday table is shown to the teachers at 09:00 and posted at 11:00; if something is wrong, tell Vinh to correct it or hold it.
 

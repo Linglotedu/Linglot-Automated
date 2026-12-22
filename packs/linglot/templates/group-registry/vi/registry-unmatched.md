@@ -4,7 +4,6 @@
 {{/if}}{{#if twin}}{{code}} "{{groupName}}" trùng với nhóm "{{twin}}"
 {{/if}}{{#if leaver}}{{code}} bạn {{studentName}} rời lớp {{classId}}, nhóm "{{groupName}}" giữ hay đóng?
 {{/if}}{{#if moved}}{{code}} nhóm "{{groupName}}" vừa đổi tên, trước là {{was}}
-{{/if}}{{#if staff}}{{code}} "{{groupName}}" có đúng nhóm giáo viên chung của trung tâm?
 {{/if}}{{#if guess}}{{code}} {{me}} đoán là lớp {{classId}}: {{guess}}
 {{/if}}{{#if learner}}{{code}} "{{groupName}}" là nhóm giáo viên của bạn học 1-1 nào?
 {{/if}}{{#if person}}{{code}} “{{who}}” trong nhóm "{{groupName}}" là ai?

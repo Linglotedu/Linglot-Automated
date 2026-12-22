@@ -10,12 +10,12 @@ const codeIn = (name: string): string | undefined => CODE.exec(name)?.[0].toUppe
 const DAYS_VI = ["", "thứ 2", "thứ 3", "thứ 4", "thứ 5", "thứ 6", "thứ 7", "Chủ nhật"];
 const DAYS_EN = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export type Guess = { id: string; name: string; kind: "main" | "teachers" | "private"; student?: string; /** He sees nobody of the centre in it. */ nobody?: true };
+export type Guess = { id: string; name: string; kind: "main" | "teachers" | "private"; student?: string; };
 
 const guessText = (g: Guess): Bi =>
   g.kind === "main" ? { vi: `“${g.name}” là nhóm chính`, en: `“${g.name}” is the main group` }
   : g.kind === "teachers" ? { vi: `“${g.name}” là nhóm giáo viên`, en: `“${g.name}” is the teacher group` }
-  : { vi: `“${g.name}” là nhóm riêng của ${g.student ?? ""}${g.nobody ? " ({{me}} chưa thấy thầy cô mình trong đó)" : ""}`, en: `“${g.name}” is the private group of ${g.student ?? ""}${g.nobody ? " (I see none of our teachers in it)" : ""}` };
+  : { vi: `“${g.name}” là nhóm riêng của ${g.student ?? ""}`, en: `“${g.name}” is the private group of ${g.student ?? ""}` };
 
 export type ClassPicture = {
   classId: string;
@@ -54,7 +54,7 @@ export function pictureOf(ctx: Ctx, classId: string): ClassPicture {
     if (twin) return [];
     if (g.kind === "main" || g.kind === "teachers") return [{ id: g.zaloId, name: g.name, kind: g.kind }];
     const student = g.kind === "private" && g.subjectId !== undefined ? ctx.pack.students.get(g.subjectId)?.name : undefined;
-    return student === undefined ? [] : [{ id: g.zaloId, name: g.name, kind: "private", student, ...(g.evidence?.detail.includes("chưa thấy ai của trung tâm") ? { nobody: true as const } : {}) }];
+    return student === undefined ? [] : [{ id: g.zaloId, name: g.name, kind: "private", student }];
   });
   return {
     classId, students,
