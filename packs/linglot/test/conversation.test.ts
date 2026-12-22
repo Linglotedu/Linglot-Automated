@@ -707,31 +707,6 @@ describe("when the AI is not there", () => {
     expect(textsTo(t, CONTROL)).toHaveLength(2);
   });
 
-  it("says so in one honest line after one retry, and stays quiet about the city", async () => {
-    const t = await start();
-    t.ai.failWith(down());
-    await t.say(CONTROL, BQL, "Vinh ơi hôm nay em làm được gì");
-    await t.flush();
-    expect(textsTo(t, CONTROL)).toEqual([expect.stringContaining("Em đang bị lỗi")]);
-    expect(t.ai.calls).toHaveLength(2);
-    await t.say(CONTROL, BQL2, "Vinh hôm nay mưa to quá");
-    await t.flush();
-    expect(textsTo(t, CONTROL)).toHaveLength(1);
-    expect(textsTo(t, CONTROL).join("\n")).not.toMatch(/503|provider/);
-  });
-
-  it("names a spent budget and a missing key for what they are, without trying twice", async () => {
-    const t = await start();
-    t.ai.failWith(down("AiBudgetError"));
-    await t.say(BQL, BQL, "em ơi giúp cô việc này với", DM);
-    t.ai.failWith(down("AiUnavailableError"));
-    await t.say(BQL, BQL, "em ơi giúp cô việc này với nhé", DM);
-    await t.flush();
-    expect(textsTo(t, BQL)[0]).toContain("hết lượt AI");
-    expect(textsTo(t, BQL)[1]).toContain("đang bị lỗi"); // nobody switched him off
-    expect(t.ai.calls).toHaveLength(2);
-  });
-
   it("never sends other people's threads to the AI", async () => {
     const t = await start();
     await t.say(MAIN, "phu-huynh", "Vinh ơi cho hỏi mai lớp có học không");

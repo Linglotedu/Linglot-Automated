@@ -179,13 +179,12 @@ describe("pipeline", () => {
     expect(row("m3")?.text).toBeNull();
   });
 
-  it("without the conversation says so once, only when called", async () => {
+  it("without the AI says nothing in the chat and warns instead", async () => {
     aiOn = false;
     say({ msgId: "m1", text: "linglot ơi bạn làm được gì" });
-    say({ msgId: "m2", text: "bottle of water" });
     await settle();
-    expect(channel.sent).toHaveLength(1);
-    expect(texts()[0]).toContain("Phần trò chuyện của em đang tắt");
+    expect(channel.sent).toEqual([]);
+    expect(alertKeys).toContain("ai-down");
   });
 
   it("handles a duplicate event once", async () => {

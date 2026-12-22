@@ -504,14 +504,6 @@ describe("control-room: fix round 1", () => {
     expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
   });
 
-  it("without the AI, answers a message it cannot read with one honest line, never a menu of commands", async () => {
-    const t = await start();
-    t.ai.failWith(new Error("503 from the provider"));
-    await t.say(CONTROL, BQL, "linglot, bạn làm được gì");
-    await t.flush();
-    expect(textsTo(t, CONTROL)).toEqual([expect.stringContaining("Em đang bị lỗi")]);
-  });
-
   it("tells a direct message a broadcast's progress and refusal as a direct message", async () => {
     const t = await start({ groups: 2, ...MAIN });
     await broadcast(t, "B1.1, B1.2", BODY, { dm: true });
@@ -589,16 +581,6 @@ describe("control-room: fix round 1", () => {
     await broadcast(t, "tất cả nhóm chính", BODY);
     await t.flush();
     expect(textsTo(t, CONTROL).find((x) => x.includes("Xem trước"))).toContain("không gửi xong trước 21:30");
-  });
-
-  it("gives an ordinary member asking 'Linglot help' an answer, not the refusal", async () => {
-    const t = await start();
-    t.ai.failWith(new Error("503 from the provider"));
-    await t.say(CONTROL, OUTSIDER, "Linglot help");
-    await t.flush();
-    const replies = textsTo(t, CONTROL);
-    expect(replies).toHaveLength(1);
-    expect(replies[0]).toContain("Em đang bị lỗi");
   });
 
   it("keeps the morning message to one short message with many joiners and long alert titles", async () => {

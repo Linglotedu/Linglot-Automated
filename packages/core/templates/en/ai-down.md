@@ -1,1 +1,0 @@
-{{#if failed}}Something is wrong on my side and I could not read this. Please write to me again in a little while.{{/if}}{{#if budget}}I have used up my AI allowance for today, so I cannot answer properly; tomorrow I am back to normal. For anything urgent please ask Trí.{{/if}}{{#if off}}My conversation is switched off, so I cannot answer. Please ask Trí to switch it on.{{/if}}

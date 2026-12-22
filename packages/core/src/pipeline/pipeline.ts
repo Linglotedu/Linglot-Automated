@@ -795,17 +795,20 @@ export class Pipeline {
   }
 
   /**
-   * The AI is off, out of budget or failing: a near-miss of a command still gets its typing help; otherwise one honest
-   * line to whoever surely wrote to him. A message that only contains the name gets nothing ("Vinh hôm nay mưa" is the city).
+   * The AI is off, out of budget or failing: he says nothing; a warning goes out instead.
    */
   private withoutAi(o: Asked, why: "off" | "unavailable" | "budget" | "failed"): void {
-    const familyPlace = isFamilyPlace(o.cls);
-    if (!o.called || (familyPlace && isFamilyRank(o.rank))) return;
-    const to: Target = familyPlace ? { id: o.e.senderId, kind: "user" } : { id: o.e.threadId, kind: o.e.threadKind };
-    this.answerTo(o, to, this.oneLanguage(this.core("ai-down", { off: why === "off", budget: why === "budget", failed: why === "failed" || why === "unavailable" }), o), "ai-down");
-    // That line answered nothing, so it opens no follow-up.
-    this.lastAnswer.delete(to.id);
+    // Nothing in the chat: Tri and the control group are warned once (the alerts merge repeats by key).
+    this.d.log.warn({ why }, "conversation: no AI");
+    this.d.events
+      .emit("alert.raised", {
+        level: "warn", key: "ai-down",
+        titleVi: "Vinh không dùng được AI", detailVi: `Vinh đang không trả lời được tin nhắn (${why === "off" ? "phần trò chuyện đang tắt" : why === "budget" ? "hết tiền AI hôm nay" : "AI đang lỗi"}).`,
+        titleEn: "Vinh has no AI", detailEn: `Vinh cannot answer messages right now (${why === "off" ? "conversation is switched off" : why === "budget" ? "today's AI money is spent" : "the AI is failing"}).`,
+      })
+      .catch(() => undefined);
   }
+
 
   /** A family's message he could not answer: nothing is said, and a person is told (deduped per thread). */
   private familyFailed(o: Asked, why: string): void {
