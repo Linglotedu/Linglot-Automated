@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { AiCallOpts, AiClient, AiInput, AiSpend, Tier } from "@linglot/core";
+import { NEW_MESSAGE, type AiCallOpts, type AiClient, type AiInput, type AiSpend, type Tier } from "@linglot/core";
 
 type Matcher = RegExp | ((input: AiInput) => boolean);
 /** `out` as a function reads the input too (a conversation turn answers differently once its tool has run). */
@@ -15,6 +15,9 @@ function settle<T>(fn: () => T): Promise<T> {
     return Promise.reject(err instanceof Error ? err : new Error(String(err)));
   }
 }
+
+/** A conversation turn where nobody told him he must answer. */
+const overheard = (i: AiInput): boolean => (i.text ?? "").includes(`\n\n${NEW_MESSAGE}:\n`) && !(i.text ?? "").includes("phải trả lời");
 
 /** A scripted AI: the first rule whose matcher accepts the input supplies the answer. */
 export class FakeAi implements AiClient {
@@ -80,6 +83,8 @@ export class FakeAi implements AiClient {
     this.calls.push({ method, input, tier: o.tier });
     if (this.failure) throw this.failure;
     const rule = this.rules.find((r) => (typeof r.match === "function" ? r.match(input) : r.match.test(input.text ?? "")));
+    // Talk nobody scripted, that he need not answer, he leaves alone, as the real model does with chatter.
+    if (!rule && method === "extract" && overheard(input)) return { silent: true };
     if (!rule) throw new Error(`FakeAi: no reply set up for ${method} "${input.text ?? ""}"`);
     return typeof rule.out === "function" ? (rule.out as (i: AiInput) => unknown)(input) : rule.out;
   }
