@@ -51,11 +51,12 @@ type PipelineDeps = {
   commands: Pick<CommandBus, "run" | "summaries">;
   /**
    * `cancelWaiting` (optional) withdraws a queued answer to a family when staff, or the person on the account, wrote in
-   * the thread first; `mayBeOwnSend` (optional) tells the echo of an outbox send from a message typed by hand.
+   * the thread first; `waitingTexts` (optional) are those answers, so he does not write them twice; `mayBeOwnSend` (optional) tells the echo of an outbox send from a message typed by hand.
    */
   outbox: {
     enqueue(m: OutgoingMessage, o: EnqueueOptions): EnqueueResult;
     cancelWaiting?(threadId: string, keyPrefix: string, reason: string): number;
+    waitingTexts?(threadId: string, keyPrefix: string): string[];
     mayBeOwnSend?(threadId: string, msgId: string): boolean;
     /** A question sent as him from the dashboard still waits for its answer in this thread. */
     pageQuestionOpen?(threadId: string, since: Date): boolean;
@@ -659,6 +660,7 @@ export class Pipeline {
       return rankOf([...this.d.directory.rolesOf(id).map((r) => r.role), ...(m ? [m] : [])]);
     };
     const label = (name: string, r: Rank): string => `${name || "(không rõ tên)"}${r === "unknown" ? "" : ` (${ROLE_VI[r]})`}`;
+    const waiting = family ? (this.d.outbox.waitingTexts?.(e.threadId, `${FAMILY_ANSWER}:`) ?? []) : [];
     const title = persona.titles[e.senderId];
     const classes = [...new Set(roles.map((r) => r.classId).filter((c): c is string => c !== undefined))];
     const situation = [
@@ -670,6 +672,8 @@ export class Pipeline {
       `Nơi nhắn: ${PLACE_VI[cls]}${o.group ? `, tên nhóm "${o.group.name}"` : ""}`,
       ...(o.group?.classId !== undefined ? [`Nhóm này là của lớp ${o.group.classId}`] : []),
       ...(privately ? ["Nhóm này có phụ huynh đọc: câu trả lời của em sẽ gửi riêng cho người hỏi, không hiện trong nhóm"] : []),
+      ...(mode === "family" ? ["Trong nhóm riêng này gia đình hỏi là hỏi trung tâm: em trả lời. Chỉ im lặng khi họ nói với người khác, hoặc tin không cần ai đáp"] : []),
+      ...(waiting.length > 0 ? [`Em đã viết, ít phút nữa tự gửi, nên không nói lại: ${waiting.map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}`] : []),
       ...(mode === "followup" ? ["Người này vừa nói chuyện với em, nên thường là họ nói tiếp với em"] : []),
       `Trả lời bằng: ${o.lang === "en" ? "tiếng Anh" : "tiếng Việt"}`,
     ];

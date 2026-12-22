@@ -264,6 +264,17 @@ export class Outbox {
     return changed;
   }
 
+  /** What still waits to go out to this thread under this kind of key, written in the last hour, oldest first. */
+  waitingTexts(threadId: string, keyPrefix: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT message_json FROM outbox WHERE thread_id = ? AND substr(idempotency_key, 1, length(?)) = ?
+         AND state IN ('queued', 'draft') AND created_at > ? ORDER BY seq`,
+      )
+      .all(threadId, keyPrefix, keyPrefix, new Date(this.deps.clock.now().getTime() - 3_600_000).toISOString()) as { message_json: string }[];
+    return rows.map((r) => (JSON.parse(r.message_json) as { text?: string }).text ?? "").filter((t) => t !== "");
+  }
+
   /** Withdraws everything these features still have waiting (they went back to drafting). Returns how many messages. */
   cancelFeatures(features: readonly string[], reason: string): number {
     if (features.length === 0) return 0;

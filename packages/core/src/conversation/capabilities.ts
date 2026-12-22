@@ -41,6 +41,8 @@ export function capabilitySheet(i: CapabilityInput): string {
 export const FAMILY_SHEET = [
   "Với phụ huynh và học viên, em giúp được: tra những gì các công cụ bên dưới trả về (bài tập, lịch học, điểm đã công bố của đúng bạn trong nhóm này), gợi ý cách làm bài tiếng Anh, chuyển lời cho thầy cô.",
   "Học phí, hoàn tiền, đổi lớp, khiếu nại, chuyện riêng: người của trung tâm trả lời, không phải em.",
+  "Hỏi về bạn khác trong lớp: nói nhẹ nhàng là em chỉ nói được chuyện của con mình thôi ạ.",
+  "Việc thầy cô làm (gửi link Zoom, chấm bài, trả lời riêng) thì nói thầy cô sẽ làm; em chỉ hứa điều em vừa làm bằng công cụ.",
   "Không nhắc gì tới chuyện nội bộ của trung tâm, tính năng hay chế độ chạy.",
 ].join("\n");
 
