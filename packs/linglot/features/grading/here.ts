@@ -180,10 +180,17 @@ function answersText(solved: readonly SolvedPage[], problems: readonly Bi[]): Ac
   };
 }
 
-type Marked = { page: Page; n: number; items: Graded[]; key: { own: boolean; page?: number; book?: string } };
+/** The pages in the order of the book when each shows its number: photos sent together may arrive in any order. */
+function inBookOrder(x: { pages: Page[]; read: ReadPage[] }): { pages: Page[]; read: ReadPage[] } {
+  if (x.read.some((r) => r.printed == null)) return x;
+  const order = x.read.map((_, i) => i).sort((a, b) => (x.read[a]?.printed ?? 0) - (x.read[b]?.printed ?? 0));
+  return { pages: order.map((i) => x.pages[i] as Page), read: order.map((i, to) => ({ ...(x.read[i] as ReadPage), image: to + 1 })) };
+}
+
+type Marked = { page: Page; n: number; printed?: number; items: Graded[]; key: { own: boolean; page?: number; book?: string } };
 
 async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: string | undefined, to?: { id: string; name: string }, book: readonly Page[] = [], sentAt = ""): Promise<ActionResult> {
-  const { pages, read } = await readUpright(ctx, sent);
+  const { pages, read } = inBookOrder(await readUpright(ctx, sent));
   const answers = read.map((r) => answersOf(r));
   read.forEach((r, i) => {
     if (r.unreadable === true && r.exercises.length === 0) problems.push({ vi: `trang ${i + 1} mờ hoặc tối quá, {{me}} không đọc được`, en: `page ${i + 1} is too blurred or dark to read` });
@@ -231,7 +238,8 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: st
   const marked = await Promise.all(keyed.map(async (k): Promise<Marked> => {
     const samples = new Map(k.items.map((i) => [labelKey(i), i.answers]));
     const { items } = scoreItems({ items: k.items }, k.answers, { strictSpelling: set.strictSpelling, unsureBelow: set.unsureBelow, judge: (i) => judged(ctx, { samples: samples.get(labelKey(i)) ?? [], answer: i.answer }) });
-    return { page: k.page, n: k.n, items: k.key.own ? await checkWrong(ctx, k.page, items, [...pages, ...book]) : items, key: k.key };
+    const printed = read[k.n - 1]?.printed;
+    return { page: k.page, n: k.n, ...(printed != null ? { printed } : {}), items: k.key.own ? await checkWrong(ctx, k.page, items, [...pages, ...book]) : items, key: k.key };
   }));
   const all = scoreOf(marked.flatMap((m) => m.items));
   // Only the answers and not the questions, or nothing he could settle: a page of "?" helps nobody, so it goes nowhere and he says what he needs.
@@ -277,12 +285,17 @@ async function draw(marked: readonly Marked[], score: number | undefined): Promi
 
 function hereData(marked: readonly Marked[], unsolved: readonly KeyItem[], total: { score: number | undefined; right: number; graded: number; open: number }, problems: readonly Bi[]): Record<string, unknown> {
   const MAX_WRONG = 10;
-  const wrong = marked.flatMap((m) => m.items.filter((i) => i.verdict === "wrong").map((i) => ({ i, n: m.n })));
-  const line = ({ i, n }: { i: Graded; n: number }): Bi => {
-    const at = labelOf(i);
+  const wrong = marked.flatMap((m) => m.items.filter((i) => i.verdict === "wrong").map((i) => ({ i, m })));
+  // The page and the exercise are said once, then only the questions: "trang 37 bài 2 câu 1 …; câu 3 …".
+  const line = ({ i, m }: { i: Graded; m: Marked }, k: number): Bi => {
+    const [full, before] = [labelOf(i), wrong[k - 1]];
+    const same = before !== undefined && before.m === m && before.i.exercise === i.exercise;
+    const cut = (s: string, item: string): string => (same && s.includes(` ${item} `) ? s.slice(s.indexOf(` ${item} `) + 1) : s);
+    const at = { vi: cut(full.vi, "câu"), en: cut(full.en, "item") };
+    const page = marked.length < 2 || same ? { vi: "", en: "" } : m.printed === undefined ? { vi: `ảnh ${m.n} `, en: `photo ${m.n} ` } : { vi: `trang ${m.printed} `, en: `page ${m.printed} ` };
     const quoted = i.answer.trim() === "" ? undefined : `“${short(i.answer)}”`;
     const right = i.key === undefined ? { vi: "", en: "" } : { vi: `, đúng là “${short(i.key)}”`, en: `, should be “${short(i.key)}”` };
-    return { vi: `${marked.length > 1 ? `trang ${n} ` : ""}${at.vi} ${quoted ?? "bỏ trống"}${right.vi}`, en: `${marked.length > 1 ? `page ${n} ` : ""}${at.en} ${quoted ?? "left blank"}${right.en}` };
+    return { vi: `${page.vi}${at.vi} ${quoted ?? "bỏ trống"}${right.vi}`, en: `${page.en}${at.en} ${quoted ?? "left blank"}${right.en}` };
   };
   const more = wrong.length - MAX_WRONG;
   const list = joined([...wrong.slice(0, MAX_WRONG).map(line), ...(more > 0 ? [{ vi: `và ${more} câu nữa`, en: `and ${more} more` }] : [])]);
@@ -405,7 +418,7 @@ async function worksIn(ctx: Ctx, groupId: string): Promise<Piece[]> {
     next = page.next;
     if (next === undefined || page.messages.some((e) => e.at.getTime() < since)) break;
   }
-  const byTime = [...new Map(sent.map((e) => [e.msgId, e])).values()].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const byTime = [...new Map(sent.map((e) => [e.msgId, e])).values()].sort((a, b) => a.at.getTime() - b.at.getTime() || a.msgId.localeCompare(b.msgId, "en", { numeric: true }));
   const pieces: (Piece & { last: number })[] = [];
   for (const e of byTime) {
     const refs = e.attachments.filter(isPhotoOrFile);

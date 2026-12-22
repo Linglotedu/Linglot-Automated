@@ -289,7 +289,7 @@ describe("a piece a colleague shows him in a chat", () => {
     const [out] = pictures(m, MINH.group);
     expect(m.t.ai.calls.find((c) => isHereRead(c.input))?.input.images).toHaveLength(2);
     expect(out?.images).toHaveLength(1);
-    expect(out?.text).toContain("7,5 điểm, đúng 3/4 câu. Câu cần sửa: bài 1 câu 2 “goed”, đúng là “went”.");
+    expect(out?.text).toContain("7,5 điểm, đúng 3/4 câu. Em sửa lại mấy câu này nhé: bài 1 câu 2 “goed”, đúng là “went”.");
     expect(out?.text).not.toContain("tự giải");
     expect(textsTo(t, GV).at(-1)).toContain("7,5 điểm (đúng 3/4 câu), và gửi vào nhóm rồi ạ. Bài này không có đáp án nên em tự giải");
 
@@ -382,6 +382,28 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(t.channel.downloads.map((d) => d.refId)).toContain("bai-0");
     const older = (pick.images as string[])[1];
     expect(t.ai.calls.find((c) => isHereRead(c.input))?.input.images).toEqual([older]);
+  }, 60_000);
+
+  it("speaks to the student as the teacher, names the book's pages and gives them back in its order", async () => {
+    const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const { t } = m;
+    const items = (list: string[]) => [{ exercise: "2", items: list.map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }];
+    const key = (list: string[]) => [{ exercise: "2", items: list.map((a, i) => ({ item: String(i + 1), answers: [a], sure: true })) }];
+    // Page 37 came first, page 36 after it.
+    t.ai.reply(isCheck, stillWrong).reply(isSolve, { pages: [{ image: 1, exercises: key(["cost"]) }, { image: 2, exercises: key(["D", "B", "C"]) }] })
+      .reply(isHereRead, { pages: [{ image: 1, printed: 37, exercises: items(["C", "C", "C"]) }, { image: 2, printed: 36, exercises: items(["cost"]) }] })
+      .reply(hears(/bai cua minh/), calls("grading.here", { student: "Minh", classId: CLASS, sentByFamily: true }));
+    for (const n of [1, 2]) {
+      t.channel.addMedia(`t-${n}`, await pagePhoto(90 + n), "image/jpeg");
+      t.channel.wrote({ threadId: MINH.group, threadKind: "group", senderId: MINH.zaloId, msgId: `t-${n}`, at: new Date(t.clock.now().getTime() - 3_600_000), attachments: [photo(`t-${n}`)] });
+    }
+    await t.say(STAFF_GROUP, GV, "Vinh chấm bài của Minh đi");
+    await t.flush();
+    const [read, solve] = [isHereRead, isSolve].map((f) => t.ai.calls.find((c) => f(c.input))?.input.images as string[]);
+    expect(solve).toEqual([...(read as string[])].reverse());
+    const text = pictures(m, MINH.group)[0]?.text ?? "";
+    expect(text).toBe("Thầy chấm xong bài của em rồi nhé: 5 điểm, đúng 2/4 câu. Em sửa lại mấy câu này nhé: trang 37 bài 2 câu 1 “C”, đúng là “D”; câu 2 “C”, đúng là “B”.");
   }, 60_000);
 
   it("sends nothing to the family when the work has only answers, says what he needs, and marks it once he has the book page", async () => {

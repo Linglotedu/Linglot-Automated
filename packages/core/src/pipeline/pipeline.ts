@@ -663,12 +663,13 @@ export class Pipeline {
    * What a colleague asked for in a family's group, or told him to send there: the result goes into that group, and a word about it
    * to the colleague alone. False: he may not write there, so the colleague gets it as any other answer.
    */
+  /** Work given back is spoken to the student whose it is ("thầy … em"), the parents reading along. */
   private toFamily(o: Asked, threadId: string, f: NonNullable<ActionResult["forFamily"]>, images: string[] | undefined): boolean {
     const main = this.d.directory.group(threadId)?.kind === "main";
     if (main && o.rank !== "admin" && o.rank !== "bql") return false;
     const sent = this.d.outbox.enqueue(
       { threadId, threadKind: "group", text: f.text.vi, textEn: f.text.en, ...(images?.length ? { images } : {}) },
-      { priority: 1, idempotencyKey: `shown:${o.e.msgId}`, feature: "core-pipeline", correlationId: `msg:${o.e.msgId}`, ...(main ? { cleared: `ask:${o.e.msgId}` as const } : {}) },
+      { priority: 1, idempotencyKey: `shown:${o.e.msgId}`, feature: "core-pipeline", correlationId: `msg:${o.e.msgId}`, reader: { audience: "student" }, ...(main ? { cleared: `ask:${o.e.msgId}` as const } : {}) },
     );
     if (sent.refused !== undefined) return false;
     this.answerTo(o, answerPlace(o.e, isFamilyPlace(o.cls)), this.oneLanguage(f.note, o), "shown-note");
