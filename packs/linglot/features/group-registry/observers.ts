@@ -2,6 +2,7 @@ import type { ChannelStatus, IncomingEvent, Observer } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { onUnknownWriter } from "./groups.js";
 import { changeMembers, classifyOne, keepMembers, recheckDoubtful } from "./classify.js";
+import { readUnplaced } from "./read-names.js";
 import { answerPending, modeOf, refreshMembers, storeOf, syncQuietly, type Ctx } from "./engine.js";
 
 /** The ids of the observers, for the admin page and tests. */
@@ -66,6 +67,7 @@ export const registryObservers: Observer[] = [
             ctx.log.info({ err: msgOf(err) }, "members of a new group not readable yet");
           }
         }
+        await readUnplaced(ctx);
         recheckDoubtful(ctx);
         return;
       }

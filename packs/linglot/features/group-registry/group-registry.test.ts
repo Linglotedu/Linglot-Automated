@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AlertEvent, type MachineConfig } from "@linglot/core";
 import { calls, createTestBot, isTurn, messageOf, type TestBot } from "@linglot/testkit/test-bot";
 import { createLinglotPack, type RosterEntry, type RosterSource, RosterNotConfigured } from "../../src/index.js";
+import { ClassStore } from "../../src/domain/classes.js";
 import { packMigrations } from "../../src/migrations.js";
 import { registryMigrations } from "./migrations.js";
 import { REGISTRY_DEFAULTS } from "./settings.js";
@@ -80,6 +81,28 @@ async function seed(t: TestBot): Promise<void> {
   await tell(t, "nhập danh sách B2.2", "registry.importRoster", { classId: "B2.2" });
   await tell(t, "đồng bộ nhóm", "registry.sync");
 }
+
+describe("group-registry: whose group is which", () => {
+  it("reads names no rule places next to the class list, and leaves what is not sure", async () => {
+    const t = await start();
+    const meant: Record<string, object> = {
+      "C1.3 - Tùng": { kind: "private", classId: "C1.3", student: "Lê Quang Tùng", sure: true }, "mẹ Sơn lớp cô Lan": { kind: "private", classId: "C1.3", student: "Phan Hải Sơn", sure: true },
+      "GV Dạy C1.3": { kind: "teachers", classId: "C1.3", sure: true }, Vy: { kind: "private", classId: "C1.3", student: "Hồ Bảo Vy", sure: false },
+    };
+    t.ai.reply(/CÁC NHÓM:/u, (i: { text?: string }) => ({ groups: [...(i.text ?? "").matchAll(/^(\d+)\. (.+)$/gmu)].map((m) => ({ n: Number(m[1]), ...meant[m[2] as string] })) }));
+    t.channel.groups = ["C1.3. Gia Khôi", "C1.3 - Tùng", "mẹ Sơn lớp cô Lan", "GV Dạy C1.3", "Vy"].map((name, i) => ({ id: `g-${i}`, name, memberCount: 4, memberIds: [BQL, `u-${i}`] }));
+    new ClassStore({ db: db(), clock: t.clock, directory: dir(), emit: () => {} }).upsert("C1.3", {}, "test");
+    await tell(t, "đồng bộ nhóm", "registry.sync");
+    roster.lists["C1.3"] = rows("Trần Gia Khôi", "Lê Quang Tùng", "Phan Hải Sơn", "Hồ Bảo Vy");
+    await tell(t, "nhập danh sách C1.3", "registry.importRoster", { classId: "C1.3" });
+    const out = await t.bot.services.commands.run({ action: "class.students", args: { classId: "C1.3", nonce: "n" }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" });
+    expect(out).toMatchObject({ result: { data: {
+      privateGroups: { "Trần Gia Khôi": ["C1.3. Gia Khôi"], "Lê Quang Tùng": ["C1.3 - Tùng"], "Phan Hải Sơn": ["mẹ Sơn lớp cô Lan"] },
+      withoutGroup: ["Hồ Bảo Vy"], unplaced: ["Vy"],
+    } } });
+    expect(dir().group("g-3")).toMatchObject({ kind: "teachers", classId: "C1.3", confirmed: true });
+  });
+});
 
 describe("group-registry: sync", () => {
   it("imports the first roster directly, then classifies groups from the name rules and the roster", async () => {

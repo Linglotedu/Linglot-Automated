@@ -33,6 +33,21 @@ function candidates(ctx: Ctx, classId: string): Candidate[] {
     .filter((x) => (x.group.classId === classId && x.group.kind !== "unknown") || x.rec.classId === classId);
 }
 
+/** Whose private group is which in a class, who has none, and the groups that may be the class's but are nobody's yet. */
+export function classGroups(ctx: Ctx, classId: string): { privateGroups: Record<string, string[]>; withoutGroup: string[]; unplaced: string[] } {
+  const privateGroups: Record<string, string[]> = {};
+  const withoutGroup: string[] = [];
+  for (const s of ctx.pack.students.list(classId)) {
+    const groups = ctx.directory.groupsOfSubject(s.id).filter((g) => g.kind === "private" || g.kind === "one_to_one").map((g) => g.name);
+    if (groups.length > 0) privateGroups[s.name] = groups;
+    else withoutGroup.push(s.name);
+  }
+  const ofClass = candidates(ctx, classId).filter((c) => kindOf(c) === "private" && c.group.subjectId === undefined).map((c) => c.group);
+  const { controlGroupId, testGroupId } = ctx.pack.pinned();
+  const unknown = ctx.directory.activeGroups().filter((g) => g.kind === "unknown" && g.zaloId !== controlGroupId && g.zaloId !== testGroupId && (g.classId ?? classId) === classId);
+  return { privateGroups, withoutGroup, unplaced: [...new Set([...ofClass, ...unknown].map((g) => g.name))].slice(0, 15) };
+}
+
 /** The account's groups are read again when the class has none yet: it may have been added to them a minute ago. */
 async function freshCandidates(ctx: Ctx, classId: string): Promise<Candidate[]> {
   const found = candidates(ctx, classId);

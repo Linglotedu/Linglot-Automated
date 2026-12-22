@@ -85,7 +85,34 @@ function chatOf(ctx: Ctx, learner: string): GroupRecord | undefined {
   return want !== "" && chats.length === 1 ? chats[0] : undefined;
 }
 
+// --- a name the model read ----------------------------------------------------------------------------------------------------------------
+
+type Understood = { kind: "private" | "main" | "teachers"; classId: string; subjectId?: string };
+const readingKey = (groupId: string): string => `reading:${groupId}`;
+
+/** What the model understood from the group's name; it holds as long as the group is called that. */
+export const keepReading = (ctx: Ctx, g: GroupRecord, r: Understood): void => storeOf(ctx).setState(readingKey(g.zaloId), JSON.stringify({ name: g.name, ...r }));
+
+function understood(ctx: Ctx, g: GroupRecord, who: string | undefined): Reading | undefined {
+  const raw = storeOf(ctx).getState(readingKey(g.zaloId));
+  const r = raw === undefined ? undefined : (JSON.parse(raw) as Understood & { name: string });
+  if (r === undefined || r.name !== g.name) return undefined;
+  const child = r.subjectId === undefined ? undefined : ctx.pack.students.list(r.classId).find((s) => s.id === r.subjectId);
+  if (r.kind === "private" && (child === undefined || storeOf(ctx).rejectedFor(g.zaloId).includes(child.id))) return undefined;
+  return { kind: r.kind, classId: r.classId, ...(child ? { subjectId: child.id, who: who ?? child.name } : {}), score: 1, detail: `đọc tên nhóm “${g.name}”${child ? `: ${child.name}` : ""}` };
+}
+
+/** Is it clear what the group is, from its name or from what the model read in it? */
+export const isPlain = (ctx: Ctx, g: GroupRecord): boolean => readName(ctx, g).sure !== undefined;
+
 function readName(ctx: Ctx, group: GroupRecord): Read {
+  const read = readByRule(ctx, group);
+  if (read.sure !== undefined) return read;
+  const sure = understood(ctx, group, read.rec.studentName ?? read.rec.learnerName);
+  return sure === undefined ? read : { rec: read.rec, sure };
+}
+
+function readByRule(ctx: Ctx, group: GroupRecord): Read {
   const rec = recognizeGroup(group.name, settingsOf(ctx).names);
   const th = thresholdsOf(ctx);
   if (rec.kind === "staff") return { rec, sure: { kind: "staff", score: 1, detail: rec.reason } };

@@ -12,6 +12,7 @@ import { diffRoster, rosterChanged, type RosterDiff } from "../../src/students.j
 import type { RegistrySettings } from "./settings.js";
 import { classifyAll, dropAnchor, keepMembers, rereadClass, settleTwins } from "./classify.js";
 import { placePerson } from "./groups.js";
+import { readUnplaced } from "./read-names.js";
 import { codeOf, RegistryStore, type Pending } from "./store.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -159,6 +160,7 @@ export async function syncGroups(ctx: Ctx): Promise<SyncReport> {
   }
   const listedNow = new Set(groups.map((g) => g.id));
   classifyAll(ctx, (g) => listedNow.has(g.zaloId));
+  await readUnplaced(ctx);
   for (const id of listedNow) {
     const kind = ctx.directory.group(id)?.kind ?? "unknown";
     report.byKind[kind] = (report.byKind[kind] ?? 0) + 1;
@@ -552,6 +554,7 @@ export async function importRoster(ctx: Ctx, classId: string): Promise<RosterRun
   if (existing.length === 0) {
     ctx.pack.students.addMany(classId, rows);
     rereadClass(ctx, classId);
+    await readUnplaced(ctx);
     ctx.log.info({ classId, count: rows.length }, "first roster import applied");
     return { status: "first", message: ctx.templates.both("registry-roster-first", { classId, count: rows.length, duplicates: diff.duplicates }) };
   }

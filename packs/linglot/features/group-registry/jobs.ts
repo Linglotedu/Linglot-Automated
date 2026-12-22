@@ -3,6 +3,7 @@ import { vnDay } from "../../src/domain/calendar.js";
 import { cronAt } from "../../src/domain/text.js";
 import { recheckDoubtful } from "./classify.js";
 import { exclusive, modeOf, refreshChangedMembers, sendConfirmBatch, setRosterStatus, syncDue, syncGroups, type Ctx } from "./engine.js";
+import { readUnplaced } from "./read-names.js";
 import { registrySheets } from "./sheets.js";
 import type { RegistrySettings } from "./settings.js";
 
@@ -26,6 +27,7 @@ export const registryJobs: JobDef[] = [
         } else {
           // Members of private groups are read a few at a time, so the first sync after an install is no burst.
           await refreshChangedMembers(ctx);
+          await readUnplaced(ctx);
           recheckDoubtful(ctx);
         }
       });

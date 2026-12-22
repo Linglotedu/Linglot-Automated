@@ -4,7 +4,8 @@ import { biMessage, defineAction, type ActionCtx, type ActionResult } from "@lin
 import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { decides, notDone, saidBy, staffTool } from "../../src/coping.js";
-import { addGroups, confirmStrangers, dropGroup, familyVoice, setGroup, type Said } from "./groups.js";
+import { addGroups, classGroups, confirmStrangers, dropGroup, familyVoice, setGroup, type Said } from "./groups.js";
+import { readUnplaced } from "./read-names.js";
 import { applyRosterRows, controlRoom, exclusive, FEATURE_ID, importRoster, listUnmatched, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -50,15 +51,15 @@ const listUnmatchedAction = staffTool(defineAction({
 
 const namesOf = (ctx: Ctx, classId: string): string[] => ctx.pack.students.list(classId).map((s) => s.name);
 
-/** "lớp B2.2 có những bạn nào": the names, read from the class's file first when he has none yet. */
+/** "lớp B2.2 có những bạn nào", "em thấy nhóm của Minh chưa": the names, and which Zalo group is whose. */
 const showRosterAction = staffTool(defineAction({
   id: "class.students",
   feature: FEATURE_ID,
   description: {
-    vi: "Lớp có những bạn nào, bao nhiêu bạn: đủ tên theo danh sách. Hỏi có ai, bạn nào thì kể hết tên, đừng chỉ nói số bạn. Chỉ đọc. classId: mã lớp.",
-    en: "Who is in a class and how many: every name on the list. Asked who is in it, give all the names, not only the number. Read-only. classId: the class code.",
+    vi: "Lớp có những bạn nào, bao nhiêu bạn, và {{me}} đang ở trong nhóm Zalo riêng của bạn nào (privateGroups), bạn nào chưa có nhóm (withoutGroup), nhóm nào chưa rõ của ai (unplaced). Dùng cả khi hỏi đã thấy, đã vào nhóm của bạn nào chưa. Hỏi có ai, bạn nào thì kể hết tên, đừng chỉ nói số bạn. Chỉ đọc. classId: mã lớp.",
+    en: "Who is in a class and how many, whose private Zalo group I am in (privateGroups), who has none (withoutGroup) and which groups I cannot place (unplaced). Also for whether I see or am in a student's group. Asked who is in it, give all the names, not only the number. Read-only. classId: the class code.",
   },
-  examples: [{ vi: "lớp B1.7 có những bạn nào", en: "who is in B1.7?" }, { vi: "B1.7 mấy bạn em", en: "how many students in B1.7?" }],
+  examples: [{ vi: "lớp B1.7 có những bạn nào", en: "who is in B1.7?" }, { vi: "B1.7 mấy bạn em", en: "how many students in B1.7?" }, { vi: "em xem được nhóm của Minh với An lớp B1.7 không", en: "can you see the groups of Minh and An in B1.7?" }],
   readOnly: true,
   grounded: ["classId"],
   reach: "read",
@@ -70,9 +71,9 @@ const showRosterAction = staffTool(defineAction({
   run(actx, a) {
     const ctx = needCtx(actx);
     const names = namesOf(ctx, a.classId);
-    if (names.length === 0) return Promise.resolve(notDone({ vi: `{{Me}} chưa có danh sách học viên lớp ${a.classId} ạ.`, en: `I have no student list for ${a.classId} yet.` }, { why: "chưa có danh sách của lớp", need: "đọc danh sách từ bảng tính (registry.importRoster), hoặc link bảng tính" }));
+    if (names.length === 0) return Promise.resolve(notDone({ vi: `{{Me}} chưa có danh sách học viên lớp ${a.classId} ạ.`, en: `I have no student list for ${a.classId} yet.` }, { why: "chưa có danh sách của lớp", need: "đọc danh sách từ bảng tính (registry.importRoster), hoặc link bảng tính", facts: classGroups(ctx, a.classId) }));
     const list = names.map((n, i) => `${i + 1}. ${n}`).join("\n");
-    return Promise.resolve({ ...biMessage({ vi: `Lớp ${a.classId} có ${names.length} bạn:\n${list}`, en: `${a.classId} has ${names.length} students:\n${list}` }), data: { names } });
+    return Promise.resolve({ ...biMessage({ vi: `Lớp ${a.classId} có ${names.length} bạn:\n${list}`, en: `${a.classId} has ${names.length} students:\n${list}` }), data: { names, ...classGroups(ctx, a.classId) } });
   },
 }));
 
@@ -128,13 +129,14 @@ const applyRosterAction = defineAction({
   requiresApproval: { role: "bql" },
   describeVi: (a) => `${a.summary.vi}\nDuyệt để cập nhật danh sách lớp ${a.classId}.`,
   describeEn: (a) => `${a.summary.en}\nApprove to update the list of class ${a.classId}.`,
-  run(actx, a) {
+  async run(actx, a) {
     const ctx = needCtx(actx);
     // In shadow the approval is skipped by the bus, so nothing may change: the change is only described.
     if (actx.mode === "shadow") {
       return Promise.resolve(biMessage({ vi: `(Chế độ thử) Chưa áp dụng thay đổi danh sách lớp ${a.classId}:\n${a.summary.vi}`, en: `(Trial mode) The change to the list of class ${a.classId} was not applied:\n${a.summary.en}` }));
     }
     const done = applyRosterRows(ctx, a.classId, a.rows);
+    await readUnplaced(ctx);
     return Promise.resolve({
       ...biMessage({
         // Nobody read the change beforehand: then the answer says who came and who left.
