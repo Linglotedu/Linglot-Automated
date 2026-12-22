@@ -70,6 +70,7 @@ export class GoogleAuth {
     const claims = b64url(JSON.stringify({ iss: sa.client_email, scope: this.o.scope, aud, iat, exp: iat + 3600 }));
     const signature = createSign("RSA-SHA256").update(`${head}.${claims}`).sign(sa.private_key).toString("base64url");
     const res = await this.o.fetch(aud, {
+      signal: AbortSignal.timeout(20_000),
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${head}.${claims}.${signature}` }).toString(),

@@ -27,6 +27,7 @@ import {
   STEP_ACTION,
   STEPS,
   whenOf,
+  type Ctx,
   type Step,
 } from "./engine.js";
 
@@ -112,6 +113,8 @@ const sendArgs = z.object({
   noGroup: z.array(z.string().min(1)).max(80),
   /** When it goes, as read back ("06:00 23/12"); empty: at once. */
   later: z.string().max(20),
+  /** Only the students named, not the whole class: the class's one reminder a day stays free. */
+  named: z.boolean().default(false),
   by: z.string().min(1),
   nonce,
 });
@@ -134,7 +137,7 @@ function sendRun(actx: ActionCtx, a: SendArgs): ActionResult {
   const now = ctx.clock.now();
   const at = familySendAt(ctx, now);
   const day = reminderDay(ctx, now);
-  if (!claimClassReminder(ctx, a.classId, day, shadow, a.by, at ?? now)) {
+  if (!a.named && !claimClassReminder(ctx, a.classId, day, shadow, a.by, at ?? now)) {
     const done = classReminderOf(ctx, a.classId, day, shadow);
     return biMessage({ vi: `{{Me}} đã nhắc lớp ${a.classId} lúc ${done ? hhmm(done.at) : ""} rồi ạ (mỗi lớp một lần một ngày).`, en: `I already reminded ${a.classId} at ${done ? hhmm(done.at) : ""} (once per class per day).` });
   }
@@ -170,8 +173,43 @@ const remindClassSendAction = defineAction({
   run: (actx, a: SendArgs) => Promise.resolve(sendRun(actx, a)),
 });
 
-const remindArgs = z.object({ classId: zSaidClass, kind: zKind.optional(), nonce });
+const remindArgs = z.object({ classId: zSaidClass, kind: zKind.optional(), students: z.array(z.string().min(1).max(100)).max(40).default([]), nonce });
 type RemindArgs = z.infer<typeof remindArgs>;
+
+type Picked = { sel: ReturnType<typeof select>; /** Named, and nothing of theirs is missing. */ fine: string[]; unclear?: ActionResult };
+
+/** Who gets it: everybody with work missing, or the ones among the students named. */
+function pick(ctx: Ctx, a: RemindArgs, now: Date, shadow: boolean): Picked {
+  const missing = openMissing(ctx, a.classId, now, a.kind ? { kind: a.kind } : {});
+  if (a.students.length === 0) return { sel: select(ctx, missing, shadow), fine: [] };
+  const named = new Map<string, string>();
+  for (const name of a.students) {
+    const f = findStudent(ctx, a.classId, name);
+    if (!f.ok) return { sel: select(ctx, [], shadow), fine: [], unclear: f.result };
+    named.set(f.student.id, f.student.name);
+  }
+  return { sel: select(ctx, missing.filter((m) => named.has(m.studentId)), shadow), fine: [...named].filter(([id]) => !missing.some((m) => m.studentId === id)).map(([, name]) => name) };
+}
+
+/** The question before it goes, with the very students who get it; undefined when nobody does. */
+function remindQuestion(ctx: Ctx, a: RemindArgs): Bi | undefined {
+  const now = ctx.clock.now();
+  const { sel, fine, unclear } = pick(ctx, a, now, false);
+  if (unclear !== undefined || sel.nudge.length === 0) return undefined;
+  if (a.students.length === 0 && classReminderOf(ctx, a.classId, reminderDay(ctx, now), false)) return undefined;
+  const what: Bi = a.kind ? { vi: `nộp ${KIND_NAMES[a.kind].vi}`, en: `to hand in ${KIND_NAMES[a.kind].en}` } : { vi: "nộp bài còn thiếu", en: "about the missing homework" };
+  const at = familySendAt(ctx, now);
+  const not = (list: string[], vi: string, en: string): Bi[] => (list.length > 0 ? [{ vi: ` ${list.join(", ")} ${vi}.`, en: ` ${list.join(", ")} ${en}.` }] : []);
+  const rest = [
+    ...not(sel.noGroup.map((m) => m.name), "cũng thiếu mà {{me}} chưa nhắn được vì chưa có nhóm riêng hoặc nhóm đang tắt", "also missing it, but I have no private group to write in"),
+    ...not(sel.paused.map((m) => m.name), "đang tạm dừng nhắc nên {{me}} bỏ qua", "paused, so left out"),
+    ...not(fine, "thì {{me}} không thấy thiếu", "not missing it as far as I see"),
+  ];
+  return {
+    vi: `{{Me}} nhắn nhóm riêng của ${names(sel.nudge)} (lớp ${a.classId}) nhắc ${what.vi}${at ? ` lúc ${whenOf(at)}` : ""} nhé ạ?${rest.map((x) => x.vi).join("")}`,
+    en: `Shall I write in the private groups of ${names(sel.nudge)} (${a.classId}) ${what.en}${at ? ` at ${whenOf(at)}` : ""}?${rest.map((x) => x.en).join("")}`,
+  };
+}
 
 async function remindRun(actx: ActionCtx, a: RemindArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
@@ -180,11 +218,12 @@ async function remindRun(actx: ActionCtx, a: RemindArgs): Promise<ActionResult> 
   const shadow = actx.mode === "shadow";
   const now = ctx.clock.now();
   const at = familySendAt(ctx, now);
-  const done = classReminderOf(ctx, a.classId, reminderDay(ctx, now), shadow);
+  const done = a.students.length > 0 ? undefined : classReminderOf(ctx, a.classId, reminderDay(ctx, now), shadow);
   if (done) {
     return notDone({ vi: `{{Me}} nhắc lớp ${a.classId} lúc ${hhmm(done.at)} rồi ạ (mỗi lớp một lần một ngày).`, en: `I reminded ${a.classId} at ${hhmm(done.at)} already (once per class per day).` }, { why: "hôm nay đã nhắc lớp này rồi", keep: false, facts: { at: hhmm(done.at) } });
   }
-  const sel = select(ctx, openMissing(ctx, a.classId, now, a.kind ? { kind: a.kind } : {}), shadow);
+  const { sel, unclear } = pick(ctx, a, now, shadow);
+  if (unclear !== undefined) return unclear;
   if (sel.nudge.length === 0) {
     const skipped = [...sel.paused, ...sel.noGroup];
     const left: Bi = skipped.length === 0 ? { vi: "", en: "" } : { vi: ` (còn ${names(skipped)} đang tạm dừng nhắc, hoặc nhóm riêng chưa rõ, đã tắt)`, en: ` (${names(skipped)} paused, or with a private group unclear or switched off)` };
@@ -206,6 +245,7 @@ async function remindRun(actx: ActionCtx, a: RemindArgs): Promise<ActionResult> 
     paused: sel.paused.map((m) => m.name),
     noGroup: sel.noGroup.map((m) => m.name),
     later: at ? whenOf(at) : "",
+    named: a.students.length > 0,
     by: r.zaloId,
     nonce: a.nonce,
   };
@@ -229,8 +269,8 @@ const remindClassAction = staffTool(defineAction({
   id: REMIND_CLASS_ACTION,
   feature: FEATURE_ID,
   description: {
-    vi: "Nhắc cả lớp nộp bài: mỗi bạn còn thiếu bài nhận một tin trong nhóm riêng, không đăng gì ở nhóm chính. {{Me}} đọc lại số bạn và tên các bạn sẽ được nhắc, chờ “đúng” rồi mới gửi; bạn đang tạm dừng nhắc thì bỏ qua. Mỗi lớp một lần một ngày; trong giờ im lặng (mặc định 23:30–06:00) thì tin chờ đến hết giờ im lặng. classId: mã lớp như B2.2; kind (không bắt buộc): workbook, k12, shadowing, summary, notebook (vở ghi), workbook_fix (vở chữa Workbook), writing_fix (vở chữa bài viết) hoặc supplementary khi chỉ nhắc một loại bài.",
-    en: "Reminds a whole class to hand in homework: each student still missing work gets a message in their private group; nothing is posted in the main group. I read back how many students and who, and wait for “ok”; students whose reminders are paused are skipped. Once per class per day; during quiet hours (23:30–06:00 by default) the messages wait until they end. classId: a class code such as B2.2; kind (optional): workbook, k12, shadowing, summary, notebook, workbook_fix, writing_fix or supplementary to remind of one kind only.",
+    vi: "Nhắc cả lớp nộp bài: mỗi bạn còn thiếu bài nhận một tin trong nhóm riêng, không đăng gì ở nhóm chính. {{Me}} đọc lại số bạn và tên các bạn sẽ được nhắc, chờ “đúng” rồi mới gửi; bạn đang tạm dừng nhắc thì bỏ qua. Mỗi lớp một lần một ngày; trong giờ im lặng (mặc định 23:30–06:00) thì tin chờ đến hết giờ im lặng. classId: mã lớp như B2.2; kind (không bắt buộc): workbook, k12, shadowing, summary, notebook (vở ghi), workbook_fix (vở chữa Workbook), writing_fix (vở chữa bài viết) hoặc supplementary khi chỉ nhắc một loại bài; students (không bắt buộc): tên các bạn khi chỉ nhắc mấy bạn đó, bỏ trống là mọi bạn còn thiếu.",
+    en: "Reminds a whole class to hand in homework: each student still missing work gets a message in their private group; nothing is posted in the main group. I read back how many students and who, and wait for “ok”; students whose reminders are paused are skipped. Once per class per day; during quiet hours (23:30–06:00 by default) the messages wait until they end. classId: a class code such as B2.2; kind (optional): workbook, k12, shadowing, summary, notebook, workbook_fix, writing_fix or supplementary to remind of one kind only; students (optional): names, to remind only those; empty means everybody with work missing.",
   },
   examples: [
     { vi: "Vinh nhắc lớp B2.2 nộp bài giúp chị", en: "remind B2.2 to hand in their homework" },
@@ -240,6 +280,7 @@ const remindClassAction = staffTool(defineAction({
   args: remindArgs,
   permission: [...CLASS_STAFF, "role:chuyen_mon"],
   scope: (a) => a.classId,
+  readBack: (a, feature) => remindQuestion(feature as Ctx, a),
   // The first step only finds who is missing what; the read-back of step two is the one question the person answers.
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,

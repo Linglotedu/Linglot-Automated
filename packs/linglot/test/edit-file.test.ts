@@ -1,0 +1,94 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { vnDate, type CommandOutcome } from "@linglot/core";
+import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { ClassStore, createLinglotPack, StudentStore } from "../src/index.js";
+import { FakeSheets } from "./fixtures/fake-sheets.js";
+
+/** The management says who left and who joined, or which cell to change: the class and its Google Sheet change with it. */
+
+const CONTROL = "control";
+const BOSS = "bql";
+const CLASS = "B1.9";
+const LIST = "DANH SÁCH B1.9";
+const list = (): string[][] => [
+  ["DANH SÁCH HỌC SINH B1.9"],
+  ["Thứ tự buổi", "", "1", "2"],
+  ["STT", "Họ và tên", "21/9", "28/9"],
+  ["1", "Đỗ Đức Minh", "ok", "no"],
+  ["2", "Lê Bảo An", "ok", "ok"],
+  ["3", "Phạm Gia Khôi", "ok", "ok"],
+  ["", "", "FALSE"],
+  [],
+  ["", "Tổng", "=COUNTA(C4:C6)"],
+];
+
+let tb: TestBot | undefined;
+afterEach(async () => {
+  await tb?.close();
+  tb = undefined;
+});
+
+async function start(): Promise<{ t: TestBot; sheets: FakeSheets; names: () => string[]; run: (action: string, args: Record<string, unknown>, who?: string) => Promise<CommandOutcome> }> {
+  const sheets = new FakeSheets({ s1: { [LIST]: list(), "THỬ NGHIỆM TRỢ GIẢNG": [["x"]] } });
+  const t = (tb = await createTestBot({ pack: createLinglotPack({ sheets }), start: vnDate(2026, 12, 22, 20, 0), modes: { "group-registry": "auto", "class-insight": "auto" } }));
+  const { db, directory } = t.bot.services;
+  directory.grantRole(BOSS, "bql");
+  directory.grantRole("gv", "gv", { classId: CLASS });
+  new ClassStore({ db, clock: t.clock, directory, emit: () => {} }).upsert(CLASS, { sheetId: "s1" }, "test");
+  const students = new StudentStore(db, t.clock);
+  students.addMany(CLASS, [{ name: "Đỗ Đức Minh", row: 4 }, { name: "Lê Bảo An", row: 5 }, { name: "Phạm Gia Khôi", row: 6 }]);
+  let n = 0;
+  return {
+    t, sheets, names: () => students.list(CLASS).map((s) => s.name),
+    run: (action, args, who = BOSS) => t.bot.services.commands.run({ action, args: { classId: CLASS, nonce: `n${++n}`, ...args }, requester: { kind: "person", zaloId: who, threadId: CONTROL }, reason: "test" }),
+  };
+}
+
+describe("who left and who joined", () => {
+  it("changes the class and its list in the file, and the old rows keep their attendance", async () => {
+    const { sheets, names, run } = await start();
+    const out = await run("registry.changeStudents", { leave: ["đức minh", "bảo an"], join: ["Ngô Gia Hân"] });
+    expect(out.messageVi).toContain("Giờ lớp có 2 bạn");
+    expect(out.messageVi).toContain("sửa luôn trong tab danh sách");
+    expect(names()).toEqual(["Phạm Gia Khôi", "Ngô Gia Hân"]);
+    const rows = sheets.sheets.s1?.[LIST] as string[][];
+    expect(rows.slice(3, 7)).toEqual([["1", "Đỗ Đức Minh (nghỉ từ 22/12)", "ok", "no"], ["2", "Lê Bảo An (nghỉ từ 22/12)", "ok", "ok"], ["3", "Phạm Gia Khôi", "ok", "ok"], ["4", "Ngô Gia Hân", "FALSE"]]);
+    expect(rows[8]).toEqual(["", "Tổng", "=COUNTA(C4:C6)"]);
+  });
+
+  it("brings a student back with everything on file", async () => {
+    const { t, sheets, names, run } = await start();
+    const id = t.bot.services.db.prepare("SELECT id FROM p_linglot_students WHERE name = 'Lê Bảo An'").get();
+    await run("registry.changeStudents", { leave: ["Bảo An"] });
+    await run("registry.changeStudents", { join: ["Lê Bảo An"] });
+    expect(names()).toContain("Lê Bảo An");
+    expect(t.bot.services.db.prepare("SELECT id FROM p_linglot_students WHERE name = 'Lê Bảo An'").all()).toEqual([id]);
+    expect((sheets.sheets.s1?.[LIST] as string[][])[4]?.[1]).toBe("Lê Bảo An");
+  });
+
+  it("moves nobody when one name is not clear, and says so when the file cannot be changed", async () => {
+    const { sheets, names, run } = await start();
+    expect((await run("registry.changeStudents", { leave: ["Bảo An", "Hải Yến"] })).result?.data).toMatchObject({ ok: false });
+    expect(names()).toHaveLength(3);
+    sheets.failing = new Error("down");
+    expect((await run("registry.changeStudents", { leave: ["Bảo An"] })).messageVi).toContain("chưa sửa được trong file");
+    expect(names()).toHaveLength(2);
+  });
+});
+
+describe("a cell of the file", () => {
+  it("is changed when the management asks and put back again; never a formula, the teachers' trial tab or for a teacher", async () => {
+    const { sheets, run } = await start();
+    const at = (): string | undefined => (sheets.sheets.s1?.[LIST] as string[][])[3]?.[3];
+    const out = await run("sheet.edit", { tab: "danh sách", cells: [{ cell: "d4", value: "ok" }, { cell: "C9", value: "5" }] });
+    expect(out.result?.data).toMatchObject({ changed: [{ cell: "D4", was: "no", now: "ok" }] });
+    expect(JSON.stringify(out.result?.data)).toContain("C9");
+    expect(at()).toBe("ok");
+    await run("sheet.edit", { undo: true });
+    expect(at()).toBe("no");
+    expect((await run("sheet.edit", { tab: "THỬ NGHIỆM TRỢ GIẢNG", cells: [{ cell: "A1", value: "y" }] })).result?.data).toMatchObject({ ok: false });
+    await run("sheet.edit", { tab: "danh sách", cells: [{ cell: "D4", value: "ok" }] }, "gv");
+    expect(at()).toBe("no");
+    expect(sheets.sheets.s1?.["THỬ NGHIỆM TRỢ GIẢNG"]).toEqual([["x"]]);
+  });
+});

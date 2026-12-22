@@ -40,6 +40,11 @@ const agreedBy = new AsyncLocalStorage<string>();
 /** Inside a tool whose effect stays inside the centre: what it runs stores for real too, whatever the mode. */
 const staysInside = new AsyncLocalStorage<boolean>();
 
+/** The feature whose running command a person asked for and said yes to; undefined while nothing of the kind runs. */
+const askedOf = new AsyncLocalStorage<string | undefined>();
+/** True inside a command of `feature` that a person agreed to: what it does and sends is real, also while the feature only drafts what it does by itself. */
+export const isAsked = (feature: string): boolean => askedOf.getStore() === feature;
+
 export type CommandInput = {
   action: string;
   args: unknown;
@@ -81,7 +86,7 @@ type BusDeps = {
   /** Grant scopes wider than a class that cover it (the pack's levels), for plain `role:x` rules. */
   classScopes?: ClassScopes;
   modes: Pick<ModeRegistry, "get">;
-  outbox: { enqueue(m: OutgoingMessage, o: { priority: Priority; idempotencyKey: string; feature: string; correlationId: string; forceDraft?: boolean; cleared?: MainClearance }): EnqueueResult; cancelCorrelation?(correlationId: string, feature: string, reason: string): number };
+  outbox: { enqueue(m: OutgoingMessage, o: { priority: Priority; idempotencyKey: string; feature: string; correlationId: string; forceDraft?: boolean; asked?: boolean; cleared?: MainClearance }): EnqueueResult; cancelCorrelation?(correlationId: string, feature: string, reason: string): number };
   events: { emit(key: "action.done", e: CoreEvents["action.done"]): Promise<void> };
   ask?: AskPort;
   /** What an approval text may read (the plugin host adds the feature's templates). Without it the view is empty. */
@@ -160,7 +165,7 @@ export class CommandBus {
       ...(a.opens ? { opens: a.opens } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
       ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}), ...(a.asksFirst ? { asksFirst: true } : {}), ...(a.bookkeeping ? { bookkeeping: true } : {}),
       ...(a.prepare ? { prepare: (args: unknown): Promise<void> => (a.prepare as (x: unknown) => Promise<void>)(args) } : {}),
-      ...(a.readBack ? { readBack: (args: unknown): Bi => (a.readBack as (x: unknown) => Bi)(args) } : {}),
+      ...(a.readBack ? { readBack: (args: unknown): Bi | undefined => (a.readBack as (x: unknown) => Bi | undefined)(args) } : {}),
     };
   }
 
@@ -316,7 +321,11 @@ export class CommandBus {
     // whatever it runs itself, really stores in every mode. Its messages stay drafts, for the outbox goes by the feature's mode.
     const configured = this.deps.modes.get(def.feature);
     const inside = def.bookkeeping === true || staysInside.getStore() === true;
-    const mode = configured === "shadow" && inside ? "auto" : configured;
+    // Nor what a person was asked and said yes to: that one thing really happens. What he does by himself stays a draft.
+    const person = cmd.requester.kind === "person" ? cmd.requester : undefined;
+    const said = person !== undefined && cmd.ownQuestion !== true && (cmd.agreed === true || agreedBy.getStore() === person.zaloId);
+    const asked = said || cmd.confirmed === true;
+    const mode = configured === "shadow" && (inside || asked) ? "auto" : configured;
     if (mode === "off") {
       this.deleteRow(key, "pending");
       return this.finish(cmd, correlationId, "dropped", say({ vi: "Tính năng này đang tắt.", en: "This feature is switched off." }));
@@ -329,12 +338,10 @@ export class CommandBus {
         this.deps.log.error({ action: def.id }, "approver needs a class but the action has no scope");
         return this.finish(cmd, correlationId, "error", say({ vi: "{{Me}} chưa xác định được người duyệt.", en: "I could not work out who should approve this." }));
       }
-      const who = cmd.requester.kind === "person" ? cmd.requester : undefined;
-      const said = who !== undefined && cmd.ownQuestion !== true && (cmd.agreed === true || agreedBy.getStore() === who.zaloId);
-      if (spec && !(said && this.deps.ask?.mayApprove?.(spec, who.zaloId, who.threadId) === true)) return this.openApproval(cmd, def, args, key, spec, correlationId);
+      if (spec && !(said && this.deps.ask?.mayApprove?.(spec, person.zaloId, person.threadId) === true)) return this.openApproval(cmd, def, args, key, spec, correlationId);
     }
 
-    const run = (): Promise<CommandOutcome> => this.execRun(cmd, def, args, key, mode, correlationId);
+    const run = (): Promise<CommandOutcome> => askedOf.run(asked ? def.feature : undefined, () => this.execRun(cmd, def, args, key, mode, correlationId));
     const stays = (): Promise<CommandOutcome> => (inside ? staysInside.run(true, run) : run());
     return cmd.agreed === true && cmd.requester.kind === "person" ? agreedBy.run(cmd.requester.zaloId, stays) : stays();
   }
@@ -442,7 +449,7 @@ export class CommandBus {
           feature: def.feature,
           correlationId,
           ...(o?.cleared ? { cleared: o.cleared } : managed ? { cleared: `ask:${cmd.confirmedBy?.askId ?? ""}` as const } : {}),
-          ...(mode === "shadow" ? { forceDraft: true } : {}),
+          ...(mode === "shadow" ? { forceDraft: true } : isAsked(def.feature) ? { asked: true } : {}),
         });
       },
     };

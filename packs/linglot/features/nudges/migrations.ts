@@ -64,4 +64,12 @@ CREATE TABLE f_nudges_held (
 CREATE INDEX f_nudges_held_due ON f_nudges_held (state, send_at);
 `,
   },
+  {
+    owner: "nudges",
+    id: "003_held_asked",
+    sql: `
+-- 1: a person said yes to it while he only drafted, so it goes in the morning all the same.
+ALTER TABLE f_nudges_held ADD COLUMN asked INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];

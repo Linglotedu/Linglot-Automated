@@ -84,7 +84,7 @@ export type ActionInfo = {
   bookkeeping?: boolean;
   asksFirst?: boolean;
   /** The question to put to the person before it runs, word for word (ActionDef.readBack). */
-  readBack?: (args: unknown) => Bi;
+  readBack?: (args: unknown) => Bi | undefined;
   /** Reads what that question rests on, first (ActionDef.prepare). */
   prepare?: (args: unknown) => Promise<void>;
   /** Said to the person when the action is still running after a while (ActionDef.waitLine). */

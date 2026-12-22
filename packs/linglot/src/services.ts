@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { classesAfter, classOpen, pauseAll, startAll, startReach, startState, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform, type Requester, type StartReach, type StartState } from "@linglot/core";
+import { classesAfter, classOpen, isAsked, pauseAll, startAll, startReach, startState, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform, type Requester, type StartReach, type StartState } from "@linglot/core";
 import { GradingAccuracy } from "./domain/accuracy.js";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
@@ -134,6 +134,8 @@ export type LinglotServices = {
    * class counts as said or asked.
    */
   modeOf: (feature: string, classId?: string) => Mode;
+  /** True while a command runs that a person said yes to, though the feature only drafts what it does by itself. */
+  askedInTrial: (feature: string, classId?: string) => boolean;
   /** The one start switch: what runs and drafts now, what a start would reach, the start itself, and back to drafts. */
   start: {
     state: () => StartState;
@@ -301,10 +303,12 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const people = new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform) });
   const google = new GoogleKey({ auth: sheetsAuth, now: () => platform.clock.now().getTime() });
   google.email();
-  const modeOf = (f: string, classId?: string): Mode => {
+  const setMode = (f: string, classId?: string): Mode => {
     const mode = platform.modes.get(f);
     return (mode === "auto" || mode === "confirm") && !classOpen(platform.settings, classId) ? "shadow" : mode;
   };
+  const askedInTrial = (f: string, classId?: string): boolean => isAsked(f) && setMode(f, classId) === "shadow";
+  const modeOf = (f: string, classId?: string): Mode => (askedInTrial(f, classId) ? "auto" : setMode(f, classId));
   const startDeps = { modes: platform.modes, settings: platform.settings, directory: platform.directory, withdraw: (features: string[]) => platform.outbox.cancelFeatures(features, "paused: back to drafts") };
   const notebook = new Notebook({
     db: platform.db, clock: platform.clock, directory: platform.directory, settings: platform.settings, classes, calendar, students, families, people, pinned: platform.pinned,
@@ -362,7 +366,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
       platform.broadcasts.confirm(id, by);
     },
     drafts: platform.drafts,
-    modeOf,
+    modeOf, askedInTrial,
     start: {
       state: () => startState(startDeps),
       preview: (classes) => {

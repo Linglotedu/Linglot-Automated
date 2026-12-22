@@ -352,10 +352,18 @@ export class Conversation {
       // A slow connection does not keep a person waiting for a question: it goes on reading behind it.
       if (tool.info.prepare !== undefined) await Promise.race([tool.info.prepare(args), new Promise<void>((done) => setTimeout(done, PREPARE_MS).unref())]).catch((err: unknown) => this.d.log.warn({ err: err instanceof Error ? err.message : String(err), action: a.action }, "conversation: what a question rests on could not be read"));
       const own = tool.info.readBack?.(args);
+      // The tool finds nothing to ask about: it changes nothing, and says why.
+      if (own === undefined && tool.info.readBack !== undefined) {
+        ran.add(once);
+        const o = await i.run(a.action, args);
+        used.push(a.action);
+        results.push({ id: a.id, action: a.action, status: o.status, text: i.fill(o.messageVi ?? NOTHING_KNOWN), ...(o.result?.data !== undefined ? { data: o.result.data } : {}) });
+        continue;
+      }
       if (own !== undefined) return { kind: "confirm", tool, args, command: commandOf(tool, args), text: i.fill(own[i.lang]) };
       // A staff request that touches only its own class's thread runs there at once, with no read-back in front of families.
       if (i.quietThread === true && tool.summary.quietInThread === true && tool.where === "run") {
-        const o = await i.run(a.action, args);
+        const o = await i.run(a.action, args, true);
         used.push(a.action);
         return { kind: "ran", tool, ...(o.messageVi ? { said: { vi: o.messageVi, en: o.messageEn ?? o.messageVi } } : {}) };
       }

@@ -31,6 +31,8 @@ const sheets = (tabs: Record<string, string[][]>): SheetsPort => ({
   tabs: () => Promise.resolve(Object.keys(tabs)),
   read: (_id, tab) => Promise.resolve(tabs[tab] ?? []),
   write: () => Promise.reject(new Error("not written here")),
+  type: () => Promise.reject(new Error("not written here")),
+  formulas: () => Promise.resolve(new Set<string>()),
   append: () => Promise.reject(new Error("not written here")),
   addTab: () => Promise.reject(new Error("not written here")),
 });

@@ -62,8 +62,9 @@ export type ActionDef<A> = {
   /**
    * The question put to the person before it runs, when only the tool knows what it will do (how many groups will get
    * messages). It is asked word for word, also when the command was typed out exactly, and it is the approval's text.
+   * Undefined: there is nothing to do, so nothing to ask; the action then runs at once and says so.
    */
-  readBack?: (a: A, feature?: unknown) => Bi;
+  readBack?: (a: A, feature?: unknown) => Bi | undefined;
   /** Reads what the question of `readBack` rests on, just before it is put together. It changes nothing people see; when it fails, the question is asked with what is known. */
   prepare?: (a: A, feature?: unknown) => Promise<void>;
   /**

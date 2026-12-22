@@ -106,7 +106,7 @@ export type FeatureCtx<S = unknown> = {
    * Queues a message through the outbox under this feature (shadow mode stores a draft). To a class's main group it goes
    * only with `cleared` (one of the posts the centre allows); without it the management is asked first.
    */
-  send(m: OutgoingMessage, o: { idempotencyKey: string; priority?: Priority; notBefore?: Date; deadline?: Date; cleared?: MainClearance; /** Only a draft, whatever the mode (a class he has not started with). */ draft?: boolean }): EnqueueResult;
+  send(m: OutgoingMessage, o: { idempotencyKey: string; priority?: Priority; notBefore?: Date; deadline?: Date; cleared?: MainClearance; /** Only a draft, whatever the mode (a class he has not started with). */ draft?: boolean; /** A person said yes to this very message earlier: it goes also in shadow. Inside a command they agreed to it is set by itself. */ asked?: boolean }): EnqueueResult;
   /**
    * Queues a reaction (an emoji on a message) through the outbox under this feature, like `send`: in shadow it is a draft
    * that never reaches Zalo, off drops it, and the same key reacts once.

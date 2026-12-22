@@ -213,6 +213,30 @@ describe("nudges: a teacher's requests", () => {
     expect(again.result?.messageVi).toContain("nhắc lớp B2.2 lúc 10:00 rồi");
   }, 240_000);
 
+  it("sends what somebody said yes to while he only drafts what he does by himself, to the students the question named", async () => {
+    const { t } = await start({ mode: "shadow", at: vnDate(2026, 12, 22, 20, 28) });
+    const { commands } = t.bot.services;
+    const args = { classId: CLASS, kind: "notebook", students: ["Hiền", "Lê An"], nonce: "yes-1" };
+    const question = commands.info("homework.remindClass")?.readBack?.(args);
+    expect(question?.vi).toContain("Phạm Minh Hiền, Lê An (lớp B2.2)");
+    expect(question?.vi).not.toContain("Trần Thu Hà");
+    const out = await commands.run({ action: "homework.remindClass", args, requester: { kind: "person", zaloId: GV, threadId: SG }, reason: "test", agreed: true });
+    expect(out.messageVi).toContain("Đã nhắc riêng 2 bạn lớp B2.2: Phạm Minh Hiền, Lê An");
+    expect(out.messageVi).not.toContain("Chế độ thử");
+    await t.run(180_000);
+    await t.flush();
+    expect(textsTo(t, PG.hien)).toHaveLength(1);
+    expect(textsTo(t, PG.an)).toHaveLength(1);
+    expect(textsTo(t, PG.ha)).toEqual([]);
+  }, 240_000);
+
+  it("a yes in quiet hours goes in the morning, also while he only drafts", async () => {
+    const { t } = await start({ mode: "shadow", at: vnDate(2026, 12, 22, 23, 40) });
+    await t.bot.services.commands.run({ action: "homework.remindClass", args: { classId: CLASS, kind: "workbook", students: ["Hiền"], nonce: "yes-2" }, requester: { kind: "person", zaloId: GV, threadId: SG }, reason: "test", agreed: true });
+    await until(t, 23, 6, 10);
+    expect(textsTo(t, PG.hien)).toHaveLength(1);
+  }, 240_000);
+
   it("a reminder approved in quiet hours is checked again in the morning", async () => {
     const { t, got } = await start({ at: vnDate(2026, 12, 22, 23, 40) });
     await run(t, "homework.remindClass", GV, SG, { classId: CLASS, kind: "workbook" });

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { AuditLog } from "../commands/audit.js";
-import { CommandBus, type AskPort } from "../commands/bus.js";
+import { isAsked, CommandBus, type AskPort } from "../commands/bus.js";
 import { ModeRegistry } from "../commands/modes.js";
 import type { Bi } from "../i18n/lang.js";
 import { ActionNames } from "../commands/intent.js";
@@ -354,7 +354,7 @@ export class PluginHost {
       }
       for (const a of def.actions ?? []) {
         // The action runs with its feature's context beside the bus's own (db, settings, templates, pack services).
-        const readBack = a.readBack?.bind(a) as ((args: unknown, c: unknown) => Bi) | undefined;
+        const readBack = a.readBack?.bind(a) as ((args: unknown, c: unknown) => Bi | undefined) | undefined;
         const prepare = a.prepare?.bind(a) as ((args: unknown, c: unknown) => Promise<void>) | undefined;
         p.commands.register({ ...a, run: (actx, args) => a.run({ ...actx, feature: ctx }, args), ...(prepare ? { prepare: (args: unknown) => prepare(args, ctx) } : {}), ...(readBack ? { readBack: (args: unknown) => readBack(args, ctx) } : {}) });
         undo.push(() => p.commands.unregister(a.id));
@@ -439,7 +439,7 @@ export class PluginHost {
           ...(o.notBefore ? { notBefore: o.notBefore } : {}),
           ...(o.deadline ? { deadline: o.deadline } : {}),
           ...(o.cleared ? { cleared: o.cleared } : {}),
-          ...(o.draft ? { forceDraft: true } : {}),
+          ...(o.draft ? { forceDraft: true } : o.asked === true || isAsked(id) ? { asked: true } : {}),
           feature: id,
           correlationId: currentCorrelationId() ?? newCorrelationId(),
         }),

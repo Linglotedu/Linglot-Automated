@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, type ActionCtx, type ActionResult } from "@linglot/core";
+import { biMessage, defineAction, normalizeVi, type ActionCtx, type ActionResult } from "@linglot/core";
 import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { decides, notDone, saidBy, staffTool } from "../../src/coping.js";
+import { findStudent } from "../../src/student-person.js";
+import type { StudentRecord } from "../../src/students.js";
 import { seesAllClasses } from "../../src/visible-classes.js";
+import { changeStudents } from "./change-students.js";
 import { addGroups, classGroups, dropGroup, familyVoice, setGroup, type Said } from "./groups.js";
 import { readUnplaced } from "./read-names.js";
 import { agreeGuesses, applyRosterRows, controlRoom, exclusive, FEATURE_ID, importRoster, listUnmatched, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
@@ -82,8 +85,8 @@ const importRosterAction = staffTool(defineAction({
   id: "registry.importRoster",
   feature: FEATURE_ID,
   description: {
-    vi: "Đọc danh sách học viên của một lớp từ bảng tính của lớp (thêm bạn mới, bạn nghỉ). Lớp chưa có bảng tính thì xin link rồi lưu bằng class.request (op sheet). classId: mã lớp, ví dụ B2.2.",
-    en: "Reads a class's student list from its spreadsheet (new students, leavers). A class with no spreadsheet: ask for the link and store it with class.request (op sheet). classId: the class code, e.g. B2.2.",
+    vi: "Đọc lại danh sách học viên của một lớp từ bảng tính của lớp, khi người ta đã sửa trong file. Người ta nói ai nghỉ, ai vào thì dùng registry.changeStudents. Lớp chưa có bảng tính thì xin link rồi lưu bằng class.request (op sheet). classId: mã lớp, ví dụ B2.2.",
+    en: "Reads a class's student list from its spreadsheet again, when somebody changed it there. Told who left or joined: registry.changeStudents. A class with no spreadsheet: ask for the link and store it with class.request (op sheet). classId: the class code, e.g. B2.2.",
   },
   examples: [{ vi: "lớp B2.2 có thêm bạn mới, em đọc lại danh sách nhé", en: "B2.2 has a new student, read the list again" }, { vi: "nhập danh sách B2.2", en: "import list B2.2" }],
   args: z.object({ classId: zSaidClass, nonce }),
@@ -113,6 +116,67 @@ const importRosterAction = staffTool(defineAction({
       return o.messageVi !== undefined ? saidBy(o) : biMessage(r.message);
     });
     return "busy" in out ? notDone(out.busy, { why: "đang đọc rồi", keep: false }) : out;
+  },
+}));
+
+const FILE_VI: Record<string, string> = {
+  failing: "Nhưng Google Sheets đang không phản hồi nên {{me}} chưa sửa được trong file của lớp, lát nữa {{you}} nhắc lại giúp {{me}}.",
+  changed: "{{Me}} sửa luôn trong tab danh sách của file lớp rồi.",
+  "not-allowed": "File lớp thì {{me}} chưa sửa, vì cài đặt đang chỉ cho {{me}} ghi vào tab riêng của {{me}}.",
+  "no-tab": "File lớp {{me}} không thấy tab danh sách nên chưa sửa ở đó.",
+};
+const FILE_EN: Record<string, string> = { failing: "But Google Sheets is not answering, so the class's file is not changed yet; tell me again later.", changed: "I changed the list in the class's file too.", "not-allowed": "I did not change the class's file: the settings let me write only in my own tab.", "no-tab": "I found no list tab in the class's file, so nothing changed there." };
+
+const changeStudentsAction = staffTool(defineAction({
+  id: "registry.changeStudents",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Bạn nào nghỉ hẳn khỏi lớp, bạn nào mới vào lớp: đổi danh sách học viên của lớp, sửa luôn tab DANH SÁCH trong file Google Sheets của lớp. Nói bạn nào quay lại học thì để ở join. Chỉ nghỉ một buổi hay xin hoãn thì không phải việc này. classId: mã lớp; leave: tên các bạn nghỉ hẳn; join: tên các bạn vào lớp.",
+    en: "Who left a class for good and who joined it: changes the class's student list and the DANH SÁCH tab of its Google Sheet with it. Somebody who comes back goes in join. Not for one missed lesson. classId: the class code; leave: who left; join: who joined.",
+  },
+  examples: [{ vi: "lớp B1.9 bạn An với bạn Minh nghỉ luôn từ hôm nay, thêm mới bạn Gia Hân", en: "An and Minh have left B1.9 for good as of today, add Gia Hân" }, { vi: "Khôi vào lớp B2.2 từ 22/12 nhé", en: "Khôi joins B2.2 from 22/12" }],
+  args: z.object({ classId: zSaidClass, leave: z.array(z.string().min(1).max(100)).max(40).default([]), join: z.array(z.string().min(2).max(100)).max(40).default([]), nonce }),
+  permission: ["role:bql", "role:admin"],
+  scope: (a) => a.classId,
+  noConfirm: true,
+  bookkeeping: true,
+  idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
+  describeVi: (a) => `Đổi danh sách lớp ${a.classId}: nghỉ ${a.leave.join(", ") || "không ai"}; vào ${a.join.join(", ") || "không ai"}`,
+  describeEn: (a) => `Change the list of ${a.classId}: left ${a.leave.join(", ") || "nobody"}; joined ${a.join.join(", ") || "nobody"}`,
+  async run(actx, a) {
+    const ctx = needCtx(actx);
+    const busy = { busy: { vi: `{{Me}} đang sửa danh sách lớp ${a.classId} rồi ạ.`, en: `I am already changing the list of ${a.classId}.` } };
+    const out = await exclusive(ctx, `roster:${a.classId}`, busy, async (): Promise<ActionResult> => {
+      const leave: StudentRecord[] = [];
+      for (const name of a.leave) {
+        const f = findStudent(ctx, a.classId, name);
+        // One name that is not clear: nobody is moved, or half of what was said would be done.
+        if (!f.ok) return f.result;
+        if (!leave.some((s) => s.id === f.student.id)) leave.push(f.student);
+      }
+      const here = ctx.pack.students.list(a.classId);
+      const names = [...new Set(a.join.map((n) => normalizeVi(n)))];
+      const already = names.filter((n) => here.some((s) => normalizeVi(s.name).toLowerCase() === n.toLowerCase()));
+      const join = names.filter((n) => !already.includes(n));
+      if (leave.length + join.length === 0) {
+        return already.length > 0
+          ? { ...biMessage({ vi: `${already.join(", ")} có trong danh sách lớp ${a.classId} rồi ạ.`, en: `${already.join(", ")} is on the list of ${a.classId} already.` }), data: { already } }
+          : notDone({ vi: `Lớp ${a.classId} bạn nào nghỉ, bạn nào vào ạ?`, en: `Who left ${a.classId}, and who joined?` }, { why: "chưa có tên bạn nào", need: "tên các bạn" });
+      }
+      const r = await changeStudents(ctx, a.classId, leave, join);
+      const share = ctx.pack.google.email() ?? "tài khoản Google của {{me}}";
+      const fileVi = r.file === undefined ? "Lớp chưa có link file nên {{me}} chỉ sửa trong sổ của {{me}}." : (FILE_VI[r.file] ?? `Nhưng {{me}} chưa sửa được trong file của lớp; file cần chia sẻ cho ${share} với quyền chỉnh sửa.`);
+      const fileEn = r.file === undefined ? "The class has no file link, so only my own list changed." : (FILE_EN[r.file] ?? `But I could not change the class's file; it must be shared with ${share} as editor.`);
+      const part = (n: string[], vi: string): string[] => (n.length > 0 ? [`${vi} ${n.join(", ")}`] : []);
+      return {
+        ...biMessage({
+          vi: `Lớp ${a.classId}: ${[...part(r.left, "đã cho nghỉ"), ...part(r.joined, "đã thêm")].join("; ")}. Giờ lớp có ${r.count} bạn. ${fileVi}${r.file === "changed" && r.missing.length > 0 ? ` Riêng ${r.missing.join(", ")} {{me}} chưa sửa được trong tab đó, {{you}} xem giúp {{me}}.` : ""}`,
+          en: `${a.classId}: ${[...part(r.left, "removed"), ...part(r.joined, "added")].join("; ")}. The class now has ${r.count} students. ${fileEn}${r.file === "changed" && r.missing.length > 0 ? ` In that tab I could not change ${r.missing.join(", ")}; please have a look.` : ""}`,
+        }),
+        data: { ...r, file: fileVi.replaceAll("{{me}}", "em").replaceAll("{{Me}}", "Em"), ...(already.length > 0 ? { already } : {}) },
+      };
+    });
+    return "busy" in out ? notDone(out.busy, { why: "đang sửa rồi", keep: false }) : out;
   },
 }));
 
@@ -254,4 +318,4 @@ const familyVoiceAction = staffTool(defineAction({
     familyVoice(ctx, { classId: a.classId, on: a.on, ...(a.students !== undefined && a.students.length > 0 ? { students: a.students } : {}) }, by)),
 }));
 
-export const registryActions = [syncAction, listUnmatchedAction, showRosterAction, importRosterAction, applyRosterAction, addGroupsAction, dropGroupAction, setGroupAction, agreeGroupsAction, familyVoiceAction];
+export const registryActions = [syncAction, listUnmatchedAction, showRosterAction, importRosterAction, changeStudentsAction, applyRosterAction, addGroupsAction, dropGroupAction, setGroupAction, agreeGroupsAction, familyVoiceAction];

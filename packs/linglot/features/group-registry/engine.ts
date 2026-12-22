@@ -635,7 +635,11 @@ export async function importRoster(ctx: Ctx, classId: string): Promise<RosterRun
  * still differs. A leaver whose private group a person confirmed gets a question of its own ("giữ hay đóng?").
  */
 export function applyRosterRows(ctx: Ctx, classId: string, rows: RosterEntry[]): { added: number; renamed: number; removed: number } {
-  const diff = diffRoster(ctx.pack.students.list(classId), rows, thresholdsOf(ctx));
+  return applyChange(ctx, classId, diffRoster(ctx.pack.students.list(classId), rows, thresholdsOf(ctx)));
+}
+
+/** Who joined, left or is spelled otherwise, stored; and what follows from it for the groups. */
+export function applyChange(ctx: Ctx, classId: string, diff: RosterDiff): { added: number; renamed: number; removed: number } {
   const done = ctx.pack.students.apply(classId, diff);
   const store = storeOf(ctx);
   for (const r of diff.removed) {

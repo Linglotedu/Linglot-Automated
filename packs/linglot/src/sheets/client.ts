@@ -11,6 +11,10 @@ export interface SheetsPort {
   read(sheetId: string, tab: string, range?: string): Promise<string[][]>;
   /** Overwrites the given cells: text as typed (never parsed), numbers as numbers with the format "0.0#". */
   write(sheetId: string, tab: string, cells: SheetCell[]): Promise<void>;
+  /** The same as a person typing: a number is a number and TRUE a tick, each shown the way the cell shows them; the rest is text. */
+  type(sheetId: string, tab: string, cells: SheetCell[]): Promise<void>;
+  /** The addresses of the cells that work their value out by a formula. */
+  formulas(sheetId: string, tab: string): Promise<Set<string>>;
   /** Adds rows below the last used row of the tab; returns the 1-based row of the first one. */
   append(sheetId: string, tab: string, rows: (string | number)[][]): Promise<{ firstRow: number }>;
   /** Adds an empty tab at the end of the spreadsheet. */
@@ -64,7 +68,17 @@ const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 /** A tab name quoted for an A1 range: 'KẾ HOẠCH', with a quote doubled. */
 const quoted = (tab: string): string => `'${tab.replace(/'/g, "''")}'`;
 
+/** "9.5" and "8,3" are numbers, "TRUE" is a tick; a phone number ("0912…") and everything else is text. */
+function typed(v: string | number): string | number | boolean {
+  if (typeof v === "number") return v;
+  if (/^-?(?:0|[1-9]\d{0,14})(?:[.,]\d{1,6})?$/u.test(v)) return Number(v.replace(",", "."));
+  return /^(?:true|false)$/iu.test(v) ? v.toLowerCase() === "true" : v;
+}
+
 const cellText = (c: unknown): string => (typeof c === "string" ? c : typeof c === "number" || typeof c === "boolean" ? String(c) : "");
+
+/** How long one request to Google may take. */
+const REQUEST_MS = 20_000;
 
 /**
  * Google Sheets REST API v4 through plain `fetch`. Text goes through `values.batchUpdate` with `valueInputOption: RAW`
@@ -82,7 +96,9 @@ export class GoogleSheetsClient implements SheetsPort {
       body === undefined
         ? { headers: { authorization: `Bearer ${token}` } }
         : { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) };
-    const res = await this.o.fetch(url, init);
+    // A connection that hangs would leave the person without an answer and hold up every later write to the file. A read is tried once more.
+    const send = (): Promise<Response> => this.o.fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_MS) });
+    const res = await (body === undefined ? send().catch(send) : send());
     if (!res.ok) throw refusedWith(res.status, `Google Sheets từ chối yêu cầu (mã ${res.status}) / Google Sheets refused the request (code ${res.status})`);
     return (await res.json()) as T;
   }
@@ -130,6 +146,18 @@ export class GoogleSheetsClient implements SheetsPort {
         }),
       });
     }
+  }
+
+  async type(sheetId: string, tab: string, cells: SheetCell[]): Promise<void> {
+    await this.call(`${SHEETS}/${encodeURIComponent(sheetId)}/values:batchUpdate`, {
+      valueInputOption: "RAW",
+      data: cells.map((c) => ({ range: `${quoted(tab)}!${c.a1}`, values: [[typed(c.value)]] })),
+    });
+  }
+
+  async formulas(sheetId: string, tab: string): Promise<Set<string>> {
+    const data = await this.call<{ values?: unknown[][] }>(`${SHEETS}/${encodeURIComponent(sheetId)}/values/${encodeURIComponent(quoted(tab))}?majorDimension=ROWS&valueRenderOption=FORMULA`);
+    return new Set((data.values ?? []).flatMap((row, r) => row.flatMap((c, i) => (typeof c === "string" && c.startsWith("=") ? [a1Of(r + 1, i + 1)] : []))));
   }
 
   async addTab(sheetId: string, title: string): Promise<void> {

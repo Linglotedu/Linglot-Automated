@@ -55,7 +55,7 @@ Nhóm riêng không cần duyệt từng tin. Ở "cần duyệt", GV của lớ
 
 ## Chế độ
 
-Bắt đầu ở "nháp": mọi tin là bản nháp. "Tự động": nhắn thẳng, chỉ ở nhóm riêng đã bật.
+Bắt đầu ở "nháp": tin Vinh tự nhắc là bản nháp; tin có người nhờ và đã đồng ý thì gửi thật. "Tự động": nhắn thẳng, chỉ ở nhóm riêng đã bật.
 
 ## Có thể sai ở đâu
 

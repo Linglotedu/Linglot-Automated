@@ -311,12 +311,12 @@ export function select(ctx: Ctx, list: Missing[], shadow: boolean): Selection {
 }
 
 /** Queues the reminder naming exactly `items`; one still waiting when the week closes is dropped. */
-function enqueueNudge(ctx: Ctx, classId: string, threadId: string, name: string, items: MissingItem[], key: string): { duplicate: boolean; refused: boolean } {
+function enqueueNudge(ctx: Ctx, classId: string, threadId: string, name: string, items: MissingItem[], key: string, asked = false): { duplicate: boolean; refused: boolean } {
   const now = ctx.clock.now();
   const times = ctx.pack.submissions.weekTimes(classId);
   const out = ctx.send(
     { threadId, threadKind: "group", ...toChild(ctx, "nudge", { name: givenName(name), missing: joinBi(items.map((i) => itemText(i, items))) }) },
-    { idempotencyKey: key, priority: 2, deadline: weekClosesAt(openWeekAt(now, times), times) },
+    { idempotencyKey: key, priority: 2, deadline: weekClosesAt(openWeekAt(now, times), times), ...(asked ? { asked } : {}) },
   );
   return { duplicate: out.duplicate, refused: out.refused !== undefined };
 }
@@ -341,17 +341,17 @@ export function sendNudge(
   }
   const held = ctx.db
     .prepare(
-      `INSERT OR IGNORE INTO f_nudges_held ("key", student_id, class_id, name, assignment_ids_json, send_at, source, "by", state, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'held', ?)`,
+      `INSERT OR IGNORE INTO f_nudges_held ("key", student_id, class_id, name, assignment_ids_json, send_at, source, "by", state, created_at, asked)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'held', ?, ?)`,
     )
-    .run(o.key, o.studentId, o.classId, o.name, JSON.stringify(o.items.map((i) => i.assignment.id)), at.toISOString(), o.source, o.by, now.toISOString());
+    .run(o.key, o.studentId, o.classId, o.name, JSON.stringify(o.items.map((i) => i.assignment.id)), at.toISOString(), o.source, o.by, now.toISOString(), ctx.pack.askedInTrial(FEATURE_ID, o.classId) ? 1 : 0);
   return { ok: true, duplicate: held.changes === 0, at };
 }
 
 /** A held reminder not released within this time after quiet hours ended (the bot was off) is dropped: loss over a stale reminder. */
 const HELD_MAX_LATE_MS = 6 * HOUR;
 
-type HeldRow = { key: string; student_id: string; class_id: string; name: string; assignment_ids_json: string; send_at: string; source: string };
+type HeldRow = { key: string; student_id: string; class_id: string; name: string; assignment_ids_json: string; send_at: string; source: string; asked: number };
 
 /**
  * Sends the reminders held through quiet hours whose time came, each checked again first: only the named items still
@@ -359,13 +359,13 @@ type HeldRow = { key: string; student_id: string; class_id: string; name: string
  * write in. Nothing left: dropped. Marked before it is sent, so a failure never sends it twice.
  */
 export function releaseHeld(ctx: Ctx, now: Date): number {
-  const due = ctx.db.prepare("SELECT \"key\", student_id, class_id, name, assignment_ids_json, send_at, source FROM f_nudges_held WHERE state = 'held' AND send_at <= ? ORDER BY send_at, \"key\"").all(now.toISOString()) as HeldRow[];
+  const due = ctx.db.prepare("SELECT \"key\", student_id, class_id, name, assignment_ids_json, send_at, source, asked FROM f_nudges_held WHERE state = 'held' AND send_at <= ? ORDER BY send_at, \"key\"").all(now.toISOString()) as HeldRow[];
   let sent = 0;
   const close = (key: string, state: "sent" | "dropped", reason: string | null): boolean =>
     ctx.db.prepare("UPDATE f_nudges_held SET state = ?, reason = ?, closed_at = ? WHERE \"key\" = ? AND state = 'held'").run(state, reason, now.toISOString(), key).changes > 0;
   for (const r of due) {
     const named = JSON.parse(r.assignment_ids_json) as string[];
-    const threadId = reachable(ctx, r.student_id, modeOf(ctx) === "shadow", { evenPaused: r.source === "student" });
+    const threadId = reachable(ctx, r.student_id, r.asked === 0 && modeOf(ctx) === "shadow", { evenPaused: r.source === "student" });
     const items = (openMissing(ctx, r.class_id, now, { studentId: r.student_id })[0]?.items ?? []).filter((i) => named.includes(i.assignment.id));
     const why =
       now.getTime() - new Date(r.send_at).getTime() > HELD_MAX_LATE_MS ? "too late" : threadId === undefined ? "paused or no group to write in" : items.length === 0 ? "nothing missing any more" : undefined;
@@ -374,7 +374,7 @@ export function releaseHeld(ctx: Ctx, now: Date): number {
       continue;
     }
     if (!close(r.key, "sent", null)) continue;
-    enqueueNudge(ctx, r.class_id, threadId, r.name, items, r.key);
+    enqueueNudge(ctx, r.class_id, threadId, r.name, items, r.key, r.asked === 1);
     sent++;
   }
   return sent;

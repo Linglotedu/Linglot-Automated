@@ -5,6 +5,8 @@ import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { hearClass, noClasses, notDone, staffTool, unknownClass } from "../../src/coping.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
+import { columnLetters } from "../../src/sheets/client.js";
+import { troubleOf } from "../../src/sheets/errors.js";
 import { classRecord, studentRecord } from "../../src/records.js";
 import { studentAmong, whichStudent } from "../../src/student-person.js";
 import { maySeeClass, seesAllClasses, visibleClasses } from "../../src/visible-classes.js";
@@ -12,7 +14,7 @@ import { FEATURE_ID, type Ctx } from "./engine.js";
 
 /*
  * Vinh's connectors: he reads the centre's own sources as they are (what is on file, the class's Google Sheet, Zalo) and works
- * the answer out himself. There is one per source, not one per question. The management reads everything, a teacher their own
+ * the answer out himself. There is one per source, not one per question; the Google Sheet he may also change when told to (`sheet.edit`). The management reads everything, a teacher their own
  * classes; the family's side of the same record is family-qa's `child.open`.
  */
 
@@ -87,13 +89,18 @@ const studentOpen = defineAction({
 // --- the class's Google Sheet ---------------------------------------------------------------------------------------------------
 
 const ROWS = 120;
+/** Why the file could not be used, as it really is: Google not answering is no reason to ask for the file to be shared. */
+const closed = (ctx: Ctx, classId: string, err: unknown): ActionResult =>
+  say(troubleOf(err) === "failing"
+    ? `Google Sheets đang không phản hồi nên chưa mở hay sửa được file của lớp ${classId}, chưa có gì thay đổi. Lát nữa thử lại, không cần chia sẻ lại file.`
+    : `Chưa mở hay sửa được file của lớp ${classId}, chưa có gì thay đổi. Cần chia sẻ file cho ${ctx.pack.google.email() ?? "tài khoản Google của em"} với quyền chỉnh sửa.`);
 
 const sheetOpen = defineAction({
   ...READ,
   id: "sheet.open",
   description: {
-    vi: "Mở thẳng file Google Sheets của lớp (link sheet, link docs): không ghi tab thì ra tên các tab, ghi tab thì ra nội dung tab đó. find: chỉ lấy những dòng có chữ này và các dòng quanh nó. Dùng khi hồ sơ lớp chưa có điều cần tìm hoặc người ta bảo xem trong file. Chỉ đọc.",
-    en: "Opens the class's Google Sheet itself: without tab, the names of its tabs; with tab, what it holds. find: only the rows with these words and those around them. For what the class record does not have, or when told to look in the file. Read-only.",
+    vi: "Mở thẳng file Google Sheets của lớp (link sheet, link docs): không ghi tab thì ra tên các tab, ghi tab thì ra nội dung tab đó, mỗi ô kèm tên cột (dòng 12: B=Khôi là ô B12). find: chỉ lấy những dòng có chữ này và các dòng quanh nó. Dùng khi hồ sơ lớp chưa có điều cần tìm hoặc người ta bảo xem trong file. Muốn sửa thì sheet.edit.",
+    en: "Opens the class's Google Sheet itself: without tab, the names of its tabs; with tab, what it holds, each cell with its column (row 12: B=Khôi is B12). find: only the rows with these words and those around them. For what the class record does not have, or when told to look in the file. To change it: sheet.edit.",
   },
   examples: [{ vi: "xem trong file lớp B1.7 tab kế hoạch tuần này ghi gì", en: "look in the B1.7 sheet, what does the plan tab say this week" },
     { vi: "file lớp IE9 có những tab gì", en: "which tabs does the IE9 file have" }],
@@ -111,14 +118,52 @@ const sheetOpen = defineAction({
       const title = tabs.find((x) => foldVi(x).trim() === name) ?? tabs.find((x) => foldVi(x).includes(name));
       const tab = title === undefined ? undefined : await ctx.pack.sheets.readTab(a.classId, title);
       if (!tab) return { data: { classId: a.classId, noSuchTab: a.tab, tabs } };
-      const rows = tab.rows.map((r, i) => ({ row: i + 1, text: r.map((c) => c.trim()).filter((c) => c !== "").join(" | ") })).filter((r) => r.text !== "");
+      const rows = tab.rows.map((r, i) => ({ row: i + 1, text: r.map((c, j) => (c.trim() === "" ? "" : `${columnLetters(j + 1)}=${c.trim()}`)).filter((c) => c !== "").join(" | ") })).filter((r) => r.text !== "");
       const want = foldVi(a.find ?? "").trim();
       const near = want === "" ? rows : rows.filter((_, i) => rows.slice(Math.max(0, i - 2), i + 9).some((x) => foldVi(x.text).includes(want)));
       const shown = near.slice(0, ROWS);
       return { data: { classId: a.classId, tab: tab.title, rows: shown.map((r) => `${r.row}: ${r.text}`), ...(near.length > shown.length ? { more: `còn ${near.length - shown.length} dòng, dùng find để tìm` } : {}) } };
     } catch (err) {
       ctx.log.info({ classId: a.classId, err: err instanceof Error ? err.message : "error" }, "the class's file could not be opened for a question");
-      return say(`Chưa mở được file của lớp ${a.classId}. Cần chia sẻ file cho ${ctx.pack.google.email() ?? "tài khoản Google của em"} với quyền chỉnh sửa.`);
+      return closed(ctx, a.classId, err);
+    }
+  },
+});
+
+const sheetEdit = defineAction({
+  feature: FEATURE_ID,
+  id: "sheet.edit",
+  description: {
+    vi: "Sửa thẳng trong file Google Sheets của lớp khi quản lý nhờ: ghi, đổi hay xoá ô ở bất kỳ tab nào. Phải biết đúng ô: chưa thấy thì sheet.open tab đó trước. cells: từng ô (cell như \"C14\") và nội dung mới (value, rỗng là xoá). Thêm dòng thì ghi vào các ô trống dưới bảng. undo: true để trả lần sửa gần nhất về như cũ. Bạn nghỉ, bạn mới vào lớp thì dùng registry.changeStudents.",
+    en: "Changes the class's Google Sheet itself when the management asks: writes, changes or clears cells in any tab. The exact cells must be known: sheet.open the tab first. cells: each cell (\"C14\") with its new content (value, empty clears it). A new row: write in the empty cells under the table. undo: true puts the latest change back. Students leaving or joining: registry.changeStudents.",
+  },
+  examples: [{ vi: "sửa trong file lớp B1.9 điểm workbook tuần này của An thành 8.5", en: "in the B1.9 sheet change An's workbook mark this week to 8.5" }, { vi: "trả lại như cũ đi em", en: "put it back" }],
+  args: z.object({
+    classId: zSaidClass, tab: z.string().max(100).optional(), undo: z.boolean().optional(), nonce,
+    cells: z.array(z.object({ cell: z.string().trim().toUpperCase().regex(/^[A-Z]{1,3}[1-9]\d{0,4}$/u), value: z.string().max(5000) })).max(200).default([]),
+  }),
+  permission: ["role:bql", "role:admin"],
+  scope: (a) => a.classId,
+  noConfirm: true,
+  bookkeeping: true,
+  idempotencyKey: (a) => a.nonce,
+  describeVi: (a) => (a.undo === true ? `Trả lại lần sửa gần nhất trong file lớp ${a.classId}` : `Sửa ${a.cells.length} ô ở tab ${a.tab ?? ""} trong file lớp ${a.classId}`),
+  describeEn: (a) => (a.undo === true ? `Undo the latest change in the file of ${a.classId}` : `Change ${a.cells.length} cells in the tab ${a.tab ?? ""} of the file of ${a.classId}`),
+  async run(actx, a): Promise<ActionResult> {
+    const ctx = needCtx(actx);
+    const no = readable(actx, ctx, a.classId);
+    if (no) return no;
+    if (a.undo !== true && (a.tab === undefined || a.cells.length === 0)) return say("Cần tab và các ô phải sửa. Mở tab đó bằng sheet.open để biết đúng ô.");
+    try {
+      if ((await ctx.pack.sheets.tabTitles(a.classId)) === undefined) return say(`Lớp ${a.classId} chưa có link file. Xin link rồi lưu cho lớp.`);
+      const out = await (a.undo === true ? ctx.pack.sheets.undoEdit(a.classId, FEATURE_ID) : ctx.pack.sheets.edit(a.classId, a.tab ?? "", a.cells.map((c) => ({ a1: c.cell, value: c.value })), FEATURE_ID));
+      if (out === undefined) return say("Em chưa sửa gì trong file này nên không có gì để trả lại.");
+      if (out.state === "no-tab") return { data: { ok: false, noSuchTab: a.tab, tabs: await ctx.pack.sheets.tabTitles(a.classId) } };
+      if (out.state === "not-allowed") return say("Cài đặt đang chỉ cho em ghi vào tab riêng của em trong file này.");
+      return { data: { classId: a.classId, tab: out.tab, changed: out.changed, ...(out.formulas.length > 0 ? { leftAlone: `các ô ${out.formulas.join(", ")} là công thức nên em không ghi đè` } : {}) } };
+    } catch (err) {
+      ctx.log.info({ classId: a.classId, err: err instanceof Error ? err.message : "error" }, "the class's file could not be changed");
+      return closed(ctx, a.classId, err);
     }
   },
 });
@@ -166,4 +211,4 @@ const zaloOpen = defineAction({
   },
 });
 
-export const connectors: AnyActionDef[] = [staffTool(classOpen), staffTool(studentOpen), staffTool(sheetOpen), staffTool(zaloOpen)];
+export const connectors: AnyActionDef[] = [staffTool(classOpen), staffTool(studentOpen), staffTool(sheetOpen), staffTool(sheetEdit), staffTool(zaloOpen)];

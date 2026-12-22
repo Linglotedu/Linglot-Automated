@@ -125,6 +125,15 @@ export class StudentStore {
     )();
   }
 
+  /** Somebody who left is in the class again: the same student, with everything on file. */
+  back(id: string): void {
+    const at = this.clock.now();
+    const r = this.get(id);
+    if (r === null || r.active) return;
+    this.db.prepare("UPDATE p_linglot_students SET active = 1, left_at = NULL, updated_at = ? WHERE id = ?").run(at.toISOString(), id);
+    this.emit("student.joined", { studentId: id, classId: r.classId, at });
+  }
+
   /** These were never students (a label of the sheet read as a name): they go, and nobody hears of anyone leaving. */
   forget(ids: readonly string[]): void {
     const at = this.clock.now().toISOString();

@@ -145,7 +145,7 @@ one approval for routine messages.
 
 | Rail | What the code does |
 |---|---|
-| Modes | `off`, `shadow` (**nháp**: drafts only), `confirm` (**cần duyệt**) or `auto` (**tự động**). New features start in `shadow`; `managementOnly` ones in `auto`. Only BQL or admin may set `auto`. |
+| Modes | `off`, `shadow` (**nháp**: what he does by himself is only drafted; what a person was asked and agreed to is really done), `confirm` (**cần duyệt**) or `auto` (**tự động**). New features start in `shadow`; `managementOnly` ones in `auto`. Only BQL or admin may set `auto`. |
 | Approvals `#A` | In `confirm` mode and for `requiresApproval` actions the bus opens an approval with a code; the approver answers in the staff group, by code or plainly when only one is open; "sửa: …" makes a new draft; the owner's answer wins. Open 24 h. Never in family groups. |
 | Broadcasts | Always previewed and approved. |
 | Test mode | `machine.yaml` `testMode` limits every send to an allow-list plus the test group. |

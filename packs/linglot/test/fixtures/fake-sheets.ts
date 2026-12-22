@@ -77,6 +77,15 @@ export class FakeSheets implements SheetsPort {
     return Promise.resolve();
   }
 
+  type(sheetId: string, tab: string, cells: SheetCell[]): Promise<void> {
+    return this.write(sheetId, tab, cells);
+  }
+
+  /** A cell is a formula here when its text starts with "=". */
+  formulas(sheetId: string, tab: string): Promise<Set<string>> {
+    return Promise.resolve(new Set(this.tab(sheetId, tab).flatMap((r, i) => r.flatMap((c, j) => (c.startsWith("=") ? [a1Of(i + 1, j + 1)] : [])))));
+  }
+
   append(sheetId: string, tab: string, rows: (string | number)[][]): Promise<{ firstRow: number }> {
     this.calls.push({ op: "append", sheetId, tab });
     this.check();

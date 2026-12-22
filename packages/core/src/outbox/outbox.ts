@@ -31,6 +31,8 @@ export type EnqueueOptions = {
   reaction?: { ref: MessageRef; emoji: string };
   /** Store the message as a draft whatever the feature's mode says (the command bus sets it for shadow runs). A feature that is "off" still drops it. */
   forceDraft?: boolean;
+  /** A person was asked and said yes to this: it goes also while the feature only drafts. "off" still drops it, and the rules on where he may write still hold. */
+  asked?: boolean;
   /**
    * Who reads it, for the forms of address (`{{me}}`, `{{you}}`). Default: a family thread is read by a parent, any other
    * by staff; in a direct message the reader is the thread's person (their own title, if set, is used).
@@ -171,7 +173,7 @@ export class Outbox {
     if (existing) return { id: existing.id, duplicate: true, dropped: false };
 
     const configured = this.deps.modeOf?.(o.feature, m, o.cleared) ?? "auto";
-    const mode = o.forceDraft && configured !== "off" ? "shadow" : configured;
+    const mode = o.forceDraft && configured !== "off" ? "shadow" : o.asked === true && configured === "shadow" ? "auto" : configured;
     if (mode === "off") return { id: "", duplicate: false, dropped: true };
     const state = mode === "shadow" ? "draft" : "queued";
     // A draft goes nowhere, so the rules on where the account may write hold back real sends only.

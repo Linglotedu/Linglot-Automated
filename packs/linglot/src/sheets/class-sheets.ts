@@ -63,7 +63,14 @@ type Payload = { kind: "block"; block: SheetBlock } | { kind: "column"; tab: str
       kind: "cells"; tab: string; cells: SheetCell[];
       /** The cells of a lesson somebody just told him to change, with what each said then: written over while it still says so. */
       told?: Record<string, string>;
+      /** What the cells of an edit somebody asked for said before it (`edit`), to put them back. */
+      was?: SheetCell[];
     };
+
+/** What an edit somebody asked for did. `formulas`: the cells left alone because they work their value out themselves. */
+export type EditOutcome = { state: "done"; tab: string; changed: { cell: string; was: string; now: string }[]; formulas: string[] } | { state: "no-tab" } | { state: "not-allowed" };
+/** Names the edits people asked for among the kept writes. */
+const EDIT = "edit";
 
 type Row = {
   id: string;
@@ -234,6 +241,39 @@ export class ClassSheets {
     return this.submit(classId, tab, o.label ?? cells[0]?.a1 ?? "", { kind: "cells", tab, cells, ...(o.told ? { told: o.told } : {}) }, o);
   }
 
+  /**
+   * Changes the cells a colleague told him to change, whoever typed them, now: also for a class he has not started with, for the
+   * order is theirs. A formula is never typed over. What the cells said before is kept (`undoEdit`). A failure to reach Google is thrown.
+   */
+  edit(classId: string, tab: string, cells: SheetCell[], feature: string): Promise<EditOutcome> {
+    const sheetId = this.o.classes.get(classId)?.sheetId;
+    if (sheetId === undefined || sheetId === "") return Promise.resolve({ state: "no-tab" });
+    return this.alone(sheetId, async (): Promise<EditOutcome> => {
+      const title = await this.tabTitle(sheetId, tab);
+      if (title === undefined) return { state: "no-tab" };
+      if (!this.mayWrite(classId, title)) return { state: "not-allowed" };
+      const [rows, fixed] = [await this.o.port.read(sheetId, title), await this.o.port.formulas(sheetId, title)];
+      const now = cells.map((c) => {
+        const { row, col } = parseA1(c.a1);
+        return { ...c, was: rows[row - 1]?.[col - 1] ?? "" };
+      });
+      const todo = now.filter((c) => !fixed.has(c.a1) && c.was !== String(c.value));
+      if (todo.length > 0) {
+        const put = todo.map(({ a1, value }) => ({ a1, value }));
+        await this.o.port.type(sheetId, title, put);
+        this.store(classId, sheetId, title, EDIT, { kind: "cells", tab: title, cells: put, was: todo.map((c) => ({ a1: c.a1, value: c.was })) }, feature, "done", { attempted: true });
+      }
+      return { state: "done", tab: title, changed: todo.map((c) => ({ cell: c.a1, was: c.was, now: String(c.value) })), formulas: now.filter((c) => fixed.has(c.a1)).map((c) => c.a1) };
+    });
+  }
+
+  /** The latest edit of this class's file, put back; undefined when there was none. Undoing twice does it again. */
+  undoEdit(classId: string, feature: string): Promise<EditOutcome> | undefined {
+    const row = this.o.db.prepare("SELECT tab, payload_json FROM p_linglot_sheet_writes WHERE class_id = ? AND sheet_id = ? AND header = ? AND kind = 'cells' ORDER BY updated_at DESC, rowid DESC LIMIT 1").get(classId, this.o.classes.get(classId)?.sheetId ?? "", EDIT) as { tab: string; payload_json: string } | undefined;
+    const was = row === undefined ? undefined : (JSON.parse(row.payload_json) as { was?: SheetCell[] }).was;
+    return row === undefined || was === undefined ? undefined : this.edit(classId, row.tab, was, feature);
+  }
+
   /** True when the cell holds what Vinh wrote there himself; false for a person's cell, or one a person changed since. `title`: the tab's real title. */
   isOwn(classId: string, title: string, a1: string, text: string): boolean {
     const sheetId = this.o.classes.get(classId)?.sheetId;
@@ -307,7 +347,11 @@ export class ClassSheets {
 
   /** Runs `attempt` after every earlier write on the same spreadsheet has finished, so two writes never both append one block. */
   private attempt(classId: string, sheetId: string, payload: Payload, feature: string, tab: string, header: string): Promise<WriteOutcome> {
-    const run = (this.locks.get(sheetId) ?? Promise.resolve()).then(() => this.attemptNow(classId, sheetId, payload, feature, tab, header));
+    return this.alone(sheetId, () => this.attemptNow(classId, sheetId, payload, feature, tab, header));
+  }
+
+  private alone<T>(sheetId: string, work: () => Promise<T>): Promise<T> {
+    const run = (this.locks.get(sheetId) ?? Promise.resolve()).then(work);
     const tail = run.catch(() => undefined);
     this.locks.set(sheetId, tail);
     void tail.then(() => {

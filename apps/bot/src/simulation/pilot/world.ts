@@ -60,6 +60,8 @@ export function fileSheets(file: ClassFile): SheetsPort {
       }
       return Promise.resolve();
     },
+    type: () => Promise.reject(new Error("nobody edits a file in this week")),
+    formulas: () => Promise.resolve(new Set<string>()),
     append: (_id, title, rows) => {
       const t = tab(title);
       while (t.length > 0 && !t.at(-1)?.some((c) => c !== "")) t.pop();
