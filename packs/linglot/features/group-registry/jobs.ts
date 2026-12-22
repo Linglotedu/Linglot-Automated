@@ -2,7 +2,7 @@ import type { FeatureCtx, JobDef } from "@linglot/core";
 import { vnDay } from "../../src/domain/calendar.js";
 import { cronAt } from "../../src/domain/text.js";
 import { recheckDoubtful } from "./classify.js";
-import { exclusive, modeOf, refreshChangedMembers, sendConfirmBatch, setRosterStatus, syncDue, syncGroups, type Ctx } from "./engine.js";
+import { askGuesses, exclusive, modeOf, refreshChangedMembers, sendConfirmBatch, setRosterStatus, syncDue, syncGroups, type Ctx } from "./engine.js";
 import { readUnplaced } from "./read-names.js";
 import { registrySheets } from "./sheets.js";
 import type { RegistrySettings } from "./settings.js";
@@ -30,6 +30,7 @@ export const registryJobs: JobDef[] = [
           await readUnplaced(ctx);
           recheckDoubtful(ctx);
         }
+        askGuesses(ctx);
       });
     },
   },

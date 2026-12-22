@@ -52,7 +52,7 @@ const classOpen = defineAction({
     return (named.length > 0 ? named.slice(0, 2) : last !== undefined ? [last] : []).map((classId) => ({ classId }));
   },
   run(actx, a): Promise<ActionResult> {
-    const ctx = needCtx(actx) as Ctx;
+    const ctx = needCtx(actx);
     if (a.classId === undefined) {
       const mine = visibleClasses(ctx, actx.requester);
       if (mine.length === 0) return Promise.resolve(noClasses(ctx, actx.requester));
@@ -74,7 +74,7 @@ const studentOpen = defineAction({
   args: z.object({ student: z.string().min(1).max(100), classId: zSaidClass.optional(), nonce }),
   idempotencyKey: (a) => a.nonce,
   run(actx, a): Promise<ActionResult> {
-    const ctx = needCtx(actx) as Ctx;
+    const ctx = needCtx(actx);
     const no = a.classId === undefined ? undefined : readable(actx, ctx, a.classId);
     if (no) return Promise.resolve(no);
     const roster = (a.classId !== undefined ? [a.classId] : visibleClasses(ctx, actx.requester)).flatMap((c) => ctx.pack.students.list(c));
@@ -100,7 +100,7 @@ const sheetOpen = defineAction({
   args: z.object({ classId: zSaidClass, tab: z.string().max(100).optional(), find: z.string().max(100).optional(), nonce }),
   idempotencyKey: (a) => a.nonce,
   async run(actx, a): Promise<ActionResult> {
-    const ctx = needCtx(actx) as Ctx;
+    const ctx = needCtx(actx);
     const no = readable(actx, ctx, a.classId);
     if (no) return no;
     try {
@@ -140,7 +140,7 @@ const zaloOpen = defineAction({
   args: z.object({ group: z.string().max(150).optional(), classId: zSaidClass.optional(), nonce }),
   idempotencyKey: (a) => a.nonce,
   async run(actx, a): Promise<ActionResult> {
-    const ctx = needCtx(actx) as Ctx;
+    const ctx = needCtx(actx);
     const r = actx.requester;
     const all = seesAllClasses(ctx, r);
     const mine = new Set(visibleClasses(ctx, r));

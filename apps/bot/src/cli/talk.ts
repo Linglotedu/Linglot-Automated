@@ -105,14 +105,14 @@ export const talk: Command = async (env, { flags, dataDir }) => {
   const control = real?.controlGroupId ?? "talk-control";
   const test = real?.testGroupId ?? "talk-test";
   // The class files are read as he reads them for real; anything that would change one is refused.
-  const google = live && real ? await env.createHost(real).secrets.get("GOOGLE_SA_JSON") : undefined;
+  const kept = live && real ? env.createHost(real).secrets : undefined;
   const readOnly = ((url: string | URL | Request, init?: RequestInit) => {
     const at = new URL(url instanceof Request ? url.url : url);
     const reads = (at.hostname === "sheets.googleapis.com" && (init?.method ?? "GET") === "GET") || at.hostname === "oauth2.googleapis.com";
     return reads ? env.fetchImpl(url, init) : at.hostname.endsWith("googleapis.com") ? Promise.reject(new Error("talk: a class file is only read")) : Promise.resolve(new Response(null, { headers: { date: env.clock.now().toUTCString() } }));
   }) as typeof fetch;
   const tb = await createTestBot({
-    ...(google !== undefined ? { secrets: { GOOGLE_SA_JSON: google }, fetchImpl: readOnly } : {}),
+    ...(kept !== undefined ? { readSecret: (name: string) => (name === "GOOGLE_SA_JSON" ? kept.get(name) : Promise.resolve(undefined)), fetchImpl: readOnly } : {}),
     pack: env.pack, assetsRoot: env.assetsRoot, start: script.at ? new Date(script.at) : env.clock.now(), heartbeatMs: 3_600_000,
     machine: { controlGroupId: control, testGroupId: test },
     prepare: async (dir) => {

@@ -12,7 +12,8 @@ Tên bắt đầu bằng GV không bao giờ là nhóm gia đình. Nhóm điều
 **Nhóm tự được nhận theo tên** khi: đây là lần đầu nhóm được nhận ra; trong nhóm có ít nhất một người của trung tâm, hoặc một
 người đang ở nhóm giáo viên đã xác nhận của lớp đó (hay ở nhóm riêng của hai bạn khác nhau trong lớp); và không nhóm nào khác nhận
 cùng chỗ. Tên nhóm khớp tên một bạn thì chưa đủ. Tên không theo mẫu thì Vinh đọc cạnh danh sách lớp và vài tên người trong nhóm. Nhóm đã nhận mà đổi tên sang lớp, bạn hay loại khác thì ngừng gửi vào đó và hỏi. Nhóm còn lại là nhóm chưa
-rõ: không tin nào vào đó, tất cả được hỏi gộp trong một tin, nhiều nhất mỗi tuần một lần. Lời người nói luôn thắng tên nhóm.
+rõ: không tin nào vào đó, tất cả được hỏi gộp trong một tin, nhiều nhất mỗi tuần một lần. Nhóm mà Vinh đã đoán được là nhóm gì của lớp nào (chỉ chưa thấy ai của trung tâm trong đó) thì
+Vinh hỏi ngay trong ngày, đúng một lần, nêu luôn điều mình đoán; ừ là ghi nhận. Câu hỏi trước khi bắt đầu với một lớp cũng nêu điều đoán đó, và lời đồng ý bắt đầu là đủ. Lời người nói luôn thắng tên nhóm.
 
 **Đối chiếu học sinh** với danh sách lớp (từ file của lớp): từ 90 % trở lên nhận luôn; 60–90 %, hai bạn cùng điểm, hoặc tên chỉ khác
 ở dấu thì hỏi. Lớp hoặc bạn chưa có trong danh sách: nhóm được nhận nhưng không nhận tin về học sinh cho tới khi khớp được.

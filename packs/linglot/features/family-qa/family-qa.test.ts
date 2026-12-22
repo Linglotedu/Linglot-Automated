@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
+import { createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { NoteStore } from "../../src/domain/notes.js";
 import { ClassStore, createLinglotPack, ScoreStore, SessionCalendar, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import { familyQaMigrations } from "./migrations.js";

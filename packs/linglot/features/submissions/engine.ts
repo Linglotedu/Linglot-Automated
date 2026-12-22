@@ -94,7 +94,7 @@ export function sourceOf(ctx: Ctx, e: IncomingEvent): Source | undefined {
 }
 
 /** Where families keep a file they hand in as a link. The centre's own spreadsheets and forms are not work handed in. */
-const FILE_LINK = /https?:\/\/(?:drive\.google\.com|docs\.google\.com\/(?!(?:\S*\/)?(?:spreadsheets|forms)\b)|photos\.app\.goo\.gl|1drv\.ms|onedrive\.live\.com|(?:www\.)?dropbox\.com)[^\s<>"]*/giu;
+const FILE_LINK = /https?:\/\/(?:docs\.google\.com\/(?!(?:\S*\/)?(?:spreadsheets|forms)\b)|(?:drive\.google\.com|photos\.app\.goo\.gl|1drv\.ms|onedrive\.live\.com|(?:www\.)?dropbox\.com)\/)[^\s<>"]*/giu;
 const isLink = (a: AttachmentRef): boolean => a.kind === "link";
 
 /** What a message hands in: its photos and files, and the links to a file (a link card, or a link in the words). Videos and voice notes are not homework pages. */

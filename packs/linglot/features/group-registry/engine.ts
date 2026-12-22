@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { foldVi, normalizeVi, type Bi, type FeatureCtx, type GroupRecord, type IncomingEvent, type Mode } from "@linglot/core";
+import { foldVi, normalizeVi, type Bi, type FeatureCtx, type GroupRecord, type IncomingEvent, type Mode, vnParts } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import { inferMemberRole } from "../../src/member-roles.js";
@@ -284,7 +284,8 @@ export function sendConfirmBatch(ctx: Ctx): "sent" | "none" | "held" | "already"
   const all = activeItems(ctx);
   // Who belongs to the centre is read from its staff group: until that one is settled, it alone is asked about, not every group it would vouch for.
   const staffFirst = all.some((p) => p.detail.staff !== undefined);
-  const waiting = all.filter((p) => !staffFirst || p.detail.stranger === undefined || p.detail.staff !== undefined);
+  // A group he has a guess for is asked about once, by `askGuesses`.
+  const waiting = all.filter((p) => !(isGuess(p) && p.lastAskedOn !== null)).filter((p) => !staffFirst || p.detail.stranger === undefined || p.detail.staff !== undefined);
   if (ids.length === 0) ids = waiting.slice(0, settingsOf(ctx).maxConfirmPerDay).map((p) => p.id);
   if (ids.length === 0) return "none";
   const control = ctx.pack.pinned().controlGroupId;
@@ -304,6 +305,45 @@ export function sendConfirmBatch(ctx: Ctx): "sent" | "none" | "held" | "already"
   store.markAsked(items.map((p) => p.id), today);
   store.setState("batch", JSON.stringify({ day: today, ids, done: true }));
   return "sent";
+}
+
+const isGuess = (p: Pending): boolean => p.kind === "claim" && p.detail.stranger !== undefined && p.detail.staff === undefined && p.classId !== "";
+
+/** What he takes a group for, in the question about it. */
+function guessOf(ctx: Ctx, p: Pending): Bi {
+  const as = p.detail.as ?? "";
+  const child = p.proposedStudentId === null ? p.candidateName : (ctx.pack.students.get(p.proposedStudentId)?.name ?? p.candidateName);
+  const name = ctx.directory.group(p.groupId)?.name ?? p.candidateName;
+  const vi = as === "main" ? "nhóm chính" : as === "teachers" ? "nhóm giáo viên" : `nhóm riêng của ${child}`;
+  const en = as === "main" ? "the main group" : as === "teachers" ? "the teacher group" : `${child}'s private group`;
+  return { vi: `“${name}” là ${vi} lớp ${p.classId}`, en: `“${name}” is ${en} of ${p.classId}` };
+}
+
+/**
+ * Groups he understands by their name while nobody he knows is in them: he says at once what he takes them for, all in one short
+ * question to the control group, once ever. Any natural yes is registered (`registry.setGroup`). By day only, and not when he
+ * named the group there already (the question a start is asked back with).
+ */
+export function askGuesses(ctx: Ctx): number {
+  const control = ctx.pack.pinned().controlGroupId;
+  const now = ctx.clock.now();
+  const hour = vnParts(now).hh;
+  if (control === undefined || modeOf(ctx) === "shadow" || hour < 7 || hour >= 21) return 0;
+  const all = activeItems(ctx);
+  if (all.some((p) => p.detail.staff !== undefined)) return 0;
+  const today = vnDay(now);
+  const said = (ctx.db.prepare("SELECT message_json AS m FROM outbox WHERE thread_id = ? AND created_at > ? AND state <> 'cancelled'").all(control, new Date(now.getTime() - 86_400_000).toISOString()) as { m: string }[])
+    .map((r) => (JSON.parse(r.m) as { text?: string }).text ?? "");
+  const fresh = all.filter((p) => isGuess(p) && p.lastAskedOn === null);
+  const open = fresh.filter((p) => !said.some((t) => t.includes(`“${ctx.directory.group(p.groupId)?.name ?? p.candidateName}”`))).slice(0, settingsOf(ctx).maxConfirmPerDay);
+  storeOf(ctx).markAsked([...fresh.filter((p) => !open.includes(p) && said.some((t) => t.includes(ctx.directory.group(p.groupId)?.name ?? p.candidateName))), ...open].map((p) => p.id), today);
+  if (open.length === 0) return 0;
+  const list = open.map((p) => guessOf(ctx, p));
+  ctx.send(
+    { threadId: control, threadKind: "group", text: `{{You}} ơi, ${list.map((x) => x.vi).join("; ")} phải không ạ? {{You}} ừ là {{me}} ghi nhận luôn.`, textEn: `Is it right that ${list.map((x) => x.en).join("; ")}? Say yes and I note it.` },
+    { idempotencyKey: `registry-guess:${open.map((p) => p.id).join("-")}` },
+  );
+  return open.length;
 }
 
 // --- answers in the control room ---------------------------------------------------------------------------------

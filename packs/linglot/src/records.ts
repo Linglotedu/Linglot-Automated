@@ -46,7 +46,9 @@ function lessons(ctx: Ctx, classId: string): Record<string, unknown>[] {
     .slice(0, 6)
     .map((s) => known({
       when: `${day(s.date)} ${clock(s.startAt)}-${clock(s.endAt)}`,
-      session: s.n,
+      // Counted from the start of the course the class is in now: a class of June may be at lesson 1 of its second course.
+      lessonOfThisCourse: s.n,
+      course: s.cycle !== undefined && s.cycle > 1 ? s.cycle : undefined,
       state: s.status === "cancelled" ? `nghỉ${s.cancelReason !== undefined ? `: ${s.cancelReason}` : ""}` : s.endAt <= now ? "đã học" : s.startAt <= now ? "đang học" : s.date === today ? "hôm nay" : undefined,
       zoomLink: s.date === today ? room : undefined,
       zoomLinkPostedAt: s.zoomLinkAt && clock(s.zoomLinkAt),
@@ -69,6 +71,7 @@ export function classFactsForAll(ctx: Ctx, classId: string, o: { drafts?: boolea
     weeklySlots: ctx.pack.classes.slotsOn(classId, today).map((s) => `${DAYS[s.weekday] ?? ""} ${s.start}`),
     breaks: ctx.pack.classes.breaksOf(classId).filter((b) => b.to >= today).map((b) => `${day(b.from)} đến ${day(b.to)}: ${b.reason}`),
     lessonsInCourse: c.cycleLength,
+    classBeganOn: c.startDate,
     weeks: [weekBefore(week), week, nextIsoWeek(week)].flatMap((w) => {
       const r = ctx.pack.weeks.get(classId, w);
       const homework = ctx.pack.weeks.assignments(classId, w).map((a) => `${KINDS[a.kind]}${a.title !== "" && a.title !== KINDS[a.kind] ? ` (${a.title})` : ""}: hạn ${moment(a.dueAt)}`);

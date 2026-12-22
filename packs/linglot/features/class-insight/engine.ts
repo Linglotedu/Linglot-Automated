@@ -14,8 +14,6 @@ export type Ctx = FeatureCtx<LinglotServices>;
 export const FEATURE_ID = "class-insight";
 
 const DAY = 86_400_000;
-/** How many names a line lists before "and n more". */
-const NAMES_SHOWN = 10;
 
 // --- time and words ---------------------------------------------------------------------------------------------------
 
@@ -57,13 +55,6 @@ export const KIND_NAMES: Record<AssignmentKind, Bi> = {
   supplementary: { vi: "Bài bổ trợ", en: "Supplementary" },
   test: { vi: "Bài kiểm tra", en: "Test" },
 };
-
-/** Names, the first `NAMES_SHOWN` of them and how many more. */
-function namesText(names: string[]): Bi {
-  const shown = names.slice(0, NAMES_SHOWN).join(", ");
-  const more = names.length - NAMES_SHOWN;
-  return more > 0 ? { vi: `${shown} và ${more} bạn khác`, en: `${shown} and ${more} more` } : { vi: shown, en: shown };
-}
 
 export const joinBi = (parts: Bi[], sep = "; "): Bi => ({ vi: parts.map((p) => p.vi).join(sep), en: parts.map((p) => p.en).join(sep) });
 

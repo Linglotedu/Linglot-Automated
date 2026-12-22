@@ -2,7 +2,7 @@ import { isoWeekVn, vnDate, type Bi, type FeatureCtx, type Mode } from "@linglot
 import { msgOf } from "../../src/common.js";
 import { teacherWords } from "../../src/addressing.js";
 import { absenteeOf } from "../../src/domain/attendance.js";
-import { addDays, vnDay } from "../../src/domain/calendar.js";
+import { addDays } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
 import {
   aboveClassRule,
@@ -63,8 +63,6 @@ const KIND_NAMES: Record<AssignmentKind, Bi> = {
 };
 
 const LEVEL_EN: Record<string, string> = { "Rất tốt": "Excellent", "Hoàn thành": "Complete", "Đạt": "Pass", "Chưa đạt": "Not yet" };
-
-const NOTICE: Record<string, Bi> = { absence: { vi: "báo nghỉ", en: "absence" }, excuse: { vi: "xin phép", en: "excuse" }, extension: { vi: "xin gia hạn", en: "extension request" }, dispute: { vi: "thắc mắc điểm", en: "dispute" } };
 
 // --- time ------------------------------------------------------------------------------------------------------------------
 

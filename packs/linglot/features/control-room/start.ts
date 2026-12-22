@@ -40,13 +40,17 @@ function startQuestion(ctx: Ctx, classes: string[]): Bi {
   const what = { vi: work.map((w) => w.vi).join("; "), en: work.map((w) => w.en).join("; ") };
   const who = onlyFor(p.classes);
   const off = titles(p.state.off);
-  const { main, teachers, families } = p.reach;
+  // Only the classes this start is about: what he read of each by himself, and what nothing told him.
+  const pictures = classes.filter(isPossibleClass).map((c) => pictureOf(ctx, c));
+  // The yes to the start is a yes to what he takes these groups for, so they count.
+  const guesses = pictures.flatMap((x) => x.groups.guesses);
+  const main = p.reach.main + guesses.filter((g) => g.kind === "main").length;
+  const teachers = p.reach.teachers + guesses.filter((g) => g.kind === "teachers").length;
+  const families = p.reach.families + guesses.filter((g) => g.kind === "private").length;
   const nobody = main + teachers + families === 0;
   const where = nobody
     ? { vi: "Nhưng {{me}} chưa nhận ra nhóm Zalo nào ở đó nên chưa nhắn được ai; nhận ra nhóm nào thì {{me}} nhắn nhóm đó.", en: "But I recognise no Zalo group there yet, so I can write to nobody; I write in each group as soon as I recognise it." }
     : { vi: `Từ lúc đó {{me}} tự nhắn trong ${main} nhóm chính, ${teachers} nhóm giáo viên và ${families} nhóm riêng.`, en: `From then on I write by myself in ${main} main group(s), ${teachers} teacher group(s) and ${families} private group(s).` };
-  // Only the classes this start is about: what he read of each by himself, and what nothing told him.
-  const pictures = classes.filter(isPossibleClass).map((c) => pictureOf(ctx, c));
   const known = pictures.map((x) => pictureText(x, true)).filter((x) => x.vi !== "");
   const seen: Bi = known.length === 0 ? { vi: "", en: "" } : { vi: `${known.map((x) => x.vi).join(" ")} `, en: `${known.map((x) => x.en).join(" ")} ` };
   const unsure = pictures.some((x) => x.groups.unsure.length > 0);
@@ -88,6 +92,10 @@ export const startAction = staffTool(defineAction<StartArgs>({
     if (actx.mode === "shadow") return notDone({ vi: "Phòng điều khiển đang ở mức nháp nên {{me}} chưa bắt đầu được ạ. Trên Bảng điều khiển, mục Tính năng, có nút “Bắt đầu”.", en: "The control room itself only drafts, so I cannot start from here. The dashboard has a “Start” button under Features." }, { why: "phòng điều khiển đang ở mức nháp", need: "nút Bắt đầu trên Bảng điều khiển" });
     // Read once more before anything goes out: the groups, the students and the plan as they are now.
     for (const classId of classes) await ctx.pack.run({ action: "class.read", args: { classId }, requester: actx.requester, reason: "starting with the class" });
+    // He named what he takes the unsure groups for in the question: the yes settles them.
+    for (const classId of classes) {
+      for (const g of pictureOf(ctx, classId).groups.guesses) await ctx.pack.run({ action: "registry.setGroup", args: { name: g.name, kind: g.kind, classId, ...(g.student !== undefined ? { student: g.student } : {}) }, requester: actx.requester, reason: "agreed with the start" });
+    }
     const s = ctx.pack.start.run(classes, actx.requester);
     const { reach } = ctx.pack.start.preview(s.classes);
     const who = onlyFor(s.classes);

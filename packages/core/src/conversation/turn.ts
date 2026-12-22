@@ -22,6 +22,8 @@ import { admitsAutomated, asksIfAutomated } from "./words.js";
  * yes; staff never read a class or a score nobody gave him; a family reads only what a tool returned.
  */
 
+/** How long what a question rests on may be read before the question is asked anyway. */
+const PREPARE_MS = 45_000;
 /** The prompt file (`packages/ai/prompts/conversation.v<N>.md`) and the feature name the AI ledger records. */
 const CONVERSATION_PROMPT = "conversation";
 const CONVERSATION_FEATURE = "core-conversation";
@@ -393,7 +395,8 @@ export class Conversation {
         results.push({ id: a.id, action: a.action, status: o.status, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}) });
         continue;
       }
-      await tool.info.prepare?.(args).catch((err: unknown) => this.d.log.warn({ err: err instanceof Error ? err.message : String(err), action: a.action }, "conversation: what a question rests on could not be read"));
+      // A slow connection does not keep a person waiting for a question: it goes on reading behind it.
+      if (tool.info.prepare !== undefined) await Promise.race([tool.info.prepare(args), new Promise<void>((done) => setTimeout(done, PREPARE_MS).unref())]).catch((err: unknown) => this.d.log.warn({ err: err instanceof Error ? err.message : String(err), action: a.action }, "conversation: what a question rests on could not be read"));
       const own = tool.info.readBack?.(args);
       if (own !== undefined) return { kind: "confirm", tool, args, command: commandOf(tool, args), text: i.fill(own[i.lang]) };
       // A staff request that touches only its own class's thread runs there at once, with no read-back in front of families.

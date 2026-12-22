@@ -3,7 +3,7 @@ import { z } from "zod";
 import { biMessage, biText, defineAction, isoWeekVn, vnDate, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
-import { missingOf, noClasses, notDone, saidBy, staffTool } from "../../src/coping.js";
+import { noClasses, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { LEVELS, levelOf, type ClassRecord } from "../../src/domain/classes.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { connectors } from "./connectors.js";
@@ -27,8 +27,6 @@ import {
 const REMIND_SEND_ACTION = "staff.remind.send";
 
 const nonce = z.string().min(1).default(() => randomUUID());
-/** The class's GV or TA, the management and chuyên môn. */
-const CLASS_READERS = ["role:bql", "role:admin", "role:chuyen_mon", "role:gv(own-class)", "role:ta(own-class)"] as const;
 /**
  * Every class at once (`progress.overview`, `week.summary`): the management and chuyên môn. Their reach "multi" is above the
  * ceiling of a GV or TA, so in a family's group they get silence. GV and TA are listed so a question elsewhere gets a polite

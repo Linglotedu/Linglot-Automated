@@ -80,12 +80,24 @@ describe("a plain name with somebody of the centre in the group", () => {
     expect(t.bot.services.directory.unconfirmed()).toEqual([]);
   });
 
+  it("asks at once and only once about a group he has a guess for, and registers it on a plain yes", async () => {
+    const t = await start({ "GV B1.9": [NOBODY] });
+    await t.run(40 * 60_000);
+    const questions = () => t.channel.sent.filter((m) => m.threadId === CONTROL && (m.text ?? "").includes("“GV B1.9” là nhóm giáo viên lớp B1.9 phải không"));
+    expect(questions()).toHaveLength(1);
+    await tell(t, "ừ đúng rồi em", "registry.setGroup", { name: "GV B1.9", kind: "teachers", classId: CLASS });
+    await t.flush();
+    expect(group(t, "GV B1.9")).toMatchObject({ kind: "teachers", classId: CLASS, confirmed: true });
+    await t.run(60 * 60_000);
+    expect(questions()).toHaveLength(1);
+  });
+
   it("needs that somebody: a stranger's “GV B1.9” gets nothing and is asked about, and settles once a teacher is in it", async () => {
     const t = await start({ "GV B1.9": [NOBODY] }, { at: vnDate(2026, 12, 21, 17, 0) });
     expect(refused(t, "GV B1.9")).toBe("not-confirmed");
     await t.run(2 * 3_600_000);
     await t.flush();
-    expect(asked(t)).toEqual([expect.stringContaining("chưa thấy ai của trung tâm trong mấy nhóm này")]);
+    expect(t.channel.sent.filter((m) => m.threadId === CONTROL).map((m) => m.text)).toEqual([expect.stringContaining("“GV B1.9” là nhóm giáo viên lớp B1.9 phải không")]);
     t.bot.services.directory.grantRole(NOBODY, "gv", { classId: CLASS });
     await t.run(15 * 60_000);
     expect(refused(t, "GV B1.9")).toBeUndefined();

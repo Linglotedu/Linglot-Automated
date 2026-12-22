@@ -30,6 +30,8 @@ export type TestBotOptions = {
   bilingual?: boolean;
   /** Secrets stored on the (development) host before the bot starts, e.g. a made-up AI key so the hourly AI check runs. */
   secrets?: Record<string, string>;
+  /** A secret read when it is needed and never written to the data folder (the command `talk`); undefined: the folder's own. */
+  readSecret?: (name: string) => Promise<string | undefined>;
   /** What the bot's own web requests get. Default: an empty answer with the fake clock's date. */
   fetchImpl?: typeof fetch;
   /** Heartbeat interval. Default: the bot's own (30 s). A simulated week sets it longer: every beat writes a file. */
@@ -86,7 +88,12 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
   const fakeFetch = (() => Promise.resolve(new Response(null, { headers: { date: clock.now().toUTCString() } }))) as unknown as typeof fetch;
 
   const assetsRoot = o.assetsRoot ?? coreAssets();
-  const hostOf = () => createHost(loadMachineConfig(dir), dir, { warn: () => {} });
+  const hostOf = () => {
+    const host = createHost(loadMachineConfig(dir), dir, { warn: () => {} });
+    const own = host.secrets.get.bind(host.secrets);
+    if (o.readSecret) host.secrets.get = async (name) => (await o.readSecret?.(name)) ?? own(name);
+    return host;
+  };
 
   const build = async (): Promise<Bot> => {
     const bot = await compose({
