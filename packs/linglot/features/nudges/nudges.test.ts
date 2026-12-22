@@ -239,6 +239,7 @@ describe("nudges: a teacher's requests", () => {
 
   it("a reminder approved in quiet hours is checked again in the morning", async () => {
     const { t, got } = await start({ at: vnDate(2026, 12, 22, 23, 40) });
+    for (const [k, v] of [["quietStart", "23:30"], ["quietEnd", "06:00"]] as const) t.bot.services.settings.setOverride("outbox", k, v, "tri", "quiet hours for this test");
     await run(t, "homework.remindClass", GV, SG, { classId: CLASS, kind: "workbook" });
     await t.flush();
     expect(textsTo(t, GV).join("\n")).toContain("Đang giờ im lặng nên tin đi lúc 06:00 23/12.");

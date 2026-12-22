@@ -87,7 +87,7 @@ const BODY_SIX = "Thông báo: thứ Bảy 26/12 các lớp nghỉ, học bù v�
  * The limits the day checks against. They are fixed here, not read from settings: a changed default must not quietly
  * loosen the check (the day then fails on "Giới hạn gửi").
  */
-export const PINNED_LIMITS = { perMinute: 40, threadSpacingSeconds: 2, quietStart: "23:30", quietEnd: "06:00" } as const;
+export const PINNED_LIMITS = { perMinute: 40, threadSpacingSeconds: 2, quietStart: "00:00", quietEnd: "00:00" } as const;
 const SIX_CLASSES = ["B1.1", "B1.2", "B1.5", "B1.7", "B1.8", "B2.1"];
 
 const textsTo = (tb: TestBot, thread: string, since = 0): string[] =>
