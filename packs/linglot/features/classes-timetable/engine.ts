@@ -455,8 +455,17 @@ export function upsertClass(ctx: Ctx, classId: string, patch: Parameters<Linglot
   ctx.pack.classes.upsert(classId, patch, by);
 }
 
-/** The person teaches (or assists) the class from now on, called as the management calls them. A name kept for the role is settled. */
+/**
+ * The person teaches (or assists) the class from now on, called as the management calls them. A name kept for the role is settled.
+ * `by` this feature: he worked it out himself, so it stands only while nobody has said otherwise.
+ */
 export function setTeacher(ctx: Ctx, classId: string, role: RoleOfClass, zaloId: string, typed: string, by: string): void {
+  if (by === FEATURE_ID) {
+    ctx.pack.classes.ensure(classId, by);
+    ctx.pack.classes.workOut(classId, role === "gv" ? "gvId" : "ta", zaloId, by);
+    dropName(ctx, classId, role);
+    return;
+  }
   upsertClass(ctx, classId, role === "gv" ? { gvId: zaloId } : { ta: zaloId }, by);
   const t = TITLE.exec(typed.normalize("NFC"));
   ctx.pack.people.setName(zaloId, t?.[2] ?? typed, t?.[1]?.toLocaleLowerCase("vi"), by);
@@ -468,6 +477,8 @@ export const dropName = (ctx: Ctx, classId: string, role: RoleOfClass): void => 
 /** Keeps the name as said: the person is looked for every hour of the day, and matched once they are in a staff group. */
 export function keepName(ctx: Ctx, classId: string, role: RoleOfClass, typed: string, by: string): void {
   ctx.pack.classes.ensure(classId, by);
+  // Whoever he took for it himself is not the one who was just named.
+  ctx.pack.classes.forgetWorkedOut(classId, by, [role === "gv" ? "gvId" : "ta"]);
   ctx.db
     .prepare("INSERT INTO f_classes_timetable_names (class_id, role, typed, by_id, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (class_id, role) DO UPDATE SET typed = excluded.typed, by_id = excluded.by_id, at = excluded.at")
     .run(classId, role, typed, by, ctx.clock.now().toISOString());
@@ -734,7 +745,7 @@ export function showText(ctx: Ctx, classId?: string): Bi {
   const until = new Date(now.getTime() + settingsOf(ctx).horizonDays * 86_400_000);
   const classes = list.map((c) => {
     const lines: Bi[] = [];
-    const slots = slotsText(currentSlots(ctx, c.id, today));
+    const slots = slotsText(ctx.pack.calendar.usual(c.id));
     lines.push({ vi: `Lịch: ${slots.vi}`, en: `Timetable: ${slots.en}` });
     if (c.startDate !== undefined) lines.push({ vi: `Bắt đầu: ${dateText(c.startDate).vi}`, en: `Started: ${dateText(c.startDate).en}` });
     lines.push({ vi: `Mỗi khóa: ${c.cycleLength} buổi`, en: `Course length: ${c.cycleLength} sessions` });

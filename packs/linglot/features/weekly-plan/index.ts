@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineFeature } from "@linglot/core";
+import { weeklyPlanActions } from "./actions.js";
 import { FEATURE_ID } from "./engine.js";
 import { weeklyPlanJobs } from "./jobs.js";
 import { weeklyPlanMigrations } from "./migrations.js";
@@ -45,6 +46,7 @@ export const weeklyPlan = defineFeature({
       saturdayDeadline: { labelVi: "Giờ hết hạn nộp bài tối thứ 7", labelEn: "Time of the Saturday homework deadline", edit: "page" },
     },
   },
+  actions: weeklyPlanActions,
   observers: weeklyPlanObservers,
   jobs: weeklyPlanJobs,
   templatesDir: devTemplates ?? `templates/${FEATURE_ID}`,

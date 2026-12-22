@@ -11,6 +11,11 @@ ngay và đọc lại kèm tên Zalo của người được ghi. Tên được 
 (phụ huynh trùng tên không bao giờ được chọn); trùng tên thì Vinh hỏi. Chưa ai trên Zalo có tên đó thì Vinh giữ tên, mỗi giờ
 (7h–22h) tìm lại, khi người đó vào nhóm giáo viên thì tự ghi và báo nhóm điều hành.
 
+**Vinh tự đọc cả lớp** (`class.read`) khi lưu link file, khi file mới mở được hay danh sách trong file thay đổi, và trước khi bắt đầu
+với lớp: nhóm Zalo, học viên, lịch theo KẾ HOẠCH, ngày bắt đầu (buổi 1 đầu tiên trong file), GV và trợ giảng (từ file và nhóm giáo
+viên). Điều Vinh tự suy ra không bao giờ đè lên lời người nói. Lưu link xong Vinh nói đã thấy gì, còn thiếu gì; không mở được file thì
+nói rõ và nêu địa chỉ cần chia sẻ. Đổi sang file khác thì kế hoạch từ hôm nay của file cũ và những gì đang chờ ghi vào đó được bỏ.
+
 **Chat thắng file.** Điều vừa nói trong chat có hiệu lực ngay, kể cả khi tuần đó đã có trong file: Vinh đổi lịch của mình rồi sửa
 đúng ô của những buổi đó trong tab KẾ HOẠCH và nói đã sửa ô nào. Sau đó có người sửa ô ấy thì theo file. Ở "nháp" lịch mới vẫn có
 hiệu lực nhưng file để yên; Vinh sửa khi được bắt đầu, nếu ô vẫn như cũ. Tab "THỬ NGHIỆM TRỢ GIẢNG" không bao giờ đọc hay ghi.
@@ -45,6 +50,7 @@ Nói tự nhiên là đủ ("Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé
 | Ai dạy | "Lớp B2.2: GV chính cô Lan, trợ giảng cô Mai" / "B2.2 teacher is Ms Lan" | BQL |
 | Link phòng học (Zoom, Meet) | "lớp B2.2 link phòng học https://zoom.us/j/…" / "B2.2 lesson link …" | BQL, GV của lớp |
 | File của lớp | "lớp B2.2 bảng tính <link>" / "B2.2 sheet <link>" | BQL |
+| Đọc lại cả lớp | "file B1.9 cô chia sẻ rồi đó, em đọc lại đi" / "I have shared the file of B1.9, read it again" | BQL |
 | Xem lịch | "lịch lớp B2.2" / "timetable B2.2" | BQL |
 
 Ngày đã qua hoặc lớp không học hôm đó: Vinh nói rõ và hỏi ngày đúng. Lớp chưa có lịch mà báo nghỉ một hôm: ngày nghỉ được giữ.

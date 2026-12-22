@@ -155,7 +155,7 @@ describe("weekly-plan: the file is followed", () => {
     t.ai.reply(/đoạn văn/u, { items: [{ words: "đoạn văn về gia đình", kind: "summary" }, { words: "Workbook", kind: "workbook" }] });
     await until(21, 10);
     expect(homework()).toEqual(["Đoạn văn về gia đình 12-24T23:59"]);
-    expect(t.ai.calls.filter((c) => c.method === "extract")).toHaveLength(1);
+    expect(t.ai.calls.filter((c) => c.method === "extract" && c.input.system?.includes("Cần đọc"))).toHaveLength(1);
   });
 });
 

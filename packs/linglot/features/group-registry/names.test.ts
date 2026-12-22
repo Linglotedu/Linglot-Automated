@@ -184,3 +184,11 @@ describe("a general yes to the question", () => {
     expect(group(t, "GV LINGLOT ONLINE")?.confirmed).toBe(true);
   });
 });
+
+describe("somebody who works with the class", () => {
+  it("vouches for its other groups, and counts as its staff; a name that fits a child does not vouch by itself", async () => {
+    const t = await start({ "GV B1.9": [TEACHER, BOSS], "B1.9 - Đỗ Đức Minh": [TEACHER], "B1.9 - Lê Bảo An": [NOBODY] });
+    expect(group(t, "B1.9 - Đỗ Đức Minh")).toMatchObject({ kind: "private", confirmed: true });
+    expect(group(t, "B1.9 - Lê Bảo An")?.confirmed).toBe(false);
+  });
+});

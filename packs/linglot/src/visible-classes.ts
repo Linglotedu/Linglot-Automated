@@ -14,14 +14,14 @@ export function seesAllClasses(ctx: FeatureCtx<LinglotServices>, r: Requester): 
 
 /**
  * The active classes a person may see when they ask without naming a class ("lớp chị có bạn nào…"): every class for the
- * management and chuyên môn, else the classes they are GV or TA of (the class record, or a class-scoped role, even of a class
- * nobody has set up yet).
+ * management and chuyên môn, else the classes they are GV or TA of (the class record, its confirmed teacher group, or a
+ * class-scoped role, even of a class nobody has set up yet).
  */
 export function visibleClasses(ctx: FeatureCtx<LinglotServices>, r: Requester): string[] {
   const all = ctx.pack.classes.list({ status: "active" });
   if (seesAllClasses(ctx, r)) return all.map((c) => c.id);
   if (r.kind !== "person") return [];
-  const mine = all.filter((c) => c.gvId === r.zaloId || c.ta === r.zaloId || ctx.directory.hasRole(r.zaloId, "gv", c.id) || ctx.directory.hasRole(r.zaloId, "ta", c.id)).map((c) => c.id);
+  const mine = all.filter((c) => c.gvId === r.zaloId || c.ta === r.zaloId || ctx.directory.hasRole(r.zaloId, "gv", c.id) || ctx.directory.hasRole(r.zaloId, "ta", c.id) || ctx.pack.people.inTeacherGroup(r.zaloId, c.id)).map((c) => c.id);
   const granted = ctx.directory.rolesOf(r.zaloId).flatMap((x) => ((x.role === "gv" || x.role === "ta") && x.classId !== undefined && isPossibleClass(x.classId) && !ctx.pack.classes.get(x.classId) ? [x.classId] : []));
   return [...new Set([...mine, ...granted])];
 }

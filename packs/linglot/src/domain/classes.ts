@@ -89,6 +89,10 @@ const COLUMNS = {
 
 type Field = keyof typeof COLUMNS;
 
+/** What he may work out from the class's file and groups. */
+const WORKED_OUT = ["gvId", "ta", "startDate"] as const satisfies readonly Field[];
+type WorkedOut = (typeof WORKED_OUT)[number];
+
 /**
  * Classes, their weekly timetable and their breaks (pack tables `p_linglot_classes`, `p_linglot_class_slots`,
  * `p_linglot_class_breaks`). The class GV and a human TA are mirrored as the class-scoped directory roles `gv` and
@@ -142,6 +146,50 @@ export class ClassStore {
    * from its code unless the patch names one.
    */
   upsert(id: string, patch: Partial<Omit<ClassRecord, "id">>, by: string): ClassRecord {
+    const said = WORKED_OUT.filter((f) => patch[f] !== undefined);
+    const out = this.write(id, patch, by);
+    for (const f of said) this.note(id, f, "");
+    return out;
+  }
+
+  /**
+   * What Vinh worked out himself about who teaches the class or when it started: kept only while nobody has said it, now or
+   * later. False when a person's word (or the same value) stands.
+   */
+  workOut(id: string, field: WorkedOut, value: string, by: string): boolean {
+    if (!this.mayWorkOut(id, field) || this.get(id)?.[field] === value) return false;
+    this.write(id, { [field]: value }, by);
+    this.note(id, field, value);
+    return true;
+  }
+
+  /** Nobody has said it: it is not known yet, or he worked it out himself. */
+  mayWorkOut(id: string, field: WorkedOut): boolean {
+    const now = this.get(id)?.[field];
+    const mine = (this.db.prepare("SELECT value FROM p_linglot_worked_out WHERE class_id = ? AND field = ?").get(id, field) as { value: string } | undefined)?.value;
+    return mine === undefined ? now === undefined || (field === "ta" && now === "bot") : mine !== "" && mine === now;
+  }
+
+  /** What he worked out from a file that is the class's no more is unknown again; a person's word stays. */
+  forgetWorkedOut(id: string, by: string, fields: readonly WorkedOut[] = WORKED_OUT): void {
+    const c = this.get(id);
+    const mine = fields.filter((f) => c?.[f] !== undefined && this.mayWorkOut(id, f) && !(f === "ta" && c.ta === "bot"));
+    if (c === undefined || mine.length === 0) return;
+    this.db.transaction(() => {
+      for (const f of mine) {
+        this.db.prepare(`UPDATE p_linglot_classes SET ${COLUMNS[f]} = ? WHERE id = ?`).run(f === "ta" ? "bot" : null, id);
+        this.db.prepare("DELETE FROM p_linglot_worked_out WHERE class_id = ? AND field = ?").run(id, f);
+        if (f !== "startDate") this.mirrorRole(id, f === "gvId" ? "gv" : "ta", c[f], null);
+      }
+    })();
+    this.emit("class.changed", { classId: id, fields: mine, by });
+  }
+
+  private note(id: string, field: WorkedOut, value: string): void {
+    this.db.prepare("INSERT INTO p_linglot_worked_out (class_id, field, value) VALUES (?, ?, ?) ON CONFLICT (class_id, field) DO UPDATE SET value = excluded.value").run(id, field, value);
+  }
+
+  private write(id: string, patch: Partial<Omit<ClassRecord, "id">>, by: string): ClassRecord {
     // The event goes out after the commit: a handler runs at once and must see the change.
     const fields = this.db.transaction((): string[] => {
       if (patch.level !== undefined && !LEVELS.includes(patch.level)) throw new Error(`Unknown level "${String(patch.level)}"`);

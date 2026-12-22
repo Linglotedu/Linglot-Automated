@@ -17,6 +17,8 @@ export type TellTeachers = {
   images?: string[];
   files?: string[];
   deadline?: Date;
+  /** Nobody to write to: the operations group gets it instead, once. For a caller that has nothing of its own to say there. */
+  orOperations?: true;
   /** Also open a teacher task under the same key: the follow-ups ("đã nhận được chưa", reminders) are then sent by teacher-watch. */
   task?: true | { every?: number; /** What to repeat in a reminder; default `text`. */ text?: Bi };
 };
@@ -26,11 +28,19 @@ export type ToldTeachers = { ok: true; /** Sent to the teacher alone, because th
 /**
  * Writes to a class's teachers: in the class's teacher group, tagging the one asked; to the main teacher alone while the class
  * has no confirmed teacher group (`classes.teacherGroupOf`). The one way a feature reaches teachers: never the centre-wide
- * GV LINGLOT ONLINE. `ok: false` when there is nobody to write to; the caller tells the operations group.
+ * GV LINGLOT ONLINE. `ok: false` when there is nobody to write to; the caller tells the operations group, or `orOperations` does.
  */
 export function tellTeachers(ctx: Ctx, o: TellTeachers): ToldTeachers {
   const to = ctx.pack.classes.teacherGroupOf(o.classId);
-  if (!to.ok) return to;
+  if (!to.ok) {
+    if (o.orOperations) {
+      ctx.pack.askOperations({
+        key: `nobody:${o.key}`, feature: ctx.feature, classId: o.classId,
+        text: { vi: `Lớp ${o.classId} {{me}} chưa biết nhắn thầy cô nào nên gửi ở đây ạ:\n${o.text.vi}`, en: `I do not know which teacher of ${o.classId} to write to, so here it is:\n${o.text.en}` },
+      });
+    }
+    return to;
+  }
   const cls = ctx.pack.classes.get(o.classId);
   const asked = o.tag === false ? undefined : o.tag === undefined || o.tag === "gv" ? cls?.gvId : o.tag === "ta" ? (cls?.ta === "bot" ? undefined : cls?.ta) : o.tag;
   const direct = to.threadKind === "user";

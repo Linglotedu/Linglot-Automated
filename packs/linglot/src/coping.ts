@@ -68,7 +68,8 @@ export function noClasses(ctx: Ctx, r: Requester, level?: string): ActionResult 
 /** What nobody has told him about a class yet, in words; empty when everything a tool reads is there. */
 export function missingOf(ctx: Ctx, classId: string): string[] {
   const c = ctx.pack.classes.get(classId);
-  const slots = c !== undefined && ctx.db.prepare("SELECT 1 FROM p_linglot_class_slots WHERE class_id = ? AND to_date IS NULL LIMIT 1").get(classId) !== undefined;
+  const later = c !== undefined && ctx.db.prepare("SELECT 1 FROM p_linglot_class_slots WHERE class_id = ? AND to_date IS NULL LIMIT 1").get(classId) !== undefined;
+  const slots = later || ctx.pack.calendar.usual(classId).length > 0;
   return [
     ...(slots ? [] : ["lịch học"]),
     ...(c?.gvId !== undefined ? [] : ["giáo viên chính"]),
@@ -82,6 +83,7 @@ function speaksFor(ctx: Ctx, r: Requester, classId: string): boolean {
   const roles = ctx.directory.rolesOf(r.zaloId);
   if (roles.some((x) => x.classId === undefined && (x.role === "bql" || x.role === "admin"))) return true;
   if (roles.some((x) => (x.role === "gv" || x.role === "ta") && x.classId === classId)) return true;
+  if (ctx.pack.people.inTeacherGroup(r.zaloId, classId)) return true;
   const g = ctx.directory.group(r.threadId);
   return g?.classId === classId && g.confirmed && g.kind === "teachers" && roles.some((x) => x.role === "gv" || x.role === "ta");
 }

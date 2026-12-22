@@ -1,3 +1,5 @@
+import { refusedWith } from "./errors.js";
+
 /** One cell to write, by its A1 address in a tab ("B11"). */
 export type SheetCell = { a1: string; value: string | number };
 
@@ -81,7 +83,7 @@ export class GoogleSheetsClient implements SheetsPort {
         ? { headers: { authorization: `Bearer ${token}` } }
         : { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) };
     const res = await this.o.fetch(url, init);
-    if (!res.ok) throw new Error(`Google Sheets từ chối yêu cầu (mã ${res.status}) / Google Sheets refused the request (code ${res.status})`);
+    if (!res.ok) throw refusedWith(res.status, `Google Sheets từ chối yêu cầu (mã ${res.status}) / Google Sheets refused the request (code ${res.status})`);
     return (await res.json()) as T;
   }
 

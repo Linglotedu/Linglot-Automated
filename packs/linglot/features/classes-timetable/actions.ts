@@ -6,6 +6,7 @@ import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
 import { alsoSaid, askFor, dateText, dropName, FEATURE_ID, findStaff, fromGiven, keepName, lessonsOn, mayAsk, OPS, prepare, previewOf, readWithAi, regenerate, sayDays, sessionsBetweenDays, sessionsOn, setTeacher, settingsOf, showText, submit, tellApplied, todayOf, upsertClass, zDate, zSlot, type ChangeAction, type Ctx, type Op } from "./engine.js";
+import { foundText, readClassAction, readWholeClass } from "./read-class.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const PERMISSION = ["role:bql", "role:admin"] as const;
@@ -221,9 +222,10 @@ const setZoomLinkAction = changeAction({
 const setSheetAction = changeAction({
   id: "class.setSheet",
   args: z.object({ classId: zClassId, sheetId: z.string().regex(/^[A-Za-z0-9_-]{3,200}$/), nonce }),
-  apply(ctx, actx, a) {
+  async apply(ctx, actx, a) {
+    const old = ctx.pack.classes.get(a.classId)?.sheetId ?? "";
     upsertClass(ctx, a.classId, { sheetId: a.sheetId }, byOf(actx.requester));
-    return [];
+    return [await foundText(ctx, a.classId, await readWholeClass(ctx, a.classId, actx.requester, { replaced: old !== "" && old !== a.sheetId }))];
   },
 });
 
@@ -344,5 +346,5 @@ export const showAction = staffTool(defineAction({
 
 export const timetableActions = [
   requestAction, showAction, setSlotsAction, cancelSessionAction, moveSessionAction, addBreakAction, setStartDateAction, setCourseAction, assignAction, setZoomLinkAction,
-  setSheetAction,
+  setSheetAction, readClassAction,
 ];

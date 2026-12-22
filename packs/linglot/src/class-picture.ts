@@ -1,0 +1,78 @@
+import type { Bi } from "@linglot/core";
+import type { Ctx } from "./common.js";
+import { recognizeGroup, type RecognitionConfig } from "./recognition.js";
+
+const DAYS_VI = ["", "thứ 2", "thứ 3", "thứ 4", "thứ 5", "thứ 6", "thứ 7", "Chủ nhật"];
+const DAYS_EN = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+export type ClassPicture = {
+  classId: string;
+  students: number;
+  /** "thứ 3 lúc 20:00, thứ 6 lúc 20:00": as typed in, else as the plan in the file goes. */
+  days?: Bi;
+  startDate?: string;
+  teacher?: string;
+  /** Absent while it is Vinh himself or nobody knows. */
+  assistant?: string;
+  groups: { main: number; teachers: number; families: number; /** The class's by their names, and he is not sure what they are. */ unsure: string[] };
+  /** What nobody and nothing has told him. */
+  missing: Bi[];
+};
+
+/** What Vinh knows of a class now, from his own tables: the students, the days, who teaches, and its Zalo groups. */
+export function pictureOf(ctx: Ctx, classId: string): ClassPicture {
+  const c = ctx.pack.classes.view(classId);
+  const slots = ctx.pack.calendar.usual(classId);
+  const say = (names: string[], at: string): string => slots.map((s) => `${names[s.weekday] ?? ""} ${at} ${s.start}`).join(", ");
+  const kept = ctx.db.prepare("SELECT role, typed FROM f_classes_timetable_names WHERE class_id = ?").all(classId) as { role: string; typed: string }[];
+  const who = (role: "gv" | "ta", id: string | undefined): string | undefined => kept.find((k) => k.role === role)?.typed ?? (id === undefined || id === "bot" ? undefined : ctx.pack.people.callOf(id));
+  const teacher = who("gv", c.gvId);
+  const assistant = who("ta", c.ta);
+  const students = ctx.pack.students.list(classId).length;
+  const { names } = ctx.pack.settings.effective<{ names: RecognitionConfig }>("group-registry");
+  const pin = ctx.pack.pinned();
+  const groups = ctx.directory.activeGroups().filter((g) => g.zaloId !== pin.controlGroupId && g.zaloId !== pin.testGroupId);
+  const sure = groups.filter((g) => g.confirmed && g.classId === classId);
+  const of = (...kinds: string[]): number => sure.filter((g) => kinds.includes(g.kind)).length;
+  return {
+    classId, students,
+    ...(slots.length > 0 ? { days: { vi: say(DAYS_VI, "lúc"), en: say(DAYS_EN, "at") } } : {}),
+    ...(c.startDate !== undefined ? { startDate: c.startDate } : {}), ...(teacher !== undefined ? { teacher } : {}), ...(assistant !== undefined ? { assistant } : {}),
+    groups: {
+      main: of("main"), teachers: of("teachers"), families: of("private", "one_to_one"),
+      unsure: groups.filter((g) => !g.confirmed && (g.classId ?? recognizeGroup(g.name, names).classId) === classId).map((g) => g.name),
+    },
+    missing: [
+      ...(students > 0 ? [] : [{ vi: "danh sách học viên", en: "the student list" }]),
+      ...(slots.length > 0 ? [] : [{ vi: "lịch học", en: "the days and times" }]),
+      ...(teacher !== undefined ? [] : [{ vi: "ai dạy chính", en: "who the main teacher is" }]),
+    ],
+  };
+}
+
+const ddmm = (date: string): string => date.split("-").reverse().join("/");
+
+/** The picture in two or three plain sentences: what he understood, and only what is truly missing. `counted`: the caller says the recognised groups itself. */
+export function pictureText(p: ClassPicture, counted = false): Bi {
+  const known: Bi[] = [
+    ...(p.students > 0 ? [{ vi: `${p.students} học viên`, en: `${p.students} students` }] : []),
+    ...(p.days ? [{ vi: `học ${p.days.vi}`, en: `lessons ${p.days.en}` }] : []),
+    ...(p.startDate !== undefined ? [{ vi: `bắt đầu từ ${ddmm(p.startDate)}`, en: `started ${ddmm(p.startDate)}` }] : []),
+    ...(p.teacher !== undefined ? [{ vi: `${p.teacher} dạy chính`, en: `main teacher ${p.teacher}` }] : []),
+    ...(p.assistant !== undefined ? [{ vi: `trợ giảng ${p.assistant}`, en: `assistant ${p.assistant}` }] : []),
+  ];
+  const { main, teachers, families, unsure } = p.groups;
+  const vi = [
+    ...(known.length > 0 ? [`Lớp ${p.classId} {{me}} thấy: ${known.map((k) => k.vi).join("; ")}.`] : []),
+    ...(!counted && main + teachers + families > 0 ? [`Nhóm Zalo {{me}} đã nhận ra: ${main} nhóm chính, ${teachers} nhóm giáo viên, ${families} nhóm riêng.`] : []),
+    ...(unsure.length > 0 ? [`Nhóm {{me}} đang ở mà chưa chắc là của ai: ${unsure.slice(0, 5).map((n) => `“${n}”`).join(", ")}${unsure.length > 5 ? ` và ${unsure.length - 5} nhóm nữa` : ""}.`] : []),
+    ...(p.missing.length > 0 ? [`{{Me}} còn chưa biết: ${p.missing.map((m) => m.vi).join(", ")}.`] : []),
+  ];
+  const en = [
+    ...(known.length > 0 ? [`Class ${p.classId} as I see it: ${known.map((k) => k.en).join("; ")}.`] : []),
+    ...(!counted && main + teachers + families > 0 ? [`Zalo groups I recognise: ${main} main, ${teachers} teacher, ${families} private.`] : []),
+    ...(unsure.length > 0 ? [`Groups I am in and cannot place for sure: ${unsure.slice(0, 5).map((n) => `“${n}”`).join(", ")}${unsure.length > 5 ? ` and ${unsure.length - 5} more` : ""}.`] : []),
+    ...(p.missing.length > 0 ? [`I still do not know: ${p.missing.map((m) => m.en).join(", ")}.`] : []),
+  ];
+  return { vi: vi.join(" "), en: en.join(" ") };
+}

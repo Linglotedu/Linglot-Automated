@@ -26,6 +26,8 @@ Vinh lên sẵn kế hoạch tuần mới để thầy cô chỉ phải xem, s�
 - Hạn là hết ngày đó (23:59); thứ 7 theo `saturdayDeadline`, chủ nhật theo giờ chốt tuần (20:00).
 - **Lời nói trong chat thắng file.** Ban quản lý (hoặc giáo viên của lớp, với từng buổi) bảo hủy, dời, đổi giờ thì Vinh theo ngay và
   sửa đúng ô của buổi đó ([classes-timetable](classes-timetable.md)). Sau đó có người sửa ô ấy thì theo file.
+- Buổi trong file cũng là lịch của lớp: chưa ai gõ thời khóa biểu thì thứ và giờ lấy từ đây.
+- Không biết nhắn thầy cô nào của lớp thì câu hỏi về file và tin báo kế hoạch vào nhóm vận hành, một lần.
 - Lớp chưa có file: theo thời khóa biểu gõ bằng lệnh.
 
 ### Lên kế hoạch tuần mới

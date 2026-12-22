@@ -303,6 +303,31 @@ export class SessionCalendar {
     return (this.db.prepare("SELECT date FROM p_linglot_plan_days WHERE class_id = ? AND date >= ? ORDER BY date").all(classId, from) as { date: string }[]).map((r) => r.date);
   }
 
+  /**
+   * The days and hours the class meets: its timetable, else as its lessons of the two weeks around now go (the plan in its file
+   * gives them). Empty while neither says.
+   */
+  usual(classId: string): Slot[] {
+    const today = vnDay(this.clock.now());
+    const week = Array.from({ length: 7 }, (_, i) => this.classes.slotsOn(classId, addDays(today, i))).flat();
+    const slots = new Map<string, Slot>();
+    if (week.length > 0) for (const s of week) slots.set(`${s.weekday} ${s.start}`, s);
+    else {
+      const now = this.clock.now().getTime();
+      for (const s of this.list(classId, new Date(now - 7 * DAY_MS), new Date(now + 14 * DAY_MS), { status: ["planned", "held"] })) {
+        const p = vnParts(s.startAt);
+        const slot = { weekday: weekdayOf(s.date), start: `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")}`, durationMin: Math.round((s.endAt.getTime() - s.startAt.getTime()) / 60_000) };
+        slots.set(`${slot.weekday} ${slot.start}`, slot);
+      }
+    }
+    return [...slots.values()].sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
+  }
+
+  /** The plan of a file that is the class's no more: from `from` on its days count no longer. The caller lays the days out again. */
+  dropPlan(classId: string, from: string): void {
+    this.db.prepare("DELETE FROM p_linglot_plan_days WHERE class_id = ? AND date >= ?").run(classId, from);
+  }
+
   private planDays(classId: string): Map<string, PlannedLesson[]> {
     const rows = this.db.prepare("SELECT date, lessons_json FROM p_linglot_plan_days WHERE class_id = ?").all(classId) as { date: string; lessons_json: string }[];
     return new Map(rows.map((r) => [r.date, JSON.parse(r.lessons_json) as PlannedLesson[]]));

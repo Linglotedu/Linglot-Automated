@@ -15,9 +15,28 @@ const STATS_TABS = ["thong ke bai tap", "tro giang"];
 /** This many readings in a row fail before the management is told (once a day). */
 const FAILURES_TOLD = 6;
 
-type Seen = { at: number; failures: number; statsDay?: string };
+/** The student list, which the registry reads: a change in it, still there at the next reading, has the whole class read again. */
+const LIST_TAB = "danh sach";
+
+type Seen = { at: number; failures: number; statsDay?: string; /** `settled`: as two readings in a row showed it. */ list?: { settled: string; seen: string } };
 /** When each class's file was last read by this run of the bot: after a restart every file is read again. */
 const seen = new WeakMap<FeatureDb, Map<string, Seen>>();
+
+function seenOf(ctx: Ctx): Map<string, Seen> {
+  const mine = seen.get(ctx.db) ?? new Map<string, Seen>();
+  seen.set(ctx.db, mine);
+  return mine;
+}
+
+/** The class has another file: its first good reading counts as new. */
+export const forgetReading = (ctx: Ctx, classId: string): void => void seenOf(ctx).delete(classId);
+
+/** Reads the class's file at once. False when it could not be read. */
+export async function readNow(ctx: Ctx, classId: string): Promise<boolean> {
+  const cls = ctx.pack.classes.get(classId);
+  if ((cls?.sheetId ?? "") === "") return false;
+  return readOne(ctx, cls as ClassRecord, seenOf(ctx));
+}
 
 /**
  * Once a minute: the class files whose reading is due (every 10 minutes each, a few per minute so Google's limit is never near),
@@ -26,13 +45,18 @@ const seen = new WeakMap<FeatureDb, Map<string, Seen>>();
 export async function tick(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off") return;
   const now = ctx.clock.now();
-  const mine = seen.get(ctx.db) ?? new Map<string, Seen>();
-  seen.set(ctx.db, mine);
+  const mine = seenOf(ctx);
   const classes = ctx.pack.classes.list({ status: "active" }).filter((c) => (c.sheetId ?? "") !== "");
   const all = classes.map((cls) => ({ cls, every: settingsOf(ctx, cls.id).readEveryMinutes, last: mine.get(cls.id)?.at ?? 0 }));
   const share = Math.ceil(all.reduce((sum, x) => sum + 1 / x.every, 0));
   const due = all.filter((x) => now.getTime() - x.last >= x.every * 60_000).sort((a, b) => a.last - b.last);
-  for (const { cls } of due.slice(0, share)) await readOne(ctx, cls, mine);
+  for (const { cls } of due.slice(0, share)) {
+    const before = mine.get(cls.id)?.list?.settled;
+    await readOne(ctx, cls, mine);
+    const after = mine.get(cls.id)?.list?.settled;
+    // Changed, or readable for the first time (just shared, or after a restart): the whole class is read.
+    if (after !== before) await ctx.pack.run({ action: "class.read", args: { classId: cls.id }, requester: { kind: "scheduler" }, reason: "the class's file is new or its student list changed" });
+  }
   for (const cls of classes) {
     try {
       await readPictures(ctx, cls);
@@ -43,7 +67,7 @@ export async function tick(ctx: Ctx): Promise<void> {
   }
 }
 
-async function readOne(ctx: Ctx, cls: ClassRecord, mine: Map<string, Seen>): Promise<void> {
+async function readOne(ctx: Ctx, cls: ClassRecord, mine: Map<string, Seen>): Promise<boolean> {
   const now = ctx.clock.now();
   const s = mine.get(cls.id) ?? { at: 0, failures: 0 };
   mine.set(cls.id, s);
@@ -51,13 +75,14 @@ async function readOne(ctx: Ctx, cls: ClassRecord, mine: Map<string, Seen>): Pro
   try {
     await readClass(ctx, cls, s);
     s.failures = 0;
+    return true;
   } catch (err) {
     s.failures++;
     ctx.log.warn({ classId: cls.id, err: msgOf(err), failures: s.failures }, "the class's file could not be read or followed");
     // The copy whose time passed meanwhile is recorded as skipped, so the morning message names it.
     const w = copyWindow(settingsOf(ctx, cls.id), now);
     if (now.getTime() >= w.until.getTime()) ledgerOf(ctx).claim(copyKey(cls.id, w.week), { dueAt: w.dueAt, until: w.until, now });
-    if (s.failures !== FAILURES_TOLD || modeOf(ctx) === "shadow") return;
+    if (s.failures !== FAILURES_TOLD || modeOf(ctx) === "shadow") return false;
     ctx.pack.alert({
       level: "warn",
       key: `plan-file:${cls.id}:${vnDay(now)}`,
@@ -66,6 +91,7 @@ async function readOne(ctx: Ctx, cls: ClassRecord, mine: Map<string, Seen>): Pro
       titleEn: `The file of class ${cls.id} cannot be read`,
       detailEn: `Vinh could not open the spreadsheet of class ${cls.id} ${s.failures} times in a row (${msgOf(err)}), so the plan last read is still followed. Check that the sheet is still shared with the bot's account; Vinh keeps trying.`,
     });
+    return false;
   }
 }
 
@@ -74,16 +100,22 @@ async function readClass(ctx: Ctx, cls: ClassRecord, s: Seen): Promise<void> {
   const today = vnDay(now);
   const own = ctx.pack.sheets.ownTab(cls.id);
   const withStats = s.statsDay !== today;
-  const names = [PLAN_TAB, own, ...(withStats ? STATS_TABS : [])];
+  const names = [PLAN_TAB, own, LIST_TAB, ...(withStats ? STATS_TABS : [])];
   let tabs = await ctx.pack.sheets.readTabs(cls.id, names);
   if (!tabs) return;
   // What was said in the chat and is not in the plan yet (Google was away, or the week was written after it) is put there first.
   if ((await correctPlan(ctx, cls.id, tabs)).days.length > 0) tabs = (await ctx.pack.sheets.readTabs(cls.id, names)) ?? tabs;
+  const list = hashOf(tabs.get(LIST_TAB)?.rows ?? []);
+  s.list = { settled: s.list === undefined || s.list.seen === list ? list : s.list.settled, seen: list };
   const o = { cancelled: calledOff(ctx, cls.id) };
   const people = parsePlanTab(tabs.get(PLAN_TAB)?.rows ?? [], today, o);
   const copies = parsePlanTab(tabs.get(own)?.rows ?? [], today, o);
   // The teachers' tab counts; Vinh's own copy only for a week they have not written there.
   const weeks: PlanWeek[] = [...people.weeks, ...copies.weeks.filter((w) => !people.weeks.some((p) => p.monday === w.monday))].sort((a, b) => a.monday.localeCompare(b.monday));
+
+  // Nobody said when the class began: the file does, when the first lesson in it is lesson 1.
+  const first = people.weeks.flatMap((w) => w.days).filter((d) => d.lessons.length > 0).sort((a, b) => a.date.localeCompare(b.date))[0];
+  if (cls.startDate === undefined && first?.lessons[0]?.n === 1) ctx.pack.classes.workOut(cls.id, "startDate", first.date, FEATURE_ID);
 
   const stats = STATS_TABS.map((t) => tabs.get(t)).find((t) => t !== undefined);
   s.statsDay = today;
@@ -117,7 +149,7 @@ function ask(ctx: Ctx, cls: ClassRecord): void {
   if (now.getTime() < atTime(today, set.askFrom).getTime() || now.getTime() >= atTime(today, set.askUntil).getTime()) return;
   const many = open.length > 1;
   const text = render(ctx, cls, "plan-questions", { one: many ? "" : first.text, many, list: open.map((p) => ({ text: p.text })) });
-  const told = tellTeachers(ctx, { key: `${FEATURE_ID}:ask:${cls.id}:${hashOf(open.map((p) => p.key))}`, classId: cls.id, text });
+  const told = tellTeachers(ctx, { key: `${FEATURE_ID}:ask:${cls.id}:${hashOf(open.map((p) => p.key))}`, classId: cls.id, text, orOperations: true });
   // In trial mode it was only drafted: it is still to be said once the feature really runs.
-  if (told.ok && !told.send.dropped && modeOf(ctx, cls.id) !== "shadow") ctx.pack.sheetProblems.said(cls.id, open.map((p) => p.key));
+  if ((!told.ok || !told.send.dropped) && modeOf(ctx, cls.id) !== "shadow") ctx.pack.sheetProblems.said(cls.id, open.map((p) => p.key));
 }

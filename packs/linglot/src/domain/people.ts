@@ -30,12 +30,12 @@ const minutes = (hhmm: string): number => {
 export class People {
   private readonly db: Db;
   private readonly clock: Pick<Clock, "now">;
-  private readonly directory: Pick<Directory, "hasRole" | "rolesOf">;
+  private readonly directory: Pick<Directory, "hasRole" | "rolesOf" | "groupsOfClass">;
   private readonly classes: Pick<ClassStore, "get">;
   private readonly defaultHours: () => WorkingHours;
 
   /** `defaultHours`: the hours of a person nobody set them for (the setting `staff.defaultHours`); 06:00–23:30 when absent. */
-  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "hasRole" | "rolesOf">; classes: Pick<ClassStore, "get">; defaultHours?: () => WorkingHours }) {
+  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "hasRole" | "rolesOf" | "groupsOfClass">; classes: Pick<ClassStore, "get">; defaultHours?: () => WorkingHours }) {
     this.db = o.db;
     this.clock = o.clock;
     this.directory = o.directory;
@@ -43,12 +43,41 @@ export class People {
     this.defaultHours = o.defaultHours ?? (() => DEFAULT_HOURS);
   }
 
-  /** The GV or TA of the class, or BQL, admin, staff or chuyên môn (of any class). */
+  /**
+   * The GV or TA of the class, BQL, admin, staff or chuyên môn (of any class), or somebody in the class's confirmed teacher group
+   * who is not known as family.
+   */
   isStaffOf(zaloId: string, classId: string): boolean {
     const c = this.classes.get(classId);
     if (c?.gvId === zaloId || (c?.ta !== undefined && c.ta !== "bot" && c.ta === zaloId)) return true;
     if (this.directory.hasRole(zaloId, "gv", classId) || this.directory.hasRole(zaloId, "ta", classId)) return true;
-    return this.directory.rolesOf(zaloId).some((r) => STAFF_EVERYWHERE.has(r.role));
+    return this.directory.rolesOf(zaloId).some((r) => STAFF_EVERYWHERE.has(r.role)) || this.inTeacherGroup(zaloId, classId);
+  }
+
+  /** In the class's confirmed teacher group, and not known as family. */
+  inTeacherGroup(zaloId: string, classId: string): boolean {
+    const groups = this.directory.groupsOfClass(classId).filter((g) => g.active && g.confirmed && g.kind === "teachers");
+    return groups.some((g) => this.membersOf(g.zaloId).some((m) => m.id === zaloId)) && !this.isFamily(zaloId);
+  }
+
+  /** Known as a student or a parent: by a role, by a person's word, or by their name in a family's group. How somebody writes ("cháu …") proves nothing here: teachers write so too. */
+  isFamily(zaloId: string): boolean {
+    return this.directory.rolesOf(zaloId).some((r) => r.role === "hs" || r.role === "ph") || this.db.prepare("SELECT 1 FROM dir_members WHERE person_zalo_id = ? AND role IN ('hs', 'ph') AND (evidence_source <> 'rule' OR evidence_detail LIKE 'tên hiển thị%') LIMIT 1").get(zaloId) !== undefined;
+  }
+
+  /** Who is in a Zalo group, from the lists kept so far. `name` is empty until it was read. */
+  membersOf(groupId: string): { id: string; name: string }[] {
+    return this.db.prepare("SELECT person_id AS id, name FROM p_linglot_group_members WHERE group_id = ? ORDER BY person_id").all(groupId) as { id: string; name: string }[];
+  }
+
+  /** Replaces the list of who is in a group; a name read before stays when this list has none. */
+  keepMembers(groupId: string, members: readonly { id: string; name?: string }[]): void {
+    const names = new Map(this.membersOf(groupId).map((m) => [m.id, m.name]));
+    this.db.transaction(() => {
+      this.db.prepare("DELETE FROM p_linglot_group_members WHERE group_id = ?").run(groupId);
+      const insert = this.db.prepare("INSERT OR REPLACE INTO p_linglot_group_members (group_id, person_id, name) VALUES (?, ?, ?)");
+      for (const m of members) insert.run(groupId, m.id, m.name ?? names.get(m.id) ?? "");
+    })();
   }
 
   /** How the management called this person when giving them a class ("cô Lan"); the bare name replaces what Zalo shows. */
@@ -68,7 +97,9 @@ export class People {
     const r = this.db.prepare("SELECT name, title FROM p_linglot_staff_names WHERE person_id = ?").get(zaloId) as { name: string; title: string | null } | undefined;
     const shown = (): string => {
       const m = this.db.prepare("SELECT sender_name AS n FROM messages WHERE sender_id = ? AND sender_name <> '' ORDER BY at DESC LIMIT 1").get(zaloId) as { n: string } | undefined;
-      return m === undefined ? "" : staffNameOf(m.n);
+      if (m !== undefined) return staffNameOf(m.n);
+      const g = this.db.prepare("SELECT name AS n FROM p_linglot_group_members WHERE person_id = ? AND name <> '' LIMIT 1").get(zaloId) as { n: string } | undefined;
+      return g === undefined ? "" : staffNameOf(g.n);
     };
     const title = r?.title ?? "Cô (Thầy)";
     const given = (r?.name ?? shown()).trim().split(/\s+/u).at(-1) ?? "";

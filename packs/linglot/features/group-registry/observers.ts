@@ -1,7 +1,7 @@
 import type { ChannelStatus, IncomingEvent, Observer } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { onUnknownWriter } from "./groups.js";
-import { changeMembers, classifyOne, keepMembers, recheckDoubtful } from "./classify.js";
+import { changeMembers, classifyOne, readMembers, recheckDoubtful } from "./classify.js";
 import { readUnplaced } from "./read-names.js";
 import { answerPending, modeOf, refreshMembers, storeOf, syncQuietly, type Ctx } from "./engine.js";
 
@@ -62,7 +62,7 @@ export const registryObservers: Observer[] = [
         if (type === "created" && now?.confirmed === false && !["unknown", "control", "test"].includes(now.kind)) {
           // A new class group is ready at once when a teacher is in it: this one group's members are read, nothing else.
           try {
-            keepMembers(ctx, e.threadId, (await ctx.pack.channel.groupMembers(e.threadId)).filter((m) => !m.isSelf).map((m) => m.id));
+            await readMembers(ctx, e.threadId);
           } catch (err) {
             ctx.log.info({ err: msgOf(err) }, "members of a new group not readable yet");
           }

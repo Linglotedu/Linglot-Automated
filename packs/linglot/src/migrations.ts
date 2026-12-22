@@ -693,4 +693,27 @@ ALTER TABLE p_linglot_notices ADD COLUMN from_day TEXT;
 ALTER TABLE p_linglot_notices ADD COLUMN to_day TEXT;
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "014_group_members",
+    sql: `
+-- Who is in a Zalo group, from the lists Zalo gave anyway (the account itself left out). name: as shown there, once it was read.
+CREATE TABLE p_linglot_group_members (
+  group_id  TEXT NOT NULL,
+  person_id TEXT NOT NULL,
+  name      TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (group_id, person_id)
+);
+CREATE INDEX p_linglot_group_members_person ON p_linglot_group_members (person_id);
+
+-- What Vinh worked out about a class himself (gvId, ta, startDate), so a new file replaces it. value '': a person said it, and he
+-- leaves it alone from then on.
+CREATE TABLE p_linglot_worked_out (
+  class_id TEXT NOT NULL,
+  field    TEXT NOT NULL,
+  value    TEXT NOT NULL,
+  PRIMARY KEY (class_id, field)
+);
+`,
+  },
 ];

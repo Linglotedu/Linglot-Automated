@@ -9,12 +9,19 @@ năng khác dựa vào đây để không gửi nhầm nhóm.
 "GV LINGLOT ONLINE" là nhóm chung của trung tâm, Vinh chỉ đọc; `<lớp>. <tên học sinh>` là nhóm riêng; tên có `1-1` là nhóm 1-1.
 Tên bắt đầu bằng GV không bao giờ là nhóm gia đình. Nhóm điều hành và nhóm thử nghiệm được chọn trên Bảng điều khiển.
 
-**Nhóm tự được nhận theo tên** khi: đây là lần đầu nhóm được nhận ra; trong nhóm có ít nhất một người của trung tâm; và không nhóm
-nào khác nhận cùng chỗ. Nhóm đã nhận mà đổi tên sang lớp, bạn hay loại khác thì ngừng gửi vào đó và hỏi. Nhóm còn lại là nhóm chưa
+**Nhóm tự được nhận theo tên** khi: đây là lần đầu nhóm được nhận ra; trong nhóm có ít nhất một người của trung tâm, hoặc một
+người đang ở nhóm giáo viên đã xác nhận của lớp đó (hay ở nhóm riêng của hai bạn khác nhau trong lớp); và không nhóm nào khác nhận
+cùng chỗ. Tên nhóm khớp tên một bạn thì chưa đủ. Tên không theo mẫu thì Vinh đọc cạnh danh sách lớp và vài tên người trong nhóm. Nhóm đã nhận mà đổi tên sang lớp, bạn hay loại khác thì ngừng gửi vào đó và hỏi. Nhóm còn lại là nhóm chưa
 rõ: không tin nào vào đó, tất cả được hỏi gộp trong một tin, nhiều nhất mỗi tuần một lần. Lời người nói luôn thắng tên nhóm.
 
 **Đối chiếu học sinh** với danh sách lớp (từ file của lớp): từ 90 % trở lên nhận luôn; 60–90 %, hai bạn cùng điểm, hoặc tên chỉ khác
 ở dấu thì hỏi. Lớp hoặc bạn chưa có trong danh sách: nhóm được nhận nhưng không nhận tin về học sinh cho tới khi khớp được.
+
+**Ô không phải học viên.** Cột tên trong DANH SÁCH có ô như "Vắng", "Tổng" hay tên giáo viên: Vinh tự nhận ra và bỏ, không cần duyệt.
+Không đọc được thì giữ cách cũ (mọi ô là học viên).
+
+**Người trong nhóm giáo viên đã xác nhận của lớp** được tính là người của lớp đó, trừ người đã biết là phụ huynh hay học sinh. Các
+lệnh chỉ dành cho GV của lớp vẫn cần được phân công.
 
 **Vai trò trong nhóm riêng.** Vinh chỉ đoán học sinh hay phụ huynh (từ tên hiển thị); vai trò nhân viên do ban quản lý phân công.
 Người chưa rõ không nghe gì về học sinh và được hỏi trong tin hằng tuần.
@@ -27,7 +34,7 @@ Ban quản lý (BQL) và nhân viên, trong nhóm điều hành. "Nhập danh s�
 ## Khi nào chạy
 
 - Đồng bộ danh sách nhóm: sau khi Zalo kết nối, sau khi bot khởi động, mỗi 6 giờ, và khi nhóm đổi tên, thành viên vào ra, bot bị gỡ.
-- Đọc danh sách lớp từ file: mỗi ngày 06:00 và khi được bảo.
+- Đọc danh sách lớp từ file: mỗi ngày 06:00, khi file thay đổi (thấy giống nhau ở hai lần đọc liền), khi lưu link file, và khi được bảo.
 - Hỏi về nhóm chưa rõ: 18:00, một tin, tối đa 10 mục, nhiều nhất 7 ngày một lần, vào nhóm điều hành.
 
 ## Theo quy định nào

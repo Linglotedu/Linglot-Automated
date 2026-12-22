@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { foldVi, type Bi, type FeatureCtx, type GroupRecord, type IncomingEvent, type Mode } from "@linglot/core";
+import { foldVi, normalizeVi, type Bi, type FeatureCtx, type GroupRecord, type IncomingEvent, type Mode } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import { inferMemberRole } from "../../src/member-roles.js";
@@ -10,16 +10,17 @@ import type { RosterEntry } from "../../src/roster/danh-sach.js";
 import { RosterNotConfigured } from "../../src/roster/sheet-source.js";
 import { diffRoster, rosterChanged, type RosterDiff } from "../../src/students.js";
 import type { RegistrySettings } from "./settings.js";
-import { classifyAll, dropAnchor, keepMembers, rereadClass, settleTwins } from "./classify.js";
+import { classifyAll, dropAnchor, keepMembers, readMembers, rereadClass, settleTwins } from "./classify.js";
 import { placePerson } from "./groups.js";
 import { readUnplaced } from "./read-names.js";
+import { studentsOnly } from "./read-people.js";
 import { codeOf, RegistryStore, type Pending } from "./store.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "group-registry";
 /** The rules the groups were last read with: after an update that changes them, every group is read again at the first look. */
-const RULES = "names-settle-1";
+const RULES = "names-settle-2";
 const NO_CONTROL_ROOM_KEY = "registry-no-control-room";
 /** A sync that would deactivate more than this share of the active groups (and at least MIN_MASS) waits for the next sync to agree. */
 const MASS_SHARE = 0.3;
@@ -58,11 +59,11 @@ function warnNoControlRoom(ctx: Ctx, what: Bi): void {
 
 /** Guesses who is the student and who a parent in a private group. Messages count only where the archive kept their text. */
 export async function refreshMembers(ctx: Ctx, group: GroupRecord, studentName: string): Promise<number> {
-  const members = await ctx.pack.channel.groupMembers(group.zaloId);
+  const members = await readMembers(ctx, group.zaloId);
   let set = 0;
   for (const m of members) {
     // A name like "Gv - …" gains nothing here: staff roles come from the management only.
-    if (m.isSelf || ctx.directory.rolesOf(m.id).length > 0) continue;
+    if (ctx.directory.rolesOf(m.id).length > 0 || (group.classId !== undefined && ctx.pack.people.isStaffOf(m.id, group.classId))) continue;
     const act = ctx.pack.archive.memberActivity(group.zaloId, m.id, 30);
     const r = inferMemberRole({ name: m.displayName, messages: act.texts, homeworkPhotos: act.attachments }, studentName);
     if (r.role === "unknown") continue;
@@ -156,7 +157,7 @@ export async function syncGroups(ctx: Ctx): Promise<SyncReport> {
       ctx.directory.setGroupActive(g.id, true);
       report.reactivated++;
     }
-    if (g.memberIds !== undefined) keepMembers(ctx, g.id, g.memberIds);
+    if (g.memberIds !== undefined) keepMembers(ctx, g.id, g.memberIds.map((id) => ({ id })));
   }
   const listedNow = new Set(groups.map((g) => g.id));
   classifyAll(ctx, (g) => listedNow.has(g.zaloId));
@@ -529,8 +530,9 @@ function describeDiff(ctx: Ctx, classId: string, diff: RosterDiff, existing: Map
  */
 export async function importRoster(ctx: Ctx, classId: string): Promise<RosterRun> {
   let rows: RosterEntry[];
+  let left: string[];
   try {
-    rows = await ctx.pack.roster.read(classId);
+    ({ rows, left } = await studentsOnly(ctx, classId, await ctx.pack.roster.read(classId)));
   } catch (err) {
     if (err instanceof RosterNotConfigured) {
       setRosterStatus(ctx, { vi: `chưa cấu hình: ${err.messageVi}`, en: `not set up: ${err.messageEn}` });
@@ -545,6 +547,14 @@ export async function importRoster(ctx: Ctx, classId: string): Promise<RosterRun
       message: { vi: `Không thấy học sinh nào trong tab DANH SÁCH của lớp ${classId}. {{Me}} giữ nguyên danh sách cũ.`, en: `No students found in the DANH SÁCH tab of class ${classId}. I am keeping the old list.` },
     };
   }
+  // A cell taken for a student before: it never was one, so nobody is asked and nobody left.
+  const never = ctx.pack.students.list(classId).filter((s) => left.some((cell) => normalizeVi(cell) === normalizeVi(s.name)) && !rows.some((r) => normalizeVi(r.name) === normalizeVi(s.name)));
+  if (never.length > 0) {
+    ctx.pack.students.forget(never.map((s) => s.id));
+    rereadClass(ctx, classId);
+  }
+  const skipped: Bi = left.length === 0 ? { vi: "", en: "" } : { vi: `\nMấy ô này {{me}} không tính là học viên: ${left.join(", ")}.`, en: `\nI do not count these cells as students: ${left.join(", ")}.` };
+  const also = (b: Bi): Bi => ({ vi: `${b.vi.trimEnd()}${skipped.vi}`, en: `${b.en.trimEnd()}${skipped.en}` });
   const existing = ctx.pack.students.list(classId);
   const diff = diffRoster(existing, rows, thresholdsOf(ctx));
   for (const name of diff.duplicates) {
@@ -556,11 +566,11 @@ export async function importRoster(ctx: Ctx, classId: string): Promise<RosterRun
     rereadClass(ctx, classId);
     await readUnplaced(ctx);
     ctx.log.info({ classId, count: rows.length }, "first roster import applied");
-    return { status: "first", message: ctx.templates.both("registry-roster-first", { classId, count: rows.length, duplicates: diff.duplicates }) };
+    return { status: "first", message: also(ctx.templates.both("registry-roster-first", { classId, count: rows.length, duplicates: diff.duplicates })) };
   }
   if (!rosterChanged(diff)) {
     if (diff.moved.length > 0) ctx.pack.students.apply(classId, { ...diff, added: [], renamed: [], removed: [] });
-    return { status: "same", message: { vi: `Danh sách lớp ${classId} không có gì thay đổi.`, en: `The list of class ${classId} has not changed.` } };
+    return { status: "same", message: also({ vi: `Danh sách lớp ${classId} không có gì thay đổi.`, en: `The list of class ${classId} has not changed.` }) };
   }
   const summary = describeDiff(ctx, classId, diff, new Map(existing.map((e) => [e.id, e.name])));
   return { status: "needs-approval", message: summary, rows, summary };

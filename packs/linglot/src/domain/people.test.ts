@@ -74,6 +74,20 @@ describe("People.isStaffOf and gvOf", () => {
     expect(people.isStaffOf("hs-1", "B2.2")).toBe(false);
   });
 
+  it("counts who is in the class's confirmed teacher group, except family", () => {
+    const at = t.clock.now();
+    const settle = (id: string, source: "person" | "rule"): void => {
+      t.directory.upsertGroup({ zaloId: id, name: id, memberCount: 3 });
+      t.directory.classifyGroup(id, { kind: "teachers", classId: "B2.2", confidence: source === "person" ? 1 : 0.5, evidence: { source, detail: "test", at } });
+      people.keepMembers(id, [{ id: `${id}-co`, name: "Gv - Mai" }, { id: `${id}-me`, name: "Mẹ An" }]);
+    };
+    settle("sure", "person");
+    settle("unsure", "rule");
+    t.directory.grantRole("sure-me", "ph", { classId: "B2.2" });
+    expect(["sure-co", "sure-me", "unsure-co"].map((id) => people.isStaffOf(id, "B2.2"))).toEqual([true, false, false]);
+    expect(people.isStaffOf("sure-co", "B1.7")).toBe(false);
+  });
+
   it("gives the class's GV", () => {
     expect(people.gvOf("B2.2")).toBe("gv-lan");
     classes.upsert("B1.7", {}, "bql-1");
