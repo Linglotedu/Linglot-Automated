@@ -39,7 +39,7 @@ function classFor(ctx: Ctx, by: string, threadId: string, named: string | undefi
 export function sayNoKey(ctx: Ctx, r: Requester, a: NoKeyArgs, mode: string): ActionResult {
   const [by, threadId] = r.kind === "person" ? [r.zaloId, r.threadId] : [r.kind, r.kind];
   const classId = classFor(ctx, by, threadId, a.classId);
-  const nothing: ActionResult = { data: { ok: false, why: "Không có trang nào em đang hỏi đáp án (hoặc chưa rõ lớp nào): hỏi lại là trang mấy, lớp nào, nếu họ đang nói chuyện đáp án." } };
+  const nothing: ActionResult = { data: { ok: false, why: "Chưa có gì được chấm: không có trang sách nào đang chờ đáp án. Họ bảo tự chấm bài của một bạn đã nộp thì gọi grading.here với student, classId và sentByFamily: true để chấm ngay. Đừng hứa sẽ chấm khi chưa gọi." } };
   let bookId: string | undefined;
   let pages: number[];
   if (a.page !== undefined) {

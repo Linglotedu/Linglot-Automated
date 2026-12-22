@@ -583,7 +583,10 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       db, clock, log: logger, settings, events: events as Platform["events"], directory, outbox, broadcasts, drafts, commands, modes, intents, ai, ask: asks,
       schedule: scheduler, assetsRoot: o.assetsRoot,
       archive,
-      channel: { listGroups: () => channel.listGroups(), groupMembers: (id) => channel.groupMembers(id), status: () => channel.status() },
+      channel: {
+        listGroups: () => channel.listGroups(), groupMembers: (id) => channel.groupMembers(id), status: () => channel.status(),
+        ...(channel.oldMessages ? { oldMessages: (id, from) => (channel.oldMessages as NonNullable<Channel["oldMessages"]>)(id, from) } satisfies Partial<Channel> : {}),
+      },
       media: new MediaStore({ dir: join(dataDir, "media"), download: (a) => channel.downloadMedia(a), clock, convert: o.pack.convertMedia }),
       pinned,
       admins: () => machine.admins,

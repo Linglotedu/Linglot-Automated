@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { biMessage, compactVi, defineAction, foldVi, MediaError, type ActionCtx, type ActionResult, type AttachmentRef, type Bi } from "@linglot/core";
+import { biMessage, compactVi, defineAction, foldVi, MediaError, type ActionCtx, type ActionResult, type AttachmentRef, type Bi, type IncomingEvent } from "@linglot/core";
 import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
@@ -10,7 +10,7 @@ import { formatScore, scoreItems, scoreOf, type ExtractedAnswer, type Graded, ty
 import { annotate } from "../../src/grading/annotate.js";
 import { recognizeGroup } from "../../src/recognition.js";
 import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, budgetLeft, FEATURE_ID, isBudgetError, keyOf, labelKey, VIEWERS, type Ctx } from "./engine.js";
+import { answersOf, answersPageSchema, budgetLeft, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, VIEWERS, type Ctx } from "./engine.js";
 import { judged, judgeNew } from "./judge.js";
 import { checkWrong } from "./check.js";
 import type { GradingSettings } from "./settings.js";
@@ -37,6 +37,7 @@ const hereArgs = z.object({
   solve: z.boolean().default(false),
   classId: zSaidClass.optional(),
   student: z.string().min(1).max(100).optional(),
+  sentByFamily: z.boolean().default(false),
   nonce: z.string().min(1).default(() => randomUUID()),
 });
 type HereArgs = z.infer<typeof hereArgs>;
@@ -357,6 +358,34 @@ export const sendMarkedAction = staffTool(defineAction({
   },
 }));
 
+// --- work the student sent in their own group ----------------------------------------------------------------------------------
+
+/** How far back the last piece of work is looked for, and in how many pages of Zalo's own history. */
+const WORK_BACK_MS = 14 * 86_400_000;
+const HISTORY_PAGES = 4;
+/** Photos this close together are one piece of work. */
+const ONE_PIECE_MS = 30 * 60_000;
+
+/** The last piece of work the family sent in the student's private group, read from Zalo itself: it may have come before Vinh knew the group. */
+async function lastWorkIn(ctx: Ctx, groupId: string): Promise<AttachmentRef[]> {
+  const classId = ctx.directory.group(groupId)?.classId;
+  const since = ctx.clock.now().getTime() - WORK_BACK_MS;
+  const sent: IncomingEvent[] = [];
+  let next: { before: string; old: boolean } | undefined;
+  for (let i = 0; i < HISTORY_PAGES; i++) {
+    if (!ctx.pack.channel.oldMessages) throw new Error("this channel cannot read earlier messages");
+    const page = await ctx.pack.channel.oldMessages(groupId, next);
+    sent.push(...page.messages.filter((e) => e.fromSelf !== true && e.at.getTime() >= since && e.attachments.some(isPhotoOrFile) && !(classId !== undefined && isStaff(ctx, e.senderId, classId))));
+    next = page.next;
+    // One page further once work was found: the piece may have begun on the page before.
+    if (next === undefined || page.messages.some((e) => e.at.getTime() < since) || (sent.length > 0 && i > 0)) break;
+  }
+  const byTime = [...new Map(sent.map((e) => [e.msgId, e])).values()].sort((a, b) => a.at.getTime() - b.at.getTime());
+  let from = byTime.length - 1;
+  while (from > 0 && (byTime[from] as IncomingEvent).at.getTime() - (byTime[from - 1] as IncomingEvent).at.getTime() <= ONE_PIECE_MS) from--;
+  return byTime.slice(Math.max(0, from)).flatMap((e) => e.attachments.filter(isPhotoOrFile));
+}
+
 // --- the action ----------------------------------------------------------------------------------------------------------------
 
 const NO_BUDGET: Bi = { vi: "Tháng này hết phần chi phí AI dành cho chấm bài rồi ạ, nên {{me}} chưa chấm được.", en: "This month's AI budget for marking is used up, so I cannot mark this now." };
@@ -364,7 +393,25 @@ const NO_BUDGET: Bi = { vi: "Tháng này hết phần chi phí AI dành cho ch�
 async function hereRun(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const r = actx.requester;
-  const refs = actx.attachments ?? [];
+  // Whose it is was said: it goes to that family's group at once. A name that fits no group, or several, is said and asked about.
+  const homes = a.student === undefined || r.kind !== "person" ? [] : familyGroups(ctx, r.zaloId, a.student, a.classId);
+  const [home] = homes;
+  let refs = actx.attachments ?? [];
+  if (a.student !== undefined && (a.sentByFamily || refs.length === 0)) {
+    if (home === undefined || homes.length > 1) {
+      const which = homes.map((g) => `“${g.name}”`).join(", ");
+      return home === undefined
+        ? no({ vi: `{{Me}} chưa ở trong nhóm riêng nào của nhà ${a.student} nên chưa lấy được bài ạ.`, en: `I am in no private group of ${a.student}'s family, so I cannot get the work.` }, "chưa ở trong nhóm riêng của bạn này", "được thêm vào nhóm, hoặc gửi ảnh bài vào đây")
+        : no({ vi: `Có ${homes.length} nhóm hợp với tên ${a.student}: ${which}. Nhóm nào ạ?`, en: `${homes.length} groups fit the name ${a.student}: ${which}. Which one?` }, "nhiều nhóm hợp với tên này", "tên nhóm hoặc lớp");
+    }
+    try {
+      refs = await lastWorkIn(ctx, home.id);
+    } catch (err) {
+      ctx.log.warn({ err: msgOf(err) }, "a group's earlier messages not read");
+      return no({ vi: `Zalo chưa cho {{me}} đọc lại tin cũ trong nhóm “${home.name}”, nên {{me}} chưa lấy được bài ạ.`, en: `Zalo did not let me read the earlier messages of “${home.name}”, so I do not have the work yet.` }, "Zalo chưa cho đọc lại tin cũ của nhóm", "thử lại sau, hoặc gửi ảnh bài vào đây");
+    }
+    if (refs.length === 0) return no({ vi: `Hai tuần nay {{me}} không thấy ảnh hay tệp bài nào nhà bạn gửi trong nhóm “${home.name}” ạ.`, en: `I see no photo or file from the family in “${home.name}” in the last two weeks.` }, "không thấy bài nào trong nhóm riêng của bạn này", "ảnh hoặc tệp bài");
+  }
   if (refs.length === 0) return no({ vi: "{{Me}} chưa thấy ảnh hay tệp nào ạ. {{You}} gửi bài vào đây là {{me}} chấm.", en: "I see no photo or PDF. Send the work here and I will mark it." }, "chưa thấy ảnh hay tệp bài nào", "ảnh hoặc tệp PDF của bài");
   if (!budgetLeft(ctx)) return no(NO_BUDGET, "hết chi phí AI chấm bài tháng này");
   const { pages, problems } = await pagesFor(ctx, refs);
@@ -372,8 +419,6 @@ async function hereRun(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
   try {
     if (a.solve) return answersText(await solutionOf(ctx, pages, ""), problems);
     const group = r.kind === "person" ? ctx.directory.group(r.threadId)?.classId : undefined;
-    // Whose it is was said: it goes to that family's group at once. A name that fits no group, or several, is said and asked about.
-    const homes = a.student === undefined || r.kind !== "person" ? [] : familyGroups(ctx, r.zaloId, a.student, a.classId);
     if (a.student !== undefined && homes.length !== 1) problems.push(homes.length === 0 ? { vi: `{{me}} chưa ở trong nhóm riêng nào của nhà ${a.student} nên chưa gửi về được, {{you}} thêm {{me}} vào nhé`, en: `I am in no private group of ${a.student}'s family, so I could not send it there; please add me` } : { vi: `có ${homes.length} nhóm hợp với tên ${a.student}, {{you}} nói rõ lớp để {{me}} gửi về nhé`, en: `${homes.length} groups fit the name ${a.student}; tell me the class and I send it` });
     const out = await mark(ctx, pages, problems, a.classId ?? group, homes.length === 1 ? homes[0] : undefined);
     if (r.kind === "person" && out.forFamily !== undefined && out.images !== undefined) lastOf(ctx).set(r.zaloId, { images: out.images, forFamily: out.forFamily, at: ctx.clock.now().getTime() });
@@ -389,12 +434,13 @@ export const hereAction = staffTool(defineAction({
   id: "grading.here",
   feature: FEATURE_ID,
   description: {
-    vi: "Chấm ngay ảnh hoặc tệp (PDF, Word, bản quét…) người ta vừa gửi hay đang trả lời vào (tới 10 trang) và gửi lại đây ảnh bài đã chấm bút đỏ (nhờ trong nhóm phụ huynh hay nhóm lớp thì bài chấm hiện ngay trong nhóm đó), có đáp án hay không cũng chấm được. Chỉ là chấm giúp: không ghi điểm, không gắn với học sinh nào. Dùng khi nhân viên nhờ “chấm”, “sửa bài này”, “trả ảnh đã chấm về đây”. Không dùng khi họ gửi lại ảnh {{me}} đã chấm để góp ý cách viết, cách chấm: đó là lời dặn. Mỗi bài gọi một lần. solve: true khi họ nhờ giải bài còn trống; classId: lớp, khi họ nói rõ; student: tên học viên của bài, khi họ nói (“chấm bài của Minh”): chấm xong gửi luôn vào nhóm riêng của nhà bạn ấy.",
-    en: "Marks at once the photo or file (PDF, Word, a scan…) just sent or replied to (up to 10 pages) and sends the pages marked in red back here, with or without an answer key. Only a favour: no score is kept and no student is touched. For staff who ask “mark this”, not when they send a page I marked back to comment on how I mark: that is an instruction. Once per piece. solve: true when they ask for a blank exercise to be solved; classId: the class, when they name it; student: whose work it is, when they say so (“mark Minh's work”): once marked it goes straight to that family's private group.",
+    vi: "Chấm ngay ảnh hoặc tệp (PDF, Word, bản quét…) người ta vừa gửi hay đang trả lời vào (tới 10 trang) và gửi lại đây ảnh bài đã chấm bút đỏ (nhờ trong nhóm phụ huynh hay nhóm lớp thì bài chấm hiện ngay trong nhóm đó), có đáp án hay không cũng chấm được. Chỉ là chấm giúp: không ghi điểm, không gắn với học sinh nào. Dùng khi nhân viên nhờ “chấm”, “sửa bài này”, “trả ảnh đã chấm về đây”. Không dùng khi họ gửi lại ảnh {{me}} đã chấm để góp ý cách viết, cách chấm: đó là lời dặn. Mỗi bài gọi một lần. solve: true khi họ nhờ giải bài còn trống; classId: lớp, khi họ nói rõ; student: tên học viên của bài, khi họ nói (“chấm bài của Minh”): chấm xong gửi luôn vào nhóm riêng của nhà bạn ấy; sentByFamily: true khi bài là bài bạn ấy đã nộp trong nhóm riêng chứ không phải ảnh trong đoạn chat này: {{me}} tự lấy bài mới nhất trong nhóm đó ra chấm, kể cả lớp chưa có sách hay đáp án.",
+    en: "Marks at once the photo or file (PDF, Word, a scan…) just sent or replied to (up to 10 pages) and sends the pages marked in red back here, with or without an answer key. Only a favour: no score is kept and no student is touched. For staff who ask “mark this”, not when they send a page I marked back to comment on how I mark: that is an instruction. Once per piece. solve: true when they ask for a blank exercise to be solved; classId: the class, when they name it; student: whose work it is, when they say so (“mark Minh's work”): once marked it goes straight to that family's private group; sentByFamily: true when it is work the student handed in in their private group, not a picture in this chat: I take the latest piece from that group and mark it, also when the class has no book or key.",
   },
   examples: [
     { vi: "chấm bài này rồi trả ảnh về đây cho cô", en: "mark this and send the picture back here" },
     { vi: "giải giúp cô bài này", en: "solve this one for me" },
+    { vi: "bài của Minh lớp B2.2 em tự chấm đi, chưa có đáp án đâu", en: "mark the work Minh in B2.2 handed in yourself, there is no key yet" },
   ],
   readOnly: true,
   reach: "read",

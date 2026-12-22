@@ -328,6 +328,30 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(sentTo(t, "g-khoa")).toEqual([]);
   }, 60_000);
 
+  it("told to mark what a child handed in, takes the last piece from the child's own group, in a class with no key, and sends it back there", async () => {
+    const m = await start(["B", "goed", "True", "saw", "x"]);
+    const { t } = m;
+    t.ai.reply(hears(/bai cua minh/), calls("grading.here", { student: "Minh", classId: CLASS, sentByFamily: true }));
+    // Written before Vinh was listening: only Zalo's own history has them. The older piece and the teacher's picture are not the work.
+    const at = (min: number): Date => new Date(t.clock.now().getTime() - min * 60_000);
+    for (const [i, [who, min]] of ([[MINH.zaloId, 3000], [MINH.zaloId, 100], [MINH.zaloId, 98], [GV, 90]] as const).entries()) {
+      t.channel.addMedia(`cu-${i}`, await pagePhoto(60 + i), "image/jpeg");
+      t.channel.wrote({ threadId: MINH.group, threadKind: "group", senderId: who, msgId: `cu-${i}`, at: at(min), attachments: [photo(`cu-${i}`)] });
+    }
+    await t.say(STAFF_GROUP, GV, "Vinh chấm bài của Minh đi, chưa có đáp án đâu");
+    await t.flush();
+    expect(t.ai.calls.find((c) => isHereRead(c.input))?.input.images).toHaveLength(2);
+    expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("7,5 điểm") as string }]);
+    expect(textsTo(t, STAFF_GROUP).at(-1)).toContain("gửi vào nhóm");
+
+    // Nothing there: he says so, and promises nothing.
+    t.ai.reply(hears(/bai cua an/), calls("grading.here", { student: "An", classId: CLASS, sentByFamily: true }));
+    await t.say(STAFF_GROUP, GV, "Vinh chấm bài của An nhé");
+    await t.flush();
+    expect(textsTo(t, STAFF_GROUP).at(-1)).toContain("không thấy ảnh hay tệp bài nào");
+    expect(pictures(m, AN.group)).toEqual([]);
+  }, 60_000);
+
   it("turns a page lying on its side before he reads it, so that the marks stand upright on it", async () => {
     const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
     w = m;
