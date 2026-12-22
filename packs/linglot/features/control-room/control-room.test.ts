@@ -506,6 +506,7 @@ describe("control-room: fix round 1", () => {
 
   it("without the AI, answers a message it cannot read with one honest line, never a menu of commands", async () => {
     const t = await start();
+    t.ai.failWith(new Error("503 from the provider"));
     await t.say(CONTROL, BQL, "linglot, bạn làm được gì");
     await t.flush();
     expect(textsTo(t, CONTROL)).toEqual([expect.stringContaining("Em đang bị lỗi")]);
@@ -592,6 +593,7 @@ describe("control-room: fix round 1", () => {
 
   it("gives an ordinary member asking 'Linglot help' an answer, not the refusal", async () => {
     const t = await start();
+    t.ai.failWith(new Error("503 from the provider"));
     await t.say(CONTROL, OUTSIDER, "Linglot help");
     await t.flush();
     const replies = textsTo(t, CONTROL);
