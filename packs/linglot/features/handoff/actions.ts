@@ -45,6 +45,14 @@ const REPLY: Record<Exclude<NoticeKindArg, "question">, string> = {
   dispute: "noticed-dispute",
 };
 
+/** The class's list may not be in yet: the class of the family's own confirmed group is enough to know which teacher to tell. */
+function ownClassOf(ctx: Ctx, r: { threadId: string; zaloId: string }): { classId: string } | undefined {
+  const g = ctx.directory.group(r.threadId);
+  if (g?.confirmed !== true || (g.kind !== "private" && g.kind !== "one_to_one") || g.classId === undefined) return undefined;
+  if (ctx.directory.rolesOf(r.zaloId).some((x) => STAFF_ROLES.has(x.role))) return undefined;
+  return { classId: g.classId };
+}
+
 /**
  * What a family tells Vinh in its own group: recorded, the class's teachers told in their group. A child who is ill
  * is wished well and no longer reminded of homework until a teacher says they are back (BS-1 §14; not in trial mode: a
@@ -56,17 +64,24 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
   const ctx = needCtx(actx);
   const r = actx.requester;
   if (r.kind !== "person") return {};
-  const child = ctx.pack.families.childOf(r.threadId);
   // Only in the family's own confirmed group: the child comes from the group, never from the words.
-  if (!child) return {};
+  const child: { classId: string; studentId?: string } | undefined = ctx.pack.families.childOf(r.threadId) ?? ownClassOf(ctx, r);
+  if (!child) {
+    const kind = ctx.directory.group(r.threadId)?.kind;
+    if (kind !== "private" && kind !== "one_to_one") return {}; // never in a class's main group
+    return notDone(
+      { vi: "{{Me}} chưa biết nhóm này của bạn nào nên chưa chuyển lời được ạ. Con tên gì, học lớp nào ạ?", en: "I do not know whose group this is yet, so I could not pass it on. What is the child's name and class?" },
+      { why: "chưa biết nhóm này của học viên nào, chưa báo được cho ai", need: "tên và lớp của con" },
+    );
+  }
   const now = ctx.clock.now();
   const s = ctx.settings.get<HandoffSettings>(child.classId);
-  const notice = ctx.pack.notices.add({ kind: a.kind, threadId: r.threadId, studentId: child.studentId, classId: child.classId, senderId: r.zaloId, text: a.text, at: now });
+  const notice = ctx.pack.notices.add({ kind: a.kind, threadId: r.threadId, ...(child.studentId !== undefined ? { studentId: child.studentId } : {}), classId: child.classId, senderId: r.zaloId, text: a.text, at: now });
   if (a.kind === "absence" || a.kind === "excuse") {
     const sick = a.sick ?? saysSick(a.text);
-    const paused = sick && actx.mode !== "shadow";
-    if (paused) ctx.pack.families.pauseUntilBack(child.studentId, "handoff", "sick");
-    const name = ctx.pack.students.get(child.studentId)?.name ?? "";
+    const paused = sick && child.studentId !== undefined && actx.mode !== "shadow";
+    if (paused && child.studentId !== undefined) ctx.pack.families.pauseUntilBack(child.studentId, "handoff", "sick");
+    const name = child.studentId === undefined ? "" : (ctx.pack.students.get(child.studentId)?.name ?? "");
     const told = ctx.templates.both("notice", {
       what: WHAT[a.kind],
       where: whereOf(ctx, r.threadId, child.classId, child.studentId),
@@ -91,7 +106,7 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
       });
     }
     if (reached) tellPeople(ctx, { key: `handoff:notice:${child.classId}:${notice.id}`, classId: child.classId, to: recipients, text: told, place: routed.length > 0 ? "teachers" : "operations" });
-    if (sick) return biMessage(ctx.templates.both("noticed-sick", { name: name.trim().split(/\s+/u).at(-1) ?? "", teachers: routed.length > 0, centre: reached && routed.length === 0 }));
+    if (sick) return biMessage(ctx.templates.both("noticed-sick", { name: name.trim().split(/\s+/u).at(-1) ?? "", unnamed: name.trim() === "", teachers: routed.length > 0, centre: reached && routed.length === 0 }));
     if (!reached) return biMessage(ctx.templates.both("noticed-recorded", {}));
     return biMessage(ctx.templates.both(routed.length > 0 ? REPLY[a.kind] : "noticed-centre", {}));
   }
@@ -106,7 +121,7 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
     classId: child.classId,
     text: a.text,
     lastMessages: lastMessagesOf(ctx, r.threadId, s.contextMessages, now),
-    studentId: child.studentId,
+    ...(child.studentId !== undefined ? { studentId: child.studentId } : {}),
     what: WHAT[a.kind],
     sourceKey: `notice:${notice.id}`,
   });

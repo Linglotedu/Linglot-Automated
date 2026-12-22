@@ -300,6 +300,23 @@ describe("family.notice", () => {
     expect(alerts).toContain("handoff:nobody:B1.1");
   });
 
+  it("passes a family's words on by the class of their group when the class's list is not in, and says what is missing without a class", async () => {
+    const { t } = await start();
+    const d = t.bot.services.directory;
+    const person = { source: "person" as const, detail: "test", at: t.clock.now() };
+    for (const [g, classId] of [["g-no-list", CLASS], ["g-no-class", undefined]] as const) {
+      d.upsertGroup({ zaloId: g, name: g, memberCount: 3 });
+      d.classifyGroup(g, { kind: "private", ...(classId !== undefined ? { classId } : {}), confidence: 1, evidence: person });
+      d.setMemberRole(g, PARENT, { role: "ph", confidence: 1, evidence: person });
+    }
+    const text = "Tuần này con thi học kì chắc không làm hết bài được ạ.";
+    expect((await run(t, "family.notice", PARENT, "g-no-list", { kind: "excuse", text })).messageVi).toContain("thầy cô");
+    expect((await run(t, "family.notice", PARENT, "g-no-list", { kind: "absence", text: "Con ốm, tối nay xin nghỉ ạ.", sick: true })).messageVi).toContain("Con nghỉ ngơi");
+    await t.flush();
+    expect(textsTo(t, GV).join("\n")).toContain(text);
+    expect((await run(t, "family.notice", PARENT, "g-no-class", { kind: "excuse", text })).result?.data).toMatchObject({ ok: false });
+  });
+
   it("tells the operations group when nobody holds a role yet", async () => {
     const { t } = await start();
     t.bot.services.directory.revokeRole(BQL, "bql");

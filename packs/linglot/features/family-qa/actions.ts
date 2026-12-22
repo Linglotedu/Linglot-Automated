@@ -3,7 +3,7 @@ import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type PermissionRule } from "@linglot/core";
 import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
-import { staffTool } from "../../src/coping.js";
+import { notDone, staffTool } from "../../src/coping.js";
 import { familyAnswerFromNotes } from "../../src/conversation/notes.js";
 import { levelOf } from "../../src/domain/classes.js";
 import { findStudent } from "../../src/student-person.js";
@@ -59,7 +59,13 @@ function aboutChild(actx: ActionCtx, build: (ctx: Ctx, c: Child) => Answer): Act
   if (place.kind === "family") {
     return answered(ctx, build(ctx, place.child));
   }
-  return isStaff(ctx, r.zaloId) ? biMessage(ASK_STAFF_FORM) : {};
+  if (isStaff(ctx, r.zaloId)) return biMessage(ASK_STAFF_FORM);
+  const kind = ctx.directory.group(r.threadId)?.kind;
+  if (kind !== "private" && kind !== "one_to_one") return {};
+  return notDone(
+    { vi: "Dạ {{me}} chưa thấy thông tin này của con ạ.", en: "I do not have this about your child yet." },
+    { why: "lớp chưa có danh sách học viên nên chưa có thông tin riêng của con", need: "thầy cô trả lời: chuyển câu hỏi bằng family.notice, kind question" },
+  );
 }
 
 /**
