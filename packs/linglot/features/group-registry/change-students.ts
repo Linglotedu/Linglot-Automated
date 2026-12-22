@@ -1,5 +1,5 @@
 import { foldVi, normalizeVi, vnParts } from "@linglot/core";
-import { isLeftTitle, LEFT_TITLE, listPlace, parseDanhSach, type RosterEntry } from "../../src/roster/danh-sach.js";
+import { isLeft, isLeftTitle, LEFT_TITLE, listPlace, parseDanhSach, type RosterEntry } from "../../src/roster/danh-sach.js";
 import { a1Of, parseA1, type SheetStep } from "../../src/sheets/client.js";
 import { troubleOf, type SheetTrouble } from "../../src/sheets/errors.js";
 import type { StudentRecord } from "../../src/students.js";
@@ -9,7 +9,7 @@ import { applyChange, FEATURE_ID, type Ctx } from "./engine.js";
  * Somebody of the management says who left a class and who joined it: the class changes at once, and so does the DANH SÁCH tab of its
  * file, which is read again every day and would otherwise bring the old list back. A leaver's whole row, attendance and all, goes below
  * the list, a few empty rows down under "HỌC SINH ĐÃ NGHỈ", marked "(nghỉ từ 22/12)"; a new name goes on the first free row under the
- * list; the list is numbered again.
+ * list; the list is numbered again. Somebody marked as gone who still stands among the others goes down with them.
  */
 
 const LIST = "danh sach";
@@ -28,7 +28,7 @@ export function planList(tab: string[][], formulas: ReadonlySet<string>, here: r
   // The tab as it is after each step, so that the next one finds its rows.
   const rows = tab.map((r) => [...r]);
   const col = at.column;
-  const ours = new Set([...here.map((s) => s.name), ...join].map(normalizeVi));
+  const ours = new Set([...here.map((s) => s.name), ...leave.map((s) => s.name), ...join].map(normalizeVi));
   const list = (): RosterEntry[] => parseDanhSach(rows).filter((e) => ours.has(normalizeVi(e.name)));
   const name = (row: number): string => rows[row - 1]?.[col] ?? "";
   const move = (row: number, to: number): void => {
@@ -53,15 +53,12 @@ export function planList(tab: string[][], formulas: ReadonlySet<string>, here: r
   const title = (): number => rows.findIndex((r, i) => i > at.header && isLeftTitle(r[col] ?? "")) + 1;
   const end = (): number => list().reduce((n, e) => Math.max(n, e.row), at.header + 1);
 
-  for (const s of leave) {
-    const e = list().find((x) => normalizeVi(x.name) === normalizeVi(s.name));
-    if (e === undefined) {
-      plan.missing.push(s.name);
-      continue;
-    }
+  const goneRow = (who: string): number => rows.findIndex((r, i) => i > at.header && foldVi(r[col] ?? "").startsWith(`${foldVi(who)} (nghi tu`)) + 1;
+  /** The row goes below the list, under `said`. */
+  const down = (from: number, said: string): void => {
     if (title() === 0) {
       let last = rows.length;
-      while (last > e.row && !used(rows[last - 1])) last--;
+      while (last > from && !used(rows[last - 1])) last--;
       // One empty row more than needed, so the last leaver never stands on the very edge of the tab.
       insert(last + 1, GAP + 2);
       set(last + GAP + 1, col, LEFT_TITLE);
@@ -69,14 +66,29 @@ export function planList(tab: string[][], formulas: ReadonlySet<string>, here: r
     let to = title();
     while (name(to + 1) !== "") to++;
     // Taken out from above, everything below comes up by one: the row after the last leaver is then `to`.
-    move(e.row, to);
-    set(to, col, `${e.name} (nghỉ từ ${day})`);
+    move(from, to);
+    if (name(to) !== said) set(to, col, said);
     if (numbered) set(to, numbers, "");
+  };
+  /** The first one marked as gone who still stands in the list. */
+  const among = (): number => {
+    for (let row = at.header + 2, empty = 0; row <= rows.length && empty < 2 && !isLeftTitle(name(row)); row++) {
+      empty = name(row).trim() === "" ? empty + 1 : 0;
+      if (isLeft(name(row))) return row;
+    }
+    return 0;
+  };
+
+  for (const s of leave) {
+    const e = list().find((x) => normalizeVi(x.name) === normalizeVi(s.name));
+    if (e !== undefined) down(e.row, `${e.name} (nghỉ từ ${day})`);
+    else if (goneRow(s.name) === 0) plan.missing.push(s.name);
   }
+  for (let row = among(); row > 0; row = among()) down(row, name(row));
   for (const who of join) {
     let row = end() + 1;
     // Back again: their own row is still there.
-    const own = rows.findIndex((r, i) => i > at.header && foldVi(r[col] ?? "").startsWith(`${foldVi(who)} (nghi tu`)) + 1;
+    const own = goneRow(who);
     if (own > 0) {
       if (own < row) row = own;
       else move(own, row);
@@ -113,7 +125,7 @@ export async function changeStudents(ctx: Ctx, classId: string, leave: readonly 
     moved: before.flatMap((s) => (s.active && !leave.some((x) => x.id === s.id) && plan.rowOf.has(normalizeVi(s.name)) ? [{ id: s.id, row: plan.rowOf.get(normalizeVi(s.name)) as number }] : [])),
     renamed: [], duplicates: [],
     added: join.filter((name) => !back.some((s) => normalizeVi(s.name) === normalizeVi(name))).map((name) => ({ name, row: plan.rowOf.get(normalizeVi(name)) ?? 999 })),
-    removed: leave.map((s) => ({ id: s.id, name: s.name })),
+    removed: leave.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name })),
   });
   return { left: leave.map((s) => s.name), joined: [...join], count: ctx.pack.students.list(classId).length, ...(file !== undefined ? { file } : {}), missing: plan.missing };
 }

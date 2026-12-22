@@ -4,7 +4,7 @@ import { biMessage, defineAction, normalizeVi, type ActionCtx, type ActionResult
 import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { decides, notDone, saidBy, staffTool } from "../../src/coping.js";
-import { findStudent } from "../../src/student-person.js";
+import { findStudent, studentAmong } from "../../src/student-person.js";
 import type { StudentRecord } from "../../src/students.js";
 import { seesAllClasses } from "../../src/visible-classes.js";
 import { changeStudents } from "./change-students.js";
@@ -131,8 +131,8 @@ const changeStudentsAction = staffTool(defineAction({
   id: "registry.changeStudents",
   feature: FEATURE_ID,
   description: {
-    vi: "Bạn nào nghỉ hẳn khỏi lớp, bạn nào mới vào lớp: đổi danh sách học viên của lớp, sửa luôn tab DANH SÁCH trong file Google Sheets của lớp. Nói bạn nào quay lại học thì để ở join. Chỉ nghỉ một buổi hay xin hoãn thì không phải việc này. classId: mã lớp; leave: tên các bạn nghỉ hẳn; join: tên các bạn vào lớp.",
-    en: "Who left a class for good and who joined it: changes the class's student list and the DANH SÁCH tab of its Google Sheet with it. Somebody who comes back goes in join. Not for one missed lesson. classId: the class code; leave: who left; join: who joined.",
+    vi: "Bạn nào nghỉ hẳn khỏi lớp, bạn nào mới vào lớp: đổi danh sách học viên của lớp, sửa luôn tab DANH SÁCH trong file Google Sheets của lớp. Nói bạn nào quay lại học thì để ở join. Chỉ nghỉ một buổi hay xin hoãn thì không phải việc này. classId: mã lớp; leave: tên các bạn nghỉ hẳn (bạn nghỉ từ trước mà trong file còn nằm giữa danh sách thì cũng gọi để chuyển xuống cuối); join: tên các bạn vào lớp.",
+    en: "Who left a class for good and who joined it: changes the class's student list and the DANH SÁCH tab of its Google Sheet with it. Somebody who comes back goes in join. Not for one missed lesson. classId: the class code; leave: who left (also somebody who left before and still stands among the others in the file, to move them to the bottom); join: who joined.",
   },
   examples: [{ vi: "lớp B1.9 bạn An với bạn Minh nghỉ luôn từ hôm nay, thêm mới bạn Gia Hân", en: "An and Minh have left B1.9 for good as of today, add Gia Hân" }, { vi: "Khôi vào lớp B2.2 từ 22/12 nhé", en: "Khôi joins B2.2 from 22/12" }],
   args: z.object({ classId: zSaidClass, leave: z.array(z.string().min(1).max(100)).max(40).default([]), join: z.array(z.string().min(2).max(100)).max(40).default([]), nonce }),
@@ -149,7 +149,10 @@ const changeStudentsAction = staffTool(defineAction({
     const out = await exclusive(ctx, `roster:${a.classId}`, busy, async (): Promise<ActionResult> => {
       const leave: StudentRecord[] = [];
       for (const name of a.leave) {
-        const f = findStudent(ctx, a.classId, name);
+        const now = findStudent(ctx, a.classId, name);
+        // Somebody who left before: their row in the file may still stand among the others.
+        const gone = now.ok ? now : studentAmong(ctx, ctx.pack.students.list(a.classId, { includeInactive: true }).filter((s) => !s.active), name);
+        const f = gone.ok ? gone : now;
         // One name that is not clear: nobody is moved, or half of what was said would be done.
         if (!f.ok) return f.result;
         if (!leave.some((s) => s.id === f.student.id)) leave.push(f.student);

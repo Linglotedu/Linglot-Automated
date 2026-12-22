@@ -62,6 +62,22 @@ describe("who left and who joined", () => {
     expect(parseDanhSach(sheets.sheets.s1?.[LIST] ?? []).map((e) => e.name)).toEqual(["Ngô Gia Hân", "Tổng"]);
   });
 
+  it("takes those marked as gone earlier, still standing among the others, to the bottom too", async () => {
+    const { sheets, names, run } = await start();
+    // They left while the file could not be changed; somebody then marked them where they stood.
+    sheets.failing = new Error("down");
+    await run("registry.changeStudents", { leave: ["Đức Minh", "Bảo An"] });
+    sheets.failing = undefined;
+    const tab = sheets.sheets.s1?.[LIST] as string[][];
+    for (const r of [3, 4]) (tab[r] as string[])[1] += " (nghỉ từ 20/12)";
+    const out = await run("registry.changeStudents", { leave: ["Đức Minh", "Bảo An"] });
+    expect(out.messageVi).toContain("Giờ lớp có 1 bạn");
+    expect(names()).toEqual(["Phạm Gia Khôi"]);
+    const rows = sheets.sheets.s1?.[LIST] as string[][];
+    expect(rows[3]?.slice(0, 2)).toEqual(["1", "Phạm Gia Khôi"]);
+    expect(rows.slice(-4)).toEqual([["", "HỌC SINH ĐÃ NGHỈ"], ["", "Đỗ Đức Minh (nghỉ từ 20/12)", "ok", "no"], ["", "Lê Bảo An (nghỉ từ 20/12)", "ok", "ok"], []]);
+  });
+
   it("brings a student back with everything on file", async () => {
     const { t, sheets, names, run } = await start();
     const id = t.bot.services.db.prepare("SELECT id FROM p_linglot_students WHERE name = 'Lê Bảo An'").get();

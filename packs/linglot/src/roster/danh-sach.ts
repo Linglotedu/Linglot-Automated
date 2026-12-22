@@ -8,6 +8,7 @@ const NOT_A_NAME = /^[\d\s.,/\-:]*$/u;
 const JOIN_NOTE = /^vao tu\b/u;
 /** The mark of somebody who left ("Nguyễn An (nghỉ từ 22/12)"): the row stays, the person is no student of the class any more. */
 const LEFT = /\(nghi tu\b/u;
+export const isLeft = (cell: string): boolean => LEFT.test(foldVi(cell));
 
 /** The line over those who left, below the list. */
 export const LEFT_TITLE = "HỌC SINH ĐÃ NGHỈ";
@@ -40,7 +41,7 @@ export function parseDanhSach(rows: string[][]): RosterEntry[] {
     }
     if (isLeftTitle(cell)) break;
     empty = 0;
-    if (NOT_A_NAME.test(cell) || JOIN_NOTE.test(foldVi(cell)) || LEFT.test(foldVi(cell))) continue;
+    if (NOT_A_NAME.test(cell) || JOIN_NOTE.test(foldVi(cell)) || isLeft(cell)) continue;
     out.push({ name: cell, row: r + 1 });
   }
   return out;
