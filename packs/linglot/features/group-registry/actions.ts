@@ -170,8 +170,8 @@ const changeStudentsAction = staffTool(defineAction({
       const part = (n: string[], vi: string): string[] => (n.length > 0 ? [`${vi} ${n.join(", ")}`] : []);
       return {
         ...biMessage({
-          vi: `Lớp ${a.classId}: ${[...part(r.left, "đã cho nghỉ"), ...part(r.joined, "đã thêm")].join("; ")}. Giờ lớp có ${r.count} bạn. ${fileVi}${r.file === "changed" && r.missing.length > 0 ? ` Riêng ${r.missing.join(", ")} {{me}} chưa sửa được trong tab đó, {{you}} xem giúp {{me}}.` : ""}`,
-          en: `${a.classId}: ${[...part(r.left, "removed"), ...part(r.joined, "added")].join("; ")}. The class now has ${r.count} students. ${fileEn}${r.file === "changed" && r.missing.length > 0 ? ` In that tab I could not change ${r.missing.join(", ")}; please have a look.` : ""}`,
+          vi: `Lớp ${a.classId}: ${[...part(r.left, "đã cho nghỉ"), ...part(r.joined, "đã thêm")].join("; ")}. Giờ lớp có ${r.count} bạn. ${fileVi}${r.file === "changed" && r.left.length > 0 ? " Bạn nghỉ {{me}} chuyển xuống cuối tab, có ghi ngày nghỉ." : ""}${r.file === "changed" && r.missing.length > 0 ? ` Riêng ${r.missing.join(", ")} {{me}} chưa sửa được trong tab đó, {{you}} xem giúp {{me}}.` : ""}`,
+          en: `${a.classId}: ${[...part(r.left, "removed"), ...part(r.joined, "added")].join("; ")}. The class now has ${r.count} students. ${fileEn}${r.file === "changed" && r.left.length > 0 ? " Those who left are at the bottom of the tab, with the date." : ""}${r.file === "changed" && r.missing.length > 0 ? ` In that tab I could not change ${r.missing.join(", ")}; please have a look.` : ""}`,
         }),
         data: { ...r, file: fileVi.replaceAll("{{me}}", "em").replaceAll("{{Me}}", "Em"), ...(already.length > 0 ? { already } : {}) },
       };

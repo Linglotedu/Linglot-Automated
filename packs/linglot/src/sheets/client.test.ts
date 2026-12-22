@@ -41,6 +41,25 @@ describe("GoogleSheetsClient", () => {
     expect(g.calls()[1]?.url).toBe(`https://sheets.googleapis.com/v4/spreadsheets/sheet-b2-2/values/${encodeURIComponent("'THỐNG KÊ BÀI TẬP'")}?majorDimension=ROWS&valueRenderOption=UNFORMATTED_VALUE`);
   });
 
+  it("moves rows, adds empty ones and sets cells in one request, counting as Google does", async () => {
+    const g = fakeGoogle();
+    await client(g).arrange("sheet-b2-2", "THỐNG KÊ BÀI TẬP", [{ op: "insert", row: 9, count: 5 }, { op: "insert", row: 7, count: 1, like: true }, { op: "move", row: 4, to: 12 }, { op: "move", row: 12, to: 6 }, { op: "set", a1: "B12", value: "x" }, { op: "set", a1: "A4", value: 1 }]);
+    const sent = g.calls().filter((c) => c.method === "POST");
+    expect(sent).toHaveLength(1);
+    const rows = (startIndex: number, endIndex: number): object => ({ sheetId: 77, dimension: "ROWS", startIndex, endIndex });
+    expect((sent[0]?.body as { requests: object[] }).requests).toMatchObject([
+      { insertDimension: { range: rows(8, 13), inheritFromBefore: true } },
+      { updateCells: { range: { startRowIndex: 8, endRowIndex: 13 } } },
+      { insertDimension: { range: rows(6, 7) } },
+      { copyPaste: { source: { startRowIndex: 5, endRowIndex: 6 }, destination: { startRowIndex: 6, endRowIndex: 7 }, pasteType: "PASTE_FORMAT" } },
+      { copyPaste: { source: { startRowIndex: 5, endRowIndex: 6 }, pasteType: "PASTE_DATA_VALIDATION" } },
+      { moveDimension: { source: rows(3, 4), destinationIndex: 12 } },
+      { moveDimension: { source: rows(11, 12), destinationIndex: 5 } },
+      { updateCells: { rows: [{ values: [{ userEnteredValue: { stringValue: "x" } }] }] } },
+      { updateCells: { rows: [{ values: [{ userEnteredValue: { numberValue: 1 } }] }] } },
+    ]);
+  });
+
   it("writes text as RAW and numbers as numbers with the 0.0# format", async () => {
     const g = fakeGoogle();
     await client(g).write("sheet-b2-2", "THỐNG KÊ BÀI TẬP", [

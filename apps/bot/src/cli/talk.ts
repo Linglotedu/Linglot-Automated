@@ -109,7 +109,11 @@ export const talk: Command = async (env, { flags, dataDir }) => {
   const readOnly = ((url: string | URL | Request, init?: RequestInit) => {
     const at = new URL(url instanceof Request ? url.url : url);
     const reads = (at.hostname === "sheets.googleapis.com" && (init?.method ?? "GET") === "GET") || at.hostname === "oauth2.googleapis.com";
-    if (at.pathname.endsWith("/values:batchUpdate")) return Promise.resolve(new Response("{}"));
+    if (at.pathname.endsWith(":batchUpdate")) {
+      // A change to a class file goes nowhere; what it would have been is shown.
+      if (typeof init?.body === "string") env.out(`  (file, chưa ghi) ${init.body}`);
+      return Promise.resolve(new Response("{}"));
+    }
     return reads ? env.fetchImpl(url, init) : at.hostname.endsWith("googleapis.com") ? Promise.reject(new Error("talk: a class file is only read")) : Promise.resolve(new Response(null, { headers: { date: env.clock.now().toUTCString() } }));
   }) as typeof fetch;
   const tb = await createTestBot({

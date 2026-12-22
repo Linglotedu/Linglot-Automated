@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { foldVi, vnDate, vnParts, type AlertEvent, type Clock, type Db, type Mode } from "@linglot/core";
 import type { ClassStore } from "../domain/classes.js";
-import { a1Of, lastUsedRow, parseA1, type SheetCell, type SheetsPort } from "./client.js";
+import { a1Of, lastUsedRow, parseA1, type SheetCell, type SheetsPort, type SheetStep } from "./client.js";
 
 /** A block the bot owns in a class sheet, recognised by its header cell (its first column, A unless `col` says otherwise). */
 export type SheetBlock = {
@@ -264,6 +264,26 @@ export class ClassSheets {
         this.store(classId, sheetId, title, EDIT, { kind: "cells", tab: title, cells: put, was: todo.map((c) => ({ a1: c.a1, value: c.was })) }, feature, "done", { attempted: true });
       }
       return { state: "done", tab: title, changed: todo.map((c) => ({ cell: c.a1, was: c.was, now: String(c.value) })), formulas: now.filter((c) => fixed.has(c.a1)).map((c) => c.a1) };
+    });
+  }
+
+  /**
+   * Rearranges a tab as a colleague told him to: `plan` gets the tab as it is now and gives the steps. Rows stand elsewhere afterwards,
+   * so an earlier edit can no longer be put back by its address. A failure to reach Google is thrown.
+   */
+  arrange(classId: string, tab: string, plan: (rows: string[][], formulas: Set<string>) => SheetStep[], feature: string): Promise<"done" | "no-tab" | "not-allowed"> {
+    const sheetId = this.o.classes.get(classId)?.sheetId;
+    if (sheetId === undefined || sheetId === "") return Promise.resolve("no-tab");
+    return this.alone(sheetId, async () => {
+      const title = await this.tabTitle(sheetId, tab);
+      if (title === undefined) return "no-tab";
+      if (!this.mayWrite(classId, title)) return "not-allowed";
+      const steps = plan(await this.o.port.read(sheetId, title), await this.o.port.formulas(sheetId, title));
+      if (steps.length > 0) {
+        await this.o.port.arrange(sheetId, title, steps);
+        this.store(classId, sheetId, title, EDIT, { kind: "cells", tab: title, cells: [] }, feature, "done", { attempted: true });
+      }
+      return "done";
     });
   }
 

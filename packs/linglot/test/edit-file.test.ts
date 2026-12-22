@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { vnDate, type CommandOutcome } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, StudentStore } from "../src/index.js";
+import { ClassStore, createLinglotPack, parseDanhSach, StudentStore } from "../src/index.js";
 import { FakeSheets } from "./fixtures/fake-sheets.js";
 
 /** The management says who left and who joined, or which cell to change: the class and its Google Sheet change with it. */
@@ -51,9 +51,15 @@ describe("who left and who joined", () => {
     expect(out.messageVi).toContain("Giờ lớp có 2 bạn");
     expect(out.messageVi).toContain("sửa luôn trong tab danh sách");
     expect(names()).toEqual(["Phạm Gia Khôi", "Ngô Gia Hân"]);
-    const rows = sheets.sheets.s1?.[LIST] as string[][];
-    expect(rows.slice(3, 7)).toEqual([["1", "Đỗ Đức Minh (nghỉ từ 22/12)", "ok", "no"], ["2", "Lê Bảo An (nghỉ từ 22/12)", "ok", "ok"], ["3", "Phạm Gia Khôi", "ok", "ok"], ["4", "Ngô Gia Hân", "FALSE"]]);
-    expect(rows[8]).toEqual(["", "Tổng", "=COUNTA(C4:C6)"]);
+    expect(out.messageVi).toContain("cuối tab");
+    expect(sheets.sheets.s1?.[LIST]?.slice(3)).toEqual([
+      ["1", "Phạm Gia Khôi", "ok", "ok"], ["2", "Ngô Gia Hân", "FALSE"], [], ["", "Tổng", "=COUNTA(C4:C6)"],
+      [], [], [], ["", "HỌC SINH ĐÃ NGHỈ"], ["", "Đỗ Đức Minh (nghỉ từ 22/12)", "ok", "no"], ["", "Lê Bảo An (nghỉ từ 22/12)", "ok", "ok"], [],
+    ]);
+    // The next one goes under them, and the file read again has none of them ("Tổng" is told apart later, by the import).
+    await run("registry.changeStudents", { leave: ["Gia Khôi"] });
+    expect(sheets.sheets.s1?.[LIST]?.slice(-3)).toEqual([["", "Lê Bảo An (nghỉ từ 22/12)", "ok", "ok"], ["", "Phạm Gia Khôi (nghỉ từ 22/12)", "ok", "ok"], []]);
+    expect(parseDanhSach(sheets.sheets.s1?.[LIST] ?? []).map((e) => e.name)).toEqual(["Ngô Gia Hân", "Tổng"]);
   });
 
   it("brings a student back with everything on file", async () => {
@@ -63,7 +69,16 @@ describe("who left and who joined", () => {
     await run("registry.changeStudents", { join: ["Lê Bảo An"] });
     expect(names()).toContain("Lê Bảo An");
     expect(t.bot.services.db.prepare("SELECT id FROM p_linglot_students WHERE name = 'Lê Bảo An'").all()).toEqual([id]);
-    expect((sheets.sheets.s1?.[LIST] as string[][])[4]?.[1]).toBe("Lê Bảo An");
+    expect((sheets.sheets.s1?.[LIST] as string[][])[5]).toEqual(["3", "Lê Bảo An", "ok", "ok"]);
+  });
+
+  it("adds a row when the list has none free, and cannot put back a cell whose row has moved", async () => {
+    const { sheets, run } = await start();
+    await run("sheet.edit", { tab: "danh sách", cells: [{ cell: "D4", value: "ok" }] });
+    await run("registry.changeStudents", { join: ["Ngô Gia Hân", "Vũ Hà My", "Bùi Hải Yến"] });
+    expect(sheets.sheets.s1?.[LIST]?.slice(6, 10).map((r) => r.slice(0, 2))).toEqual([["4", "Ngô Gia Hân"], ["5", "Vũ Hà My"], ["6", "Bùi Hải Yến"], ["", "Tổng"]]);
+    expect((await run("sheet.edit", { undo: true })).result?.data).toMatchObject({ ok: false });
+    expect(sheets.sheets.s1?.[LIST]?.[3]?.[3]).toBe("ok");
   });
 
   it("moves nobody when one name is not clear, and says so when the file cannot be changed", async () => {

@@ -3,6 +3,12 @@ import { refusedWith } from "./errors.js";
 /** One cell to write, by its A1 address in a tab ("B11"). */
 export type SheetCell = { a1: string; value: string | number };
 
+/** One step in rearranging a tab; rows are 1-based and as they stand once the steps before it are done. */
+export type SheetStep =
+  | { op: "move"; row: number; /** The row it stands in afterwards. */ to: number }
+  | { op: "insert"; /** The first new row. */ row: number; count: number; /** With the look and the tick boxes of the row above, for one more line of a list. */ like?: boolean }
+  | { op: "set"; a1: string; value: string | number };
+
 /** What the pack needs from a spreadsheet store. `GoogleSheetsClient` is the real one; tests use `FakeSheets`. */
 export interface SheetsPort {
   /** The titles of the spreadsheet's tabs, in order. */
@@ -13,6 +19,8 @@ export interface SheetsPort {
   write(sheetId: string, tab: string, cells: SheetCell[]): Promise<void>;
   /** The same as a person typing: a number is a number and TRUE a tick, each shown the way the cell shows them; the rest is text. */
   type(sheetId: string, tab: string, cells: SheetCell[]): Promise<void>;
+  /** Moves whole rows with all they hold, adds empty rows and sets cells: everything together, or nothing. */
+  arrange(sheetId: string, tab: string, steps: SheetStep[]): Promise<void>;
   /** The addresses of the cells that work their value out by a formula. */
   formulas(sheetId: string, tab: string): Promise<Set<string>>;
   /** Adds rows below the last used row of the tab; returns the 1-based row of the first one. */
@@ -111,6 +119,12 @@ export class GoogleSheetsClient implements SheetsPort {
     return map;
   }
 
+  private async gid(sheetId: string, tab: string): Promise<number> {
+    const gid = (this.gids.get(sheetId) ?? (await this.meta(sheetId))).get(tab);
+    if (gid === undefined) throw new Error(`Bảng tính không có tab "${tab}" / The spreadsheet has no tab "${tab}"`);
+    return gid;
+  }
+
   async tabs(sheetId: string): Promise<string[]> {
     return [...(await this.meta(sheetId)).keys()];
   }
@@ -131,8 +145,7 @@ export class GoogleSheetsClient implements SheetsPort {
       });
     }
     if (numbers.length > 0) {
-      const gid = (this.gids.get(sheetId) ?? (await this.meta(sheetId))).get(tab);
-      if (gid === undefined) throw new Error(`Bảng tính không có tab "${tab}" / The spreadsheet has no tab "${tab}"`);
+      const gid = await this.gid(sheetId, tab);
       await this.call(`${SHEETS}/${encodeURIComponent(sheetId)}:batchUpdate`, {
         requests: numbers.map((c) => {
           const { row, col } = parseA1(c.a1);
@@ -152,6 +165,40 @@ export class GoogleSheetsClient implements SheetsPort {
     await this.call(`${SHEETS}/${encodeURIComponent(sheetId)}/values:batchUpdate`, {
       valueInputOption: "RAW",
       data: cells.map((c) => ({ range: `${quoted(tab)}!${c.a1}`, values: [[typed(c.value)]] })),
+    });
+  }
+
+  async arrange(sheetId: string, tab: string, steps: SheetStep[]): Promise<void> {
+    const gid = await this.gid(sheetId, tab);
+    const rows = (from: number, count: number): object => ({ sheetId: gid, dimension: "ROWS", startIndex: from - 1, endIndex: from - 1 + count });
+    await this.call(`${SHEETS}/${encodeURIComponent(sheetId)}:batchUpdate`, {
+      requests: steps.flatMap((s): object[] => {
+        // Google counts the place to move to before the row is taken out.
+        if (s.op === "move") return s.row === s.to ? [] : [{ moveDimension: { source: rows(s.row, 1), destinationIndex: s.to > s.row ? s.to : s.to - 1 } }];
+        if (s.op === "insert" && s.like === true) {
+          const area = (start: number, count: number): object => ({ sheetId: gid, startRowIndex: start - 1, endRowIndex: start - 1 + count });
+          return [
+            { insertDimension: { range: rows(s.row, s.count), inheritFromBefore: true } },
+            ...["PASTE_FORMAT", "PASTE_DATA_VALIDATION"].map((pasteType) => ({ copyPaste: { source: area(s.row - 1, 1), destination: area(s.row, s.count), pasteType } })),
+          ];
+        }
+        // New rows may take over the look and the tick boxes of the row above: these are to be empty.
+        if (s.op === "insert") {
+          return [
+            { insertDimension: { range: rows(s.row, s.count), inheritFromBefore: true } },
+            { updateCells: { range: { sheetId: gid, startRowIndex: s.row - 1, endRowIndex: s.row - 1 + s.count }, fields: "userEnteredValue,userEnteredFormat,dataValidation" } },
+          ];
+        }
+        const { row, col } = parseA1(s.a1);
+        const value = typeof s.value === "number" ? { numberValue: s.value } : { stringValue: s.value };
+        return [{
+          updateCells: {
+            range: { sheetId: gid, startRowIndex: row - 1, endRowIndex: row, startColumnIndex: col - 1, endColumnIndex: col },
+            rows: [{ values: [s.value === "" ? {} : { userEnteredValue: value }] }],
+            fields: "userEnteredValue",
+          },
+        }];
+      }),
     });
   }
 

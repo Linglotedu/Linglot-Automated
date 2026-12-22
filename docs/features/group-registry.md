@@ -19,8 +19,9 @@ không ạ?"). Một lời ừ là ghi nhận cả danh sách; nói "trừ nhóm
 nhóm Vinh không đoán được, thì hỏi gộp nhiều nhất mỗi tuần một lần. Lời người nói luôn thắng tên nhóm.
 
 **Bạn nghỉ hẳn, bạn mới vào**: quản lý nhắn trong nhóm điều hành ("An với Minh nghỉ luôn từ hôm nay, thêm mới bạn Gia Hân") là Vinh đổi
-danh sách lớp và sửa luôn tab DANH SÁCH của file. Dòng của bạn nghỉ được giữ, tên ghi thêm "(nghỉ từ 22/12)" để điểm danh cũ còn nguyên;
-bạn mới ở dòng trống đầu tiên dưới danh sách. Bạn cũ quay lại thì hồ sơ cũ trở lại. Một tên chưa rõ là ai thì chưa đổi ai cả, Vinh hỏi trước.
+danh sách lớp và sửa luôn tab DANH SÁCH của file. Cả dòng của bạn nghỉ, kèm điểm danh cũ, chuyển xuống cuối tab,
+cách danh sách vài dòng trống, dưới dòng "HỌC SINH ĐÃ NGHỈ", tên ghi thêm "(nghỉ từ 22/12)"; bạn mới ở dòng trống đầu tiên dưới danh sách,
+và số thứ tự được đánh lại. Bạn cũ quay lại thì hồ sơ cũ trở lại. Một tên chưa rõ là ai thì chưa đổi ai cả, Vinh hỏi trước.
 
 **Đối chiếu học sinh** với danh sách lớp (từ file của lớp): từ 90 % trở lên nhận luôn; 60–90 %, hai bạn cùng điểm, hoặc tên chỉ khác
 ở dấu thì hỏi. Lớp hoặc bạn chưa có trong danh sách: nhóm được nhận nhưng không nhận tin về học sinh cho tới khi khớp được.

@@ -1,4 +1,4 @@
-import { a1Of, lastUsedRow, parseA1, type SheetCell, type SheetsPort } from "../../src/sheets/client.js";
+import { a1Of, lastUsedRow, parseA1, type SheetCell, type SheetsPort, type SheetStep } from "../../src/sheets/client.js";
 import { SheetError } from "../../src/sheets/errors.js";
 
 /** One cell the fake was asked to change. `format` is set for numbers, as the real client formats them. */
@@ -79,6 +79,19 @@ export class FakeSheets implements SheetsPort {
 
   type(sheetId: string, tab: string, cells: SheetCell[]): Promise<void> {
     return this.write(sheetId, tab, cells);
+  }
+
+  arrange(sheetId: string, tab: string, steps: SheetStep[]): Promise<void> {
+    this.calls.push({ op: "write", sheetId, tab });
+    this.check();
+    const rows = this.tab(sheetId, tab);
+    for (const s of steps) {
+      while (s.op !== "set" && rows.length < s.row - 1) rows.push([]);
+      if (s.op === "move") rows.splice(s.to - 1, 0, rows.splice(s.row - 1, 1)[0] ?? []);
+      else if (s.op === "insert") rows.splice(s.row - 1, 0, ...Array.from({ length: s.count }, (): string[] => []));
+      else this.set(rows, s.a1, s.value);
+    }
+    return Promise.resolve();
   }
 
   /** A cell is a formula here when its text starts with "=". */
