@@ -15,22 +15,8 @@ export function commandOf(a: Record<string, unknown>): Bi {
   return { vi: line, en: line };
 }
 
-/** The command's name in the guide and for the AI: one entry for every change, before the per-change rules. */
-const summary: RuleIntent = {
-  action: "class.request",
-  feature: FEATURE_ID,
-  label: { vi: "Thay đổi lớp hoặc lịch học", en: "Change a class or its timetable" },
-  example: EXAMPLES.cancel,
-  command: commandOf,
-};
-
-const commands: RuleIntent[] = [
-  summary,
-  {
-    action: "class.show",
-    feature: FEATURE_ID,
-    label: { vi: "Xem lịch lớp", en: "Show a class timetable" },
-    example: EXAMPLES.show,
-  },
+export const timetableIntents: RuleIntent[] = [
+  // The command's name in the guide and for the AI: one entry for every change, before the per-change rules.
+  { action: "class.request", feature: FEATURE_ID, label: { vi: "Thay đổi lớp hoặc lịch học", en: "Change a class or its timetable" }, example: EXAMPLES.cancel, command: commandOf },
+  { action: "class.show", feature: FEATURE_ID, label: { vi: "Xem lịch lớp", en: "Show a class timetable" }, example: EXAMPLES.show },
 ];
-export const timetableIntents: RuleIntent[] = commands;

@@ -58,21 +58,12 @@ const scopeOf = (a: { classId?: string | undefined; level?: ClassLevel | undefin
   return g === "" ? {} : { classId: g };
 };
 
-export const assignAction = changeAction({
-  id: "staff.assign",
-  args: roleArgs,
-  apply(ctx, _actx, a) {
-    ctx.directory.grantRole(a.zaloId, a.role, scopeOf(a));
-  },
-});
+export /** One change of a role grant, in a class, a level or every class. */
+const roleChange = (id: "staff.assign" | "staff.unassign", change: "grantRole" | "revokeRole"): ActionDef<z.infer<typeof roleArgs>> =>
+  changeAction({ id, args: roleArgs, apply: (ctx, _actx, a) => ctx.directory[change](a.zaloId, a.role, scopeOf(a)) });
 
-const unassignAction = changeAction({
-  id: "staff.unassign",
-  args: roleArgs,
-  apply(ctx, _actx, a) {
-    ctx.directory.revokeRole(a.zaloId, a.role, scopeOf(a));
-  },
-});
+const assignAction = roleChange("staff.assign", "grantRole");
+const unassignAction = roleChange("staff.unassign", "revokeRole");
 
 const setHoursAction = changeAction({
   id: "staff.setHours",

@@ -28,7 +28,7 @@ import type { Clock } from "../time/clock.js";
 import type { FeatureDb } from "./guarded-db.js";
 import type { TemplatesPort } from "./templates.js";
 
-/** Persisted one-off timers. Task 15 implements it; tests use a fake. */
+/** Persisted one-off timers (scheduler/scheduler.ts); tests use a fake. */
 export interface SchedulePort {
   once(key: string, at: Date, handlerId: string, payload: unknown): void;
   cancel(key: string): void;

@@ -4,7 +4,7 @@ import type { SettingsRegistry } from "../settings/settings.js";
 import type { ThreadClass } from "./relevance.js";
 
 const pipelineSettingsSchema = z.object({
-  /** Thread classes the bot may answer in. Phase 0 answers only the control and test groups and direct messages from staff. */
+  /** Thread classes the bot may answer in. */
   replyKinds: z.array(z.enum(["control", "test", "dm", "staff", "teachers", "main", "private", "one_to_one", "unknown"])),
   /** Names a message may start with to address the bot. */
   names: z.array(z.string().min(1)),
@@ -59,7 +59,7 @@ export function registerPipelineSettings(registry: SettingsRegistry): void {
       holdingLine: { labelVi: "Nói một câu đã chuyển lời khi tin về học phí, quy định hoặc lời lẽ nặng cần người trả lời (nhóm riêng, nhóm 1-1)", labelEn: "Say it was passed on when a message about fees, policy or heated words needs a person (private and 1-1 groups)", edit: "page" },
     },
   });
-  // Text of family threads is stored only after the consent notice (M4): Tri switches it, never a click.
+  // Text of family threads is stored only after the consent notice: Tri switches it, never a click.
   registry.register("archive", archiveSettingsSchema, ARCHIVE_SETTINGS_DEFAULTS, {
     fields: { familyText: { labelVi: "Lưu nội dung tin nhắn của phụ huynh và học viên (sau khi đã báo và được đồng ý)", labelEn: "Store the text of parents' and students' messages (after the notice and their consent)", edit: "readonly" } },
   });

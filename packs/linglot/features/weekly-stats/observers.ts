@@ -221,47 +221,22 @@ export function onScore(ctx: Ctx, e: LinglotEvents["score.recorded"]): void {
   lookAgain(ctx, e.classId, e.isoWeek);
 }
 
+function observer<E>(id: string, on: string, run: (ctx: Ctx, e: E) => unknown, filter?: (e: IncomingEvent) => boolean): Observer {
+  return {
+    id,
+    on,
+    ...(filter ? { filter } : {}),
+    async handle(c, e) {
+      await run(c as Ctx, e as E);
+    },
+  };
+}
+
 export const weeklyStatsObservers: Observer[] = [
-  {
-    // The table reached the main group: now the private notes and stats.posted (never for a table that was dropped).
-    id: "stats-sent",
-    on: "send.done",
-    handle(c, e: { outboxId: string }) {
-      onPostSent(c as Ctx, e.outboxId);
-      return Promise.resolve();
-    },
-  },
-  {
-    id: "stats-late",
-    on: "send.late",
-    handle(c, e: { outboxId: string }) {
-      onSendLate(c as Ctx, e);
-      return Promise.resolve();
-    },
-  },
-  {
-    id: "stats-score",
-    on: "score.recorded",
-    handle(c, e) {
-      onScore(c as Ctx, e as LinglotEvents["score.recorded"]);
-      return Promise.resolve();
-    },
-  },
-  {
-    id: "stats-edit",
-    on: "message.received",
-    filter: (e: IncomingEvent) => e.kind === "message" && typeof e.text === "string",
-    handle(c, e: IncomingEvent) {
-      return onEditMessage(c as Ctx, e);
-    },
-  },
-  {
-    id: "stats-by-person",
-    on: "message.received",
-    filter: (e: IncomingEvent) => e.kind === "message" && e.threadKind === "group",
-    handle(c, e: IncomingEvent) {
-      onGroupPost(c as Ctx, e);
-      return Promise.resolve();
-    },
-  },
+  // The table reached the main group: now the private notes and stats.posted (never for a table that was dropped).
+  observer("stats-sent", "send.done", (ctx, e: { outboxId: string }) => onPostSent(ctx, e.outboxId)),
+  observer("stats-late", "send.late", onSendLate),
+  observer("stats-score", "score.recorded", onScore),
+  observer("stats-edit", "message.received", onEditMessage, (e) => e.kind === "message" && typeof e.text === "string"),
+  observer("stats-by-person", "message.received", onGroupPost, (e) => e.kind === "message" && e.threadKind === "group"),
 ];

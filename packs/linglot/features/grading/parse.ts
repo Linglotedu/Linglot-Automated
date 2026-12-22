@@ -24,14 +24,14 @@ const CLASS_PREFIX = /^\s*([abc][12]\.\d{1,3}|ie\s?\d{1,3})\s*[:：]\s*/u;
 const VERDICTS: Record<string, "right" | "wrong"> = { dung: "right", right: "right", correct: "right", sai: "wrong", wrong: "wrong", incorrect: "wrong" };
 /** "[cho] [name] [bài 2] câu 3 đúng [rồi] [đáp án là went]". */
 const ITEM =
-  /^(?:(?:cho|give)\s+)?(?:(?<name>[^\d]{1,60}?)\s+)?(?:(?:bai|exercise|ex)\.?\s*(?<ex>\d{1,3}[a-z]?)\s*)?(?:cau|item|q)\.?\s*(?<item>\d{1,3}[a-h]?)\s+(?<verdict>dung|sai|right|wrong|correct|incorrect)(?:\s+(?:roi|nhe|nha|a|nhe em|em))*(?:\s+(?:dap an|answer|key)(?:\s+(?:dung\s+)?(?:la|is))?\s*:?\s*(?<key>\S.{0,59}))?$/u;
+  /^(?:(?:cho|give)\s+)?(?:(?<name>[^\d]{1,60}?)\s+)?(?:(?:bai|exercise|ex)\.?\s*(?<ex>\d{1,3}[a-z]?)\s*)?(?:cau|item|q)\.?\s*(?<item>\d{1,3}[a-h]?)\s+(?<verdict>dung|sai|right|wrong|correct|incorrect)(?:\s+(?:roi|nhe|nha|a|nhe em|em))*(?:\s+(?:dap an|answer|key)(?:\s+(?:dung\s+)?(?:la|is))?\s*:?\s*(?<key>\S.{0,59}))?$/du;
 /** "[name] bài 3 có giao" / "bài 3 không giao". */
 const EXERCISE =
-  /^(?:(?<name>[^\d]{1,60}?)\s+)?(?:bai|exercise|ex)\.?\s*(?<ex>\d{1,3}[a-z]?)\s+(?:thi\s+)?(?<set>co giao|duoc giao|was set|khong giao|chua giao|khong tinh|not set)(?:\s+(?:roi|nhe|nha|a|em|dau|ma))*$/u;
+  /^(?:(?<name>[^\d]{1,60}?)\s+)?(?:bai|exercise|ex)\.?\s*(?<ex>\d{1,3}[a-z]?)\s+(?:thi\s+)?(?<set>co giao|duoc giao|was set|khong giao|chua giao|khong tinh|not set)(?:\s+(?:roi|nhe|nha|a|em|dau|ma))*$/du;
 /** "đáp án là went" after an item: the answer shown beside it. */
-const KEY_ONLY = /^(?:dap an|answer|key)(?:\s+(?:dung\s+)?(?:la|is))?\s*:?\s*(?<key>\S.{0,59})$/u;
+const KEY_ONLY = /^(?:dap an|answer|key)(?:\s+(?:dung\s+)?(?:la|is))?\s*:?\s*(?<key>\S.{0,59})$/du;
 /** "[cho] [name] 8,5 [điểm]". */
-const SCORE = /^(?:(?:cho|give)\s+)?(?:(?<name>[^\d]{1,60}?)\s+)?(?<score>\d{1,2}(?:[.,]\d{1,2})?)(?:\s*(?:diem|d|\/\s*10))?$/u;
+const SCORE = /^(?:(?:cho|give)\s+)?(?:(?<name>[^\d]{1,60}?)\s+)?(?<score>\d{1,2}(?:[.,]\d{1,2})?)(?:\s*(?:diem|d|\/\s*10))?$/du;
 
 /** One code point folded as `foldVi` folds it (lower case, no marks, đ → d), spaces kept. */
 const foldChar = (c: string): string => c.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gu, "d");
@@ -79,9 +79,9 @@ function cut(piece: string, fk: { folded: string; at: number[] }, m: RegExpExecA
   return piece.slice(fk.at[start] ?? 0, fk.at[end] ?? piece.length).trim();
 }
 
-const scoreOf = (s: string): number | undefined => {
+const scoreValue = (s: string): number | undefined => {
   const n = Number(s.replace(",", "."));
-  return Number.isFinite(n) && n >= 0 && n <= 10 ? n : undefined;
+  return n >= 0 && n <= 10 ? n : undefined;
 };
 
 /** Reads a GV's corrections. All or nothing: one piece it cannot read refuses the whole text, so nothing is half applied. */
@@ -98,10 +98,11 @@ export function parseCorrections(raw: string): ParsedCorrections {
   }
   const entries: CorrectionEntry[] = [];
   const bad: string[] = [];
-  const current = (): CorrectionEntry => {
+  /** A piece that names somebody starts their entry; one that names nobody goes on with the last. */
+  const entryFor = (name: string | undefined): CorrectionEntry => {
     const last = entries.at(-1);
-    if (last) return last;
-    const e: CorrectionEntry = { changes: [] };
+    if (!name && last) return last;
+    const e: CorrectionEntry = name ? { name, changes: [] } : { changes: [] };
     entries.push(e);
     return e;
   };
@@ -113,10 +114,9 @@ export function parseCorrections(raw: string): ParsedCorrections {
     }
     const fk = foldKeep(clean);
     const f = fk.folded;
-    const item = new RegExp(ITEM.source, "du").exec(f);
+    const item = ITEM.exec(f);
     if (item?.groups) {
-      const name = cut(clean, fk, item, "name");
-      const entry = name !== undefined && name !== "" ? (entries.push({ name, changes: [] }), entries.at(-1) as CorrectionEntry) : current();
+      const entry = entryFor(cut(clean, fk, item, "name"));
       const change: ItemChange = { kind: "item", item: (item.groups.item ?? "").toLowerCase(), verdict: VERDICTS[item.groups.verdict ?? ""] ?? "wrong" };
       if (item.groups.ex !== undefined) change.exercise = item.groups.ex;
       const key = cut(clean, fk, item, "key");
@@ -124,14 +124,12 @@ export function parseCorrections(raw: string): ParsedCorrections {
       entry.changes.push(change);
       continue;
     }
-    const whole = new RegExp(EXERCISE.source, "du").exec(f);
+    const whole = EXERCISE.exec(f);
     if (whole?.groups?.ex !== undefined) {
-      const name = cut(clean, fk, whole, "name");
-      const entry = name !== undefined && name !== "" ? (entries.push({ name, changes: [] }), entries.at(-1) as CorrectionEntry) : current();
-      entry.changes.push({ kind: "exercise", exercise: whole.groups.ex, set: /^(?:co|duoc|was)/u.test(whole.groups.set ?? "") });
+      entryFor(cut(clean, fk, whole, "name")).changes.push({ kind: "exercise", exercise: whole.groups.ex, set: /^(?:co|duoc|was)/u.test(whole.groups.set ?? "") });
       continue;
     }
-    const key = new RegExp(KEY_ONLY.source, "du").exec(f);
+    const key = KEY_ONLY.exec(f);
     const last = entries.at(-1)?.changes.at(-1);
     if (key?.groups && last?.kind === "item" && last.key === undefined) {
       const k = cut(clean, fk, key, "key");
@@ -140,12 +138,10 @@ export function parseCorrections(raw: string): ParsedCorrections {
         continue;
       }
     }
-    const score = new RegExp(SCORE.source, "du").exec(f);
-    const value = score?.groups?.score === undefined ? undefined : scoreOf(score.groups.score);
-    if (score?.groups && value !== undefined) {
-      const name = cut(clean, fk, score, "name");
-      const entry = name !== undefined && name !== "" ? (entries.push({ name, changes: [] }), entries.at(-1) as CorrectionEntry) : current();
-      entry.changes.push({ kind: "score", score: value });
+    const score = SCORE.exec(f);
+    const value = score?.groups?.score === undefined ? undefined : scoreValue(score.groups.score);
+    if (score && value !== undefined) {
+      entryFor(cut(clean, fk, score, "name")).changes.push({ kind: "score", score: value });
       continue;
     }
     bad.push(clean);

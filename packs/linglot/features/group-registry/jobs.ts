@@ -1,13 +1,10 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
+import { vnDay } from "../../src/domain/calendar.js";
+import { cronAt } from "../../src/domain/text.js";
 import { recheckDoubtful } from "./classify.js";
-import { modeOf, refreshChangedMembers, sendConfirmBatch, setRosterStatus, syncDue, syncGroups, vnDay, type Ctx } from "./engine.js";
+import { exclusive, modeOf, refreshChangedMembers, sendConfirmBatch, setRosterStatus, syncDue, syncGroups, type Ctx } from "./engine.js";
 import { registrySheets } from "./sheets.js";
 import type { RegistrySettings } from "./settings.js";
-
-const cronAt = (hhmm: string): string => {
-  const [h, m] = hhmm.split(":").map(Number) as [number, number];
-  return `${m} ${h} * * *`;
-};
 
 const asCtx = (c: FeatureCtx<unknown>): Ctx => c as Ctx;
 
@@ -20,9 +17,8 @@ export const registryJobs: JobDef[] = [
     catchUpMinutes: 30,
     async run(c) {
       const ctx = asCtx(c);
-      if (modeOf(ctx) === "off" || ctx.pack.busy.has("sync")) return;
-      ctx.pack.busy.add("sync");
-      try {
+      if (modeOf(ctx) === "off") return;
+      await exclusive(ctx, "sync", undefined, async () => {
         if (syncDue(ctx)) {
           const out = await syncGroups(ctx);
           if ("skipped" in out) ctx.log.info({ why: out.skipped.en }, "group sync postponed");
@@ -32,9 +28,7 @@ export const registryJobs: JobDef[] = [
           await refreshChangedMembers(ctx);
           recheckDoubtful(ctx);
         }
-      } finally {
-        ctx.pack.busy.delete("sync");
-      }
+      });
     },
   },
   {

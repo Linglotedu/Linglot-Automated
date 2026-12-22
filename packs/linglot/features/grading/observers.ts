@@ -7,47 +7,37 @@ import { noteCaption, onStaffPicture } from "./flow.js";
 import { onFamilyWords } from "./questions.js";
 import { noteSet } from "./work.js";
 
+/** An observer whose work is done at once. */
+function observe<E>(id: string, on: string, run: (ctx: Ctx, e: E) => void, filter?: (e: E) => boolean): Observer {
+  return {
+    id,
+    on,
+    ...(filter ? { filter } : {}),
+    handle(c, e) {
+      run(c as Ctx, e as E);
+      return Promise.resolve();
+    },
+  };
+}
+
 export const gradingObservers: Observer[] = [
-  {
-    // Homework recorded: queued, and graded by the tick once its burst of photos is over.
-    id: "recorded",
-    on: "submission.recorded",
-    handle(c, e) {
-      onRecorded(c as Ctx, e as LinglotEvents["submission.recorded"]);
-      return Promise.resolve();
-    },
-  },
-  {
-    // A key approved or fixed: waiting work goes on at the next tick, and work on that page not passed on yet is graded again.
-    id: "key-approved",
-    on: "key.approved",
-    handle(c, e) {
-      onKeyApproved(c as Ctx, e as LinglotEvents["key.approved"]);
-      return Promise.resolve();
-    },
-  },
-  {
-    // A teacher corrected a key Vinh solved himself: the same.
-    id: "solved-changed",
-    on: "solved.changed",
-    handle(c, e) {
-      onKeyApproved(c as Ctx, e as LinglotEvents["solved.changed"]);
-      return Promise.resolve();
-    },
-  },
-  {
-    // A reply to a page image in a teacher group or a direct message binds the command written in it to that page's student.
-    // Observers run before the message's command, so the binding is there when the command runs.
-    id: "page-reply",
-    on: "message.received",
-    filter: (e: IncomingEvent) => e.kind === "message" && e.fromSelf !== true && e.quote !== undefined,
-    handle(c, e: IncomingEvent) {
-      const ctx = c as Ctx;
-      if (modeOf(ctx) === "off" || !e.quote || (e.threadKind === "group" && ctx.directory.group(e.threadId)?.kind !== "teachers")) return Promise.resolve();
+  // Homework recorded: queued, and graded by the tick once its burst of photos is over.
+  observe("recorded", "submission.recorded", onRecorded),
+  // A key approved or fixed: waiting work goes on at the next tick, and work on that page not passed on yet is graded again.
+  observe("key-approved", "key.approved", onKeyApproved),
+  // A teacher corrected a key Vinh solved himself: the same.
+  observe("solved-changed", "solved.changed", onKeyApproved),
+  // A reply to a page image in a teacher group or a direct message binds the command written in it to that page's student.
+  // Observers run before the message's command, so the binding is there when the command runs.
+  observe(
+    "page-reply",
+    "message.received",
+    (ctx, e: IncomingEvent) => {
+      if (modeOf(ctx) === "off" || !e.quote || (e.threadKind === "group" && ctx.directory.group(e.threadId)?.kind !== "teachers")) return;
       noteQuote(ctx, { msgId: e.msgId, senderId: e.senderId, threadId: e.threadId, quotedMsgId: e.quote.msgId, at: e.at });
-      return Promise.resolve();
     },
-  },
+    (e) => e.kind === "message" && e.fromSelf !== true && e.quote !== undefined,
+  ),
   {
     // A family disputes returned work (family.notice, kind dispute): the teachers get that page, the item it names recorded.
     id: "dispute",
@@ -56,19 +46,17 @@ export const gradingObservers: Observer[] = [
       return onDispute(c as Ctx, e as LinglotEvents["notice.added"]);
     },
   },
-  {
-    // The main group: the Workbook pages a teacher sets. A student's private group: what they answer about an unclear answer, and a picture from a teacher (the marked work passed on).
-    id: "groups",
-    on: "message.received",
-    filter: (e: IncomingEvent) => e.kind === "message" && e.threadKind === "group" && e.fromSelf !== true,
-    handle(c, e: IncomingEvent) {
-      const ctx = c as Ctx;
-      if (modeOf(ctx) === "off") return Promise.resolve();
+  // The main group: the Workbook pages a teacher sets. A student's private group: what they answer about an unclear answer, and a picture from a teacher (the marked work passed on).
+  observe(
+    "groups",
+    "message.received",
+    (ctx, e: IncomingEvent) => {
+      if (modeOf(ctx) === "off") return;
       noteSet(ctx, e);
       onStaffPicture(ctx, e);
       noteCaption(ctx, e);
       onFamilyWords(ctx, e);
-      return Promise.resolve();
     },
-  },
+    (e) => e.kind === "message" && e.threadKind === "group" && e.fromSelf !== true,
+  ),
 ];

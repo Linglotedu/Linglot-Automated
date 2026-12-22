@@ -3,7 +3,7 @@ import type { Bi } from "@linglot/core";
 import { distinctExercises, normalizeLabel, type KeyItem, type Lack } from "../../src/domain/scoring.js";
 import type { Grading } from "../../src/domain/gradings.js";
 import type { SolvedKey } from "../../src/domain/solved-keys.js";
-import { FEATURE_ID, type Ctx } from "./engine.js";
+import { FEATURE_ID, labelKey, type Ctx } from "./engine.js";
 
 /**
  * Solving an exercise nobody has the key of (`exercise-solve.v1.md`). The model only gives answers and says which it is sure of; an
@@ -101,7 +101,7 @@ export function answersLine(keys: readonly SolvedKey[]): Bi {
 export function learnFrom(ctx: Ctx, g: Grading, op: { page?: number | undefined; exercise: string; item: string; verdict: string; key?: string | undefined }, by: string): boolean {
   const key = solvedKeysOf(ctx, g).find((k) => k.page === op.page);
   if (key === undefined || ctx.pack.keys.forPage(key.bookId, key.page) !== undefined) return false;
-  const same = (i: { exercise: string; item: string }): boolean => normalizeLabel(i.exercise) === normalizeLabel(op.exercise) && normalizeLabel(i.item) === normalizeLabel(op.item);
+  const same = (i: { exercise: string; item: string }): boolean => labelKey(i) === labelKey(op);
   const was = g.pages.find((p) => p.page === op.page)?.items.find(same);
   if (was === undefined || !key.items.some(same)) return false;
   const answer = was.answer.trim();

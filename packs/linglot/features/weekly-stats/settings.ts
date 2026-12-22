@@ -2,7 +2,7 @@ import { z } from "zod";
 import { zTime } from "@linglot/core";
 
 /**
- * The weekly stats of each class (BS-1 §6, §10). The week closes on its Sunday at `weekClosesAt`; every other time is on the
+ * The weekly stats of each class. The week closes on its Sunday at `weekClosesAt`; every other time is on the
  * Monday after it. Every value may be overridden per class.
  */
 export const weeklyStatsSettingsSchema = z.object({

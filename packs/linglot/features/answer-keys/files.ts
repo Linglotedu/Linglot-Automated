@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { biText, foldVi, MediaError, type AttachmentRef, type Bi, type IncomingEvent, takeMessage } from "@linglot/core";
-import { normalizeLabel, type KeyItem } from "../../src/domain/scoring.js";
+import type { KeyItem } from "../../src/domain/scoring.js";
 import { workSetIn } from "../../src/grading/work-set.js";
 import { isPage, pagesOf } from "../../src/media/pages.js";
 import { askedPages, onMissing } from "./ask.js";
-import { FEATURE_ID, keyList, mayAddKeys, mayKeyBook, modeOf, msgOf, readSheet, sectionsOf, setUnit, settingsOf, staffGroup, sweepPhotos, yesWord, type Ctx, type KeyPage, type Photo } from "./engine.js";
+import { FEATURE_ID, isBudgetError, isPhotoOrFile, keyList, labelKey, mayAddKeys, mayKeyBook, modeOf, msgOf, readSheet, sectionsOf, setUnit, settingsOf, staffGroup, sweepPhotos, yesWord, type Ctx, type KeyPage, type Photo } from "./engine.js";
 
 /**
  * Keys sent as a file (a whole key book) or as photos in a teacher group that was asked for them. Every sheet is read once by the
@@ -86,7 +86,7 @@ export function onTeacherMedia(ctx: Ctx, e: IncomingEvent): void {
   if (modeOf(ctx) === "off" || e.fromSelf === true || !mayAddKeys(ctx, e.senderId)) return;
   const g = ctx.directory.group(e.threadId);
   if (g?.kind !== "teachers" || !g.confirmed || g.classId === undefined) return;
-  const media = e.attachments.filter((a) => a.kind === "photo" || a.kind === "file");
+  const media = e.attachments.filter(isPhotoOrFile);
   const text = (e.text ?? "").trim();
   const named = /\b(?:dap an|answer key|key)\b/u.test(foldVi(text));
   const pages = workSetIn(text).map((p) => p.page);
@@ -161,7 +161,7 @@ async function read(ctx: Ctx, f: FileRow): Promise<boolean> {
       const good = got.unreadable !== true && sectionsOf(got).length > 0;
       set.run(good ? "read" : "unread", s.attempts, good ? JSON.stringify(got) : null, f.id, s.idx);
     } catch (err) {
-      if (err instanceof Error && err.name === "AiBudgetError") {
+      if (isBudgetError(err)) {
         const b = {
           vi: "Tháng này hết phần chi phí AI để đọc ảnh nên {{me}} chưa đọc xong đáp án ạ. Có lại thì {{me}} đọc tiếp.",
           en: "This month's AI budget for reading photos is used up, so I have not finished reading the key. I go on when there is room again.",
@@ -190,7 +190,6 @@ function placeAnswers(ctx: Ctx, f: FileRow): Placed {
   const named = [...new Set(JSON.parse(f.pages_json) as number[])];
   const asked = f.class_id === null ? [] : askedPages(ctx, f.class_id);
   const lone = sheets.length !== 1 ? undefined : named.length > 0 ? (named.length === 1 ? named[0] : undefined) : asked.length === 1 ? asked[0] : undefined;
-  const label = (it: KeyItem): string => `${normalizeLabel(it.exercise)}\u0000${normalizeLabel(it.item)}`;
   const byPage = new Map<number, { unit?: string; items: Map<string, KeyItem> }>();
   const lost = new Set<number>();
   const unread: string[] = [];
@@ -204,12 +203,12 @@ function placeAnswers(ctx: Ctx, f: FileRow): Placed {
     for (const [i, sec] of sectionsOf(JSON.parse(s.result_json) as KeyPage).entries()) {
       const page = sec.page ?? (i === 0 ? (before ?? lone) : undefined);
       const have = page === undefined ? undefined : byPage.get(page);
-      if (page === undefined || (sec.page === undefined && have !== undefined && sec.items.some((it) => have.items.has(label(it))))) {
+      if (page === undefined || (sec.page === undefined && have !== undefined && sec.items.some((it) => have.items.has(labelKey(it))))) {
         lost.add(s.idx + 1);
         continue;
       }
       const into = have ?? { items: new Map<string, KeyItem>() };
-      for (const it of sec.items) if (!into.items.has(label(it))) into.items.set(label(it), it);
+      for (const it of sec.items) if (!into.items.has(labelKey(it))) into.items.set(labelKey(it), it);
       if (sec.unit !== undefined) into.unit = sec.unit;
       byPage.set(page, into);
       unread.push(...sec.unread.map((u) => `trang ${page} bài ${u.replace("/", " câu ")}`));

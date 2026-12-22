@@ -78,8 +78,8 @@ function lateText(ask: Row): Bi {
   const two = (n: number): string => String(n).padStart(2, "0");
   const when = `${two(p.hh)}:${two(p.mm)} ${two(p.d)}/${two(p.m)}`;
   return {
-    vi: `${ask.code} đã hết hạn lúc ${when} nên câu trả lời này không được tính; chưa có gì được gửi hay thay đổi. Nếu vẫn cần làm, hãy gõ lại lệnh để bot tạo yêu cầu duyệt mới.`,
-    en: `${ask.code} expired at ${when}, so this answer does not count; nothing was sent or changed. If it is still needed, type the command again and the bot will open a new approval.`,
+    vi: `${ask.code} đã hết hạn lúc ${when} nên câu trả lời này không được tính; chưa có gì được gửi hay thay đổi. Nếu vẫn cần làm, hãy nhắn lại yêu cầu để bot xin duyệt mới.`,
+    en: `${ask.code} expired at ${when}, so this answer does not count; nothing was sent or changed. If it is still needed, ask again and the bot will open a new approval.`,
   };
 }
 
@@ -88,7 +88,7 @@ const JUST_ASKED_MS = 30 * 60_000;
 const REMIND = "core-ask.remind";
 const DEADLINE = "core-ask.deadline";
 const MIN_WINDOW_MS = 3_600_000;
-/** Strict (M25): after the code and punctuation are removed, the whole reply must be one of these. Never fuzzy. */
+/** Strict: after the code and punctuation are removed, the whole reply must be one of these. Never fuzzy. */
 const APPROVE_WORDS: ReadonlySet<string> = new Set(["ok", "oke", "okay", "yes", "approve", "dong y", "duyet", "chuan", "👍"]);
 const REJECT_WORDS: ReadonlySet<string> = new Set(["khong", "no", "reject", "tu choi", "huy", "cancel"]);
 /** With its code named, saying to drop the request is a no too ("hủy yêu cầu #A1 đi"). */
@@ -107,6 +107,8 @@ const OVERTURN_MS = 24 * 3_600_000;
 const UNCLEAR = { vi: "Linglot chưa rõ bạn trả lời yêu cầu nào — vui lòng ghi mã yêu cầu.", en: "Linglot cannot tell which request you are answering — please write its code." };
 const QUESTION_HINT = { vi: "(Trả lời bằng cách trích dẫn tin này hoặc ghi mã #E…)", en: "(Reply by quoting this message or writing the code #E…)" };
 const CODE_RE = /#([ae])(\d+)\b/giu;
+/** The codes named in a text, as they are stored ("#A3"). */
+const codesIn = (text: string): string[] => [...text.matchAll(CODE_RE)].map((m) => `#${(m[1] as string).toUpperCase()}${m[2] as string}`);
 
 /** What an approval runs, and for whom. */
 function continuationOf(r: Row): { action: string; args: unknown; requester?: Requester; reason?: string } | undefined {
@@ -252,20 +254,13 @@ export class Asks implements AskPort {
     return { outcome: r.state, ...(r.answer_text !== null ? { text: r.answer_text } : {}), ...(r.resolved_by !== null ? { by: r.resolved_by } : {}) };
   }
 
-  /** True when an open ask was sent into `threadId` and `senderId` may answer it there. */
-  openFor(threadId: string, senderId: string): boolean {
-    return (this.d.db
-      .prepare("SELECT a.* FROM asks a WHERE a.state = 'open' AND EXISTS (SELECT 1 FROM ask_targets t WHERE t.ask_id = a.id AND t.thread_id = ?)")
-      .all(threadId) as Row[]).some((a) => this.isAllowed(a, senderId, threadId));
-  }
-
   /** The asks still waiting for an answer (for the admin page and tests). */
   openAsks(): { id: string; code: string; kind: AskKind }[] {
     return (this.d.db.prepare("SELECT id, code, kind FROM asks WHERE state = 'open' ORDER BY created_at").all() as { id: string; code: string; kind: AskKind }[]);
   }
 
   /**
-   * Called by the pipeline before intent resolution. True when the event answered an open ask (it is then
+   * Called by the pipeline before anything answers. True when the event answered an open ask (it is then
    * consumed); false when it is not an answer, or comes from someone who may not answer (it then flows on).
    */
   tryConsume(e: IncomingEvent): boolean {
@@ -283,9 +278,8 @@ export class Asks implements AskPort {
     const text = e.text;
     const known: Row[] = [];
     let named = false;
-    for (const m of text.matchAll(CODE_RE)) {
+    for (const code of codesIn(text)) {
       named = true;
-      const code = `#${(m[1] as string).toUpperCase()}${m[2] as string}`;
       const r = this.d.db.prepare("SELECT * FROM asks WHERE code = ?").get(code) as Row | undefined;
       if (r) known.push(r);
     }
@@ -316,10 +310,8 @@ export class Asks implements AskPort {
    */
   unsettled(e: IncomingEvent, toHim: boolean): { id: string; code: string; asked: string } | undefined {
     if (e.kind !== "message" || !e.text || e.fromSelf) return undefined;
-    const codes = [...e.text.matchAll(CODE_RE)].map((m) => `#${(m[1] as string).toUpperCase()}${m[2] as string}`);
-    const open = (this.d.db
-      .prepare("SELECT a.* FROM asks a WHERE a.state = 'open' AND a.kind = 'approval' AND EXISTS (SELECT 1 FROM ask_targets t WHERE t.ask_id = a.id AND t.thread_id = ?) ORDER BY a.created_at")
-      .all(e.threadId) as Row[]).filter((a) => this.isAllowed(a, e.senderId, e.threadId));
+    const codes = codesIn(e.text);
+    const open = this.openApprovals(e);
     const quoted = e.quote ? this.byMessage(e.quote.msgId, true) : undefined;
     const hit = codes.length > 0 ? open.find((a) => codes.includes(a.code)) : quoted !== undefined ? open.find((a) => a.id === quoted.id) : toHim && e.quote === undefined && open.length === 1 && this.d.clock.now().getTime() - new Date(open[0]?.created_at ?? 0).getTime() <= JUST_ASKED_MS ? open[0] : undefined;
     return hit && { id: hit.id, code: hit.code, asked: `${hit.code}: ${hit.text_vi}` };
@@ -339,9 +331,7 @@ export class Asks implements AskPort {
     const edit = REVISE.exec(text.normalize("NFC").trim())?.[1];
     const approve = APPROVE_WORDS.has(word);
     if (!approve && !REJECT_WORDS.has(word) && edit === undefined) return false;
-    const open = (this.d.db
-      .prepare("SELECT a.* FROM asks a WHERE a.state = 'open' AND a.kind = 'approval' AND EXISTS (SELECT 1 FROM ask_targets t WHERE t.ask_id = a.id AND t.thread_id = ?) ORDER BY a.created_at")
-      .all(e.threadId) as Row[]).filter((a) => this.isAllowed(a, e.senderId, e.threadId));
+    const open = this.openApprovals(e);
     const only = open.length === 1 ? (open[0] as Row) : undefined;
     if (only && edit !== undefined) {
       // Ordinary talk may start with "sửa: …" too: in a group it counts only for a text that can be changed.
@@ -359,6 +349,13 @@ export class Asks implements AskPort {
       return true;
     }
     return false;
+  }
+
+  /** The approvals sent into this thread that wait and this person may answer, oldest first. */
+  private openApprovals(e: IncomingEvent): Row[] {
+    return (this.d.db
+      .prepare("SELECT a.* FROM asks a WHERE a.state = 'open' AND a.kind = 'approval' AND EXISTS (SELECT 1 FROM ask_targets t WHERE t.ask_id = a.id AND t.thread_id = ?) ORDER BY a.created_at")
+      .all(e.threadId) as Row[]).filter((a) => this.isAllowed(a, e.senderId, e.threadId));
   }
 
   private answer(ask: Row, text: string, e: IncomingEvent): boolean {
@@ -477,9 +474,9 @@ export class Asks implements AskPort {
     const sent = this.d.db.prepare("SELECT message_json FROM outbox WHERE sent_msg_id = ? LIMIT 1").get(targetMsgId) as { message_json: string } | undefined;
     if (!sent) return false;
     const text = (JSON.parse(sent.message_json) as { text?: string }).text ?? "";
-    for (const m of text.matchAll(CODE_RE)) {
-      if ((m[1] as string).toUpperCase() !== "A") continue;
-      const ask = this.d.db.prepare("SELECT * FROM asks WHERE code = ? AND state = 'open'").get(`#A${m[2] as string}`) as Row | undefined;
+    for (const code of codesIn(text)) {
+      if (!code.startsWith("#A")) continue;
+      const ask = this.d.db.prepare("SELECT * FROM asks WHERE code = ? AND state = 'open'").get(code) as Row | undefined;
       if (!ask || !this.isAllowed(ask, e.senderId, e.threadId) || !this.answersHere(ask, e)) continue;
       this.reply(e, {
         vi: `{{Me}} thấy {{you}} thả cảm xúc rồi, mà chưa nằm trên bản xem trước nên {{me}} chưa làm ${ask.code}. {{You}} thả vào bản xem trước hoặc nhắn '${ask.code} ok'.`,
@@ -666,10 +663,10 @@ export class Asks implements AskPort {
         // The approved command itself is no longer valid (its details changed shape): a retry cannot help.
         this.d.db.prepare("UPDATE asks SET continuation = 'failed' WHERE id = ?").run(askId);
         await this.alert("critical", `ask-continuation-failed:${askId}`, ask.code, {
-          vi: "đã được duyệt nhưng không thực hiện được vì lệnh không còn hợp lệ; chưa có gì được gửi, cần gõ lại lệnh",
-          en: "was approved but could not be carried out because the command is no longer valid; nothing was sent, type the command again",
+          vi: "đã được duyệt nhưng không thực hiện được vì lệnh không còn hợp lệ; chưa có gì được gửi, cần nhắn lại yêu cầu",
+          en: "was approved but could not be carried out because the command is no longer valid; nothing was sent, please ask again",
         });
-        return { sentTo: [], text: { vi: `Đã duyệt ${ask.code} nhưng không thực hiện được vì lệnh không còn hợp lệ; chưa có gì được gửi. Bạn gõ lại lệnh giúp mình nhé.`, en: `${ask.code} was approved but could not be carried out because the command is no longer valid; nothing was sent. Please type the command again.` } };
+        return { sentTo: [], text: { vi: `Đã duyệt ${ask.code} nhưng không thực hiện được vì lệnh không còn hợp lệ; chưa có gì được gửi. Bạn nhắn lại yêu cầu giúp mình nhé.`, en: `${ask.code} was approved but could not be carried out because the command is no longer valid; nothing was sent. Please ask again.` } };
       }
       if (out.status === "invalid") {
         // Stays pending: the action is not loaded yet and the approval is still held, so resume() retries it.

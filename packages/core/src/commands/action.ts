@@ -69,20 +69,20 @@ export type ActionDef<A> = {
    * for an action that sends a text the approver was shown; without it "sửa: …" is answered with how to approve or refuse.
    */
   revise?: (a: A, edit: string) => A;
-  /** A step of a larger command: never offered to the intent resolver or the help text, reachable only through the command bus. */
+  /** A step of a larger command: never offered to the conversation or the help text, reachable only through the command bus. */
   internal?: boolean;
-  /** Offered to the intent resolver only when the message is addressed to the bot or comes from someone with a role. */
+  /** Offered only when the message is addressed to the bot or comes from someone with a role. */
   addressedOnly?: boolean;
-  /** Offered to the intent resolver but left out of the help text. */
+  /** Left out of the help text. */
   hiddenFromHelp?: boolean;
   /**
-   * What the action does, in both languages, for the natural-language resolver (the AI reads it to pick an action).
-   * Without it the resolver uses the command's label from its intent, else the id.
+   * What the action does, in both languages: the AI reads it to pick an action. Without it the command's label from its
+   * intent is used, else the id.
    */
   description?: Bi;
   /**
    * The action only reads and replies: it changes nothing, sends nothing outside the reply and opens no approval. Only a
-   * read-only `noConfirm` action may run on a natural-language guess; any other waits for the person's 'đúng' first.
+   * read-only `noConfirm` action may run at once in a conversation; any other waits for the person's 'đúng' first.
    * Leave it unset when in doubt: unset is the safe side.
    */
   readOnly?: boolean;
@@ -96,7 +96,7 @@ export type ActionDef<A> = {
   /**
    * A family tool: parents, students and unknown members of a confirmed family thread may use it there (the access
    * table's family layer). "read" answers from facts and must be `readOnly`; "notice" only records and tells staff (a
-   * fixed, harmless notice, so it may run on a natural-language guess). Both must be `noConfirm`, open no approval and
+   * fixed, harmless notice, so it may run at once). Both must be `noConfirm`, open no approval and
    * reach no further than "thread": no read-back, suggestion or approval text ever appears in a family place. The
    * action's permission must still let the person attempt it (usually "everyone").
    */
@@ -108,19 +108,16 @@ export type ActionDef<A> = {
    * the staff member's own class it runs at once, quietly, with no read-back. Elsewhere the table applies as usual.
    */
   quietInThread?: boolean;
-  /**
-   * Natural ways a person might ask for it, in both languages ("nhắn cả lớp B1.7 mai nghỉ"). The guide ("hướng dẫn …")
-   * shows one beside the exact command; the AI reads them too.
-   */
+  /** Natural ways a person might ask for it, in both languages ("nhắn cả lớp B1.7 mai nghỉ"): the guide and the AI read them. */
   examples?: Bi[];
   /**
-   * Argument names whose value must be the person's own words (a message to send). A natural-language guess must cut
-   * such a value out of the message exactly as typed; when it cannot, the person is shown the exact command instead.
+   * Argument names whose value must be the person's own words (a message to send): a read-back holds them word for word,
+   * and what a notice or bookkeeping carries is replaced by the whole message when the model reworded it.
    */
   verbatim?: string[];
   /**
-   * Argument names that name things the person must have written (classes, groups): a natural-language guess whose
-   * value does not appear in the message (folded) is not trusted; the person is shown the command to type instead.
+   * Argument names that name things somebody must have written (classes, groups): for a change, a value nobody mentioned
+   * in the chat is not trusted.
    */
   grounded?: string[];
   /**
@@ -132,12 +129,6 @@ export type ActionDef<A> = {
   bookkeeping?: boolean;
   /** Bookkeeping that is asked back once in a conversation all the same (who may see and do things). */
   asksFirst?: boolean;
-  /**
-   * Typed exactly, it runs at once without the conversation reading it: only for what must work when the AI is down or
-   * wrong (stop sending, resume, status). Everything else a colleague writes is read by the conversation first; a typed
-   * rule is then only a hint, and steps in when the AI gives no answer.
-   */
-  direct?: boolean;
   /** One honest line for an action that may take long: said once, in the conversation, when it is still running after about 15 seconds. */
   waitLine?: Bi;
   /** For someone with no role who writes by direct message (passing their words on): offered and run only there. */

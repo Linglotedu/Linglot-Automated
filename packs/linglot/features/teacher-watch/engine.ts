@@ -7,7 +7,6 @@ import type { LinglotServices } from "../../src/services.js";
 import { addressOf, tellTeachers, type TellTeachers } from "../../src/teachers.js";
 import type { WatchSettings } from "./settings.js";
 
-export { addressOf };
 export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "teacher-watch";

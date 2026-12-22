@@ -3,8 +3,9 @@ import type { Bi, IncomingEvent, Mode } from "@linglot/core";
 import type { SessionRecord, SessionReport } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { looksLikeReport } from "../../src/domain/text.js";
+import { addressOf } from "../../src/teachers.js";
 import {
-  addressOf, DAY_MS, dayWord, ddmm, FEATURE_ID, hhmm, ledgerOf, MIN, modeOf, msgOf, ownKey, staffClassOf, surelyReport, tell, textWithLinks, waitsForMorning, type Ctx,
+  DAY_MS, dayWord, ddmm, FEATURE_ID, hhmm, ledgerOf, MIN, modeOf, msgOf, ownKey, staffClassOf, surelyReport, tell, textWithLinks, waitsForMorning, type Ctx,
 } from "./engine.js";
 import { parseReport, recordingUrlIn, reportHeadingOf, type ParsedReport, type ReportHeading } from "./report-parse.js";
 import type { WatchSettings } from "./settings.js";

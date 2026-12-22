@@ -7,18 +7,19 @@ import {
   isoWeekVn,
   MediaError,
   personaOf,
-  vnDate,
   type AttachmentRef,
   type Bi,
   type FeatureCtx,
   type IncomingEvent,
   type Mode,
 } from "@linglot/core";
-import { addDays } from "../../src/domain/calendar.js";
+import { vnDay } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
 import { BOOK_KINDS } from "../../src/domain/submissions.js";
-import { mondayOfIsoWeek, type Assignment } from "../../src/domain/weeks.js";
+import type { Assignment } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
+import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
+import { ddmmOf } from "../../src/stats.js";
 import type { SubmissionsSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -32,8 +33,6 @@ const MIN = 60_000;
 /** A child's answer to "which book is it?" is read for this long. */
 const BOOK_ANSWER_MS = 24 * 60 * MIN;
 
-/** Roles that make a person staff wherever they write: their photos are never a student's homework. */
-const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
 /** Family threads: the student's private group and a 1-1 class group. */
 const FAMILY_KINDS = new Set(["private", "one_to_one"]);
 /** Kinds handed in as a result screenshot (scores-capture reads the score); the others are pages. */
@@ -41,6 +40,15 @@ const SCREEN_KINDS: readonly AssignmentKind[] = ["k12", "shadowing"];
 /** Kinds handed in as pages, in the order the rules prefer when two are equally near ("workbook photos on/after the session"). */
 const PAGE_KINDS: readonly AssignmentKind[] = ["workbook", "notebook", "workbook_fix", "writing_fix", "summary", "supplementary", "test"];
 const KIND_ORDER: readonly AssignmentKind[] = [...PAGE_KINDS, ...SCREEN_KINDS];
+
+/** dd/mm of a Vietnam instant. */
+export const ddmmAt = (d: Date): string => ddmmOf(vnDay(d));
+/** The ISO week a week before `at` (Vietnam has no daylight saving). */
+export const weekBefore = (at: Date): string => isoWeekVn(new Date(at.getTime() - 7 * 24 * 60 * MIN));
+
+/** Staff (any staff role, or the class's GV or TA): their photos and words are never a student's. */
+const isStaff = (ctx: Ctx, zaloId: string, classId: string): boolean =>
+  ctx.directory.rolesOf(zaloId).some((r) => STAFF_TYPE_ROLES.includes(r.role)) || ctx.pack.people.isStaffOf(zaloId, classId);
 
 /** How sure the rules are, by what they saw. Below `minConfidence` (0.7) the vision tier decides when there is a choice. */
 const SURE = { named: 0.9, onlyOne: 0.8, nearestOfItsKind: 0.75, unsure: 0.6, screenshot: 0.5, nothing: 0.5 } as const;
@@ -51,7 +59,7 @@ const SURE = { named: 0.9, onlyOne: 0.8, nearestOfItsKind: 0.75, unsure: 0.6, sc
  * The student a message's photos are from, and what the bot may do about it:
  * - a family group (private or 1-1) a person confirmed: its student, whoever of the family sent it (a parent's phone counts
  *   for the child); 👍 and, when a page cannot be read, one line there;
- * - a family group not confirmed yet: its automatic match, recorded for internal tracking only (no reaction, no text: M23);
+ * - a family group not confirmed yet: its automatic match, recorded for internal tracking only (no reaction, no text);
  * - a class main group: the student of the one confirmed family group of that class the sender belongs to; 👍, no text.
  * Staff (any staff role, or the class's GV or TA) and the account itself never hand in homework.
  */
@@ -61,7 +69,7 @@ export function sourceOf(ctx: Ctx, e: IncomingEvent): Source | undefined {
   if (e.kind !== "message" || e.threadKind !== "group" || e.fromSelf === true || filesOf(e).length === 0) return undefined;
   const g = ctx.directory.group(e.threadId);
   if (!g?.active || g.classId === undefined) return undefined;
-  if (ctx.directory.rolesOf(e.senderId).some((r) => STAFF_ROLES.has(r.role)) || ctx.pack.people.isStaffOf(e.senderId, g.classId)) return undefined;
+  if (isStaff(ctx, e.senderId, g.classId)) return undefined;
   if (FAMILY_KINDS.has(g.kind)) {
     const child = ctx.pack.families.childOf(e.threadId);
     if (child) return { ...child, react: true, mayWrite: true };
@@ -120,12 +128,6 @@ function looksLikeScreenshot(atts: AttachmentRef[]): boolean {
   return atts.some((a) => a.name !== undefined && /screen\s?shot|chup man hinh|^scr[_-]/u.test(foldVi(a.name)));
 }
 
-/** The ISO week before `isoWeek`. */
-function previousIsoWeek(isoWeek: string): string {
-  const [y, m, d] = addDays(mondayOfIsoWeek(isoWeek), -7).split("-").map(Number) as [number, number, number];
-  return isoWeekVn(vnDate(y, m, d, 12));
-}
-
 /**
  * The class's assignments that work received at `at` is for: those of the week it is sent in (work after Sunday's close
  * stays in that week and counts as not done, it does not move on). Work never goes to a closed week by guesswork.
@@ -133,8 +135,7 @@ function previousIsoWeek(isoWeek: string): string {
  * counts as late and never makes that week done.
  */
 function openAssignments(ctx: Ctx, classId: string, at: Date, o: { earlier?: boolean } = {}): Assignment[] {
-  const now = isoWeekVn(at);
-  const weeks = o.earlier === true ? [previousIsoWeek(now), now] : [now];
+  const weeks = o.earlier === true ? [weekBefore(at), isoWeekVn(at)] : [isoWeekVn(at)];
   return weeks.flatMap((w) => ctx.pack.weeks.assignments(classId, w));
 }
 
@@ -151,7 +152,7 @@ function nearest(list: Assignment[], at: Date): Assignment[] {
 type Guess = { kind?: AssignmentKind; kindNamed: boolean; assignment?: Assignment; confidence: number; options: Assignment[]; mayBeScreen?: boolean };
 
 /**
- * The rules' reading (feature design §4.1, cheapest first): a caption naming the kind (a TAK12 or shadowing result, "vở",
+ * The rules' reading, cheapest first: a caption naming the kind (a TAK12 or shadowing result, "vở",
  * "workbook") picks the nearest assignment of that kind; a screenshot without a caption is left to the vision tier; pages
  * go to the nearest page assignment by due date and kind order, but while a TAK12 or shadowing result is still open the
  * page reading stays below `minConfidence` and the vision tier decides (an uncaptioned screenshot is not a workbook page).
@@ -232,10 +233,12 @@ export function onMedia(ctx: Ctx, e: IncomingEvent): void {
   const burst = ctx.db
     .prepare("SELECT * FROM f_submissions_bursts WHERE student_id = ? AND thread_id = ? AND last_at >= ? ORDER BY last_at DESC LIMIT 1")
     .get(src.studentId, e.threadId, new Date(e.at.getTime() - set.burstMinutes * MIN).toISOString()) as BurstRow | undefined;
-  const joins = burst !== undefined && (named === undefined || burst.kind_named === 0 || burst.kind === named);
-  if (burst && joins) {
+  const keepMedia = (submissionId: string): void => {
+    ctx.db.prepare("INSERT INTO f_submissions_media (msg_id, submission_id, attachments_json, at) VALUES (?, ?, ?, ?)").run(e.msgId, submissionId, JSON.stringify(atts), e.at.toISOString());
+  };
+  if (burst && (named === undefined || burst.kind_named === 0 || burst.kind === named)) {
     ctx.pack.submissions.addMedia(burst.submission_id, atts.map((a) => a.refId));
-    ctx.db.prepare("INSERT INTO f_submissions_media (msg_id, submission_id, attachments_json, at) VALUES (?, ?, ?, ?)").run(e.msgId, burst.submission_id, JSON.stringify(atts), e.at.toISOString());
+    keepMedia(burst.submission_id);
     // A caption on a later photo of the burst ("K12 đây ạ") still tells what the burst is: the submission moves to the
     // nearest assignment of that kind, and the vision tier is no longer needed.
     if (named !== undefined && burst.kind_named === 0) {
@@ -265,7 +268,7 @@ export function onMedia(ctx: Ctx, e: IncomingEvent): void {
       "INSERT INTO f_submissions_bursts (submission_id, student_id, class_id, thread_id, first_msg_id, kind, kind_named, needs_vision, may_write, last_at, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')",
     )
     .run(sub.id, src.studentId, src.classId, e.threadId, e.msgId, g.kind ?? null, g.kindNamed ? 1 : 0, needsVision ? 1 : 0, src.mayWrite ? 1 : 0, e.at.toISOString());
-  ctx.db.prepare("INSERT INTO f_submissions_media (msg_id, submission_id, attachments_json, at) VALUES (?, ?, ?, ?)").run(e.msgId, sub.id, JSON.stringify(atts), e.at.toISOString());
+  keepMedia(sub.id);
   if (src.react) ctx.react(e.ref, "👍", { idempotencyKey: `${FEATURE_ID}:react:${src.classId}:${e.msgId}` });
 }
 
@@ -275,12 +278,6 @@ const attachmentsOf = (ctx: Ctx, submissionId: string): AttachmentRef[] =>
   (ctx.db.prepare("SELECT attachments_json FROM f_submissions_media WHERE submission_id = ? ORDER BY at, rowid").all(submissionId) as { attachments_json: string }[]).flatMap(
     (r) => JSON.parse(r.attachments_json) as AttachmentRef[],
   );
-
-/** dd/mm of a Vietnam instant. */
-function ddmm(d: Date): string {
-  const v = new Date(d.getTime() + 7 * 3_600_000);
-  return `${String(v.getUTCDate()).padStart(2, "0")}/${String(v.getUTCMonth() + 1).padStart(2, "0")}`;
-}
 
 /** One line in the family's thread asking for clearer pages (or the files again); never in a main group, once per submission. */
 function askAgain(ctx: Ctx, row: BurstRow): void {
@@ -329,10 +326,10 @@ async function vision(ctx: Ctx, row: BurstRow, o: { place: boolean }): Promise<V
   const books = new Set(options.filter((a) => BOOK_KINDS.includes(a.kind)).map((a) => a.kind)).size > 1;
   const system = [
     "Bài tập đang mở / open assignments:",
-    ...options.map((a, i) => `a${i + 1}: ${a.title} (${a.kind}, hạn / due ${ddmm(a.dueAt)})`),
+    ...options.map((a, i) => `a${i + 1}: ${a.title} (${a.kind}, hạn / due ${ddmmAt(a.dueAt)})`),
     ...(books ? ["which-book: một quyển vở, không rõ là quyển nào / a notebook page, unclear which book"] : []),
   ].join("\n");
-  let reply: { choice: string; confidence: number; neat?: boolean | null | undefined };
+  let reply: z.infer<ReturnType<typeof zLook>>;
   try {
     reply = await ctx.ai.extract(zLook([...labels, ...(books ? ["which-book"] : []), "unreadable", "none"]), { images, system }, { tier: "vision", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT });
   } catch (err) {
@@ -399,7 +396,7 @@ export function onBookAnswer(ctx: Ctx, e: IncomingEvent): void {
     .get(e.threadId, new Date(e.at.getTime() - BOOK_ANSWER_MS).toISOString()) as { submission_id: string } | undefined;
   if (!q) return;
   const sub = ctx.pack.submissions.get(q.submission_id);
-  if (!sub || ctx.directory.rolesOf(e.senderId).some((r) => STAFF_ROLES.has(r.role)) || ctx.pack.people.isStaffOf(e.senderId, sub.classId)) return;
+  if (!sub || isStaff(ctx, e.senderId, sub.classId)) return;
   const named = [...new Set(kindsIn(e.text).filter((k) => BOOK_KINDS.includes(k)))];
   const kind = named[0];
   if (kind === undefined || named.length > 1) return;

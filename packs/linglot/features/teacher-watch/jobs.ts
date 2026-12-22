@@ -1,4 +1,4 @@
-import type { FeatureCtx, JobDef } from "@linglot/core";
+import type { JobDef } from "@linglot/core";
 import { cronAt } from "../../src/domain/text.js";
 import { linkTick, type Ctx } from "./engine.js";
 import { followUp } from "./follow-up.js";
@@ -6,8 +6,6 @@ import { markingTick } from "./marking.js";
 import { reportTick } from "./report.js";
 import { sheetCheck } from "./sheet-check.js";
 import type { WatchSettings } from "./settings.js";
-
-const asCtx = (c: FeatureCtx<unknown>): Ctx => c as Ctx;
 
 export const teacherWatchJobs: JobDef[] = [
   {
@@ -17,7 +15,7 @@ export const teacherWatchJobs: JobDef[] = [
     schedule: () => ({ cron: "* * * * *" }),
     catchUpMinutes: 2,
     run(c) {
-      const ctx = asCtx(c);
+      const ctx = c as Ctx;
       linkTick(ctx);
       reportTick(ctx);
       markingTick(ctx);
@@ -31,7 +29,7 @@ export const teacherWatchJobs: JobDef[] = [
     schedule: (settings) => ({ cron: cronAt((settings as WatchSettings).sheetCheckAt) }),
     catchUpMinutes: 240,
     run(c, info) {
-      return sheetCheck(asCtx(c), info.scheduledFor);
+      return sheetCheck(c as Ctx, info.scheduledFor);
     },
   },
 ];

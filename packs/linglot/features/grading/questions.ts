@@ -3,7 +3,7 @@ import { familySendAt } from "../../src/conversation/handoff.js";
 import type { GradedPage } from "../../src/domain/gradings.js";
 import { normalizeAnswer, normalizeLabel } from "../../src/domain/scoring.js";
 import type { Submission } from "../../src/domain/submissions.js";
-import { FEATURE_ID, modeOf, reopen, selfToStudent, settingsOf, settled, STAFF_ROLES, type Ctx } from "./engine.js";
+import { FEATURE_ID, isStaff, modeOf, reopen, selfToStudent, settingsOf, settled, type Ctx } from "./engine.js";
 import { tellLateAnswer } from "./flow.js";
 import { givenName, kindName, labelOf, nameOf } from "./work.js";
 
@@ -118,7 +118,8 @@ function readOne(words: string, a: Asked, sure: boolean): string | undefined {
   const options = [a.answer, ...(a.other !== undefined ? [a.other] : [])].filter((x) => x.trim() !== "");
   const hits = options.filter((x) => holds(text, x));
   // "went" inside "went there": the longer reading is the one written.
-  const hit = hits.length === 2 && holds(normalizeAnswer(hits[0] as string), hits[1] as string) ? hits[0] : hits.length === 2 && holds(normalizeAnswer(hits[1] as string), hits[0] as string) ? hits[1] : hits.length === 1 ? hits[0] : undefined;
+  const [one, two] = hits;
+  const hit = hits.length === 1 ? one : one === undefined || two === undefined ? undefined : holds(normalizeAnswer(one), two) ? one : holds(normalizeAnswer(two), one) ? two : undefined;
   if (hit !== undefined) return /\b(?:khong phai|not)\b/u.test(folded) ? undefined : hit;
   if (hits.length > 1) return undefined;
   if (BLANK_RE.test(folded)) return "";
@@ -168,7 +169,7 @@ export function onFamilyWords(ctx: Ctx, e: IncomingEvent): void {
   const rows = ctx.db.prepare("SELECT * FROM f_grading_questions WHERE thread_id = ? AND photo = 0 AND told_at IS NULL AND asked_at >= ? ORDER BY closed_at IS NOT NULL, asked_at").all(e.threadId, new Date(e.at.getTime() - LATE_MS).toISOString()) as Row[];
   if (rows.length === 0) return;
   const classId = ctx.pack.families.childOf(e.threadId)?.classId;
-  if (classId === undefined || ctx.pack.people.isStaffOf(e.senderId, classId) || ctx.directory.rolesOf(e.senderId).some((r) => STAFF_ROLES.has(r.role))) return;
+  if (classId === undefined || isStaff(ctx, e.senderId, classId)) return;
   for (const r of rows) {
     const asked = JSON.parse(r.items_json) as Asked[];
     const before = JSON.parse(r.answers_json) as Said[];

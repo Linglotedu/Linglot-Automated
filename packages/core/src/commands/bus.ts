@@ -17,7 +17,7 @@ import { isPermitted, mayAttempt, type ClassScopes } from "./permissions.js";
 import { reachOf } from "./access.js";
 import { actorOf, type ActionInfo, type ActionResult, type ActionSummary, type ApproverSpec, type Requester } from "./types.js";
 
-/** What the workflow engine (Task 16) provides: opens an approval and later vouches that it was approved. */
+/** What the workflow engine provides: opens an approval and later vouches that it was approved. */
 export interface AskPort {
   openApproval(o: {
     approver: ApproverSpec;
@@ -102,6 +102,9 @@ export class CommandBus {
   private readonly audit: AuditLog;
   private readonly inflight = new Set<string>();
 
+  /** Set by the plugin host: the templates of a feature, for its approval texts. */
+  templatesOf: ((feature: string) => ActionView["templates"] | undefined) | undefined;
+
   constructor(private readonly deps: BusDeps) {
     this.audit = new AuditLog(deps.db);
   }
@@ -123,7 +126,7 @@ export class CommandBus {
     if ((a.describeVi === undefined) !== (a.describeEn === undefined)) {
       throw new Error(`Action "${a.id}" must give describeVi and describeEn together`);
     }
-    // Family tools never show a read-back, a suggestion or an approval in front of families (vinh-conduct §1).
+    // Family tools never show a read-back, a suggestion or an approval in front of families.
     if (a.family !== undefined) {
       if (a.noConfirm !== true || a.requiresApproval !== undefined) throw new Error(`Family action "${a.id}" must set noConfirm and may not require approval`);
       if (a.family === "read" && a.readOnly !== true) throw new Error(`Family read "${a.id}" must be readOnly`);
@@ -136,7 +139,7 @@ export class CommandBus {
     this.actions.set(a.id, a);
   }
 
-  /** Actions this requester might be allowed to run (for the intent resolver's `allowed` list). Own-class rules are judged without a class; `run` decides for real. */
+  /** Actions this requester might be allowed to run (the conversation's tools and the guide are built from these). Own-class rules are judged without a class; `run` decides for real. */
   summaries(requester: Requester): ActionSummary[] {
     return [...this.actions.values()]
       .filter((a) => a.internal !== true && mayAttempt(a.permission, requester, this.deps.directory))
@@ -147,7 +150,7 @@ export class CommandBus {
       }));
   }
 
-  /** What the natural-language resolver may read about an action: its argument schema and how it describes itself. Never for an internal step. */
+  /** What the conversation may read about an action: its argument schema and how it describes itself. Never for an internal step. */
   info(id: string): ActionInfo | undefined {
     const a = this.actions.get(id);
     if (!a || a.internal === true) return undefined;
@@ -155,7 +158,7 @@ export class CommandBus {
       id: a.id, args: a.args, ...(a.description ? { description: a.description } : {}), ...(a.readOnly ? { readOnly: true } : {}),
       ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.waitLine ? { waitLine: a.waitLine } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
       ...(a.grounded ? { grounded: [...a.grounded] } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
-      ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}), ...(a.asksFirst ? { asksFirst: true } : {}), ...(a.bookkeeping ? { bookkeeping: true } : {}), ...(a.direct ? { direct: true } : {}),
+      ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}), ...(a.asksFirst ? { asksFirst: true } : {}), ...(a.bookkeeping ? { bookkeeping: true } : {}),
       ...(a.readBack ? { readBack: (args: unknown): Bi => (a.readBack as (x: unknown) => Bi)(args) } : {}),
     };
   }
@@ -184,9 +187,7 @@ export class CommandBus {
     const parsed = def?.args.safeParse(cmd.args);
     if (!def || parsed?.success !== true) return;
     const now = this.deps.clock.now();
-    this.deps.db
-      .prepare("INSERT OR REPLACE INTO idempotency (key, kind, outcome_json, ask_id, created_at) VALUES (?, 'pending', ?, ?, ?)")
-      .run(`${def.id}:${def.idempotencyKey(parsed.data)}`, JSON.stringify({ hash: this.contentHash(def, parsed.data, cmd.requester), deadline: new Date(now.getTime() + 3_600_000).toISOString() }), askId, now.toISOString());
+    this.holdPending(`${def.id}:${def.idempotencyKey(parsed.data)}`, this.contentHash(def, parsed.data, cmd.requester), new Date(now.getTime() + 3_600_000), askId, now);
   }
 
   /** The owner refuses what somebody else approved: cancels what that run still has waiting in the outbox. Returns how many messages. */
@@ -294,11 +295,8 @@ export class CommandBus {
     const shadow = rows.find((r) => r.kind === "shadow");
     const pending = rows.find((r) => r.kind === "pending");
 
-    if (real) {
-      return this.finish(cmd, correlationId, "duplicate", { ...(real.outcome_json ? { result: JSON.parse(real.outcome_json) as ActionResult } : {}) });
-    }
+    if (real) return this.duplicate(cmd, correlationId, real);
 
-    let confirmed = false;
     if (cmd.confirmed) {
       const askId = cmd.confirmedBy?.askId;
       if (!askId || !this.deps.ask?.isApproved(askId) || pending?.ask_id !== askId) {
@@ -307,7 +305,6 @@ export class CommandBus {
       if (pendingInfo(pending).hash !== this.contentHash(def, args, cmd.requester)) {
         return this.finish(cmd, correlationId, "denied", say({ vi: "Nội dung khác với bản đã duyệt", en: "The content differs from what was approved" }));
       }
-      confirmed = true;
     } else if (pending) {
       return this.finish(cmd, correlationId, "awaiting_confirmation", {
         ...say({ vi: "Việc này đang chờ duyệt.", en: "This is waiting for approval." }), ...(pending.ask_id ? { askId: pending.ask_id } : {}),
@@ -320,14 +317,12 @@ export class CommandBus {
     const inside = def.bookkeeping === true || staysInside.getStore() === true;
     const mode = configured === "shadow" && inside ? "auto" : configured;
     if (mode === "off") {
-      if (pending) this.deleteRow(key, "pending");
+      this.deleteRow(key, "pending");
       return this.finish(cmd, correlationId, "dropped", say({ vi: "Tính năng này đang tắt.", en: "This feature is switched off." }));
     }
-    if (mode === "shadow" && shadow) {
-      return this.finish(cmd, correlationId, "duplicate", { ...(shadow.outcome_json ? { result: JSON.parse(shadow.outcome_json) as ActionResult } : {}) });
-    }
+    if (mode === "shadow" && shadow) return this.duplicate(cmd, correlationId, shadow);
 
-    if (mode !== "shadow" && !confirmed) {
+    if (mode !== "shadow" && !cmd.confirmed) {
       const spec = this.approvalFor(def, args, mode === "confirm", classId);
       if (spec === "unresolvable") {
         this.deps.log.error({ action: def.id }, "approver needs a class but the action has no scope");
@@ -341,6 +336,11 @@ export class CommandBus {
     const run = (): Promise<CommandOutcome> => this.execRun(cmd, def, args, key, mode, correlationId);
     const stays = (): Promise<CommandOutcome> => (inside ? staysInside.run(true, run) : run());
     return cmd.agreed === true && cmd.requester.kind === "person" ? agreedBy.run(cmd.requester.zaloId, stays) : stays();
+  }
+
+  /** It already ran: the same result again. */
+  private duplicate(cmd: CommandInput, correlationId: string, row: IdemRow): Promise<CommandOutcome> {
+    return this.finish(cmd, correlationId, "duplicate", row.outcome_json ? { result: JSON.parse(row.outcome_json) as ActionResult } : {});
   }
 
   private approvalFor(def: AnyActionDef, args: unknown, confirmMode: boolean, classId: string | undefined): ApproverSpec | "unresolvable" | undefined {
@@ -375,9 +375,7 @@ export class CommandBus {
         continuation: { action: cmd.action, args: cmd.args, requester: cmd.requester, reason: cmd.reason },
         deadline,
       });
-      this.deps.db
-        .prepare("INSERT OR REPLACE INTO idempotency (key, kind, outcome_json, ask_id, created_at) VALUES (?, 'pending', ?, ?, ?)")
-        .run(key, JSON.stringify({ hash: this.contentHash(def, args, cmd.requester), deadline: deadline.toISOString() }), ask.id, now.toISOString());
+      this.holdPending(key, this.contentHash(def, args, cmd.requester), deadline, ask.id, now);
       return this.finish(cmd, correlationId, "awaiting_confirmation", {
         ...say({ vi: `Đang chờ duyệt (${ask.code}).`, en: `Waiting for approval (${ask.code}).` }), askId: ask.id, askCode: ask.code,
       });
@@ -386,9 +384,6 @@ export class CommandBus {
       return this.finish(cmd, correlationId, "error", say(CANNOT_ASK));
     }
   }
-
-  /** Set by the plugin host: the templates of a feature, for its approval texts. */
-  templatesOf: ((feature: string) => ActionView["templates"] | undefined) | undefined;
 
   private viewFor(def: AnyActionDef): ActionView {
     const base = this.deps.view?.() ?? {
@@ -402,7 +397,18 @@ export class CommandBus {
     return { ...base, templates: own };
   }
 
-  private deleteRow(key: string, kind: string): void {
+  /** An approval is open for this key: the confirmed command must have the same content. */
+  private holdPending(key: string, hash: string, deadline: Date, askId: string, now: Date): void {
+    this.storeRow(key, "pending", { hash, deadline: deadline.toISOString() }, askId, now);
+  }
+
+  private storeRow(key: string, kind: IdemRow["kind"], outcome: unknown, askId: string | null, at: Date): void {
+    this.deps.db
+      .prepare("INSERT OR REPLACE INTO idempotency (key, kind, outcome_json, ask_id, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(key, kind, JSON.stringify(outcome), askId, at.toISOString());
+  }
+
+  private deleteRow(key: string, kind: IdemRow["kind"]): void {
     this.deps.db.prepare("DELETE FROM idempotency WHERE key = ? AND kind = ?").run(key, kind);
   }
 
@@ -416,13 +422,16 @@ export class CommandBus {
   ): Promise<CommandOutcome> {
     let sends = 0;
     // An approval by the management covers what the approved action posts in a class's main group; a teacher's does not.
-    const approver = cmd.confirmed && cmd.confirmedBy ? this.deps.ask?.approverOf?.(cmd.confirmedBy.askId) : cmd.requester.kind === "person" ? (cmd.agreed === true ? cmd.requester.zaloId : agreedBy.getStore() === cmd.requester.zaloId ? cmd.requester.zaloId : undefined) : undefined;
+    const approvedBy = cmd.confirmedBy ? this.deps.ask?.approverOf?.(cmd.confirmedBy.askId) : undefined;
+    const who = cmd.requester.kind === "person" ? cmd.requester.zaloId : undefined;
+    const said = who !== undefined && (cmd.agreed === true || agreedBy.getStore() === who) ? who : undefined;
+    const approver = cmd.confirmed && cmd.confirmedBy ? approvedBy : said;
     const managed = approver !== undefined && (this.deps.directory.hasRole(approver, "bql") || this.deps.directory.hasRole(approver, "admin"));
     const sentTo = new Set<string>();
     const ctx: ActionCtx = {
       mode, requester: cmd.requester, correlationId, reason: cmd.reason, log: this.deps.log,
       ...(cmd.attachments ? { attachments: cmd.attachments } : {}),
-      ...(cmd.confirmedBy && this.deps.ask?.approverOf?.(cmd.confirmedBy.askId) !== undefined ? { approvedBy: this.deps.ask.approverOf(cmd.confirmedBy.askId) as string } : {}),
+      ...(approvedBy !== undefined ? { approvedBy } : {}),
       send: (m, o) => {
         if (mode !== "shadow") sentTo.add(m.threadId);
         return this.deps.outbox.enqueue(m, {
@@ -438,14 +447,10 @@ export class CommandBus {
     };
     try {
       const result = await def.run(ctx, args);
-      const kind = mode === "shadow" ? "shadow" : "real";
-      const write = this.deps.db.transaction(() => {
+      this.deps.db.transaction(() => {
         this.deleteRow(key, "pending");
-        this.deps.db
-          .prepare("INSERT OR REPLACE INTO idempotency (key, kind, outcome_json, ask_id, created_at) VALUES (?, ?, ?, NULL, ?)")
-          .run(key, kind, JSON.stringify(result ?? null), this.deps.clock.now().toISOString());
-      });
-      write();
+        this.storeRow(key, mode === "shadow" ? "shadow" : "real", result ?? null, null, this.deps.clock.now());
+      })();
       return this.finish(cmd, correlationId, "done", { result, sentTo: [...sentTo], ...(result?.messageVi ? { messageVi: result.messageVi } : {}), ...(result?.messageEn ? { messageEn: result.messageEn } : {}) });
     } catch (err) {
       this.deps.log.error({ err, action: def.id }, "action failed");

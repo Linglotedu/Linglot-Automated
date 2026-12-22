@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Risk flags (feature architecture §6.1; Điều 3.2, 7.1, 11.5, 12.2). Every threshold is here, with its article in
+ * Risk flags (Điều 3.2, 7.1, 11.5, 12.2). Every threshold is here, with its article in
  * `defaults.yaml`; no model decides a flag. Each value may be overridden per class.
  */
 export const riskFlagsSettingsSchema = z.object({

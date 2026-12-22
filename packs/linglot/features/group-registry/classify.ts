@@ -1,8 +1,8 @@
 import { foldVi, type GroupKind, type GroupRecord } from "@linglot/core";
-import { matchStudent, type MatchThresholds } from "../../src/matching.js";
+import { matchStudent } from "../../src/matching.js";
 import { plainName, recognizeGroup, type Recognition } from "../../src/recognition.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
-import { settingsOf, storeOf, type Ctx } from "./engine.js";
+import { settingsOf, storeOf, thresholdsOf, type Ctx } from "./engine.js";
 
 /*
  * What a Zalo group is, from its name. A plain name settles it at once, with nobody asked, when
@@ -25,11 +25,6 @@ const sameWords = (a: string, b: string): boolean => {
   const [x, y] = [wordsOf(a), wordsOf(b)];
   return x.length > 0 && y.length > 0 && (x.every((w) => y.includes(w)) || y.every((w) => x.includes(w)));
 };
-const thresholds = (ctx: Ctx): MatchThresholds => {
-  const s = settingsOf(ctx);
-  return { apply: s.apply, confirm: s.confirm };
-};
-
 // --- somebody of the centre is in the group -----------------------------------------------------------------------------------------
 
 const membersKey = (groupId: string): string => `member_ids:${groupId}`;
@@ -73,8 +68,8 @@ function vouched(ctx: Ctx, groupId: string, kind: GroupKind): boolean {
 /** The one child of the centre a 1-1 learner's name means; undefined when none or more than one fits. */
 function childOfLearner(ctx: Ctx, learner: string): { id: string; classId: string; name: string; score: number } | undefined {
   const all = ctx.pack.students.classes().flatMap((c) => ctx.pack.students.list(c));
-  const th = thresholds(ctx);
-  const m = matchStudent(learner, all.map((s) => ({ id: s.id, name: s.name })), th);
+  const th = thresholdsOf(ctx);
+  const m = matchStudent(learner, all, th);
   const hit = m.id !== undefined && m.score >= th.apply ? all.find((s) => s.id === m.id) : undefined;
   return hit && { id: hit.id, classId: hit.classId, name: hit.name, score: m.score };
 }
@@ -92,7 +87,7 @@ function chatOf(ctx: Ctx, learner: string): GroupRecord | undefined {
 
 function readName(ctx: Ctx, group: GroupRecord): Read {
   const rec = recognizeGroup(group.name, settingsOf(ctx).names);
-  const th = thresholds(ctx);
+  const th = thresholdsOf(ctx);
   if (rec.kind === "staff") return { rec, sure: { kind: "staff", score: 1, detail: rec.reason } };
   if (rec.kind === "teachers" && rec.learnerName !== undefined) {
     const chat = chatOf(ctx, rec.learnerName);
@@ -118,7 +113,7 @@ function readName(ctx: Ctx, group: GroupRecord): Read {
     return plainName(studentName) ? { rec, sure: { kind: "private", classId, who: studentName, score: rec.confidence, detail: `${rec.reason}; lớp ${classId} chưa có danh sách để đối chiếu` } } : { rec };
   }
   const rejected = storeOf(ctx).rejectedFor(group.zaloId);
-  const m = matchStudent(studentName, roster.filter((r) => !rejected.includes(r.id)).map((r) => ({ id: r.id, name: r.name })), th);
+  const m = matchStudent(studentName, roster.filter((r) => !rejected.includes(r.id)), th);
   if (m.id !== undefined && m.score >= th.apply) {
     const name = roster.find((r) => r.id === m.id)?.name ?? m.id;
     return { rec, sure: { kind: "private", classId, subjectId: m.id, who: studentName, score: m.score, detail: `khớp danh sách lớp ${classId}: ${name} (${Math.round(m.score * 100)}%)` } };
@@ -246,6 +241,17 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
     store.setState(anchorKey(group.zaloId), JSON.stringify({ kind: r.kind, classId: r.classId, subjectId: r.subjectId, who: r.who } satisfies Record<keyof Anchor, unknown>));
     return done(r.kind === "private" && r.subjectId === undefined ? "no-roster" : r.subjectId !== undefined ? "matched" : "rule");
   };
+  /** The name is plain and something else is in the way (nobody of the centre in it, another group with the same claim): it is asked about. */
+  const asked = (r: Reading, detail: Record<string, string>): ClassifyOutcome => {
+    write(r, "rule", Math.min(0.9, r.score), `${r.detail}; ${detail.twin !== undefined ? `trùng với nhóm “${detail.twin}”` : "chưa thấy ai của trung tâm trong nhóm"}`);
+    store.propose({ groupId: group.zaloId, classId: r.classId ?? "", candidateName: r.who ?? group.name, studentId: r.subjectId ?? null, score: r.score, kind: "claim", detail: { as: r.kind, ...detail } }, at);
+    return done("asked");
+  };
+  /** Settled by the name, unless another group claims the same. */
+  const unlessTwin = (r: Reading): ClassifyOutcome => {
+    const rival = rivalOf(ctx, group, r);
+    return rival === undefined ? byName(r) : asked(r, { twin: rival.name });
+  };
 
   const pin = group.zaloId === pinned.controlGroupId ? "control" : group.zaloId === pinned.testGroupId ? "test" : undefined;
   if (pin) {
@@ -276,11 +282,8 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
   if (anchor !== undefined && !unlisted) {
     if (stillThat(anchor, group.name, read)) {
       const now: Reading = { kind: anchor.kind, ...(anchor.classId ? { classId: anchor.classId } : {}), ...(anchor.subjectId ? { subjectId: anchor.subjectId } : {}), ...(anchor.who ? { who: anchor.who } : {}), score: 1, detail: group.evidence?.source === "name" ? group.evidence.detail : read.rec.reason };
-      if (anchor.subjectId === undefined && read.sure?.subjectId !== undefined) {
-        // The list says now which child it is.
-        const rival = rivalOf(ctx, group, read.sure);
-        return rival === undefined ? byName(read.sure) : asked(ctx, group, read.sure, { twin: rival.name }, done, write);
-      }
+      // The list says now which child it is.
+      if (anchor.subjectId === undefined && read.sure?.subjectId !== undefined) return unlessTwin(read.sure);
       return group.confirmed ? "kept-student" : byName(now);
     }
     if (store.getState(`moved-ignored:${group.zaloId}`) === group.name) return "kept";
@@ -292,9 +295,8 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
 
   // The first time: what does the name say?
   if (read.sure !== undefined) {
-    if (!vouched(ctx, group.zaloId, read.sure.kind)) return asked(ctx, group, read.sure, { stranger: "1", ...(read.sure.kind === "staff" ? { staff: "1" } : {}) }, done, write);
-    const rival = rivalOf(ctx, group, read.sure);
-    return rival === undefined ? byName(read.sure) : asked(ctx, group, read.sure, { twin: rival.name }, done, write);
+    if (!vouched(ctx, group.zaloId, read.sure.kind)) return asked(read.sure, { stranger: "1", ...(read.sure.kind === "staff" ? { staff: "1" } : {}) });
+    return unlessTwin(read.sure);
   }
   if (read.ask !== undefined) {
     const a = read.ask;
@@ -314,23 +316,6 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
   store.close(group.zaloId, "closed", at);
   write({ kind: read.rec.kind, ...(read.rec.classId ? { classId: read.rec.classId } : {}) }, "rule", read.rec.confidence, read.rec.reason);
   return done(read.rec.kind === "private" ? "no-roster" : "rule");
-}
-
-/** The name is plain and something else is in the way (nobody of the centre in it, another group with the same claim): it is asked about. */
-function asked(
-  ctx: Ctx,
-  group: GroupRecord,
-  r: Reading,
-  detail: Record<string, string>,
-  done: (o: ClassifyOutcome) => ClassifyOutcome,
-  write: (r: Pick<Reading, "kind" | "classId" | "subjectId">, source: "name" | "rule" | "sheet", confidence: number, detail: string) => void,
-): ClassifyOutcome {
-  write(r, "rule", Math.min(0.9, r.score), `${r.detail}; ${detail.twin !== undefined ? `trùng với nhóm “${detail.twin}”` : "chưa thấy ai của trung tâm trong nhóm"}`);
-  storeOf(ctx).propose(
-    { groupId: group.zaloId, classId: r.classId ?? "", candidateName: r.who ?? group.name, studentId: r.subjectId ?? null, score: r.score, kind: "claim", detail: { as: r.kind, ...detail } },
-    ctx.clock.now(),
-  );
-  return done("asked");
 }
 
 // --- many groups --------------------------------------------------------------------------------------------------------------------------------

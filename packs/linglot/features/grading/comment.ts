@@ -12,7 +12,7 @@ const MAX_COMMENT = 300;
 const commentSchema = z.object({ vi: z.string().min(1).max(MAX_COMMENT * 2), en: z.string().min(1).max(MAX_COMMENT * 2) });
 
 /**
- * What the writer tier is given, and all a comment may name (feature design §5.1 step 4): the score, the wrong items with
+ * What the writer tier is given, and all a comment may name: the score, the wrong items with
  * the student's answer and the key, the exercises of the work, the voice and the GV's title. No name, no other student.
  */
 export type CommentFacts = {
@@ -62,7 +62,7 @@ const ITEM_RE = new RegExp(String.raw`\b(?:cau|items?|questions?|numbers?)\s*(${
 const EXERCISE_RE = /\b(?:bai|exercises?)\s*([0-9]{1,3}[a-z]?)\b/gu;
 /** Words in quotes: "went", “went”, 'went', ‘went’ (an apostrophe inside a word is not a quote). */
 const QUOTED_RE = /["“”]([^"“”\n]{1,80})["“”]|(?:^|[\s(:])['‘]([^'‘’\n]{1,80})['’](?=$|[\s.,!?;:)])/gu;
-/** Words about the student rather than the work, or comparing with others (feature design §5.1 step 4). */
+/** Words about the student rather than the work, or comparing with others. */
 const JUDGING_RE =
   /(?:giỏi|kém|thông minh|dốt|lười|chậm hiểu|bạn khác|các bạn|cả lớp|nhất lớp|hơn bạn|\bsmart\b|\bclever\b|\btalented\b|\bgifted\b|\blazy\b|\bstupid\b|\bweak\b|\bclassmates?\b|\bother students\b|\bothers\b|\bbest in\b)/iu;
 /** Capitalised words a comment may start a sentence with, or use for the speaker (folded). Names are not here. */
@@ -102,7 +102,8 @@ export function commentProblem(text: string, f: CommentFacts): string | undefine
   if (f.perfect) {
     if (t.length > MAX_PRAISE) return "praise only: too long";
     if (ADVICE_RE.test(folded)) return "praise only: advice";
-    if (new RegExp(PAIR_RE.source, "u").test(folded) || new RegExp(ITEM_RE.source, "u").test(folded) || new RegExp(EXERCISE_RE.source, "u").test(folded)) return "praise only: names an exercise or item";
+    // `search`, unlike `test`, leaves a global pattern where it was.
+    if ([PAIR_RE, ITEM_RE, EXERCISE_RE].some((re) => folded.search(re) >= 0)) return "praise only: names an exercise or item";
     const score = f.score === undefined ? undefined : numKey(String(f.score));
     for (const m of folded.matchAll(NUMBER_RE)) if (numKey(m[0]) !== score) return `praise only: number ${m[0]}`;
   }
@@ -147,7 +148,7 @@ export type CommentDeps = {
 };
 
 /**
- * The comment of a grading (feature design §5.1 step 4; plan Q-13): the writer tier phrases one or two sentences from the
+ * The comment of a grading: the writer tier phrases one or two sentences from the
  * facts only; then the check (`commentProblem`) on both languages. A comment that fails it, and any comment when nothing is
  * graded, the budget is used up or the AI fails, is the template one. The check, not the prompt, is the guarantee.
  */

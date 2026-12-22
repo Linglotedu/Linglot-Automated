@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef } from "@linglot/core";
 import { zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { maySeeClass, visibleClasses } from "../../src/visible-classes.js";
@@ -61,7 +61,9 @@ export const statusAction = staffTool(defineAction({
 
 // --- exam.schedule: what a teacher says about an exam ----------------------------------------------------------------------------
 
-const TRIAL: Bi = { vi: "(Chế độ thử) ", en: "(Trial mode) " };
+const trialOnly = (classId: string): ActionResult => biMessage({ vi: `(Chế độ thử) Lớp ${classId}.`, en: `(Trial mode) Class ${classId}.` });
+/** Who did it: the person's Zalo id, else the kind of caller. */
+const byOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
 
 const scheduleArgs = z.object({
   classId: zSaidClass.optional(),
@@ -98,8 +100,6 @@ function saysOf(a: ScheduleArgs): ExamSays {
   }
 }
 
-const threadOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.threadId : "");
-
 const scheduleAction = staffTool(defineAction({
   id: "exam.schedule",
   feature: FEATURE_ID,
@@ -122,13 +122,12 @@ const scheduleAction = staffTool(defineAction({
   idempotencyKey: (a) => a.nonce,
   run(actx, a: ScheduleArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
-    const c = classesFor(ctx, actx, a.classId ?? teacherClassOf(ctx, threadOf(actx)));
+    const c = classesFor(ctx, actx, a.classId ?? teacherClassOf(ctx, actx.requester.kind === "person" ? actx.requester.threadId : ""));
     if (!c.ok) return Promise.resolve(c.result);
     const classId = c.classes[0] as string;
     if (c.classes.length > 1) return Promise.resolve(notDone({ vi: `Lớp nào ạ: ${c.classes.slice(0, 8).join(", ")}?`, en: `Which class is it: ${c.classes.slice(0, 8).join(", ")}?` }, { why: "chưa rõ lớp nào", need: "lớp", facts: { candidates: c.classes.slice(0, 20) } }));
-    if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: `${TRIAL.vi}Lớp ${classId}.`, en: `${TRIAL.en}Class ${classId}.` }));
-    const by = actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind;
-    const r = hearExam(ctx, { classId, says: saysOf(a), by, ...(a.kind !== undefined ? { kind: a.kind } : {}) });
+    if (actx.mode === "shadow") return Promise.resolve(trialOnly(classId));
+    const r = hearExam(ctx, { classId, says: saysOf(a), by: byOf(actx), ...(a.kind !== undefined ? { kind: a.kind } : {}) });
     if (r?.changed === true) return Promise.resolve(biMessage(r.text));
     if (r) return Promise.resolve(notDone(r.text, { why: "chưa rõ thi hôm nào", need: "buổi thứ mấy hoặc ngày thi" }));
     if (ctx.pack.tests.currentCycle(classId) === undefined) {
@@ -172,8 +171,8 @@ const feesAction = staffTool(defineAction({
         ),
       );
     }
-    if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: `${TRIAL.vi}Lớp ${classId}.`, en: `${TRIAL.en}Class ${classId}.` }));
-    const r = feesCollected(ctx, classId, actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
+    if (actx.mode === "shadow") return Promise.resolve(trialOnly(classId));
+    const r = feesCollected(ctx, classId, byOf(actx));
     return Promise.resolve(r.done ? biMessage(r.text) : notDone(r.text, { why: "chưa tới đợt thu tiếp theo", need: "đợt này hay đợt sau" }));
   },
 }));

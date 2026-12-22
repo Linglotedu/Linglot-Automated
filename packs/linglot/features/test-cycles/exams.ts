@@ -3,12 +3,12 @@ import { answersTo, saidToVinh, sentKey, teacherWords } from "../../src/addressi
 import { addDays, DEFAULT_CYCLE_LENGTH, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import type { ExamKind } from "../../src/domain/exams.js";
 import { finalOf, midtermOf } from "../../src/domain/tests.js";
-import { atTime, claimDay, cyclesOf, dayText, ddmmOfDate, FEATURE_ID, ledgerOf, modeOf, mondayOf, msgOf, tell, wordOf, type Ctx } from "./engine.js";
+import { atTime, claimDay, cyclesOf, dayText, ddmmOfDate, FEATURE_ID, ledgerOf, modeOf, mondayOf, msgOf, tell, WORDS, type Ctx } from "./engine.js";
 import { parseExamAnswer, type ExamSays } from "./parse.js";
 import type { TestCyclesSettings } from "./settings.js";
 
 /*
- * When a class sits its midterm and final (BS-1 §12). The session numbers in the settings are only the first guess: what the plan
+ * When a class sits its midterm and final. The session numbers in the settings are only the first guess: what the plan
  * in the class file or a teacher says goes before them, and every question and reminder follows it.
  */
 
@@ -90,7 +90,7 @@ function examWhen(ctx: Ctx, classId: string, cycle: number, kind: ExamKind): Exa
   return date === undefined ? undefined : { date, n, source: "guess" };
 }
 
-/** In the last lesson of the course the paper is needed a week earlier (BS-1 §14); so it is on a Monday, when that morning is too late. */
+/** In the last lesson of the course the paper is needed a week earlier; so it is on a Monday, when that morning is too late. */
 function early(ctx: Ctx, classId: string, cycle: number, x: ExamWhen): boolean {
   if (x.date === mondayOf(x.date)) return true;
   const last = dateOfSession(ctx, classId, cycle, lengthOf(ctx, classId));
@@ -145,15 +145,26 @@ export function examStep(ctx: Ctx, classId: string, cycle: number, kind: ExamKin
 
 type One = { classId: string; cycle: number; kind: ExamKind; x: ExamWhen; askAt: string; today: string };
 
+/** Claims a day's step and runs it, recording how it ended. */
+function onClaim(ctx: Ctx, key: string, day: string, askAt: string, run: () => void): void {
+  if (!claimDay(ctx, key, day, askAt)) return;
+  const ledger = ledgerOf(ctx);
+  try {
+    run();
+    ledger.finish(key, "done");
+  } catch (err) {
+    ledger.finish(key, "failed", msgOf(err));
+    throw err;
+  }
+}
+
 function ask(ctx: Ctx, o: One & { monday: string; prepare: boolean }): void {
   const { classId, cycle, kind, x, today } = o;
   const key = keyOf("ask", classId, cycle, kind, o.monday);
-  if (!claimDay(ctx, key, o.monday, o.askAt)) return;
-  const ledger = ledgerOf(ctx);
-  try {
+  onClaim(ctx, key, o.monday, o.askAt, () => {
     const past = x.date <= today;
     const sure = !past && x.source !== "guess";
-    const word = wordOf(kind);
+    const word = WORDS[kind];
     const text = ctx.templates.both("exam-ask", {
       ...teacherWords(ctx, ctx.pack.people.gvOf(classId)), classId, kind: word, day: dayText(x.date), when: weekWord(x.date, today),
       n: x.n ?? "", past, sure, guess: !past && !sure, prepare: o.prepare && !past,
@@ -163,21 +174,15 @@ function ask(ctx: Ctx, o: One & { monday: string; prepare: boolean }): void {
       key: sendKey(key), classId, text, deadline: atTime(today, "21:00"),
       task: { text: { vi: `chốt lịch thi ${word.vi} lớp ${classId}`, en: `settle when ${classId} sits its ${word.en}` } },
     });
-    ledger.finish(key, "done");
-  } catch (err) {
-    ledger.finish(key, "failed", msgOf(err));
-    throw err;
-  }
+  });
 }
 
 function remind(ctx: Ctx, o: One & { step: "prepare" | "ready"; day: string }): void {
   const { classId, cycle, kind, x, step, today } = o;
   const key = keyOf(step, classId, cycle, kind, x.date);
-  if (!claimDay(ctx, key, o.day, o.askAt)) return;
-  const ledger = ledgerOf(ctx);
-  try {
+  onClaim(ctx, key, o.day, o.askAt, () => {
     const when = x.date === addDays(today, 1) ? { vi: `ngày mai (${ddmmOfDate(x.date)})`, en: `tomorrow (${ddmmOfDate(x.date)})` } : dayText(x.date);
-    const word = wordOf(kind);
+    const word = WORDS[kind];
     const text = ctx.templates.both(step === "prepare" ? "exam-prepare" : "exam-ready", { ...teacherWords(ctx, ctx.pack.people.gvOf(classId)), classId, kind: word, when });
     // This takes over from what was asked before about the same exam, so nobody is followed up twice for it.
     closeTasks(ctx, classId, cycle, kind, ["ask", "prepare"]);
@@ -190,11 +195,7 @@ function remind(ctx: Ctx, o: One & { step: "prepare" | "ready"; day: string }): 
             : { vi: `làm xong đề thi ${word.vi} lớp ${classId} rồi báo {{me}}`, en: `finish the ${word.en} paper of ${classId} and tell me` },
       },
     });
-    ledger.finish(key, "done");
-  } catch (err) {
-    ledger.finish(key, "failed", msgOf(err));
-    throw err;
-  }
+  });
 }
 
 /** A paper takes days to make: once the teacher has seen the reminder to prepare it, it is not asked for again the same day; whether it is ready is asked later. */
@@ -257,7 +258,7 @@ export function hearExam(ctx: Ctx, o: { classId: string; kind?: ExamKind; says: 
   const today = vnDay(ctx.clock.now());
   const x = examWhen(ctx, classId, cycle, kind);
   const base = row?.asked_date ?? x?.date;
-  const say = (name: string, more: Record<string, unknown> = {}): Bi => ctx.templates.both(name, { classId, kind: wordOf(kind), ...teacherWords(ctx, by), ...more });
+  const say = (name: string, more: Record<string, unknown> = {}): Bi => ctx.templates.both(name, { classId, kind: WORDS[kind], ...teacherWords(ctx, by), ...more });
   const whenThen = (vi = "", en = ""): ExamReply => ({ changed: false, text: say("exam-when", { why: { vi, en }, who: vi === "" ? teacherWords(ctx, by).addr : teacherWords(ctx, by).Addr }) });
 
   let date: string | undefined;

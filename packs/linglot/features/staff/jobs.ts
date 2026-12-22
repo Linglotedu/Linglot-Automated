@@ -1,9 +1,7 @@
-import type { FeatureCtx, JobDef } from "@linglot/core";
+import type { JobDef } from "@linglot/core";
 import { cronAt } from "../../src/domain/text.js";
 import { checkReach, modeOf, type Ctx } from "./engine.js";
 import type { StaffSettings } from "./settings.js";
-
-const asCtx = (c: FeatureCtx<unknown>): Ctx => c as Ctx;
 
 export const staffJobs: JobDef[] = [
   {
@@ -13,9 +11,8 @@ export const staffJobs: JobDef[] = [
     schedule: (s) => ({ cron: cronAt((s as StaffSettings).reachabilityAt) }),
     catchUpMinutes: 720,
     run(c) {
-      const ctx = asCtx(c);
-      if (modeOf(ctx) === "off") return Promise.resolve();
-      ctx.log.info(checkReach(ctx), "staff DM reachability checked");
+      const ctx = c as Ctx;
+      if (modeOf(ctx) !== "off") ctx.log.info(checkReach(ctx), "staff DM reachability checked");
       return Promise.resolve();
     },
   },

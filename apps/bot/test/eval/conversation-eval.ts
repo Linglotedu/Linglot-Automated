@@ -60,7 +60,7 @@ const SELF = "fake-account";
 const WEEK = "2026-W52";
 /** The conduct rules (fees, policy, complaints) hand a line to a person with this alert. */
 const PERSON_ALERTS = /^needs-person:/u;
-/** The access table's answers when a tool is not handled in this place (core templates access-shared, access-refuse). */
+/** The access table's answers when a tool is not handled in this place (the core template access-shared). */
 const REDIRECTED = /nhắn việc này trong nhóm chung/u;
 const REFUSED = /^Dạ việc này/u;
 /** Steps a command runs after its read-back or approval: a rule's command is the first audited one that is not internal. */

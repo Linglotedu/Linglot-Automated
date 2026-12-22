@@ -21,7 +21,7 @@ const AT = (vi: string, en: string) => ({ labelVi: `${vi}: giờ bắt đầu nh
 const UNTIL = (vi: string, en: string) => ({ labelVi: `${vi}: quá giờ này thì thôi, không nhắn muộn`, labelEn: `${en}: dropped after this time, never sent late`, edit: "page" as const });
 
 /**
- * Chasing homework in the private groups (BS-1 §6, §7): Monday to Friday 19:30 one message per child with what is due today
+ * Chasing homework in the private groups: Monday to Friday 19:30 one message per child with what is due today
  * or still missing and the question about TAK12 and web work; 21:30 once more about those; the list after the Friday table;
  * one message for all on Saturday; what is missing on Sunday. A child who is sick is left alone until a teacher says they
  * are back. Staff ask Vinh to remind a whole class or one child, and to pause or resume a child.

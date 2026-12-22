@@ -19,6 +19,8 @@ const HOUR = 60 * MIN;
 const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
 /** "Gv - Lan", "Me Hien - Thao": what people put before their name. */
 const PREFIX = /^\s*(?:gv|ta|me|mẹ)\s*[-–.:]\s*/iu;
+/** Words as they are stored: NFC, on one line. */
+const tidy = (t: string): string => t.normalize("NFC").replace(/\s+/gu, " ").trim();
 
 /**
  * Vinh's notebook: the questions he asked and waits on, what he remembers (how to work, people, corrections, thread
@@ -259,7 +261,7 @@ export class Notebook {
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
-            m.kind, m.classId ?? null, m.personId ?? null, m.studentId ?? null, m.threadId ?? null, m.text.normalize("NFC").replace(/\s+/gu, " ").trim(), m.value ? JSON.stringify(m.value) : null,
+            m.kind, m.classId ?? null, m.personId ?? null, m.studentId ?? null, m.threadId ?? null, tidy(m.text), m.value ? JSON.stringify(m.value) : null,
             m.familyOk === true ? 1 : 0, m.by, m.byRole, at, m.until?.toISOString() ?? null, m.sourceThread ?? null,
           ).lastInsertRowid,
       );
@@ -460,7 +462,7 @@ export class Notebook {
    */
   remember(r: Requester, a: { facet: Facet; value: string; student?: string | undefined; classId?: string | undefined; until?: string | undefined }): Outcome {
     if (r.kind !== "person") return no("Việc này chỉ làm qua Zalo.", "This can only be done on Zalo.");
-    const value = a.value.normalize("NFC").replace(/\s+/gu, " ").trim();
+    const value = tidy(a.value);
     const child = this.d.families.childOf(r.threadId);
     const family = !this.isStaff(r.zaloId);
     if (value === "" || value.length > 200 || isPrivate(value)) return no("Chuyện này {{me}} xin phép không ghi lại ạ.", "I would rather not write this down.", { why: "chuyện riêng tư, không ghi", keep: false });
@@ -534,7 +536,7 @@ export class Notebook {
    * shown to a family. The same thing said again replaces the older line.
    */
   keepSaid(r: Requester, a: { action: string; words: string; classId?: string | undefined; why?: string | undefined }): { id: number; text: string } | undefined {
-    const words = a.words.normalize("NFC").replace(/\s+/gu, " ").trim().slice(0, 500);
+    const words = tidy(a.words).slice(0, 500);
     if (!this.live || r.kind !== "person" || !this.isStaff(r.zaloId) || words === "") return undefined;
     const role = this.authority(r, a.classId);
     const at = this.now();
@@ -608,7 +610,7 @@ export class Notebook {
 
   /** Corrects the words of a memory (the dashboard). A setting keeps its value: only the words change. */
   reword(id: number, text: string): boolean {
-    const t = text.normalize("NFC").replace(/\s+/gu, " ").trim().slice(0, 500);
+    const t = tidy(text).slice(0, 500);
     return t !== "" && this.live && this.set("UPDATE f_notebook_memories SET text = ? WHERE id = ? AND ended_at IS NULL", t, id) > 0;
   }
 
@@ -760,8 +762,10 @@ export class Notebook {
     const since = new Date(this.now().getTime() - DAY).toISOString();
     const fresh = this.live ? (this.one<{ n: number }>("SELECT COUNT(*) AS n FROM f_notebook_notes WHERE status = 'new' AND created_at >= ?", since)?.n ?? 0) : 0;
     if (waiting === 0 && fresh === 0) return undefined;
-    const vi = [...(waiting > 0 ? [`${waiting} câu {{me}} hỏi đang chờ trả lời`] : []), ...(fresh > 0 ? [`${fresh} việc mới ghi lại để sửa`] : [])].join(", ");
-    const en = [...(waiting > 0 ? [`${waiting} question(s) waiting for an answer`] : []), ...(fresh > 0 ? [`${fresh} new thing(s) written down to fix`] : [])].join(", ");
-    return { vi: `Sổ tay: ${vi}.`, en: `Notebook: ${en}.` };
+    const parts: Bi[] = [
+      ...(waiting > 0 ? [{ vi: `${waiting} câu {{me}} hỏi đang chờ trả lời`, en: `${waiting} question(s) waiting for an answer` }] : []),
+      ...(fresh > 0 ? [{ vi: `${fresh} việc mới ghi lại để sửa`, en: `${fresh} new thing(s) written down to fix` }] : []),
+    ];
+    return { vi: `Sổ tay: ${parts.map((p) => p.vi).join(", ")}.`, en: `Notebook: ${parts.map((p) => p.en).join(", ")}.` };
   }
 }

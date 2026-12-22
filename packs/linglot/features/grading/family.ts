@@ -1,13 +1,10 @@
-import { foldVi, isoWeekVn, PERSONA_SCOPE, vnDate, type Bi, type PersonaSettings } from "@linglot/core";
-import { addDays } from "../../src/domain/calendar.js";
+import { foldVi, isoWeekVn, personaOf, type Bi } from "@linglot/core";
 import type { LinglotEvents } from "../../src/domain/events.js";
-import type { Graded, Grading } from "../../src/domain/gradings.js";
-import { formatScore, normalizeLabel } from "../../src/domain/scoring.js";
-import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
+import { formatScore } from "../../src/domain/scoring.js";
 import { gvTitleOf } from "./comment.js";
 import { FEATURE_ID, modeOf, settingsOf, type Ctx } from "./engine.js";
 import { sendMarked } from "./flow.js";
-import { givenName, kindName, labelOf, nameOf, weekWords, workOf } from "./work.js";
+import { givenName, itemsAt, kindName, labelOf, nameOf, weekWords, workOf } from "./work.js";
 
 /**
  * Families and returned work: `grading.mine` answers a student or parent about the child's own
@@ -30,25 +27,13 @@ function itemNamed(text: string): { exercise?: string; item: string } | undefine
   return m[1] === undefined ? { item: m[2] } : { exercise: m[1], item: m[2] };
 }
 
+const weekBefore = (now: Date): string => isoWeekVn(new Date(now.getTime() - 7 * 86_400_000));
+
 /** "tuần trước" / "last week" → the week before; "tuần này" / "this week" → this week; else undefined (the latest work). */
 function weekNamed(text: string, now: Date): string | undefined {
   const t = foldVi(text.slice(0, 1000));
-  const thisWeek = isoWeekVn(now);
-  if (/\b(?:tuan truoc|last week)\b/u.test(t)) {
-    const [y, m, d] = addDays(mondayOfIsoWeek(thisWeek), -7).split("-").map(Number) as [number, number, number];
-    return isoWeekVn(vnDate(y, m, d, 12));
-  }
-  if (/\b(?:tuan nay|this week)\b/u.test(t)) return thisWeek;
-  return undefined;
-}
-
-/** The items of a grading a label names, with the page index each is on. */
-function itemsAt(g: Grading, want: { exercise?: string; item: string }): { pageIndex: number; item: Graded }[] {
-  const it = normalizeLabel(want.item);
-  const ex = want.exercise === undefined ? undefined : normalizeLabel(want.exercise);
-  return g.pages.flatMap((p, pageIndex) =>
-    p.items.filter((x) => normalizeLabel(x.item) === it && (ex === undefined || normalizeLabel(x.exercise) === ex)).map((item) => ({ pageIndex, item })),
-  );
+  if (/\b(?:tuan truoc|last week)\b/u.test(t)) return weekBefore(now);
+  return /\b(?:tuan nay|this week)\b/u.test(t) ? isoWeekVn(now) : undefined;
 }
 
 // --- a dispute ---------------------------------------------------------------------------------------------------------------
@@ -80,7 +65,7 @@ export async function onDispute(ctx: Ctx, e: LinglotEvents["notice.added"]): Pro
   const g = ctx.pack.gradings.ofStudent(e.classId, e.studentId).find((x) => x.state === "returned" && (x.returnedAt?.getTime() ?? 0) >= since);
   if (!g) return;
   const named = itemNamed(notice.text);
-  const hits = named ? itemsAt(g, named) : [];
+  const hits = named ? itemsAt(g, named.exercise, named.item) : [];
   const hit = hits.length === 1 ? hits[0] : undefined;
   const inserted = ctx.db
     .prepare("INSERT OR IGNORE INTO f_grading_disputes (notice_id, grading_id, exercise, item, at) VALUES (?, ?, ?, ?, ?)")
@@ -102,17 +87,6 @@ export async function onDispute(ctx: Ctx, e: LinglotEvents["notice.added"]): Pro
 
 // --- grading.mine ------------------------------------------------------------------------------------------------------------
 
-/** The class teacher's title as families hear it ("cô", "thầy"; English "your teacher"). */
-function teacherOf(ctx: Ctx, classId: string): Bi {
-  let persona: PersonaSettings | undefined;
-  try {
-    persona = ctx.pack.settings.effective<PersonaSettings>(PERSONA_SCOPE);
-  } catch {
-    persona = undefined;
-  }
-  return { vi: gvTitleOf(persona, ctx.pack.classes.get(classId)?.gvId), en: "your teacher" };
-}
-
 /** What the answer knows (for the composer) and its template with the same facts. */
 type MineAnswer = {
   template: string;
@@ -131,27 +105,27 @@ function gradingPending(ctx: Ctx, classId: string, studentId: string, after?: Da
 /**
  * The child's own graded work as a family may hear it: the latest returned grading (or that of the week named) with its
  * score, comment and the items not right yet; for an item asked about, the child's answer and, only when that returned
- * item is wrong, the answer key (decision 8). Work not returned yet is "being graded": never a score, never a key.
+ * item is wrong, the answer key. Work not returned yet is "being graded": never a score, never a key.
  */
-export function mineAnswer(ctx: Ctx, child: { studentId: string; classId: string }, o: { question?: string; week?: "this" | "last"; item?: string }): MineAnswer {
+export function mineAnswer(ctx: Ctx, child: { studentId: string; classId: string }, o: { question?: string | undefined; week?: "this" | "last" | undefined; item?: string | undefined }): MineAnswer {
   const now = ctx.clock.now();
   const q = o.question ?? "";
-  const week = o.week === "this" ? isoWeekVn(now) : o.week === "last" ? weekNamed("tuần trước", now) : weekNamed(q, now);
+  const week = o.week === "this" ? isoWeekVn(now) : o.week === "last" ? weekBefore(now) : weekNamed(q, now);
   const all = ctx.pack.gradings.ofStudent(child.classId, child.studentId).filter((g) => g.state !== "superseded");
   const inScope = week === undefined ? all : all.filter((g) => workOf(ctx, g).week === week || g.isoWeek === week);
   const latest = inScope[0];
   const full = ctx.pack.students.get(child.studentId)?.name ?? "";
   const name = full === "" ? "" : givenName(full);
-  const title = teacherOf(ctx, child.classId);
+  // The class teacher's title as families hear it ("cô", "thầy").
+  const title: Bi = { vi: gvTitleOf(personaOf(ctx.pack.settings), ctx.pack.classes.get(child.classId)?.gvId), en: "your teacher" };
   const when: Bi = latest ? weekWords(ctx, workOf(ctx, latest).week) : week !== undefined ? weekWords(ctx, week) : { vi: "", en: "" };
   const kind = latest ? kindName(workOf(ctx, latest).kind) : kindName("workbook");
   const base = { name, kind, when, hasWhen: when.vi !== "", title };
   const facts: Record<string, unknown> = { student: name, classId: child.classId, homework: kind.en, week: when.en };
 
-  const pendingAfter = latest !== undefined && gradingPending(ctx, child.classId, child.studentId, latest.createdAt);
-  const waiting = latest !== undefined ? latest.state !== "returned" || pendingAfter : gradingPending(ctx, child.classId, child.studentId);
-  if (latest === undefined && !waiting) return { template: "mine-none", data: base, facts: { ...facts, status: "no graded work" } };
-  if (waiting || latest === undefined) return { template: "mine-waiting", data: base, facts: { ...facts, status: "still with the teacher, who sends it to this group when it is checked; no mark to tell yet" } };
+  const waiting: MineAnswer = { template: "mine-waiting", data: base, facts: { ...facts, status: "still with the teacher, who sends it to this group when it is checked; no mark to tell yet" } };
+  if (latest === undefined) return gradingPending(ctx, child.classId, child.studentId) ? waiting : { template: "mine-none", data: base, facts: { ...facts, status: "no graded work" } };
+  if (latest.state !== "returned" || gradingPending(ctx, child.classId, child.studentId, latest.createdAt)) return waiting;
 
   const g = latest;
   const score = g.score ?? 0;
@@ -160,13 +134,13 @@ export function mineAnswer(ctx: Ctx, child: { studentId: string; classId: string
   const arg = o.item?.trim() ?? "";
   const askedItem = arg !== "" ? itemNamed(/^\d/u.test(arg) ? `câu ${arg}` : arg) : itemNamed(q);
   if (askedItem) {
-    const hits = itemsAt(g, askedItem);
+    const hits = itemsAt(g, askedItem.exercise, askedItem.item);
     const label = labelOf({ exercise: askedItem.exercise ?? "", item: askedItem.item });
     if (hits.length === 0) return { template: "mine-noitem", data: { ...base, label }, facts: { ...facts, item: label.vi, onTheWork: false } };
     const lines = hits.map(({ item }) => {
       const l = labelOf(item);
       const answer = item.answer.trim() === "" ? "…" : item.answer.trim();
-      // The key only for the child's own returned item that is wrong (decision 8).
+      // The key only for the child's own returned item that is wrong.
       if (item.verdict === "wrong" && item.key !== undefined) return { vi: `${l.vi}: ${name} ghi “${answer}”, đáp án là “${item.key}”`, en: `${l.en}: ${name} wrote “${answer}”, the answer is “${item.key}”` };
       if (item.verdict === "right") return { vi: `${l.vi}: ${name} ghi “${answer}”, câu này đúng rồi`, en: `${l.en}: ${name} wrote “${answer}”, which is right` };
       return { vi: `${l.vi}: câu này không tính điểm`, en: `${l.en}: this item is not scored` };

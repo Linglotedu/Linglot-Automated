@@ -1,9 +1,10 @@
 import { isoWeekVn, type Bi, type IncomingEvent } from "@linglot/core";
-import { addDays } from "../../src/domain/calendar.js";
 import type { Grading } from "../../src/domain/gradings.js";
+import { normalizeLabel, type Graded } from "../../src/domain/scoring.js";
 import type { Submission } from "../../src/domain/submissions.js";
-import { mondayOfIsoWeek, type Assignment } from "../../src/domain/weeks.js";
+import type { Assignment } from "../../src/domain/weeks.js";
 import { namesWorkbook, workbookSetIn, type SetPage } from "../../src/grading/work-set.js";
+import { spanOf } from "../../src/stats.js";
 import type { Ctx } from "./engine.js";
 
 /** What a piece of work is: its assignment, the pages and exercises that were set, the week and kind it counts for, its mark. */
@@ -60,13 +61,11 @@ export function workOf(ctx: Ctx, g: Grading): { kind: "workbook" | "supplementar
   return { kind: assignment?.kind === "supplementary" ? "supplementary" : "workbook", ...(assignment ? { assignmentId: assignment.id } : {}), week: sub?.forWeek ?? g.isoWeek };
 }
 
-const ddmm = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
-
 /** "tuần này" / "this week" for the current week, else "tuần 21/12–27/12" / "for 21/12–27/12". */
 export function weekWords(ctx: Ctx, isoWeek: string): Bi {
   if (isoWeek === isoWeekVn(ctx.clock.now())) return { vi: "tuần này", en: "this week" };
-  const m = mondayOfIsoWeek(isoWeek);
-  const span = `${ddmm(m)}–${ddmm(addDays(m, 6))}`;
+  const { from, to } = spanOf(isoWeek);
+  const span = `${from}–${to}`;
   return { vi: `tuần ${span}`, en: `for ${span}` };
 }
 
@@ -88,6 +87,19 @@ export function recordScore(ctx: Ctx, g: Grading): void {
 
 export const nameOf = (ctx: Ctx, studentId: string): string => ctx.pack.students.get(studentId)?.name ?? studentId;
 export const givenName = (full: string): string => full.trim().split(/\s+/u).at(-1) ?? full;
+
+export type Located = { pageIndex: number; itemIndex: number; page?: number; item: Graded };
+
+/** The items of a grading a label names ("câu 3", "bài 2 câu 3"). */
+export function itemsAt(g: Pick<Grading, "pages">, exercise: string | undefined, item: string): Located[] {
+  const it = normalizeLabel(item);
+  const ex = exercise === undefined ? undefined : normalizeLabel(exercise);
+  return g.pages.flatMap((p, pageIndex) =>
+    p.items.flatMap((x, itemIndex) =>
+      normalizeLabel(x.item) === it && (ex === undefined || normalizeLabel(x.exercise) === ex) ? [{ pageIndex, itemIndex, ...(p.page !== undefined ? { page: p.page } : {}), item: x }] : [],
+    ),
+  );
+}
 
 /** "bài 2 câu 9" / "exercise 2 item 9". */
 export const labelOf = (x: { exercise: string; item: string }): Bi =>

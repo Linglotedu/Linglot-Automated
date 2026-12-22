@@ -102,8 +102,8 @@ function match(list: Entry[], topic: string): { one: Entry } | { feature: Entry[
 function next(e: Entry): Bi {
   if (e.summary.readOnly) return { vi: "{{Me}} trả lời ngay.", en: "I answer right away." };
   const base: Bi = {
-    vi: "Gõ đúng câu lệnh thì {{me}} làm ngay; viết tự nhiên thì {{me}} đọc lại và chờ {{you}} trả lời “đúng”.",
-    en: "Typed exactly, I do it at once; in free words, I read it back and wait for your “correct”.",
+    vi: "{{You}} cứ nói tự nhiên. Việc gửi cho người khác thì {{me}} hỏi lại một câu trước; việc ghi lại thì {{me}} làm luôn.",
+    en: "Just say it in your own words. I ask once before anything goes out to others; what I only note down is done at once.",
   };
   if (!e.info.needsApproval) return base;
   return {

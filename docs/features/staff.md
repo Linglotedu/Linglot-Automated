@@ -27,8 +27,8 @@ Giờ làm mặc định 06:00–23:30. Zalo không cho biết ai đã kết b�
 
 ## Lệnh
 
-Nói tự nhiên ("Vinh ơi cho cô Hạnh làm chuyên môn B2 nhé"); Vinh đọc lại một lần thành câu rõ ràng, BQL đồng ý là làm. Gõ đúng
-lệnh thì mở một duyệt (xem Duyệt). Chỉ BQL và admin.
+Nói tự nhiên ("Vinh ơi cho cô Hạnh làm chuyên môn B2 nhé"); Vinh đọc lại một lần thành câu rõ ràng, BQL đồng ý là làm.
+Chỉ BQL và admin.
 
 | Việc | Tiếng Việt | English |
 |---|---|---|

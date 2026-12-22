@@ -1,6 +1,7 @@
 import type { Bi, IncomingEvent } from "@linglot/core";
 import type { TeacherTask, TeacherTaskStep } from "../../src/domain/teacher-tasks.js";
-import { addressOf, FEATURE_ID, isQuiet, MIN, modeOf, msgOf, ownTask, tell, type Ctx } from "./engine.js";
+import { addressOf } from "../../src/teachers.js";
+import { FEATURE_ID, isQuiet, MIN, modeOf, msgOf, ownTask, tell, type Ctx } from "./engine.js";
 import type { WatchSettings } from "./settings.js";
 import { sheetComplete } from "./sheet-check.js";
 
@@ -11,7 +12,7 @@ const seenIsEnough = (t: TeacherTask): boolean => SEEN_IS_ENOUGH.has(ownTask(t.k
 type LadderStep = TeacherTaskStep | "again";
 
 /**
- * The one ladder for everything asked of a teacher (BS-1 §12): no heart or reply after 1 hour, ask whether it was seen; undone 8
+ * The one ladder for everything asked of a teacher: no heart or reply after 1 hour, ask whether it was seen; undone 8
  * hours after the request, ask again; undone 2 hours after that, tell the operations group. A task with `every` is simply asked
  * again at that pace. `from`: when the request reached the group. Pure; the night is the caller's.
  */

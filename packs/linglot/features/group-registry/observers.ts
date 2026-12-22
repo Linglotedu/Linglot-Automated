@@ -1,7 +1,7 @@
 import type { ChannelStatus, IncomingEvent, Observer } from "@linglot/core";
 import { onUnknownWriter } from "./groups.js";
 import { changeMembers, classifyOne, keepMembers, recheckDoubtful } from "./classify.js";
-import { answerPending, modeOf, refreshMembers, storeOf, syncGroups, type Ctx } from "./engine.js";
+import { answerPending, modeOf, msgOf, refreshMembers, storeOf, syncQuietly, type Ctx } from "./engine.js";
 
 /** The ids of the observers, for the admin page and tests. */
 export const OBSERVERS = { reclassify: "reclassify", answers: "answers", unknownWriter: "unknown-writer", unknownGroup: "unknown-group", syncOnConnect: "sync-on-connect" } as const;
@@ -9,47 +9,36 @@ export const OBSERVERS = { reclassify: "reclassify", answers: "answers", unknown
 /** A reconnect within this long of the last sync does not sync again (a flapping connection must not hammer Zalo). */
 const CONNECT_SYNC_GAP_MS = 10 * 60_000;
 
+/** The groups are read again, unless the last time was less than `gapMs` ago. */
+async function syncAfter(ctx: Ctx, gapMs: number, failed: string): Promise<Awaited<ReturnType<typeof syncQuietly>>> {
+  const last = storeOf(ctx).getState("last_sync");
+  if (modeOf(ctx) === "off" || (last !== undefined && ctx.clock.now().getTime() - new Date(last).getTime() < gapMs)) return undefined;
+  return syncQuietly(ctx, failed);
+}
+
 /** Zalo's list is read again: the account is in a group nobody has told him about. At most once a minute. */
 async function lookAgain(ctx: Ctx): Promise<void> {
-  const last = storeOf(ctx).getState("last_sync");
-  if (modeOf(ctx) === "off" || ctx.pack.busy.has("sync") || (last !== undefined && ctx.clock.now().getTime() - new Date(last).getTime() < 60_000)) return;
-  ctx.pack.busy.add("sync");
-  try {
-    const out = await syncGroups(ctx);
-    if (!("skipped" in out)) ctx.log.info({ total: out.total, created: out.created }, "group sync for a new group done");
-  } catch (err) {
-    ctx.log.warn({ err: err instanceof Error ? err.message : String(err) }, "group sync for a new group failed");
-  } finally {
-    ctx.pack.busy.delete("sync");
-  }
+  const out = await syncAfter(ctx, 60_000, "group sync for a new group failed");
+  if (out && !("skipped" in out)) ctx.log.info({ total: out.total, created: out.created }, "group sync for a new group done");
 }
 
 export const registryObservers: Observer[] = [
   {
     // Right after a sign-in (or a reconnect) the registry reads the groups at once: until it has, the admin page cannot
-    // tell a class group from the control group (B1), and the 10-minute job may be up to 10 minutes away.
+    // tell a class group from the control group, and the 10-minute job may be up to 10 minutes away.
     id: OBSERVERS.syncOnConnect,
     on: "channel.status",
     filter: (s: ChannelStatus) => s.connected,
     async handle(c) {
       const ctx = c as Ctx;
-      if (modeOf(ctx) === "off" || ctx.pack.busy.has("sync")) return;
-      const last = storeOf(ctx).getState("last_sync");
-      if (last !== undefined && ctx.clock.now().getTime() - new Date(last).getTime() < CONNECT_SYNC_GAP_MS) return;
-      ctx.pack.busy.add("sync");
-      try {
-        const out = await syncGroups(ctx);
-        if ("skipped" in out) ctx.log.info({ why: out.skipped.en }, "group sync after sign-in postponed");
-        else ctx.log.info({ total: out.total, created: out.created }, "group sync after sign-in done");
-      } catch (err) {
-        ctx.log.warn({ err: err instanceof Error ? err.message : String(err) }, "group sync after sign-in failed");
-      } finally {
-        ctx.pack.busy.delete("sync");
-      }
+      const out = await syncAfter(ctx, CONNECT_SYNC_GAP_MS, "group sync after sign-in failed");
+      if (!out) return;
+      if ("skipped" in out) ctx.log.info({ why: out.skipped.en }, "group sync after sign-in postponed");
+      else ctx.log.info({ total: out.total, created: out.created }, "group sync after sign-in done");
     },
   },
   {
-    // Core has already recorded the rename, member change or removal (M12); the registry re-reads what it means.
+    // Core has already recorded the rename, member change or removal; the registry re-reads what it means.
     id: OBSERVERS.reclassify,
     on: "group.changed",
     async handle(c, e: IncomingEvent) {
@@ -67,12 +56,13 @@ export const registryObservers: Observer[] = [
       if (type === "renamed" || type === "created") {
         if (type === "created" && e.groupEvent?.memberIds !== undefined) changeMembers(ctx, e.threadId, e.groupEvent.memberIds, true);
         classifyOne(ctx, group);
-        if (type === "created" && ctx.directory.group(e.threadId)?.confirmed === false && !["unknown", "control", "test"].includes(ctx.directory.group(e.threadId)?.kind ?? "")) {
+        const now = ctx.directory.group(e.threadId);
+        if (type === "created" && now?.confirmed === false && !["unknown", "control", "test"].includes(now.kind)) {
           // A new class group is ready at once when a teacher is in it: this one group's members are read, nothing else.
           try {
             keepMembers(ctx, e.threadId, (await ctx.pack.channel.groupMembers(e.threadId)).filter((m) => !m.isSelf).map((m) => m.id));
           } catch (err) {
-            ctx.log.info({ err: err instanceof Error ? err.message : String(err) }, "members of a new group not readable yet");
+            ctx.log.info({ err: msgOf(err) }, "members of a new group not readable yet");
           }
         }
         recheckDoubtful(ctx);

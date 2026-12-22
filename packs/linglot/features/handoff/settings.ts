@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * Handing family messages to people (feature architecture §4.6–§4.7). Times are minutes of working time: only the hours
+ * Handing family messages to people. Times are minutes of working time: only the hours
  * of the class's GV count (staff working hours, 06:00–23:30 by default).
  */
 export const handoffSettingsSchema = z.object({

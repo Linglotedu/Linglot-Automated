@@ -96,10 +96,6 @@ const ASK: Record<Op, { reply: Bi; need: string }> = {
 /** Asks for the one thing a change still lacks. */
 export const askFor = (op: Op): ActionResult => notDone(ASK[op].reply, { why: "chưa đủ thông tin", need: ASK[op].need });
 
-/** He could not tell what is to change at all. */
-const askWhat = (why: string): ActionResult =>
-  notDone({ vi: "{{Me}} chưa rõ {{you}} muốn đổi gì của lớp ạ: lịch học, buổi nghỉ, giáo viên hay link phòng học?", en: "I am not sure what to change for the class: its timetable, a day off, the teacher or the lesson link?" }, { why, need: "thay đổi gì của lớp" });
-
 export const REFUSAL: Bi = {
   vi: "Việc đổi lịch học, GV hay TA của lớp chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé.",
   en: "Only the management can change a class's timetable, teacher or TA. Please ask someone in the management team.",
@@ -411,9 +407,8 @@ export function prepare(ctx: Ctx, req: Request): Prepared {
       };
     }
     case "gv":
-    case "ta": {
+    case "ta":
       return { ok: true, action: "class.assign", args: { classId: req.classId, ...(req.gv !== undefined ? { gv: req.gv } : {}), ...(req.ta !== undefined ? { ta: req.ta } : {}) } };
-    }
     case "zoom":
       return { ok: true, action: "class.setZoomLink", args: { classId: req.classId, url: req.url } };
     case "sheet":
@@ -423,10 +418,13 @@ export function prepare(ctx: Ctx, req: Request): Prepared {
 
 /** The hours of the lessons the class has on a day: as planned, or as its timetable says beyond the days made so far. */
 export function lessonsOn(ctx: Ctx, classId: string, date: string): string[] {
-  const made = sessionsOn(ctx, classId, date).filter((s) => s.status === "planned" || s.status === "held");
-  if (made.length > 0) return made.map((s) => `${s.id.slice(-4, -2)}:${s.id.slice(-2)}`);
-  return sessionsOn(ctx, classId, date).length > 0 ? [] : ctx.pack.classes.slotsOn(classId, date).map((s) => s.start);
+  const all = sessionsOn(ctx, classId, date);
+  if (all.length === 0) return ctx.pack.classes.slotsOn(classId, date).map((s) => s.start);
+  return all.filter((s) => s.status === "planned" || s.status === "held").map((s) => timeOfSession(s.id));
 }
+
+/** "19:30" from a session id ending in "-1930". */
+const timeOfSession = (sessionId: string): string => `${sessionId.slice(-4, -2)}:${sessionId.slice(-2)}`;
 
 const pastDay = (date: string): ActionResult =>
   notDone({ vi: `${dateText(date).vi} đã qua rồi ạ. {{You}} nói ngày nào ạ?`, en: `${dateText(date).en} is already past. Which day do you mean?` }, { why: "ngày này đã qua", need: "ngày đúng", facts: { date } });
@@ -452,10 +450,15 @@ type RoleOfClass = "gv" | "ta";
 /** "cô Lan" → the title and the name; "Lan" → no title. */
 const TITLE = /^(cô|thầy|anh|chị)\s+(.+)$/iu;
 
+/** Writes to a class, setting it up first when nobody has yet. */
+export function upsertClass(ctx: Ctx, classId: string, patch: Parameters<LinglotServices["classes"]["upsert"]>[1], by: string): void {
+  ctx.pack.classes.ensure(classId, by);
+  ctx.pack.classes.upsert(classId, patch, by);
+}
+
 /** The person teaches (or assists) the class from now on, called as the management calls them. A name kept for the role is settled. */
 export function setTeacher(ctx: Ctx, classId: string, role: RoleOfClass, zaloId: string, typed: string, by: string): void {
-  ctx.pack.classes.ensure(classId, by);
-  ctx.pack.classes.upsert(classId, role === "gv" ? { gvId: zaloId } : { ta: zaloId }, by);
+  upsertClass(ctx, classId, role === "gv" ? { gvId: zaloId } : { ta: zaloId }, by);
   const t = TITLE.exec(typed.normalize("NFC"));
   ctx.pack.people.setName(zaloId, t?.[2] ?? typed, t?.[1]?.toLocaleLowerCase("vi"), by);
   dropName(ctx, classId, role);
@@ -501,6 +504,8 @@ export type ChangeAction = "class.setSlots" | "class.cancelSession" | "class.mov
 /** `note`: what the approver should know besides the change itself. */
 type Described = { title: Bi; lines: Bi[]; note?: Bi };
 
+const reasonLines = (reason: unknown): Bi[] => (typeof reason === "string" && reason !== "" ? [{ vi: `Lý do: ${reason}`, en: `Reason: ${reason}` }] : []);
+
 /** The title and the lines of a change, from the action's own arguments (so the approval shows what will run). */
 export function describeChange(action: ChangeAction, a: Record<string, unknown>): Described {
   const cls = String(a.classId);
@@ -520,10 +525,9 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
     }
     case "class.cancelSession": {
       const d = dateText(String(a.date));
-      const reason = typeof a.reason === "string" ? a.reason : "";
       return {
         title: { vi: `Hủy buổi học lớp ${cls} ngày ${d.vi}`, en: `Cancel the lesson of class ${cls} on ${d.en}` },
-        lines: reason !== "" ? [{ vi: `Lý do: ${reason}`, en: `Reason: ${reason}` }] : [],
+        lines: reasonLines(a.reason),
         note: { vi: "Buổi bị hủy không tính vào số buổi của đợt; các buổi khác giữ nguyên giờ.", en: "A cancelled session does not count in the cycle; other sessions keep their times." },
       };
     }
@@ -537,10 +541,9 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
     case "class.addBreak": {
       const f = dateText(String(a.from));
       const t = dateText(String(a.to));
-      const reason = typeof a.reason === "string" ? a.reason : "";
       return {
         title: a.from === a.to ? { vi: `Lớp ${cls} nghỉ ${f.vi}`, en: `Class ${cls} is off on ${f.en}` } : { vi: `Lớp ${cls} nghỉ từ ${f.vi} đến ${t.vi}`, en: `Class ${cls} has a break from ${f.en} to ${t.en}` },
-        lines: reason !== "" ? [{ vi: `Lý do: ${reason}`, en: `Reason: ${reason}` }] : [],
+        lines: reasonLines(a.reason),
         note: { vi: "Các buổi trong đợt nghỉ bị hủy; các buổi khác giữ nguyên.", en: "Sessions in the break are cancelled; all others stay as they are." },
       };
     }
@@ -602,8 +605,8 @@ export async function submit(ctx: Ctx, actx: ActionCtx, p: { action: string; arg
 
 // --- the free-form path --------------------------------------------------------------------------------------------------
 
-/** The AI reads a free-form request; when it cannot, `op` (when known) says what to ask for. */
-export async function readWithAi(ctx: Ctx, text: string, op?: Op): Promise<{ ok: true; req: Request } | { ok: false; result: ActionResult }> {
+/** The AI reads a free-form request; when it cannot, `op` says what to ask for. */
+export async function readWithAi(ctx: Ctx, text: string, op: Op): Promise<{ ok: true; req: Request } | { ok: false; result: ActionResult }> {
   const today = todayOf(ctx);
   const s = settingsOf(ctx);
   let answer: AiRequest;
@@ -614,11 +617,10 @@ export async function readWithAi(ctx: Ctx, text: string, op?: Op): Promise<{ ok:
     }, { tier: "fast", feature: FEATURE_ID, prompt: PROMPT_ID });
   } catch (err) {
     ctx.log.warn({ err: err instanceof Error ? err.message : String(err) }, "timetable request not read by the AI");
-    return { ok: false, result: op !== undefined ? askFor(op) : askWhat("phần đọc câu tự do đang không trả lời") };
+    return { ok: false, result: askFor(op) };
   }
   const req = requestFromAi(answer, today, s.defaultDurationMin);
-  if (!req) return { ok: false, result: op !== undefined ? askFor(op) : askWhat("chưa hiểu muốn đổi gì") };
-  return { ok: true, req };
+  return req ? { ok: true, req } : { ok: false, result: askFor(op) };
 }
 
 // --- the change in the class's file ---------------------------------------------------------------------------------------------
@@ -640,21 +642,20 @@ export async function sayDays(ctx: Ctx, actx: ActionCtx, classId: string, dates:
   if (done.days.length === 0) return later;
   const days = (list: string[]): Bi => ({ vi: list.map((d) => dateText(d).vi).join(", "), en: list.map((d) => dateText(d).en).join(", ") });
   const all = days(done.days);
-  if (done.person.length > 0) await tellOwners(ctx, actx, classId, days(done.person), done.tab);
+  if (done.person.length > 0) tellOwners(ctx, actx, classId, days(done.person), done.tab);
   return [{ vi: `{{Me}} sửa luôn ô ${all.vi} trong tab ${done.tab} của file lớp rồi ạ.`, en: `I corrected ${all.en} in the tab ${done.tab} of the class's file too.` }, ...later];
 }
 
 /** The teachers typed that cell: they hear who changed the lesson, unless it was said in their own group. */
-function tellOwners(ctx: Ctx, actx: ActionCtx, classId: string, days: Bi, tab: string): Promise<void> {
+function tellOwners(ctx: Ctx, actx: ActionCtx, classId: string, days: Bi, tab: string): void {
   const r = actx.requester;
   const to = ctx.pack.classes.teacherGroupOf(classId);
-  if (r.kind !== "person" || !to.ok || to.groupId === r.threadId || to.groupId === r.zaloId) return Promise.resolve();
+  if (r.kind !== "person" || !to.ok || to.groupId === r.threadId || to.groupId === r.zaloId) return;
   const who = ctx.pack.people.callOf(r.zaloId);
   tellTeachers(ctx, {
     key: `${FEATURE_ID}:plan-cell:${classId}:${actx.correlationId}`, classId, tag: false,
     text: { vi: `Thầy cô ơi, ${who} vừa đổi lịch nên {{me}} sửa ô ${days.vi} trong tab ${tab} cho khớp rồi ạ.`, en: `${who} just changed the timetable, so I corrected ${days.en} in the tab ${tab}.` },
   });
-  return Promise.resolve();
 }
 
 // --- applying a change ----------------------------------------------------------------------------------------------------
@@ -697,7 +698,7 @@ export function generateAll(ctx: Ctx): { classes: number; added: number; superse
 }
 
 /**
- * Phase 0 kept the class spreadsheets in the setting `group-registry.sheets`. They are copied once into the class table
+ * An earlier version kept the class spreadsheets in the setting `group-registry.sheets`. They are copied once into the class table
  * (only where a class has none), so the registry reads them from there; the setting stays as it was (a rollback still
  * finds it).
  */
@@ -741,9 +742,15 @@ export function showText(ctx: Ctx, classId?: string): Bi {
     if (c.startDate !== undefined) lines.push({ vi: `Bắt đầu: ${dateText(c.startDate).vi}`, en: `Started: ${dateText(c.startDate).en}` });
     lines.push({ vi: `Mỗi khóa: ${c.cycleLength} buổi`, en: `Course length: ${c.cycleLength} sessions` });
     const kept = keptNames(ctx, c.id);
-    const [gv, ta] = [kept.find((k) => k.role === "gv")?.typed, kept.find((k) => k.role === "ta")?.typed];
-    lines.push(gv !== undefined ? { vi: `GV: ${gv} (chưa thấy trên Zalo)`, en: `Teacher: ${gv} (not seen on Zalo yet)` } : c.gvId !== undefined ? { vi: `GV: ${ctx.pack.people.callOf(c.gvId)}`, en: `Teacher: ${ctx.pack.people.callOf(c.gvId)}` } : { vi: "GV: chưa có", en: "Teacher: not set" });
-    lines.push(ta !== undefined ? { vi: `Trợ giảng: ${ta} (chưa thấy trên Zalo)`, en: `Assistant: ${ta} (not seen on Zalo yet)` } : c.ta === "bot" ? { vi: "Trợ giảng: {{me}}", en: "Assistant: me" } : { vi: `Trợ giảng: ${ctx.pack.people.callOf(c.ta)}`, en: `Assistant: ${ctx.pack.people.callOf(c.ta)}` });
+    for (const [role, label, id] of [["gv", { vi: "GV", en: "Teacher" }, c.gvId], ["ta", { vi: "Trợ giảng", en: "Assistant" }, c.ta]] as const) {
+      const typed = kept.find((k) => k.role === role)?.typed;
+      let who: Bi;
+      if (typed !== undefined) who = { vi: `${typed} (chưa thấy trên Zalo)`, en: `${typed} (not seen on Zalo yet)` };
+      else if (id === undefined) who = { vi: "chưa có", en: "not set" };
+      else if (id === "bot") who = { vi: "{{me}}", en: "me" };
+      else who = { vi: ctx.pack.people.callOf(id), en: ctx.pack.people.callOf(id) };
+      lines.push({ vi: `${label.vi}: ${who.vi}`, en: `${label.en}: ${who.en}` });
+    }
     lines.push(c.zoomLink !== undefined ? { vi: `Link phòng học: ${c.zoomLink}`, en: `Lesson link: ${c.zoomLink}` } : { vi: "Link phòng học: chưa có", en: "Lesson link: not set" });
     for (const b of ctx.pack.classes.breaksOf(c.id).filter((x) => x.to >= today)) {
       lines.push({ vi: `Nghỉ: ${dateText(b.from).vi} – ${dateText(b.to).vi}${b.reason ? ` (${b.reason})` : ""}`, en: `Break: ${dateText(b.from).en} – ${dateText(b.to).en}${b.reason ? ` (${b.reason})` : ""}` });
@@ -751,8 +758,7 @@ export function showText(ctx: Ctx, classId?: string): Bi {
     const sessions = ctx.pack.calendar.list(c.id, now, until, { status: ["planned", "cancelled"] }).slice(0, SHOW_SESSIONS);
     for (const s of sessions) {
       const d = dateText(s.date);
-      const hm = s.id.slice(-4);
-      const at = `${hm.slice(0, 2)}:${hm.slice(2)}`;
+      const at = timeOfSession(s.id);
       lines.push(
         s.status === "cancelled"
           ? { vi: `${d.vi} ${at}: nghỉ${s.cancelReason ? ` (${s.cancelReason})` : ""}`, en: `${d.en} ${at}: cancelled${s.cancelReason ? ` (${s.cancelReason})` : ""}` }

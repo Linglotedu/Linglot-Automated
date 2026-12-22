@@ -16,7 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "list.md")));
 
 /**
- * Lapses ledger (feature architecture §6.2, §1.7): the lapse facts the other features recorded (Chương VI), shown when the
+ * Lapses ledger: the lapse facts the other features recorded (Chương VI), shown when the
  * management asks and confirmed or dismissed by number, with the reason; on Monday morning one short message to the control
  * group counts last week's facts per teacher. Facts only, never an amount. It answers only the management, so it starts in `auto`.
  */

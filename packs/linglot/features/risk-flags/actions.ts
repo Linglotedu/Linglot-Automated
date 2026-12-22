@@ -30,7 +30,8 @@ function needCtx(actx: ActionCtx): Ctx {
 
 const byOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
 
-const visible = (actx: ActionCtx, ctx: Ctx): string[] => visibleClasses(ctx, actx.requester);
+/** The classes the person may see, of one level when it is named. */
+const visibleOf = (ctx: Ctx, actx: ActionCtx, level?: string): string[] => visibleClasses(ctx, actx.requester).filter((c) => level === undefined || ctx.pack.classes.view(c).level === level);
 
 const notYours = (classId: string): ActionResult =>
   notDone({ vi: `Lớp ${classId} không phải lớp của {{you}} nên {{me}} không xem giúp được ạ.`, en: `${classId} is not one of your classes, so I cannot show it.` }, { why: "không phải lớp của người hỏi", keep: false });
@@ -43,9 +44,8 @@ const listArgs = z.object({ classId: zSaidClass.optional(), level: z.enum(LEVELS
 type ListArgs = z.infer<typeof listArgs>;
 
 /** The open flags of the classes the person may see (a class, a level, or all), grouped by class. */
-export function listText(ctx: Ctx, actx: ActionCtx, a: { classId?: string | undefined; level?: string | undefined }): Bi {
-  const mine = visible(actx, ctx);
-  const classes = a.classId !== undefined ? [a.classId] : mine.filter((c) => a.level === undefined || ctx.pack.classes.view(c).level === a.level);
+function listText(ctx: Ctx, actx: ActionCtx, a: { classId?: string | undefined; level?: string | undefined }): Bi {
+  const classes = a.classId !== undefined ? [a.classId] : visibleOf(ctx, actx, a.level);
   const flags = ctx.pack.flags.open({ shadow: actx.mode === "shadow" }).filter((f) => classes.includes(f.classId));
   const where: Bi = a.classId !== undefined ? { vi: ` lớp ${a.classId}`, en: ` in ${a.classId}` } : a.level !== undefined ? { vi: ` khối ${a.level}`, en: ` in ${a.level}` } : { vi: "", en: "" };
   if (flags.length === 0) return { vi: `Hiện không có bạn nào${where.vi} đang được theo dõi.`, en: `No student${where.en} has an open flag.` };
@@ -85,7 +85,7 @@ export const listAction = staffTool(defineAction({
   run(actx, a: ListArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
     if (a.classId !== undefined && !maySeeClass(ctx, actx.requester, a.classId)) return Promise.resolve(notYours(a.classId));
-    if (a.classId === undefined && !visible(actx, ctx).some((c) => a.level === undefined || ctx.pack.classes.view(c).level === a.level)) return Promise.resolve(noClasses(ctx, actx.requester, a.level));
+    if (a.classId === undefined && visibleOf(ctx, actx, a.level).length === 0) return Promise.resolve(noClasses(ctx, actx.requester, a.level));
     return Promise.resolve(biMessage(prefix(actx, listText(ctx, actx, a))));
   },
 }));
@@ -97,7 +97,7 @@ type Found = { ok: true; studentId: string; classId: string; name: string } | { 
 /** The student a typed name means, among the classes the person may see (or the named class); two possible students are asked. */
 function findStudent(ctx: Ctx, actx: ActionCtx, name: string, classId: string | undefined): Found {
   if (classId !== undefined && !maySeeClass(ctx, actx.requester, classId)) return { ok: false, result: notYours(classId) };
-  const classes = classId !== undefined ? [classId] : visible(actx, ctx);
+  const classes = classId !== undefined ? [classId] : visibleOf(ctx, actx);
   if (classes.length === 0) return { ok: false, result: noClasses(ctx, actx.requester) };
   const roster = classes.flatMap((c) => ctx.pack.students.list(c));
   if (roster.length === 0) {
@@ -156,59 +156,47 @@ const applyArgs = z.object({
 });
 type ApplyArgs = z.infer<typeof applyArgs>;
 
-const remindApplyAction = defineAction({
+/** Step two: after the person's 'đúng' to the read-back, changes each of the flags still open. */
+function applyAction(o: { id: string; describeVi: (a: ApplyArgs) => string; describeEn: (a: ApplyArgs) => string; change: (ctx: Ctx, flagId: string, a: ApplyArgs) => void; done: (a: ApplyArgs) => Bi }) {
+  return defineAction({
+    id: o.id,
+    feature: FEATURE_ID,
+    args: applyArgs,
+    permission: [...CLASS_STAFF],
+    scope: (a) => a.classId,
+    internal: true,
+    idempotencyKey: (a) => a.nonce,
+    // The read-back: the person who said it answers 'đúng' before the flag changes.
+    requiresApproval: (a) => ({ zaloIds: [a.by] }),
+    describeVi: o.describeVi,
+    describeEn: o.describeEn,
+    run(actx, a: ApplyArgs): Promise<ActionResult> {
+      const ctx = needCtx(actx);
+      const open = a.flagIds.filter((id) => {
+        const f = ctx.pack.flags.get(id);
+        return f !== undefined && f.closedAt === undefined;
+      });
+      for (const id of open) o.change(ctx, id, a);
+      if (open.length === 0) return Promise.resolve(biMessage({ vi: `${a.name} không còn cờ theo dõi nào đang mở.`, en: `${a.name} has no open flag any more.` }));
+      return Promise.resolve(biMessage(prefix(actx, o.done(a))));
+    },
+  });
+}
+
+const remindApplyAction = applyAction({
   id: REMIND_APPLY,
-  feature: FEATURE_ID,
-  args: applyArgs,
-  permission: [...CLASS_STAFF],
-  scope: (a) => a.classId,
-  internal: true,
-  idempotencyKey: (a) => a.nonce,
-  // The read-back: the person who said it answers 'đúng' before the flag changes.
-  requiresApproval: (a) => ({ zaloIds: [a.by] }),
   describeVi: (a) => `{{Me}} ghi là {{you}} đã nhắc ${a.name} (${a.classId}) về: ${a.what.vi}. Đúng không ạ?`,
   describeEn: (a) => `I will note that you reminded ${a.name} (${a.classId}) about: ${a.what.en}. Is that right?`,
-  run(actx, a: ApplyArgs): Promise<ActionResult> {
-    const ctx = needCtx(actx);
-    let n = 0;
-    for (const id of a.flagIds) {
-      const f = ctx.pack.flags.get(id);
-      if (f?.closedAt !== undefined || f === undefined) continue;
-      ctx.pack.flags.remind(id, a.by);
-      n++;
-    }
-    if (n === 0) return Promise.resolve(biMessage({ vi: `${a.name} không còn cờ theo dõi nào đang mở.`, en: `${a.name} has no open flag any more.` }));
-    return Promise.resolve(
-      biMessage(prefix(actx, { vi: `{{Me}} đã ghi: {{you}} đã nhắc ${a.name}. Cờ vẫn mở để {{me}} theo dõi tiếp.`, en: `Noted: you reminded ${a.name}. The flag stays open to follow.` })),
-    );
-  },
+  change: (ctx, id, a) => void ctx.pack.flags.remind(id, a.by),
+  done: (a) => ({ vi: `{{Me}} đã ghi: {{you}} đã nhắc ${a.name}. Cờ vẫn mở để {{me}} theo dõi tiếp.`, en: `Noted: you reminded ${a.name}. The flag stays open to follow.` }),
 });
 
-const closeApplyAction = defineAction({
+const closeApplyAction = applyAction({
   id: CLOSE_APPLY,
-  feature: FEATURE_ID,
-  args: applyArgs,
-  permission: [...CLASS_STAFF],
-  scope: (a) => a.classId,
-  internal: true,
-  idempotencyKey: (a) => a.nonce,
-  requiresApproval: (a) => ({ zaloIds: [a.by] }),
   describeVi: (a) => `{{Me}} bỏ theo dõi ${a.name} (${a.classId}): ${a.what.vi}${a.reason ? `; lý do: ${a.reason}` : ""}. Đúng không ạ?`,
   describeEn: (a) => `I will stop watching ${a.name} (${a.classId}): ${a.what.en}${a.reason ? `; reason: ${a.reason}` : ""}. Is that right?`,
-  run(actx, a: ApplyArgs): Promise<ActionResult> {
-    const ctx = needCtx(actx);
-    let n = 0;
-    for (const id of a.flagIds) {
-      const f = ctx.pack.flags.get(id);
-      if (f === undefined || f.closedAt !== undefined) continue;
-      ctx.pack.flags.close(id, a.by, a.reason !== undefined && a.reason.trim() !== "" ? a.reason.trim() : "người trong ban của lớp bỏ theo dõi");
-      n++;
-    }
-    if (n === 0) return Promise.resolve(biMessage({ vi: `${a.name} không còn cờ theo dõi nào đang mở.`, en: `${a.name} has no open flag any more.` }));
-    return Promise.resolve(
-      biMessage(prefix(actx, { vi: `{{Me}} đã bỏ theo dõi ${a.name}. Nếu sau này bạn ấy lại vắng hay thiếu bài, {{me}} sẽ báo lại từ đầu.`, en: `I stopped watching ${a.name}. If they miss sessions or work again, I will tell you afresh.` })),
-    );
-  },
+  change: (ctx, id, a) => void ctx.pack.flags.close(id, a.by, a.reason?.trim() || "người trong ban của lớp bỏ theo dõi"),
+  done: (a) => ({ vi: `{{Me}} đã bỏ theo dõi ${a.name}. Nếu sau này bạn ấy lại vắng hay thiếu bài, {{me}} sẽ báo lại từ đầu.`, en: `I stopped watching ${a.name}. If they miss sessions or work again, I will tell you afresh.` }),
 });
 
 const stepArgs = z.object({ classId: zSaidClass.optional(), student: z.string().min(1).max(80), reason: z.string().max(300).optional(), nonce });

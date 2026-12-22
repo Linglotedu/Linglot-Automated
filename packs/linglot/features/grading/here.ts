@@ -5,11 +5,11 @@ import { biMessage, compactVi, defineAction, foldVi, MediaError, type ActionCtx,
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { clearOld } from "../../src/conversation/chat-pages.js";
-import { formatScore, normalizeLabel, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
+import { formatScore, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { annotate } from "../../src/grading/annotate.js";
 import { recognizeGroup } from "../../src/recognition.js";
 import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, budgetLeft, FEATURE_ID, keyOf, msgOf, type Ctx } from "./engine.js";
+import { answersOf, answersPageSchema, budgetLeft, FEATURE_ID, isBudgetError, keyOf, labelKey, msgOf, needCtx, VIEWERS, type Ctx } from "./engine.js";
 import { judged, judgeNew } from "./judge.js";
 import { checkWrong } from "./check.js";
 import type { GradingSettings } from "./settings.js";
@@ -43,7 +43,6 @@ type HereArgs = z.infer<typeof hereArgs>;
 /** Changed whenever solving gets better, so that what was solved before is solved again. */
 const SOLVER = 2;
 
-const label = (x: { exercise: string; item: string }): string => `${normalizeLabel(x.exercise)}\u0000${normalizeLabel(x.item)}`;
 const no = (b: Bi, why: string, need?: string): ActionResult => notDone(b, { why, ...(need !== undefined ? { need } : {}) });
 
 // --- the pages -----------------------------------------------------------------------------------------------------------------
@@ -135,7 +134,7 @@ function storedKey(ctx: Ctx, read: ReadPage, answers: readonly ExtractedAnswer[]
   if (book === undefined || read.printed == null) return undefined;
   const key = keyOf(ctx, book, read.printed);
   if (key === undefined) return undefined;
-  const [there, asked] = [new Set(answers.map(label)), new Set(key.items.map(label))];
+  const [there, asked] = [new Set(answers.map(labelKey)), new Set(key.items.map(labelKey))];
   const both = [...there].filter((l) => asked.has(l)).length;
   return both >= 0.8 * there.size && both >= 0.8 * asked.size ? { items: key.items, own: key.state === "solved", page: read.printed, book } : undefined;
 }
@@ -211,23 +210,23 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: st
     if (a.length === 0 || page === undefined) return [];
     const from = stored[i];
     const items = from?.items ?? solved.find((s) => s.image === i + 1)?.items ?? [];
-    const has = new Set(items.map(label));
+    const has = new Set(items.map(labelKey));
     // An item he gave no answer for is his to be unsure about, never left out in silence.
-    const rest = from ? [] : [...new Map(a.filter((x) => !has.has(label(x))).map((x) => [label(x), x])).values()].map((x): KeyItem => ({ exercise: x.exercise, item: x.item, answers: [], unsure: true }));
+    const rest = from ? [] : [...new Map(a.filter((x) => !has.has(labelKey(x))).map((x) => [labelKey(x), x])).values()].map((x): KeyItem => ({ exercise: x.exercise, item: x.item, answers: [], unsure: true }));
     return [{ page, n: i + 1, answers: a, items: [...items, ...rest], key: from ?? { own: true } }];
   });
-  await judgeNew(ctx, keyed.flatMap((k) => k.items.flatMap((i) => (i.open !== true ? [] : k.answers.filter((a) => label(a) === label(i) && a.answer.trim() !== "").map((a) => ({ samples: i.answers, answer: a.answer }))))));
+  await judgeNew(ctx, keyed.flatMap((k) => k.items.flatMap((i) => (i.open !== true ? [] : k.answers.filter((a) => labelKey(a) === labelKey(i) && a.answer.trim() !== "").map((a) => ({ samples: i.answers, answer: a.answer }))))));
   const set = ctx.settings.get<GradingSettings>(classId);
   const marked = await Promise.all(keyed.map(async (k): Promise<Marked> => {
-    const samples = new Map(k.items.map((i) => [label(i), i.answers]));
-    const { items } = scoreItems({ items: k.items }, k.answers, { strictSpelling: set.strictSpelling, unsureBelow: set.unsureBelow, judge: (i) => judged(ctx, { samples: samples.get(label(i)) ?? [], answer: i.answer }) });
+    const samples = new Map(k.items.map((i) => [labelKey(i), i.answers]));
+    const { items } = scoreItems({ items: k.items }, k.answers, { strictSpelling: set.strictSpelling, unsureBelow: set.unsureBelow, judge: (i) => judged(ctx, { samples: samples.get(labelKey(i)) ?? [], answer: i.answer }) });
     return { page: k.page, n: k.n, items: k.key.own ? await checkWrong(ctx, k.page, items, pages) : items, key: k.key };
   }));
   const all = scoreOf(marked.flatMap((m) => m.items));
   // A score says how the whole piece went: with a real part of it still open there is none, or a page half marked would read as a 10.
   // What the pages do not have (a recording) is said by itself, and is nothing he is unsure of.
-  const lacked = new Set(keyed.flatMap((k) => k.items.filter((i) => i.lacks !== undefined).map((i) => `${k.n}/${label(i)}`)));
-  const open = marked.flatMap((m) => m.items.filter((i) => i.verdict === "unsure" && !lacked.has(`${m.n}/${label(i)}`))).length;
+  const lacked = new Set(keyed.flatMap((k) => k.items.filter((i) => i.lacks !== undefined).map((i) => `${k.n}/${labelKey(i)}`)));
+  const open = marked.flatMap((m) => m.items.filter((i) => i.verdict === "unsure" && !lacked.has(`${m.n}/${labelKey(i)}`))).length;
   const total = { ...all, open, score: open > Math.max(1, 0.1 * (all.graded + open)) ? undefined : all.score };
   const images = await draw(marked, total.score);
   const data = hereData(marked, keyed.flatMap((k) => k.items.filter((i) => i.unsure === true)), total, problems);
@@ -255,14 +254,14 @@ function hereData(marked: readonly Marked[], unsolved: readonly KeyItem[], total
   const wrong = marked.flatMap((m) => m.items.filter((i) => i.verdict === "wrong").map((i) => ({ i, n: m.n })));
   const line = ({ i, n }: { i: Graded; n: number }): Bi => {
     const at = labelOf(i);
-    const wrote = i.answer.trim() === "" ? { vi: "bỏ trống", en: "left blank" } : { vi: `“${short(i.answer)}”`, en: `“${short(i.answer)}”` };
+    const quoted = i.answer.trim() === "" ? undefined : `“${short(i.answer)}”`;
     const right = i.key === undefined ? { vi: "", en: "" } : { vi: `, đúng là “${short(i.key)}”`, en: `, should be “${short(i.key)}”` };
-    return { vi: `${marked.length > 1 ? `trang ${n} ` : ""}${at.vi} ${wrote.vi}${right.vi}`, en: `${marked.length > 1 ? `page ${n} ` : ""}${at.en} ${wrote.en}${right.en}` };
+    return { vi: `${marked.length > 1 ? `trang ${n} ` : ""}${at.vi} ${quoted ?? "bỏ trống"}${right.vi}`, en: `${marked.length > 1 ? `page ${n} ` : ""}${at.en} ${quoted ?? "left blank"}${right.en}` };
   };
   const more = wrong.length - MAX_WRONG;
   const list = joined([...wrong.slice(0, MAX_WRONG).map(line), ...(more > 0 ? [{ vi: `và ${more} câu nữa`, en: `and ${more} more` }] : [])]);
-  const lacking = new Set(unsolved.filter((i) => i.lacks !== undefined).map(label));
-  const unsure = marked.flatMap((m) => m.items.filter((i) => i.verdict === "unsure" && !lacking.has(label(i))));
+  const lacking = new Set(unsolved.filter((i) => i.lacks !== undefined).map(labelKey));
+  const unsure = marked.flatMap((m) => m.items.filter((i) => i.verdict === "unsure" && !lacking.has(labelKey(i))));
   const lacks = lacksLine(unsolved);
   const books = [...new Set(marked.flatMap((m) => (m.key.own || m.key.page === undefined ? [] : [m.key.page])))];
   return {
@@ -338,14 +337,13 @@ export const sendMarkedAction = staffTool(defineAction({
   readOnly: true,
   noConfirm: true,
   args: sendArgs,
-  permission: ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"],
+  permission: [...VIEWERS],
   scope: (a) => a.classId,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `Gửi bài vừa chấm vào nhóm riêng của gia đình ${a.student ?? "học viên"}${a.classId === undefined ? "" : ` (lớp ${a.classId})`}`,
   describeEn: (a) => `Send the pages just marked to the private group of ${a.student ?? "the student"}'s family${a.classId === undefined ? "" : ` (${a.classId})`}`,
   run(actx, a): Promise<ActionResult> {
-    const ctx = actx.feature as Ctx | undefined;
-    if (!ctx) throw new Error("grading.sendMarked needs its feature context");
+    const ctx = needCtx(actx);
     const r = actx.requester;
     const piece = r.kind === "person" ? lastOf(ctx).get(r.zaloId) : undefined;
     if (piece === undefined || ctx.clock.now().getTime() - piece.at > KEEP_MARKED_MS) return Promise.resolve(no({ vi: "{{Me}} không còn giữ bài nào vừa chấm cho {{you}} ạ. {{You}} gửi lại bài, {{me}} chấm rồi gửi vào nhóm luôn.", en: "I have no piece at hand that I just marked for you. Send it again; I mark it and send it to the group." }, "chưa có bài nào vừa chấm", "ảnh bài"));
@@ -354,7 +352,8 @@ export const sendMarkedAction = staffTool(defineAction({
     const [group] = groups;
     if (group === undefined) return Promise.resolve(no({ vi: `{{Me}} chưa ở trong nhóm riêng nào của nhà ${a.student} trong lớp {{you}} phụ trách ạ. {{You}} thêm {{me}} vào nhóm đó là {{me}} gửi được ngay.`, en: `I am in no private group of ${a.student}'s family. Add me to it and I can send this at once.` }, "chưa ở trong nhóm riêng của gia đình này", "thêm Linglot vào nhóm đó"));
     if (groups.length > 1) return Promise.resolve(no({ vi: `Có ${groups.length} nhóm hợp với tên ${a.student}: ${groups.map((g) => `“${g.name}”`).join(", ")}. Nhóm nào ạ?`, en: `${groups.length} groups fit the name ${a.student}: ${groups.map((g) => `“${g.name}”`).join(", ")}. Which one?` }, "nhiều nhóm hợp với tên này", "tên nhóm hoặc lớp"));
-    return Promise.resolve({ ...biMessage({ vi: `Dạ {{me}} gửi bài vào nhóm “${group.name}” rồi ạ.`, en: `Sent to the group “${group.name}”.` }), images: piece.images, forFamily: { ...piece.forFamily, note: { vi: `Dạ {{me}} gửi bài vào nhóm “${group.name}” rồi ạ.`, en: `Sent to the group “${group.name}”.` }, threadId: group.id } });
+    const sent: Bi = { vi: `Dạ {{me}} gửi bài vào nhóm “${group.name}” rồi ạ.`, en: `Sent to the group “${group.name}”.` };
+    return Promise.resolve({ ...biMessage(sent), images: piece.images, forFamily: { ...piece.forFamily, note: sent, threadId: group.id } });
   },
 }));
 
@@ -363,8 +362,7 @@ export const sendMarkedAction = staffTool(defineAction({
 const NO_BUDGET: Bi = { vi: "Tháng này hết phần chi phí AI dành cho chấm bài rồi ạ, nên {{me}} chưa chấm được.", en: "This month's AI budget for marking is used up, so I cannot mark this now." };
 
 async function hereRun(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("grading.here needs its feature context");
+  const ctx = needCtx(actx);
   const r = actx.requester;
   const refs = actx.attachments ?? [];
   if (refs.length === 0) return no({ vi: "{{Me}} chưa thấy ảnh hay tệp nào ạ. {{You}} gửi bài vào đây là {{me}} chấm.", en: "I see no photo or PDF. Send the work here and I will mark it." }, "chưa thấy ảnh hay tệp bài nào", "ảnh hoặc tệp PDF của bài");
@@ -381,7 +379,7 @@ async function hereRun(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
     if (r.kind === "person" && out.forFamily !== undefined && out.images !== undefined) lastOf(ctx).set(r.zaloId, { images: out.images, forFamily: out.forFamily, at: ctx.clock.now().getTime() });
     return out;
   } catch (err) {
-    if (err instanceof Error && err.name === "AiBudgetError") return no(NO_BUDGET, "hết chi phí AI chấm bài tháng này");
+    if (isBudgetError(err)) return no(NO_BUDGET, "hết chi phí AI chấm bài tháng này");
     ctx.log.warn({ err: msgOf(err) }, "work shown in a chat not marked");
     return no({ vi: "{{Me}} chưa chấm được bài này, máy đọc bài đang trục trặc. {{You}} nhắn {{me}} chấm lại sau ít phút nhé.", en: "I could not mark this: reading the pages failed. Please ask me again in a few minutes." }, "phần đọc bài đang trục trặc");
   }
@@ -402,7 +400,7 @@ export const hereAction = staffTool(defineAction({
   grounded: ["classId"],
   reach: "read",
   args: hereArgs,
-  permission: ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)", "role:staff"],
+  permission: [...VIEWERS, "role:staff"],
   scope: (a) => a.classId,
   noConfirm: true,
   waitLine: { vi: "{{Me}} chấm liền, chờ {{me}} một chút nhé.", en: "I am on it, give me a moment." },

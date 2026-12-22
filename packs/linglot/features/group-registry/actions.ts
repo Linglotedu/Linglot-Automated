@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, type ActionResult, type Bi, type Requester } from "@linglot/core";
+import { biMessage, defineAction, type ActionCtx, type ActionResult, type Requester } from "@linglot/core";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { decides, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { addGroups, confirmStrangers, dropGroup, familyVoice, setGroup, type Said } from "./groups.js";
-import { applyRosterRows, controlRoom, FEATURE_ID, importRoster, listUnmatched, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
+import { applyRosterRows, controlRoom, exclusive, FEATURE_ID, importRoster, listUnmatched, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const zBi = z.object({ vi: z.string().min(1), en: z.string().min(1) });
@@ -15,17 +15,6 @@ const needCtx = (c: { feature?: unknown }): Ctx => {
 };
 
 const saidOf = (b: Said): ActionResult => (b.not === undefined ? biMessage(b) : notDone({ vi: b.vi, en: b.en }, b.not));
-
-/** Guards the sync so the job and a command never run it together. */
-async function exclusive<T>(ctx: Ctx, name: string, busy: Bi, fn: () => Promise<T>): Promise<T | { busy: Bi }> {
-  if (ctx.pack.busy.has(name)) return { busy };
-  ctx.pack.busy.add(name);
-  try {
-    return await fn();
-  } finally {
-    ctx.pack.busy.delete(name);
-  }
-}
 
 const syncAction = staffTool(defineAction({
   id: "registry.sync",
@@ -41,7 +30,8 @@ const syncAction = staffTool(defineAction({
   describeEn: () => "Sync the list of Zalo groups",
   async run(actx) {
     const ctx = needCtx(actx);
-    const out = await exclusive(ctx, "sync", { vi: "{{Me}} đang xem lại các nhóm rồi ạ, chờ {{me}} một chút nhé.", en: "I am already looking through the groups; one moment." }, () => syncGroups(ctx));
+    const busy = { busy: { vi: "{{Me}} đang xem lại các nhóm rồi ạ, chờ {{me}} một chút nhé.", en: "I am already looking through the groups; one moment." } };
+    const out = await exclusive(ctx, "sync", busy, () => syncGroups(ctx));
     if ("busy" in out) return notDone(out.busy, { why: "đang đồng bộ rồi", keep: false });
     if ("skipped" in out) return notDone({ vi: `{{Me}} chưa xem lại được các nhóm ạ: ${out.skipped.vi}.`, en: `I could not look through the groups yet: ${out.skipped.en}.` }, { why: out.skipped.vi, keep: false });
     return { ...biMessage(ctx.templates.both("registry-sync", out)), data: out };
@@ -109,7 +99,7 @@ const importRosterAction = staffTool(defineAction({
   describeEn: (a) => `Import the list of class ${a.classId}`,
   async run(actx, a) {
     const ctx = needCtx(actx);
-    const busy: Bi = { vi: `{{Me}} đang đọc danh sách lớp ${a.classId} rồi ạ.`, en: `I am already reading the list of class ${a.classId}.` };
+    const busy = { busy: { vi: `{{Me}} đang đọc danh sách lớp ${a.classId} rồi ạ.`, en: `I am already reading the list of class ${a.classId}.` } };
     const out = await exclusive(ctx, `roster:${a.classId}`, busy, async (): Promise<ActionResult> => {
       const r = await importRoster(ctx, a.classId);
       if (r.status === "not-configured") {
@@ -138,7 +128,7 @@ const applyRosterAction = defineAction({
   permission: ["scheduler", "role:bql"],
   scope: (a) => a.classId,
   idempotencyKey: (a) => `${a.classId}:${a.gen}:${rowsDigest(a.rows)}`,
-  // Approval applies in every mode (M22); the control room decides.
+  // Approval applies in every mode; the control room decides.
   requiresApproval: { role: "bql" },
   describeVi: (a) => `${a.summary.vi}\nDuyệt để cập nhật danh sách lớp ${a.classId}.`,
   describeEn: (a) => `${a.summary.en}\nApprove to update the list of class ${a.classId}.`,
@@ -164,6 +154,9 @@ const applyRosterAction = defineAction({
 const MANAGEMENT = ["role:bql", "role:admin"] as const;
 const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
 const inTrial = (): ActionResult => notDone({ vi: "Sổ nhóm đang ở chế độ thử nên {{me}} chưa làm được ạ.", en: "The group registry is in trial mode, so I cannot do this yet." }, { why: "sổ nhóm đang ở chế độ thử", need: "bật tính năng sổ nhóm trên Bảng điều khiển" });
+/** A change to groups or families: nothing happens in trial mode. */
+const change = <A>(fn: (ctx: Ctx, a: A, by: string) => Said | Promise<Said>) => async (actx: ActionCtx, a: A): Promise<ActionResult> =>
+  actx.mode === "shadow" ? inTrial() : saidOf(await fn(needCtx(actx), a, byOf(actx.requester)));
 
 const addGroupsAction = staffTool(defineAction({
   id: "registry.addGroups",
@@ -181,11 +174,10 @@ const addGroupsAction = staffTool(defineAction({
   noConfirm: true,
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
-  async run(actx, a) {
-    if (actx.mode === "shadow") return inTrial();
-    if (a.asked === true && a.classId === undefined && a.name === undefined) return saidOf(confirmStrangers(needCtx(actx), byOf(actx.requester)));
-    return saidOf(await addGroups(needCtx(actx), { ...(a.classId !== undefined ? { classId: a.classId } : {}), ...(a.name !== undefined ? { name: a.name } : {}) }, byOf(actx.requester)));
-  },
+  run: change((ctx, a: { classId?: string | undefined; name?: string | undefined; asked?: boolean | undefined }, by) => {
+    if (a.asked === true && a.classId === undefined && a.name === undefined) return confirmStrangers(ctx, by);
+    return addGroups(ctx, { ...(a.classId !== undefined ? { classId: a.classId } : {}), ...(a.name !== undefined ? { name: a.name } : {}) }, by);
+  }),
 }));
 
 const dropGroupAction = staffTool(defineAction({
@@ -202,7 +194,7 @@ const dropGroupAction = staffTool(defineAction({
   noConfirm: true,
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
-  run: (actx, a) => Promise.resolve(actx.mode === "shadow" ? inTrial() : saidOf(dropGroup(needCtx(actx), a.name, byOf(actx.requester)))),
+  run: change((ctx, a: { name: string }, by) => dropGroup(ctx, a.name, by)),
 }));
 
 const setGroupAction = staffTool(defineAction({
@@ -220,7 +212,8 @@ const setGroupAction = staffTool(defineAction({
   noConfirm: true,
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
-  run: (actx, a) => Promise.resolve(actx.mode === "shadow" ? inTrial() : saidOf(setGroup(needCtx(actx), { name: a.name, kind: a.kind, classId: a.classId, ...(a.student !== undefined ? { student: a.student } : {}) }, byOf(actx.requester)))),
+  run: change((ctx, a: { name: string; kind: "main" | "teachers" | "private"; classId: string; student?: string | undefined }, by) =>
+    setGroup(ctx, { name: a.name, kind: a.kind, classId: a.classId, ...(a.student !== undefined ? { student: a.student } : {}) }, by)),
 }));
 
 const familyVoiceAction = staffTool(defineAction({
@@ -242,10 +235,8 @@ const familyVoiceAction = staffTool(defineAction({
   // Undone by one sentence.
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
-  run: (actx, a) =>
-    Promise.resolve(
-      actx.mode === "shadow" ? inTrial() : saidOf(familyVoice(needCtx(actx), { classId: a.classId, on: a.on, ...(a.students !== undefined && a.students.length > 0 ? { students: a.students } : {}) }, byOf(actx.requester))),
-    ),
+  run: change((ctx, a: { classId: string; students?: string[] | undefined; on: boolean }, by) =>
+    familyVoice(ctx, { classId: a.classId, on: a.on, ...(a.students !== undefined && a.students.length > 0 ? { students: a.students } : {}) }, by)),
 }));
 
 export const registryActions = [syncAction, listUnmatchedAction, showRosterAction, importRosterAction, applyRosterAction, addGroupsAction, dropGroupAction, setGroupAction, familyVoiceAction];

@@ -3,13 +3,14 @@ import { z } from "zod";
 import { biMessage, biText, defineAction, isoWeekVn, vnDate, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type Requester } from "@linglot/core";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
-import { addDays, vnDay } from "../../src/domain/calendar.js";
+import { vnDay } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
 import { missingFor, SITE_KINDS, weekClosesAt, type MissingItem } from "../../src/domain/submissions.js";
-import { mondayOfIsoWeek, type Assignment } from "../../src/domain/weeks.js";
+import type { Assignment } from "../../src/domain/weeks.js";
 import { readDate } from "../../src/domain/when.js";
+import { ddmmOf, spanOf } from "../../src/stats.js";
 import { findStudent } from "../../src/student-person.js";
-import { FEATURE_ID, kindsIn, type Ctx } from "./engine.js";
+import { ddmmAt, FEATURE_ID, kindsIn, weekBefore, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 /** The class's GV or TA, and the management. */
@@ -39,22 +40,12 @@ function needCtx(actx: ActionCtx): Ctx {
 
 const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
 
-/** dd/mm of a calendar day (yyyy-mm-dd). */
-const ddmmOf = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
-/** dd/mm of a Vietnam instant. */
-const ddmmAt = (d: Date): string => ddmmOf(vnDay(d));
-
 /** The ISO week asked for: this calendar week (Monday to Sunday) or the one before. */
-function weekOf(ctx: Ctx, which: "this" | "last" | undefined): string {
-  const now = isoWeekVn(ctx.clock.now());
-  if (which !== "last") return now;
-  const [y, m, d] = addDays(mondayOfIsoWeek(now), -7).split("-").map(Number) as [number, number, number];
-  return isoWeekVn(vnDate(y, m, d, 12));
-}
+const weekOf = (ctx: Ctx, which: "this" | "last" | undefined): string => (which === "last" ? weekBefore(ctx.clock.now()) : isoWeekVn(ctx.clock.now()));
 
 const weekText = (isoWeek: string): Bi => {
-  const monday = mondayOfIsoWeek(isoWeek);
-  const span = `${ddmmOf(monday)}–${ddmmOf(addDays(monday, 6))}`;
+  const { from, to } = spanOf(isoWeek);
+  const span = `${from}–${to}`;
   return { vi: `tuần ${span}`, en: `the week ${span}` };
 };
 
@@ -62,11 +53,13 @@ const weekText = (isoWeek: string): Bi => {
 const assignmentsOf = (ctx: Ctx, classId: string, isoWeek: string, kind: AssignmentKind | undefined): Assignment[] =>
   ctx.pack.weeks.assignments(classId, isoWeek).filter((a) => kind === undefined || a.kind === kind);
 
-const NO_WORK = (classId: string, isoWeek: string, kind: AssignmentKind | undefined): ActionResult => {
+const capital = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
+
+const noWork = (classId: string, isoWeek: string, kind: AssignmentKind | undefined): ActionResult => {
   const w = weekText(isoWeek);
   const k = kind === undefined ? undefined : KIND_NAMES[kind];
   return notDone(
-    { vi: `${w.vi[0]?.toUpperCase() ?? ""}${w.vi.slice(1)} lớp ${classId} {{me}} chưa thấy giao bài ${k?.vi ?? "nào"} nên chưa đánh dấu được ạ.`, en: `I see no ${k?.en ?? "homework"} set for ${classId} in ${w.en}, so I could not tick it off.` },
+    { vi: `${capital(w.vi)} lớp ${classId} {{me}} chưa thấy giao bài ${k?.vi ?? "nào"} nên chưa đánh dấu được ạ.`, en: `I see no ${k?.en ?? "homework"} set for ${classId} in ${w.en}, so I could not tick it off.` },
     { why: `${w.vi} lớp chưa có bài ${k?.vi ?? "nào"} được giao`, need: "bài được giao trong tuần (kế hoạch tuần)", facts: { classId } },
   );
 };
@@ -84,22 +77,21 @@ const withTrial = (shadow: boolean, b: Bi): Bi => (shadow ? { vi: TRIAL.vi + b.v
 const markArgs = z.object({ classId: zSaidClass, student: z.string().min(1).max(100), kind: zKind.optional(), week: zWeek.optional(), onTime: z.boolean().optional(), nonce });
 type MarkArgs = z.infer<typeof markArgs>;
 
-function markRun(actx: ActionCtx, a: MarkArgs): Promise<ActionResult> {
+function markRun(actx: ActionCtx, a: MarkArgs): ActionResult {
   const ctx = needCtx(actx);
   const st = findStudent(ctx, a.classId, a.student);
-  if (!st.ok) return Promise.resolve(st.result);
+  if (!st.ok) return st.result;
   const isoWeek = weekOf(ctx, a.week);
   const list = assignmentsOf(ctx, a.classId, isoWeek, a.kind);
-  if (list.length === 0) return Promise.resolve(NO_WORK(a.classId, isoWeek, a.kind));
+  if (list.length === 0) return noWork(a.classId, isoWeek, a.kind);
+  const what = listOf(list);
+  const w = weekText(isoWeek);
   // Without a kind, a week with several assignments is not guessed: a mark with no assignment would still show the student
   // as missing in homework.missing, so the bot asks which one instead.
   if (a.kind === undefined && list.length > 1) {
-    const which = listOf(list);
-    return Promise.resolve(
-      notDone(
-        { vi: `${weekText(isoWeek).vi[0]?.toUpperCase() ?? ""}${weekText(isoWeek).vi.slice(1)} lớp ${a.classId} có ${which.vi}. ${st.student.name} nộp bài nào rồi ạ?`, en: `${a.classId} has ${which.en} for ${weekText(isoWeek).en}. Which one did ${st.student.name} hand in?` },
-        { why: "tuần này có nhiều bài", need: "bài nào", facts: { student: st.student.name, assignments: list.map((x) => ({ kind: x.kind, title: x.title })) } },
-      ),
+    return notDone(
+      { vi: `${capital(w.vi)} lớp ${a.classId} có ${what.vi}. ${st.student.name} nộp bài nào rồi ạ?`, en: `${a.classId} has ${what.en} for ${w.en}. Which one did ${st.student.name} hand in?` },
+      { why: "tuần này có nhiều bài", need: "bài nào", facts: { student: st.student.name, assignments: list.map((x) => ({ kind: x.kind, title: x.title })) } },
     );
   }
   const shadow = actx.mode === "shadow";
@@ -107,15 +99,11 @@ function markRun(actx: ActionCtx, a: MarkArgs): Promise<ActionResult> {
     const by = byOf(actx.requester);
     for (const x of list) ctx.pack.submissions.mark({ studentId: st.student.id, classId: a.classId, isoWeek, assignmentId: x.id, ...(a.onTime ? { onTime: true } : {}), by });
   }
-  const what = listOf(list);
-  const w = weekText(isoWeek);
-  return Promise.resolve(
-    biMessage(
-      withTrial(shadow, {
-        vi: `Đã ghi: ${st.student.name} đã nộp ${what.vi} (${w.vi})${a.onTime ? ", tính đúng hạn" : ""}. Không gửi gì cho gia đình.`,
-        en: `Recorded: ${st.student.name} handed in ${what.en} (${w.en})${a.onTime ? ", counted on time" : ""}. Nothing was sent to the family.`,
-      }),
-    ),
+  return biMessage(
+    withTrial(shadow, {
+      vi: `Đã ghi: ${st.student.name} đã nộp ${what.vi} (${w.vi})${a.onTime ? ", tính đúng hạn" : ""}. Không gửi gì cho gia đình.`,
+      en: `Recorded: ${st.student.name} handed in ${what.en} (${w.en})${a.onTime ? ", counted on time" : ""}. Nothing was sent to the family.`,
+    }),
   );
 }
 
@@ -141,7 +129,7 @@ const markAction = staffTool(defineAction({
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `ghi nhận bài ${a.kind === undefined ? "" : `${KIND_NAMES[a.kind].vi} `}của ${a.student} lớp ${a.classId}${a.onTime ? " (tính đúng hạn)" : ""}`,
   describeEn: (a) => `record ${a.kind === undefined ? "the homework" : KIND_NAMES[a.kind].en} of ${a.student} in ${a.classId}${a.onTime ? " (on time)" : ""}`,
-  run: markRun,
+  run: (actx, a) => Promise.resolve(markRun(actx, a)),
 }));
 
 // --- submission.extend -------------------------------------------------------------------------------------------------------
@@ -159,28 +147,22 @@ const extendArgs = z.object({
 });
 type ExtendArgs = z.infer<typeof extendArgs>;
 
-/** The given name, for the line to the family ("Phạm Minh Hiền" → "Hiền"). */
-const givenName = (full: string): string => full.trim().split(/\s+/u).at(-1) ?? full;
-
-function extendRun(actx: ActionCtx, a: ExtendArgs): Promise<ActionResult> {
+function extendRun(actx: ActionCtx, a: ExtendArgs): ActionResult {
   const ctx = needCtx(actx);
   const st = findStudent(ctx, a.classId, a.student);
-  if (!st.ok) return Promise.resolve(st.result);
-  const today = vnDay(ctx.clock.now());
-  const day = parseUntil(a.until, today);
+  if (!st.ok) return st.result;
+  const day = parseUntil(a.until, vnDay(ctx.clock.now()));
   if (day === undefined) {
-    return Promise.resolve(
-      notDone({ vi: `Cho ${st.student.name} nộp đến hôm nào ạ?`, en: `Until which day may ${st.student.name} hand it in?` }, { why: `chưa rõ ngày “${a.until}”`, need: "hạn nộp mới" }),
-    );
+    return notDone({ vi: `Cho ${st.student.name} nộp đến hôm nào ạ?`, en: `Until which day may ${st.student.name} hand it in?` }, { why: `chưa rõ ngày “${a.until}”`, need: "hạn nộp mới" });
   }
   const [y, m, d] = day.split("-").map(Number) as [number, number, number];
   const dueAt = vnDate(y, m, d, 23, 59);
   if (dueAt.getTime() <= ctx.clock.now().getTime()) {
-    return Promise.resolve(notDone({ vi: `Ngày ${ddmmOf(day)} đã qua rồi ạ. Cho ${st.student.name} nộp đến hôm nào ạ?`, en: `${ddmmOf(day)} has passed. Until which day may ${st.student.name} hand it in?` }, { why: "ngày này đã qua", need: "hạn nộp mới" }));
+    return notDone({ vi: `Ngày ${ddmmOf(day)} đã qua rồi ạ. Cho ${st.student.name} nộp đến hôm nào ạ?`, en: `${ddmmOf(day)} has passed. Until which day may ${st.student.name} hand it in?` }, { why: "ngày này đã qua", need: "hạn nộp mới" });
   }
   const isoWeek = weekOf(ctx, a.week);
   const list = assignmentsOf(ctx, a.classId, isoWeek, a.kind);
-  if (list.length === 0) return Promise.resolve(NO_WORK(a.classId, isoWeek, a.kind));
+  if (list.length === 0) return noWork(a.classId, isoWeek, a.kind);
   const shadow = actx.mode === "shadow";
   const by = byOf(actx.requester);
   if (!shadow) for (const x of list) ctx.pack.submissions.extend(st.student.id, x.id, dueAt, by);
@@ -189,9 +171,10 @@ function extendRun(actx: ActionCtx, a: ExtendArgs): Promise<ActionResult> {
   if (family) {
     const kinds = [...new Set(list.map((x) => x.kind))];
     const b = ctx.templates.both("extended", {
-      name: givenName(st.student.name),
+      // The given name: "Phạm Minh Hiền" → "Hiền".
+      name: st.student.name.trim().split(/\s+/u).at(-1) ?? st.student.name,
       what: { vi: kinds.map((k) => KIND_NAMES[k].vi).join(", "), en: kinds.map((k) => KIND_NAMES[k].en).join(", ") },
-      until: `${ddmmOf(day)}`,
+      until: ddmmOf(day),
     });
     // In shadow mode this is a draft; at night the outbox holds it until the morning.
     actx.send({ threadId: family.threadId, threadKind: "group", ...biText(b) }, { priority: 2, idempotencyKey: `${FEATURE_ID}:extend:${a.classId}:${isoWeek}:${st.student.id}:${day}` });
@@ -199,13 +182,11 @@ function extendRun(actx: ActionCtx, a: ExtendArgs): Promise<ActionResult> {
   const told: Bi = family
     ? { vi: " {{Me}} nhắn nhóm riêng của gia đình bạn ấy.", en: " I am telling the family in their private group." }
     : { vi: " Bạn ấy chưa có nhóm riêng được xác nhận nên {{me}} không nhắn gia đình.", en: " There is no confirmed private group for this student, so the family is not told." };
-  return Promise.resolve(
-    biMessage(
-      withTrial(shadow, {
-        vi: `Đã gia hạn cho ${st.student.name} lớp ${a.classId} đến hết ${ddmmOf(day)}: ${what.vi}.${told.vi}`,
-        en: `${st.student.name} of ${a.classId} has until the end of ${ddmmOf(day)} for: ${what.en}.${told.en}`,
-      }),
-    ),
+  return biMessage(
+    withTrial(shadow, {
+      vi: `Đã gia hạn cho ${st.student.name} lớp ${a.classId} đến hết ${ddmmOf(day)}: ${what.vi}.${told.vi}`,
+      en: `${st.student.name} of ${a.classId} has until the end of ${ddmmOf(day)} for: ${what.en}.${told.en}`,
+    }),
   );
 }
 
@@ -230,7 +211,7 @@ const extendAction = staffTool(defineAction({
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `gia hạn ${a.kind === undefined ? "bài" : KIND_NAMES[a.kind].vi} cho ${a.student} lớp ${a.classId} đến ${a.until} và nhắn nhóm riêng của gia đình`,
   describeEn: (a) => `give ${a.student} of ${a.classId} until ${a.until} for ${a.kind === undefined ? "the homework" : KIND_NAMES[a.kind].en} and tell the family's private group`,
-  run: extendRun,
+  run: (actx, a) => Promise.resolve(extendRun(actx, a)),
 }));
 
 // --- homework.missing --------------------------------------------------------------------------------------------------------
@@ -269,9 +250,7 @@ export function missingText(ctx: Ctx, classId: string, isoWeek: string, kind: As
       en.push(`- ${headEn}: missing ${missing.length}/${roster.length}: ${missing.join(", ")}${said.length > 0 ? ` (say it is done: ${said.join(", ")})` : ""}${lateEn}`);
     }
   }
-  const unplaced = new Set(
-    [...ctx.pack.submissions.forWeek(classId, isoWeek)].filter((s) => s.assignmentId === undefined).map((s) => s.studentId),
-  ).size;
+  const unplaced = new Set(ctx.pack.submissions.forWeek(classId, isoWeek).filter((s) => s.assignmentId === undefined).map((s) => s.studentId)).size;
   if (unplaced > 0) {
     vi.push(`(${unplaced} bạn gửi ảnh mà {{me}} chưa xếp được vào bài nào.)`);
     en.push(`(${unplaced} students sent photos I could not place under an assignment.)`);
@@ -327,12 +306,12 @@ const namesOf = (items: MissingItem[]): Bi => {
  * nobody asks again; it is never a mark, and the site's real list decides. Work on paper is not settled by words: Vinh says
  * which photo he has not seen. Noted in trial mode too, like the photos: nothing is sent because of it.
  */
-function claimRun(actx: ActionCtx, a: ClaimArgs): Promise<ActionResult> {
+function claimRun(actx: ActionCtx, a: ClaimArgs): ActionResult {
   const ctx = needCtx(actx);
   const r = actx.requester;
-  if (r.kind !== "person") return Promise.resolve({});
+  if (r.kind !== "person") return {};
   const child = ctx.pack.families.childOf(r.threadId);
-  if (!child || ctx.pack.people.isStaffOf(r.zaloId, child.classId)) return Promise.resolve({});
+  if (!child || ctx.pack.people.isStaffOf(r.zaloId, child.classId)) return {};
   const now = ctx.clock.now();
   const week = isoWeekVn(now);
   const closes = weekClosesAt(week, ctx.pack.submissions.weekTimes(child.classId));
@@ -346,7 +325,7 @@ function claimRun(actx: ActionCtx, a: ClaimArgs): Promise<ActionResult> {
     ),
     data: { ...(o.done ? { notedAsDone: o.done.vi } : {}), ...(o.paper ? { photoNotSeenYet: o.paper.vi } : {}), ...(o.closed ? { weekAlreadyClosed: true } : {}) },
   });
-  if (now.getTime() >= closes.getTime()) return Promise.resolve(answer({ closed: true }));
+  if (now.getTime() >= closes.getTime()) return answer({ closed: true });
   const open = missingFor(ctx.pack, child.classId, week, now, { upcoming: true, studentId: child.studentId })[0]?.items ?? [];
   const today = vnDay(now);
   const due = open.filter((i) => vnDay(i.dueAt) <= today);
@@ -360,7 +339,7 @@ function claimRun(actx: ActionCtx, a: ClaimArgs): Promise<ActionResult> {
   // A photo that came today and is not placed yet may be just that page: he does not say it is missing.
   const unplaced = ctx.pack.submissions.forWeek(child.classId, week).some((s) => s.studentId === child.studentId && s.assignmentId === undefined && now.getTime() - s.receivedAt.getTime() < DAY_MS);
   const paper = unplaced ? [] : meant.filter((i) => !SITE_KINDS.includes(i.assignment.kind));
-  return Promise.resolve(answer({ ...(site.length > 0 ? { done: namesOf(site) } : {}), ...(paper.length > 0 ? { paper: namesOf(paper) } : {}) }));
+  return answer({ ...(site.length > 0 ? { done: namesOf(site) } : {}), ...(paper.length > 0 ? { paper: namesOf(paper) } : {}) });
 }
 
 const claimAction = defineAction({
@@ -381,8 +360,8 @@ const claimAction = defineAction({
   ],
   verbatim: ["text"],
   args: claimArgs,
-  idempotencyKey: (a: ClaimArgs) => a.nonce,
-  run: (actx: ActionCtx, a: ClaimArgs) => claimRun(actx, a),
+  idempotencyKey: (a) => a.nonce,
+  run: (actx, a) => Promise.resolve(claimRun(actx, a)),
 });
 
 export const submissionsActions: AnyActionDef[] = [markAction, extendAction, missingAction, claimAction];

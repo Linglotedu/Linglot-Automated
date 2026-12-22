@@ -25,23 +25,23 @@ export const needCtx = (c: { feature?: unknown }): Ctx => {
 export type StaffRole = "chuyen_mon" | "staff";
 export const STAFF_ROLES: readonly StaffRole[] = ["chuyen_mon", "staff"];
 
-// --- scopes: one class, one level, or every class -----------------------------------------------------------------------
-
 export type Scope = { kind: "class"; classId: string } | { kind: "level"; level: ClassLevel } | { kind: "all" };
+
+const levelNamed = (s: string): ClassLevel | undefined => LEVELS.find((l) => l === s);
 
 /** "b2" → level B2, "b2.2" → class B2.2, "ielts" → level IELTS, nothing → every class; anything else is "bad". */
 function readScope(raw: string | undefined): Scope | "bad" {
   const s = normalClassId((raw ?? "").replace(/^\s*(?:khối|khoi|trình độ|trinh do|level|các lớp|cac lop|mọi lớp|moi lop|tất cả|tat ca|all|every class)(?=\s|$)/iu, ""));
   if (s === "") return { kind: "all" };
   if (isPossibleClass(s)) return { kind: "class", classId: s };
-  const level = LEVELS.find((l) => l === s);
+  const level = levelNamed(s);
   return level !== undefined ? { kind: "level", level } : "bad";
 }
 
 /** The scope of a role grant (`dir_roles.class_id`): "" every class, a level ("B2") or a class ("B2.2"). */
 function scopeOfGrant(classId: string): Scope {
   if (classId === "") return { kind: "all" };
-  const level = LEVELS.find((l) => l === classId);
+  const level = levelNamed(classId);
   return level !== undefined ? { kind: "level", level } : { kind: "class", classId };
 }
 
@@ -88,8 +88,6 @@ function roleText(role: string, s: Scope): Bi {
 
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-// --- words in both languages ----------------------------------------------------------------------------------------------
-
 /** How people say each kind of request: for the guide and the typed commands. */
 export const EXAMPLES = {
   assign: { vi: "chuyên môn B2 là cô Hạnh", en: "head of B2 is Ms Hanh" },
@@ -107,13 +105,6 @@ export const REFUSAL: Bi = {
   vi: "Việc giao chuyên môn, vai trò nhân viên hay giờ làm chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé.",
   en: "Only the management can assign a head of level, the staff role or working hours. Please ask someone in the management team.",
 };
-
-// --- times -----------------------------------------------------------------------------------------------------------------
-
-/** "8h", "21h30", "8 rưỡi", "9am", "7h tối" → "HH:mm"; undefined when it is not a time of day. */
-const readTime = (text: string): string | undefined => readClock(text);
-
-// --- finding a person by name --------------------------------------------------------------------------------------------
 
 /**
  * Display names of the people in the staff groups, the control group and, for a class, its main group, by Zalo id. A
@@ -136,10 +127,8 @@ async function memberNames(ctx: Ctx, classId?: string): Promise<Map<string, stri
   return names;
 }
 
-type Found = StaffFound;
-
 /** A person by name: the pack's one resolver (staff and control groups, and staff-role holders in the class's groups). */
-async function findPerson(ctx: Ctx, typed: string, classId?: string): Promise<Found> {
+async function findPerson(ctx: Ctx, typed: string, classId?: string): Promise<StaffFound> {
   return pickStaff(await staffCandidates(ctx, classId), typed, groupsText(classId));
 }
 
@@ -148,20 +137,14 @@ const groupsText = (classId?: string): Bi =>
     ? { vi: `nhóm giáo viên, nhóm điều hành, hay những người đã có vai trò nhân viên trong nhóm của lớp ${classId}`, en: `the staff group, the control group, or people with a staff role in the groups of class ${classId}` }
     : { vi: "nhóm giáo viên hay nhóm điều hành", en: "the staff group or the control group" };
 
-/** True when the person holds the role with exactly this scope (a grant for every class does not count for a level). */
-function holdsExactly(ctx: Ctx, zaloId: string, role: string, scope: Scope): boolean {
-  return ctx.db.prepare("SELECT 1 FROM dir_roles WHERE person_zalo_id = ? AND role = ? AND class_id = ?").get(zaloId, role, grantScope(scope)) !== undefined;
-}
-
+/** Who holds the role with exactly this scope (a grant for every class does not count for a level). */
 function holdersOf(ctx: Ctx, role: string, scope: Scope): string[] {
   return (ctx.db.prepare("SELECT person_zalo_id FROM dir_roles WHERE role = ? AND class_id = ? ORDER BY granted_at, person_zalo_id").all(role, grantScope(scope)) as { person_zalo_id: string }[]).map(
     (r) => r.person_zalo_id,
   );
 }
 
-// --- reading a request into an action -----------------------------------------------------------------------------------
-
-/** What `staff.command` received from the intent: the words, not yet checked. */
+/** What `staff.request` received: the words, not yet checked. */
 export type CommandArgs = { op: Op; role?: StaffRole | undefined; scope?: string | undefined; name?: string | undefined; from?: string | undefined; to?: string | undefined };
 
 export type Prepared = { ok: true; action: string; args: Record<string, unknown> } | { ok: false; result: ActionResult };
@@ -172,9 +155,7 @@ const whoIs = (who: Extract<StaffFound, { ok: false }>): Extract<Prepared, { ok:
 });
 
 export function mayAsk(ctx: Ctx, r: Requester): Bi | undefined {
-  if (r.kind !== "person") return undefined;
-  if (ctx.directory.hasRole(r.zaloId, "bql") || ctx.directory.hasRole(r.zaloId, "admin")) return undefined;
-  return REFUSAL;
+  return r.kind !== "person" || ctx.directory.hasRole(r.zaloId, "bql") || ctx.directory.hasRole(r.zaloId, "admin") ? undefined : REFUSAL;
 }
 
 /** Checks a request against the data and turns it into the change action and its arguments, or the reason it cannot be. */
@@ -183,8 +164,8 @@ export async function prepare(ctx: Ctx, c: CommandArgs): Promise<Prepared> {
   if (c.op === "hours") {
     const who = await findPerson(ctx, c.name ?? "");
     if (!who.ok) return whoIs(who);
-    const from = readTime(c.from ?? "");
-    let to = readTime(c.to ?? "");
+    const from = readClock(c.from ?? "");
+    let to = readClock(c.to ?? "");
     // "từ 8h đến 9h": nobody works one hour in the morning only; an end before the start is the evening's.
     if (from !== undefined && to !== undefined && to <= from && to < "12:00") to = `${String(Number(to.slice(0, 2)) + 12).padStart(2, "0")}${to.slice(2)}`;
     if (from === undefined || to === undefined || to <= from) {
@@ -202,7 +183,7 @@ export async function prepare(ctx: Ctx, c: CommandArgs): Promise<Prepared> {
   const classId = scope.kind === "class" ? scope.classId : undefined;
   const names = await memberNames(ctx, classId);
   const r = roleText(role, scope);
-  let who: Found;
+  let who: StaffFound;
   if ((c.name ?? "").trim() === "") {
     // "bỏ chuyên môn B2" without a name: the one person who holds it.
     const holders = c.op === "unassign" ? holdersOf(ctx, role, scope) : [];
@@ -213,7 +194,7 @@ export async function prepare(ctx: Ctx, c: CommandArgs): Promise<Prepared> {
   } else who = await findPerson(ctx, c.name ?? "", classId);
   if (!who.ok) return whoIs(who);
 
-  const held = holdsExactly(ctx, who.id, role, scope);
+  const held = holdersOf(ctx, role, scope).includes(who.id);
   if (c.op === "assign" && held) return { ok: false, result: notDone({ vi: `${who.name} đã là ${r.vi} rồi ạ.`, en: `${who.name} is already ${r.en}.` }, { why: "đã đúng như vậy từ trước", keep: false }) };
   if (c.op === "unassign" && !held) {
     const has = ctx.directory.rolesOf(who.id).map((x) => roleText(x.role, scopeOfGrant(x.classId ?? "")));
@@ -221,8 +202,6 @@ export async function prepare(ctx: Ctx, c: CommandArgs): Promise<Prepared> {
   }
   return { ok: true, action: c.op === "assign" ? "staff.assign" : "staff.unassign", args: { zaloId: who.id, role, ...scopeArgs(scope), name: who.name, ...(who.foundIn !== "" ? { foundIn: who.foundIn } : {}) } };
 }
-
-// --- previews and replies -------------------------------------------------------------------------------------------------
 
 export type ChangeAction = "staff.assign" | "staff.unassign" | "staff.setHours";
 
@@ -288,10 +267,8 @@ export async function submit(ctx: Ctx, actx: ActionCtx, p: { action: string; arg
   return notDone({ vi: "{{Me}} chưa làm được việc này ạ.", en: "I could not do this." }, { why: `lệnh không chạy (${out.status})` });
 }
 
-// --- the staff list --------------------------------------------------------------------------------------------------------
-
+/** The roles the staff list shows, in the order it shows them. */
 const LISTED_ROLES = ["bql", "admin", "staff", "chuyen_mon", "gv", "ta"];
-const ROLE_ORDER = new Map(LISTED_ROLES.map((r, i) => [r, i]));
 
 const dayMonth = (d: Date): string => {
   const p = vnParts(d);
@@ -301,8 +278,7 @@ const dayMonth = (d: Date): string => {
 /** Whether a role grant concerns the class: its GV, TA or staff role, a chuyên môn of it, its level or every class, any BQL or admin. */
 function concerns(role: string, grant: string, classId: string): boolean {
   if (role === "bql" || role === "admin") return grant === "";
-  if (role === "chuyen_mon") return grant === "" || grant === classId || grant === levelOf(classId);
-  return grant === "" || grant === classId;
+  return grant === "" || grant === classId || (role === "chuyen_mon" && grant === levelOf(classId));
 }
 
 /** "Nhân viên của Linglot:" (or of one class), one line per person: roles, working hours, and a DM that did not get through. */
@@ -314,15 +290,13 @@ export async function listText(ctx: Ctx, classId?: string): Promise<Bi> {
   const byPerson = new Map<string, { role: string; grant: string }[]>();
   for (const r of rows) {
     if (classId !== undefined && !concerns(r.role, r.class_id, classId)) continue;
-    const list = byPerson.get(r.id) ?? [];
-    if (!list.some((x) => x.role === r.role && x.grant === r.class_id)) list.push({ role: r.role, grant: r.class_id });
-    byPerson.set(r.id, list);
+    byPerson.set(r.id, [...(byPerson.get(r.id) ?? []), { role: r.role, grant: r.class_id }]);
   }
   const unreachable = new Map<string, Unreachable>(ctx.pack.people.unreachable().map((u) => [u.personId, u]));
   const lines = [...byPerson]
     .map(([id, grants]) => {
       const name = names.get(id) ?? id;
-      const sorted = [...grants].sort((a, b) => (ROLE_ORDER.get(a.role) ?? 9) - (ROLE_ORDER.get(b.role) ?? 9) || a.grant.localeCompare(b.grant));
+      const sorted = grants.sort((a, b) => LISTED_ROLES.indexOf(a.role) - LISTED_ROLES.indexOf(b.role) || a.grant.localeCompare(b.grant));
       const roles = sorted.map((g) => roleText(g.role, scopeOfGrant(g.grant)));
       const h = ctx.pack.people.hours(id);
       const u = unreachable.get(id);
@@ -337,8 +311,6 @@ export async function listText(ctx: Ctx, classId?: string): Promise<Bi> {
   const head: Bi = classId !== undefined ? { vi: `Nhân viên lớp ${classId}:`, en: `Staff of class ${classId}:` } : { vi: "Nhân viên của Linglot:", en: "Linglot staff:" };
   return trimmed(ctx.templates.both("staff-list", { head, lines: lines.length > 0 ? lines : [{ vi: "Chưa có ai.", en: "Nobody yet." }] }));
 }
-
-// --- DM reachability -------------------------------------------------------------------------------------------------------
 
 /** The outbox's reason for a message held back by the test allow-list: the bot chose not to send, the person is reachable. */
 const ALLOW_LIST_SKIP = "thread not on the test allow-list";

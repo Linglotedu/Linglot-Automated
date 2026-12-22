@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "plan-ready.md")));
 
 /**
- * The class file and the weekly plan (BS-1 §11): the KẾ HOẠCH tab is read every 10 minutes and gives the class its lessons,
+ * The class file and the weekly plan: the KẾ HOẠCH tab is read every 10 minutes and gives the class its lessons,
  * homework and exams; on Sunday 08:00 the new week is copied from the last normal one and the teachers are invited to look at it
  * and post it. What looks wrong in the file is asked once in the class's teacher group. Nothing is posted to a main group.
  */

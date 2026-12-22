@@ -42,7 +42,7 @@ export type EnqueueOptions = {
   cleared?: MainClearance;
 };
 
-/** `partIds`: every part of a message split for length (M13), in order, when this call stored them; `id` is the first. */
+/** `partIds`: every part of a message split for length, in order, when this call stored them; `id` is the first. */
 export type EnqueueResult = {
   id: string; duplicate: boolean; dropped: boolean; partIds?: string[];
   /** Not taken, and why (`gate.ts`): kept in the outbox as skipped with the reason. The key is not used up, so it can be sent once the reason is gone. */

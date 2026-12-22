@@ -5,7 +5,7 @@ import { lengthOf } from "./exams.js";
 import type { TestCyclesSettings } from "./settings.js";
 
 /*
- * The fees of the next course (BS-1 §12): from the last session but one, the operations group is reminded every five days until the
+ * The fees of the next course: from the last session but one, the operations group is reminded every five days until the
  * management says they are in. Only there: nothing about fees is written to a family or a teacher.
  */
 

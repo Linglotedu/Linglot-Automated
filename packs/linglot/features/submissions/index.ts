@@ -17,7 +17,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "unreadable.md")));
 
 /**
- * Homework arriving in the family groups (TA-6a, feature design §4.1): photos and files from a student's side become
+ * Homework arriving in the family groups: photos and files from a student's side become
  * submissions (one per burst), recognised by rules first and the vision tier when unsure, acknowledged with 👍. The class's
  * GV or TA records work the bot did not see, counts late work on time or gives more time; staff ask who is missing work.
  */

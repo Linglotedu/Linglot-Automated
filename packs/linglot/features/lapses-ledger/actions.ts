@@ -3,7 +3,7 @@ import { z } from "zod";
 import { biMessage, defineAction, foldVi, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { notDone, saidBy, staffTool } from "../../src/coping.js";
 import { vnDay } from "../../src/domain/calendar.js";
-import type { LapseEntry } from "../../src/domain/lapse-decisions.js";
+import type { LapseDecision, LapseEntry } from "../../src/domain/lapse-decisions.js";
 import { LAPSE_KINDS } from "../../src/domain/lapses.js";
 import { readDate } from "../../src/domain/when.js";
 import { almostNamed, resolveName } from "../../src/matching.js";
@@ -12,8 +12,9 @@ import {
   FEATURE_ID,
   KIND_TEXT,
   ddmmOfDate,
-  factsFor,
+  decisionCounts,
   groupedLines,
+  itemsEn,
   lastList,
   peopleNames,
   periodRange,
@@ -29,7 +30,7 @@ import type { LapsesLedgerSettings } from "./settings.js";
 const DECIDE_APPLY = "lapse.decide.apply";
 
 const nonce = z.string().min(1).default(() => randomUUID());
-/** Lapses are for BQL only (feature design §1.7). Reach `system`: a GV or TA is refused, and a family place is answered by DM. */
+/** Lapses are for BQL only. Reach `system`: a GV or TA is refused, and a family place is answered by DM. */
 const BQL_ONLY = ["role:bql", "role:admin"] as const;
 const TRIAL: Bi = { vi: "(Chế độ thử) ", en: "(Trial mode) " };
 
@@ -94,23 +95,20 @@ export const listAction = staffTool(defineAction({
     let personId: string | undefined;
     let personName = "";
     if (a.person !== undefined && a.person.trim() !== "") {
-      const all = factsFor(ctx, { since: range.since, until: range.until });
+      const all = ctx.pack.lapseDecisions.list(range);
       const f = await findPerson(ctx, a.person, all.map((e) => e.personId));
       if (!f.ok) return notDone(f.reply, { why: "chưa rõ là ai", need: "tên người", keep: false, facts: { candidates: f.options } });
       personId = f.id;
       personName = f.name;
     }
-    const entries = factsFor(ctx, { since: range.since, until: range.until, ...(personId !== undefined ? { personId } : {}), ...(a.kind !== undefined ? { kind: a.kind } : {}) });
+    const entries = ctx.pack.lapseDecisions.list({ ...range, ...(personId !== undefined ? { personId } : {}), ...(a.kind !== undefined ? { kind: a.kind } : {}) });
     const what: Bi = a.kind !== undefined ? { vi: ` (${KIND_TEXT[a.kind].vi})`, en: ` (${KIND_TEXT[a.kind].en})` } : { vi: "", en: "" };
     const who: Bi = personId !== undefined ? { vi: ` của ${personName}`, en: ` of ${personName}` } : { vi: "", en: "" };
     if (entries.length === 0) {
       return biMessage({ vi: `Không có việc nào chưa làm đúng quy chế${what.vi}${who.vi} trong ${range.label.vi}.`, en: `No lapse${what.en}${who.en} was recorded in ${range.label.en}.` });
     }
-    const n = (s: string): number => entries.filter((e) => e.state === s).length;
-    const total: Bi = {
-      vi: `${entries.length} việc (đã xác nhận ${n("confirmed")}, chờ ${n("pending")}, đã bỏ ${n("dismissed")})`,
-      en: `${entries.length} item${entries.length === 1 ? "" : "s"} (confirmed ${n("confirmed")}, pending ${n("pending")}, dismissed ${n("dismissed")})`,
-    };
+    const counts = decisionCounts(entries);
+    const total: Bi = { vi: `${entries.length} việc (${counts.vi})`, en: `${itemsEn(entries.length)} (${counts.en})` };
     const names = await peopleNames(ctx);
     const trial = actx.mode === "shadow" ? TRIAL : { vi: "", en: "" };
     if (a.rank === true) {
@@ -119,7 +117,7 @@ export const listAction = staffTool(defineAction({
       return biMessage(ctx.templates.both("list", { head, lines: ranked, more: { vi: "", en: "" }, hint: { vi: "Cần xem từng việc của ai thì {{you}} hỏi {{me}} tên người đó nhé.", en: "Ask me about a person to see each item." } }));
     }
     const set = ctx.settings.get<LapsesLedgerSettings>();
-    const shown = entries.slice(0, set.maxItems).map((entry) => ({ entry }));
+    const shown = entries.slice(0, set.maxItems);
     const { lines, factIds } = groupedLines(shown, names);
     if (actx.mode !== "shadow") recordList(ctx, { owner: byOf(actx), factIds, at: now });
     const left = entries.length - shown.length;
@@ -168,8 +166,7 @@ const weekAction = staffTool(defineAction({
 
 // --- lapse.confirm / lapse.dismiss (two steps: find the facts, then read back and decide) ---------------------------------
 
-type Decision = "confirmed" | "dismissed";
-type Item = { factId: string; decision: Decision; reason: string; vi: string; en: string };
+type Item = { factId: string; decision: LapseDecision; reason: string; vi: string; en: string };
 type Plan = { ok: true; items: Item[] } | { ok: false; reply: Bi };
 
 const itemSchema = z.object({ factId: z.string().min(1), decision: z.enum(["confirmed", "dismissed"]), reason: z.string().max(300), vi: z.string().max(300), en: z.string().max(300) });
@@ -190,16 +187,17 @@ function pastDay(text: string, today: string): string | undefined {
   return /\d\s*[/.-]\s*\d|thang/iu.test(foldVi(text)) ? `${Number(d.slice(0, 4)) - 1}${d.slice(4)}` : back;
 }
 
-type Want = { decision: Decision; numbers: number[]; reason: string };
+type Want = { decision: LapseDecision; numbers: number[]; reason: string };
 
 /**
  * The facts BQL means: numbers of the latest list they asked for, or a person and a date. Nothing is decided
  * here: a number not on the list, a person nobody knows, or a day with two facts is asked about, and nothing is changed.
  */
-async function plan(ctx: Ctx, by: string, wants: Want[], byName: { decision: Decision; person: string; date: string; reason: string } | undefined): Promise<Plan> {
+async function plan(ctx: Ctx, by: string, wants: Want[], byName: { decision: LapseDecision; person: string; date: string; reason: string } | undefined): Promise<Plan> {
   const items: Item[] = [];
   const seen = new Set<string>();
-  const add = (e: LapseEntry, decision: Decision, reason: string, names: Map<string, string>, n?: number): void => {
+  const everyFact = (): LapseEntry[] => ctx.pack.lapseDecisions.list({ since: new Date(0) });
+  const add = (e: LapseEntry, decision: LapseDecision, reason: string, names: Map<string, string>, n?: number): void => {
     if (seen.has(e.id)) return;
     seen.add(e.id);
     items.push({ factId: e.id, decision, reason, ...labelOf(e, names.get(e.personId) ?? e.personId, n) });
@@ -219,7 +217,7 @@ async function plan(ctx: Ctx, by: string, wants: Want[], byName: { decision: Dec
     if (wants.length > 1 && twice.length > 0) {
       return { ok: false, reply: { vi: `Số ${[...new Set(twice)].join(", ")} vừa xác nhận vừa bỏ, {{you}} chốt cái nào ạ?`, en: `Number ${[...new Set(twice)].join(", ")} is both confirmed and dismissed. Which is it?` } };
     }
-    const all = ctx.pack.lapseDecisions.list({ since: new Date(0) });
+    const all = everyFact();
     for (const w of wants) {
       for (const n of w.numbers) {
         const e = all.find((x) => x.id === list.get(n));
@@ -229,7 +227,7 @@ async function plan(ctx: Ctx, by: string, wants: Want[], byName: { decision: Dec
     }
   }
   if (byName) {
-    const all = ctx.pack.lapseDecisions.list({ since: new Date(0) });
+    const all = everyFact();
     const f = await findPerson(ctx, byName.person, all.map((e) => e.personId));
     if (!f.ok) return { ok: false, reply: f.reply };
     const said = pastDay(byName.date, vnDay(ctx.clock.now()));
@@ -257,6 +255,12 @@ async function decide(actx: ActionCtx, p: Promise<Plan>): Promise<ActionResult> 
 
 const listOf = (items: Item[], key: "vi" | "en"): string => items.map((i) => i[key]).join("; ");
 
+/** The items by decision, and the reasons given for dismissing. */
+function split(items: Item[]): { yes: Item[]; no: Item[]; reasons: string[] } {
+  const no = items.filter((i) => i.decision === "dismissed");
+  return { yes: items.filter((i) => i.decision === "confirmed"), no, reasons: [...new Set(no.map((i) => i.reason).filter((r) => r !== ""))] };
+}
+
 const decideApplyAction = defineAction({
   id: DECIDE_APPLY,
   feature: FEATURE_ID,
@@ -266,9 +270,7 @@ const decideApplyAction = defineAction({
   idempotencyKey: (a) => a.nonce,
   requiresApproval: (a) => ({ zaloIds: [a.by] }),
   describeVi: (a) => {
-    const yes = a.items.filter((i) => i.decision === "confirmed");
-    const no = a.items.filter((i) => i.decision === "dismissed");
-    const reasons = [...new Set(no.map((i) => i.reason).filter((r) => r !== ""))];
+    const { yes, no, reasons } = split(a.items);
     const parts = [
       ...(yes.length > 0 ? [`xác nhận ${yes.length} việc (${listOf(yes, "vi")})`] : []),
       ...(no.length > 0 ? [`bỏ ${no.length} việc (${listOf(no, "vi")})${reasons.length > 0 ? `, lý do: ${reasons.join("; ")}` : ", không ghi lý do"}`] : []),
@@ -276,12 +278,10 @@ const decideApplyAction = defineAction({
     return `{{Me}} ghi: ${parts.join("; ")}. Đúng không ạ?`;
   },
   describeEn: (a) => {
-    const yes = a.items.filter((i) => i.decision === "confirmed");
-    const no = a.items.filter((i) => i.decision === "dismissed");
-    const reasons = [...new Set(no.map((i) => i.reason).filter((r) => r !== ""))];
+    const { yes, no, reasons } = split(a.items);
     const parts = [
-      ...(yes.length > 0 ? [`confirm ${yes.length} item${yes.length === 1 ? "" : "s"} (${listOf(yes, "en")})`] : []),
-      ...(no.length > 0 ? [`dismiss ${no.length} item${no.length === 1 ? "" : "s"} (${listOf(no, "en")})${reasons.length > 0 ? `, reason: ${reasons.join("; ")}` : ", no reason given"}`] : []),
+      ...(yes.length > 0 ? [`confirm ${itemsEn(yes.length)} (${listOf(yes, "en")})`] : []),
+      ...(no.length > 0 ? [`dismiss ${itemsEn(no.length)} (${listOf(no, "en")})${reasons.length > 0 ? `, reason: ${reasons.join("; ")}` : ", no reason given"}`] : []),
     ];
     return `I will record: ${parts.join("; ")}. Is that right?`;
   },
@@ -332,7 +332,7 @@ const dismissArgs = z.object({
 });
 type DismissArgs = z.infer<typeof dismissArgs>;
 
-const byNameOf = (decision: Decision, a: { person?: string | undefined; date?: string | undefined; reason?: string | undefined }) =>
+const byNameOf = (decision: LapseDecision, a: { person?: string | undefined; date?: string | undefined; reason?: string | undefined }) =>
   a.person !== undefined && a.person.trim() !== "" && a.date !== undefined && a.date.trim() !== "" ? { decision, person: a.person, date: a.date, reason: (a.reason ?? "").trim() } : undefined;
 
 const confirmAction = staffTool(defineAction({

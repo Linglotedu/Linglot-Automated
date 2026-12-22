@@ -5,11 +5,11 @@ import type { AiClient } from "@linglot/core";
 import type { EvalResult } from "../../src/domain/accuracy.js";
 import { matchesKey, scoreItems, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { isPage, pagesOf } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, EXTRACT_PROMPT, extractSystem, FEATURE_ID } from "./engine.js";
+import { answersOf, answersPageSchema, EXTRACT_PROMPT, extractSystem, FEATURE_ID, isBudgetError } from "./engine.js";
 import { askJudge } from "./judge.js";
 
 /**
- * The eval set (D-5; Phase 3 plan, Task 9): pages the GV already graded by hand, each in its own folder with one photo (or
+ * The eval set: pages the GV already graded by hand, each in its own folder with one photo (or
  * PDF, first page) and a `truth.json` of the GV's marks. Each page is graded the way the bot grades (the photo made a page,
  * read by the vision tier with the page's key as the only option, scored in code) and compared with the GV's marks, per
  * level. The result is numbers only; no photo, name or answer is logged or kept.
@@ -95,7 +95,7 @@ async function evalPage(dir: string, index: number, d: EvalDeps): Promise<EvalPa
   try {
     read = await d.ai.extract(answersPageSchema, { images: [page.path], system: extractSystem([{ page: truth.page, key }]) }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
   } catch (err) {
-    if (err instanceof Error && err.name === "AiBudgetError") throw err;
+    if (isBudgetError(err)) throw err;
     return fail(`AI không đọc được trang / the AI did not read the page (${err instanceof Error ? err.name : "error"})`, truth.level);
   }
   const answers = answersOf(read);
@@ -108,7 +108,7 @@ async function evalPage(dir: string, index: number, d: EvalDeps): Promise<EvalPa
     try {
       said = await askJudge(d.ai, open.map((x) => ({ samples: x.samples, answer: x.a.answer })));
     } catch (err) {
-      if (err instanceof Error && err.name === "AiBudgetError") throw err;
+      if (isBudgetError(err)) throw err;
     }
   }
   const judge = (i: { exercise: string; item: string }): "right" | "wrong" | undefined => {
@@ -159,7 +159,7 @@ export async function runGradingEval(folder: string, d: EvalDeps, runAt: Date): 
     try {
       pages.push(await evalPage(dir, i + 1, d));
     } catch (err) {
-      if (err instanceof Error && err.name === "AiBudgetError") {
+      if (isBudgetError(err)) {
         stoppedByBudget = true;
         break;
       }

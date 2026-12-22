@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { humanTopic, needsHuman } from "./conduct.js";
+import { humanTopic } from "./conduct.js";
 
 describe("messages a person must answer", () => {
   it("names the topic: fees, policy, a complaint or heat", () => {
@@ -16,7 +16,6 @@ describe("messages a person must answer", () => {
   it("leaves ordinary questions to the account", () => {
     for (const t of ["Con em tuần này còn thiếu bài gì không ạ?", "Lịch học tuần này thế nào ạ?", "Tối nay cháu ốm, xin nghỉ ạ", "em cảm ơn ạ"]) {
       expect(humanTopic(t), t).toBeUndefined();
-      expect(needsHuman(t), t).toBe(false);
     }
   });
 });

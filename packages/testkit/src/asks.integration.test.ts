@@ -360,9 +360,9 @@ describe("approvals", () => {
     expect(texts().some((t) => t.includes("Đã duyệt"))).toBe(false);
     const late = texts().find((t) => t.startsWith("#A1 đã hết hạn lúc 10:00 19/12"));
     expect(late).toBeDefined();
-    expect(late).toContain("gõ lại lệnh");
+    expect(late).toContain("nhắn lại yêu cầu");
     const lateEn = queued.find((m) => m.text.startsWith("#A1 đã hết hạn lúc"))?.textEn;
-    expect(lateEn).toMatch(/^#A1 expired at 10:00 19\/12, so this answer does not count; nothing was sent or changed\. If it is still needed, type the command again/);
+    expect(lateEn).toMatch(/^#A1 expired at 10:00 19\/12, so this answer does not count; nothing was sent or changed\. If it is still needed, ask again/);
     expect(texts().filter((t) => t.startsWith("#A1 đã hết hạn, chưa có gì được gửi."))).toHaveLength(1);
     // The action stays free: the same command opens a new approval.
     const again = await bus.run({ action: "x/broadcast", args: { text: "Mai nghỉ học" }, requester: person("bql1"), reason: "test" });

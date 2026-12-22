@@ -3,10 +3,10 @@ import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
-import { STAT_KINDS } from "../../src/domain/stats-table.js";
+import { STAT_KINDS, STAT_NAMES } from "../../src/domain/stats-table.js";
 import { spanOf } from "../../src/stats.js";
 import { applyEdit } from "./edits.js";
-import { byPersonOf, FEATURE_ID, hhmm, kindName, markByPerson, POST_ACTION, postRound, roundOf, settingsOf, statsTimes, statsWeekAt, type Ctx } from "./engine.js";
+import { byPersonOf, FEATURE_ID, hhmm, markByPerson, POST_ACTION, postRound, roundOf, settingsOf, statsTimes, statsWeekAt, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const zWeek = z.string().regex(/^\d{4}-W\d{2}$/u);
@@ -114,8 +114,8 @@ export const correctAction = staffTool(defineAction({
   noConfirm: true,
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
-  describeVi: (a) => `sửa ${kindName(a.kind).vi} của ${a.student} lớp ${a.classId} thành ${a.value}`,
-  describeEn: (a) => `change ${a.student}'s ${kindName(a.kind).en} in ${a.classId} to ${a.value}`,
+  describeVi: (a) => `sửa ${STAT_NAMES[a.kind].vi} của ${a.student} lớp ${a.classId} thành ${a.value}`,
+  describeEn: (a) => `change ${a.student}'s ${STAT_NAMES[a.kind].en} in ${a.classId} to ${a.value}`,
   run: async (actx, a: CorrectArgs) => {
     const ctx = needCtx(actx);
     const r = await applyEdit(ctx, a.classId, { what: "cell", kind: a.kind, student: a.student, value: a.value }, actx.mode === "shadow");

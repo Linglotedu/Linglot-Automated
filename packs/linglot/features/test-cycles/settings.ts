@@ -2,7 +2,7 @@ import { z } from "zod";
 import { zTime } from "@linglot/core";
 
 /**
- * The milestones of a class's course (BS-1 §12). 0 follows the class's own course length, so a course of 20 sessions has its
+ * The milestones of a class's course. 0 follows the class's own course length, so a course of 20 sessions has its
  * midterm at 10, its final at 20 and the fees from 19. Each value may be overridden per class.
  */
 export const testCyclesSettingsSchema = z.object({

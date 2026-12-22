@@ -17,7 +17,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "holding.md")));
 
 /**
- * Handing families' messages to people (scenarios §0.6, §1, §7, §8.A, §8.E; feature architecture §4.6–§4.7). What a family
+ * Handing families' messages to people. What a family
  * tells Vinh (an absence, an excuse, a request for more time, "she did hand it in", a question no tool answers) is recorded
  * and passed to the class's TA and GV by direct message; a question gets a holding line and a code (#H3), and the answer is
  * relayed to the family in the person's own words. A family's question with no reply from staff or Vinh for 2 hours of

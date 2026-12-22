@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { normalizeLabel, type Box, type Graded } from "../../src/domain/scoring.js";
+import type { Box, Graded } from "../../src/domain/scoring.js";
 import { zoom, type Page } from "../../src/media/pages.js";
-import { FEATURE_ID, msgOf, type Ctx } from "./engine.js";
+import { FEATURE_ID, isBudgetError, labelKey, msgOf, type Ctx } from "./engine.js";
 import { LONG_CALL, THINK_HARD } from "./solve.js";
 
 const CHECK_PROMPT = "answer-check";
@@ -10,8 +10,6 @@ const checkSchema = z.object({
   items: z.array(z.object({ item: z.string().max(20), student: z.string().max(300), right: z.string().max(300), verdict: z.enum(["right", "wrong", "unsure"]) })).max(200),
 });
 type Checked = z.infer<typeof checkSchema>["items"][number];
-const at = (x: { exercise: string; item: string }): string => `${normalizeLabel(x.exercise)}\u0000${normalizeLabel(x.item)}`;
-
 /** The part of the page an exercise's answers are in, with the print around them. */
 function around(items: readonly Graded[]): Box | undefined {
   const b = items.flatMap((i) => (i.box === undefined ? [] : [i.box]));
@@ -42,16 +40,16 @@ export async function checkWrong(ctx: Ctx, page: Page, items: readonly Graded[],
     try {
       const picture = part === undefined ? page.path : await zoom(page, part, `check${n + 1}`);
       const got = await ctx.ai.extract(checkSchema, { images: [picture, ...piece.map((p) => p.path)], system: `Soát lại các câu sắp bị chấm sai của bài ${exercise} / check the answers about to be marked wrong in exercise ${exercise}:\n${list}` }, { tier: "vision", feature: FEATURE_ID, prompt: CHECK_PROMPT, ...LONG_CALL, ...THINK_HARD });
-      for (const g of got.items) said.set(at({ exercise, item: g.item }), g);
+      for (const g of got.items) said.set(labelKey({ exercise, item: g.item }), g);
     } catch (err) {
-      if (err instanceof Error && err.name === "AiBudgetError") throw err;
+      if (isBudgetError(err)) throw err;
       ctx.log.warn({ err: msgOf(err) }, "the second look at wrong answers failed");
     }
   }));
-  const asked = new Set(doubtful.map(at));
+  const asked = new Set(doubtful.map(labelKey));
   return items.map((i): Graded => {
-    if (!asked.has(at(i)) || i.verdict !== "wrong") return i;
-    const g = said.get(at(i));
+    if (!asked.has(labelKey(i)) || i.verdict !== "wrong") return i;
+    const g = said.get(labelKey(i));
     if (g === undefined) return { ...i, verdict: "unsure" };
     const answer = g.student.trim() !== "" ? g.student.trim() : i.answer;
     if (g.verdict === "wrong") return { ...i, answer, ...(g.right.trim() !== "" ? { key: g.right.trim() } : {}) };

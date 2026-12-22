@@ -119,27 +119,6 @@ export function renderTemplate(source: string, data: Record<string, unknown>, la
   return run(parse(source), { data, parent: undefined }, lang).normalize("NFC");
 }
 
-/**
- * The data names a template reads at its top level: plain variables (the first part of a dotted path), `#each` lists and
- * `#if` flags. Names inside an `#each` body belong to the list's items and are not counted. The `vi` and `en` versions of
- * a template must read the same names, so one sample serves both.
- */
-export function templateVariables(source: string): string[] {
-  const names = new Set<string>();
-  const walk = (nodes: Node[]): void => {
-    for (const n of nodes) {
-      if (n.t === "var") {
-        if (n.name !== "this" && !RESERVED.has(n.name)) names.add(n.name.split(".")[0]!);
-      } else if (n.t === "if") {
-        names.add(n.name.split(".")[0]!);
-        walk(n.body);
-      } else if (n.t === "each") names.add(n.name.split(".")[0]!);
-    }
-  };
-  walk(parse(source));
-  return [...names].sort();
-}
-
 export type LoadedTemplate = { name: string; lang: string; source: string; sample: Record<string, unknown> };
 
 /**

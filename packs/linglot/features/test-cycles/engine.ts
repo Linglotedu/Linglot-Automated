@@ -29,8 +29,7 @@ export function ledgerOf(ctx: Ctx): StepLedger {
 }
 
 export type Which = "midterm" | "final";
-const WORDS: Record<Which, Bi> = { midterm: { vi: "giữa kỳ", en: "midterm" }, final: { vi: "cuối kỳ", en: "final" } };
-export const wordOf = (w: Which): Bi => WORDS[w];
+export const WORDS: Record<Which, Bi> = { midterm: { vi: "giữa kỳ", en: "midterm" }, final: { vi: "cuối kỳ", en: "final" } };
 
 // --- days -------------------------------------------------------------------------------------------------------------------------
 
@@ -125,7 +124,7 @@ export function statusText(ctx: Ctx, classes: string[], onlyMissing: boolean): B
     const open = tests.filter((t) => nowHeld(t.session, now) && t.entries.missing.length > 0);
     if (onlyMissing && open.length === 0) continue;
     for (const t of onlyMissing ? open : tests) {
-      const w = wordOf(t.which);
+      const w = WORDS[t.which];
       const st = testState(t, ct.students, now);
       const names = t.entries.missing.map((m) => m.name).join(", ");
       const miss = onlyMissing ? { vi: `; chưa có điểm: ${names}`, en: `; no score yet: ${names}` } : { vi: "", en: "" };

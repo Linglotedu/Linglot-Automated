@@ -4,7 +4,7 @@ import { biMessage, defineAction, type ActionResult, type Bi, type RuleIntent } 
 import { zSaidClass } from "../../src/class-id.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
 import { notDone, staffTool } from "../../src/coping.js";
-import { FEATURE_ID, type Ctx } from "./engine.js";
+import { FEATURE_ID, needCtx, type Ctx } from "./engine.js";
 
 /*
  * The one start switch (core `commands/start.ts`): "Vinh bắt đầu đi", for every class or for the ones named. It is asked back
@@ -13,11 +13,6 @@ import { FEATURE_ID, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const PERMISSION = ["role:bql", "role:admin"] as const;
-
-const needCtx = (c: { feature?: unknown }): Ctx => {
-  if (!c.feature) throw new Error("The action ran without its feature context");
-  return c.feature as Ctx;
-};
 
 const startArgs = z.object({ classes: z.array(zSaidClass).max(40).optional(), nonce });
 type StartArgs = z.infer<typeof startArgs>;

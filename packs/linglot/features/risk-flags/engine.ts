@@ -1,7 +1,7 @@
 import { isoWeekVn, vnDate, type Bi, type FeatureCtx, type Mode } from "@linglot/core";
 import { teacherWords } from "../../src/addressing.js";
 import { absenteeOf } from "../../src/domain/attendance.js";
-import { addDays } from "../../src/domain/calendar.js";
+import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
 import {
   aboveClassRule,
@@ -30,13 +30,11 @@ export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "risk-flags";
 
-const HOUR = 3_600_000;
-
-export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
-export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** The article each flag rests on. */
-export const RULES: Record<FlagType, string> = {
+const RULES: Record<FlagType, string> = {
   absent: "Điều 12.2",
   "missing-work": "Điều 7.1; Điều 12.2",
   falling: "Điều 7.1; Điều 12.2",
@@ -53,7 +51,7 @@ export const TYPE_TEXT: Record<FlagType, Bi> = {
   "check-own-work": { vi: "bài về nhà cần xem có tự làm không", en: "homework to check was their own" },
 };
 
-export const KIND_NAMES: Record<AssignmentKind, Bi> = {
+const KIND_NAMES: Record<AssignmentKind, Bi> = {
   workbook: { vi: "Workbook", en: "Workbook" },
   k12: { vi: "K12", en: "K12" },
   shadowing: { vi: "Shadowing", en: "Shadowing" },
@@ -67,25 +65,27 @@ export const KIND_NAMES: Record<AssignmentKind, Bi> = {
 
 const LEVEL_EN: Record<string, string> = { "Rất tốt": "Excellent", "Hoàn thành": "Complete", "Đạt": "Pass", "Chưa đạt": "Not yet" };
 
+const NOTICE: Record<string, Bi> = { absence: { vi: "báo nghỉ", en: "absence" }, excuse: { vi: "xin phép", en: "excuse" }, extension: { vi: "xin gia hạn", en: "extension request" }, dispute: { vi: "thắc mắc điểm", en: "dispute" } };
+
 // --- time ------------------------------------------------------------------------------------------------------------------
 
-export const ddmmOfDate = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
+const ddmmOfDate = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 
 /** The Vietnam instant of `hm` on `date` (yyyy-mm-dd). */
-export function atTime(date: string, hm: string): Date {
+function atTime(date: string, hm: string): Date {
   const [y, m, d] = date.split("-").map(Number) as [number, number, number];
   const { h, m: min } = parseHm(hm);
   return vnDate(y, m, d, h, min);
 }
 
 /** The ISO week before `week`. */
-export function prevIsoWeek(week: string): string {
+function prevIsoWeek(week: string): string {
   const [y, m, d] = addDays(mondayOfIsoWeek(week), -7).split("-").map(Number) as [number, number, number];
   return isoWeekVn(vnDate(y, m, d, 12));
 }
 
 /** When the class's week closes (Sunday 21:00 by default). */
-export const closeOf = (ctx: Ctx, classId: string, week: string): Date => weekClosesAt(week, ctx.pack.submissions.weekTimes(classId));
+const closeOf = (ctx: Ctx, classId: string, week: string): Date => weekClosesAt(week, ctx.pack.submissions.weekTimes(classId));
 
 /** The last `n` weeks of the class that closed by `now`, oldest first. */
 function closedWeeks(ctx: Ctx, classId: string, now: Date, n: number): string[] {
@@ -208,7 +208,7 @@ const joinEvidence = (ev: Evidence[]): Bi => ({ vi: ev.map((e) => e.vi).join("; 
 const tellOperations = (ctx: Ctx, classId: string, key: string, text: Bi): void => void ctx.pack.askOperations({ key: `${FEATURE_ID}:${key}`, feature: FEATURE_ID, classId, text });
 
 /**
- * Tells a new flag at once: the operations group (BS-1 §12). Whether homework is the student's own is a question only the teacher
+ * Tells a new flag at once: the operations group. Whether homework is the student's own is a question only the teacher
  * can answer: it goes to the class's teacher group, with what Vinh saw and no verdict, and never to a family.
  */
 function tellNew(ctx: Ctx, f: Flag): void {
@@ -237,14 +237,15 @@ const sinceClosed = (ctx: Ctx, studentId: string, type: FlagType, shadow: boolea
 // --- the rules over a student's facts --------------------------------------------------------------------------------------
 
 /** `absent` (Điều 12.2): after a lesson report, the student's missed sessions among the last four held. */
-function checkAbsent(ctx: Ctx, classId: string, studentId: string, now: Date, shadow: boolean): Flag | undefined {
+function checkAbsent(ctx: Ctx, classId: string, studentId: string, now: Date, shadow: boolean): void {
   const set = ctx.settings.get<RiskFlagsSettings>(classId);
   const after = sinceClosed(ctx, studentId, "absent", shadow);
   const absences = ctx.pack.attendance.absences(studentId, set.absent.lastSessions, new Date(now.getTime() + 1)).filter((a) => (ctx.pack.calendar.get(a.sessionId)?.endAt.getTime() ?? 0) > after);
   const held = ctx.pack.attendance.lastHeld(classId, set.absent.lastSessions, new Date(now.getTime() + 1)).length;
   const ev = absentRule(absences, set.absent);
-  if (ev) ev.unshift({ date: absences[0]?.date ?? "", vi: `vắng ${absences.filter((a) => set.absent.countExcused || !a.excused).length}/${held} buổi gần nhất`, en: `absent from ${absences.filter((a) => set.absent.countExcused || !a.excused).length} of the last ${held} sessions` });
-  return tryRaise(ctx, { classId, studentId, type: "absent", evidence: ev, shadow });
+  const counted = absences.filter((a) => set.absent.countExcused || !a.excused).length;
+  ev?.unshift({ date: absences[0]?.date ?? "", vi: `vắng ${counted}/${held} buổi gần nhất`, en: `absent from ${counted} of the last ${held} sessions` });
+  tryRaise(ctx, { classId, studentId, type: "absent", evidence: ev, shadow });
 }
 
 /** `missing-work` and `falling` over the closed weeks in the window. */
@@ -290,13 +291,13 @@ function inClassOf(ctx: Ctx, classId: string, studentId: string, weeks: string[]
 }
 
 /** `check-own-work` (Điều 3.2): the last closed week's homework far above the class work, or answers the same as another student's. */
-export function checkOwnWork(ctx: Ctx, classId: string, studentId: string, now: Date, shadow: boolean): Flag | undefined {
+function checkOwnWork(ctx: Ctx, classId: string, studentId: string, now: Date, shadow: boolean): void {
   const set = ctx.settings.get<RiskFlagsSettings>(classId);
   const weeks = closedWeeks(ctx, classId, now, set.window);
   const last = weeks.at(-1);
-  if (last === undefined) return undefined;
+  if (last === undefined) return;
   // A question already settled after this week closed is not asked again about the same week.
-  if (sinceClosed(ctx, studentId, "check-own-work", shadow) > closeOf(ctx, classId, last).getTime()) return undefined;
+  if (sinceClosed(ctx, studentId, "check-own-work", shadow) > closeOf(ctx, classId, last).getTime()) return;
   const w = studentWeek(ctx, classId, studentId, last, set);
   const homework =
     w.workbook !== undefined
@@ -304,12 +305,11 @@ export function checkOwnWork(ctx: Ctx, classId: string, studentId: string, now: 
       : w.k12 !== undefined && LEVEL_STEPS[w.k12] !== undefined
         ? { step: LEVEL_STEPS[w.k12] as number, shown: `K12 ${w.k12} (${ddmmOfDate(w.monday)})`, date: w.monday }
         : undefined;
-  let ev = aboveClassRule({ homework, inClass: inClassOf(ctx, classId, studentId, weeks), gap: set.checkOwnWork.gapSteps });
-  if (!ev) ev = sameAnswersEvidence(ctx, classId, studentId, last, set);
-  return tryRaise(ctx, { classId, studentId, type: "check-own-work", evidence: ev, shadow });
+  const ev = aboveClassRule({ homework, inClass: inClassOf(ctx, classId, studentId, weeks), gap: set.checkOwnWork.gapSteps }) ?? sameAnswersEvidence(ctx, classId, studentId, last, set);
+  tryRaise(ctx, { classId, studentId, type: "check-own-work", evidence: ev, shadow });
 }
 
-/** Pages of the week whose answers are the same as another student's of the class (Phase 3 gradings), wrong ones included. */
+/** Pages of the week whose answers are the same as another student's of the class (gradings), wrong ones included. */
 function sameAnswersEvidence(ctx: Ctx, classId: string, studentId: string, week: string, set: RiskFlagsSettings): Evidence[] | undefined {
   const rows = ctx.db.prepare("SELECT id FROM p_linglot_gradings WHERE class_id = ? AND iso_week = ? AND state <> 'superseded'").all(classId, week) as { id: string }[];
   const all = rows.map((r) => ctx.pack.gradings.get(r.id)).filter((g): g is NonNullable<typeof g> => g !== undefined);
@@ -359,12 +359,13 @@ function checkNoHomework(ctx: Ctx, classId: string, studentId: string, week: str
     const flagWeek = noHomeworkWeekOf(ctx, open.id);
     if (flagWeek === week) return;
     if (!nothing) {
-      if (w.submittedAny) closeWithNote(ctx, open, "bot", { vi: `đã nộp bài tuần ${ddmmOfDate(w.monday)}`, en: `handed in work in the week of ${ddmmOfDate(w.monday)}` });
+      if (w.submittedAny) closeWithNote(ctx, open, { vi: `đã nộp bài tuần ${ddmmOfDate(w.monday)}`, en: `handed in work in the week of ${ddmmOfDate(w.monday)}` });
       return;
     }
     if (open.state === "escalated") return;
+    // Still nothing the next week (Điều 11.5): the management is told again.
     ctx.pack.flags.escalate(open.id);
-    tellEscalated(ctx, open, w.monday);
+    tellOperations(ctx, open.classId, `escalate:${open.classId}:${open.id}`, ctx.templates.both("flag-escalated", { classId: open.classId, name: nameOf(ctx, open.studentId), week: ddmmOfDate(w.monday) }));
     return;
   }
   if (!nothing) return;
@@ -378,16 +379,9 @@ function checkNoHomework(ctx: Ctx, classId: string, studentId: string, week: str
   if (f) ctx.db.prepare("INSERT INTO f_risk_flags_reminders (flag_id, class_id, iso_week, student_id, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").run(f.id, classId, week, studentId, ctx.clock.now().toISOString());
 }
 
-/** Still nothing the next week (Điều 11.5): the management is told again. */
-function tellEscalated(ctx: Ctx, f: Flag, monday: string): void {
-  const b = ctx.templates.both("flag-escalated", { classId: f.classId, name: nameOf(ctx, f.studentId), week: ddmmOfDate(monday) });
-  tellOperations(ctx, f.classId, `escalate:${f.classId}:${f.id}`, b);
-}
-
-/** Closes a flag; one that closes by itself is told where it was raised. A question about own work simply ends. */
-function closeWithNote(ctx: Ctx, f: Flag, by: string, why: Bi): void {
-  const closed = ctx.pack.flags.close(f.id, by, why.vi);
-  if (closed.closedBy !== by || by !== "bot" || f.type === "check-own-work") return;
+/** The bot closes a flag and tells it where it was raised. A question about own work simply ends. */
+function closeWithNote(ctx: Ctx, f: Flag, why: Bi): void {
+  if (ctx.pack.flags.close(f.id, "bot", why.vi).closedBy !== "bot" || f.type === "check-own-work") return;
   tellOperations(ctx, f.classId, `closed:${f.classId}:${f.id}`, ctx.templates.both("flag-closed", { classId: f.classId, name: nameOf(ctx, f.studentId), what: TYPE_TEXT[f.type], why }));
 }
 
@@ -413,13 +407,17 @@ function autoClose(ctx: Ctx, classId: string, now: Date, shadow: boolean): void 
       const sw = studentWeek(ctx, classId, f.studentId, w, set);
       return sw.missing.length === 0 && (sw.submittedAny || !sw.hasWork || sw.excluded) && !absentInWeek(ctx, classId, f.studentId, w);
     });
-    if (clean) closeWithNote(ctx, f, "bot", { vi: `${set.autoCloseWeeks} tuần liền nộp đủ bài và đi học đều`, en: `${set.autoCloseWeeks} weeks in a row with all work handed in and no absence` });
+    if (clean) closeWithNote(ctx, f, { vi: `${set.autoCloseWeeks} tuần liền nộp đủ bài và đi học đều`, en: `${set.autoCloseWeeks} weeks in a row with all work handed in and no absence` });
   }
 }
 
 // --- reactions to the pack's events ----------------------------------------------------------------------------------------
 
-const activeClass = (ctx: Ctx, classId: string): boolean => ctx.pack.classes.get(classId)?.status === "active";
+/** Whether flags are watched for the class now, and as drafts (trial mode); undefined when the feature is off or the class is not running. */
+function watching(ctx: Ctx, classId: string): { shadow: boolean } | undefined {
+  const mode = modeOf(ctx);
+  return mode === "off" || ctx.pack.classes.get(classId)?.status !== "active" ? undefined : { shadow: mode === "shadow" };
+}
 
 /** Runs one student's check, logging a failure instead of stopping the others. */
 function each(ctx: Ctx, classId: string, what: string, fn: (studentId: string) => void): void {
@@ -434,36 +432,33 @@ function each(ctx: Ctx, classId: string, what: string, fn: (studentId: string) =
 
 /** A lesson report arrived: the absences of the class's students. */
 export function onReport(ctx: Ctx, e: { classId: string }): void {
-  const mode = modeOf(ctx);
-  if (mode === "off" || !activeClass(ctx, e.classId)) return;
+  const w = watching(ctx, e.classId);
+  if (!w) return;
   const now = ctx.clock.now();
-  each(ctx, e.classId, "absent", (id) => void checkAbsent(ctx, e.classId, id, now, mode === "shadow"));
+  each(ctx, e.classId, "absent", (id) => checkAbsent(ctx, e.classId, id, now, w.shadow));
 }
 
 /** The week closed (Sunday 21:00): missing work, falls, nothing handed in, own work, and flags that may close by themselves. */
 export function onWeekClosed(ctx: Ctx, e: { classId: string; isoWeek: string; at: Date }): void {
-  const mode = modeOf(ctx);
-  if (mode === "off" || !activeClass(ctx, e.classId)) return;
-  const shadow = mode === "shadow";
+  const w = watching(ctx, e.classId);
+  if (!w) return;
   const now = new Date(Math.max(ctx.clock.now().getTime(), e.at.getTime()));
   each(ctx, e.classId, "weekly", (id) => {
-    checkWeeks(ctx, e.classId, id, now, shadow);
-    checkNoHomework(ctx, e.classId, id, e.isoWeek, shadow);
-    checkOwnWork(ctx, e.classId, id, now, shadow);
+    checkWeeks(ctx, e.classId, id, now, w.shadow);
+    checkNoHomework(ctx, e.classId, id, e.isoWeek, w.shadow);
+    checkOwnWork(ctx, e.classId, id, now, w.shadow);
   });
-  autoClose(ctx, e.classId, now, shadow);
+  autoClose(ctx, e.classId, now, w.shadow);
 }
 
 /** A score was recorded for a closed week (the GV's marks on Monday): falls and own work of that student. */
 export function onScore(ctx: Ctx, e: { classId: string; isoWeek: string; studentId: string }): void {
-  const mode = modeOf(ctx);
-  if (mode === "off" || !activeClass(ctx, e.classId)) return;
+  const w = watching(ctx, e.classId);
   const now = ctx.clock.now();
-  if (closeOf(ctx, e.classId, e.isoWeek).getTime() > now.getTime()) return;
-  const shadow = mode === "shadow";
+  if (!w || closeOf(ctx, e.classId, e.isoWeek).getTime() > now.getTime()) return;
   try {
-    checkWeeks(ctx, e.classId, e.studentId, now, shadow);
-    checkOwnWork(ctx, e.classId, e.studentId, now, shadow);
+    checkWeeks(ctx, e.classId, e.studentId, now, w.shadow);
+    checkOwnWork(ctx, e.classId, e.studentId, now, w.shadow);
   } catch (err) {
     ctx.log.error({ classId: e.classId, studentId: e.studentId, err: msgOf(err) }, "risk flag check failed: score");
   }
@@ -471,10 +466,10 @@ export function onScore(ctx: Ctx, e: { classId: string; isoWeek: string; student
 
 /** Marked work went to the teachers: answers the same as another student's are looked for. */
 export function onWorkMarked(ctx: Ctx, e: { classId: string }): void {
-  const mode = modeOf(ctx);
-  if (mode === "off" || !activeClass(ctx, e.classId)) return;
+  const w = watching(ctx, e.classId);
+  if (!w) return;
   const now = ctx.clock.now();
-  each(ctx, e.classId, "own work", (id) => void checkOwnWork(ctx, e.classId, id, now, mode === "shadow"));
+  each(ctx, e.classId, "own work", (id) => checkOwnWork(ctx, e.classId, id, now, w.shadow));
 }
 
 // --- what staff ask --------------------------------------------------------------------------------------------------------
@@ -511,10 +506,9 @@ export function overviewText(ctx: Ctx, classId: string, studentId: string, now: 
   en.push(`- Absent: ${absences.length} of the last ${held.length} sessions${absences.length > 0 ? ` (${absences.map((a) => `${ddmmOfDate(a.date)}${a.excused ? " told" : ""}`).join(", ")})` : ""}`);
   const from = weeks[0] !== undefined ? atTime(weeks[0].monday, "00:00") : now;
   const notices = ctx.pack.notices.since(from, { studentId }).filter((n) => n.kind !== "lead" && n.kind !== "question");
-  const NOTICE: Record<string, Bi> = { absence: { vi: "báo nghỉ", en: "absence" }, excuse: { vi: "xin phép", en: "excuse" }, extension: { vi: "xin gia hạn", en: "extension request" }, dispute: { vi: "thắc mắc điểm", en: "dispute" } };
   if (notices.length > 0) {
-    vi.push(`- Gia đình báo: ${notices.map((n) => `${NOTICE[n.kind]?.vi ?? n.kind} (${ddmmOfDate(vnDayOf(n.at))})`).join(", ")}`);
-    en.push(`- The family told us: ${notices.map((n) => `${NOTICE[n.kind]?.en ?? n.kind} (${ddmmOfDate(vnDayOf(n.at))})`).join(", ")}`);
+    vi.push(`- Gia đình báo: ${notices.map((n) => `${NOTICE[n.kind]?.vi ?? n.kind} (${ddmmOfDate(vnDay(n.at))})`).join(", ")}`);
+    en.push(`- The family told us: ${notices.map((n) => `${NOTICE[n.kind]?.en ?? n.kind} (${ddmmOfDate(vnDay(n.at))})`).join(", ")}`);
   }
   const flags = ctx.pack.flags.open({ studentId, shadow });
   if (flags.length > 0) {
@@ -532,4 +526,3 @@ export function overviewText(ctx: Ctx, classId: string, studentId: string, now: 
   return { vi: vi.join("\n"), en: en.join("\n") };
 }
 
-const vnDayOf = (d: Date): string => new Date(d.getTime() + 7 * HOUR).toISOString().slice(0, 10);

@@ -4,7 +4,7 @@ import { FEATURE_ID } from "./engine.js";
 import { startIntents } from "./start.js";
 
 /** The names of the actions, for read-backs and the guide. */
-const commands: RuleIntent[] = [
+export const controlRoomIntents: RuleIntent[] = [
   {
     action: "control.status",
     feature: FEATURE_ID,
@@ -57,5 +57,3 @@ const commands: RuleIntent[] = [
   },
   ...startIntents,
 ];
-
-export const controlRoomIntents: RuleIntent[] = commands;

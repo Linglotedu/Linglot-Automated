@@ -1,6 +1,6 @@
 import { zoomUrlIn } from "../../src/domain/text.js";
 
-/** What a lesson report says, as far as the rules can read it (feature architecture §3.5, GV-7 parsing). */
+/** What a lesson report says, as far as the rules can read it. */
 export type ParsedReport = {
   headcount?: { present: number; total: number };
   absentees: string[];
@@ -20,13 +20,13 @@ export type ParsedReport = {
   unparsed: string[];
 };
 
-type Field = "heading" | "next" | "headcount" | "absent" | "homework" | "recording" | "passcode" | "content" | "ratings";
+type Field = "next" | "headcount" | "absent" | "homework" | "recording" | "passcode" | "content" | "ratings";
 
 /**
  * Section labels on folded text, in the order they are tried ("nội dung buổi sau" is the next lesson, not the content).
  * Each label must be followed by a separator (":", "-" and a space) or a space, or end the line.
  */
-const LABELS: { field: Field; pattern: string }[] = ([
+const LABELS = ([
   { field: "next", pattern: "(?:noi dung\\s+)?(?:buoi (?:hoc )?(?:sau|tiep theo|toi)|next (?:lesson|class))" },
   { field: "headcount", pattern: "si so|attendance|headcount|diem danh|co mat|present" },
   { field: "absent", pattern: "vang(?: mat)?|absent(?:ees)?|nghi hoc" },
@@ -35,8 +35,7 @@ const LABELS: { field: Field; pattern: string }[] = ([
   { field: "passcode", pattern: "passcode|pass|mat khau|mk" },
   { field: "content", pattern: "noi dung(?: bai hoc| buoi hoc)?(?: hom nay)?|lesson content|content" },
   { field: "ratings", pattern: "nhan xet(?: hoc vien| hoc sinh)?|danh gia|ratings?|comments?|feedback" },
-] satisfies { field: Field; pattern: string }[]).map((l) => ({ field: l.field, pattern: `^(?:${l.pattern})(?![\\p{L}\\p{N}])\\s*(?:[:：]|[-–](?=\\s)|(?=\\s)|$)\\s*` }));
-const LABEL_RES = LABELS.map((l) => ({ field: l.field, re: new RegExp(l.pattern, "u") }));
+] satisfies { field: Field; pattern: string }[]).map((l) => ({ field: l.field, re: new RegExp(`^(?:${l.pattern})(?![\\p{L}\\p{N}])\\s*(?:[:：]|[-–](?=\\s)|(?=\\s)|$)\\s*`, "u") }));
 
 const HEADING = /\b(?:bao cao buoi (?:hoc|day|\d{1,3})|lesson report)\b/u;
 /** Numbering, bullets and a leading emoji before a section label: "1.", "2)", "3/", "-", "•", "📌". */
@@ -187,7 +186,7 @@ export function parseReport(text: string): ParsedReport {
     }
     const lead = LEAD.exec(line)?.[0].length ?? 0;
     const body = line.slice(lead);
-    const label = LABEL_RES.map((l) => ({ field: l.field, m: l.re.exec(fold(body)) })).find((l) => l.m !== null);
+    const label = LABELS.map((l) => ({ field: l.field, m: l.re.exec(fold(body)) })).find((l) => l.m !== null);
     if (label?.m) {
       const value = body.slice(label.m[0].length).trim();
       last = undefined;
@@ -226,8 +225,6 @@ export function parseReport(text: string): ParsedReport {
         case "ratings":
           last = "ratings";
           if (value !== "") out.ratings.push(commentOf(value));
-          break;
-        case "heading":
           break;
       }
       continue;

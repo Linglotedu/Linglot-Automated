@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type Requester } from "@linglot/core";
+import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type CommandOutcome, type Requester } from "@linglot/core";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { notDone, saidBy, staffTool } from "../../src/coping.js";
 import type { KeyItemChange } from "../../src/domain/keys.js";
@@ -19,12 +19,14 @@ import {
   mayKeyBook,
   notYourBook,
   pickBook,
+  pickSaid,
   readPhoto,
   recentKeyOf,
   recordDraft,
   setUnit,
   staffGroup,
-  unitOf,
+  storedKeyList,
+  withTrial,
   yesWord,
   type Ctx,
   type ShownItem,
@@ -40,8 +42,6 @@ const nonce = z.string().min(1).default(() => randomUUID());
  */
 const KEY_PEOPLE = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"] as const;
 
-const TRIAL: Bi = { vi: "(Chế độ thử) ", en: "(Trial mode) " };
-
 function needCtx(actx: ActionCtx): Ctx {
   const ctx = actx.feature as Ctx | undefined;
   if (!ctx) throw new Error("answer-keys actions need their feature context");
@@ -50,8 +50,6 @@ function needCtx(actx: ActionCtx): Ctx {
 
 const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
 const threadOf = (r: Requester): string => (r.kind === "person" ? r.threadId : r.kind);
-const join2 = (a: Bi, b: Bi, sep = "\n"): Bi => ({ vi: `${a.vi}${sep}${b.vi}`, en: `${a.en}${sep}${b.en}` });
-const withTrial = (b: Bi): Bi => ({ vi: `${TRIAL.vi}${b.vi}`, en: `${TRIAL.en}${b.en}` });
 
 const zItem = z.object({
   exercise: z.string().min(1).max(20),
@@ -60,35 +58,44 @@ const zItem = z.object({
   excluded: z.boolean().optional(),
   open: z.boolean().optional(),
 });
+/**
+ * What follows the second step of a command: asked for an "ok", the read-back is right there in a staff group, else `byDm`
+ * says where it went; else what the step itself said, or `failed`.
+ */
+function afterAsk(out: CommandOutcome, group: string | undefined, byDm: (code: string) => Bi, failed: Bi, data: Record<string, unknown> = {}): ActionResult {
+  if (out.status === "awaiting_confirmation") {
+    const said = { data: { askCode: out.askCode, ...data } };
+    return group !== undefined ? said : { ...biMessage(byDm(out.askCode ?? "#A")), ...said };
+  }
+  if (out.messageVi !== undefined) return saidBy(out);
+  return notDone(failed, { why: `lệnh không chạy (${out.status})` });
+}
+
 /** The group the read-back goes to (a teacher group or the operations group); absent: the person's direct message. */
 const zGroup = z.string().min(1).optional();
 const zItems = z.array(zItem).min(1).max(300);
 const zPage = z.number().int().min(1).max(2000);
-
-/** What the person is asked to answer under a draft's read-back. */
-const howToOk = (group: string | undefined): Bi => ({
-  vi: `{{You}} trả lời “${yesWord(group).vi}” thì {{me}} lưu; sai câu nào thì nói {{me}} sửa.`,
-  en: `Reply “${yesWord(group).en}” and I will store it; tell me which item is wrong.`,
-});
 
 // --- key.approve (step two of key.add) -------------------------------------------------------------------------------------
 
 const approveArgs = z.object({ keyId: z.string().min(1), bookId: z.string().min(1), page: zPage, items: zItems, unread: z.array(z.string()).max(80).default([]), unit: z.string().optional(), by: z.string().min(1), group: zGroup, nonce });
 type ApproveArgs = z.infer<typeof approveArgs>;
 
-const unreadLine = (unread: readonly string[]): Bi =>
-  unread.length === 0
-    ? { vi: "", en: "" }
-    : {
-        vi: `\n{{Me}} chưa đọc được: ${unread.map((u) => `bài ${u.replace("/", " câu ")}`).join(", ")}; {{you}} cho {{me}} đáp án mấy câu đó nhé.`,
-        en: `\nI could not read: ${unread.map((u) => `exercise ${u.replace("/", " item ")}`).join(", ")}; please give me those answers.`,
-      };
-
-function draftText(a: { bookId: string; page: number; items: readonly ShownItem[]; unread: readonly string[]; unit?: string | undefined; group?: string | undefined }): Bi {
-  const how = howToOk(a.group);
+/** A draft's read-back: the key, what could not be read, and what to answer. */
+function draftText(a: ApproveArgs): Bi {
   const list = keyList(a);
-  const u = unreadLine(a.unread);
-  return { vi: `${list.vi}${u.vi}\n${how.vi}`, en: `${list.en}${u.en}\n${how.en}` };
+  const u =
+    a.unread.length === 0
+      ? { vi: "", en: "" }
+      : {
+          vi: `\n{{Me}} chưa đọc được: ${a.unread.map((x) => `bài ${x.replace("/", " câu ")}`).join(", ")}; {{you}} cho {{me}} đáp án mấy câu đó nhé.`,
+          en: `\nI could not read: ${a.unread.map((x) => `exercise ${x.replace("/", " item ")}`).join(", ")}; please give me those answers.`,
+        };
+  const yes = yesWord(a.group);
+  return {
+    vi: `${list.vi}${u.vi}\n{{You}} trả lời “${yes.vi}” thì {{me}} lưu; sai câu nào thì nói {{me}} sửa.`,
+    en: `${list.en}${u.en}\nReply “${yes.en}” and I will store it; tell me which item is wrong.`,
+  };
 }
 
 /**
@@ -172,11 +179,11 @@ const PHOTO_PROBLEM: Record<"download" | "not-image" | "budget" | "ai" | "unread
 function showOrHow(ctx: Ctx, page: number | undefined, book: string | undefined, by: string, canAdd: boolean): ActionResult {
   const need = canAdd ? "ảnh trang đáp án của sách giáo viên, hoặc đáp án gõ tay" : "giáo viên của lớp gửi đáp án";
   if (page === undefined) return notDone({ vi: "{{You}} gửi {{me}} ảnh trang đáp án, hoặc gõ đáp án vào đây nhé.", en: "Please send me a photo of the answer page, or type the answers here." }, { why: "chưa thấy ảnh hay đáp án nào", need, keep: false });
-  const pick = pickBook(ctx, book === undefined ? undefined : bookName(book), by);
+  const pick = pickSaid(ctx, book, by);
   if (!pick.ok) return bookProblem(pick);
   const k = ctx.pack.keys.forPage(pick.bookId, page);
   if (!k) return notDone({ vi: `Chưa có đáp án trang ${page} sách ${pick.bookId} ạ.${canAdd ? " {{You}} gửi ảnh trang đáp án là {{me}} lưu." : ""}`, en: `There is no key for page ${page}, book ${pick.bookId}.${canAdd ? " Send a photo of the answer page and I will store it." : ""}` }, { why: "trang này chưa có đáp án", need, keep: false, facts: { book: pick.bookId, page } });
-  return biMessage(keyList({ ...k, unit: unitOf(ctx, k.bookId, k.page) }));
+  return biMessage(storedKeyList(ctx, k));
 }
 
 async function addRun(actx: ActionCtx, a: AddArgs): Promise<ActionResult> {
@@ -190,7 +197,7 @@ async function addRun(actx: ActionCtx, a: AddArgs): Promise<ActionResult> {
   if (!canAdd) {
     return notDone({ vi: "Đáp án do thầy cô của lớp, chuyên môn hoặc ban quản lý thêm ạ.", en: "Answer keys are added by a teacher, the chuyên môn or the management." }, { why: "người này không thêm được đáp án", keep: false });
   }
-  const pick = pickBook(ctx, a.book === undefined ? undefined : bookName(a.book), by);
+  const pick = pickSaid(ctx, a.book, by);
   if (!pick.ok) return bookProblem(pick);
   const bookId = pick.bookId;
   if (!mayKeyBook(ctx, by, bookId)) return notYourBook(ctx, by, bookId);
@@ -255,24 +262,19 @@ async function addRun(actx: ActionCtx, a: AddArgs): Promise<ActionResult> {
     ...(a.items !== undefined ? { agreed: true } : {}),
     reason: actx.reason,
   });
-  if (out.status === "awaiting_confirmation") {
-    const code = out.askCode ?? "#A";
-    recordDraft(ctx, draft.id, by, threadId, code);
-    // In a staff group the read-back is right there.
-    if (group !== undefined) return { data: { askCode: out.askCode, keyId: draft.id } };
-    const what: Bi = { vi: `đáp án trang ${page} sách ${bookId} (${countOf(draft.items).vi})`, en: `the key for page ${page}, book ${bookId} (${countOf(draft.items).en})` };
+  if (out.status === "awaiting_confirmation") recordDraft(ctx, draft.id, by, threadId, out.askCode ?? "#A");
+  const what: Bi = { vi: `đáp án trang ${page} sách ${bookId} (${countOf(draft.items).vi})`, en: `the key for page ${page}, book ${bookId} (${countOf(draft.items).en})` };
+  return afterAsk(
+    out,
+    group,
     // In the direct message the read-back is the message just above; anywhere else it went there.
-    const said: Bi =
+    (code) =>
       threadId === by
         ? { vi: `Bản đọc lại ${what.vi} ở trên (${code}).`, en: `The read-back of ${what.en} is above (${code}).` }
-        : { vi: `{{Me}} đã gửi bản đọc lại ${what.vi} qua tin nhắn riêng (${code}).`, en: `I sent the read-back of ${what.en} by direct message (${code}).` };
-    return {
-      ...biMessage(said),
-      data: { askCode: out.askCode, keyId: draft.id },
-    };
-  }
-  if (out.messageVi !== undefined) return saidBy(out);
-  return notDone({ vi: "{{Me}} chưa lưu được đáp án này ạ.", en: "I could not store this key." }, { why: `lệnh không chạy (${out.status})` });
+        : { vi: `{{Me}} đã gửi bản đọc lại ${what.vi} qua tin nhắn riêng (${code}).`, en: `I sent the read-back of ${what.en} by direct message (${code}).` },
+    { vi: "{{Me}} chưa lưu được đáp án này ạ.", en: "I could not store this key." },
+    { keyId: draft.id },
+  );
 }
 
 /** "Đáp án trang 24 sách B2" with a photo, or typed items: read back as a numbered list; "ok" stores it for the book. */
@@ -400,7 +402,7 @@ function targetOf(ctx: Ctx, a: FixArgs, by: string): { ok: true; key: AnswerKey 
     if (shown.length === 1 && shown[0]) return { ok: true, key: shown[0] };
     return { ok: false, result: notDone({ vi: "Đáp án trang nào, sách nào ạ?", en: "Which page, of which book?" }, { why: "chưa rõ trang nào", need: "số trang và tên sách" }) };
   }
-  const pick = pickBook(ctx, a.book === undefined ? undefined : bookName(a.book), by);
+  const pick = pickSaid(ctx, a.book, by);
   if (!pick.ok) return { ok: false, result: bookProblem(pick) };
   const mine = recentKeyOf(ctx, by);
   if (mine && mine.state === "draft" && mine.bookId === pick.bookId && mine.page === a.page) return { ok: true, key: mine };
@@ -446,10 +448,11 @@ async function fixRun(actx: ActionCtx, a: FixArgs): Promise<ActionResult> {
     ctx.pack.solved.fix(k.bookId, k.page, change, by);
     return biMessage({ vi: `Dạ {{me}} sửa rồi ạ: ${said.vi}. Bài các bạn chưa được trả {{me}} chấm lại theo đó, bài thầy cô đã sửa thì {{me}} giữ nguyên.`, en: `Changed: ${said.en}. Work not passed on yet is marked again with it; what a teacher corrected stays.` });
   }
-  const group = staffGroup(ctx, threadOf(actx.requester));
+  const threadId = threadOf(actx.requester);
+  const group = staffGroup(ctx, threadId);
   // A draft read back to this person here is edited at once: its yes is still to come.
   const open = k.state === "draft" ? draftOf(ctx, k.id) : undefined;
-  if (open && open.by === by && (threadOf(actx.requester) === by || threadOf(actx.requester) === open.thread_id)) {
+  if (open && open.by === by && (threadId === by || threadId === open.thread_id)) {
     let edited: AnswerKey;
     try {
       edited = ctx.pack.keys.fix(k.id, change, by);
@@ -457,9 +460,12 @@ async function fixRun(actx: ActionCtx, a: FixArgs): Promise<ActionResult> {
       if (!(err instanceof RangeError)) throw err;
       return notDone({ vi: `{{Me}} chưa sửa được ạ: ${said.vi}.`, en: `I could not make the change: ${said.en}.` }, { why: "đáp án vừa đổi trong lúc sửa" });
     }
-    const head: Bi = { vi: `Đã sửa trong bản nháp: ${said.vi}.`, en: `Changed in the draft: ${said.en}.` };
-    const tail: Bi = { vi: `{{You}} trả lời “${open.ask_code} ${yesWord(group).vi}” thì {{me}} lưu.`, en: `Reply “${open.ask_code} ${yesWord(group).en}” and I will store it.` };
-    return biMessage(join2(join2(head, keyList(edited)), tail));
+    const list = keyList(edited);
+    const yes = yesWord(group);
+    return biMessage({
+      vi: `Đã sửa trong bản nháp: ${said.vi}.\n${list.vi}\n{{You}} trả lời “${open.ask_code} ${yes.vi}” thì {{me}} lưu.`,
+      en: `Changed in the draft: ${said.en}.\n${list.en}\nReply “${open.ask_code} ${yes.en}” and I will store it.`,
+    });
   }
   const out = await ctx.pack.run({
     action: fixSaveAction.id,
@@ -468,16 +474,12 @@ async function fixRun(actx: ActionCtx, a: FixArgs): Promise<ActionResult> {
     agreed: true,
     reason: actx.reason,
   });
-  if (out.status === "awaiting_confirmation") {
-    if (group !== undefined) return { data: { askCode: out.askCode } };
-    const code = out.askCode ?? "#A";
-    return {
-      ...biMessage({ vi: `{{Me}} đã gửi bản đọc lại qua tin nhắn riêng (${code}): {{you}} trả lời “ok” ở đó thì {{me}} sửa.`, en: `I sent the read-back by direct message (${code}): reply “ok” there and I will make the change.` }),
-      data: { askCode: out.askCode },
-    };
-  }
-  if (out.messageVi !== undefined) return saidBy(out);
-  return notDone({ vi: "{{Me}} chưa sửa được đáp án này ạ.", en: "I could not change this key." }, { why: `lệnh không chạy (${out.status})` });
+  return afterAsk(
+    out,
+    group,
+    (code) => ({ vi: `{{Me}} đã gửi bản đọc lại qua tin nhắn riêng (${code}): {{you}} trả lời “ok” ở đó thì {{me}} sửa.`, en: `I sent the read-back by direct message (${code}): reply “ok” there and I will make the change.` }),
+    { vi: "{{Me}} chưa sửa được đáp án này ạ.", en: "I could not change this key." },
+  );
 }
 
 /** "Bài 3 câu 2 chấp nhận cả 'has gone'", "bỏ câu 4, không tính", "bài 2 câu 3 là went": one item of a key changes. */
@@ -509,7 +511,7 @@ const fixAction = staffTool(defineAction({
 const showArgs = z.object({ page: zPage, book: z.string().min(1).max(80).optional(), nonce });
 
 /** "Xem đáp án trang 24 sách B2": the stored key (in a family's group, by direct message: the access table's "private"). */
-export const showAction = staffTool(defineAction({
+const showAction = staffTool(defineAction({
   id: "key.show",
   feature: FEATURE_ID,
   description: {
@@ -528,12 +530,11 @@ export const showAction = staffTool(defineAction({
   idempotencyKey: (a) => a.nonce,
   run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
-    const by = byOf(actx.requester);
-    const pick = pickBook(ctx, a.book === undefined ? undefined : bookName(a.book), by);
+    const pick = pickSaid(ctx, a.book, byOf(actx.requester));
     if (!pick.ok) return Promise.resolve(bookProblem(pick));
     const k = ctx.pack.keys.forPage(pick.bookId, a.page);
     if (!k) return Promise.resolve({ ...biMessage({ vi: `Chưa có đáp án trang ${a.page} sách ${pick.bookId} ạ.`, en: `There is no key for page ${a.page}, book ${pick.bookId}.` }), data: { keyFound: false, page: a.page, book: pick.bookId } });
-    return Promise.resolve(biMessage(keyList({ ...k, unit: unitOf(ctx, k.bookId, k.page) })));
+    return Promise.resolve(biMessage(storedKeyList(ctx, k)));
   },
 }));
 
@@ -600,13 +601,12 @@ const bookAction = staffTool(defineAction({
     if (actx.mode === "shadow") return biMessage(withTrial(bookSaid(save)));
     const group = staffGroup(ctx, threadOf(actx.requester));
     const out = await ctx.pack.run({ action: bookSaveAction.id, args: { ...save, by: byOf(actx.requester), ...(group !== undefined ? { group } : {}), nonce: a.nonce }, requester: actx.requester, agreed: true, reason: actx.reason });
-    if (out.status === "awaiting_confirmation") {
-      if (group !== undefined) return { data: { askCode: out.askCode } };
-      const code = out.askCode ?? "#A";
-      return { ...biMessage({ vi: `{{Me}} đã gửi bản đọc lại qua tin nhắn riêng (${code}): {{you}} trả lời “ok” ở đó thì {{me}} ghi.`, en: `I sent the read-back by direct message (${code}): reply “ok” there and I will record it.` }), data: { askCode: out.askCode } };
-    }
-    if (out.messageVi !== undefined) return saidBy(out);
-    return notDone({ vi: "{{Me}} chưa ghi được ạ.", en: "I could not record it." }, { why: `lệnh không chạy (${out.status})` });
+    return afterAsk(
+      out,
+      group,
+      (code) => ({ vi: `{{Me}} đã gửi bản đọc lại qua tin nhắn riêng (${code}): {{you}} trả lời “ok” ở đó thì {{me}} ghi.`, en: `I sent the read-back by direct message (${code}): reply “ok” there and I will record it.` }),
+      { vi: "{{Me}} chưa ghi được ạ.", en: "I could not record it." },
+    );
   },
 }));
 

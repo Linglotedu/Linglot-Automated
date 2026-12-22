@@ -313,9 +313,6 @@ export function select(ctx: Ctx, list: Missing[], shadow: boolean): Selection {
   return s;
 }
 
-/** When a send Vinh starts may reach a family: now, or the end of quiet hours. */
-export const sendTimeOf = (ctx: Ctx, now: Date): Date | undefined => familySendAt(ctx, now);
-
 /** Queues the reminder naming exactly `items`; one still waiting when the week closes is dropped. */
 function enqueueNudge(ctx: Ctx, classId: string, threadId: string, name: string, items: MissingItem[], key: string): { duplicate: boolean; refused: boolean } {
   const now = ctx.clock.now();
@@ -340,7 +337,7 @@ export function sendNudge(
   const threadId = reachable(ctx, o.studentId, o.shadow, { evenPaused: o.source === "student" });
   if (threadId === undefined) return { ok: false };
   const now = ctx.clock.now();
-  const at = sendTimeOf(ctx, now);
+  const at = familySendAt(ctx, now);
   if (at === undefined || o.shadow) {
     const sent = enqueueNudge(ctx, o.classId, threadId, o.name, o.items, o.key);
     return sent.refused ? { ok: false } : { ok: true, duplicate: sent.duplicate, ...(at ? { at } : {}) };
@@ -387,7 +384,7 @@ export function releaseHeld(ctx: Ctx, now: Date): number {
 }
 
 /** The day (yyyy-mm-dd) a class reminder counts in: the day it goes. */
-export const reminderDay = (ctx: Ctx, now: Date): string => vnDay(sendTimeOf(ctx, now) ?? now);
+export const reminderDay = (ctx: Ctx, now: Date): string => vnDay(familySendAt(ctx, now) ?? now);
 
 /** The class reminder already sent (or queued) for the day, if any. A draft counts only in shadow. */
 export function classReminderOf(ctx: Ctx, classId: string, day: string, shadow: boolean): { at: Date; by: string } | undefined {

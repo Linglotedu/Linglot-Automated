@@ -5,19 +5,19 @@ import { recognizeGroup, type Recognition } from "../../src/recognition.js";
 import { studentAmong } from "../../src/student-person.js";
 import type { StudentRecord } from "../../src/students.js";
 import { classifyOne, dropAnchor, recheckDoubtful, settleTwins } from "./classify.js";
-import { confirmClaim, lastAsked, storeOf, syncGroups, type Ctx } from "./engine.js";
+import { confirmClaim, lastAsked, settingsOf, settleAs, storeOf, syncQuietly, type Ctx } from "./engine.js";
 import type { RegistrySettings } from "./settings.js";
 import { codeOf } from "./store.js";
 
 const byPerson = (g: GroupRecord): boolean => g.confirmed && g.evidence?.source === "person";
 
 /**
- * What cô Hà and cô Hiền say about groups and families in the operations group (requirements §2, §14): "thêm nhóm lớp B1.9",
+ * What cô Hà and cô Hiền say about groups and families in the operations group: "thêm nhóm lớp B1.9",
  * "bỏ nhóm B1.9 Nguyễn A", "nhóm … là nhóm giáo viên lớp B1.9", "ngừng nhắn nhà Minh lớp B1.9". Each is answered in a
  * sentence or two, without codes unless a name still has to be picked.
  */
 
-const namesOf = (ctx: Ctx): RegistrySettings["names"] => ctx.settings.get<RegistrySettings>().names;
+const namesOf = (ctx: Ctx): RegistrySettings["names"] => settingsOf(ctx).names;
 const person = (by: string, at: Date, what: string) => ({ source: "person" as const, detail: `${what}, theo ${by}`, at });
 const list = (items: string[]): string => items.join(", ");
 const quoted = (items: string[]): string => items.map((n) => `“${n}”`).join(", ");
@@ -36,15 +36,8 @@ function candidates(ctx: Ctx, classId: string): Candidate[] {
 /** The account's groups are read again when the class has none yet: it may have been added to them a minute ago. */
 async function freshCandidates(ctx: Ctx, classId: string): Promise<Candidate[]> {
   const found = candidates(ctx, classId);
-  if (found.length > 0 || ctx.pack.busy.has("sync")) return found;
-  ctx.pack.busy.add("sync");
-  try {
-    await syncGroups(ctx);
-  } catch (err) {
-    ctx.log.warn({ err: err instanceof Error ? err.message : String(err) }, "groups could not be read again");
-  } finally {
-    ctx.pack.busy.delete("sync");
-  }
+  if (found.length > 0) return found;
+  await syncQuietly(ctx, "groups could not be read again");
   return candidates(ctx, classId);
 }
 
@@ -58,11 +51,7 @@ function confirmOne(ctx: Ctx, c: Candidate, classId: string, by: string, out: Ad
   const at = ctx.clock.now();
   const kind = kindOf(c);
   if (kind === "main" || kind === "teachers") {
-    if (!byPerson(group) || group.kind !== kind) {
-      ctx.directory.classifyGroup(group.zaloId, { kind, classId, confidence: 1, evidence: person(by, at, "xác nhận nhóm") });
-      storeOf(ctx).close(group.zaloId, "confirmed", at, by);
-      ctx.pack.groupClassified({ groupId: group.zaloId, kind, classId });
-    }
+    if (!byPerson(group) || group.kind !== kind) settleAs(ctx, group.zaloId, { kind, classId }, `xác nhận nhóm, theo ${by}`, by);
     (kind === "main" ? out.main : out.teachers).push(group.name);
     return;
   }
@@ -70,7 +59,7 @@ function confirmOne(ctx: Ctx, c: Candidate, classId: string, by: string, out: Ad
   let g = group;
   if (g.confirmed && g.kind === "unknown") {
     // Taken out by a person before and asked for again: its name is read afresh.
-    const hit = matchStudent(rec.studentName ?? g.name, ctx.pack.students.list(classId).map((s) => ({ id: s.id, name: s.name })));
+    const hit = matchStudent(rec.studentName ?? g.name, ctx.pack.students.list(classId));
     const sure = hit.id !== undefined && hit.score >= DEFAULT_THRESHOLDS.apply;
     ctx.directory.classifyGroup(g.zaloId, { kind: "private", classId, ...(sure ? { subjectId: hit.id as string } : {}), confidence: 1, evidence: person(by, at, "thêm lại nhóm") });
     ctx.directory.setVoice(g.zaloId, true, by);
@@ -141,25 +130,29 @@ function groupByName(ctx: Ctx, name: string): GroupRecord[] {
   return candidates(ctx, rec.classId).filter((x) => x.rec.studentName !== undefined && foldVi(x.rec.studentName) === wanted).map((x) => x.group);
 }
 
+/** The one group of that name; else what to say: none, or `several` (how many share it). */
+function oneGroup(ctx: Ctx, name: string, several: (n: number) => Bi): { group: GroupRecord } | { said: Said } {
+  const hits = groupByName(ctx, name);
+  const group = hits[0];
+  if (!group) return { said: noGroup(ctx, name) };
+  return hits.length > 1 ? { said: undone(several(hits.length), "nhiều nhóm cùng tên", "tên nhóm khác nhau") } : { group };
+}
+
 /** "thêm nhóm lớp B1.9" (every group of the class), or one group by its name. */
 export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }, by: string): Promise<Said> {
   const out: Added = { main: [], teachers: [], families: [], twice: [], ask: [] };
   let classId = o.classId;
   if (o.name !== undefined) {
-    const hits = groupByName(ctx, o.name);
-    const only = hits[0];
-    if (!only) return noGroup(ctx, o.name);
-    if (hits.length > 1) {
-      return undone({ vi: `Có ${hits.length} nhóm cùng tên “${o.name}” nên {{me}} chưa biết thêm nhóm nào ạ. {{You}} đổi tên một nhóm cho khác đi giúp {{me}} nhé.`, en: `${hits.length} groups are called “${o.name}”, so I do not know which to add. Please rename one of them.` }, "nhiều nhóm cùng tên", "tên nhóm khác nhau");
-    }
+    const name = o.name;
+    const one = oneGroup(ctx, name, (n) => ({ vi: `Có ${n} nhóm cùng tên “${name}” nên {{me}} chưa biết thêm nhóm nào ạ. {{You}} đổi tên một nhóm cho khác đi giúp {{me}} nhé.`, en: `${n} groups are called “${name}”, so I do not know which to add. Please rename one of them.` }));
+    if ("said" in one) return one.said;
+    const only = one.group;
     const rec = recognizeGroup(only.name, namesOf(ctx));
     // The centre-wide staff group (GV LINGLOT ONLINE) belongs to no class. Its name is enough for Vinh to read it. The send gate
     // never lets anything be written there, confirmed or not.
     if (rec.kind === "staff" || (only.kind === "staff" && only.classId === undefined)) {
       if (!(byPerson(only) && only.kind === "staff")) {
-        ctx.directory.classifyGroup(only.zaloId, { kind: "staff", confidence: 1, evidence: person(by, ctx.clock.now(), "xác nhận nhóm giáo viên chung") });
-        storeOf(ctx).close(only.zaloId, "confirmed", ctx.clock.now(), by);
-        ctx.pack.groupClassified({ groupId: only.zaloId, kind: "staff" });
+        settleAs(ctx, only.zaloId, { kind: "staff" }, `xác nhận nhóm giáo viên chung, theo ${by}`, by);
         // Its members are the centre's people: the groups they are in need no question any more.
         recheckDoubtful(ctx);
       }
@@ -171,9 +164,7 @@ export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }
     classId = rec.classId ?? only.classId;
     if (classId === undefined && (rec.learnerName !== undefined || only.kind === "one_to_one")) {
       const kind = rec.kind === "teachers" ? "teachers" : "one_to_one";
-      ctx.directory.classifyGroup(only.zaloId, { kind, ...(only.kind === kind && only.subjectId ? { subjectId: only.subjectId } : {}), confidence: 1, evidence: person(by, ctx.clock.now(), "xác nhận nhóm 1-1") });
-      storeOf(ctx).close(only.zaloId, "confirmed", ctx.clock.now(), by);
-      ctx.pack.groupClassified({ groupId: only.zaloId, kind });
+      settleAs(ctx, only.zaloId, { kind, ...(only.kind === kind && only.subjectId ? { subjectId: only.subjectId } : {}) }, `xác nhận nhóm 1-1, theo ${by}`, by);
       return kind === "teachers"
         ? { vi: `Dạ {{me}} ghi nhận “${only.name}” là nhóm giáo viên của bạn học 1-1 ${rec.learnerName ?? ""} ạ.`, en: `Noted: “${only.name}” is the teachers' group of the 1-1 learner ${rec.learnerName ?? ""}.` }
         : { vi: `Dạ {{me}} ghi nhận “${only.name}” là nhóm của bạn học 1-1 ${rec.learnerName ?? ""} ạ.`, en: `Noted: “${only.name}” is the chat of the 1-1 learner ${rec.learnerName ?? ""}.` };
@@ -249,10 +240,9 @@ export function confirmStrangers(ctx: Ctx, by: string): Said {
 
 /** "bỏ nhóm B1.9 Nguyễn A": Vinh neither reads the group as the class's nor writes there any more. */
 export function dropGroup(ctx: Ctx, name: string, by: string): Said {
-  const hits = groupByName(ctx, name);
-  const g = hits[0];
-  if (!g) return noGroup(ctx, name);
-  if (hits.length > 1) return undone({ vi: `Có ${hits.length} nhóm cùng tên “${name}” ạ. {{You}} đổi tên nhóm cần bỏ cho khác đi giúp {{me}} nhé.`, en: `${hits.length} groups are called “${name}”. Please rename the one to remove.` }, "nhiều nhóm cùng tên", "tên nhóm khác nhau");
+  const one = oneGroup(ctx, name, (n) => ({ vi: `Có ${n} nhóm cùng tên “${name}” ạ. {{You}} đổi tên nhóm cần bỏ cho khác đi giúp {{me}} nhé.`, en: `${n} groups are called “${name}”. Please rename the one to remove.` }));
+  if ("said" in one) return one.said;
+  const g = one.group;
   const at = ctx.clock.now();
   ctx.directory.classifyGroup(g.zaloId, { kind: "unknown", confidence: 1, evidence: person(by, at, "bỏ nhóm") });
   storeOf(ctx).close(g.zaloId, "closed", at, by);
@@ -265,15 +255,13 @@ export function dropGroup(ctx: Ctx, name: string, by: string): Said {
 
 /** "nhóm Cô Lan và Vinh là nhóm giáo viên lớp B1.9", "nhóm Tôm là của bạn Minh lớp B1.9": a group whose name does not say it. */
 export function setGroup(ctx: Ctx, o: { name: string; kind: "main" | "teachers" | "private"; classId: string; student?: string }, by: string): Said {
-  const hits = groupByName(ctx, o.name);
-  const g = hits[0];
-  if (!g) return noGroup(ctx, o.name);
-  if (hits.length > 1) return undone({ vi: `Có ${hits.length} nhóm cùng tên “${o.name}” ạ. {{You}} đổi tên một nhóm cho khác đi giúp {{me}} nhé.`, en: `${hits.length} groups are called “${o.name}”. Please rename one of them.` }, "nhiều nhóm cùng tên", "tên nhóm khác nhau");
+  const one = oneGroup(ctx, o.name, (n) => ({ vi: `Có ${n} nhóm cùng tên “${o.name}” ạ. {{You}} đổi tên một nhóm cho khác đi giúp {{me}} nhé.`, en: `${n} groups are called “${o.name}”. Please rename one of them.` }));
+  if ("said" in one) return one.said;
+  const g = one.group;
   const pins = ctx.pack.pinned();
   if (g.zaloId === pins.controlGroupId || g.zaloId === pins.testGroupId || g.kind === "staff") {
     return undone({ vi: `Nhóm “${g.name}” là nhóm chung của trung tâm nên {{me}} không gắn vào lớp được ạ.`, en: `“${g.name}” is a centre-wide group, so it cannot belong to one class.` }, "đây là nhóm chung của trung tâm");
   }
-  const at = ctx.clock.now();
   let student: StudentRecord | undefined;
   if (o.kind === "private") {
     if (o.student === undefined) return undone({ vi: `Nhóm “${g.name}” là của bạn nào lớp ${o.classId} ạ?`, en: `Whose group is “${g.name}” in ${o.classId}?` }, "chưa rõ của bạn nào", "tên học viên");
@@ -281,9 +269,7 @@ export function setGroup(ctx: Ctx, o: { name: string; kind: "main" | "teachers" 
     if (!r.ok) return undone({ vi: `“${o.student}” là bạn nào trong lớp ${o.classId} ạ? {{Me}} chưa thấy tên này trong danh sách lớp.`, en: `Who is “${o.student}” in ${o.classId}? I do not see the name on the class list.` }, "tên này chưa khớp danh sách lớp", "họ tên đầy đủ, hoặc danh sách lớp");
     student = r.student;
   }
-  ctx.directory.classifyGroup(g.zaloId, { kind: o.kind, classId: o.classId, ...(student ? { subjectId: student.id } : {}), confidence: 1, evidence: person(by, at, "gắn nhóm") });
-  storeOf(ctx).close(g.zaloId, "confirmed", at, by);
-  ctx.pack.groupClassified({ groupId: g.zaloId, kind: o.kind, classId: o.classId });
+  settleAs(ctx, g.zaloId, { kind: o.kind, classId: o.classId, ...(student ? { subjectId: student.id } : {}) }, `gắn nhóm, theo ${by}`, by);
   settleTwins(ctx, g.zaloId, by);
   if (student) return { vi: `Dạ {{me}} ghi nhận “${g.name}” là nhóm riêng của ${student.name} lớp ${o.classId} ạ.`, en: `Noted: “${g.name}” is the private group of ${student.name} in ${o.classId}.` };
   return { vi: `Dạ {{me}} ghi nhận “${g.name}” là ${o.kind === "main" ? "nhóm chính" : "nhóm giáo viên"} lớp ${o.classId} ạ.`, en: `Noted: “${g.name}” is the ${o.kind === "main" ? "main" : "teacher"} group of ${o.classId}.` };
@@ -407,10 +393,7 @@ export function placePerson(ctx: Ctx, p: { detail: Record<string, string>; candi
       : { vi: `Dạ {{me}} nhớ rồi, “${p.candidateName}” là ${studentName} ạ.`, en: `Noted: “${p.candidateName}” is ${studentName}.` };
   }
   if (STAFF.includes(word)) {
-    return {
-      vi: `Dạ, “${p.candidateName}” dạy hay trợ giảng lớp nào ạ?`,
-      en: `Which class does “${p.candidateName}” teach or assist?`,
-    };
+    return { vi: `Dạ, “${p.candidateName}” dạy hay trợ giảng lớp nào ạ?`, en: `Which class does “${p.candidateName}” teach or assist?` };
   }
   if (STRANGER.includes(word)) return { vi: `Dạ, {{me}} không nói gì về ${studentName} với “${p.candidateName}” ạ.`, en: `Understood: I tell “${p.candidateName}” nothing about ${studentName}.` };
   return undefined;

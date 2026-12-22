@@ -19,7 +19,7 @@ const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here
 const KIND_FIELD = (vi: string, en: string) => ({ labelVi: `Cột ${vi} trong thống kê bài tập tuần`, labelEn: `${en} column in the weekly homework stats`, edit: "page" as const });
 
 /**
- * The weekly stats (BS-1 §6, §10). On Sunday at 20:00 the week closes. On Monday at 09:00 each class's table is put together
+ * The weekly stats. On Sunday at 20:00 the week closes. On Monday at 09:00 each class's table is put together
  * from the marks Vinh has and what the teachers wrote in the class's file: complete, its picture is shown to the class's teachers and
  * the operations group, and is posted at 11:00 with a comment, the best students and the best notebook; the children
  * who lack something get a gentle private note. Work left unmarked is asked for at 09:00, and from 11:00 every hour until

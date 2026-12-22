@@ -1,9 +1,7 @@
-import type { FeatureCtx, JobDef } from "@linglot/core";
+import type { JobDef } from "@linglot/core";
 import { cronAt } from "../../src/domain/text.js";
 import { generateAll, keptNames, matchNames, modeOf, type Ctx } from "./engine.js";
 import type { TimetableSettings } from "./settings.js";
-
-const asCtx = (c: FeatureCtx<unknown>): Ctx => c as Ctx;
 
 export const timetableJobs: JobDef[] = [
   {
@@ -13,9 +11,8 @@ export const timetableJobs: JobDef[] = [
     schedule: (s) => ({ cron: cronAt((s as TimetableSettings).generateAt) }),
     catchUpMinutes: 720,
     run(c) {
-      const ctx = asCtx(c);
-      if (modeOf(ctx) === "off") return Promise.resolve();
-      ctx.log.info(generateAll(ctx), "sessions generated");
+      const ctx = c as Ctx;
+      if (modeOf(ctx) !== "off") ctx.log.info(generateAll(ctx), "sessions generated");
       return Promise.resolve();
     },
   },
@@ -25,7 +22,7 @@ export const timetableJobs: JobDef[] = [
     schedule: () => ({ cron: "7 7-22 * * *" }),
     catchUpMinutes: 30,
     async run(c) {
-      const ctx = asCtx(c);
+      const ctx = c as Ctx;
       if (!["off", "shadow"].includes(modeOf(ctx)) && keptNames(ctx).length > 0) await matchNames(ctx);
     },
   },

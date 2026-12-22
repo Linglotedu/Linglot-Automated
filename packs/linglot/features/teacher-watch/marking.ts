@@ -2,7 +2,8 @@ import { isoWeekVn } from "@linglot/core";
 import { addDays } from "../../src/domain/calendar.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
-import { addressOf, ledgerOf, MIN, modeOf, msgOf, ownKey, tell, type Ctx } from "./engine.js";
+import { addressOf } from "../../src/teachers.js";
+import { ledgerOf, MIN, modeOf, msgOf, ownKey, tell, type Ctx } from "./engine.js";
 import type { WatchSettings } from "./settings.js";
 
 /** The reminder is of use for an hour: after it the night begins. */

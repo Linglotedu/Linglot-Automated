@@ -1,9 +1,9 @@
 import { type Bi, type IncomingEvent } from "@linglot/core";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { Graded, Grading } from "../../src/domain/gradings.js";
-import { formatScore, normalizeLabel } from "../../src/domain/scoring.js";
+import { formatScore } from "../../src/domain/scoring.js";
 import { addressOf, teachersQuiet, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
-import { backoff, blankExercises, drawGrading, FEATURE_ID, MAX_ATTEMPTS, modeOf, msgOf, settingsOf, STAFF_ROLES, unreadPages, type Ctx } from "./engine.js";
+import { backoff, blankExercises, drawGrading, FEATURE_ID, isPhotoOrFile, isStaff, labelKey, MAX_ATTEMPTS, modeOf, msgOf, noteFailure, settingsOf, unreadPages, type Ctx } from "./engine.js";
 import { answersLine, lacksLine, solvedKeysOf, untoldKeys } from "./solve.js";
 import { closeExpired, closeQuestion, waitsUntil } from "./questions.js";
 import { givenName, itemsLine, kindName, nameOf, recordScore, workOf } from "./work.js";
@@ -30,7 +30,7 @@ export function markedData(ctx: Ctx, g: Grading): Record<string, unknown> {
   const full = nameOf(ctx, g.studentId);
   // Pages the teachers have no key of, solved by Vinh: said plainly, with what a page lacked.
   const own = solvedKeysOf(ctx, g);
-  const same = (a: { exercise: string; item: string }, b: { exercise: string; item: string }): boolean => normalizeLabel(a.exercise) === normalizeLabel(b.exercise) && normalizeLabel(a.item) === normalizeLabel(b.item);
+  const same = (a: { exercise: string; item: string }, b: { exercise: string; item: string }): boolean => labelKey(a) === labelKey(b);
   const lacking = own.flatMap((k) => k.items.filter((i) => i.lacks !== undefined && g.pages.some((p) => p.page === k.page && p.items.some((x) => x.verdict === "unsure" && same(x, i)))));
   const unsure = unsureItems(g).filter((i) => !lacking.some((l) => same(l, i)));
   const blank = [...new Set(blankExercises(g).map((b) => b.exercise))].join(", ");
@@ -153,9 +153,7 @@ export async function sendDue(ctx: Ctx): Promise<void> {
 function failed(ctx: Ctx, r: DueRow, g: Grading, err: unknown): void {
   const attempts = r.attempts + 1;
   ctx.log.warn({ grading: g.id, attempts, err: msgOf(err) }, "marked pages not sent to the teachers");
-  ctx.db
-    .prepare("UPDATE f_grading_queue SET attempts = ?, state = ?, updated_at = ? WHERE submission_id = ?")
-    .run(attempts, attempts >= MAX_ATTEMPTS ? "failed" : "graded", ctx.clock.now().toISOString(), r.submission_id);
+  noteFailure(ctx, r.submission_id, attempts, "graded");
   if (attempts < MAX_ATTEMPTS) return;
   const name = nameOf(ctx, g.studentId);
   ctx.pack.alert({
@@ -205,7 +203,7 @@ const captions = new Map<string, string>();
 const MAX_CAPTIONS = 500;
 
 export function noteCaption(ctx: Ctx, e: IncomingEvent): void {
-  if (!e.text || !e.attachments.some((a) => a.kind === "photo" || a.kind === "file") || ctx.pack.families.childOf(e.threadId) === undefined) return;
+  if (!e.text || !e.attachments.some(isPhotoOrFile) || ctx.pack.families.childOf(e.threadId) === undefined) return;
   captions.set(e.msgId, e.text.trim());
   const oldest = captions.keys().next().value;
   if (captions.size > MAX_CAPTIONS && oldest !== undefined) captions.delete(oldest);
@@ -232,10 +230,9 @@ function closeReturn(ctx: Ctx, g: Pick<Grading, "id">): void {
  * picture arrives as a new one, so any picture counts.
  */
 export function onStaffPicture(ctx: Ctx, e: IncomingEvent): void {
-  if (modeOf(ctx) === "off" || e.fromSelf === true || !e.attachments.some((a) => a.kind === "photo" || a.kind === "file")) return;
+  if (modeOf(ctx) === "off" || e.fromSelf === true || !e.attachments.some(isPhotoOrFile)) return;
   const child = ctx.pack.families.childOf(e.threadId);
-  if (!child || !FAMILY_KINDS.has(ctx.directory.group(e.threadId)?.kind ?? "")) return;
-  if (!ctx.pack.people.isStaffOf(e.senderId, child.classId) && !ctx.directory.rolesOf(e.senderId).some((r) => STAFF_ROLES.has(r.role))) return;
+  if (!child || !FAMILY_KINDS.has(ctx.directory.group(e.threadId)?.kind ?? "") || !isStaff(ctx, e.senderId, child.classId)) return;
   for (const g of ctx.pack.gradings.waiting(child.classId)) {
     if (g.studentId !== child.studentId || (g.sentAt?.getTime() ?? Infinity) > e.at.getTime()) continue;
     const back = ctx.pack.gradings.markReturned(g.id, e.at);

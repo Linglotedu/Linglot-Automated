@@ -54,17 +54,14 @@ export function parseTypedKey(body: string, exercise?: string): { items: KeyItem
     for (const piece of piecesOf(seg.text)) {
       const m = PIECE.exec(piece);
       const answers = m ? answersOf(m[2] as string) : [];
-      if (!m || answers.length === 0 || seg.exercise === undefined) {
-        bad.push(piece);
-        continue;
-      }
-      const label = `${seg.exercise}\u0000${(m[1] as string).toLowerCase()}`;
-      if (seen.has(label)) {
+      const item = (m?.[1] ?? "").toLowerCase();
+      const label = `${seg.exercise ?? ""}\u0000${item}`;
+      if (!m || answers.length === 0 || seg.exercise === undefined || seen.has(label)) {
         bad.push(piece);
         continue;
       }
       seen.add(label);
-      items.push({ exercise: seg.exercise, item: (m[1] as string).toLowerCase(), answers });
+      items.push({ exercise: seg.exercise, item, answers });
     }
   }
   return { items, bad };

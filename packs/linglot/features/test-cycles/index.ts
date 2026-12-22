@@ -17,7 +17,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "exam-ask.md")));
 
 /**
- * The milestones of each class's course (BS-1 §12): its midterm, its final and the fees of the next course. The Monday of the week
+ * The milestones of each class's course: its midterm, its final and the fees of the next course. The Monday of the week
  * before an exam the class's teacher group is asked whether it is then; the paper is reminded about and asked for; from the last
  * session but one the operations group is reminded of the fees until they are in. Families get nothing.
  */

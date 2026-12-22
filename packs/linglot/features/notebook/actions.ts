@@ -1,25 +1,18 @@
-import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, foldVi, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type FeatureCtx, type PermissionRule } from "@linglot/core";
+import { biMessage, biText, defineAction, foldVi, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type PermissionRule } from "@linglot/core";
 import { normalClassId, zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool, unknownClass } from "../../src/coping.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
-import type { LinglotServices } from "../../src/services.js";
 import { pickStaff, staffCandidates } from "../../src/staff-person.js";
 import { reminderActions } from "./reminders.js";
 import { ADJUSTABLE, ADJUSTABLE_IDS, PAUSE_STUDENT } from "./adjustable.js";
-import { dayMonth, FACETS, FEATURE_ID, NOTE_KINDS, NOTE_NAMES, type AskTo, type Outcome } from "./engine.js";
+import { ctxOf, dayMonth, FACETS, FEATURE_ID, nonce, NOTE_KINDS, NOTE_NAMES, render, STAFF, type AskTo, type Ctx, type Outcome } from "./model.js";
 
-export type Ctx = FeatureCtx<LinglotServices>;
-
-const nonce = z.string().min(1).default(() => randomUUID());
-const STAFF: PermissionRule[] = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)", "role:staff(any-class)"];
 const MANAGEMENT: PermissionRule[] = ["role:bql", "role:admin"];
+/** Vinh's own notebook: a staff tool runs at once, and what he says afterwards tells what was done. */
+const OWN = { permission: STAFF, noConfirm: true, bookkeeping: true, idempotencyKey: (a: { nonce: string }) => a.nonce };
 
-function ctxOf(actx: ActionCtx): Ctx {
-  if (!actx.feature) throw new Error("notebook actions need their feature context");
-  return actx.feature as Ctx;
-}
+const bookOf = (actx: ActionCtx) => ctxOf(actx).pack.notebook;
 const result = (o: Outcome): ActionResult => ({
   ...(o.silent ? {} : biMessage(o.reply)),
   data: {
@@ -27,6 +20,7 @@ const result = (o: Outcome): ActionResult => ({
   },
 });
 const done = <T>(v: T): Promise<T> => Promise.resolve(v);
+const said = (o: Outcome): Promise<ActionResult> => done(result(o));
 
 // --- asking and answering ------------------------------------------------------------------------------------------------------
 
@@ -55,11 +49,7 @@ export const askAction = staffTool(defineAction({
   ],
   reach: "class",
   args: askArgs,
-  permission: STAFF,
-  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
-  noConfirm: true,
-  bookkeeping: true,
-  idempotencyKey: (a) => a.nonce,
+  ...OWN,
   describeVi: (a) => `Hỏi ${a.who}: ${a.text}`,
   describeEn: (a) => `Ask ${a.who}: ${a.text}`,
   async run(actx, a): Promise<ActionResult> {
@@ -87,7 +77,7 @@ export const askAction = staffTool(defineAction({
       ...(r.kind === "person" ? { reportTo: { threadId: r.threadId, threadKind: r.threadId === r.zaloId ? ("user" as const) : ("group" as const), personId: r.zaloId } } : {}),
     });
     if (asked.state === "off") return notDone({ vi: "{{Me}} chưa có nơi nào để hỏi việc này ạ: chưa chọn nhóm vận hành, lớp cũng chưa có nhóm giáo viên.", en: "I have nowhere to ask this: no operations group is chosen, and the class has no teacher group." }, { why: "chưa có nhóm vận hành hay nhóm giáo viên", need: "nhóm vận hành hoặc nhóm giáo viên của lớp" });
-    if (ctxOf(actx).pack.modeOf(FEATURE_ID) === "shadow") return { ...biMessage({ vi: "(Chế độ thử: câu hỏi chỉ là bản nháp, chưa ai nhận được.)", en: "(Trial mode: the question is only a draft; nobody received it.)" }), data: asked };
+    if (ctx.pack.modeOf(FEATURE_ID) === "shadow") return { ...biMessage({ vi: "(Chế độ thử: câu hỏi chỉ là bản nháp, chưa ai nhận được.)", en: "(Trial mode: the question is only a draft; nobody received it.)" }), data: asked };
     return { ...biMessage({ vi: "{{Me}} hỏi nhé, có câu trả lời {{me}} báo lại {{you}}.", en: "I will ask and tell you when there is an answer." }), data: asked };
   },
 }));
@@ -108,10 +98,7 @@ const answerAction = staffTool(defineAction({
   verbatim: ["answer"],
   reach: "thread",
   args: answerArgs,
-  permission: STAFF,
-  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
-  noConfirm: true,
-  bookkeeping: true,
+  ...OWN,
   idempotencyKey: (a) => `${a.questionId}:${a.nonce}`,
   async run(actx, a): Promise<ActionResult> {
     const ctx = ctxOf(actx);
@@ -127,8 +114,8 @@ export function passOn(ctx: Ctx, q: { id: number; text: { question: Bi }; thread
   const to = q.reportTo;
   if (!to || to.personId === by || to.threadId === q.threadId) return;
   const who = ctx.pack.notebook.called(by, "gv");
-  const b = ctx.templates.both("answer-back", { question: q.text.question, who, answer });
-  ctx.send({ threadId: to.threadId, threadKind: to.threadKind, text: b.vi.trim(), textEn: b.en.trim(), ...(to.threadKind === "group" ? { mentionIds: [to.personId] } : {}) }, { idempotencyKey: `notebook:answer-back:${q.id}` });
+  const text = biText(render(ctx, "answer-back", { question: q.text.question, who, answer }));
+  ctx.send({ threadId: to.threadId, threadKind: to.threadKind, ...text, ...(to.threadKind === "group" ? { mentionIds: [to.personId] } : {}) }, { idempotencyKey: `notebook:answer-back:${q.id}` });
 }
 
 // --- how to work, people, corrections --------------------------------------------------------------------------------------------
@@ -162,15 +149,11 @@ const adjustAction = staffTool(defineAction({
   grounded: ["classId"],
   reach: "class",
   args: adjustArgs,
-  permission: STAFF,
-  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
-  noConfirm: true,
-  bookkeeping: true,
-  idempotencyKey: (a) => a.nonce,
+  ...OWN,
   describeVi: (a) => `Đổi cách làm việc${a.classId ? ` ở lớp ${a.classId}` : ""}: ${a.text}`,
   describeEn: (a) => `Change how I work${a.classId ? ` in ${a.classId}` : ""}: ${a.text}`,
   async run(actx, a) {
-    return result(await ctxOf(actx).pack.notebook.adjust(actx.requester, a));
+    return result(await bookOf(actx).adjust(actx.requester, a));
   },
 }));
 
@@ -189,14 +172,8 @@ export const rememberAction = staffTool(defineAction({
   ],
   reach: "thread",
   args: rememberArgs,
-  permission: STAFF,
-  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
-  noConfirm: true,
-  bookkeeping: true,
-  idempotencyKey: (a) => a.nonce,
-  run(actx, a) {
-    return done(result(ctxOf(actx).pack.notebook.remember(actx.requester, a)));
-  },
+  ...OWN,
+  run: (actx, a) => said(bookOf(actx).remember(actx.requester, a)),
 }));
 
 /**
@@ -216,9 +193,7 @@ const familyRememberAction = defineAction({
   permission: ["everyone"],
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run(actx, a) {
-    return done(result(ctxOf(actx).pack.notebook.remember(actx.requester, a)));
-  },
+  run: (actx, a) => said(bookOf(actx).remember(actx.requester, a)),
 });
 
 const learnArgs = z.object({ misunderstood: z.string().min(1).max(200), meant: z.string().min(1).max(200), scope: z.enum(["me", "class", "centre"]).default("me"), classId: zSaidClass.optional(), nonce });
@@ -237,14 +212,8 @@ const learnAction = staffTool(defineAction({
   grounded: ["classId"],
   reach: "class",
   args: learnArgs,
-  permission: STAFF,
-  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
-  noConfirm: true,
-  bookkeeping: true,
-  idempotencyKey: (a) => a.nonce,
-  run(actx, a) {
-    return done(result(ctxOf(actx).pack.notebook.learn(actx.requester, a)));
-  },
+  ...OWN,
+  run: (actx, a) => said(bookOf(actx).learn(actx.requester, a)),
 }));
 
 const recallArgs = z.object({ about: z.enum(["me", "class", "all"]).default("all"), classId: zSaidClass.optional(), nonce });
@@ -304,16 +273,10 @@ export const forgetAction = staffTool(defineAction({
   examples: [{ vi: "bỏ cái dặn hôm qua đi", en: "drop what I told you yesterday" }, { vi: "thôi, đừng gọi chị là chị Hoa nữa", en: "stop calling me chị Hoa" }],
   reach: "class",
   args: forgetArgs,
-  permission: STAFF,
-  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
-  noConfirm: true,
-  bookkeeping: true,
-  idempotencyKey: (a) => a.nonce,
+  ...OWN,
   describeVi: (a) => `Bỏ lời dặn${a.id ? ` số ${a.id}` : `: ${a.about ?? "vừa rồi"}`}`,
   describeEn: (a) => `Drop the instruction${a.id ? ` no. ${a.id}` : `: ${a.about ?? "just given"}`}`,
-  run(actx, a) {
-    return done(result(ctxOf(actx).pack.notebook.forget(actx.requester, a)));
-  },
+  run: (actx, a) => said(bookOf(actx).forget(actx.requester, a)),
 }));
 
 // --- writing down, and what is written down ---------------------------------------------------------------------------------------
@@ -322,13 +285,13 @@ const noteArgs = z.object({ kind: z.enum(NOTE_KINDS).default("cannot-do"), text:
 
 function noteRun(actx: ActionCtx, a: z.infer<typeof noteArgs>): Promise<ActionResult> {
   const r = actx.requester;
-  const book = ctxOf(actx).pack.notebook;
+  const book = bookOf(actx);
   // Written down in trial mode too: it is the trial's most useful result, and nobody but the management reads it.
   const kept = book.note({ kind: a.kind, what: a.text, ...(a.instead ? { instead: a.instead } : {}), ...(a.classId ? { classId: a.classId } : {}), ...(r.kind === "person" ? { by: r.zaloId, threadId: r.threadId } : {}) });
   if (!kept) return done({ data: { ok: false } });
   const family = r.kind === "person" && book.isFamilyThread(r.threadId);
-  const said: Bi = family ? { vi: "{{Me}} ghi nhận ạ, cảm ơn {{you}}.", en: "I have noted it, thank you." } : { vi: "Cái này {{me}} chưa làm được, {{me}} ghi lại cho Trí rồi ạ.", en: "I cannot do this yet; I have written it down for Tri." };
-  return done({ ...biMessage(said), data: { ok: true, ...kept } });
+  const reply: Bi = family ? { vi: "{{Me}} ghi nhận ạ, cảm ơn {{you}}.", en: "I have noted it, thank you." } : { vi: "Cái này {{me}} chưa làm được, {{me}} ghi lại cho Trí rồi ạ.", en: "I cannot do this yet; I have written it down for Tri." };
+  return done({ ...biMessage(reply), data: { ok: true, ...kept } });
 }
 
 const noteAction = staffTool(defineAction({
@@ -344,11 +307,7 @@ const noteAction = staffTool(defineAction({
   ],
   reach: "thread",
   args: noteArgs,
-  permission: STAFF,
-  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
-  noConfirm: true,
-  bookkeeping: true,
-  idempotencyKey: (a) => a.nonce,
+  ...OWN,
   run: noteRun,
 }));
 
@@ -418,7 +377,7 @@ const decideAction = defineAction({
   permission: MANAGEMENT,
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run: (actx, a) => done({ data: { ok: ctxOf(actx).pack.notebook.decide(a.id, a) } }),
+  run: (actx, a) => done({ data: { ok: bookOf(actx).decide(a.id, a) } }),
 });
 
 const rewordAction = defineAction({
@@ -429,7 +388,7 @@ const rewordAction = defineAction({
   permission: MANAGEMENT,
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run: (actx, a) => done({ data: { ok: ctxOf(actx).pack.notebook.reword(a.id, a.text) } }),
+  run: (actx, a) => done({ data: { ok: bookOf(actx).reword(a.id, a.text) } }),
 });
 
 const dropAction = defineAction({
@@ -440,7 +399,7 @@ const dropAction = defineAction({
   permission: MANAGEMENT,
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run: (actx, a) => done(result(ctxOf(actx).pack.notebook.forget(actx.requester, { id: a.id }))),
+  run: (actx, a) => said(bookOf(actx).forget(actx.requester, { id: a.id })),
 });
 
 const copyAction = defineAction({
@@ -452,7 +411,7 @@ const copyAction = defineAction({
   permission: MANAGEMENT,
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run: (actx) => done({ data: { text: ctxOf(actx).pack.notebook.copyText() } }),
+  run: (actx) => done({ data: { text: bookOf(actx).copyText() } }),
 });
 
 export const notebookActions: AnyActionDef[] = [askAction, answerAction, adjustAction, rememberAction, familyRememberAction, learnAction, recallAction, forgetAction, noteAction, familyNoteAction, listAction, ...reminderActions, decideAction, rewordAction, dropAction, copyAction];

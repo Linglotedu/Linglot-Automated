@@ -5,7 +5,7 @@ import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
 import {
-  alsoSaid, askFor, byOf, dateText, dropName, FEATURE_ID, findStaff, fromGiven, keepName, lessonsOn, mayAsk, needCtx, OPS, prepare, previewOf, readWithAi, regenerate, sayDays, sessionsBetweenDays, sessionsOn, setTeacher, settingsOf, showText, submit, tellApplied, todayOf,
+  alsoSaid, askFor, byOf, dateText, dropName, FEATURE_ID, findStaff, fromGiven, keepName, lessonsOn, mayAsk, needCtx, OPS, prepare, previewOf, readWithAi, regenerate, sayDays, sessionsBetweenDays, sessionsOn, setTeacher, settingsOf, showText, submit, tellApplied, todayOf, upsertClass,
   zDate, zSlot, type ChangeAction, type Ctx, type Op,
 } from "./engine.js";
 
@@ -132,12 +132,7 @@ const setStartDateAction = changeAction({
   id: "class.setStartDate",
   args: z.object({ classId: zClassId, startDate: zDate, cycleOffset: z.number().int().min(0).max(199).optional(), cycleLength: z.number().int().min(1).max(200).optional(), nonce }),
   apply(ctx, actx, a) {
-    ctx.pack.classes.ensure(a.classId, byOf(actx.requester));
-    ctx.pack.classes.upsert(
-      a.classId,
-      { startDate: a.startDate, ...(a.cycleOffset !== undefined ? { cycleOffset: a.cycleOffset } : {}), ...(a.cycleLength !== undefined ? { cycleLength: a.cycleLength } : {}) },
-      byOf(actx.requester),
-    );
+    upsertClass(ctx, a.classId, { startDate: a.startDate, ...(a.cycleOffset !== undefined ? { cycleOffset: a.cycleOffset } : {}), ...(a.cycleLength !== undefined ? { cycleLength: a.cycleLength } : {}) }, byOf(actx.requester));
     return [sessionsLine(regenerate(ctx, a.classId))];
   },
 });
@@ -147,15 +142,14 @@ const setCourseAction = changeAction({
   id: "class.setCourse",
   args: z.object({ classId: zClassId, cycleLength: z.number().int().min(1).max(200), nonce }),
   apply(ctx, actx, a) {
-    ctx.pack.classes.ensure(a.classId, byOf(actx.requester));
-    ctx.pack.classes.upsert(a.classId, { cycleLength: a.cycleLength }, byOf(actx.requester));
+    upsertClass(ctx, a.classId, { cycleLength: a.cycleLength }, byOf(actx.requester));
     regenerate(ctx, a.classId);
     return [];
   },
 });
 
 /**
- * "Lớp B1.7: GV chính cô A, trợ giảng cô B", from cô Hà or cô Hiền (requirements §3): carried out at once and read back, with
+ * "Lớp B1.7: GV chính cô A, trợ giảng cô B", from cô Hà or cô Hiền: carried out at once and read back, with
  * the Zalo account each name was matched to, and it wins over any guess. Saying it again with other names changes it. A name
  * that fits two people is asked about; one nobody on Zalo has yet is kept as said and matched once that person is in a group.
  */
@@ -185,8 +179,7 @@ export const assignAction = defineAction({
       if (typed === undefined) continue;
       const label: Bi = role === "gv" ? { vi: "GV chính", en: "main teacher" } : { vi: "trợ giảng", en: "assistant" };
       if (role === "ta" && ["bot", "vinh"].includes(foldVi(typed))) {
-        ctx.pack.classes.ensure(a.classId, by);
-        ctx.pack.classes.upsert(a.classId, { ta: "bot" }, by);
+        upsertClass(ctx, a.classId, { ta: "bot" }, by);
         dropName(ctx, a.classId, "ta");
         said.push({ vi: `${label.vi} là {{me}}`, en: `${label.en}: me` });
         continue;
@@ -222,8 +215,7 @@ const setZoomLinkAction = changeAction({
   args: z.object({ classId: zClassId, url: z.string().min(1).max(500).refine((u) => zoomUrlIn(u) === u, "not a Zoom or Google Meet link"), nonce }),
   permission: [...PERMISSION, "role:gv(own-class)"],
   apply(ctx, actx, a) {
-    ctx.pack.classes.ensure(a.classId, byOf(actx.requester));
-    ctx.pack.classes.upsert(a.classId, { zoomLink: a.url }, byOf(actx.requester));
+    upsertClass(ctx, a.classId, { zoomLink: a.url }, byOf(actx.requester));
     return [];
   },
 });
@@ -232,17 +224,11 @@ const setSheetAction = changeAction({
   id: "class.setSheet",
   args: z.object({ classId: zClassId, sheetId: z.string().regex(/^[A-Za-z0-9_-]{3,200}$/), nonce }),
   apply(ctx, actx, a) {
-    ctx.pack.classes.ensure(a.classId, byOf(actx.requester));
-    ctx.pack.classes.upsert(a.classId, { sheetId: a.sheetId }, byOf(actx.requester));
+    upsertClass(ctx, a.classId, { sheetId: a.sheetId }, byOf(actx.requester));
     return [];
   },
 });
 
-/**
- * Step one of every typed change: reads the words with the rules (and the clock: "thứ 5 tuần này"), checks who asks and
- * the data, then runs the change action, which asks BQL for approval. Anyone may reach it so that a person without the
- * right gets a polite answer instead of silence; the change action checks the permission again.
- */
 /** Several changes of one sentence as one answer: what each said, the facts of all, not done when any was not. */
 function together(all: ActionResult[]): ActionResult {
   if (all.length === 1) return all[0] as ActionResult;
@@ -273,6 +259,11 @@ const commandArgs = z.object({
 });
 const NOT_THEIRS = { why: "người này không đổi được việc này của lớp", keep: false };
 
+/**
+ * Step one of every typed change: reads what the conversation gave (and the clock: "thứ 5 tuần này"), checks who asks and
+ * the data, then runs the change action, which asks BQL for approval. Anyone may reach it so that a person without the
+ * right gets a polite answer instead of silence; the change action checks the permission again.
+ */
 export const requestAction = staffTool(defineAction({
   id: "class.request",
   feature: FEATURE_ID,

@@ -45,7 +45,7 @@ function booksOf(ctx: Ctx, classId: string, week: string, table: StatsTable): Bo
 }
 
 /**
- * The week's best notebook: full first, then neat (BS-1 §9), never one with a face, an address or a phone number in the picture,
+ * The week's best notebook: full first, then neat, never one with a face, an address or a phone number in the picture,
  * and not a child chosen in the weeks before. Only a proposal: the approvers see the picture before the class does. Chosen once
  * per class and week; undefined when there is none, or nobody can look (no AI, no picture).
  */

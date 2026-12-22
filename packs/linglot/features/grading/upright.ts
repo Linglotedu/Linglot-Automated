@@ -1,6 +1,5 @@
-import type { TopSide } from "../../src/media/pages.js";
-import { lieOf, turnPage, type Page } from "../../src/media/pages.js";
-import { FEATURE_ID, msgOf, type Ctx } from "./engine.js";
+import { lieOf, turnPage, type Page, type TopSide } from "../../src/media/pages.js";
+import { FEATURE_ID, isBudgetError, msgOf, type Ctx } from "./engine.js";
 
 const TURN_PROMPT = "page-turn";
 
@@ -13,7 +12,7 @@ async function better(ctx: Ctx, page: Page, ...ways: [TopSide, ...TopSide[]]): P
     const got = await ctx.ai.classify(all.map((_, i) => String(i + 1)), { images: all.map((p) => p.path), system: "Ảnh nào đúng chiều? / Which picture is the right way up?" }, { tier: "vision", feature: FEATURE_ID, prompt: TURN_PROMPT });
     return all[Number(got.choice) - 1] ?? first;
   } catch (err) {
-    if (err instanceof Error && err.name === "AiBudgetError") throw err;
+    if (isBudgetError(err)) throw err;
     ctx.log.warn({ err: msgOf(err) }, "which way up a page is was not told; the usual turn is taken");
     return first;
   }

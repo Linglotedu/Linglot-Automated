@@ -18,7 +18,7 @@ export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "handoff";
 
-/** Groups the watch follows: a class main group and a family's private or 1-1 group, confirmed by a person (M23). */
+/** Groups the watch follows: a class main group and a family's private or 1-1 group, confirmed by a person. */
 const WATCHED_KINDS = new Set(["main", "private", "one_to_one"]);
 const FAMILY_KINDS = new Set(["private", "one_to_one"]);
 
@@ -61,20 +61,24 @@ export function needsAnswer(text: string): boolean {
 
 // --- the parent-response watch -------------------------------------------------------------------------------------------------
 
-const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
+export const STAFF_ROLES: ReadonlySet<string> = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
 const isStaff = (ctx: Ctx, zaloId: string, classId: string): boolean =>
   ctx.directory.rolesOf(zaloId).some((r) => STAFF_ROLES.has(r.role)) || ctx.pack.people.isStaffOf(zaloId, classId);
 
+/** The class (and, in a family's own group, the child) of a message from a family in a watched group; else undefined. */
+function fromFamily(ctx: Ctx, threadId: string, senderId: string): { classId: string; studentId: string | undefined } | undefined {
+  const g = ctx.directory.group(threadId);
+  if (!g?.active || !g.confirmed || g.classId === undefined || !WATCHED_KINDS.has(g.kind) || isStaff(ctx, senderId, g.classId)) return undefined;
+  return { classId: g.classId, studentId: FAMILY_KINDS.has(g.kind) ? ctx.pack.families.childOf(threadId)?.studentId : undefined };
+}
+
 /** A family member's question in a confirmed family or class group: the watch starts. Its text is not kept here. */
 export function onMessage(ctx: Ctx, e: IncomingEvent): void {
-  const g = ctx.directory.group(e.threadId);
-  if (!g?.active || !g.confirmed || g.classId === undefined || !WATCHED_KINDS.has(g.kind)) return;
-  if (isStaff(ctx, e.senderId, g.classId)) return;
-  if (e.text === undefined || !needsAnswer(e.text)) return;
-  const studentId = FAMILY_KINDS.has(g.kind) ? ctx.pack.families.childOf(e.threadId)?.studentId : undefined;
+  const from = fromFamily(ctx, e.threadId, e.senderId);
+  if (!from || e.text === undefined || !needsAnswer(e.text)) return;
   ctx.db
     .prepare("INSERT OR IGNORE INTO f_handoff_waiting (msg_id, thread_id, class_id, student_id, sender_id, at, state) VALUES (?, ?, ?, ?, ?, ?, 'waiting')")
-    .run(e.msgId, e.threadId, g.classId, studentId ?? null, e.senderId, e.at.toISOString());
+    .run(e.msgId, e.threadId, from.classId, from.studentId ?? null, e.senderId, e.at.toISOString());
 }
 
 type WaitingRow = { msg_id: string; thread_id: string; class_id: string; student_id: string | null; sender_id: string; at: string; state: string; case_n: number | null };
@@ -117,7 +121,7 @@ function handWaiting(ctx: Ctx, r: WaitingRow, s: HandoffSettings): void {
     .run(now.toISOString(), ctx.pack.people.gvOf(r.class_id) ?? null, r.msg_id).changes;
   if (changed === 0) return;
   const at = new Date(r.at);
-  const text = (ctx.db.prepare("SELECT text FROM messages WHERE msg_id = ?").get(r.msg_id) as { text: string | null } | undefined)?.text ?? undefined;
+  const text = (ctx.db.prepare("SELECT text FROM messages WHERE msg_id = ?").get(r.msg_id) as { text: string | null } | undefined)?.text;
   const h = handOff(ctx, {
     threadId: r.thread_id,
     topic: "homework",
@@ -136,23 +140,27 @@ function handWaiting(ctx: Ctx, r: WaitingRow, s: HandoffSettings): void {
   }
 }
 
+/** What the core's `family.needs-person` is about: who is asked, and what it is called. */
+const NEEDS = { fees: { topic: "fees", what: WHAT.fees }, policy: { topic: "policy", what: WHAT.policy } } as const;
+const COMPLAINT = { topic: "complaints", what: WHAT.complaint } as const;
+
 /**
  * A message only a person may answer (the core's `family.needs-person`), in a confirmed group of a family or a class: put to
  * the operations group at once, under the key of the watch, so the same message is never handed on twice. The core says the
  * one line to the family.
  */
 export function onNeedsPerson(ctx: Ctx, e: CoreEvents["family.needs-person"]): void {
-  const g = ctx.directory.group(e.threadId);
-  if (!g?.active || !g.confirmed || g.classId === undefined || !WATCHED_KINDS.has(g.kind) || isStaff(ctx, e.senderId, g.classId)) return;
-  const studentId = FAMILY_KINDS.has(g.kind) ? ctx.pack.families.childOf(e.threadId)?.studentId : undefined;
+  const from = fromFamily(ctx, e.threadId, e.senderId);
+  if (!from) return;
+  const { topic, what } = e.topic === "fees" || e.topic === "policy" ? NEEDS[e.topic] : COMPLAINT;
   const h = handOff(ctx, {
     threadId: e.threadId,
-    topic: e.topic === "fees" ? "fees" : e.topic === "policy" ? "policy" : "complaints",
-    classId: g.classId,
+    topic,
+    classId: from.classId,
     ...(e.text !== "" ? { text: e.text } : {}),
-    lastMessages: lastMessagesOf(ctx, e.threadId, settingsOf(ctx, g.classId).contextMessages, new Date(e.at.getTime() - 1)),
-    ...(studentId === undefined ? {} : { studentId }),
-    what: e.topic === "fees" ? WHAT.fees : e.topic === "policy" ? WHAT.policy : WHAT.complaint,
+    lastMessages: lastMessagesOf(ctx, e.threadId, settingsOf(ctx, from.classId).contextMessages, new Date(e.at.getTime() - 1)),
+    ...(from.studentId === undefined ? {} : { studentId: from.studentId }),
+    what,
     at: e.at,
     sourceKey: `watch:${e.msgId}`,
   });
@@ -198,14 +206,8 @@ export function unansweredLines(ctx: Ctx, classIds: Set<string> | undefined): Bi
       en: `${where.en}: message at ${whenOf(new Date(r.at))}, no reply yet (${mins} working minutes)`,
     });
   }
-  const open = ctx.db.prepare("SELECT n, thread_id, class_id, student_id, asked_at, escalated_at FROM f_handoff_cases WHERE state = 'open' ORDER BY n").all() as {
-    n: number;
-    thread_id: string;
-    class_id: string;
-    student_id: string | null;
-    asked_at: string;
-    escalated_at: string | null;
-  }[];
+  type CaseRow = { n: number; thread_id: string; class_id: string; student_id: string | null; asked_at: string; escalated_at: string | null };
+  const open = ctx.db.prepare("SELECT n, thread_id, class_id, student_id, asked_at, escalated_at FROM f_handoff_cases WHERE state = 'open' ORDER BY n").all() as CaseRow[];
   for (const c of open) {
     if (!wanted(c.class_id)) continue;
     const where = whereOf(ctx, c.thread_id, c.class_id, c.student_id ?? undefined);

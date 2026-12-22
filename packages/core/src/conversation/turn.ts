@@ -7,6 +7,7 @@ import type { ToneAudience } from "../i18n/persona.js";
 import type { Logger } from "../log/logger.js";
 import type { Clock } from "../time/clock.js";
 import { vnParts } from "../time/vn-time.js";
+import { TIMED_OUT, within } from "../time/within.js";
 import { inventedForStaff, tidy, withoutInvented } from "./checks.js";
 import type { Line } from "./memory.js";
 import { onlyClaimsToKeep, unkeptClaim } from "./notebook.js";
@@ -91,8 +92,6 @@ export type TurnInput = {
   overheard?: boolean;
   /** Another part of the system takes this message and answers it; the lines it has already sent. */
   taken?: string[];
-  /** The typed command this message also is, as a rule reads it: a hint, never the answer. */
-  typed?: { action: string; args: Record<string, unknown> };
   /** Persona words ({{me}}, {{you}}) of a tool's text, filled in for the reader. */
   fill: (text: string) => string;
 };
@@ -183,27 +182,12 @@ function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes:
     `ĐOẠN CHAT TRƯỚC ĐÓ:\n${history.length > 0 ? history.join("\n") : "(chưa có gì)"}`,
     ...(i.quoted !== undefined ? [`ĐANG TRẢ LỜI (QUOTE) TIN NÀY ${cut(i.quoted, 1700)}`] : []),
     ...(i.taken !== undefined ? [`VIỆC NÀY ĐÃ CÓ PHẦN KHÁC CỦA HỆ THỐNG LO${i.taken.length > 0 ? `, vừa nhắn: ${cut(i.taken.join(" / "), 800)}` : ", sẽ tự trả lời ở đây sau ít phút"}. Đừng làm lại hay nói lại. Chỉ trả lời nếu tin mới còn ý khác chưa ai trả lời; không thì {"silent": true}.`] : []),
-    ...(typedLine(i) !== undefined ? [typedLine(i) as string] : []),
     `${NEW_MESSAGE}:\n${[i.text, i.attached ?? ""].filter((x) => x !== "").join(" ")}`,
     ...(i.images.length > 0 ? [`(Kèm ${i.images.length} ảnh để em xem.)`] : []),
     ...((i.lostPhotos ?? 0) > 0 ? [`(Có ${i.lostPhotos} ảnh em không tải về được: nói thật và nhờ gửi lại.)`] : []),
     ...results.map((r) => `${TOOL_RESULT} ${r.action} (${r.status}):\n«${r.text}»${r.images !== undefined ? `\n(${r.images.length} ảnh kết quả được gửi kèm ngay câu trả lời này.)` : ""}${r.data !== undefined ? `\nDữ liệu: ${cut(JSON.stringify(r.data), RESULT_CHARS)}` : ""}`),
     ...notes.map((n) => `LƯU Ý: ${n}`),
   ].join("\n\n");
-}
-
-/** What the typed rule made of the message, for him to use or to set aside. */
-function typedLine(i: TurnInput): string | undefined {
-  const tool = i.typed === undefined ? undefined : i.tools.find((t) => t.info.id === i.typed?.action);
-  if (tool === undefined || i.typed === undefined) return undefined;
-  return `MÁY ĐOÁN tin này là lệnh "${cut(commandOf(tool, i.typed.args).vi, 300)}" (công cụ ${tool.info.id}). Máy chỉ so chữ nên có thể sai hoặc cắt mất ý: đúng ý người nhắn thì gọi công cụ đó, không đúng thì bỏ qua và hiểu theo cả câu.`;
-}
-
-/** He calls the very command the person typed: the same tool, and nothing he fills in says otherwise. */
-function isTyped(i: TurnInput, action: string, args: Record<string, unknown>): boolean {
-  if (i.typed === undefined || i.typed.action !== action) return false;
-  const flat = (v: unknown): string => (typeof v === "string" ? foldVi(v) : JSON.stringify(v)).replace(/[\s"'“”]+/gu, "");
-  return Object.entries(args).every(([k, v]) => NEVER_FROM_AI.has(k) || v === undefined || (i.typed?.args[k] !== undefined && flat(i.typed.args[k]) === flat(v)));
 }
 
 const errorKind = (err: unknown): Extract<TurnOutcome, { kind: "failed" }>["why"] => {
@@ -383,13 +367,6 @@ export class Conversation {
       }
       const own = tool.info.readBack?.(args);
       if (own !== undefined) return { kind: "confirm", tool, args, command: commandOf(tool, args), text: i.fill(own[i.lang]) };
-      // Typed out exactly, there is nothing left to ask: it runs, and he tells what came of it.
-      if (tool.where === "run" && i.audience === "staff" && isTyped(i, a.action, args)) {
-        const o = await i.run(a.action, i.typed?.args ?? args, true);
-        used.push(a.action);
-        results.push({ action: a.action, status: o.status, text: i.fill(o.messageVi ?? ""), ...(o.result?.data !== undefined ? { data: o.result.data } : {}) });
-        continue;
-      }
       // A staff request that touches only its own class's thread runs there at once, with no read-back in front of families.
       if (i.quietThread === true && tool.summary.quietInThread === true && tool.where === "run") {
         const o = await i.run(a.action, args);
@@ -444,26 +421,18 @@ export class Conversation {
     const i = results.some((r) => r.images !== undefined) ? { ...turn, images: [] } : turn;
     const input = { text: situationOf(i, this.d.clock.now(), results, notes), system: systemOf(i), ...(i.images.length > 0 ? { images: i.images } : {}) };
     const opts = { tier: i.images.length > 0 ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "medium" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
-    const once = async (tier: "vision" | "writer"): Promise<TurnReply> => {
-      let cancel: (() => void) | undefined;
+    const once = async (): Promise<TurnReply> => {
       const ms = this.d.timeoutMs();
-      const timeout = new Promise<never>((_, reject) => {
-        cancel = this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + ms), () => reject(new TurnTimeoutError(ms)));
-      });
-      const call = this.d.ai.extract(turnReplySchema, input, { ...opts, tier });
-      call.catch(() => undefined); // a late failure after the timeout is not unhandled
-      try {
-        return await Promise.race([call, timeout]);
-      } finally {
-        cancel?.();
-      }
+      const reply = await within(this.d.clock, ms, this.d.ai.extract(turnReplySchema, input, opts));
+      if (reply === TIMED_OUT) throw new TurnTimeoutError(ms);
+      return reply;
     };
     try {
-      return await once(opts.tier);
+      return await once();
     } catch (err) {
       if (errorKind(err) !== "failed") throw err;
-      // The model is not answering: once more, the same tier.
-      return await once(i.images.length > 0 ? "vision" : "writer");
+      // The model is not answering: once more.
+      return await once();
     }
   }
 }

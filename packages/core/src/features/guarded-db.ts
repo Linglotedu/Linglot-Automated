@@ -80,7 +80,7 @@ type GuardOptions = {
 };
 
 /**
- * Wraps the database for one feature (M9). Reads are allowed anywhere. For every statement the guard asks SQLite what it
+ * Wraps the database for one feature. Reads are allowed anywhere. For every statement the guard asks SQLite what it
  * would write (`EXPLAIN`: the root pages behind each OpenWrite opcode, mapped to table names) and refuses the statement
  * unless every written table is owned by the feature. Statements that write nothing yet are not reads (PRAGMA, ATTACH,
  * VACUUM, transaction control) are refused. `prepare` itself refuses SQL with more than one statement.

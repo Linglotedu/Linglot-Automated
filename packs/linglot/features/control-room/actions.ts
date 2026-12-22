@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, biText, defineAction, vnDate, vnParts, type ActionResult, type Bi, type OutboxSettings } from "@linglot/core";
+import { biMessage, biText, defineAction, vnDate, vnParts, type ActionCtx, type ActionResult, type Bi, type OutboxSettings } from "@linglot/core";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, saidBy, staffTool } from "../../src/coping.js";
 import { postAction } from "./posts.js";
 import { dropRequestAction, pauseAction, startAction } from "./start.js";
 import {
-  aiSpendText, alreadyStarted, answer, cancelHeld, dropAllHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, render, RESUME_IN_SHADOW, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL,
+  aiSpendText, alreadyStarted, answer, cancelHeld, dropAllHeld, FEATURE_ID, holdIfLate, needCtx, placeAllowed, preview, render, RESUME_IN_SHADOW, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL,
   stopSendingText, targetsAllowed, threadKindOf, TRIAL_REFUSAL, viewOf, WRONG_PLACE, type Ctx, type ReplyTo,
 } from "./engine.js";
 
@@ -16,14 +16,14 @@ const PERMISSION = ["role:bql", "role:admin"] as const;
 /** The same answer, as something not done: what was asked is kept. In trial mode it is a draft, like every answer here. */
 const refusedAs = (r: ActionResult, why: string, need?: string): ActionResult => ({ ...r, data: { ok: false, why, ...(need !== undefined ? { need } : {}) } });
 
-const needCtx = (c: { feature?: unknown }): Ctx => {
-  if (!c.feature) throw new Error("The action ran without its feature context");
-  return c.feature as Ctx;
+/** A read that is answered only where commands may be given. */
+const readHere = <A>(text: (ctx: Ctx, a: A) => Bi) => (actx: ActionCtx, a: A): Promise<ActionResult> => {
+  const ctx = needCtx(actx);
+  return Promise.resolve(answer(actx, placeAllowed(ctx, actx.requester) ? text(ctx, a) : WRONG_PLACE));
 };
 
 export const statusAction = staffTool(defineAction({
   id: "control.status",
-  direct: true,
   examples: [{ vi: "Vinh ơi mọi thứ ổn không em", en: "how is everything running?" }, { vi: "Zalo có đang chạy không em", en: "is Zalo connected?" }],
   feature: FEATURE_ID,
   description: { vi: "Cho biết tình hình của Linglot: kết nối Zalo, tin đang chờ, tin đã gửi, có đang dừng gửi không.", en: "Shows how Linglot is doing: Zalo connection, messages waiting, messages sent, whether sending is stopped." },
@@ -32,11 +32,7 @@ export const statusAction = staffTool(defineAction({
   permission: [...PERMISSION],
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run(actx) {
-    const ctx = needCtx(actx);
-    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE));
-    return Promise.resolve(answer(actx, statusText(ctx)));
-  },
+  run: readHere(statusText),
 }));
 
 const sentTodayAction = staffTool(defineAction({
@@ -50,11 +46,7 @@ const sentTodayAction = staffTool(defineAction({
   permission: [...PERMISSION],
   noConfirm: true,
   idempotencyKey: (a) => `${a.classId ?? "all"}:${a.nonce}`,
-  run(actx, a) {
-    const ctx = needCtx(actx);
-    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE));
-    return Promise.resolve(answer(actx, sentTodayText(ctx, a.classId)));
-  },
+  run: readHere((ctx, a: { classId?: string | undefined }) => sentTodayText(ctx, a.classId)),
 }));
 
 /** "Chi phí AI tháng này?": a read of the AI gateway's ledger, never a call to a provider. */
@@ -68,11 +60,7 @@ const aiSpendAction = staffTool(defineAction({
   permission: [...PERMISSION],
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run(actx) {
-    const ctx = needCtx(actx);
-    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE));
-    return Promise.resolve(answer(actx, aiSpendText(ctx)));
-  },
+  run: readHere(aiSpendText),
 }));
 
 /**
@@ -219,7 +207,7 @@ const broadcastAction = staffTool(defineAction({
 }));
 
 /**
- * Step two, reached only through `control.broadcast`: runs after the preview was approved (in every mode, M22). The approval
+ * Step two, reached only through `control.broadcast`: runs after the preview was approved (in every mode). The approval
  * text is built from these very groups; the place and the groups are checked again here.
  */
 const broadcastSendAction = defineAction({
@@ -246,13 +234,10 @@ const broadcastSendAction = defineAction({
     };
     if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: "(Chế độ thử) Chưa gửi gì.", en: "(Trial mode) Nothing sent." }));
     if (!placeAllowed(ctx, r)) return Promise.resolve(biMessage(WRONG_PLACE));
-    if (!targetsAllowed(ctx, a.threadIds)) {
-      tell(TRIAL_REFUSAL);
-      return Promise.resolve({ ...biMessage(TRIAL_REFUSAL), data: { refused: true } });
-    }
-    if (ctx.pack.sendingStopped()) {
-      tell(STOPPED_REFUSAL);
-      return Promise.resolve({ ...biMessage(STOPPED_REFUSAL), data: { refused: true } });
+    const refusal = !targetsAllowed(ctx, a.threadIds) ? TRIAL_REFUSAL : ctx.pack.sendingStopped() ? STOPPED_REFUSAL : undefined;
+    if (refusal) {
+      tell(refusal);
+      return Promise.resolve({ ...biMessage(refusal), data: { refused: true } });
     }
     // Safe to run twice: the same command never makes a second broadcast.
     if (alreadyStarted(ctx, a.nonce)) return Promise.resolve(biMessage({ vi: "Tin này đã được gửi đi rồi.", en: "This message has already been sent." }));
@@ -279,7 +264,6 @@ const broadcastSendAction = defineAction({
  */
 const stopSendingAction = staffTool(defineAction({
   id: "control.stopSending",
-  direct: true,
   reach: "system",
   examples: [{ vi: "Vinh tạm dừng hết đi", en: "pause everything" }, { vi: "em ngừng nhắn tin ngay", en: "stop messaging now" }],
   feature: FEATURE_ID,
@@ -302,7 +286,6 @@ const stopSendingAction = staffTool(defineAction({
 /** "Tiếp tục gửi" / "resume sending", step one: says when nothing is stopped; otherwise asks for the approval of step two. */
 const resumeSendingAction = staffTool(defineAction({
   id: "control.resumeSending",
-  direct: true,
   reach: "system",
   examples: [{ vi: "cho gửi lại đi em", en: "start sending again" }, { vi: "ổn rồi, em nhắn tin bình thường lại nhé", en: "all fine, send as usual again" }],
   feature: FEATURE_ID,

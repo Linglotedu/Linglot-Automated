@@ -4,8 +4,8 @@ import type { PermissionRule } from "./types.js";
 
 /**
  * The access layers: who may ask the account (Vinh) for which kind of action, and where. ONE table, here; the same
- * table is in docs/design/2026-12-19-vinh-conduct.md. The pipeline asks `placeVerdict` before it runs anything a
- * person asked for; the command bus still checks each action's own `permission` (this table never lets anyone do
+ * table is in docs/design/2026-12-19-vinh-conduct.md. The pipeline asks `placeVerdict` which actions a person is
+ * offered where they write; the command bus still checks each action's own `permission` (this table never lets anyone do
  * more than their roles allow, it only decides where and how a permitted action is handled).
  *
  * Identity is always the Zalo id and the role table (`dir_roles`, plus a person's role in a family group), never the
@@ -70,7 +70,7 @@ const THREAD_PLACES: readonly Place[] = ["private", "one_to_one"];
 /** An action's flags the table reads besides its reach (`ActionDef.readOnly`, `family`, `classWide`, `quietInThread`). */
 type AccessFlags = { readOnly?: boolean; family?: "read" | "notice"; classWide?: boolean; quietInThread?: boolean; outsider?: boolean };
 /**
- * Facts about the thread: `mapped` when a person confirmed the group's kind and class (M23; an unconfirmed family group
+ * Facts about the thread: `mapped` when a person confirmed the group's kind and class (an unconfirmed family group
  * gets nothing from the family layer); `ownClass` when the requester holds a role in that class.
  */
 export type PlaceFacts = { mapped?: boolean; ownClass?: boolean };
@@ -90,7 +90,7 @@ export type PlaceFacts = { mapped?: boolean; ownClass?: boolean };
  * Management may command anywhere: the place never stops them, it only decides what is said where.
  * A read-only action (`readOnly`) runs for staff in a DM and the staff group whatever its reach (a chuyên môn's look at
  * every B2 class); a staff member's change to one class (a GV's "Cho Minh nộp đến chủ nhật") runs in a DM with its
- * read-back, as the scenarios (§3, §5) have it. Only changes wider than a class go to the shared group.
+ * read-back. Only changes wider than a class go to the shared group.
  * Staff are further capped by `RANK_CEILING` (chuyên môn up to multi-group, GV and TA up to their class, other staff
  * read-only): above it `refuse` in internal places, `silent` in family places.
  *

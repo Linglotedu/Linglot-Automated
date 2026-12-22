@@ -3,7 +3,7 @@ import { z } from "zod";
 import { zClassId } from "../../src/class-id.js";
 import { addDays } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
-import { bestOf, blanksOf, changesOf, childOf, completeCount, namesOf, STAT_NAMES, zTable, type StatKind, type StatsTable } from "../../src/domain/stats-table.js";
+import { bestOf, blanksOf, changesOf, childOf, completeCount, namesOf, zTable, type StatKind, type StatsTable } from "../../src/domain/stats-table.js";
 import { StepLedger } from "../../src/domain/steps.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
@@ -45,7 +45,6 @@ export function ledgerOf(ctx: Ctx): StepLedger {
 
 /** The idempotency key of the main-group post (after the feature id): one post per class and week, whatever the version. */
 export const POST_KEY_PREFIX = `${FEATURE_ID}:stats:`;
-const postSendKey = (classId: string, week: string): string => `${POST_KEY_PREFIX}${classId}:${week}`;
 
 // --- time ----------------------------------------------------------------------------------------------------------------
 
@@ -159,11 +158,12 @@ export function commentOf(ctx: Pick<Ctx, "templates" | "pack">, a: StatsArgs): B
   });
 }
 
-const pictureOf = (ctx: Ctx, a: StatsArgs): Promise<string> => {
+/** The pictures of a version: the drawn table, then the best notebook's. */
+async function imagesOf(ctx: Ctx, a: StatsArgs): Promise<string[]> {
   const { from, to } = spanOf(a.isoWeek);
-  return drawTable(ctx, a.table, { classId: a.classId, week: a.isoWeek, name: "tuan", title: `Thống kê bài tập lớp ${a.classId}`, subtitle: `Tuần ${from} - ${to}` });
-};
-const imagesOf = async (ctx: Ctx, a: StatsArgs): Promise<string[]> => [await pictureOf(ctx, a), ...(a.best ? [a.best.path] : [])];
+  const table = await drawTable(ctx, a.table, { classId: a.classId, week: a.isoWeek, name: "tuan", title: `Thống kê bài tập lớp ${a.classId}`, subtitle: `Tuần ${from} - ${to}` });
+  return [table, ...(a.best ? [a.best.path] : [])];
+}
 
 /** How a teacher is addressed: "Cô Lan" first and then "cô"; "Cô (Thầy) Lan" and then "thầy (cô)" while nobody said which. */
 function addressOf(ctx: Ctx, classId: string): { teacher: string; addr: Bi; Addr: Bi } {
@@ -198,7 +198,8 @@ export function closeTasks(ctx: Ctx, classId: string, week: string, kinds: TaskK
 
 // --- showing a table before it is posted --------------------------------------------------------------------------------------------
 
-const isOpen = (ctx: Ctx, askId: string | undefined): boolean => askId !== undefined && ctx.db.prepare("SELECT 1 FROM asks WHERE id = ? AND state = 'open'").get(askId) !== undefined;
+/** Whether the question a table was shown with is still open, or was answered "không". */
+const askIs = (ctx: Ctx, askId: string | undefined, state: "open" | "rejected"): boolean => askId !== undefined && ctx.db.prepare("SELECT 1 FROM asks WHERE id = ? AND state = ?").get(askId, state) !== undefined;
 
 /**
  * Shows a version of the table in the class's teacher group and the operations group before it is posted: the picture, then the
@@ -222,7 +223,7 @@ export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promi
   const teachers = ctx.pack.classes.teacherGroupOf(a.classId);
   const control = ctx.pack.pinned().controlGroupId;
   const span = { classId: a.classId, ...spanOf(a.isoWeek) };
-  const open = isOpen(ctx, before?.askId);
+  const open = askIs(ctx, before?.askId, "open");
   const version = open && before ? { code: before.askCode ?? "", changes: list(changes), comment: commentOf(ctx, a), ...span } : undefined;
   const caption = version ? ctx.templates.both("version", version) : ctx.templates.both("picture", span);
   const key = `${FEATURE_ID}:picture:${a.classId}:${a.isoWeek}:${round}`;
@@ -295,7 +296,7 @@ export async function postRound(ctx: Ctx, round: Round): Promise<{ ok: true } | 
     const changed = ctx.db.prepare("UPDATE f_weekly_stats_rounds SET status = 'posted', posted_at = ? WHERE class_id = ? AND iso_week = ? AND status = 'approved'").run(ctx.clock.now().toISOString(), a.classId, a.isoWeek).changes;
     if (changed === 0) return { ok: true };
   }
-  ctx.send({ threadId: main.groupId, threadKind: "group", ...biText(commentOf(ctx, a)), images }, { priority: 0, idempotencyKey: postSendKey(a.classId, a.isoWeek), deadline: until, cleared: "monday-table" });
+  ctx.send({ threadId: main.groupId, threadKind: "group", ...biText(commentOf(ctx, a)), images }, { priority: 0, idempotencyKey: `${POST_KEY_PREFIX}${a.classId}:${a.isoWeek}`, deadline: until, cleared: "monday-table" });
   if (modeOf(ctx, a.classId) === "shadow") sendNotes(ctx, a);
   else keepCorrections(ctx, a, round.approvedBy);
   closeTasks(ctx, a.classId, a.isoWeek);
@@ -325,7 +326,7 @@ export const givenName = (full: string): string => full.trim().split(/\s+/u).at(
 
 /**
  * One gentle private message to each child who still lacks something, with a kind word first where the figures give one
- * (BS-1 §5, §10). Only where the family switched Vinh on and the child is not ill.
+ *. Only where the family switched Vinh on and the child is not ill.
  */
 function sendNotes(ctx: Ctx, a: Pick<StatsArgs, "classId" | "isoWeek" | "table">): void {
   if (!settingsOf(ctx, a.classId).notes) return;
@@ -467,9 +468,8 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
     }
   }
   if (mode === "shadow" || now.getTime() < t.postAt.getTime()) return undefined;
-  if (round?.status !== "drafting") return undefined;
-  if (round.askedAt === undefined || now.getTime() < postFrom(round, t.postAt)) return undefined;
-  if (refused(ctx, round.askId)) return { classId: cls.id, why: { vi: "có người bảo chưa đăng bảng này", en: "somebody said not to post this table yet" } };
+  if (round?.status !== "drafting" || round.askedAt === undefined || now.getTime() < postFrom(round, t.postAt)) return undefined;
+  if (askIs(ctx, round.askId, "rejected")) return { classId: cls.id, why: { vi: "có người bảo chưa đăng bảng này", en: "somebody said not to post this table yet" } };
   // The start covers the table: whoever saw a mistake had time to say so. The question it was shown with is closed.
   if (ctx.db.prepare("UPDATE f_weekly_stats_rounds SET status = 'approved', approved_by = 'start' WHERE class_id = ? AND iso_week = ? AND status = 'drafting'").run(cls.id, week).changes === 0) return undefined;
   const out = await postRound(ctx, { ...round, status: "approved" });
@@ -481,9 +481,6 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
 /** A table shown before the time is posted at the time; one shown later, half an hour after it was shown. */
 const LOOK_OVER_MS = 30 * MIN;
 const postFrom = (round: Round, postAt: Date): number => (round.at.getTime() < postAt.getTime() ? postAt.getTime() : round.at.getTime() + LOOK_OVER_MS);
-
-/** Somebody answered "không" to the table as shown. */
-const refused = (ctx: Ctx, askId: string | undefined): boolean => askId !== undefined && ctx.db.prepare("SELECT 1 FROM asks WHERE id = ? AND state = 'rejected'").get(askId) !== undefined;
 
 const postItTask = (classId: string, week: string): Bi => {
   const { from, to } = spanOf(week);
@@ -583,9 +580,6 @@ async function writeMarks(ctx: Ctx): Promise<void> {
     if (table) await writeTable(ctx, cls, r.iso_week, table, false);
   }
 }
-
-/** The kinds a table of this feature shows, by name ("Workbook"), for the commands. */
-export const kindName = (k: StatKind): Bi => STAT_NAMES[k];
 
 /** Once a minute, class by class: the Sunday close, then last week's table from Monday 09:00 on, and new marks into the files. */
 export async function tick(ctx: Ctx): Promise<void> {

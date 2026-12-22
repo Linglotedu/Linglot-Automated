@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { biText, foldVi, isoWeekVn, MediaError, vnDate, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode, takeMessage } from "@linglot/core";
 import { addDays } from "../../src/domain/calendar.js";
+import { parseHm } from "../../src/domain/text.js";
 import { parseHandIn, readK12Cell, readTable, readWebCell, splitTable, timeVerdict, weekCutoff, type ImportRow, type ImportSource, type WebKind } from "../../src/domain/imports.js";
 import type { Score } from "../../src/domain/scores.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
@@ -13,7 +14,7 @@ import type { ResultsImportSettings } from "./settings.js";
 export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "results-import";
-export const EXTRACT_PROMPT = "results-extract";
+const EXTRACT_PROMPT = "results-extract";
 
 const MIN = 60_000;
 const DAY = 86_400_000;
@@ -25,7 +26,7 @@ const EXPECT_DAYS = 3;
 const INTERRUPTED_MS = 10 * MIN;
 const LIST_MAX = 6;
 
-export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
+const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
 const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const settingsOf = (ctx: Ctx): ResultsImportSettings => ctx.settings.get<ResultsImportSettings>();
 
@@ -50,10 +51,7 @@ const whereOf = (s: ImportSource[]): Bi => joinBi(s.map((x) => WHERE_LABEL[x]));
 const ddmm = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 const rangeOf = (week: string): { from: string; to: string } => ({ from: ddmm(mondayOfIsoWeek(week)), to: ddmm(addDays(mondayOfIsoWeek(week), 6)) });
 
-function shiftWeek(isoWeek: string, weeks: number): string {
-  const [y, m, d] = addDays(mondayOfIsoWeek(isoWeek), weeks * 7).split("-").map(Number) as [number, number, number];
-  return isoWeekVn(vnDate(y, m, d, 12));
-}
+const weekBefore = (isoWeek: string): string => isoWeekVn(new Date(`${addDays(mondayOfIsoWeek(isoWeek), -7)}T12:00:00+07:00`));
 
 /** A name from a file or a picture as it may be said in a group: one line, no control characters, at most 40 characters. */
 const clean = (s: string): string => s.replace(/[\u0000-\u001f\u007f<>@]/gu, " ").replace(/\s+/gu, " ").trim().slice(0, 40);
@@ -89,11 +87,11 @@ function startAsks(ctx: Ctx): void {
   const waves: { wave: string; weekday: number; at: string; sources: ImportSource[]; week: string }[] = [
     { wave: "fri", weekday: 5, at: set.fridayAt, sources: ["k12", "web"], week: here },
     { wave: "sun", weekday: 7, at: set.sundayAt, sources: ["k12"], week: here },
-    { wave: "mon", weekday: 1, at: set.mondayAt, sources: ["web"], week: shiftWeek(here, -1) },
+    { wave: "mon", weekday: 1, at: set.mondayAt, sources: ["web"], week: weekBefore(here) },
   ];
   for (const w of waves) {
     if (p.weekday !== w.weekday) continue;
-    const [h, m] = w.at.split(":").map(Number) as [number, number];
+    const { h, m } = parseHm(w.at);
     const due = vnDate(p.y, p.m, p.d, h, m).getTime();
     if (now.getTime() < due || now.getTime() >= due + set.giveUpMinutes * MIN) continue;
     const key = `${w.week}:${w.wave}`;
@@ -106,7 +104,7 @@ function startAsks(ctx: Ctx): void {
 }
 
 /** Reminds every `repeatMinutes` while a source is still missing; tells the owner at `ownerAfterMinutes`; stops at `giveUpMinutes`. */
-export function remind(ctx: Ctx): void {
+function remind(ctx: Ctx): void {
   const set = settingsOf(ctx);
   const now = ctx.clock.now();
   const busy = ctx.db.prepare("SELECT 1 FROM f_results_import_inbox WHERE state IN ('open', 'working', 'waiting') AND at >= ? LIMIT 1").get(new Date(now.getTime() - WAIT_MS).toISOString()) !== undefined;
@@ -148,14 +146,14 @@ function onlyOpenSource(ctx: Ctx): ImportSource | undefined {
 }
 
 /** The week a list of this source is about: the week of Vinh's latest ask for it, else Monday–Thursday the week that ended and Friday–Sunday this one. */
-export function weekFor(ctx: Ctx, source: ImportSource): string {
+function weekFor(ctx: Ctx, source: ImportSource): string {
   const now = ctx.clock.now();
   const r = ctx.db
     .prepare("SELECT iso_week FROM f_results_import_asks WHERE started_at >= ? AND (',' || asked_sources || ',') LIKE ? ORDER BY started_at DESC LIMIT 1")
     .get(new Date(now.getTime() - 4 * DAY).toISOString(), `%,${source},%`) as { iso_week: string } | undefined;
   if (r) return r.iso_week;
   const here = isoWeekVn(now);
-  return vnParts(now).weekday <= 4 ? shiftWeek(here, -1) : here;
+  return vnParts(now).weekday <= 4 ? weekBefore(here) : here;
 }
 
 // --- what staff send -------------------------------------------------------------------------------------------------------------
@@ -197,7 +195,7 @@ export function onMessage(ctx: Ctx, e: IncomingEvent): void {
   ctx.db
     .prepare("INSERT OR IGNORE INTO f_results_import_inbox (msg_id, thread_id, sender_id, text, attachments_json, at, state) VALUES (?, ?, ?, ?, ?, ?, 'open')")
     .run(e.msgId, e.threadId, e.senderId, text.slice(0, set.maxPasteChars + 2000), JSON.stringify(items), ctx.clock.now().toISOString());
-  if (items.length > 0 ? sourceIn(text) !== undefined : true) takeMessage();
+  if (items.length === 0 || sourceIn(text) !== undefined) takeMessage();
 }
 
 // --- reading ---------------------------------------------------------------------------------------------------------------------
@@ -223,7 +221,7 @@ const pageSchema = z.object({
     .max(1000)
     .default([]),
 });
-export type Page = z.infer<typeof pageSchema>;
+type Page = z.infer<typeof pageSchema>;
 
 /** The lines of a read picture, checked like the lines of a table. */
 function rowsOfPage(page: Page, source: ImportSource, week: string): { rows: ImportRow[]; hasTimes: boolean } {
@@ -269,6 +267,8 @@ type Gathered = { blocks: Block[]; notes: Bi[] };
 
 const PHOTO_FILE = /\.(?:jpe?g|jfif|png|webp|gif|bmp|heic|heif|avif|jxl|tiff?)$/iu;
 
+const notLoaded = (name: string, nameEn = name): Bi => note(`${name}: {{me}} chưa tải được, gửi lại giúp {{me}} nhé.`, `${nameEn}: {{me}} could not download it. Please send it again.`);
+
 /** Reads every attachment and the pasted text of one message into blocks (a table or a read picture) and what could not be read. */
 async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: ImportSource | undefined): Promise<Gathered> {
   const set = settingsOf(ctx);
@@ -294,7 +294,7 @@ async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: Impo
       path = f.path;
     } catch (err) {
       if (!(err instanceof MediaError)) throw err;
-      out.notes.push(note(`${label}: {{me}} chưa tải được, gửi lại giúp {{me}} nhé.`, `${labelEn}: {{me}} could not download it. Please send it again.`));
+      out.notes.push(notLoaded(label, labelEn));
       continue;
     }
     try {
@@ -356,7 +356,7 @@ async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: Impo
       else out.blocks.push({ kind: "table", table, label: name });
     } catch (err) {
       if (!(err instanceof MediaError)) throw err;
-      out.notes.push(note(`${name}: {{me}} chưa tải được, gửi lại giúp {{me}} nhé.`, `${name}: {{me}} could not download it. Please send it again.`));
+      out.notes.push(notLoaded(name));
     }
   }
   if (tableLike(text)) {
@@ -369,26 +369,24 @@ async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: Impo
 
 // --- which class -----------------------------------------------------------------------------------------------------------------
 
+const activeClassIds = (ctx: Ctx): string[] => ctx.pack.classes.list({ status: "active" }).map((c) => c.id);
+
 /** The one class whose code the words name ("B1.9"); none, or two, say nothing. */
 function classIn(ctx: Ctx, text: string): string | undefined {
   const t = foldVi(text);
-  const found = ctx.pack.classes
-    .list({ status: "active" })
-    .map((c) => c.id)
-    .filter((id) => new RegExp(`(?<![a-z0-9.])${id.toLowerCase().replace(/[.]/gu, "\\.")}(?![a-z0-9])`, "u").test(t));
+  const found = activeClassIds(ctx).filter((id) => new RegExp(`(?<![a-z0-9.])${id.toLowerCase().replace(/[.]/gu, "\\.")}(?![a-z0-9])`, "u").test(t));
   return found.length === 1 ? found[0] : undefined;
 }
 
-const sameClass = (ctx: Ctx, id: string | null | undefined): string | undefined => (id ? ctx.pack.classes.list({ status: "active" }).find((c) => foldVi(c.id) === foldVi(id))?.id : undefined);
+const sameClass = (ctx: Ctx, id: string | null | undefined): string | undefined => (id ? activeClassIds(ctx).find((c) => foldVi(c) === foldVi(id)) : undefined);
 
 /** The class most of the names belong to: at least half of the lines and clearly more than any other class. */
 function classOfNames(ctx: Ctx, names: string[]): string | undefined {
   if (names.length === 0) return undefined;
-  const scores = ctx.pack.classes
-    .list({ status: "active" })
-    .map((c) => {
-      const roster = ctx.pack.students.list(c.id);
-      return { id: c.id, n: roster.length === 0 ? 0 : names.filter((x) => resolveName(x, roster).ok).length };
+  const scores = activeClassIds(ctx)
+    .map((id) => {
+      const roster = ctx.pack.students.list(id);
+      return { id, n: names.filter((x) => resolveName(x, roster).ok).length };
     })
     .sort((a, b) => b.n - a.n);
   const best = scores[0];
@@ -525,7 +523,7 @@ async function readMessage(ctx: Ctx, row: InboxRow): Promise<string> {
   const text = row.text;
   const items = JSON.parse(row.attachments_json) as AttachmentRef[];
   const words = `${text} ${items.map((a) => a.name ?? "").join(" ")}`;
-  const hint = (row.hint_source === "k12" || row.hint_source === "web" ? row.hint_source : undefined) ?? sourceIn(words);
+  const hint = sourcesOf(row.hint_source ?? "")[0] ?? sourceIn(words);
   const hintClass = classIn(ctx, words);
   const saysWhole = /(?<![a-z])(du ca lop|ca lop|day du|het lop|toan bo)(?![a-z])/u.test(foldVi(text));
   // A picture nobody asked for, with no word saying what it is, is none of Vinh's business.

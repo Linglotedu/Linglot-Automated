@@ -32,8 +32,3 @@ export function humanTopic(text: string): HumanTopic | undefined {
   const t = foldVi(text);
   return TOPICS.find(([, res]) => res.some((re) => re.test(t)))?.[0];
 }
-
-/** True when a message in a family group should go to a person (money, policy, a complaint, heat). */
-export function needsHuman(text: string): boolean {
-  return humanTopic(text) !== undefined;
-}

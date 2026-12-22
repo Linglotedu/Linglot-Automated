@@ -1,10 +1,13 @@
-import { vnDate, vnParts, type Bi, type Clock, type CommandBus, type Db, type Directory, type Mode, type Pinned, type SettingsRegistry } from "@linglot/core";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { vnDate, vnParts, type ActionCtx, type Bi, type Clock, type CommandBus, type Db, type Directory, type FeatureCtx, type Mode, type PermissionRule, type Pinned, type SettingsRegistry } from "@linglot/core";
 import type { SessionCalendar } from "../../src/domain/calendar.js";
 import type { ClassStore } from "../../src/domain/classes.js";
 import type { LinglotEmit } from "../../src/domain/events.js";
 import type { Families } from "../../src/domain/families.js";
 import { readDate } from "../../src/domain/when.js";
 import type { People } from "../../src/domain/people.js";
+import type { LinglotServices } from "../../src/services.js";
 import type { StudentStore } from "../../src/students.js";
 import type { Change } from "./adjustable.js";
 
@@ -13,6 +16,21 @@ import type { Change } from "./adjustable.js";
 export const FEATURE_ID = "notebook";
 export const DAY = 86_400_000;
 export const MIN = 60_000;
+
+export type Ctx = FeatureCtx<LinglotServices>;
+
+export function ctxOf(actx: ActionCtx): Ctx {
+  if (!actx.feature) throw new Error("notebook actions need their feature context");
+  return actx.feature as Ctx;
+}
+export const nonce = z.string().min(1).default(() => randomUUID());
+export const STAFF: PermissionRule[] = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)", "role:staff(any-class)"];
+
+/** A template in both languages, without the line break its files end with. */
+export const render = (ctx: Ctx, template: string, data: Record<string, unknown>): Bi => {
+  const b = ctx.templates.both(template, data);
+  return { vi: b.vi.trim(), en: b.en.trim() };
+};
 
 /** What the notebook reads and writes. Built once in `services.ts` and shared as `pack.notebook`. */
 export type NotebookDeps = {

@@ -5,9 +5,10 @@ import { zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { LEVELS, levelOf } from "../../src/domain/classes.js";
 import type { Grading } from "../../src/domain/gradings.js";
+import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
 import { studentAmong } from "../../src/student-person.js";
 import { boundGrading, classesFor, correctRequest, maySee, oneRequest, quietPlace, type Said, type Who } from "./corrections.js";
-import { drawGrading, FEATURE_ID, msgOf, waitingOf, type Ctx } from "./engine.js";
+import { drawGrading, FEATURE_ID, msgOf, needCtx, waitingOf, VIEWERS, type Ctx } from "./engine.js";
 import { mineAnswer } from "./family.js";
 import { markedData, rememberPages, sendMarked } from "./flow.js";
 import { accuracyLines } from "./accuracy.js";
@@ -18,12 +19,6 @@ import { nameOf, weekWords } from "./work.js";
 const nonce = z.string().min(1).default(() => randomUUID());
 /** The class's GV or TA and the management; each action checks the class itself (a GV names no class in a direct message). */
 const REVIEWERS = ["role:bql", "role:admin", "role:gv(any-class)", "role:ta(any-class)"] as const;
-
-function needCtx(actx: ActionCtx): Ctx {
-  const ctx = actx.feature as Ctx | undefined;
-  if (!ctx) throw new Error("grading actions need their feature context");
-  return ctx;
-}
 
 const whoOf = (r: Requester): Who => (r.kind === "person" ? { by: r.zaloId, threadId: r.threadId } : { by: r.kind, threadId: r.kind });
 /** An empty reply: the pipeline says nothing (written in a family group, or the new picture in the teacher group says it). */
@@ -85,8 +80,7 @@ const commentAction = staffTool(defineAction({
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   async run(actx, a: CommentArgs): Promise<ActionResult> {
-    const ctx = needCtx(actx);
-    return quiet(await oneRequest(ctx, whoOf(actx.requester), "comment", { student: a.student, comment: a.text, ...(a.classId !== undefined ? { classId: a.classId } : {}), nonce: a.nonce }, actx.mode));
+    return quiet(await oneRequest(needCtx(actx), whoOf(actx.requester), "comment", { ...a, comment: a.text }, actx.mode));
   },
 }));
 
@@ -109,7 +103,7 @@ function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "r
     bookkeeping: true,
     idempotencyKey: (a) => a.nonce,
     async run(actx, a: StudentArgs): Promise<ActionResult> {
-      return quiet(await oneRequest(needCtx(actx), whoOf(actx.requester), kind, { student: a.student, ...(a.classId !== undefined ? { classId: a.classId } : {}), nonce: a.nonce }, actx.mode));
+      return quiet(await oneRequest(needCtx(actx), whoOf(actx.requester), kind, a, actx.mode));
     },
   }));
 }
@@ -196,7 +190,7 @@ export const showAction = staffTool(defineAction({
   reach: "thread",
   quietInThread: true,
   args: studentArgs,
-  permission: ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"],
+  permission: [...VIEWERS],
   scope: (a) => a.classId,
   noConfirm: true,
   bookkeeping: true,
@@ -235,25 +229,24 @@ function statusLine(ctx: Ctx, classId: string, week: string): Bi {
   return { vi: `${classId} (${when.vi}): ${parts.map((p) => p.vi).join("; ")}.`, en: `${classId} (${when.en}): ${parts.map((p) => p.en).join("; ")}.` };
 }
 
-function statusRun(actx: ActionCtx, a: StatusArgs): Promise<ActionResult> {
+function statusRun(actx: ActionCtx, a: StatusArgs): ActionResult {
   const ctx = needCtx(actx);
   const who = whoOf(actx.requester);
   const page = actx.requester.kind === "admin-page";
   if (a.classId !== undefined && !page && !maySee(ctx, who.by, a.classId)) {
-    return Promise.resolve(notDone({ vi: `{{Me}} chỉ báo bài chấm của lớp {{you}} dạy hoặc quản lý ạ.`, en: "I only report on classes you teach or manage." }, { why: "không phải lớp của người hỏi" }));
+    return notDone({ vi: `{{Me}} chỉ báo bài chấm của lớp {{you}} dạy hoặc quản lý ạ.`, en: "I only report on classes you teach or manage." }, { why: "không phải lớp của người hỏi" });
   }
   const classes = a.classId !== undefined ? [a.classId] : page ? ctx.pack.classes.list({ status: "active" }).map((c) => c.id) : classesFor(ctx, who.by, true);
-  if (classes.length === 0) return Promise.resolve(noClasses(ctx, actx.requester));
-  const now = ctx.clock.now();
-  const thisWeek = isoWeekVn(now);
+  if (classes.length === 0) return noClasses(ctx, actx.requester);
+  const thisWeek = isoWeekVn(ctx.clock.now());
   const lines = classes.flatMap((c) => {
     const weeks = [...new Set([...ctx.pack.gradings.waiting(c).map((g) => g.isoWeek), thisWeek])].sort();
     return weeks.map((w) => statusLine(ctx, c, w));
   });
-  return Promise.resolve(biMessage({ vi: ["Chấm bài workbook:", ...lines.map((l) => `- ${l.vi}`)].join("\n"), en: ["Workbook grading:", ...lines.map((l) => `- ${l.en}`)].join("\n") }));
+  return biMessage({ vi: ["Chấm bài workbook:", ...lines.map((l) => `- ${l.vi}`)].join("\n"), en: ["Workbook grading:", ...lines.map((l) => `- ${l.en}`)].join("\n") });
 }
 
-export const statusAction = staffTool(defineAction({
+const statusAction = staffTool(defineAction({
   id: "grading.status",
   feature: FEATURE_ID,
   description: {
@@ -268,11 +261,11 @@ export const statusAction = staffTool(defineAction({
   grounded: ["classId"],
   reach: "read",
   args: statusArgs,
-  permission: ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"],
+  permission: [...VIEWERS],
   scope: (a) => a.classId,
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run: statusRun,
+  run: (actx, a) => Promise.resolve(statusRun(actx, a)),
 }));
 
 // --- grading.accuracy -------------------------------------------------------------------------------------------------------------
@@ -289,22 +282,20 @@ function accuracyLevels(ctx: Ctx, r: Requester): Set<string> | undefined | "none
   if (r.kind !== "person") return "none";
   const roles = ctx.directory.rolesOf(r.zaloId).filter((x) => ["admin", "bql", "chuyen_mon"].includes(x.role));
   if (roles.some((x) => x.classId === undefined)) return undefined;
-  const levels = new Set(roles.map((x) => (x.classId === undefined ? undefined : (levelOf(x.classId) ?? (LEVELS as readonly string[]).find((l) => l === x.classId)))).filter((l): l is string => l !== undefined));
+  const levels = new Set(roles.flatMap((x) => levelOf(x.classId ?? "") ?? (LEVELS as readonly string[]).find((l) => l === x.classId) ?? []));
   return levels.size === 0 ? "none" : levels;
 }
 
-function accuracyRun(actx: ActionCtx, a: AccuracyArgs): Promise<ActionResult> {
+function accuracyRun(actx: ActionCtx, a: AccuracyArgs): ActionResult {
   const ctx = needCtx(actx);
   const may = accuracyLevels(ctx, actx.requester);
   if (may === "none" || (a.level !== undefined && may !== undefined && !may.has(a.level))) {
-    return Promise.resolve(biMessage({ vi: "{{Me}} chỉ báo độ chính xác chấm bài của trình độ {{you}} phụ trách.", en: "I only report grading accuracy for the levels you look after." }));
+    return biMessage({ vi: "{{Me}} chỉ báo độ chính xác chấm bài của trình độ {{you}} phụ trách.", en: "I only report grading accuracy for the levels you look after." });
   }
   const only = a.level !== undefined ? new Set([a.level]) : may;
   const lines = accuracyLines(ctx, only);
-  if (lines.length === 0) return Promise.resolve({ ...biMessage({ vi: "{{Me}} chưa chấm bài của trình độ nào nên chưa có số liệu ạ.", en: "I have marked no level yet, so there are no figures." }), data: { levels: [] } });
-  return Promise.resolve(
-    biMessage({ vi: ["Độ chính xác chấm bài:", ...lines.map((l) => `- ${l.vi}`)].join("\n"), en: ["Marking accuracy:", ...lines.map((l) => `- ${l.en}`)].join("\n") }),
-  );
+  if (lines.length === 0) return { ...biMessage({ vi: "{{Me}} chưa chấm bài của trình độ nào nên chưa có số liệu ạ.", en: "I have marked no level yet, so there are no figures." }), data: { levels: [] } };
+  return biMessage({ vi: ["Độ chính xác chấm bài:", ...lines.map((l) => `- ${l.vi}`)].join("\n"), en: ["Marking accuracy:", ...lines.map((l) => `- ${l.en}`)].join("\n") });
 }
 
 const accuracyAction = staffTool(defineAction({
@@ -324,7 +315,7 @@ const accuracyAction = staffTool(defineAction({
   permission: ["role:bql", "role:admin", "role:chuyen_mon(any-class)"],
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run: accuracyRun,
+  run: (actx, a) => Promise.resolve(accuracyRun(actx, a)),
 }));
 
 // --- grading.mine ----------------------------------------------------------------------------------------------------------------
@@ -340,8 +331,6 @@ const mineArgs = z.object({
 });
 type MineArgs = z.infer<typeof mineArgs>;
 
-const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
-
 /**
  * `grading.mine`: a student or parent asks, in the family's own group, about the child's graded work. The child comes from
  * the group a person confirmed (`families.childOf`), never from the words, so one family never reads another child's work.
@@ -353,12 +342,11 @@ function mineRun(actx: ActionCtx, a: MineArgs): ActionResult {
   if (r.kind !== "person") return {};
   const child = ctx.pack.families.childOf(r.threadId);
   if (!child) {
-    const staff = ctx.directory.rolesOf(r.zaloId).some((x) => STAFF_ROLES.has(x.role));
+    const staff = ctx.directory.rolesOf(r.zaloId).some((x) => STAFF_TYPE_ROLES.includes(x.role));
     return staff ? biMessage({ vi: "Thầy cô muốn xem bài của bạn nào ạ?", en: "Whose work would you like to see?" }) : {};
   }
-  const answer = mineAnswer(ctx, child, { ...(a.question !== undefined ? { question: a.question } : {}), ...(a.item !== undefined ? { item: a.item } : {}), ...(a.week !== undefined ? { week: a.week } : {}) });
-  const template = ctx.templates.both(answer.template, answer.data);
-  return { ...biMessage(template), data: answer.facts };
+  const answer = mineAnswer(ctx, child, a);
+  return { ...biMessage(ctx.templates.both(answer.template, answer.data)), data: answer.facts };
 }
 
 const mineAction = defineAction({

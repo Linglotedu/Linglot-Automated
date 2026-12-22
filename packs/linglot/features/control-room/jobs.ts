@@ -1,11 +1,7 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
+import { cronAt } from "../../src/domain/text.js";
 import { noteControlRoom, modeOf, releaseHeld, reportProgress, sendDigest, type Ctx } from "./engine.js";
 import type { ControlRoomSettings } from "./settings.js";
-
-const cronAt = (hhmm: string): string => {
-  const [h, m] = hhmm.split(":").map(Number) as [number, number];
-  return `${m} ${h} * * *`;
-};
 
 const asCtx = (c: FeatureCtx<unknown>): Ctx => c as Ctx;
 

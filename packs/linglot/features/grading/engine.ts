@@ -1,8 +1,8 @@
-import { turnedOver, upright } from "./upright.js";
 import { readdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
-import { MEDIA_KEEP_DAYS, MediaError, PERSONA_DEFAULTS, PERSONA_SCOPE, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type Mode, type PersonaSettings } from "@linglot/core";
+import { MEDIA_KEEP_DAYS, MediaError, personaOf, type ActionCtx, type AttachmentRef, type Bi, type FeatureCtx, type Mode } from "@linglot/core";
+import { vnDay } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { GradedPage, Grading } from "../../src/domain/gradings.js";
 import { annotate } from "../../src/grading/annotate.js";
@@ -11,12 +11,14 @@ import type { Submission } from "../../src/domain/submissions.js";
 import { isPage, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
+import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
 import { commentFactsOf, gvTitleOf, writeComment } from "./comment.js";
-import { solvePictures } from "./solve.js";
-import { judged, judgeNew, type OpenAnswer } from "./judge.js";
 import { tellLatePhoto, tellUnread } from "./flow.js";
+import { judged, judgeNew, type OpenAnswer } from "./judge.js";
 import { askPhoto, askUnclear, moveQuestion, saidOf, type Said } from "./questions.js";
 import type { GradingSettings } from "./settings.js";
+import { solvePictures } from "./solve.js";
+import { turnedOver, upright } from "./upright.js";
 import { assignmentOf, nameOf, setFor, type WorkSet } from "./work.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -37,8 +39,20 @@ const PAGES_DIR = "grading-pages";
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-/** Roles that make a person staff wherever they write. */
-export const STAFF_ROLES: ReadonlySet<string> = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
+export const isBudgetError = (err: unknown): boolean => err instanceof Error && err.name === "AiBudgetError";
+export const isPhotoOrFile = (a: AttachmentRef): boolean => a.kind === "photo" || a.kind === "file";
+/** One item of a page or a key, for matching. */
+export const labelKey = (x: { exercise: string; item: string }): string => `${normalizeLabel(x.exercise)}\u0000${normalizeLabel(x.item)}`;
+/** Staff of any kind, or the class's GV or TA. */
+export const isStaff = (ctx: Ctx, zaloId: string, classId: string): boolean =>
+  ctx.directory.rolesOf(zaloId).some((r) => STAFF_TYPE_ROLES.includes(r.role)) || ctx.pack.people.isStaffOf(zaloId, classId);
+export function needCtx(actx: ActionCtx): Ctx {
+  const ctx = actx.feature as Ctx | undefined;
+  if (!ctx) throw new Error("grading actions need their feature context");
+  return ctx;
+}
+/** Who may look at marking without changing it: the management, the chuyên môn and the teachers. */
+export const VIEWERS = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"] as const;
 export const settingsOf = (ctx: Ctx, classId: string): GradingSettings => ctx.settings.get<GradingSettings>(classId);
 /** The key a page is marked with: the teachers', else the one Vinh solved after they said there is none. */
 export const keyOf = (ctx: Ctx, bookId: string, page: number): AnswerKey | undefined => ctx.pack.keys.forPage(bookId, page) ?? ctx.pack.solved.forPage(bookId, page);
@@ -165,6 +179,11 @@ export function reopen(ctx: Ctx, submissionId: string, o: { byTeacher?: boolean 
   return true;
 }
 
+/** A step that failed: counted, and given up (`failed`) after `MAX_ATTEMPTS`, else left in `state` to be tried again. */
+export function noteFailure(ctx: Ctx, submissionId: string, attempts: number, state: QueueState): void {
+  ctx.db.prepare("UPDATE f_grading_queue SET attempts = ?, state = ?, updated_at = ? WHERE submission_id = ?").run(attempts, attempts >= MAX_ATTEMPTS ? "failed" : state, nowIso(ctx), submissionId);
+}
+
 /** `submission.recorded`: the submission is queued; the tick grades it once its burst of photos is over. */
 export function onRecorded(ctx: Ctx, e: LinglotEvents["submission.recorded"]): void {
   if (modeOf(ctx) === "off") return;
@@ -211,8 +230,7 @@ export function budgetLeft(ctx: Ctx): boolean {
 
 /** One alert a day to BQL while submissions wait for the budget. */
 function alertBudget(ctx: Ctx): void {
-  const p = vnParts(ctx.clock.now());
-  const day = `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+  const day = vnDay(ctx.clock.now());
   if (ctx.db.prepare("INSERT OR IGNORE INTO f_grading_budget_alerts (day, at) VALUES (?, ?)").run(day, nowIso(ctx)).changes === 0) return;
   const n = (ctx.db.prepare("SELECT COUNT(*) AS n FROM f_grading_queue WHERE state = 'waiting' AND reason = 'budget'").get() as { n: number }).n;
   ctx.pack.alert({
@@ -275,7 +293,8 @@ function waitForKeys(ctx: Ctx, row: QueueRow, detail: { bookId?: string; pages: 
 
 // --- pages ------------------------------------------------------------------------------------------------------------------
 
-type PageError_ = PageError["error"] & { file: boolean };
+/** Why a photo or file gave no page, as stored in `error_json`. */
+type FailedPage = PageError["error"] & { file: boolean };
 type PageRow = {
   submission_id: string;
   idx: number;
@@ -294,6 +313,12 @@ const pageRows = (ctx: Ctx, submissionId: string): PageRow[] =>
 
 const asPage = (r: PageRow): Page => ({ path: r.path ?? "", width: r.width ?? 0, height: r.height ?? 0, hash: r.hash ?? "", from: { mediaPath: r.path ?? "" } });
 const isGood = (r: PageRow): boolean => r.error_json === null && r.path !== null && r.hash !== null;
+/** A page of this work to mark: it gave a picture and is not a photo sent twice. */
+const isOwn = (r: PageRow): boolean => isGood(r) && r.duplicate_of === null;
+/** The page is read again at the next pass. */
+function forgetReading(ctx: Ctx, r: PageRow): void {
+  ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL WHERE submission_id = ? AND idx = ?").run(r.submission_id, r.idx);
+}
 /** The vision tier read the page and found nothing it could read on it (blurred or dark). */
 function unreadableRead(r: PageRow): boolean {
   if (r.extraction_json === null) return false;
@@ -346,7 +371,7 @@ async function makePages(ctx: Ctx, sub: Submission, set: GradingSettings): Promi
   ctx.db.transaction(() => {
     made.forEach(({ result, file }, idx) => {
       if (!isPage(result)) {
-        const error: PageError_ = { ...result.error, file };
+        const error: FailedPage = { ...result.error, file };
         ctx.db.prepare("INSERT OR IGNORE INTO f_grading_pages (submission_id, idx, error_json, created_at) VALUES (?, ?, ?, ?)").run(sub.id, idx, JSON.stringify(error), at);
         return;
       }
@@ -378,7 +403,7 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
       ctx.db.prepare("UPDATE f_grading_pages SET path = ?, width = ?, height = ? WHERE submission_id = ? AND idx = ?").run(turned.path, turned.width, turned.height, row.submission_id, row.idx);
     }
   } catch (err) {
-    if (err instanceof Error && err.name === "AiBudgetError") return "budget";
+    if (isBudgetError(err)) return "budget";
     ctx.log.warn({ err: msgOf(err), submission: row.submission_id, page: row.idx }, "workbook page not read by the vision tier");
     return "failed";
   }
@@ -393,7 +418,7 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
  */
 async function solvePages(ctx: Ctx, rows: readonly PageRow[], bookId: string, pages: readonly number[]): Promise<"ok" | "budget"> {
   const todo = pages.filter((p) => solvesHimself(ctx, bookId, p) && ctx.pack.solved.forPage(bookId, p)?.cut !== false);
-  const photos = rows.filter((r) => isGood(r) && r.duplicate_of === null).slice(0, 10);
+  const photos = rows.filter(isOwn).slice(0, 10);
   if (todo.length === 0 || photos.length === 0) return "ok";
   if (!budgetLeft(ctx)) return "budget";
   try {
@@ -408,13 +433,11 @@ async function solvePages(ctx: Ctx, rows: readonly PageRow[], bookId: string, pa
       if (items.size > 0) ctx.pack.solved.save(bookId, page, [...items.values()], parts.length === 1 && parts[0]?.cut === true);
     }
   } catch (err) {
-    if (err instanceof Error && err.name === "AiBudgetError") return "budget";
+    if (isBudgetError(err)) return "budget";
     throw err;
   }
   return "ok";
 }
-
-const labelKey = (x: { exercise: string; item: string }): string => `${normalizeLabel(x.exercise)}\u0000${normalizeLabel(x.item)}`;
 
 /** One photo of a keyed page with the answers read on it (what the student said when asked in place of an unclear reading). */
 type ReadPage = { row: PageRow; key: AnswerKey; answers: ExtractedAnswer[] };
@@ -423,7 +446,7 @@ type ReadPage = { row: PageRow; key: AnswerKey; answers: ExtractedAnswer[] };
 function readPages(ctx: Ctx, rows: PageRow[], bookId: string, said: readonly Said[]): { keyed: ReadPage[]; unknown: { row: PageRow; answers: ExtractedAnswer[] }[]; unreadable: number[] } {
   const out = { keyed: [] as ReadPage[], unknown: [] as { row: PageRow; answers: ExtractedAnswer[] }[], unreadable: [] as number[] };
   for (const r of rows) {
-    if (!isGood(r) || r.duplicate_of !== null || r.extraction_json === null) continue;
+    if (!isOwn(r) || r.extraction_json === null) continue;
     if (unreadableRead(r)) {
       out.unreadable.push(r.idx);
       continue;
@@ -522,7 +545,7 @@ function problemsOf(rows: PageRow[], unreadable: number[]): Bi[] {
   const own = rows.filter((r) => r.idx >= 0);
   for (const r of own) {
     if (r.error_json !== null) {
-      const e = JSON.parse(r.error_json) as PageError_;
+      const e = JSON.parse(r.error_json) as FailedPage;
       const l = label(e.file);
       const line = { vi: `${l.vi} ${e.index}: ${e.vi}`, en: `${l.en} ${e.index}: ${e.en}` };
       if (!seen.has(line.vi)) out.push(line);
@@ -537,21 +560,11 @@ function problemsOf(rows: PageRow[], unreadable: number[]): Bi[] {
 }
 
 /** How Vinh calls himself to a student ("thầy"). */
-export function selfToStudent(ctx: Ctx): Bi {
-  return { vi: personaOf(ctx).studentSelf, en: "I" };
-}
-
-function personaOf(ctx: Ctx): PersonaSettings {
-  try {
-    return ctx.pack.settings.effective<PersonaSettings>(PERSONA_SCOPE);
-  } catch {
-    return PERSONA_DEFAULTS;
-  }
-}
+export const selfToStudent = (ctx: Ctx): Bi => ({ vi: personaOf(ctx.pack.settings).studentSelf, en: "I" });
 
 /** The comment of graded pages (`comment.ts`): the writer tier's, checked against the facts, else the template's. */
 export async function commentOf(ctx: Ctx, classId: string, pages: readonly GradedPage[], score: number | undefined): Promise<Bi> {
-  const persona = personaOf(ctx);
+  const persona = personaOf(ctx.pack.settings);
   const voice = settingsOf(ctx, classId).commentVoice;
   // In Vinh's own voice he calls himself as he does with students ("thầy").
   const title = voice === "persona" ? persona.studentSelf : gvTitleOf(persona, ctx.pack.classes.get(classId)?.gvId);
@@ -636,7 +649,7 @@ function takeEarlier(ctx: Ctx, sub: Submission): Grading | undefined {
   if (kept) return kept;
   for (const g of found) {
     const id = g.submissionId;
-    const rows = pageRows(ctx, id).filter((r) => isGood(r) && r.duplicate_of === null && !unreadableRead(r));
+    const rows = pageRows(ctx, id).filter((r) => isOwn(r) && !unreadableRead(r));
     const first = Math.min(0, ...pageRows(ctx, sub.id).map((r) => r.idx)) - rows.length;
     const put = ctx.db.prepare(
       `INSERT OR IGNORE INTO f_grading_pages (submission_id, idx, path, width, height, hash, extraction_json, read_page, created_at)
@@ -654,7 +667,7 @@ function takeEarlier(ctx: Ctx, sub: Submission): Grading | undefined {
 const printedPages = (rows: PageRow[]): number[] => [
   ...new Set(
     rows.flatMap((r) => {
-      if (r.read_page !== null || r.extraction_json === null || !isGood(r) || r.duplicate_of !== null) return [];
+      if (r.read_page !== null || r.extraction_json === null || !isOwn(r)) return [];
       const printed = answersPageSchema.safeParse(JSON.parse(r.extraction_json)).data?.printed;
       return printed === null || printed === undefined ? [] : [printed];
     }),
@@ -691,22 +704,17 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
   const sure = pagesSet.sure && pagesSet.pages.length > 0;
   const printedBefore = rows.filter((r) => printedPages([r]).some((p) => solvesHimself(ctx, plan.bookId, p)));
   // A page read before its key came is read again now that its exercises are known.
-  for (const r of rows) {
-    if (r.read_page === null && printedPages([r]).some((p) => plan.options.includes(p))) ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL WHERE submission_id = ? AND idx = ?").run(sub.id, r.idx);
-  }
+  for (const r of rows) if (r.read_page === null && printedPages([r]).some((p) => plan.options.includes(p))) forgetReading(ctx, r);
   rows = pageRows(ctx, sub.id);
-  const unread = (rs: PageRow[]): PageRow[] => rs.filter((r) => isGood(r) && r.duplicate_of === null && r.extraction_json === null);
+  const unread = (rs: PageRow[]): PageRow[] => rs.filter((r) => isOwn(r) && r.extraction_json === null);
   if (rows.length === 0 || unread(rows).length > 0) {
-    if (!budgetLeft(ctx)) {
-      setState(ctx, sub.id, "waiting", { reason: "budget" });
-      return alertBudget(ctx);
-    }
-    rows = await makePages(ctx, sub, set);
-    if (rows.length === 0) return setState(ctx, sub.id, "skipped", { reason: "no-pages" });
     const noBudget = (): void => {
       setState(ctx, sub.id, "waiting", { reason: "budget" });
       alertBudget(ctx);
     };
+    if (!budgetLeft(ctx)) return noBudget();
+    rows = await makePages(ctx, sub, set);
+    if (rows.length === 0) return setState(ctx, sub.id, "skipped", { reason: "no-pages" });
     // Pages without a key are solved first, so that the answers are read against their exercises.
     const first = sure ? await solvePages(ctx, unread(rows), plan.bookId, plan.options) : await solvePages(ctx, printedBefore, plan.bookId, printedPages(printedBefore));
     if (first === "budget") return noBudget();
@@ -721,9 +729,7 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
       const late = again || sure ? [] : rows.filter((r) => r.read_page !== null && keyOf(ctx, plan.bookId, r.read_page) === undefined);
       if (late.length === 0) break;
       if ((await solvePages(ctx, late, plan.bookId, [...new Set(late.map((r) => r.read_page as number))])) === "budget") return noBudget();
-      for (const r of late) {
-        if (keyOf(ctx, plan.bookId, r.read_page as number) !== undefined) ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL WHERE submission_id = ? AND idx = ?").run(sub.id, r.idx);
-      }
+      for (const r of late) if (keyOf(ctx, plan.bookId, r.read_page as number) !== undefined) forgetReading(ctx, r);
       rows = pageRows(ctx, sub.id);
     }
   }
@@ -731,7 +737,7 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
     const missing = printedPages(rows).filter((p) => keyOf(ctx, plan.bookId, p) === undefined && !ctx.pack.solved.noneSaid(plan.bookId, p));
     if (missing.length > 0) return waitForKeys(ctx, row, { bookId: plan.bookId, pages: missing });
   }
-  const fresh = rows.some((r) => isGood(r) && r.duplicate_of === null && !unreadableRead(r));
+  const fresh = rows.some((r) => isOwn(r) && !unreadableRead(r));
   const kept = fresh ? takeEarlier(ctx, sub) : undefined;
   if (kept) {
     setState(ctx, sub.id, "skipped", { reason: AFTER_MARKED });
@@ -820,9 +826,7 @@ export async function tick(ctx: Ctx, then: () => Promise<void> = () => Promise.r
       } catch (err) {
         const attempts = row.attempts + 1;
         ctx.log.error({ err: msgOf(err), submission: row.submission_id, attempts }, "submission not graded");
-        ctx.db
-          .prepare("UPDATE f_grading_queue SET attempts = ?, state = ?, updated_at = ? WHERE submission_id = ?")
-          .run(attempts, attempts >= MAX_ATTEMPTS ? "failed" : row.state, nowIso(ctx), row.submission_id);
+        noteFailure(ctx, row.submission_id, attempts, row.state);
       }
     }
     await then();

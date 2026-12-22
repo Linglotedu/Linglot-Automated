@@ -35,7 +35,7 @@ export function pickText(vi: string, en: string | undefined, mode: LangMode): st
 }
 
 /**
- * The parts to send for `mode`, each at most `max` characters (M13). A `vi+en` message that fits is one part; one that
+ * The parts to send for `mode`, each at most `max` characters. A `vi+en` message that fits is one part; one that
  * does not is split per language, so a part never holds the end of the Vietnamese and the start of the English, and each
  * language is split on line boundaries only.
  */

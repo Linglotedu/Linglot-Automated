@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { renderTemplate, templateVariables } from "../features/templates.js";
+import { renderTemplate } from "../features/templates.js";
 import { fillPersona, PERSONA_DEFAULTS, personaSchema } from "../i18n/persona.js";
 import { SettingsRegistry } from "../settings/settings.js";
 import { openDatabase } from "../db/database.js";
@@ -69,7 +69,6 @@ describe("the persona tokens", () => {
 
   it("pass through a template untouched and need no data", () => {
     expect(renderTemplate("{{Me}} thấy {{n}} nhóm.", { n: 2 }, "vi")).toBe("{{Me}} thấy 2 nhóm.");
-    expect(templateVariables("{{Me}} thấy {{n}} nhóm, {{myName}}.")).toEqual(["n"]);
   });
 });
 

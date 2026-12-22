@@ -15,7 +15,7 @@ export const handoffObservers: Observer[] = [
     },
   },
   {
-    // A class's GV or TA changed: its open cases go to the people who work for it now (scenarios §8.E).
+    // A class's GV or TA changed: its open cases go to the people who work for it now.
     id: "reroute",
     on: "class.changed",
     filter: (e) => (e as LinglotEvents["class.changed"]).fields.some((f) => f === "gvId" || f === "ta"),

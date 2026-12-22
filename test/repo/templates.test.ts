@@ -36,7 +36,7 @@ function templateRoots(): string[] {
 
 /**
  * The data names a template reads at its top level (a variable's first path part, `#each` lists, `#if` flags); names
- * inside an `#each` body belong to the items. The same rule as `templateVariables` in the core, kept import-free here.
+ * inside an `#each` body belong to the items.
  */
 function topLevelNames(source: string): string[] {
   const names = new Set<string>();
@@ -92,7 +92,7 @@ describe("templates in both languages", () => {
     for (const name of vi) {
       const a = allNames(readFileSync(join(root, "vi", `${name}.md`), "utf8"));
       const b = allNames(readFileSync(join(root, "en", `${name}.md`), "utf8"));
-      // The top-level names too (the same rule as the core's templateVariables).
+      // The top-level names too.
       expect(topLevelNames(readFileSync(join(root, "en", `${name}.md`), "utf8"))).toEqual(topLevelNames(readFileSync(join(root, "vi", `${name}.md`), "utf8")));
       expect(b, `vi/${name}.md and en/${name}.md read different data`).toEqual(a);
     }

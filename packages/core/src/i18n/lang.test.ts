@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { outboxFixture } from "../outbox/fixture.test-helper.js";
 import { Outbox } from "../outbox/outbox.js";
 import { formatAlertMail, formatAlertText } from "../alerts/sinks.js";
-import { renderTemplate, templateVariables } from "../features/templates.js";
+import { renderTemplate } from "../features/templates.js";
 import { composeParts, LANGUAGE_DEFAULTS, LANGUAGE_FIELDS, LANGUAGE_SCOPE, pickText, registerLanguageSettings, type LangAudience } from "./lang.js";
 
 describe("pickText", () => {
@@ -102,10 +102,6 @@ describe("templates in two languages", () => {
     const data = { state: { vi: "chạy bình thường", en: "running normally" }, items: [{ vi: "một", en: "one" }], flag: { vi: "", en: "" } };
     expect(renderTemplate("Bot {{state}}: {{#each items}}{{this}}{{/each}}{{#if flag}}!{{/if}}", data, "vi")).toBe("Bot chạy bình thường: một");
     expect(renderTemplate("Bot {{state}}: {{#each items}}{{this}}{{/each}}{{#if flag}}!{{/if}}", data, "en")).toBe("Bot running normally: one");
-  });
-
-  it("names the data a template reads at its top level", () => {
-    expect(templateVariables("{{a}} {{b.c}} {{#each xs}}{{y}} {{this}}{{/each}}{{#if f}}{{g}}{{/if}}")).toEqual(["a", "b", "f", "g", "xs"]);
   });
 });
 

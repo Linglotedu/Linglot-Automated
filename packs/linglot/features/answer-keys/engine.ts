@@ -6,6 +6,7 @@ import { notDone } from "../../src/coping.js";
 import { isPossibleClass, levelOf, LEVELS } from "../../src/domain/classes.js";
 import { distinctExercises, normalizeLabel, type AnswerKey, type KeyItem } from "../../src/domain/scoring.js";
 import type { LinglotServices } from "../../src/services.js";
+import { bookName } from "./parse.js";
 import type { AnswerKeysSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -19,6 +20,11 @@ export const RECENT_MS = 24 * 3_600_000;
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 export const settingsOf = (ctx: Ctx): AnswerKeysSettings => ctx.settings.get<AnswerKeysSettings>();
+export const isBudgetError = (err: unknown): boolean => err instanceof Error && err.name === "AiBudgetError";
+export const isPhotoOrFile = (a: AttachmentRef): boolean => a.kind === "photo" || a.kind === "file";
+/** One item of a key, for matching. */
+export const labelKey = (x: { exercise: string; item: string }): string => `${normalizeLabel(x.exercise)}\u0000${normalizeLabel(x.item)}`;
+export const withTrial = (b: Bi): Bi => ({ vi: `(Chế độ thử) ${b.vi}`, en: `(Trial mode) ${b.en}` });
 
 /** The roles that add and fix keys: the class's teachers (both read its teacher group), the chuyên môn and the management. */
 const KEY_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta"]);
@@ -87,7 +93,7 @@ export function itemsOfPage(p: Pick<KeyPage, "exercises">): { items: KeyItem[]; 
 /** Keeps the photos and files a person who may add keys sends (any thread they write in): `key.add` reads the latest one. */
 export function onMessage(ctx: Ctx, e: IncomingEvent): void {
   if (modeOf(ctx) === "off" || e.kind !== "message" || e.fromSelf === true) return;
-  const photos = e.attachments.filter((a) => a.kind === "photo" || a.kind === "file");
+  const photos = e.attachments.filter(isPhotoOrFile);
   if (photos.length === 0 || !mayAddKeys(ctx, e.senderId)) return;
   ctx.db
     .prepare("INSERT OR IGNORE INTO f_answer_keys_photos (msg_id, thread_id, sender_id, attachments_json, at) VALUES (?, ?, ?, ?, ?)")
@@ -143,7 +149,7 @@ export async function readPhoto(ctx: Ctx, photo: AttachmentRef, typedPage: numbe
     read = await readSheet(ctx, path, typedPage === undefined ? "" : ` The teacher says this is page ${typedPage}.`);
   } catch (err) {
     ctx.log.warn({ err: msgOf(err) }, "answer key photo not read by the vision tier");
-    return { ok: false, reason: err instanceof Error && err.name === "AiBudgetError" ? "budget" : "ai" };
+    return { ok: false, reason: isBudgetError(err) ? "budget" : "ai" };
   }
   const all = sectionsOf(read);
   const s = all.find((x) => typedPage !== undefined && x.page === typedPage) ?? all[0];
@@ -229,6 +235,9 @@ export function pickBook(ctx: Ctx, named: string | undefined, by: string): BookP
   return { ok: false, why: "which", options: mine.length > 0 ? mine : known };
 }
 
+/** `pickBook` for a book as typed in a command ("B2 nhé"). */
+export const pickSaid = (ctx: Ctx, book: string | undefined, by: string): BookPick => pickBook(ctx, book === undefined ? undefined : bookName(book), by);
+
 /** What to say about a book that could not be picked. */
 export function bookProblem(p: Exclude<BookPick, { ok: true }>): ActionResult {
   if (p.why === "class") return notDone({ vi: `Lớp ${p.classId} dùng sách nào ạ?`, en: `Which book does ${p.classId} use?` }, { why: "chưa ai nói lớp này dùng sách nào", need: "tên sách của lớp (key.book)", facts: { classId: p.classId } });
@@ -265,6 +274,9 @@ export function keyList(k: { bookId: string; page: number; items: readonly Shown
   }
   return { vi: vi.join("\n"), en: en.join("\n") };
 }
+
+/** A stored key as shown to people, with the unit of its page. */
+export const storedKeyList = (ctx: Ctx, k: AnswerKey): Bi => keyList({ ...k, unit: unitOf(ctx, k.bookId, k.page) });
 
 /** The items' count, as people say it. */
 export const countOf = (items: readonly ShownItem[]): Bi => ({ vi: `${items.length} câu`, en: `${items.length} item${items.length === 1 ? "" : "s"}` });

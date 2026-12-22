@@ -1,4 +1,4 @@
-import type { Bi } from "@linglot/core";
+import { same, type Bi } from "@linglot/core";
 import { readClock } from "../../src/domain/when.js";
 
 /**
@@ -20,18 +20,14 @@ type Adjustable = {
 const minutesOf = (hm: string): number => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
 const hmOf = (m: number): string => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-/** "20h", "20h30", "8 rưỡi tối", "20:30" as HH:mm. */
-const timeOf = (text: string): string | undefined => readClock(text);
-
-const same = (s: string): Bi => ({ vi: s, en: s });
-
 function time(label: Bi, who: Adjustable["who"], from: string, to: string, changes: (at: string, until: string, now: (scope: string) => Record<string, unknown>) => Change[], windowMin: number): Adjustable {
   return {
     label, who, takes: `a time HH:mm, ${from} to ${to}`,
     build(value, now) {
       // A time of the evening said the short way ("8 rưỡi", for a setting that only takes 16:00 to 21:00) has one meaning.
-      const said = timeOf(value);
-      const at = said !== undefined && said < from && said < "12:00" && hmOf(minutesOf(said) + 720) >= from && hmOf(minutesOf(said) + 720) <= to ? hmOf(minutesOf(said) + 720) : said;
+      const said = readClock(value);
+      const evening = said !== undefined && said < from && said < "12:00" ? hmOf(minutesOf(said) + 720) : undefined;
+      const at = evening !== undefined && evening >= from && evening <= to ? evening : said;
       if (at === undefined || at < from || at > to) return { ok: false, reply: { vi: `Giờ ${label.vi} chỉ đặt được từ ${from} đến ${to}.`, en: `The time of ${label.en} can only be from ${from} to ${to}.` } };
       return { ok: true, changes: changes(at, hmOf(Math.min(minutesOf(at) + windowMin, minutesOf("22:30"))), now), said: same(at) };
     },

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { biMessage, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { notDone, saidBy, staffTool } from "../../src/coping.js";
+import { familySendAt } from "../../src/conversation/handoff.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import { NO_END } from "../../src/domain/families.js";
 import type { Missing } from "../../src/domain/submissions.js";
@@ -22,7 +23,6 @@ import {
   reminderDay,
   select,
   sendNudge,
-  sendTimeOf,
   STEP_ACTION,
   STEPS,
   whenOf,
@@ -48,6 +48,8 @@ function needCtx(actx: ActionCtx): Ctx {
   return ctx;
 }
 
+/** Who did it: the person's Zalo id, else the kind of caller. */
+const byOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
 const names = (list: { name: string }[]): string => list.map((m) => m.name).join(", ");
 const withTrial = (actx: ActionCtx, b: Bi): ActionResult => biMessage(actx.mode === "shadow" ? { vi: `${TRIAL.vi}${b.vi}`, en: `${TRIAL.en}${b.en}` } : b);
 
@@ -74,11 +76,11 @@ const STEP_NAMES: Record<Step, Bi> = {
 };
 
 /** Written again from the plan and what has come in by now: whoever handed in or fell ill meanwhile gets nothing. */
-function stepRun(actx: ActionCtx, a: StepArgs): Promise<ActionResult> {
+function stepRun(actx: ActionCtx, a: StepArgs): ActionResult {
   const ctx = needCtx(actx);
   const now = ctx.clock.now();
   const until = new Date(a.until);
-  if (now.getTime() >= until.getTime()) return Promise.resolve(biMessage({ vi: `Đã quá giờ gửi (${hhmm(until)}) nên {{me}} không nhắn nữa.`, en: `It is past the time for it (${hhmm(until)}), so I sent nothing.` }));
+  if (now.getTime() >= until.getTime()) return biMessage({ vi: `Đã quá giờ gửi (${hhmm(until)}) nên {{me}} không nhắn nữa.`, en: `It is past the time for it (${hhmm(until)}), so I sent nothing.` });
   const listed = new Set(a.students.map((x) => x.id));
   const sent: { name: string }[] = [];
   for (const m of messagesOf(ctx, a.step, a.classId, now, actx.mode === "shadow")) {
@@ -87,11 +89,11 @@ function stepRun(actx: ActionCtx, a: StepArgs): Promise<ActionResult> {
     if (!out.dropped && !out.duplicate) sent.push(m);
   }
   const who = sent.length > 0 ? `: ${names(sent)}` : "";
-  return Promise.resolve(withTrial(actx, { vi: `Đã nhắn riêng ${sent.length} bạn lớp ${a.classId} (${STEP_NAMES[a.step].vi})${who}.`, en: `Wrote to ${sent.length} students of ${a.classId} (${STEP_NAMES[a.step].en})${who}.` }));
+  return withTrial(actx, { vi: `Đã nhắn riêng ${sent.length} bạn lớp ${a.classId} (${STEP_NAMES[a.step].vi})${who}.`, en: `Wrote to ${sent.length} students of ${a.classId} (${STEP_NAMES[a.step].en})${who}.` });
 }
 
 /**
- * One of the week's homework messages (BS-1 §6, §7): one message per listed student in their private group. In shadow they
+ * One of the week's homework messages: one message per listed student in their private group. In shadow they
  * are drafts; in confirm the class's GV approves the list first; in auto they go out.
  */
 const stepAction = defineAction({
@@ -105,7 +107,7 @@ const stepAction = defineAction({
   idempotencyKey: (a) => `${a.classId}:${a.date}:${a.step}`,
   describeVi: (a) => `Nhắn riêng ${a.students.length} bạn lớp ${a.classId}, mỗi bạn một tin trong nhóm riêng (${STEP_NAMES[a.step].vi}): ${names(a.students)}?`,
   describeEn: (a) => `Write to ${a.students.length} students of ${a.classId}, one message each in the private group (${STEP_NAMES[a.step].en}): ${names(a.students)}?`,
-  run: stepRun,
+  run: (actx, a: StepArgs) => Promise.resolve(stepRun(actx, a)),
 });
 
 // --- homework.remindClass (two steps) ----------------------------------------------------------------------------------------
@@ -134,15 +136,15 @@ function readBack(a: SendArgs): Bi {
   return { vi: `${joinBi(parts, "; ").vi}.${when.vi}`, en: `${joinBi(parts, "; ").en}.${when.en}` };
 }
 
-function sendRun(actx: ActionCtx, a: SendArgs): Promise<ActionResult> {
+function sendRun(actx: ActionCtx, a: SendArgs): ActionResult {
   const ctx = needCtx(actx);
   const shadow = actx.mode === "shadow";
   const now = ctx.clock.now();
-  const at = sendTimeOf(ctx, now);
+  const at = familySendAt(ctx, now);
   const day = reminderDay(ctx, now);
   if (!claimClassReminder(ctx, a.classId, day, shadow, a.by, at ?? now)) {
     const done = classReminderOf(ctx, a.classId, day, shadow);
-    return Promise.resolve(biMessage({ vi: `{{Me}} đã nhắc lớp ${a.classId} lúc ${done ? hhmm(done.at) : ""} rồi ạ (mỗi lớp một lần một ngày).`, en: `I already reminded ${a.classId} at ${done ? hhmm(done.at) : ""} (once per class per day).` }));
+    return biMessage({ vi: `{{Me}} đã nhắc lớp ${a.classId} lúc ${done ? hhmm(done.at) : ""} rồi ạ (mỗi lớp một lần một ngày).`, en: `I already reminded ${a.classId} at ${done ? hhmm(done.at) : ""} (once per class per day).` });
   }
   // Checked again: the approval may come later than the read-back.
   const listed = new Map(a.students.map((x) => [x.studentId, x.assignmentIds]));
@@ -158,7 +160,7 @@ function sendRun(actx: ActionCtx, a: SendArgs): Promise<ActionResult> {
     : { vi: `Lớp ${a.classId} không còn bạn nào cần nhắc nên {{me}} chưa gửi gì.`, en: `Nobody in ${a.classId} needs a reminder any more, so I sent nothing.` };
   const when: Bi = at && sent.length > 0 ? { vi: ` Đang giờ im lặng nên tin đi lúc ${whenOf(at)}.`, en: ` It is quiet hours, so the messages go at ${whenOf(at)}.` } : { vi: "", en: "" };
   // After the person's "ok" the core sends them this reply in the thread they approved in.
-  return Promise.resolve(withTrial(actx, { vi: `${what.vi}${when.vi}`, en: `${what.en}${when.en}` }));
+  return withTrial(actx, { vi: `${what.vi}${when.vi}`, en: `${what.en}${when.en}` });
 }
 
 /** Step two, reached only through `homework.remindClass`: the person who asked confirms the read-back, then it is sent. */
@@ -173,7 +175,7 @@ const remindClassSendAction = defineAction({
   requiresApproval: (a) => ({ zaloIds: [a.by] }),
   describeVi: (a) => `${readBack(a).vi} Đúng không ạ?`,
   describeEn: (a) => `${readBack(a).en} Is that right?`,
-  run: sendRun,
+  run: (actx, a: SendArgs) => Promise.resolve(sendRun(actx, a)),
 });
 
 const remindArgs = z.object({ classId: zSaidClass, kind: zKind.optional(), nonce });
@@ -185,7 +187,7 @@ async function remindRun(actx: ActionCtx, a: RemindArgs): Promise<ActionResult> 
   if (r.kind !== "person") return {};
   const shadow = actx.mode === "shadow";
   const now = ctx.clock.now();
-  const at = sendTimeOf(ctx, now);
+  const at = familySendAt(ctx, now);
   const done = classReminderOf(ctx, a.classId, reminderDay(ctx, now), shadow);
   if (done) {
     return notDone({ vi: `{{Me}} nhắc lớp ${a.classId} lúc ${hhmm(done.at)} rồi ạ (mỗi lớp một lần một ngày).`, en: `I reminded ${a.classId} at ${hhmm(done.at)} already (once per class per day).` }, { why: "hôm nay đã nhắc lớp này rồi", keep: false, facts: { at: hhmm(done.at) } });
@@ -259,39 +261,37 @@ const remindClassAction = staffTool(defineAction({
 
 const studentArgs = z.object({ nonce });
 
-function remindStudentRun(actx: ActionCtx): Promise<ActionResult> {
+function remindStudent(actx: ActionCtx): ActionResult {
   const ctx = needCtx(actx);
   const r = actx.requester;
-  if (r.kind !== "person") return Promise.resolve({});
+  if (r.kind !== "person") return {};
   const child = ctx.pack.families.childOf(r.threadId);
   const staff = (classId: string): boolean => ctx.pack.people.isStaffOf(r.zaloId, classId);
   if (!child) {
     // Anyone but staff gets nothing; staff are told where it works.
-    if (!ctx.directory.rolesOf(r.zaloId).some((x) => MANAGEMENT_ROLES.has(x.role) || x.role === "gv" || x.role === "ta")) return Promise.resolve({});
-    return Promise.resolve(
-      biMessage({
+    if (!ctx.directory.rolesOf(r.zaloId).some((x) => MANAGEMENT_ROLES.has(x.role) || x.role === "gv" || x.role === "ta")) return {};
+    return biMessage({
         vi: "{{You}} muốn {{me}} nhắc bạn nào, lớp nào ạ? Trong nhóm riêng của gia đình thì {{me}} nhắc đúng bạn của nhóm đó.",
         en: "Whom shall I remind, in which class? In a family's own group I remind the student of that group.",
-      }),
-    );
+      });
   }
-  if (!staff(child.classId)) return Promise.resolve({});
+  if (!staff(child.classId)) return {};
   const now = ctx.clock.now();
   const shadow = actx.mode === "shadow";
   const m = openMissing(ctx, child.classId, now, { studentId: child.studentId })[0];
   const name = ctx.pack.students.get(child.studentId)?.name ?? "";
-  if (!m) return Promise.resolve(biMessage({ vi: `Dạ ${name} không còn thiếu bài nào trong tuần ạ.`, en: `${name} has nothing missing this week.` }));
+  if (!m) return biMessage({ vi: `Dạ ${name} không còn thiếu bài nào trong tuần ạ.`, en: `${name} has nothing missing this week.` });
   // Asked by the class's staff in the family's own group: the teacher's request is the decision, so a pause or an earlier
   // nudge does not hold it back; the same student is nudged this way once a day.
-  const day = vnDay(sendTimeOf(ctx, now) ?? now);
+  const day = vnDay(familySendAt(ctx, now) ?? now);
   const out = sendNudge(ctx, { studentId: m.studentId, name: m.name, classId: child.classId, items: m.items, key: `${FEATURE_ID}:student:${child.classId}:${isoWeekVn(now)}:${m.studentId}:${day}`, shadow, source: "student", by: r.zaloId });
-  if (out.ok && out.duplicate) return Promise.resolve(biMessage({ vi: `Dạ hôm nay {{me}} đã nhắc ${name} rồi ạ.`, en: `I already nudged ${name} today.` }));
+  if (out.ok && out.duplicate) return biMessage({ vi: `Dạ hôm nay {{me}} đã nhắc ${name} rồi ạ.`, en: `I already nudged ${name} today.` });
   if (!out.ok) {
-    return Promise.resolve(biMessage({ vi: `{{Me}} chưa gửi được: nhóm riêng của ${name} chưa rõ là nhóm nào hoặc đã tắt.`, en: `I could not send it: ${name}'s private group is unclear or switched off.` }));
+    return biMessage({ vi: `{{Me}} chưa gửi được: nhóm riêng của ${name} chưa rõ là nhóm nào hoặc đã tắt.`, en: `I could not send it: ${name}'s private group is unclear or switched off.` });
   }
-  if (out.at) return Promise.resolve(biMessage({ vi: `Dạ, ${whenOf(out.at)} {{me}} nhắc bạn ạ (đang giờ im lặng).`, en: `I will nudge them at ${whenOf(out.at)} (quiet hours now).` }));
+  if (out.at) return biMessage({ vi: `Dạ, ${whenOf(out.at)} {{me}} nhắc bạn ạ (đang giờ im lặng).`, en: `I will nudge them at ${whenOf(out.at)} (quiet hours now).` });
   // The nudge itself is the answer in the thread.
-  return Promise.resolve({});
+  return {};
 }
 
 /** "(in Minh's family group) Vinh nhắc bạn nộp bài nhé": the student of that group gets the nudge there, at once. */
@@ -314,7 +314,7 @@ const remindStudentAction = defineAction({
   addressedOnly: true,
   args: studentArgs,
   idempotencyKey: (a: z.infer<typeof studentArgs>) => a.nonce,
-  run: (actx: ActionCtx) => remindStudentRun(actx),
+  run: (actx: ActionCtx) => Promise.resolve(remindStudent(actx)),
 });
 
 // --- student.pause / student.resume ------------------------------------------------------------------------------------------
@@ -334,57 +334,51 @@ type ResumeArgs = z.infer<typeof resumeArgs>;
 /** The last day (yyyy-mm-dd) a person names ("27/12", "chủ nhật", "hết tuần"), or undefined. A day and month earlier than today is next year's. */
 export const lastDayOf = (text: string, today: string): string | undefined => readDate(text, today, { end: true, past: 0 });
 
-function pauseRun(actx: ActionCtx, a: PauseArgs): Promise<ActionResult> {
+function pauseRun(actx: ActionCtx, a: PauseArgs): ActionResult {
   const ctx = needCtx(actx);
-  const r = actx.requester;
   const who = findStudent(ctx, a.classId, a.student);
-  if (!who.ok) return Promise.resolve(who.result);
-  const found = { studentId: who.student.id, name: who.student.name };
-  const by = r.kind === "person" ? r.zaloId : r.kind;
+  if (!who.ok) return who.result;
+  const { id, name } = who.student;
+  const by = byOf(actx);
   const again: Bi = { vi: "Bạn đi học lại thì {{you}} báo {{me}} một câu, {{me}} nhắc bài tiếp.", en: "Tell me when they are back and I will remind them again." };
   if (a.until === undefined || a.until.trim() === "") {
     // Sick: nobody knows until when. Only a teacher's word ends it.
-    const said: Bi = { vi: `tạm dừng nhắc bài cho ${found.name} (lớp ${a.classId}) cho đến khi bạn đi học lại`, en: `paused homework reminders for ${found.name} (${a.classId}) until they are back` };
-    if (actx.mode === "shadow") return Promise.resolve(withTrial(actx, { vi: `Chưa ${said.vi}.`, en: `Not ${said.en}.` }));
-    ctx.pack.families.pauseUntilBack(found.studentId, by, "student.pause");
-    return Promise.resolve(biMessage({ vi: `Đã ${said.vi}. ${again.vi}`, en: `Done: ${said.en}. ${again.en}` }));
+    const said: Bi = { vi: `tạm dừng nhắc bài cho ${name} (lớp ${a.classId}) cho đến khi bạn đi học lại`, en: `paused homework reminders for ${name} (${a.classId}) until they are back` };
+    if (actx.mode === "shadow") return withTrial(actx, { vi: `Chưa ${said.vi}.`, en: `Not ${said.en}.` });
+    ctx.pack.families.pauseUntilBack(id, by, "student.pause");
+    return biMessage({ vi: `Đã ${said.vi}. ${again.vi}`, en: `Done: ${said.en}. ${again.en}` });
   }
   const today = vnDay(ctx.clock.now());
   const last = lastDayOf(a.until, today);
   if (last === undefined || last < today || last > addDays(today, 60)) {
-    return Promise.resolve(
-      notDone({ vi: `Dừng nhắc ${found.name} đến hôm nào ạ?`, en: `Until which day shall I stop reminding ${found.name}?` }, { why: `chưa rõ ngày “${a.until}”, hoặc xa hơn 60 ngày`, need: "ngày cuối (trong 60 ngày tới), hoặc để đến khi bạn đi học lại" }),
-    );
+    return notDone({ vi: `Dừng nhắc ${name} đến hôm nào ạ?`, en: `Until which day shall I stop reminding ${name}?` }, { why: `chưa rõ ngày “${a.until}”, hoặc xa hơn 60 ngày`, need: "ngày cuối (trong 60 ngày tới), hoặc để đến khi bạn đi học lại" });
   }
   const until = atTime(addDays(last, 1), "00:00");
   const d = dayText(new Date(until.getTime() - 60_000));
-  const said: Bi = { vi: `tạm dừng nhắc bài cho ${found.name} (lớp ${a.classId}) đến hết ${d.vi}`, en: `paused homework reminders for ${found.name} (${a.classId}) to the end of ${d.en}` };
-  if (actx.mode === "shadow") return Promise.resolve(withTrial(actx, { vi: `Chưa ${said.vi}.`, en: `Not ${said.en}.` }));
+  const said: Bi = { vi: `tạm dừng nhắc bài cho ${name} (lớp ${a.classId}) đến hết ${d.vi}`, en: `paused homework reminders for ${name} (${a.classId}) to the end of ${d.en}` };
+  if (actx.mode === "shadow") return withTrial(actx, { vi: `Chưa ${said.vi}.`, en: `Not ${said.en}.` });
   // A day a teacher names replaces a pause that had no end.
-  if (ctx.pack.families.pausedUntil(found.studentId)?.getTime() === NO_END.getTime()) ctx.pack.families.resume(found.studentId, by);
-  ctx.pack.families.pause(found.studentId, until, by, "student.pause");
-  const kept = ctx.pack.families.pausedUntil(found.studentId);
+  if (ctx.pack.families.pausedUntil(id)?.getTime() === NO_END.getTime()) ctx.pack.families.resume(id, by);
+  ctx.pack.families.pause(id, until, by, "student.pause");
+  const kept = ctx.pack.families.pausedUntil(id);
   const longer = kept !== undefined && kept.getTime() > until.getTime();
-  return Promise.resolve(
-    biMessage({
+  return biMessage({
       vi: `Đã ${said.vi}${longer ? ` (bạn đang được tạm dừng lâu hơn, đến ${whenOf(kept)}, nên giữ nguyên)` : ""}. ${again.vi}`,
       en: `Done: ${said.en}${longer ? ` (a longer pause, to ${whenOf(kept)}, was already running and is kept)` : ""}. ${again.en}`,
-    }),
-  );
+    });
 }
 
-function resumeRun(actx: ActionCtx, a: ResumeArgs): Promise<ActionResult> {
+function resumeRun(actx: ActionCtx, a: ResumeArgs): ActionResult {
   const ctx = needCtx(actx);
-  const r = actx.requester;
   const who = findStudent(ctx, a.classId, a.student);
-  if (!who.ok) return Promise.resolve(who.result);
-  const found = { studentId: who.student.id, name: who.student.name };
-  if (ctx.pack.families.pausedUntil(found.studentId) === undefined) {
-    return Promise.resolve(biMessage({ vi: `{{Me}} vẫn đang nhắc bài cho ${found.name} (lớp ${a.classId}) như thường ạ.`, en: `Reminders for ${found.name} (${a.classId}) are not paused.` }));
+  if (!who.ok) return who.result;
+  const { id, name } = who.student;
+  if (ctx.pack.families.pausedUntil(id) === undefined) {
+    return biMessage({ vi: `{{Me}} vẫn đang nhắc bài cho ${name} (lớp ${a.classId}) như thường ạ.`, en: `Reminders for ${name} (${a.classId}) are not paused.` });
   }
-  if (actx.mode === "shadow") return Promise.resolve(withTrial(actx, { vi: `Chưa nhắc bài lại cho ${found.name} (lớp ${a.classId}).`, en: `Reminders for ${found.name} (${a.classId}) were not resumed.` }));
-  ctx.pack.families.back(found.studentId, a.classId, r.kind === "person" ? r.zaloId : r.kind);
-  return Promise.resolve(biMessage({ vi: `Dạ {{me}} nhắc bài lại cho ${found.name} (lớp ${a.classId}) từ lần tới ạ.`, en: `Thank you. I will remind ${found.name} (${a.classId}) again from the next time.` }));
+  if (actx.mode === "shadow") return withTrial(actx, { vi: `Chưa nhắc bài lại cho ${name} (lớp ${a.classId}).`, en: `Reminders for ${name} (${a.classId}) were not resumed.` });
+  ctx.pack.families.back(id, a.classId, byOf(actx));
+  return biMessage({ vi: `Dạ {{me}} nhắc bài lại cho ${name} (lớp ${a.classId}) từ lần tới ạ.`, en: `Thank you. I will remind ${name} (${a.classId}) again from the next time.` });
 }
 
 export const pauseAction = staffTool(defineAction({
@@ -409,7 +403,7 @@ export const pauseAction = staffTool(defineAction({
   idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
   describeVi: (a) => `Tạm dừng nhắc bài cho ${a.student} (lớp ${a.classId})${a.until ? ` đến hết ${a.until}` : " cho đến khi bạn đi học lại"}`,
   describeEn: (a) => `Pause homework nudges for ${a.student} (${a.classId})${a.until ? ` to the end of ${a.until}` : " until they are back"}`,
-  run: pauseRun,
+  run: (actx, a: PauseArgs) => Promise.resolve(pauseRun(actx, a)),
 }));
 
 const resumeAction = staffTool(defineAction({
@@ -434,7 +428,7 @@ const resumeAction = staffTool(defineAction({
   idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
   describeVi: (a) => `Bỏ tạm dừng nhắc bài cho ${a.student} (lớp ${a.classId})`,
   describeEn: (a) => `Resume homework nudges for ${a.student} (${a.classId})`,
-  run: resumeRun,
+  run: (actx, a: ResumeArgs) => Promise.resolve(resumeRun(actx, a)),
 }));
 
 export const nudgesActions: AnyActionDef[] = [stepAction, remindClassAction, remindClassSendAction, remindStudentAction, pauseAction, resumeAction];

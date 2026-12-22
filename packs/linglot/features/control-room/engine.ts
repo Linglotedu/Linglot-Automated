@@ -1,6 +1,7 @@
 import { biMessage, biText, canFinishBeforeQuiet, foldVi, same, vnDate, vnParts, type ActionCtx, type Bi, type ActionResult, type ActionView, type FeatureCtx, type GroupRecord, type Mode, type OutboxSettings, type Requester } from "@linglot/core";
 import { normalClassId } from "../../src/class-id.js";
 import { accuracyLine } from "../../src/domain/accuracy.js";
+import { vnDay } from "../../src/domain/calendar.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { ControlRoomSettings } from "./settings.js";
@@ -26,6 +27,10 @@ const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const settingsOf = (ctx: Ctx): ControlRoomSettings => ctx.settings.get<ControlRoomSettings>();
+export const needCtx = (c: { feature?: unknown }): Ctx => {
+  if (!c.feature) throw new Error("The action ran without its feature context");
+  return c.feature as Ctx;
+};
 
 // --- texts that are not templates (both languages) ----------------------------------------------------------------------
 
@@ -61,24 +66,17 @@ export const render = (ctx: Ctx, name: string, data: Record<string, unknown>): B
 
 // --- small helpers --------------------------------------------------------------------------------------------------
 
-/** "2026-12-21" on the Vietnam calendar. */
-export function vnDay(d: Date): string {
+/** Midnight in Vietnam, `plus` days from the day of `d`. */
+const dayStart = (d: Date, plus = 0): Date => {
   const p = vnParts(d);
-  return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
-}
-
-const dayStart = (d: Date): Date => {
-  const p = vnParts(d);
-  return vnDate(p.y, p.m, p.d);
+  return vnDate(p.y, p.m, p.d + plus);
 };
-const addDays = (d: Date, n: number): Date => {
-  const p = vnParts(d);
-  return vnDate(p.y, p.m, p.d + n);
-};
-const dayMonth = (d: Date): string => {
-  const p = vnParts(d);
-  return `${String(p.d).padStart(2, "0")}/${String(p.m).padStart(2, "0")}`;
-};
+const pad2 = (n: number): string => String(n).padStart(2, "0");
+const dayMonth = (d: Date): string => `${pad2(vnParts(d).d)}/${pad2(vnParts(d).m)}`;
+const hhmm = (d: Date): string => `${pad2(vnParts(d).hh)}:${pad2(vnParts(d).mm)}`;
+/** "14:05 21/12" in Vietnam time. */
+const timeDay = (d: Date): string => `${hhmm(d)} ${dayMonth(d)}`;
+const cutText = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
 export function getState(ctx: Ctx, key: string): string | undefined {
   return (ctx.db.prepare("SELECT value FROM f_control_room_state WHERE key = ?").get(key) as { value: string } | undefined)?.value;
@@ -97,6 +95,7 @@ const FEATURE_NAMES: Record<string, Bi> = {
 const featureName = (id: string): Bi => FEATURE_NAMES[id] ?? same(id);
 /** "sổ nhóm Zalo: 30 tin" / "group registry: 30 messages". */
 const countLine = (name: Bi, n: number): Bi => ({ vi: `${name.vi}: ${n} tin`, en: `${name.en}: ${n} message${n === 1 ? "" : "s"}` });
+const featureLines = (counts: Iterable<[string, number]>): Bi[] => [...counts].sort((a, b) => b[1] - a[1]).map(([f, n]) => countLine(featureName(f), n));
 
 // --- where a command may be given, and how it is answered -------------------------------------------------------------
 
@@ -152,12 +151,6 @@ function healthLine(ctx: Ctx): { state: Bi; zalo: Bi; version: string; queued: n
   };
 }
 
-/** "14:05 21/12" in Vietnam time. */
-const timeDay = (d: Date): string => {
-  const p = vnParts(d);
-  return `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")} ${dayMonth(d)}`;
-};
-
 /** The status line while sending is stopped, or empty. */
 function stoppedLine(ctx: Ctx): Bi {
   const s = ctx.pack.sendingStopped();
@@ -197,7 +190,7 @@ export const statusText = (ctx: Ctx): Bi => {
   const now = ctx.clock.now();
   const trial = settingsOf(ctx).broadcastTargets === "test-only" ? TRIAL_NOTE : same("");
   return render(ctx, "status", {
-    ...healthLine(ctx), trial, stopped: stoppedLine(ctx), waiting: waitingLines(ctx), sentToday: sentBetween(ctx, dayStart(now), addDays(now, 1)).total,
+    ...healthLine(ctx), trial, stopped: stoppedLine(ctx), waiting: waitingLines(ctx), sentToday: sentBetween(ctx, dayStart(now), dayStart(now, 1)).total,
   });
 };
 
@@ -261,13 +254,13 @@ function sentBetween(ctx: Ctx, from: Date, to: Date): { total: number; rows: Sen
 
 export function sentTodayText(ctx: Ctx, classId: string | undefined): Bi {
   const now = ctx.clock.now();
-  const { total, rows } = sentBetween(ctx, dayStart(now), addDays(now, 1));
+  const { total, rows } = sentBetween(ctx, dayStart(now), dayStart(now, 1));
+  const day = dayMonth(now);
   if (classId !== undefined) {
     const perGroup = new Map<string, number>();
     for (const r of rows) if (ctx.directory.group(r.thread_id)?.classId === classId) perGroup.set(r.thread_id, (perGroup.get(r.thread_id) ?? 0) + r.n);
     const classTotal = [...perGroup.values()].reduce((s, n) => s + n, 0);
     const lines = [...perGroup].map(([id, n]) => countLine(groupName(ctx, id), n));
-    const day = dayMonth(now);
     return render(ctx, "sent-today", {
       head: classTotal === 0
         ? { vi: `Hôm nay (${day}) chưa có tin nào gửi tới các nhóm lớp ${classId}.`, en: `Today (${day}) no message has gone to the groups of class ${classId}.` }
@@ -277,8 +270,7 @@ export function sentTodayText(ctx: Ctx, classId: string | undefined): Bi {
   }
   const perFeature = new Map<string, number>();
   for (const r of rows) perFeature.set(r.feature, (perFeature.get(r.feature) ?? 0) + r.n);
-  const lines = [...perFeature].sort((a, b) => b[1] - a[1]).map(([f, n]) => countLine(featureName(f), n));
-  const day = dayMonth(now);
+  const lines = featureLines(perFeature);
   return render(ctx, "sent-today", {
     head: total === 0
       ? { vi: `Hôm nay (${day}) {{me}} chưa gửi tin nào.`, en: `Today (${day}) I have not sent anything yet.` }
@@ -451,6 +443,12 @@ function heldRefusal(ctx: Ctx, j: BroadcastJob): Bi | undefined {
   return undefined;
 }
 
+/** Deletes a held broadcast and tells those who wait for it why it will not go out. */
+function dropHeld(ctx: Ctx, nonce: string, where: ReplyTo[], reason: Bi, key: "drop" | "restored"): void {
+  ctx.db.prepare("DELETE FROM f_control_room_held WHERE nonce = ?").run(nonce);
+  for (const w of where) ctx.send({ ...w, ...biText(render(ctx, "broadcast-held-refused", { reason })) }, { idempotencyKey: `control-held-${key}:${nonce}:${w.threadId}` });
+}
+
 /**
  * After a restore: a held broadcast that was due before the restore may already have been started (the backup is older
  * than its release), so it is dropped, never started again, and the group is told. Returns how many were dropped.
@@ -461,11 +459,7 @@ export function dropDueHeldAfterRestore(ctx: Ctx, now: Date): number {
     vi: "máy vừa được khôi phục từ bản sao lưu và tin này đã tới giờ gửi, nên có thể đã được gửi rồi; xem trong nhóm, nếu chưa có thì gửi lại bằng lệnh",
     en: "the machine was just restored from a backup and this message was already due, so it may have gone out; check the groups, and send it again with the command if it has not",
   };
-  for (const r of rows) {
-    ctx.db.prepare("DELETE FROM f_control_room_held WHERE nonce = ?").run(r.nonce);
-    const j = JSON.parse(r.payload) as BroadcastJob;
-    for (const w of j.where ?? []) ctx.send({ ...w, ...biText(render(ctx, "broadcast-held-refused", { reason })) }, { idempotencyKey: `control-held-restored:${r.nonce}:${w.threadId}` });
-  }
+  for (const r of rows) dropHeld(ctx, r.nonce, (JSON.parse(r.payload) as BroadcastJob).where ?? [], reason, "restored");
   return rows.length;
 }
 
@@ -482,10 +476,7 @@ export function releaseHeld(ctx: Ctx): void {
     const j = JSON.parse(r.payload) as BroadcastJob;
     const due = new Date(r.release_at).getTime() <= now.getTime();
     const expired = now.getTime() - new Date(r.release_at).getTime() > HELD_EXPIRY_MS;
-    const drop = (reason: Bi): void => {
-      ctx.db.prepare("DELETE FROM f_control_room_held WHERE nonce = ?").run(r.nonce);
-      for (const w of j.where) ctx.send({ ...w, ...biText(render(ctx, "broadcast-held-refused", { reason })) }, { idempotencyKey: `control-held-drop:${r.nonce}:${w.threadId}` });
-    };
+    const drop = (reason: Bi): void => dropHeld(ctx, r.nonce, j.where, reason, "drop");
     if (expired) {
       drop({ vi: "đã quá hạn, tin không còn được gửi nữa", en: "it is past its time, so it will not be sent any more" });
       continue;
@@ -548,8 +539,9 @@ export function reportProgress(ctx: Ctx): void {
       state = ctx.pack.broadcasts.state(row.broadcast_id);
     } catch (err) {
       ctx.log.warn({ broadcastId: row.broadcast_id, err: msgOf(err) }, "broadcast progress unreadable");
-      if (row.failures + 1 >= MAX_PROGRESS_FAILURES) {
-        ctx.db.prepare("UPDATE f_control_room_broadcasts SET failures = failures + 1, done_sent = 1 WHERE broadcast_id = ?").run(row.broadcast_id);
+      const giveUp = row.failures + 1 >= MAX_PROGRESS_FAILURES;
+      ctx.db.prepare(`UPDATE f_control_room_broadcasts SET failures = failures + 1${giveUp ? ", done_sent = 1" : ""} WHERE broadcast_id = ?`).run(row.broadcast_id);
+      if (giveUp) {
         ctx.log.warn({ broadcastId: row.broadcast_id }, "broadcast progress closed after repeated failures");
         ctx.pack.alert({
           level: "warn", key: `control-room-progress:${row.broadcast_id}`, titleVi: "Không theo dõi được một đợt gửi tin",
@@ -557,8 +549,6 @@ export function reportProgress(ctx: Ctx): void {
           titleEn: "A broadcast could not be followed",
           detailEn: "Linglot could not read the progress of a broadcast after several tries, so it stopped reporting on it. The messages still go out as usual; see the dashboard, Maintenance, if needed.",
         });
-      } else {
-        ctx.db.prepare("UPDATE f_control_room_broadcasts SET failures = failures + 1 WHERE broadcast_id = ?").run(row.broadcast_id);
       }
       continue;
     }
@@ -616,7 +606,7 @@ export async function noteJoiners(ctx: Ctx, ids: string[]): Promise<void> {
   ctx.log.info({ count: fresh.length }, "new member(s) in the control room; no role granted");
 }
 
-// --- the Phase 1 lines of the morning message ------------------------------------------------------------------------------------
+// --- the sections of the morning message ------------------------------------------------------------------------------------
 
 const DIGEST_SECTION_LINES = 8;
 const DIGEST_LINE_CHARS = 220;
@@ -625,19 +615,9 @@ const SHEET_QUEUE_MS = 3_600_000;
 const SKIPPED_LOOKBACK_DAYS = 3;
 const MAX_REPORTED_STEPS = 200;
 const SKIPPED_STATE = "skipped_reported";
-const pad2 = (n: number): string => String(n).padStart(2, "0");
-const hhmm = (d: Date): string => {
-  const p = vnParts(d);
-  return `${pad2(p.hh)}:${pad2(p.mm)}`;
-};
-const ddmm = (d: Date): string => dayMonth(d);
-const cutText = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
-
-/** At most `DIGEST_SECTION_LINES` lines, then one line saying how many more there are. */
-function capLines(lines: Bi[]): Bi[] {
-  if (lines.length <= DIGEST_SECTION_LINES) return lines;
-  const more = lines.length - DIGEST_SECTION_LINES;
-  return [...lines.slice(0, DIGEST_SECTION_LINES), { vi: `… và ${more} dòng khác`, en: `… and ${more} more` }];
+/** At most `max` lines, then one line saying how many more there are. */
+function capLines(lines: Bi[], max = DIGEST_SECTION_LINES, more = (n: number): Bi => ({ vi: `… và ${n} dòng khác`, en: `… and ${n} more` })): Bi[] {
+  return lines.length <= max ? lines : [...lines.slice(0, max), more(lines.length - max)];
 }
 
 /** Keeps the lines of one class together (sorted by class id; the order inside a class stays as given). */
@@ -700,7 +680,7 @@ const REASON_CHARS = 120;
 
 /**
  * Late work received yesterday, with the reason the family gave (their words, cut short), for the GV's decision whether to
- * count it on time (scenarios §8.B). Facts only; a student without a reason is said to have none.
+ * count it on time. Facts only; a student without a reason is said to have none.
  */
 function lateWorkLines(ctx: Ctx, from: Date, to: Date): Bi[] {
   const lines: { classId: string; text: Bi }[] = [];
@@ -714,7 +694,7 @@ function lateWorkLines(ctx: Ctx, from: Date, to: Date): Bi[] {
       .filter((n) => REASON_KINDS.has(n.kind) && n.at.getTime() <= s.receivedAt.getTime() && n.at.getTime() < to.getTime())
       .at(-1);
     const why: Bi = reason ? { vi: `lý do gia đình báo: “${cutText(reason.text, REASON_CHARS)}”`, en: `reason the family gave: “${cutText(reason.text, REASON_CHARS)}”` } : { vi: "chưa có lý do", en: "no reason given" };
-    const at = `${hhmm(s.receivedAt)} ${ddmm(s.receivedAt)}`;
+    const at = `${hhmm(s.receivedAt)} ${dayMonth(s.receivedAt)}`;
     lines.push({ classId: s.classId, text: { vi: `${name} nộp muộn ${what.vi} (${at}); ${why.vi}`, en: `${name} handed in ${what.en} late (${at}); ${why.en}` } });
   }
   return byClass(lines).map((l) => withClass(l.classId, l.text));
@@ -739,26 +719,25 @@ async function digestNames(ctx: Ctx, classIds: string[]): Promise<Map<string, st
 }
 
 /**
- * Monday: grading's accuracy per level (Phase 3, Task 9): the GV's agreement over four weeks and the eval set. Only levels with approved work in the last four weeks or an eval result; nothing
- * while grading is off.
+ * Monday: grading's accuracy per level: the GV's agreement over four weeks and the eval set. Only levels with approved
+ * work in the last four weeks or an eval result; nothing while grading is off.
  */
 function gradingLines(ctx: Ctx): Bi[] {
   if (ctx.pack.modeOf("grading") === "off") return [];
   const acc = ctx.pack.accuracy.levels();
-  // Only levels with something to report: work approved in the last four weeks, or an eval-set result.
   const levels = new Set<string>([...acc.map((a) => a.level), ...ctx.pack.accuracy.evals.all().map((r) => r.level)].filter((l) => l !== "?"));
   return [...levels].sort().map((l) => accuracyLine(l, acc.find((a) => a.level === l), ctx.pack.accuracy.evals.of(l)));
 }
 
-type Phase1Lines = { todayLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; teacherGroupLines: Bi[]; unansweredLines: Bi[]; lateWorkLines: Bi[]; gradingLines: Bi[] };
+type SectionLines = { todayLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; teacherGroupLines: Bi[]; unansweredLines: Bi[]; lateWorkLines: Bi[]; gradingLines: Bi[] };
 
 /** The sections, and the keys of the skipped steps they name (they are marked as told once the message is really sent). */
-type Phase1 = { lines: Phase1Lines; skippedKeys: string[] };
+type Sections = { lines: SectionLines; skippedKeys: string[] };
 
-/** The sections added in Phase 1, each empty (and then left out of the message) when there is nothing to say. */
-async function phase1Lines(ctx: Ctx, now: Date): Promise<Phase1> {
+/** The sections, each empty (and then left out of the message) when there is nothing to say. */
+async function sectionLines(ctx: Ctx, now: Date): Promise<Sections> {
   const today = dayStart(now);
-  const yesterday = addDays(today, -1);
+  const yesterday = dayStart(today, -1);
   const sessions = ctx.pack.calendar.today(now);
   const unreachable = ctx.pack.people.unreachable();
   const unanswered = ctx.pack.unansweredBetween(yesterday, today);
@@ -780,10 +759,10 @@ async function phase1Lines(ctx: Ctx, now: Date): Promise<Phase1> {
     return withClass(f.classId, { vi: line(vi, "nháp"), en: line(en, "draft") });
   });
   const told = new Set(JSON.parse(getState(ctx, SKIPPED_STATE) ?? "[]") as string[]);
-  const skipped = byClass(ctx.pack.steps.skippedSince(addDays(today, -SKIPPED_LOOKBACK_DAYS)).filter((s) => s.dueAt.getTime() < today.getTime() && !told.has(`${s.feature}:${s.key}`))).slice(0, DIGEST_SECTION_LINES);
+  const skipped = byClass(ctx.pack.steps.skippedSince(dayStart(today, -SKIPPED_LOOKBACK_DAYS)).filter((s) => s.dueAt.getTime() < today.getTime() && !told.has(`${s.feature}:${s.key}`))).slice(0, DIGEST_SECTION_LINES);
   const skippedLines = skipped.map((s): Bi => {
     const label = STEP_LABELS[s.step] ?? same(s.step);
-    const at = { vi: `${hhmm(s.dueAt)} ${ddmm(s.dueAt)}`, en: `${hhmm(s.dueAt)} on ${ddmm(s.dueAt)}` };
+    const at = { vi: `${hhmm(s.dueAt)} ${dayMonth(s.dueAt)}`, en: `${hhmm(s.dueAt)} on ${dayMonth(s.dueAt)}` };
     return withClass(s.classId, { vi: `${label.vi}, đáng lẽ lúc ${at.vi}`, en: `${label.en}, due at ${at.en}` });
   });
   const sheetLines = [
@@ -791,13 +770,13 @@ async function phase1Lines(ctx: Ctx, now: Date): Promise<Phase1> {
     ...ctx.pack.sheets
       .pending()
       .filter((w) => now.getTime() - w.createdAt.getTime() > SHEET_QUEUE_MS)
-      .map((w): Bi => withClass(w.classId, { vi: `tab “${w.tab}” (${w.header}) chưa ghi được từ ${hhmm(w.createdAt)} ${ddmm(w.createdAt)}`, en: `tab “${w.tab}” (${w.header}) could not be written since ${hhmm(w.createdAt)} on ${ddmm(w.createdAt)}` })),
+      .map((w): Bi => withClass(w.classId, { vi: `tab “${w.tab}” (${w.header}) chưa ghi được từ ${hhmm(w.createdAt)} ${dayMonth(w.createdAt)}`, en: `tab “${w.tab}” (${w.header}) could not be written since ${hhmm(w.createdAt)} on ${dayMonth(w.createdAt)}` })),
   ];
   const unreachableLines = unreachable.map((u): Bi => {
     const who = nameOf(u.personId) ?? u.personId;
-    return { vi: `${who} (từ ${ddmm(u.since)})`, en: `${who} (since ${ddmm(u.since)})` };
+    return { vi: `${who} (từ ${dayMonth(u.since)})`, en: `${who} (since ${dayMonth(u.since)})` };
   });
-  // Facts per GV: how many parent messages waited for a person too long yesterday (feature architecture §4.7).
+  // Facts per GV: how many parent messages waited for a person too long yesterday.
   const unansweredLines = byClass(unanswered).map((u): Bi => {
     const gv = nameOf(u.gvId);
     const who = gv === undefined ? "" : ` (GV ${gv})`;
@@ -838,35 +817,27 @@ export async function sendDigest(ctx: Ctx): Promise<"sent" | "held" | "draft" | 
   }
   const now = ctx.clock.now();
   const today = dayStart(now);
-  const yesterday = addDays(today, -1);
+  const yesterday = dayStart(today, -1);
   const drafts = ctx.pack.drafts.summaryForDay(yesterday).byFeature;
-  const draftLines = Object.entries(drafts).sort((a, b) => b[1] - a[1]).map(([f, n]) => countLine(featureName(f), n));
+  const draftLines = featureLines(Object.entries(drafts));
   const draftTotal = Object.values(drafts).reduce((s, n) => s + n, 0);
   const recent = ctx.pack.alerts.digestItems(new Date(now.getTime() - DIGEST_LOOKBACK_MS));
   const critical = recent.filter((a) => a.level === "critical" && now.getTime() - a.at.getTime() <= DIGEST_CRITICAL_MS);
   // Critical first, so the 8-line cap never pushes them out.
   const alertRows = [...critical, ...recent.filter((a) => DIGEST_LEVELS.has(a.level))];
-  const cut = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
-  const seen = new Set<string>();
-  const titles: Bi[] = [];
+  const titles = new Map<string, Bi>();
   for (const a of alertRows) {
     const serious = a.level === "critical";
-    const vi = `${serious ? "Nghiêm trọng: " : ""}${cut(a.titleVi, DIGEST_TITLE_CHARS)}`;
-    if (seen.has(vi)) continue;
-    seen.add(vi);
-    titles.push({ vi, en: `${serious ? "Serious: " : ""}${cut(a.titleEn, DIGEST_TITLE_CHARS)}` });
+    const vi = `${serious ? "Nghiêm trọng: " : ""}${cutText(a.titleVi, DIGEST_TITLE_CHARS)}`;
+    if (!titles.has(vi)) titles.set(vi, { vi, en: `${serious ? "Serious: " : ""}${cutText(a.titleEn, DIGEST_TITLE_CHARS)}` });
   }
-  const alertLines = titles.slice(0, DIGEST_ALERT_LINES);
-  const moreAlerts = titles.length - alertLines.length;
-  if (moreAlerts > 0) alertLines.push({ vi: `… và ${moreAlerts} cảnh báo khác`, en: `… and ${moreAlerts} more alert${moreAlerts === 1 ? "" : "s"}` });
+  const alertLines = capLines([...titles.values()], DIGEST_ALERT_LINES, (n) => ({ vi: `… và ${n} cảnh báo khác`, en: `… and ${n} more alert${n === 1 ? "" : "s"}` }));
   const joiners = JSON.parse(getState(ctx, "new_members") ?? "[]") as Joiner[];
-  const joinerLines: Bi[] = joiners.slice(0, DIGEST_JOINER_LINES).map((j) => same(cut(j.name, 60)));
-  const moreJoiners = joiners.length - joinerLines.length;
-  if (moreJoiners > 0) joinerLines.push({ vi: `… và ${moreJoiners} người khác`, en: `… and ${moreJoiners} more` });
+  const joinerLines = capLines(joiners.map((j) => same(cutText(j.name, 60))), DIGEST_JOINER_LINES, (n) => ({ vi: `… và ${n} người khác`, en: `… and ${n} more` }));
   const h = healthLine(ctx);
-  const phase1 = await phase1Lines(ctx, now);
+  const sections = await sectionLines(ctx, now);
   const text = render(ctx, "digest", {
-    ...phase1.lines,
+    ...sections.lines,
     date: dayMonth(now),
     state: h.state,
     zalo: h.zalo,
@@ -886,9 +857,9 @@ export async function sendDigest(ctx: Ctx): Promise<"sent" | "held" | "draft" | 
   // What the message reported is done with; in shadow it was only a draft, so it stays for the real one.
   ctx.pack.alerts.markDigested(alertRows.map((a) => a.id));
   if (joiners.length > 0) setState(ctx, "new_members", "[]");
-  if (phase1.skippedKeys.length > 0) {
+  if (sections.skippedKeys.length > 0) {
     const told = JSON.parse(getState(ctx, SKIPPED_STATE) ?? "[]") as string[];
-    setState(ctx, SKIPPED_STATE, JSON.stringify([...told, ...phase1.skippedKeys].slice(-MAX_REPORTED_STEPS)));
+    setState(ctx, SKIPPED_STATE, JSON.stringify([...told, ...sections.skippedKeys].slice(-MAX_REPORTED_STEPS)));
   }
   return "sent";
 }

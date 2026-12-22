@@ -1,11 +1,11 @@
 import { fileURLToPath } from "node:url";
 import type { Clock } from "../time/clock.js";
 import type { Archive } from "../archive/archive.js";
-import type { IncomingEvent, OutgoingMessage } from "../channel/channel.js";
+import type { AttachmentRef, IncomingEvent, OutgoingMessage } from "../channel/channel.js";
 import type { CommandBus } from "../commands/bus.js";
 import type { IntentInfo } from "../commands/intent.js";
 import type { ActionInfo, ActionResult, ActionSummary, Mode } from "../commands/types.js";
-import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank, type Reach } from "../commands/access.js";
+import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank } from "../commands/access.js";
 import { FAMILY_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
 import { Addressees } from "../conversation/addressee.js";
 import { attachmentNote, HISTORY_LINES, photosOf, ThreadMemory, type Line } from "../conversation/memory.js";
@@ -32,6 +32,7 @@ import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
 import type { OutboxSettings } from "../outbox/settings.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import { vnParts } from "../time/vn-time.js";
+import { TIMED_OUT, within } from "../time/within.js";
 import { FAMILY_REPLY_KINDS, mayAnswerIn, type ArchiveSettings, type PipelineSettings, type QaSettings } from "./settings.js";
 import { leadingName, relevance, stripLeadingName, threadClassOf, type Pinned, type ThreadClass } from "./relevance.js";
 
@@ -46,8 +47,6 @@ type PipelineDeps = {
     /** An approval this message is about whose answer is no plain yes or no, and how it is carried out once judged a yes. */
     unsettled?(e: IncomingEvent, toHim: boolean): { id: string; code: string; asked: string } | undefined;
     settle?(id: string, e: IncomingEvent): void;
-    /** True when an approval or question in this thread waits for an answer this person may give (it then wins). */
-    openFor?(threadId: string, senderId: string): boolean;
   };
   commands: Pick<CommandBus, "run" | "summaries">;
   /**
@@ -69,7 +68,7 @@ type PipelineDeps = {
   /** The bot's own Zalo id (the channel's account). */
   meId: () => string | undefined;
   pinned: () => Pinned;
-  /** The conversation (conversation/turn.ts): every message for the account that is no exact command. Without it only the rules apply. */
+  /** The conversation (conversation/turn.ts), which reads every message for the account. */
   conversation?: Pick<Conversation, "turn" | "enabled">;
   /** What the conversation reads about an action: the bus's `info` and its name. */
   describe?: { action(id: string): ActionInfo | undefined; intent(id: string): IntentInfo | undefined };
@@ -116,8 +115,6 @@ export function renderCore(name: string, data: Record<string, unknown>, template
   };
   return { vi: one("vi"), en: one("en") };
 }
-
-const TIMED_OUT = Symbol("timed out");
 
 /** A message from the person he last answered here, this soon after, continues the conversation without a tag. */
 const FOLLOW_UP_MS = 5 * 60_000;
@@ -168,10 +165,6 @@ const LINK = /(https?:\/\/|www\.)/iu;
 
 const WAIT_MINUTES = 10;
 
-/**
- * A command waiting for its yes, by thread and sender. `interrupted`: someone else wrote in the thread since, so a bare
- * "ok" may be meant for them and only an explicit yes counts.
- */
 /** "#lỗi …": a colleague says he did something wrong. Told by the word alone, so it is heard also when the AI is not there. */
 const FAULT = /(?:^|\s)#\s?loi(?![\p{L}\p{N}])/u;
 
@@ -181,11 +174,24 @@ const SEEN_AS_IS = /^image\/(?:jpeg|png|webp|gif)$/u;
 /** He asked for a picture or a file ("gửi lại giúp em nhé", "chụp ảnh rõ"): one that comes on its own is his answer. */
 const WANTS_FILE = /\b(?:gui (?:lai|anh|file|tep|bai|vao|giup|cho|em)|chup)\b/u;
 
+/**
+ * A command waiting for its yes, by thread and sender. `interrupted`: someone else wrote in the thread since, so a bare
+ * "ok" may be meant for them and only an explicit yes counts.
+ */
 type PendingCommand = { asked?: string; action: string; args: unknown; until: number; interrupted?: boolean; interruptedBy?: string; /** Whose command it is, when a colleague answers for them. */ by?: string; /** An approval (workflows/ask.ts) instead of a command. */ approval?: string };
+
+/** The key of what is kept per person in a thread. */
+const keyOf = (threadId: string, senderId: string): string => `${threadId}\u0000${senderId}`;
 
 /** How a message reached the account: straight to it, by a name that may mean the city, after his own answer, or as a family's question. */
 type AddressMode = "direct" | "named" | "followup" | "family";
 type Target = { id: string; kind: "user" | "group" };
+
+const threadOf = (e: IncomingEvent): Target => ({ id: e.threadId, kind: e.threadKind });
+/** Where the answer goes: the thread, or (a staff member writing in front of families) a direct message. */
+const answerPlace = (e: IncomingEvent, privately: boolean): Target => (privately ? { id: e.senderId, kind: "user" } : threadOf(e));
+/** The message tags him or quotes one of his. */
+const tagsHim = (e: IncomingEvent, meId: string): boolean => e.mentions.includes(meId) || e.quote?.senderId === meId;
 
 /** Everything the steps after the address check need about one message. */
 type Asked = {
@@ -195,8 +201,6 @@ type Asked = {
   taken?: string[];
   /** What he had asked this person to agree to, still open when they wrote this. */
   offered?: PendingCommand;
-  /** The typed rule this sentence also fits, run only when the AI gives no answer. */
-  rule?: { action: string; args: unknown };
   e: IncomingEvent; text: string; cls: ThreadClass; mode: AddressMode | undefined; requester: Requester; allowed: ActionSummary[];
   names: string[]; persona: PersonaSettings; group: GroupRecord | null; rank: Rank; facts: PlaceFacts;
   /** The account may speak in this thread (`mayAnswerIn`). */
@@ -238,24 +242,15 @@ export class Pipeline {
   private turnId = 0;
 
   /**
-   * Resolves when every event handed to `handle` so far has finished (archive through intent), or after `maxMs`
+   * Resolves when every event handed to `handle` so far has finished (archive through answer), or after `maxMs`
    * (default 10 s) on the injected clock, whichever comes first. True when everything finished. For shutdown.
    */
   async idle(maxMs = 10_000): Promise<boolean> {
     if (this.inflight.size === 0) return true;
-    let cancel: (() => void) | undefined;
-    const timeout = new Promise<false>((resolve) => {
-      cancel = this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + maxMs), () => resolve(false));
-    });
-    const drained = (async (): Promise<true> => {
+    const drained = (async (): Promise<void> => {
       while (this.inflight.size > 0) await Promise.allSettled([...this.inflight]);
-      return true;
     })();
-    try {
-      return await Promise.race([drained, timeout]);
-    } finally {
-      cancel?.();
-    }
+    return (await within(this.d.clock, maxMs, drained)) !== TIMED_OUT;
   }
 
   /** Never throws: a failure is logged, raised as an alert and the event is dropped. */
@@ -269,17 +264,17 @@ export class Pipeline {
   private process(e: IncomingEvent): Promise<void> {
     return withCorrelation(newCorrelationId(), async () => {
       // Archive, bookkeeping, asks and observers run one event at a time, in arrival order, so a rename is
-      // applied before the member change that follows it. The intent step runs outside the queue.
+      // applied before the member change that follows it. The answer is prepared outside the queue.
       const front = this.tail.then(() => this.stage("pipeline", e, () => this.run(e)));
       this.tail = front.then(() => undefined);
-      const intent = await front;
-      if (intent) await this.stage("intent", e, intent);
+      const answer = await front;
+      if (answer) await this.stage("intent", e, answer);
     });
   }
 
   private tail: Promise<void> = Promise.resolve();
 
-  /** Everything up to the observers. Returns the intent step to run next, if there is one. */
+  /** Everything up to the observers. Returns the answering step to run next, if there is one. */
   private async run(e: IncomingEvent): Promise<(() => Promise<void>) | undefined> {
     const pinned = this.d.pinned();
     const group = e.threadKind === "group" ? this.d.directory.group(e.threadId) : null;
@@ -289,9 +284,9 @@ export class Pipeline {
     // 1. archive; a replay stops here (and so does a failure: nothing downstream may act on an unrecorded event)
     const fresh = await this.stage("archive", e, () => this.d.archive.record(e, { storeText: this.storeText(cls, group, senderIsStaff) }), true);
     if (!fresh) return undefined;
-    // The bot's own typing on its account goes no further (M17). A message the person on the account typed by hand in
+    // The bot's own typing on its account goes no further. A message the person on the account typed by hand in
     // a family's thread is an answer, though: a queued answer to an untagged question there is withdrawn, as when staff
-    // write first (vinh-conduct: prefer losing a message to sending a duplicate). An echo of an outbox send is not.
+    // write first (prefer losing a message to sending a duplicate). An echo of an outbox send is not.
     if (e.fromSelf) {
       if (e.kind === "message" && FAMILY_THREADS.includes(cls) && !this.d.outbox.mayBeOwnSend?.(e.threadId, e.msgId)) {
         this.cancelQueuedAnswers(e, "the person on the account answered by hand first");
@@ -299,7 +294,7 @@ export class Pipeline {
       return undefined;
     }
 
-    // 2. group bookkeeping is core's job (M12); a failure here does not stop the rest
+    // 2. group bookkeeping is core's job; a failure here does not stop the rest
     if (e.kind === "group") await this.stage("bookkeeping", e, () => this.bookkeep(e), true);
 
     if (e.kind === "message") this.listen(e, cls);
@@ -311,7 +306,7 @@ export class Pipeline {
     await this.stage("observers", e, () => this.d.events.emit(e.kind === "group" ? "group.changed" : "message.received", e), true);
 
     // A staff member wrote in a family's thread: they are answering, so a queued answer to an untagged question there
-    // is withdrawn (vinh-scenarios §11.2).
+    // is withdrawn.
     if (e.kind === "message" && senderIsStaff && FAMILY_THREADS.includes(cls)) this.cancelQueuedAnswers(e, "staff wrote in the thread first");
 
     // A heart or 👍 on what he just offered, from the person he offered it to or a colleague who may decide it too, is their yes.
@@ -322,10 +317,10 @@ export class Pipeline {
       return () => this.respond({ ...e, kind: "message", text: "ừ", quote: { senderId: meId, msgId: target } }, cls, senderIsStaff, pinned);
     }
 
-    // 5. intent
+    // 5. the answer
     if (e.kind !== "message" || (!e.text && photosOf(e).length === 0)) return undefined;
     // Money, policy, complaints and heat in a family group are for a person: the account alerts, says at most one line
-    // that it was passed on, and handles nothing else in the message (vinh-conduct).
+    // that it was passed on, and handles nothing else in the message.
     const topic = isFamilyPlace(cls) && !senderIsStaff ? this.conduct(e, group) : undefined;
     if (topic !== undefined) return () => this.holdingLine(e, cls, group, topic);
     const id = currentCorrelationId();
@@ -337,41 +332,34 @@ export class Pipeline {
   /**
    * Runs one stage. A failure is logged and raised as an alert (deduped by key); the stage then yields undefined.
    * A `timed` stage that outlives `pipeline.stageTimeoutMs` is abandoned the same way (key `pipeline-timeout:<stage>`),
-   * so a hanging observer cannot block the queue. Alerts are fire-and-forget: a hanging alert handler blocks nothing.
+   * so a hanging observer cannot block the queue.
    */
   private async stage<T>(name: string, e: IncomingEvent, fn: () => T | Promise<T>, timed = false): Promise<T | undefined> {
-    const raise = (key: string, detailVi: string, detailEn: string): void => {
-      this.d.events
-        .emit("alert.raised", { level: "warn", key, titleVi: "Lỗi khi xử lý tin nhắn", detailVi, titleEn: "Error while handling a message", detailEn })
-        .catch(() => undefined);
-    };
-    let cancel: (() => void) | undefined;
+    const raise = (key: string, detailVi: string, detailEn: string): void => this.warn(key, "Lỗi khi xử lý tin nhắn", detailVi, "Error while handling a message", detailEn);
     try {
       const work = Promise.resolve().then(fn);
       if (!timed) return await work;
       const ms = this.d.settings.effective<PipelineSettings>("pipeline").stageTimeoutMs;
-      const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
-        cancel = this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + ms), () => resolve(TIMED_OUT));
-      });
-      work.catch(() => undefined); // a late failure of an abandoned stage is not unhandled
-      const result = await Promise.race([work, timeout]);
+      const result = await within(this.d.clock, ms, work);
       if (result !== TIMED_OUT) return result;
       this.d.log.error({ stage: name, msgId: e.msgId, threadId: e.threadId, ms }, "pipeline stage timed out");
       raise(`pipeline-timeout:${name}`, `Bước "${name}" không phản hồi sau ${Math.round(ms / 1000)} giây và đã bị bỏ qua.`, `Step "${name}" did not answer within ${Math.round(ms / 1000)} seconds and was skipped.`);
-      return undefined;
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       this.d.log.error({ stage: name, msgId: e.msgId, threadId: e.threadId, err: detail }, "pipeline stage failed");
       raise(`pipeline-error:${name}`, `Bước "${name}" gặp lỗi: ${detail}`, `Step "${name}" failed: ${detail}`);
-      return undefined;
-    } finally {
-      cancel?.();
     }
+    return undefined;
+  }
+
+  /** A warning, not awaited: a hanging alert handler blocks nothing. */
+  private warn(key: string, titleVi: string, detailVi: string, titleEn: string, detailEn: string): void {
+    this.d.events.emit("alert.raised", { level: "warn", key, titleVi, detailVi, titleEn, detailEn }).catch(() => undefined);
   }
 
   /** Keeps what the conversation needs of a message, and marks the commands of others that now have talk in between. */
   private listen(e: IncomingEvent, cls: ThreadClass): void {
-    const own = `${e.threadId}\u0000${e.senderId}`;
+    const own = keyOf(e.threadId, e.senderId);
     for (const [k, p] of this.pending) if (k !== own && k.startsWith(`${e.threadId}\u0000`)) Object.assign(p, { interrupted: true, interruptedBy: p.interruptedBy ?? e.msgId });
     // Only where the account speaks: nothing of other threads is kept, not even in memory.
     if (mayAnswerIn(cls, e.threadId, this.d.settings.effective<PipelineSettings>("pipeline"), this.d.directory)) this.memory.hear(e);
@@ -393,15 +381,15 @@ export class Pipeline {
     const group = e.threadKind === "group" ? this.d.directory.group(e.threadId) : null;
     const level = relevance(e, me, group, pinned, { senderIsStaff });
     if (level === "ignore") return;
-    const tagged = e.mentions.includes(meId) || e.quote?.senderId === meId;
+    const tagged = tagsHim(e, meId);
     // With somebody else tagged, his name is only talked about, unless he is called as well ("Vinh ơi").
     const others = e.mentions.some((id) => id !== meId && id !== "all");
     const named = !tagged && namesIn(e.text ?? "", names) && (!others || names.some((n) => new RegExp(`(?<!\\p{L})${n.replace(/[^\p{L}\p{N} ]/gu, "")}\\s+(?:oi|a|giup)(?!\\p{L})`, "u").test(foldVi((e.text ?? "").normalize("NFC").replace(NAMESAKE, "namesake")))));
     const internal = cls === "control" || cls === "test" || cls === "teachers";
-    // The access layer: the person's rank from their Zalo id (roles, and their role in this group), never their name.
+    // The person's rank from their Zalo id (roles, and their role in this group), never their name.
     const member = e.threadKind === "group" ? this.d.directory.memberRole?.(e.threadId, e.senderId)?.role : undefined;
     const rank = rankOf([...this.d.directory.rolesOf(e.senderId).map((r) => r.role), ...(member ? [member] : [])]);
-    // The family layer works only in a group whose kind and class a person confirmed (M23).
+    // The family layer works only in a group whose kind and class a person confirmed.
     const mapped = group?.confirmed === true && group.classId !== undefined;
     const facts: PlaceFacts = { mapped, ownClass: mapped && this.d.directory.rolesOf(e.senderId).some((r) => r.classId === group?.classId) };
     // In a family's own private or 1-1 group, a family member's untagged question is for the centre.
@@ -409,7 +397,7 @@ export class Pipeline {
     const guest = cls === "control" || cls === "test" || ((cls === "staff" || cls === "teachers") && group?.confirmed === true);
     const stranger = rank !== "unknown" ? undefined : guest ? ("guest" as const) : isFamilyPlace(cls) && mapped ? undefined : ("outsider" as const);
     const outsiderDm = stranger === "outsider" && cls === "dm" && voiced && !(LINK.test(e.text ?? "") && !(e.text ?? "").includes("?"));
-    const key = `${e.threadId}\u0000${e.senderId}`;
+    const key = keyOf(e.threadId, e.senderId);
     const last = this.lastAnswer.get(e.threadId);
     const now = this.d.clock.now().getTime();
     const recent = last !== undefined && now - last.at <= FOLLOW_UP_MS;
@@ -432,8 +420,8 @@ export class Pipeline {
     const continues = (internal || familyAsk) && (this.turns.has(key) || talking);
     const mode: AddressMode | undefined =
       cls === "dm" ? (level === "addressed" || outsiderDm ? "direct" : undefined) : tagged ? "direct" : named ? "named" : continues || waiting || joins ? "followup" : familyAsk ? "family" : undefined;
-    // Elsewhere an untagged message without the name is not for the account at all; an exact command in the control or
-    // test group still runs.
+    // Elsewhere an untagged message without the name is not for the account at all; in the control or test group he
+    // may still read it (below).
     if (mode === undefined && cls !== "control" && cls !== "test") return;
     if (stranger === "outsider" && (e.text ?? "") === "") return;
 
@@ -460,7 +448,7 @@ export class Pipeline {
     if (!isFamilyPlace(cls) && stranger !== "outsider" && FAULT.test(foldVi(e.text ?? ""))) {
       // Whoever looks after him waits for this line in the log; what was said is read in the chat itself.
       this.d.log.warn({ threadId: e.threadId, msgId: e.msgId }, "a colleague reports a fault");
-      this.answerTo({ ...asked, mode: mode ?? "direct" }, { id: e.threadId, kind: e.threadKind }, this.oneLanguage(this.core("fault-noted", {}), asked), "fault");
+      this.answerTo(asked, threadOf(e), this.oneLanguage(this.core("fault-noted", {}), asked), "fault");
       return;
     }
     try {
@@ -469,11 +457,11 @@ export class Pipeline {
       if (confirmed === "keep") return;
       const seconded = confirmed ? undefined : this.takeSeconded(e, text, me.names, cls, allowed);
       if (seconded) {
-        await this.runCommand({ ...asked, requester: { kind: "person", zaloId: seconded.by, threadId: e.threadId } }, seconded.action, seconded.args, `confirmed by ${e.senderId} in message ${e.msgId}`, true);
+        await this.runCommand({ ...asked, requester: { kind: "person", zaloId: seconded.by, threadId: e.threadId } }, seconded.action, seconded.args, `confirmed by ${e.senderId} in message ${e.msgId}`);
         return;
       }
       if (confirmed) {
-        await this.runCommand(asked, confirmed.action, confirmed.args, `confirmed by message ${e.msgId}`, true);
+        await this.runCommand(asked, confirmed.action, confirmed.args, `confirmed by message ${e.msgId}`);
         return;
       }
 
@@ -482,10 +470,10 @@ export class Pipeline {
       // The control group is where the management works with him: whatever a colleague with a role writes there he reads, called
       // or not, and he stays silent when it is not for him. Elsewhere he waits to be called.
       const works = colleague && (cls === "control" || cls === "test") && senderIsStaff && e.attachments.every((a) => a.kind === "link") && hasContent(e.text ?? "", me.names);
-      const toHim = e.threadKind === "user" || e.mentions.includes(meId) || e.quote?.senderId === meId || named;
+      const toHim = e.threadKind === "user" || tagged || named;
       // Said to somebody else, an "ok" is theirs: it never answers a question of his.
       const open = isFamilyPlace(cls) || (whom === "others" && !waiting && !answersPage) ? undefined : offered !== undefined && offered.until > now && !this.pending.has(key) ? offered : (toHim ? this.offeredHere(e, cls, allowed) : undefined) ?? this.approvalHere(e, toHim);
-      const said = mode ?? (asked.rule !== undefined || works || open?.approval !== undefined ? "followup" : undefined);
+      const said = mode ?? (works || open?.approval !== undefined ? "followup" : undefined);
       // Two people are talking: it may still be for him ("dừng gửi" in the middle of it), so he reads it as overheard and judges.
       // One message, one answer: what a feature took is answered; called by name he may add what is still open.
       if (taken !== undefined && mode !== "direct" && mode !== "named") return;
@@ -493,7 +481,8 @@ export class Pipeline {
       // It is an answer only when he asked for something, or is still working on what this person wrote.
       const wordless = internal && e.threadKind === "group" && mode === "followup" && e.attachments.length > 0 && !hasContent(e.text ?? "", me.names);
       if (wordless && !this.turns.has(key) && !waiting && !answersPage && !(talking && (last?.asked === true || last?.wants === true))) return;
-      if (said !== undefined) await this.converse({ ...asked, ...(taken !== undefined ? { taken: taken.said } : {}), mode: said, ...(mode === undefined && asked.rule !== undefined ? { called: true } : {}), ...(mode === undefined && asked.rule === undefined ? { overheard: true } : mode === "followup" && !continues && !waiting && !answersPage ? { overheard: true } : {}), ...(open !== undefined ? { offered: open } : {}) }, (talking && last?.asked === true) || waiting);
+      const overheard = mode === undefined || (mode === "followup" && !continues && !waiting && !answersPage);
+      if (said !== undefined) await this.converse({ ...asked, mode: said, ...(taken !== undefined ? { taken: taken.said } : {}), ...(overheard ? { overheard } : {}), ...(open !== undefined ? { offered: open } : {}) }, (talking && last?.asked === true) || waiting);
     } finally {
       stopTyping?.();
     }
@@ -508,30 +497,29 @@ export class Pipeline {
     return at !== undefined && this.d.clock.now().getTime() - at.getTime() <= HUMAN_WINDOW_MS;
   }
 
-  /** Runs a command this person typed exactly or said yes to, and answers with what it says. False: it said and sent nothing. */
-  private async runCommand(o: Asked, action: string, args: unknown, reason: string, agreed = false): Promise<boolean> {
-    if (isFamilyPlace(o.cls) && this.humanActive(o.e.threadId)) return true;
+  /** Runs a command this person said yes to, and answers with what it says. */
+  private async runCommand(o: Asked, action: string, args: unknown, reason: string): Promise<void> {
+    if (isFamilyPlace(o.cls) && this.humanActive(o.e.threadId)) return;
     o.startTyping();
-    const outcome = await this.d.commands.run({ action, args, requester: o.requester, reason, ...(agreed ? { agreed } : {}) });
-    const f = outcome.result?.forFamily;
-    if (f?.threadId !== undefined && this.toFamily(o, f.threadId, f, outcome.result?.images)) return true;
-    if (!outcome.messageVi) return outcome.status !== "done" || (outcome.sentTo?.length ?? 0) > 0 || o.allowed.find((x) => x.id === action)?.quietInThread === true;
-    const said = { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi };
-    if (isFamilyPlace(o.cls)) this.familyReply(o, o.allowed.find((x) => x.id === action)?.feature, this.oneLanguage(said, o));
-    else this.reply(o, said, "reply");
-    return true;
+    const outcome = await this.d.commands.run({ action, args, requester: o.requester, reason, agreed: true });
+    const family = outcome.result?.forFamily;
+    if (family?.threadId !== undefined && this.toFamily(o, family.threadId, family, outcome.result?.images)) return;
+    if (!outcome.messageVi) return;
+    const text = this.oneLanguage({ vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, o);
+    if (isFamilyPlace(o.cls)) this.familyReply(o, o.allowed.find((x) => x.id === action)?.feature, text);
+    else this.answerTo(o, threadOf(o.e), text, "reply");
   }
 
   // --- the conversation ----------------------------------------------------------------------------------------------------
 
   /**
-   * Everything else said to the account: one conversation turn (conversation/turn.ts), then its outcome in the right
+   * Something said to the account: one conversation turn (conversation/turn.ts), then its outcome in the right
    * place. Staff and the management always get an answer, also when the AI fails; a family gets silence and an alert then.
    * `answering`: his last message to this person asked something.
    */
   private async converse(o: Asked & { mode: AddressMode }, answering: boolean): Promise<void> {
     const { e, cls, mode } = o;
-    const key = `${e.threadId}\u0000${e.senderId}`;
+    const key = keyOf(e.threadId, e.senderId);
     const familyPlace = isFamilyPlace(cls);
     const isFamily = familyPlace && isFamilyRank(o.rank);
     // "ok", "dạ", "👍" end an exchange, unless they answer a question of his. A bare tag asks about what was just said; so
@@ -549,13 +537,8 @@ export class Pipeline {
 
     // A staff member writing in front of families is answered by direct message.
     const privately = familyPlace && !isFamily;
-    const to: Target = privately ? { id: e.senderId, kind: "user" } : { id: e.threadId, kind: e.threadKind };
+    const to = answerPlace(e, privately);
     if (this.d.speakable && !this.d.speakable(to.id, to.kind)) {
-      // A typed command still runs; what it says waits in the outbox until sending is possible again.
-      if (o.rule !== undefined && !familyPlace && o.stranger !== "outsider") {
-        if (!(await this.etiquette(o, o.rule.action, o.rule.args))) await this.runCommand(o, o.rule.action, o.rule.args, `message ${e.msgId}, sending is held`);
-        return;
-      }
       this.d.log.info({ threadId: to.id }, "conversation: no answer, nothing can go out there now");
       return;
     }
@@ -591,8 +574,8 @@ export class Pipeline {
         if (f?.approval !== undefined) this.d.asks.settle?.(f.approval, e);
         else if (f) {
           // Settled by somebody else while he was thinking: once is enough.
-          if (f.by !== undefined && !this.pending.delete(`${e.threadId}\u0000${f.by}`)) return;
-          await this.runCommand(f.by === undefined ? o : { ...o, requester: { kind: "person", zaloId: f.by, threadId: e.threadId } }, f.action, f.args, `agreed in message ${e.msgId}`, true);
+          if (f.by !== undefined && !this.pending.delete(keyOf(e.threadId, f.by))) return;
+          await this.runCommand(f.by === undefined ? o : { ...o, requester: { kind: "person", zaloId: f.by, threadId: e.threadId } }, f.action, f.args, `agreed in message ${e.msgId}`);
         }
         return;
       }
@@ -634,7 +617,7 @@ export class Pipeline {
         // In front of a family or a stranger nothing is ever read back.
         if (isFamily || o.stranger === "outsider") return;
         if (privately && o.voiced) this.speak(o, this.core("access-private", {}));
-        this.pending.set(`${to.id}\u0000${e.senderId}`, { ...(out.text !== undefined ? { asked: out.text } : {}), action: out.tool.info.id, args: out.args, until: this.d.clock.now().getTime() + (this.d.waitMinutes?.() ?? WAIT_MINUTES) * 60_000 });
+        this.pending.set(keyOf(to.id, e.senderId), { ...(out.text !== undefined ? { asked: out.text } : {}), action: out.tool.info.id, args: out.args, until: this.d.clock.now().getTime() + (this.d.waitMinutes?.() ?? WAIT_MINUTES) * 60_000 });
         const plain = privately ? this.core("access-private-confirm", { group: o.group?.name ?? e.threadId, command: out.command }) : this.core("suggest-confirm", { command: out.command });
         this.answerTo(o, to, out.text ?? this.oneLanguage(plain, o), "confirm", true);
         return;
@@ -654,8 +637,7 @@ export class Pipeline {
       { priority: 1, idempotencyKey: `shown:${o.e.msgId}`, feature: "core-pipeline", correlationId: `msg:${o.e.msgId}`, ...(main ? { cleared: `ask:${o.e.msgId}` as const } : {}) },
     );
     if (sent.refused !== undefined) return false;
-    const here: Target = isFamilyPlace(o.cls) ? { id: o.e.senderId, kind: "user" } : { id: o.e.threadId, kind: o.e.threadKind };
-    this.answerTo(o, here, this.oneLanguage(f.note, o), "shown-note");
+    this.answerTo(o, answerPlace(o.e, isFamilyPlace(o.cls)), this.oneLanguage(f.note, o), "shown-note");
     return true;
   }
 
@@ -670,45 +652,7 @@ export class Pipeline {
     const history = this.memory.history(e.threadId, archived, e.msgId);
     // A family's photos are looked at only when they ask about them; otherwise they are homework on its way.
     const photos = !family || mode === "direct" || ASKS.test(foldVi(e.text ?? "")) ? this.memory.photosFor(e, !family && o.called) : [];
-    const images: string[] = [];
-    let seen = 0;
-    const fileNotes: string[] = [];
-    // A file's name is the sender's text: one short quoted line, never an instruction.
-    const named = (ref: { name?: string }): string => `“${(ref.name ?? "tệp").replace(/[\p{Cc}\p{Cf}“”"\s]+/gu, " ").trim().slice(0, 60)}”`;
-    for (const ref of photos) {
-      try {
-        // Whoever sent it: homework comes from students he has no role for. Files are opened within limits (`media/pages.ts`).
-        const f = await this.d.media?.get(ref);
-        if (f && !SEEN_AS_IS.test(f.mime)) {
-          const all = await this.d.pages?.(f, this.d.clock.now());
-          const drawn = all === undefined ? undefined : { pages: all.pages, images: all.images.slice(0, Math.max(0, MAX_IMAGES - images.length)) };
-          if (all !== undefined && all.images.length > 0 && drawn?.images.length === 0) {
-            fileNotes.push(`Tệp ${named(ref)} em chưa mở vì đã xem đủ số trang trong một lần: nói thật, nhờ gửi riêng tệp đó`);
-            seen++;
-            continue;
-          }
-          if (drawn === undefined || drawn.images.length === 0) {
-            fileNotes.push(`Tệp ${named(ref)} em mở không được${all?.problem !== undefined ? ` (${all.problem})` : ""}: nói thật đúng lý do đó và nhờ gửi theo cách mở được, hoặc chụp ảnh`);
-          } else {
-            images.push(...drawn.images);
-            fileNotes.push(`Tệp ${named(ref)} có ${drawn.pages} trang, em đang xem ${drawn.images.length === drawn.pages ? "đủ các trang" : `${drawn.images.length} trang đầu; hỏi tới trang sau thì nói thật là em mới xem tới đó`}`);
-          }
-          seen++;
-          continue;
-        }
-        if (f) {
-          images.push(f.path);
-          seen++;
-        }
-      } catch (err) {
-        // Kind, reason and server only: enough to repair it, and no address or name of the file.
-        this.d.log.warn({ kind: ref.kind, reason: (err as { reason?: string }).reason, err: err instanceof Error ? err.message : "error" }, "conversation: a photo or file could not be fetched");
-        if (ref.kind === "file") {
-          fileNotes.push(`Tệp ${named(ref)} em tải về không được: lỗi ở phía em, không phải tại người gửi. Nói thật như vậy, gọi nó là tệp chứ không phải ảnh`);
-          seen++;
-        }
-      }
-    }
+    const { images, fileNotes, seen } = await this.openFiles(photos);
     const rankOfLine = (id: string | undefined): Rank => {
       if (id === undefined) return "unknown";
       const m = e.threadKind === "group" ? this.d.directory.memberRole?.(e.threadId, id)?.role : undefined;
@@ -754,13 +698,12 @@ export class Pipeline {
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && (o.facts.ownClass === true || rank === "admin" || rank === "bql"),
       ...(o.taken !== undefined ? { taken: o.taken } : {}), ...(o.overheard === true ? { overheard: true } : {}),
-      ...(o.rule !== undefined ? { typed: { action: o.rule.action, args: o.rule.args as Record<string, unknown> } } : {}),
       run: async (action, args, agreed) => {
         const t = tools.find((x) => x.info.id === action);
         // Long work is delivered too, whatever the person writes meanwhile.
         if (t?.info.readOnly !== true || t.info.waitLine !== undefined) recorded();
         const line = family ? undefined : t?.info.waitLine;
-        const to: Target = privately ? { id: e.senderId, kind: "user" } : { id: e.threadId, kind: e.threadKind };
+        const to = answerPlace(e, privately);
         const stop = line === undefined ? undefined : this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + WAIT_LINE_MS), () => this.answerTo(o, to, this.oneLanguage(line, o), "wait"));
         // A request about the thread itself runs as asked there; anything else a colleague asks in front of families runs
         // as if asked by direct message, so its answer stays out of the group.
@@ -773,6 +716,53 @@ export class Pipeline {
       },
       fill: (text) => fillPersona(text, persona, "vi", audience, e.senderId),
     };
+  }
+
+  /**
+   * The message's photos and files as pictures the model can look at, with what to say about the files. `seen`: how many of
+   * them are accounted for, either way.
+   */
+  private async openFiles(refs: readonly AttachmentRef[]): Promise<{ images: string[]; fileNotes: string[]; seen: number }> {
+    const images: string[] = [];
+    let seen = 0;
+    const fileNotes: string[] = [];
+    // A file's name is the sender's text: one short quoted line, never an instruction.
+    const named = (ref: { name?: string }): string => `“${(ref.name ?? "tệp").replace(/[\p{Cc}\p{Cf}“”"\s]+/gu, " ").trim().slice(0, 60)}”`;
+    for (const ref of refs) {
+      try {
+        // Whoever sent it: homework comes from students he has no role for. Files are opened within limits (`media/pages.ts`).
+        const f = await this.d.media?.get(ref);
+        if (f && !SEEN_AS_IS.test(f.mime)) {
+          const all = await this.d.pages?.(f, this.d.clock.now());
+          const drawn = all === undefined ? undefined : { pages: all.pages, images: all.images.slice(0, Math.max(0, MAX_IMAGES - images.length)) };
+          if (all !== undefined && all.images.length > 0 && drawn?.images.length === 0) {
+            fileNotes.push(`Tệp ${named(ref)} em chưa mở vì đã xem đủ số trang trong một lần: nói thật, nhờ gửi riêng tệp đó`);
+            seen++;
+            continue;
+          }
+          if (drawn === undefined || drawn.images.length === 0) {
+            fileNotes.push(`Tệp ${named(ref)} em mở không được${all?.problem !== undefined ? ` (${all.problem})` : ""}: nói thật đúng lý do đó và nhờ gửi theo cách mở được, hoặc chụp ảnh`);
+          } else {
+            images.push(...drawn.images);
+            fileNotes.push(`Tệp ${named(ref)} có ${drawn.pages} trang, em đang xem ${drawn.images.length === drawn.pages ? "đủ các trang" : `${drawn.images.length} trang đầu; hỏi tới trang sau thì nói thật là em mới xem tới đó`}`);
+          }
+          seen++;
+          continue;
+        }
+        if (f) {
+          images.push(f.path);
+          seen++;
+        }
+      } catch (err) {
+        // Kind, reason and server only: enough to repair it, and no address or name of the file.
+        this.d.log.warn({ kind: ref.kind, reason: (err as { reason?: string }).reason, err: err instanceof Error ? err.message : "error" }, "conversation: a photo or file could not be fetched");
+        if (ref.kind === "file") {
+          fileNotes.push(`Tệp ${named(ref)} em tải về không được: lỗi ở phía em, không phải tại người gửi. Nói thật như vậy, gọi nó là tệp chứ không phải ảnh`);
+          seen++;
+        }
+      }
+    }
+    return { images, fileNotes, seen };
   }
 
   /** The message this one answers, in words: whose, when, what it says and carries. It may be far older than the history. */
@@ -794,36 +784,28 @@ export class Pipeline {
     return { openQuestions: n.openQuestionsFor(threadId, personId), standingNotes: n.standingNotesFor({ threadId, personId, text, ...(classId !== undefined ? { classId } : {}) }) };
   }
 
-  /**
-   * The AI is off, out of budget or failing: he says nothing; a warning goes out instead.
-   */
+  /** The AI is off, out of budget or failing: nothing is said in the chat; a warning goes out instead (alerts merge repeats by key). */
   private withoutAi(o: Asked, why: "off" | "unavailable" | "budget" | "failed"): void {
-    // Nothing in the chat: Tri and the control group are warned once (the alerts merge repeats by key).
     this.d.log.warn({ why }, "conversation: no AI");
-    this.d.events
-      .emit("alert.raised", {
-        level: "warn", key: "ai-down",
-        titleVi: "Vinh không dùng được AI", detailVi: `Vinh đang không trả lời được tin nhắn (${why === "off" ? "phần trò chuyện đang tắt" : why === "budget" ? "hết tiền AI hôm nay" : "AI đang lỗi"}).`,
-        titleEn: "Vinh has no AI", detailEn: `Vinh cannot answer messages right now (${why === "off" ? "conversation is switched off" : why === "budget" ? "today's AI money is spent" : "the AI is failing"}).`,
-      })
-      .catch(() => undefined);
+    this.warn(
+      "ai-down",
+      "Vinh không dùng được AI", `Vinh đang không trả lời được tin nhắn (${why === "off" ? "phần trò chuyện đang tắt" : why === "budget" ? "hết tiền AI hôm nay" : "AI đang lỗi"}).`,
+      "Vinh has no AI", `Vinh cannot answer messages right now (${why === "off" ? "conversation is switched off" : why === "budget" ? "today's AI money is spent" : "the AI is failing"}).`,
+    );
   }
-
 
   /** A family's message he could not answer: nothing is said, and a person is told (deduped per thread). */
   private familyFailed(o: Asked, why: string): void {
     if (o.cls !== "dm" && this.d.speaksTo?.(o.e.threadId) === false) return;
     const where = o.cls === "dm" ? `tin riêng của ${o.e.senderName || "người lạ"}` : (o.group?.name ?? o.e.threadId);
     this.d.log.warn({ threadId: o.e.threadId, why }, "conversation: a family message got no answer");
-    this.d.events
-      .emit("alert.raised", {
-        level: "warn", key: `family-unanswered:${o.e.threadId}`,
-        titleVi: "Vinh chưa trả lời được một tin của phụ huynh hoặc học viên",
-        detailVi: `${where}: phần AI bị lỗi hoặc câu trả lời chưa chắc đúng, nên Vinh im lặng. Nhờ anh chị xem và trả lời giúp.`,
-        titleEn: "Vinh could not answer a parent's or student's message",
-        detailEn: `${where}: the AI failed or its answer could not be checked, so Vinh said nothing. Please read it and answer.`,
-      })
-      .catch(() => undefined);
+    this.warn(
+      `family-unanswered:${o.e.threadId}`,
+      "Vinh chưa trả lời được một tin của phụ huynh hoặc học viên",
+      `${where}: phần AI bị lỗi hoặc câu trả lời chưa chắc đúng, nên Vinh im lặng. Nhờ anh chị xem và trả lời giúp.`,
+      "Vinh could not answer a parent's or student's message",
+      `${where}: the AI failed or its answer could not be checked, so Vinh said nothing. Please read it and answer.`,
+    );
   }
 
   /**
@@ -831,15 +813,13 @@ export class Pipeline {
    * Anything else the person writes closes it: the conversation goes on from there.
    */
   private takePending(e: IncomingEvent, text: string, names: string[]): PendingCommand | "keep" | undefined {
-    const key = `${e.threadId}\u0000${e.senderId}`;
+    const key = keyOf(e.threadId, e.senderId);
     const open = this.pending.get(key);
     if (!open) return undefined;
     if (open.until > this.d.clock.now().getTime()) {
       // After other people's talk an "ok" may be meant for them, unless it is said straight to him.
       const toHim = e.threadKind === "user" || e.mentions.length > 0 || e.quote !== undefined;
-      // A yes put on another, older message of his is about that one, not about what he offered last.
-      const other = open.asked !== undefined && e.quote?.senderId === this.d.meId() && e.quote?.text !== undefined && !foldVi(open.asked).includes(foldVi(e.quote.text).slice(0, 40));
-      if (!other && isYesAnswer(text, names, open.interrupted === true && !toHim)) {
+      if (!this.aboutAnother(e, open) && isYesAnswer(text, names, open.interrupted === true && !toHim)) {
         this.pending.delete(key);
         return open;
       }
@@ -850,12 +830,27 @@ export class Pipeline {
     return undefined;
   }
 
+  /** A yes put on another, older message of his is about that one, not about what he offered last. */
+  private aboutAnother(e: IncomingEvent, open: PendingCommand): boolean {
+    return open.asked !== undefined && e.quote?.senderId === this.d.meId() && e.quote?.text !== undefined && !foldVi(open.asked).includes(foldVi(e.quote.text).slice(0, 40));
+  }
+
+  /**
+   * The newest open question of his in this group that one of the management may say yes to for whoever was asked, with
+   * that person's id. `actions`: what this person may run.
+   */
+  private openForManagement(e: IncomingEvent, cls: ThreadClass, actions: ActionSummary[]): { by: string; open: PendingCommand } | undefined {
+    if (e.threadKind !== "group" || isFamilyPlace(cls) || !this.isManagement(e.senderId)) return undefined;
+    const prefix = keyOf(e.threadId, "");
+    const now = this.d.clock.now().getTime();
+    const hit = [...this.pending].reverse().find(([k, p]) => k.startsWith(prefix) && p.until > now && actions.some((a) => a.id === p.action));
+    return hit && { by: hit[0].slice(prefix.length), open: hit[1] };
+  }
+
   /** What a colleague was asked here and this person may agree to for them, when the words themselves did not settle it. */
   private offeredHere(e: IncomingEvent, cls: ThreadClass, allowed: ActionSummary[]): PendingCommand | undefined {
-    if (e.threadKind !== "group" || isFamilyPlace(cls) || !this.isManagement(e.senderId)) return undefined;
-    const prefix = `${e.threadId}\u0000`;
-    const hit = [...this.pending].reverse().find(([k, p]) => k.startsWith(prefix) && p.until > this.d.clock.now().getTime() && allowed.some((a) => a.id === p.action));
-    return hit && { ...hit[1], by: hit[0].slice(prefix.length) };
+    const hit = this.openForManagement(e, cls, allowed);
+    return hit && { ...hit.open, by: hit.by };
   }
 
   private approvalHere(e: IncomingEvent, toHim: boolean): PendingCommand | undefined {
@@ -865,70 +860,23 @@ export class Pipeline {
 
   /** Is a question of his open here that this person may say yes to: their own, or a colleague's they have the same right to? */
   private mayAgree(e: IncomingEvent, cls: ThreadClass): boolean {
-    if (this.pending.has(`${e.threadId}\u0000${e.senderId}`)) return true;
-    if (e.threadKind !== "group" || isFamilyPlace(cls) || !this.isManagement(e.senderId)) return false;
+    if (this.pending.has(keyOf(e.threadId, e.senderId))) return true;
     const mine = this.d.commands.summaries({ kind: "person", zaloId: e.senderId, threadId: e.threadId });
-    return [...this.pending].some(([k, p]) => k.startsWith(`${e.threadId}\u0000`) && p.until > this.d.clock.now().getTime() && mine.some((a) => a.id === p.action));
+    return this.openForManagement(e, cls, mine) !== undefined;
   }
 
   /**
-   * The command somebody else here was asked about, when one of the management says the yes: one of them asks, another agrees, and nobody is asked twice. It stays the command of the one who asked. A yes counts when it is said to
-   * him, or right after his question.
+   * The command somebody else here was asked about, when one of the management says the yes: one of them asks, another
+   * agrees, and nobody is asked twice. It stays the command of the one who asked. A yes counts when it is said to him, or
+   * right after his question.
    */
   private takeSeconded(e: IncomingEvent, text: string, names: string[], cls: ThreadClass, allowed: ActionSummary[]): (PendingCommand & { by: string }) | undefined {
-    if (e.threadKind !== "group" || isFamilyPlace(cls) || !this.isManagement(e.senderId)) return undefined;
-    const prefix = `${e.threadId}\u0000`;
-    const now = this.d.clock.now().getTime();
-    for (const [key, open] of [...this.pending].reverse()) {
-      if (!key.startsWith(prefix) || open.until <= now || !allowed.some((a) => a.id === open.action)) continue;
-      const toHim = e.mentions.includes(this.d.meId() ?? "") || e.quote?.senderId === this.d.meId();
-      const other = open.asked !== undefined && e.quote?.senderId === this.d.meId() && e.quote?.text !== undefined && !foldVi(open.asked).includes(foldVi(e.quote.text).slice(0, 40));
-      if (other || !isYesAnswer(text, names, !toHim && open.interruptedBy !== e.msgId)) return undefined;
-      this.pending.delete(key);
-      return { ...open, by: key.slice(prefix.length) };
-    }
-    return undefined;
-  }
-
-
-  /**
-   * The access table (commands/access.ts) for a command this person typed here. True when it was handled (said privately,
-   * sent to the shared group, refused or left in silence); false when it runs here as usual.
-   */
-  private async etiquette(o: Asked, action: string, args: unknown): Promise<boolean> {
-    const a = o.allowed.find((x) => x.id === action);
-    const reach: Reach = a?.reach ?? "multi";
-    const verdict = placeVerdict(o.rank, o.cls, reach, a ?? {}, o.facts);
-    if (verdict !== "run") this.d.log.info({ action, rank: o.rank, place: o.cls, reach, verdict }, "access: not handled here");
-    switch (verdict) {
-      case "run":
-        return false;
-      case "silent":
-        return true;
-      case "refuse":
-        // A read-only reply meant for anyone (the polite refusal itself) still answers; a family tool outside its places does not.
-        if (a?.readOnly === true && a.noConfirm === true && a.family === undefined) return false;
-        this.reply(o, this.core("access-refuse", {}), "refuse");
-        return true;
-      case "redirect":
-        this.speak(o, this.core("access-shared", {}));
-        return true;
-      case "private":
-        await this.goPrivate(o, action, args);
-        return true;
-    }
-  }
-
-  /**
-   * Management typed a command in a family or class group: it is carried out, but nothing internal is said there. One
-   * natural line in the group (when the account may speak in it); the result goes by direct message. The command runs as
-   * if typed in the direct message, so its replies and any approval stay out of the group.
-   */
-  private async goPrivate(o: Asked, action: string, args: unknown): Promise<void> {
-    const me = o.e.senderId;
-    if (o.voiced) this.speak(o, this.core("access-private", {}));
-    const outcome = await this.d.commands.run({ action, args, requester: { kind: "person", zaloId: me, threadId: me }, reason: `asked in ${o.cls} by message ${o.e.msgId}; handled privately` });
-    if (outcome.messageVi) this.answerTo(o, { id: me, kind: "user" }, this.oneLanguage({ vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, o), "private-reply");
+    const hit = this.openForManagement(e, cls, allowed);
+    if (!hit) return undefined;
+    const toHim = tagsHim(e, this.d.meId() ?? "");
+    if (this.aboutAnother(e, hit.open) || !isYesAnswer(text, names, !toHim && hit.open.interruptedBy !== e.msgId)) return undefined;
+    this.pending.delete(keyOf(e.threadId, hit.by));
+    return { ...hit.open, by: hit.by };
   }
 
   /** One etiquette line to the person: in the thread when the account may speak there, else by direct message. */
@@ -948,15 +896,13 @@ export class Pipeline {
     if (topic === undefined) return undefined;
     const where = group?.name ?? e.threadId;
     this.d.log.info({ threadId: e.threadId }, "family message left to a person (money, complaint or heat)");
-    this.d.events
-      .emit("alert.raised", {
-        level: "warn", key: `needs-person:${e.threadId}`,
-        titleVi: "Có tin trong nhóm phụ huynh cần người trả lời",
-        detailVi: `Nhóm ${where}: tin về học phí, hoàn tiền, khiếu nại hoặc lời lẽ nặng. Vinh không tự trả lời; nhờ anh chị xem và trả lời trực tiếp.`,
-        titleEn: "A message in a family group needs a person",
-        detailEn: `Group ${where}: a message about fees, a refund, a complaint or heated words. Vinh did not answer it; please read it and reply in person.`,
-      })
-      .catch(() => undefined);
+    this.warn(
+      `needs-person:${e.threadId}`,
+      "Có tin trong nhóm phụ huynh cần người trả lời",
+      `Nhóm ${where}: tin về học phí, hoàn tiền, khiếu nại hoặc lời lẽ nặng. Vinh không tự trả lời; nhờ anh chị xem và trả lời trực tiếp.`,
+      "A message in a family group needs a person",
+      `Group ${where}: a message about fees, a refund, a complaint or heated words. Vinh did not answer it; please read it and reply in person.`,
+    );
     // The pack puts the question itself to the people who may answer it.
     this.d.events
       .emit("family.needs-person", { threadId: e.threadId, msgId: e.msgId, senderId: e.senderId, topic, text: e.text ?? "", at: e.at })
@@ -981,7 +927,7 @@ export class Pipeline {
     const persona = personaOf(this.d.settings);
     const names = [...settings.names, persona.name].map((n) => foldVi(n));
     const meId = this.d.meId();
-    const toHim = (meId !== undefined && (e.mentions.includes(meId) || e.quote?.senderId === meId)) || namesIn(e.text ?? "", names);
+    const toHim = (meId !== undefined && tagsHim(e, meId)) || namesIn(e.text ?? "", names);
     if (topic !== "fees" && topic !== "policy" && !inExchange && !toHim) return;
     const p = vnParts(now);
     const key = `holding:${e.threadId}:${p.y}-${p.m}-${p.d}`;
@@ -1056,12 +1002,6 @@ export class Pipeline {
     return renderCore(name, data, this.d.templatesDir);
   }
 
-  /** A reply in the thread it was asked in. Never in a group families read: there only `speak` and `familyReply` are used. */
-  private reply(o: Asked, text: Bi, kind: string): void {
-    if (isFamilyPlace(o.cls)) return;
-    this.answerTo(o, { id: o.e.threadId, kind: o.e.threadKind }, this.oneLanguage(text, o), kind);
-  }
-
   /** An answer to this person, in the thread or by direct message. `asks`: it waits for their yes. */
   private answerTo(o: Asked, to: Target, text: string, kind: string, asks?: boolean, images?: string[]): void {
     this.sendTo(to.id, to.kind, text, `${kind}:${o.e.msgId}`, { audience: "staff", zaloId: o.e.senderId }, images);
@@ -1088,7 +1028,7 @@ export class Pipeline {
 
   /**
    * Control, test and confirmed staff groups and staff DMs keep text. Family text is kept only for a group that is
-   * classified main/private/one_to_one with a classId, and only when `archive.familyText` is on for that class (M4).
+   * classified main/private/one_to_one with a classId, and only when `archive.familyText` is on for that class.
    * Everything else (non-staff DMs, unknown or unclassified groups) never stores text.
    */
   private storeText(cls: ThreadClass, group: GroupRecord | null, senderIsStaff: boolean): boolean {

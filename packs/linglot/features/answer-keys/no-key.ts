@@ -1,7 +1,6 @@
 import { biMessage, biText, foldVi, type ActionResult, type Bi, type IncomingEvent, type Requester } from "@linglot/core";
 import { askedPages, closeAsks } from "./ask.js";
-import { bookProblem, classesOf, FEATURE_ID, mayAddKeys, mayKeyBook, modeOf, notYourBook, pickBook, type Ctx } from "./engine.js";
-import { bookName } from "./parse.js";
+import { bookProblem, classesOf, FEATURE_ID, mayAddKeys, mayKeyBook, modeOf, notYourBook, pickSaid, withTrial, type Ctx } from "./engine.js";
 
 /**
  * "Không có đáp án", "em tự chấm đi": a teacher or the management answers Vinh's question. The pages asked for are written down as
@@ -36,8 +35,6 @@ function classFor(ctx: Ctx, by: string, threadId: string, named: string | undefi
   return open.length === 1 ? open[0] : undefined;
 }
 
-const trial = (b: Bi): Bi => ({ vi: `(Chế độ thử) ${b.vi}`, en: `(Trial mode) ${b.en}` });
-
 /** Writes the pages down and says what happens next. Nothing asked and no page named: no words, so the conversation answers. */
 export function sayNoKey(ctx: Ctx, r: Requester, a: NoKeyArgs, mode: string): ActionResult {
   const [by, threadId] = r.kind === "person" ? [r.zaloId, r.threadId] : [r.kind, r.kind];
@@ -48,7 +45,7 @@ export function sayNoKey(ctx: Ctx, r: Requester, a: NoKeyArgs, mode: string): Ac
   if (a.page !== undefined) {
     bookId = a.book === undefined && classId !== undefined ? ctx.pack.books.of(classId) : undefined;
     if (bookId === undefined) {
-      const pick = pickBook(ctx, a.book === undefined ? undefined : bookName(a.book), by);
+      const pick = pickSaid(ctx, a.book, by);
       if (!pick.ok) return bookProblem(pick);
       bookId = pick.bookId;
     }
@@ -61,6 +58,7 @@ export function sayNoKey(ctx: Ctx, r: Requester, a: NoKeyArgs, mode: string): Ac
   }
   const book = bookId;
   if (!mayKeyBook(ctx, by, book)) return notYourBook(ctx, by, book);
+  // `book`: a constant, so that the type holds inside the callbacks.
   const have = pages.filter((p) => ctx.pack.keys.forPage(book, p) !== undefined);
   const none = pages.filter((p) => !have.includes(p));
   if (none.length === 0) return biMessage({ vi: `Trang ${have.join(", ")} {{me}} có đáp án rồi ạ, {{me}} chấm theo đáp án đó.`, en: `I already have the key of page ${have.join(", ")} and mark with it.` });
@@ -69,7 +67,7 @@ export function sayNoKey(ctx: Ctx, r: Requester, a: NoKeyArgs, mode: string): Ac
     vi: `Dạ vâng, vậy trang ${list} {{me}} tự giải rồi chấm. Câu nào {{me}} không chắc thì {{me}} để dấu ? cho thầy cô. Sau này có đáp án, {{you}} cứ gửi, {{me}} chấm lại theo đáp án đó ạ.`,
     en: `All right, I will solve page ${list} myself and mark with that. What I am not sure of gets a “?” for the teachers. If a key turns up later, send it and I will mark again with it.`,
   };
-  if (mode === "shadow") return biMessage(trial(said));
+  if (mode === "shadow") return biMessage(withTrial(said));
   for (const p of none) ctx.pack.solved.sayNone(book, p, by);
   closeAsks(ctx);
   return { ...biMessage(said), data: { ok: true, pages: none } };

@@ -14,7 +14,7 @@ export function threadClassOf(e: IncomingEvent, group: GroupRecord | null | unde
   if (e.threadId === pinned.controlGroupId) return "control";
   if (e.threadId === pinned.testGroupId) return "test";
   if (!group) return "unknown";
-  // A group the name rules merely proposed as control or test is not one (M5): only the pinned ids count.
+  // A group the name rules merely proposed as control or test is not one: only the pinned ids count.
   if (group.kind === "control" || group.kind === "test") return "unknown";
   // A group whose name only looks like a teacher group may have families in it: until a person confirms it, it is unknown.
   if (group.kind === "teachers" && !group.confirmed) return "unknown";
@@ -31,7 +31,7 @@ export function leadingName(text: string | undefined, names: string[]): string |
   return undefined;
 }
 
-/** Text without a leading "@linglot" / "linglot," so rules see only the request. */
+/** Text without a leading "@linglot" / "linglot,". */
 export function stripLeadingName(text: string, names: string[]): string {
   const name = leadingName(text, names);
   if (!name) return text;
@@ -39,19 +39,12 @@ export function stripLeadingName(text: string, names: string[]): string {
   return t.slice(name.length).replace(/^[\s,:;.!-]+/u, "");
 }
 
-/** Mention of the bot, a quote of one of its messages, or a message that starts with one of its names. */
-function isExplicit(e: IncomingEvent, me: Me): boolean {
-  if (e.kind !== "message") return false;
-  return e.mentions.includes(me.id) || e.quote?.senderId === me.id || leadingName(e.text, me.names) !== undefined;
-}
-
 /**
  * Whether the bot should act on an event.
  * - addressed: a DM from staff, or an explicit address (mention, name prefix, quote of the bot) in a control, test, staff or teacher group.
  * - observe: everything else that is a real event (archived, seen by observers, never answered).
  * - ignore: the bot's own messages.
- * An ordinary message in the control or test group is `observe` here; the pipeline still lets a message that
- * matches an intent rule through, so staff chat in the control room never triggers a reply by itself.
+ * An ordinary message in the control or test group is `observe` here; the pipeline may still let him read it.
  */
 export function relevance(
   e: IncomingEvent,
@@ -64,6 +57,6 @@ export function relevance(
   if (e.kind !== "message") return "observe";
   const cls = threadClassOf(e, group, pinned);
   if (cls === "dm") return opts.senderIsStaff ? "addressed" : "observe";
-  if (cls === "control" || cls === "test" || cls === "staff" || cls === "teachers") return isExplicit(e, me) ? "addressed" : "observe";
-  return "observe";
+  const explicit = e.mentions.includes(me.id) || e.quote?.senderId === me.id || leadingName(e.text, me.names) !== undefined;
+  return explicit && (cls === "control" || cls === "test" || cls === "staff" || cls === "teachers") ? "addressed" : "observe";
 }

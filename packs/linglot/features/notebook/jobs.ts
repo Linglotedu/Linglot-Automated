@@ -1,9 +1,9 @@
 import { biText, foldVi, mayAnswerIn, threadClassOf, vnParts, type Bi, type FeatureCtx, type IncomingEvent, type JobDef, type Observer, type PipelineSettings } from "@linglot/core";
 import { inWorkingHours, workingMinutesBetween } from "../../src/conversation/handoff.js";
 import { tellTeachers } from "../../src/teachers.js";
-import { passOn, type Ctx } from "./actions.js";
+import { passOn } from "./actions.js";
 import { remindDue } from "./reminders.js";
-import { dayMonth, FEATURE_ID, MIN, startOfDay, type Question } from "./engine.js";
+import { dayMonth, FEATURE_ID, MIN, render, startOfDay, type Ctx, type Question } from "./model.js";
 import type { NotebookSettings } from "./settings.js";
 import { isPrivate } from "./text.js";
 
@@ -31,8 +31,7 @@ function callOf(ctx: Ctx, personId: string | undefined): Bi {
 function send(ctx: Ctx, qs: Question[], template: "ask" | "follow-up", key: string): void {
   const q = qs[0] as Question;
   const lines = qs.map(lineOf);
-  const t = ctx.templates.both(template, { call: callOf(ctx, q.personId), one: lines.length === 1, many: lines.length > 1, line: lines[0], lines });
-  const text: Bi = { vi: t.vi.trim(), en: t.en.trim() };
+  const text = render(ctx, template, { call: callOf(ctx, q.personId), one: lines.length === 1, many: lines.length > 1, line: lines[0], lines });
   const send = `${FEATURE_ID}:${key}:${qs.map((x) => x.id).join("-")}`;
   const teachers = q.classId === undefined ? undefined : ctx.pack.classes.teacherGroupOf(q.classId);
   if (q.classId !== undefined && teachers?.ok && teachers.groupId === q.threadId) tellTeachers(ctx, { key: send, classId: q.classId, text, tag: q.personId ?? "gv" });
@@ -42,7 +41,10 @@ function send(ctx: Ctx, qs: Question[], template: "ask" | "follow-up", key: stri
 /** Questions grouped by where they go and who is tagged. */
 function byTarget(qs: Question[]): Question[][] {
   const out = new Map<string, Question[]>();
-  for (const q of qs) out.set(`${q.threadId}|${q.personId ?? ""}`, [...(out.get(`${q.threadId}|${q.personId ?? ""}`) ?? []), q]);
+  for (const q of qs) {
+    const target = `${q.threadId}|${q.personId ?? ""}`;
+    out.set(target, [...(out.get(target) ?? []), q]);
+  }
   return [...out.values()];
 }
 
@@ -84,8 +86,8 @@ function followUp(ctx: Ctx, s: NotebookSettings, now: Date): void {
       }
       if (ops === undefined || q.threadId === ops) continue;
       const who: Bi = q.personId !== undefined ? book.called(q.personId, "gv") : { vi: `giáo viên lớp ${q.classId ?? ""}`, en: `the teachers of ${q.classId ?? ""}` };
-      const b = ctx.templates.both("escalate", { who, since: dayMonth(q.askedAt ?? q.createdAt), lines: qs.map(lineOf) });
-      ctx.send({ threadId: ops, threadKind: "group", ...biText({ vi: b.vi.trim(), en: b.en.trim() }) }, { idempotencyKey: `${FEATURE_ID}:escalate:${qs.map((x) => x.id).join("-")}`, priority: 2 });
+      const text = biText(render(ctx, "escalate", { who, since: dayMonth(q.askedAt ?? q.createdAt), lines: qs.map(lineOf) }));
+      ctx.send({ threadId: ops, threadKind: "group", ...text }, { idempotencyKey: `${FEATURE_ID}:escalate:${qs.map((x) => x.id).join("-")}`, priority: 2 });
     }
   }
 }
@@ -96,9 +98,9 @@ function tellDone(ctx: Ctx, s: NotebookSettings, now: Date): void {
   for (const t of book.dueToTell()) {
     if (!inWorkingHours(now, book.hoursOf(t.personId, nightOf(s)))) continue;
     book.markTold(t.noteId, t.personId);
-    const b = ctx.templates.both("done", { call: callOf(ctx, t.personId), what: t.what });
+    const text = biText(render(ctx, "done", { call: callOf(ctx, t.personId), what: t.what }));
     const dm = t.threadId === t.personId;
-    ctx.send({ threadId: t.threadId, threadKind: dm ? "user" : "group", ...biText({ vi: b.vi.trim(), en: b.en.trim() }), ...(dm ? {} : { mentionIds: [t.personId] }) }, { idempotencyKey: `${FEATURE_ID}:done:${t.noteId}:${t.personId}`, priority: 2 });
+    ctx.send({ threadId: t.threadId, threadKind: dm ? "user" : "group", ...text, ...(dm ? {} : { mentionIds: [t.personId] }) }, { idempotencyKey: `${FEATURE_ID}:done:${t.noteId}:${t.personId}`, priority: 2 });
   }
 }
 
@@ -205,7 +207,7 @@ async function readAnswer(ctx: Ctx, e: IncomingEvent): Promise<void> {
   if (!q) return;
   const got = await book.answer(q.id, { kind: "person", zaloId: e.senderId, threadId: e.threadId }, text);
   if (!got) return;
-  const b = got.reply ?? ctx.templates.both("thanks", {});
+  const b = got.reply ?? render(ctx, "thanks", {});
   ctx.send({ threadId: e.threadId, threadKind: e.threadKind, text: b.vi.trim(), textEn: b.en.trim() }, { idempotencyKey: `${FEATURE_ID}:thanks:${q.id}`, priority: 1 });
   passOn(ctx, got.question, text, e.senderId);
 }

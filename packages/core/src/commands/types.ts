@@ -49,7 +49,7 @@ export type ActionResult = {
 
 /** `reach`: how far the action reaches (see `commands/access.ts`); the bus always fills it in. */
 export type ActionSummary = {
-  id: string; feature: string; descriptionVi?: string; hidden?: boolean; addressedOnly?: boolean; noConfirm?: boolean; readOnly?: boolean;
+  id: string; feature: string; hidden?: boolean; addressedOnly?: boolean; noConfirm?: boolean; readOnly?: boolean;
   reach?: Reach;
   /** The access table's flags (ActionDef.family, classWide, quietInThread). */
   family?: "read" | "notice";
@@ -62,7 +62,7 @@ export function actorOf(r: Requester): string {
   return r.kind === "person" ? `person:${r.zaloId}` : r.kind;
 }
 
-/** An action as the natural-language resolver sees it (CommandBus.info). */
+/** An action as the conversation sees it (CommandBus.info). */
 export type ActionInfo = {
   id: string;
   args: ZodType;
@@ -80,8 +80,6 @@ export type ActionInfo = {
   /** Vinh's own bookkeeping (ActionDef.bookkeeping): runs without a read-back. */
   bookkeeping?: boolean;
   asksFirst?: boolean;
-  /** Typed exactly, it runs without the conversation (ActionDef.direct). */
-  direct?: boolean;
   /** The question to put to the person before it runs, word for word (ActionDef.readBack). */
   readBack?: (args: unknown) => Bi;
   /** Said to the person when the action is still running after a while (ActionDef.waitLine). */

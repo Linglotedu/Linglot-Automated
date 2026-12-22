@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { zTime, zWeekday } from "@linglot/core";
 
-/** When teachers are reminded (BS-1 §6, §12, §14). Every value may be overridden per class. */
+/** When teachers are reminded. Every value may be overridden per class. */
 export const watchSettingsSchema = z.object({
   /** Minutes before the lesson when the teachers are told that no lesson link was posted; a link after it is late (T−5). */
   linkAlertBeforeMin: z.number().int().min(0).max(180),

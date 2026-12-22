@@ -21,7 +21,7 @@ export function kindOf(word: string): StatKind {
 
 /** The text of a named group cut out of the original words (diacritics kept); "" when the match carries no indices. */
 export function cutNamed(m: RegExpMatchArray | RegExpExecArray, original: string, name: string): string {
-  const idx = (m as RegExpMatchArray & { indices?: ([number, number] | undefined)[] & { groups?: Record<string, [number, number] | undefined> } }).indices;
+  const idx = m.indices;
   const span = idx?.groups?.[name];
   if (!idx || !span) return "";
   const i = idx.findIndex((x, k) => k > 0 && x !== undefined && x[0] === span[0] && x[1] === span[1]);
@@ -67,14 +67,17 @@ export function waitingRound(ctx: Ctx, classId: string): Round | undefined {
   return week === undefined ? undefined : roundOf(ctx, classId, week);
 }
 
+const MARK: Bi = { vi: "điểm từ 0 đến 10, ví dụ 8,6", en: "a mark from 0 to 10, e.g. 8.6" };
+const HANDED_IN: Bi = { vi: "đã nộp, thiếu hoặc chưa nộp", en: "đã nộp (handed in), thiếu (incomplete) or chưa nộp (not handed in)" };
+/** What each column takes. */
 const HOW: Record<StatKind, Bi> = {
-  workbook: { vi: "điểm từ 0 đến 10, ví dụ 8,6", en: "a mark from 0 to 10, e.g. 8.6" },
-  summary: { vi: "điểm từ 0 đến 10, ví dụ 8,6", en: "a mark from 0 to 10, e.g. 8.6" },
+  workbook: MARK,
+  summary: MARK,
   shadowing: { vi: "phần trăm, ví dụ 95", en: "a percentage, e.g. 95" },
   k12: { vi: "số câu đúng như 18/20, hoặc Rất tốt, Tốt, Khá, Đạt, Không đạt, Chưa làm", en: "right answers such as 18/20, or Rất tốt, Tốt, Khá, Đạt, Không đạt, Chưa làm" },
-  notebook: { vi: "đã nộp, thiếu hoặc chưa nộp", en: "đã nộp (handed in), thiếu (incomplete) or chưa nộp (not handed in)" },
-  workbook_fix: { vi: "đã nộp, thiếu hoặc chưa nộp", en: "đã nộp (handed in), thiếu (incomplete) or chưa nộp (not handed in)" },
-  writing_fix: { vi: "đã nộp, thiếu hoặc chưa nộp", en: "đã nộp (handed in), thiếu (incomplete) or chưa nộp (not handed in)" },
+  notebook: HANDED_IN,
+  workbook_fix: HANDED_IN,
+  writing_fix: HANDED_IN,
 };
 
 /** `ok`: the new version was put to the approvers (or, in shadow, would be). */

@@ -16,7 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "flag-bql.md")));
 
 /**
- * Risk flags (BS-1 §12; feature architecture §6.1): rules in code over what is recorded (absences from lesson reports, work
+ * Risk flags: rules in code over what is recorded (absences from lesson reports, work
  * handed in, scores, gradings) raise a flag with dated evidence and the article, told at once to the operations group. Whether
  * homework was the student's own is a question for the class's teacher group, with what Vinh saw and no verdict. Nothing of it
  * ever reaches a family.

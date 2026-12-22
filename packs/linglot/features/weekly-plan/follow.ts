@@ -216,7 +216,8 @@ export async function follow(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: 
   }
   for (const q of odd) ctx.pack.sheetProblems.note({ classId: cls.id, ...q });
 
-  const planned = ctx.pack.calendar.list(cls.id, atTime(week.monday, "00:00"), atTime(addDays(week.monday, 7), "00:00"), { status: ["planned", "held"] });
+  const weekSessions = () => ctx.pack.calendar.list(cls.id, atTime(week.monday, "00:00"), atTime(addDays(week.monday, 7), "00:00"), { status: ["planned", "held"] });
+  const planned = weekSessions();
   const noLesson = next.every((d) => d.lessons.length === 0 && d.off !== true);
   if (noLesson && planned.length > 0 && before.every((d) => d.lessons.length === 0)) {
     // The file says nothing of a lesson and nothing of a day off: the timetable holds until the teachers say.
@@ -239,7 +240,7 @@ export async function follow(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: 
     });
   }
 
-  const sessions = ctx.pack.calendar.list(cls.id, atTime(week.monday, "00:00"), atTime(addDays(week.monday, 7), "00:00"), { status: ["planned", "held"] });
+  const sessions = weekSessions();
   ctx.pack.weeks.replaceAssignments(cls.id, iso, dueWork(days).map((w) => ({ kind: w.kind, title: w.title, dueAt: dueAt(ctx, cls.id, w.date, week.monday) })), FEATURE_ID);
   const status = ctx.pack.weeks.get(cls.id, iso)?.status;
   ctx.pack.weeks.upsert(cls.id, iso, { startDate: week.monday, planText: planText(week), ...(status === "posted" || status === "closed" ? {} : { status: "approved" as const }) }, FEATURE_ID);

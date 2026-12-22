@@ -1,7 +1,7 @@
 
 import { type Bi, type RuleIntent } from "@linglot/core";
 import { FEATURE_ID } from "./engine.js";
-import { NO_KEY_ACTION, } from "./no-key.js";
+import { NO_KEY_ACTION } from "./no-key.js";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const pageOf = (v: unknown): string => (typeof v === "number" ? String(v) : str(v));
@@ -16,6 +16,9 @@ const fixCommand = (a: Record<string, unknown>): Bi => {
   if (a.change === "variant") return { vi: `${where.vi} chấp nhận cả ${str(a.answer)}`, en: `${where.en} also accept ${str(a.answer)}` };
   return { vi: `${where.vi} là ${str(a.answer)}`, en: `${where.en} is ${str(a.answer)}` };
 };
+
+/** One way of saying a change to an item; all of them are `key.fix`. */
+const fix = (label: Bi, example: Bi): RuleIntent => ({ action: "key.fix", feature: FEATURE_ID, label, example, command: fixCommand });
 
 export const answerKeysIntents: RuleIntent[] = [
   {
@@ -49,38 +52,14 @@ export const answerKeysIntents: RuleIntent[] = [
       en: `answer key${a.page === undefined ? "" : ` page ${pageOf(a.page)}`}${a.book === undefined ? "" : ` book ${str(a.book)}`}`,
     }),
   },
-  {
-    // "Bài 3 câu 2 chấp nhận cả 'has gone'".
-    action: "key.fix",
-    feature: FEATURE_ID,
-    label: { vi: "Chấp nhận thêm một đáp án", en: "Accept one more answer" },
-    example: { vi: "bài 3 câu 2 chấp nhận cả has gone", en: "exercise 3 item 2 also accept has gone" },
-    command: fixCommand,
-  },
-  {
-    // "bỏ câu 4, không tính", "câu 4 không tính".
-    action: "key.fix",
-    feature: FEATURE_ID,
-    label: { vi: "Bỏ một câu không tính điểm", en: "Leave an item out of the score" },
-    example: { vi: "bỏ câu 4, không tính", en: "drop item 4, not scored" },
-    command: fixCommand,
-  },
-  {
-    // "bài 3 câu 2 là câu mở": its answers are only samples.
-    action: "key.fix",
-    feature: FEATURE_ID,
-    label: { vi: "Ghi một câu là câu mở", en: "Mark an item as an open question" },
-    example: { vi: "bài 3 câu 2 là câu mở", en: "exercise 3 item 2 is an open question" },
-    command: fixCommand,
-  },
-  {
-    // "bài 2 câu 3 là has gone", "trang 24 sách B2 bài 2 câu 3 là went".
-    action: "key.fix",
-    feature: FEATURE_ID,
-    label: { vi: "Sửa đáp án một câu", en: "Change one item's answer" },
-    example: { vi: "bài 2 câu 3 là has gone", en: "exercise 2 item 3 is has gone" },
-    command: fixCommand,
-  },
+  // "Bài 3 câu 2 chấp nhận cả 'has gone'".
+  fix({ vi: "Chấp nhận thêm một đáp án", en: "Accept one more answer" }, { vi: "bài 3 câu 2 chấp nhận cả has gone", en: "exercise 3 item 2 also accept has gone" }),
+  // "bỏ câu 4, không tính", "câu 4 không tính".
+  fix({ vi: "Bỏ một câu không tính điểm", en: "Leave an item out of the score" }, { vi: "bỏ câu 4, không tính", en: "drop item 4, not scored" }),
+  // "bài 3 câu 2 là câu mở": its answers are only samples.
+  fix({ vi: "Ghi một câu là câu mở", en: "Mark an item as an open question" }, { vi: "bài 3 câu 2 là câu mở", en: "exercise 3 item 2 is an open question" }),
+  // "bài 2 câu 3 là has gone", "trang 24 sách B2 bài 2 câu 3 là went".
+  fix({ vi: "Sửa đáp án một câu", en: "Change one item's answer" }, { vi: "bài 2 câu 3 là has gone", en: "exercise 2 item 3 is has gone" }),
   {
     // "xem đáp án trang 24 sách B2", "cho chị xem đáp án trang 24".
     action: "key.show",

@@ -1,21 +1,17 @@
-import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, biText, defineAction, foldVi, vnDate, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type FeatureCtx, type PermissionRule } from "@linglot/core";
+import { biMessage, biText, defineAction, foldVi, vnDate, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { decides, notDone, staffTool } from "../../src/coping.js";
 import { addDays, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import { readClock, readDate } from "../../src/domain/when.js";
-import type { LinglotServices } from "../../src/services.js";
 import { pickStaff, staffCandidates } from "../../src/staff-person.js";
 import { contentWords } from "../../src/words.js";
-import { DAY, dayMonth, FEATURE_ID, MIN } from "./model.js";
+import { ctxOf, DAY, dayMonth, FEATURE_ID, MIN, nonce, render, STAFF, type Ctx } from "./model.js";
 
 /**
  * "Mai 8h sáng nhắc cô gọi phụ huynh bạn Minh": what a colleague asks to be reminded of, kept in the notebook's own table and
  * said once at that time where it was asked. The rows survive a restart; one whose time passed while the machine was off is
  * said late, with its time.
  */
-
-type Ctx = FeatureCtx<LinglotServices>;
 
 const REPEATS = ["daily", "weekdays", "weekly", "monthly"] as const;
 type Repeat = (typeof REPEATS)[number];
@@ -98,17 +94,13 @@ export function remindDue(ctx: Ctx, callOf: (personId: string) => Bi): number {
     // Whoever is no longer staff hears nothing more.
     if (!ctx.pack.notebook.isStaff(r.person_id)) continue;
     const late: Bi = now.getTime() - due.getTime() > 15 * MIN ? { vi: ` (hẹn ${whenText(due).vi}, lúc đó máy đang tắt)`, en: ` (due ${whenText(due).en}; the computer was off)` } : { vi: "", en: "" };
-    const t = ctx.templates.both("remind", { call: callOf(r.person_id), text: r.text, late });
-    ctx.send({ threadId: r.thread_id, threadKind: r.thread_kind, ...biText({ vi: t.vi.trim(), en: t.en.trim() }), ...(r.thread_kind === "group" ? { mentionIds: [r.person_id] } : {}) }, { idempotencyKey: `${FEATURE_ID}:remind:${r.id}:${r.next_at}`, priority: 1 });
+    const text = biText(render(ctx, "remind", { call: callOf(r.person_id), text: r.text, late }));
+    ctx.send({ threadId: r.thread_id, threadKind: r.thread_kind, ...text, ...(r.thread_kind === "group" ? { mentionIds: [r.person_id] } : {}) }, { idempotencyKey: `${FEATURE_ID}:remind:${r.id}:${r.next_at}`, priority: 1 });
   }
   return rows.length;
 }
 
 // --- the tools -----------------------------------------------------------------------------------------------------------------
-
-const nonce = z.string().min(1).default(() => randomUUID());
-const STAFF: PermissionRule[] = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)", "role:staff(any-class)"];
-const ctxOf = (actx: ActionCtx): Ctx => actx.feature as Ctx;
 
 /** The reminders a person may see and cancel: their own and those they asked for; the management every one. */
 function mine(ctx: Ctx, actx: ActionCtx): Row[] {

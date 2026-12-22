@@ -11,7 +11,7 @@ import { audienceFor } from "../../src/domain/notes.js";
 import { saysSick } from "../../src/domain/notices.js";
 import { readDate } from "../../src/domain/when.js";
 import { findStudent } from "../../src/student-person.js";
-import { FEATURE_ID, WHAT, unansweredLines, type Ctx } from "./engine.js";
+import { FEATURE_ID, STAFF_ROLES, WHAT, unansweredLines, type Ctx } from "./engine.js";
 import type { HandoffSettings } from "./settings.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -22,7 +22,6 @@ function needCtx(actx: ActionCtx): Ctx {
   return ctx;
 }
 
-const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
 const MANAGEMENT_ROLES = new Set(["admin", "bql", "chuyen_mon"]);
 
 // --- family.notice ---------------------------------------------------------------------------------------------------------
@@ -142,7 +141,7 @@ const familyNoticeAction = defineAction({
   verbatim: ["text"],
   args: noticeArgs,
   idempotencyKey: (a: NoticeArgs) => a.nonce,
-  run: (actx: ActionCtx, a: NoticeArgs) => familyNotice(actx, a),
+  run: familyNotice,
 });
 
 // --- handoff.answer --------------------------------------------------------------------------------------------------------
@@ -156,46 +155,45 @@ const answerArgs = z.object({
 });
 type AnswerArgs = z.infer<typeof answerArgs>;
 
-function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
+async function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const r = actx.requester;
-  if (r.kind !== "person") return Promise.resolve({});
+  if (r.kind !== "person") return {};
   const code = codeOf(a.code);
   const out = answerCase(ctx, a.code, r.zaloId, a.text);
   switch (out.kind) {
     case "unknown":
-      return Promise.resolve(notDone({ vi: `{{Me}} không có câu hỏi nào mang số ${code} ạ. {{You}} trả lời gia đình bạn nào ạ?`, en: `I have no question ${code}. Which family is the answer for?` }, { why: "không có câu hỏi mang số này", need: "câu trả lời này cho gia đình bạn nào", facts: { text: a.text } }));
+      return notDone({ vi: `{{Me}} không có câu hỏi nào mang số ${code} ạ. {{You}} trả lời gia đình bạn nào ạ?`, en: `I have no question ${code}. Which family is the answer for?` }, { why: "không có câu hỏi mang số này", need: "câu trả lời này cho gia đình bạn nào", facts: { text: a.text } });
     case "not-asked":
-      return Promise.resolve(notDone({ vi: `Câu hỏi ${code} {{me}} gửi cho người khác; chỉ người được hỏi hoặc ban quản lý trả lời được ạ.`, en: `Question ${code} was sent to someone else; only the people asked or the management can answer it.` }, { why: "câu này hỏi người khác", keep: false }));
+      return notDone({ vi: `Câu hỏi ${code} {{me}} gửi cho người khác; chỉ người được hỏi hoặc ban quản lý trả lời được ạ.`, en: `Question ${code} was sent to someone else; only the people asked or the management can answer it.` }, { why: "câu này hỏi người khác", keep: false });
     case "already":
-      return Promise.resolve(
-        notDone(
-          { vi: `Câu ${code} đã được trả lời lúc ${whenOf(out.at)} rồi ạ. {{You}} có muốn {{me}} nhắn thêm lời này cho gia đình không?`, en: `${code} was already answered at ${whenOf(out.at)}. Shall I send these words to the family as well?` },
-          { why: "câu này đã được trả lời", need: "có nhắn thêm cho gia đình không (family.relay)", facts: { text: a.text } },
-        ),
+      return notDone(
+        { vi: `Câu ${code} đã được trả lời lúc ${whenOf(out.at)} rồi ạ. {{You}} có muốn {{me}} nhắn thêm lời này cho gia đình không?`, en: `${code} was already answered at ${whenOf(out.at)}. Shall I send these words to the family as well?` },
+        { why: "câu này đã được trả lời", need: "có nhắn thêm cho gia đình không (family.relay)", facts: { text: a.text } },
       );
     case "answered-there":
-      return Promise.resolve(
-        notDone(
-          { vi: `Câu ${code} đã có người trả lời trực tiếp trong ${out.where.vi} lúc ${whenOf(out.at)} nên {{me}} không gửi trùng ạ. {{You}} có muốn {{me}} nhắn thêm lời này không?`, en: `${code} was already answered directly in ${out.where.en} at ${whenOf(out.at)}, so I did not send it twice. Shall I send these words as well?` },
-          { why: "đã có người trả lời gia đình", need: "có nhắn thêm cho gia đình không (family.relay)", facts: { text: a.text } },
-        ),
+      return notDone(
+        { vi: `Câu ${code} đã có người trả lời trực tiếp trong ${out.where.vi} lúc ${whenOf(out.at)} nên {{me}} không gửi trùng ạ. {{You}} có muốn {{me}} nhắn thêm lời này không?`, en: `${code} was already answered directly in ${out.where.en} at ${whenOf(out.at)}, so I did not send it twice. Shall I send these words as well?` },
+        { why: "đã có người trả lời gia đình", need: "có nhắn thêm cho gia đình không (family.relay)", facts: { text: a.text } },
       );
     case "voiceless":
-      return Promise.resolve(notDone(ctx.templates.both("relay-voiceless", { where: out.where }), { why: "chưa được nhắn vào nhóm của gia đình này", need: "ban quản lý cho phép nhắn nhóm này" }));
+      return notDone(ctx.templates.both("relay-voiceless", { where: out.where }), { why: "chưa được nhắn vào nhóm của gia đình này", need: "ban quản lý cho phép nhắn nhóm này" });
     case "relayed":
-      return offerToKeep(ctx, actx, a.code, a.text).then(() =>
-        biMessage(ctx.templates.both("relayed", { where: out.where, later: out.at !== undefined, at: out.at === undefined ? "" : whenOf(out.at) })),
-      );
+      await offerToKeep(ctx, actx, a.code, a.text);
+      return relayedReply(ctx, out);
   }
 }
+
+/** The line to the person whose words went to a family: where, and when if they wait for quiet hours to end. */
+const relayedReply = (ctx: Ctx, out: { where: Bi; at?: Date | undefined }): ActionResult =>
+  biMessage(ctx.templates.both("relayed", { where: out.where, later: out.at !== undefined, at: out.at === undefined ? "" : whenOf(out.at) }));
 
 /** The knowledge-notes action that keeps a relayed answer as a note for the class, after the person's "ok". */
 const KEEP_ACTION = "knowledge.keep";
 
 /**
  * After a person's answer to a family's question went out, Vinh asks that person once whether to keep it as a note for the
- * class (knowledge-notes; Phase 4 plan, Task 6). Only for a question or a watched message whose words were kept, never in
+ * class (knowledge-notes). Only for a question or a watched message whose words were kept, never in
  * trial mode, never when the words are about fees, refunds, staff or complaints, and not while knowledge-notes is off or
  * its setting `offerAfterRelay` is off. The offer is an approval to that person only; nothing is stored before their "ok".
  */
@@ -246,7 +244,7 @@ const handoffAnswerAction = staffTool(defineAction({
   verbatim: ["text"],
   args: answerArgs,
   idempotencyKey: (a: AnswerArgs) => `${a.code}:${a.nonce}`,
-  run: (actx: ActionCtx, a: AnswerArgs) => answer(actx, a),
+  run: answer,
 }));
 
 // --- family.relay ----------------------------------------------------------------------------------------------------------
@@ -254,26 +252,24 @@ const handoffAnswerAction = staffTool(defineAction({
 const relayArgs = z.object({ classId: zSaidClass, student: z.string().min(1).max(100), text: z.string().min(1).max(1500), nonce });
 type RelayArgs = z.infer<typeof relayArgs>;
 
-function familyRelay(actx: ActionCtx, a: RelayArgs): Promise<ActionResult> {
+function familyRelay(actx: ActionCtx, a: RelayArgs): ActionResult {
   const ctx = needCtx(actx);
   const r = actx.requester;
-  if (r.kind !== "person") return Promise.resolve({});
+  if (r.kind !== "person") return {};
   const st = findStudent(ctx, a.classId, a.student);
-  if (!st.ok) return Promise.resolve(st.result);
+  if (!st.ok) return st.result;
   const student = st.student;
   const family = ctx.pack.families.familyOf(student.id);
   if (!family) {
-    return Promise.resolve(
-      notDone(
-        { vi: `Nhà ${student.name} chưa có nhóm riêng nào được xác nhận (hoặc có hơn một nhóm) nên {{me}} chưa nhắn được ạ. Nhóm riêng của nhà bạn tên là gì ạ?`, en: `The family of ${student.name} has no confirmed private group (or more than one), so I could not write to them. What is their group called?` },
-        { why: "gia đình chưa có nhóm riêng được xác nhận", need: "tên nhóm riêng của gia đình", facts: { student: student.name } },
-      ),
+    return notDone(
+      { vi: `Nhà ${student.name} chưa có nhóm riêng nào được xác nhận (hoặc có hơn một nhóm) nên {{me}} chưa nhắn được ạ. Nhóm riêng của nhà bạn tên là gì ạ?`, en: `The family of ${student.name} has no confirmed private group (or more than one), so I could not write to them. What is their group called?` },
+      { why: "gia đình chưa có nhóm riêng được xác nhận", need: "tên nhóm riêng của gia đình", facts: { student: student.name } },
     );
   }
   const where = whereOf(ctx, family.threadId, a.classId, student.id);
   const sent = relay(ctx, { threadId: family.threadId, classId: a.classId, by: r.zaloId, text: a.text, key: `${FEATURE_ID}:relay:${a.classId}:${isoWeekVn(ctx.clock.now())}:${student.id}:${a.nonce}` });
-  if (!sent.ok) return Promise.resolve(notDone(ctx.templates.both("relay-voiceless", { where }), { why: "chưa được nhắn vào nhóm của gia đình này", need: "ban quản lý cho phép nhắn nhóm này", facts: { student: student.name } }));
-  return Promise.resolve(biMessage(ctx.templates.both("relayed", { where, later: sent.at !== undefined, at: sent.at === undefined ? "" : whenOf(sent.at) })));
+  if (!sent.ok) return notDone(ctx.templates.both("relay-voiceless", { where }), { why: "chưa được nhắn vào nhóm của gia đình này", need: "ban quản lý cho phép nhắn nhóm này", facts: { student: student.name } });
+  return relayedReply(ctx, { where, at: sent.at });
 }
 
 const familyRelayAction = staffTool(defineAction({
@@ -296,7 +292,7 @@ const familyRelayAction = staffTool(defineAction({
   idempotencyKey: (a: RelayArgs) => `${a.classId}:${a.nonce}`,
   describeVi: (a: RelayArgs) => `Nhắn gia đình ${a.student} (lớp ${a.classId}): “${a.text}”`,
   describeEn: (a: RelayArgs) => `Message the family of ${a.student} (${a.classId}): “${a.text}”`,
-  run: (actx: ActionCtx, a: RelayArgs) => familyRelay(actx, a),
+  run: (actx, a) => Promise.resolve(familyRelay(actx, a)),
 }));
 
 // --- student.absent --------------------------------------------------------------------------------------------------------
@@ -312,15 +308,15 @@ const absentArgs = z.object({
 type AbsentArgs = z.infer<typeof absentArgs>;
 
 /** A colleague says a child misses a lesson: excused, and an ill child is not reminded of homework until somebody says they are back. */
-function absent(actx: ActionCtx, a: AbsentArgs): Promise<ActionResult> {
+function absent(actx: ActionCtx, a: AbsentArgs): ActionResult {
   const ctx = needCtx(actx);
   const r = actx.requester;
-  if (r.kind !== "person") return Promise.resolve({});
+  if (r.kind !== "person") return {};
   const st = findStudent(ctx, a.classId, a.student);
-  if (!st.ok) return Promise.resolve(st.result);
+  if (!st.ok) return st.result;
   const today = vnDay(ctx.clock.now());
   const date = a.date === undefined ? (readDate(a.text, today) ?? today) : readDate(a.date, today);
-  if (date === undefined) return Promise.resolve(notDone({ vi: `${st.student.name} nghỉ hôm nào ạ?`, en: `Which day is ${st.student.name} away?` }, { why: `chưa rõ ngày “${a.date ?? ""}”`, need: "ngày nghỉ" }));
+  if (date === undefined) return notDone({ vi: `${st.student.name} nghỉ hôm nào ạ?`, en: `Which day is ${st.student.name} away?` }, { why: `chưa rõ ngày “${a.date ?? ""}”`, need: "ngày nghỉ" });
   const day = `${date.slice(8, 10)}/${date.slice(5, 7)}`;
   const sick = a.sick ?? saysSick(a.text);
   if (actx.mode !== "shadow") {
@@ -332,13 +328,13 @@ function absent(actx: ActionCtx, a: AbsentArgs): Promise<ActionResult> {
     if (sick) ctx.pack.families.pauseUntilBack(st.student.id, r.zaloId, "sick");
   }
   const trial: Bi = actx.mode === "shadow" ? { vi: "(Chế độ thử) ", en: "(Trial mode) " } : { vi: "", en: "" };
-  return Promise.resolve({
+  return {
     ...biMessage({
       vi: `${trial.vi}Dạ {{me}} ghi ${st.student.name} lớp ${a.classId} nghỉ có phép ngày ${day}${sick ? ", và thôi nhắc bài đến khi bạn đi học lại" : ""}. Cần đổi lại thì {{you}} bảo {{me}} ạ.`,
       en: `${trial.en}Noted: ${st.student.name} of ${a.classId} is away on ${day}, excused${sick ? ", and is not reminded of homework until they are back" : ""}. Tell me to change it back.`,
     }),
     data: { student: st.student.name, date, sick },
-  });
+  };
 }
 
 const studentAbsentAction = staffTool(defineAction({
@@ -361,7 +357,7 @@ const studentAbsentAction = staffTool(defineAction({
   noConfirm: true,
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
-  run: absent,
+  run: (actx, a) => Promise.resolve(absent(actx, a)),
 }));
 
 // --- watch.unanswered ------------------------------------------------------------------------------------------------------
@@ -369,12 +365,12 @@ const studentAbsentAction = staffTool(defineAction({
 const unansweredArgs = z.object({ classId: zSaidClass.optional(), nonce });
 type UnansweredArgs = z.infer<typeof unansweredArgs>;
 
-function unanswered(actx: ActionCtx, a: UnansweredArgs): Promise<ActionResult> {
+function unanswered(actx: ActionCtx, a: UnansweredArgs): ActionResult {
   const ctx = needCtx(actx);
   const r = actx.requester;
-  if (r.kind !== "person") return Promise.resolve({});
+  if (r.kind !== "person") return {};
   const roles = ctx.directory.rolesOf(r.zaloId);
-  if (!roles.some((x) => STAFF_ROLES.has(x.role))) return Promise.resolve({});
+  if (!roles.some((x) => STAFF_ROLES.has(x.role))) return {};
   // Only an unscoped grant covers every class; a grant scoped to a level or class covers just that level or class.
   const everyClass = roles.some((x) => MANAGEMENT_ROLES.has(x.role) && x.classId === undefined);
   const scoped = roles.filter((x) => MANAGEMENT_ROLES.has(x.role) && x.classId !== undefined).map((x) => x.classId);
@@ -382,15 +378,17 @@ function unanswered(actx: ActionCtx, a: UnansweredArgs): Promise<ActionResult> {
   const mine = new Set([...ctx.pack.classes.list().map((c) => c.id), ...(a.classId !== undefined ? [a.classId] : [])].filter((id) => everyClass || covers(id) || ctx.pack.people.isStaffOf(r.zaloId, id)));
   const classes = a.classId === undefined ? (everyClass ? undefined : mine) : new Set(mine.has(a.classId) ? [a.classId] : []);
   const lines = unansweredLines(ctx, classes);
-  if (lines.length === 0) return Promise.resolve(biMessage(ctx.templates.both("unanswered-none", {})));
-  return Promise.resolve(biMessage(ctx.templates.both("unanswered", { count: lines.length, lines: lines.slice(0, 20) })));
+  if (lines.length === 0) return biMessage(ctx.templates.both("unanswered-none", {}));
+  return biMessage(ctx.templates.both("unanswered", { count: lines.length, lines: lines.slice(0, 20) }));
 }
 
-const UNANSWERED = {
+/** For the guide and free words: the management for every class, a GV or TA for their own class (named). */
+const watchUnansweredAction = staffTool(defineAction({
+  id: "watch.unanswered",
   feature: FEATURE_ID,
   readOnly: true,
   noConfirm: true,
-  reach: "read" as const,
+  reach: "read",
   description: {
     vi: "Những tin của phụ huynh, học viên chưa có ai trả lời và câu hỏi đã chuyển cho thầy cô mà chưa có câu trả lời. Chỉ đọc. classId (không bắt buộc): mã lớp như B2.2.",
     en: "Families' messages nobody has answered yet, and questions passed to the teachers still without an answer. Read-only. classId (optional): a class code such as B2.2.",
@@ -402,13 +400,7 @@ const UNANSWERED = {
   grounded: ["classId"],
   args: unansweredArgs,
   idempotencyKey: (a: UnansweredArgs) => a.nonce,
-  run: (actx: ActionCtx, a: UnansweredArgs) => unanswered(actx, a),
-};
-
-/** For the guide and free words: the management for every class, a GV or TA for their own class (named). */
-const watchUnansweredAction = staffTool(defineAction({
-  ...UNANSWERED,
-  id: "watch.unanswered",
+  run: (actx, a) => Promise.resolve(unanswered(actx, a)),
   permission: ["role:bql", "role:admin", "role:chuyen_mon", "role:gv(own-class)", "role:ta(own-class)"],
   scope: (a: UnansweredArgs) => a.classId,
 }));
