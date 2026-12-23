@@ -105,7 +105,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   /** The calling feature's share of the month, when `ai.featureMonthlyUsd` gives it one. */
   const shareOf = (s: AiSettings, feature: string): number | undefined => (Object.hasOwn(s.featureMonthlyUsd, feature) ? s.featureMonthlyUsd[feature] : undefined);
 
-  /** The month cap and a feature's share hold for every call; an essential call passes only the day cap. */
+  /** The month cap and a feature's share hold for every call; an essential call passes only the day cap, and background work has half of it. */
   function assertBudget(s: AiSettings, o: AiCallOpts): void {
     const { day, month } = ledger.periods();
     const monthSpent = ledger.spentSince(month.since);
@@ -117,7 +117,8 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     }
     if (o.essential === true) return;
     const daySpent = ledger.spentSince(day.since);
-    if (daySpent >= s.dailyUsd) throw new AiBudgetError("day", daySpent, s.dailyUsd);
+    const cap = o.background === true ? s.dailyUsd / 2 : s.dailyUsd;
+    if (daySpent >= cap) throw new AiBudgetError("day", daySpent, cap);
   }
 
   async function warnAt80(s: AiSettings, feature: string): Promise<void> {

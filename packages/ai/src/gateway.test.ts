@@ -395,7 +395,8 @@ describe("ledger and budget", () => {
     const gw = gateway();
     await gw.write({ text: "x" }, OPTS); // 0.4
     expect(alerts).toHaveLength(0);
-    await gw.write({ text: "x" }, OPTS); // 0.8
+    await expect(gw.write({ text: "x" }, { ...OPTS, background: true })).resolves.toBe("ok"); // 0.8, below half before the call
+    await expect(gw.write({ text: "x" }, { ...OPTS, background: true })).rejects.toMatchObject({ name: "AiBudgetError", period: "day", capUsd: 0.5 });
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({ level: "warn", key: "ai-budget-80" });
     await gw.write({ text: "x" }, OPTS); // 1.2

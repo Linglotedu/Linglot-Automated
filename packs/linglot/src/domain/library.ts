@@ -150,12 +150,15 @@ export class Library {
   private about(id: string): (SheetAbout & { idx: number })[] {
     let unit: string | null = null;
     let keyUnit: string | null = null;
-    return (this.o.db.prepare("SELECT * FROM p_linglot_library_about WHERE library_id = ? ORDER BY idx").all(id) as AboutRow[]).map((r) => {
+    const rows = this.o.db.prepare("SELECT * FROM p_linglot_library_about WHERE library_id = ? ORDER BY idx").all(id) as AboutRow[];
+    const number = new Map((this.o.db.prepare("SELECT page, idx FROM p_linglot_library_pages WHERE library_id = ?").all(id) as { page: number; idx: number }[]).map((r) => [r.idx, r.page]));
+    const shown = shownPages(rows.map((r) => ({ shows: r.shows, own: number.get(r.idx) ?? null, exercises: r.answers === null && r.tasks !== "" })));
+    return rows.map((r, at) => {
       unit = r.unit ?? unit;
       const own = JSON.parse(r.answer_units_json) as string[];
       const units = r.answers !== "workbook" ? [] : keyUnit === null ? own : [keyUnit, ...own];
       keyUnit = r.answers === "workbook" ? (own.at(-1) ?? keyUnit) : null;
-      return { idx: r.idx, unit, shows: r.shows, answers: r.answers, answerUnits: units, tasks: r.tasks };
+      return { idx: r.idx, unit, shows: shown[at] ?? null, answers: r.answers, answerUnits: units, tasks: r.tasks };
     });
   }
 
@@ -242,6 +245,34 @@ export class Library {
 }
 
 const bookOf = (r: Row): LibraryBook => ({ id: r.id, bookId: r.book_id, title: r.title, by: r.by_id, threadId: r.thread_id, file: JSON.parse(r.file_json) as AttachmentRef, state: r.state, sheets: r.sheets });
+
+/**
+ * The student's page each picture of a teacher's book shows, put right by their order. `shows`: as read, now and then the book's `own`
+ * number by mistake; `exercises`: it has exercises and no answers, so it may well show a page. Where as many such pictures as page
+ * numbers are missing between two that are sure, they are those pages. Nothing for a book that shows no pages.
+ */
+export function shownPages(sheets: readonly { shows: number | null; own: number | null; exercises: boolean }[]): (number | null)[] {
+  const read = sheets.map((s) => (s.shows === s.own ? null : s.shows));
+  // A number out of order is a slip: it has to lie between those before and after it.
+  const sure = read.map((n, i) => {
+    if (n === null) return null;
+    const before = read.slice(0, i).findLast((x) => x !== null);
+    const after = read.slice(i + 1).find((x) => x !== null);
+    return (before ?? 0) < n || n < (after ?? Infinity) ? n : null;
+  });
+  const out = [...sure];
+  let last: number | undefined;
+  for (const [i, n] of sure.entries()) {
+    if (n === null) continue;
+    if (last !== undefined) {
+      const from = sure[last] as number;
+      const gap = sheets.flatMap((s, k) => (k > (last as number) && k < i && s.exercises ? [k] : []));
+      if (gap.length > 0 && gap.length === n - from - 1) gap.forEach((k, g) => (out[k] = from + 1 + g));
+    }
+    last = i;
+  }
+  return out;
+}
 
 /**
  * Which picture each page is on, from the numbers read off the pictures (`read[i]`, two for an open book). Numbers go up by the

@@ -9,6 +9,8 @@ export type AiCallOpts = {
   feature: string;
   prompt: string;
   essential?: boolean;
+  /** Work nobody waits for: refused once half of the day cap is spent, so that it never leaves people without an answer. */
+  background?: boolean;
   /** For a call that needs a longer answer or more time than the settings `ai.maxTokens` and `ai.timeoutMs` give (reading or solving whole pages). */
   maxTokens?: number;
   timeoutMs?: number;
