@@ -170,6 +170,13 @@ describe("results-import: reading a table", () => {
     expect(text).toContain("Danh sách đủ cả lớp");
   });
 
+  it("instructions in numbered lines are not a table: nothing is said about them", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 27, 20, 5) });
+    await send(t, OWNER, "Quy trình chấm bài workbook nhé\n1.\tẢnh chấm phải rõ ràng, nếu mờ yêu cầu chụp lại\n2.\tKhen học sinh nếu làm trên 9 đ, dưới 5 điểm thì xem lại video\n3.\tCó câu sai thì lấy bút đỏ sửa");
+    expect(reports(t)).toEqual([]);
+    expect(ownTexts(t).filter((x) => x.includes("bảng dán") || x.includes("K12 hay"))).toEqual([]);
+  });
+
   it("two children with one name: the line is named and never stored", async () => {
     const { t, ids } = await start({ at: vnDate(2026, 12, 27, 20, 5) });
     await send(t, OWNER, `K12 ${CLASS}\nHọ tên;Kết quả;Nộp lúc\nMinh;19/20;26/12/2026 10:00\nTrần Gia Hân;20/20;26/12/2026 09:00`);

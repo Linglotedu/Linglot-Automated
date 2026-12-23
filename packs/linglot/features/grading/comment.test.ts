@@ -9,7 +9,7 @@ import { commentFactsOf, commentProblem, gvTitleOf, templateComment, writeCommen
 
 /**
  * The comment on graded work (Phase 3 plan, Task 6): written from the grading facts only, checked in code, else the
- * template comment ("Em xem lại các câu cô đánh dấu nhé"); a perfect page gets praise only.
+ * template comment (red pen; praise from 9, the lesson video under 6); a perfect page gets praise only.
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -76,13 +76,16 @@ describe("comment: the check", () => {
     expect(commentProblem("Don't forget the irregular verbs, it's easy.", FACTS)).toBeUndefined(); // apostrophes are not quotes
   });
 
-  it("refuses a name, praise of ability, a comparison, or more than two sentences", () => {
-    expect(commentProblem("Minh ơi, em xem lại câu 3 nhé.", FACTS)).toMatch(/name Minh/u);
+  it("lets it say what to learn again, the video and the red pen, in a few sentences", () => {
+    expect(commentProblem("Em cần ôn lại thì Quá khứ đơn nhé. Em xem lại video bài học để nắm chắc phần này. Em lấy bút đỏ sửa lại lỗi sai vào bài đã làm nhé, để nhớ và rút kinh nghiệm.", FACTS)).toBeUndefined();
+  });
+
+  it("refuses praise of ability, a comparison, or too many sentences", () => {
     expect(commentProblem("Em giỏi lắm.", PERFECT)).toMatch(/student/u);
     expect(commentProblem("Em làm tốt hơn các bạn khác.", PERFECT)).toMatch(/student/u);
     expect(commentProblem("You are so smart!", PERFECT)).toMatch(/student/u);
-    expect(commentProblem("Tốt. Rất tốt. Tuyệt vời.", PERFECT)).toMatch(/3 sentences/u);
-    expect(commentProblem(`Em ${"xem lại ".repeat(50)}nhé.`, FACTS)).toBe("too long");
+    expect(commentProblem("Tốt. ".repeat(7), PERFECT)).toMatch(/7 sentences/u);
+    expect(commentProblem(`Em ${"xem lại ".repeat(80)}nhé.`, FACTS)).toBe("too long");
   });
 
   it("refuses any item on a perfect page (praise only)", () => {
@@ -125,7 +128,14 @@ function deps(out: Bi | Error, o: { budget?: boolean } = {}): CommentDeps & { ca
 }
 
 describe("comment: writing it", () => {
-  const PLAIN = { vi: "Điểm: 6. Em xem lại các câu cô đánh dấu nhé.", en: "Score: 6. Please look again at the items your teacher marked." };
+  const RED = { vi: "Em lấy bút đỏ sửa lại lỗi sai vào bài đã làm nhé, để nhớ và rút kinh nghiệm.", en: "Please correct your mistakes in red pen on the page you did, so that you remember them." };
+  const PLAIN = { vi: `Điểm: 6. ${RED.vi}`, en: `Score: 6. ${RED.en}` };
+
+  it("without the writer: under 6 points also the lesson video; the score is not said twice when it stands above", () => {
+    expect(templateComment(both, { ...FACTS, score: 5 }).vi).toBe(`Điểm: 5. Em xem lại video bài học để nắm chắc phần này nhé. ${RED.vi}`);
+    expect(templateComment(both, { ...FACTS, listed: true }).vi).toBe(RED.vi);
+  });
+
 
   it("uses the writer's comment when it holds to the facts", async () => {
     const c = { vi: "Bài 1 câu 3 em viết “goed”, đáp án là “went”. Em ôn lại động từ bất quy tắc nhé.", en: 'In exercise 1, item 3 the answer is "went", not "goed". Look again at the irregular verbs.' };
@@ -159,6 +169,6 @@ describe("comment: writing it", () => {
   it("praises a perfect page from the template, in the GV's own title", () => {
     const f = commentFactsOf([{ page: 24, hash: "h", path: "p", items: [g("1", "1", "right")] }], 10, "teacher", "thầy");
     expect(templateComment(both, f)).toEqual({ vi: "Điểm: 10. Em làm đúng hết cả bài rồi, thầy khen em nhé!", en: "Score: 10. Every answer is right, and your teacher says well done!" });
-    expect(templateComment(both, { ...FACTS, score: 8.5 }).vi).toBe("Điểm: 8,5. Em xem lại các câu cô đánh dấu nhé.");
+    expect(templateComment(both, { ...FACTS, score: 8.5 }).vi).toBe("Điểm: 8,5. Em lấy bút đỏ sửa lại lỗi sai vào bài đã làm nhé, để nhớ và rút kinh nghiệm.");
   });
 });

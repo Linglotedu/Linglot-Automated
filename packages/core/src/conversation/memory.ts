@@ -16,7 +16,7 @@ const LAST_PIECE_MS = 12 * 3_600_000;
 
 /** One earlier message as Vinh reads it. `senderId` is undefined for his own. */
 export type Line = { at: Date; msgId?: string; senderId?: string; senderName: string; text: string; mine: boolean };
-type Photo = { at: number; msgId: string; cliMsgId: string; senderId: string; refs: AttachmentRef[] };
+type Photo = { at: number; msgId: string; cliMsgId: string; senderId: string; refs: AttachmentRef[]; words: boolean };
 
 const isPhoto = (a: AttachmentRef): boolean => a.kind === "photo" || (a.kind === "file" && /\.(?:jpe?g|jfif|png|webp|gif|bmp|heic|heif|avif|jxl|tiff?)$/iu.test(a.name ?? ""));
 /** What he looks at: photos, and every file, whose pages are drawn as pictures (`PackDef.conversation.pages`). What it is, its content says. */
@@ -68,23 +68,27 @@ export class ThreadMemory {
   see(e: IncomingEvent): void {
     const refs = photosOf(e);
     if (refs.length > 0) {
-      this.photos.set(e.threadId, [...(this.photos.get(e.threadId) ?? []), { at: e.at.getTime(), msgId: e.msgId, cliMsgId: e.ref.cliMsgId, senderId: e.senderId, refs }].slice(-KEEP_PHOTOS));
+      this.photos.set(e.threadId, [...(this.photos.get(e.threadId) ?? []), { at: e.at.getTime(), msgId: e.msgId, cliMsgId: e.ref.cliMsgId, senderId: e.senderId, refs, words: (e.text ?? "").trim() !== "" }].slice(-KEEP_PHOTOS));
     }
   }
 
   /** What one person sent in a row around `p`: the pages of one piece, sent as separate photos. */
-  private burstOf(p: Photo, all: readonly Photo[]): Photo[] {
+  private burstOf(threadId: string, p: Photo, all: readonly Photo[]): Photo[] {
     const row = all.filter((x) => x.senderId === p.senderId).sort((a, b) => a.at - b.at);
     let [from, to] = [row.indexOf(p), row.indexOf(p)];
-    while (from > 0 && (row[from]?.at ?? 0) - (row[from - 1]?.at ?? 0) <= BURST_MS) from--;
-    while (to < row.length - 1 && (row[to + 1]?.at ?? 0) - (row[to]?.at ?? 0) <= BURST_MS) to++;
+    // A photo with words of its own, after Vinh spoke, is the next piece: "bài này nữa" is not another page of the one before.
+    const spoke = (this.lines.get(threadId) ?? []).filter((l) => l.mine).map((l) => l.at.getTime());
+    const together = (a: Photo | undefined, b: Photo | undefined): boolean =>
+      a !== undefined && b !== undefined && b.at - a.at <= BURST_MS && !(b.words && spoke.some((t) => t >= a.at && t <= b.at));
+    while (together(row[from - 1], row[from])) from--;
+    while (together(row[to], row[to + 1])) to++;
     return row.slice(from, to + 1);
   }
 
   /** The last piece anybody showed in the thread, for a colleague who sent none himself and quotes none. */
   private lastPiece(e: IncomingEvent, all: readonly Photo[]): Photo[] {
     const last = all.filter((p) => p.at <= e.at.getTime() && e.at.getTime() - p.at <= LAST_PIECE_MS).sort((a, b) => a.at - b.at).at(-1);
-    return last === undefined ? [] : this.burstOf(last, all);
+    return last === undefined ? [] : this.burstOf(e.threadId, last, all);
   }
 
   /**
@@ -107,12 +111,12 @@ export class ThreadMemory {
   pieceFor(e: IncomingEvent, max: number): AttachmentRef[] {
     const all = this.photos.get(e.threadId) ?? [];
     const quoted = all.filter((p) => isQuoted(p, e.quote));
-    if (quoted.length > 0) return [...new Set(quoted.flatMap((p) => this.burstOf(p, all)))].flatMap((p) => p.refs).slice(0, max);
+    if (quoted.length > 0) return [...new Set(quoted.flatMap((p) => this.burstOf(e.threadId, p, all)))].flatMap((p) => p.refs).slice(0, max);
     const old = quotedPhotos(e);
     if (old.length > 0) return old.slice(0, max);
     const own = all.filter((p) => p.senderId === e.senderId && Math.abs(e.at.getTime() - p.at) <= PHOTO_WINDOW_MS).sort((a, b) => a.at - b.at);
     const last = own.at(-1);
-    return (last === undefined ? this.lastPiece(e, all) : this.burstOf(last, own)).flatMap((p) => p.refs).slice(0, max);
+    return (last === undefined ? this.lastPiece(e, all) : this.burstOf(e.threadId, last, own)).flatMap((p) => p.refs).slice(0, max);
   }
 
   /**

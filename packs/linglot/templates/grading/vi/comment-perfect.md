@@ -1,1 +1,1 @@
-Điểm: {{score}}. Em làm đúng hết cả bài rồi, {{title}} khen em nhé!
+{{#if score}}Điểm: {{score}}. {{/if}}Em làm đúng hết cả bài rồi, {{title}} khen em nhé!

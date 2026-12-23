@@ -6,8 +6,13 @@ import type { GradingSettings } from "./settings.js";
 
 /** The prompt file (`prompts/grading-comment.v1.md`) the writer tier reads. */
 const COMMENT_PROMPT = "grading-comment";
-/** A comment longer than this is not used (one or two sentences). */
-const MAX_COMMENT = 300;
+/** A comment longer than this is not used (a few sentences). */
+const MAX_COMMENT = 600;
+const MAX_SENTENCES = 6;
+/** Below this the student is told what to learn again and to watch the lesson again (cô Hà, 23/12/2026). */
+const LOW = 6;
+/** From this on the work is praised, also with a mistake in it. */
+const HIGH = 9;
 
 const commentSchema = z.object({ vi: z.string().min(1).max(MAX_COMMENT * 2), en: z.string().min(1).max(MAX_COMMENT * 2) });
 
@@ -25,6 +30,10 @@ export type CommentFacts = {
   voice: GradingSettings["commentVoice"];
   /** The GV's Vietnamese title ("cô", "thầy"). */
   title: string;
+  /** The score and the wrong items already stand above the comment: it does not say them again. */
+  listed?: boolean;
+  /** What the management and teachers told Vinh about how to work ("từ 9 điểm thì khen"): the comment follows those about marking. */
+  rules?: string[];
 };
 
 export function commentFactsOf(pages: readonly GradedPage[], score: number | undefined, voice: CommentFacts["voice"], title: string): CommentFacts {
@@ -43,10 +52,14 @@ export function commentFactsOf(pages: readonly GradedPage[], score: number | und
   return f;
 }
 
-/** The comment from the templates: praise for a perfect page, else the score and "Em xem lại các câu cô đánh dấu nhé". */
+/** The comment from the templates: praise for a perfect page, else what a score like this calls for and the red pen. */
 export function templateComment(both: (name: string, data: Record<string, unknown>) => Bi, f: CommentFacts): Bi {
   const data: Record<string, unknown> = { title: { vi: f.title, en: "your teacher" } };
-  if (f.score !== undefined) data.score = { vi: formatScore(f.score, "vi"), en: formatScore(f.score, "en") };
+  if (f.score !== undefined && f.listed !== true) data.score = { vi: formatScore(f.score, "vi"), en: formatScore(f.score, "en") };
+  data.low = f.score !== undefined && f.score < LOW;
+  data.high = f.score !== undefined && f.score >= HIGH;
+  data.hasWrong = f.wrong.length > 0;
+  data.noWrong = f.wrong.length === 0;
   return both(f.perfect ? "comment-perfect" : "comment-plain", data);
 }
 
@@ -65,14 +78,6 @@ const QUOTED_RE = /["“”]([^"“”\n]{1,80})["“”]|(?:^|[\s(:])['‘]([^'
 /** Words about the student rather than the work, or comparing with others. */
 const JUDGING_RE =
   /(?:giỏi|kém|thông minh|dốt|lười|chậm hiểu|bạn khác|các bạn|cả lớp|nhất lớp|hơn bạn|\bsmart\b|\bclever\b|\btalented\b|\bgifted\b|\blazy\b|\bstupid\b|\bweak\b|\bclassmates?\b|\bother students\b|\bothers\b|\bbest in\b)/iu;
-/** Capitalised words a comment may start a sentence with, or use for the speaker (folded). Names are not here. */
-const PLAIN_WORDS = new Set([
-  "em", "co", "thay", "anh", "chi", "bai", "lan", "ca", "rat", "hay", "nho", "chu", "con", "khi", "nhung", "va", "cau", "diem", "dung", "tot",
-  "i", "you", "your", "well", "great", "good", "nice", "next", "look", "check", "review", "remember", "keep", "try", "watch", "practise", "practice",
-  "excellent", "every", "all", "in", "for", "exercise", "item", "items", "please", "pay", "be", "take", "read", "the", "this", "a", "score", "perfect",
-  "wonderful", "careful", "go", "when", "only", "just", "almost", "most", "so", "and", "but", "yes", "do", "dont", "its", "lets", "youre", "youve",
-]);
-
 /** Praise on a perfect page is at most this long. */
 const MAX_PRAISE = 160;
 /** Advice, which a perfect page does not get (folded): "xem lại", "kiểm tra", "lần sau", "check", "next time"… */
@@ -83,10 +88,10 @@ const numKey = (s: string): string => String(Number(s.replace(",", ".")));
 const splitList = (s: string): string[] => s.split(/\s*(?:,|\bva\b|\band\b|&|\bor\b|\bhoac\b)\s*/u).map((x) => x.trim()).filter((x) => x !== "");
 
 /**
- * Why `text` is not a comment the facts allow, or undefined when it is: one or two sentences of at most 300 characters;
+ * Why `text` is not a comment the facts allow, or undefined when it is: a few sentences;
  * every exercise it names is one of the work's, every item it names is a wrong one, every number is in the facts (the
- * score, the labels, the answers and keys of wrong items, or 10), every word in quotes is a wrong item's answer or key,
- * every capitalised word is in the facts or a plain word; nothing about ability and no comparison. On a perfect page it
+ * score, the labels, the answers and keys of wrong items, or 10), every word in quotes is a wrong item's answer or key;
+ * nothing about ability and no comparison. On a perfect page it
  * is short praise only: no exercise or item, no number but the score, no advice. Strict on purpose: a false alarm only
  * means the template comment is used.
  */
@@ -95,7 +100,7 @@ export function commentProblem(text: string, f: CommentFacts): string | undefine
   if (t === "") return "empty";
   if (t.length > MAX_COMMENT) return "too long";
   const sentences = t.split(/[.!?…]+(?:\s+|$)/u).filter((s) => s.trim() !== "").length;
-  if (sentences > 2) return `${sentences} sentences`;
+  if (sentences > MAX_SENTENCES) return `${sentences} sentences`;
   if (JUDGING_RE.test(t.normalize("NFC").toLowerCase())) return "about the student, not the work";
 
   const folded = foldVi(t);
@@ -127,12 +132,6 @@ export function commentProblem(text: string, f: CommentFacts): string | undefine
     const q = normalizeAnswer(m[1] ?? m[2] ?? "");
     if (!quotable.has(q)) return `quoted "${q}"`;
   }
-
-  const words = new Set(foldVi([factText, f.title].join(" ")).split(/[^\p{L}\p{N}]+/u).filter((w) => w !== ""));
-  for (const m of t.matchAll(/\p{Lu}[\p{L}\p{M}'’]*/gu)) {
-    const w = foldVi(m[0]).replace(/['’]/gu, "");
-    if (!words.has(w) && !PLAIN_WORDS.has(w)) return `name ${m[0]}`;
-  }
   return undefined;
 }
 
@@ -148,7 +147,7 @@ export type CommentDeps = {
 };
 
 /**
- * The comment of a grading: the writer tier phrases one or two sentences from the
+ * The comment of a grading: the writer tier phrases a few sentences from the
  * facts only; then the check (`commentProblem`) on both languages. A comment that fails it, and any comment when nothing is
  * graded, the budget is used up or the AI fails, is the template one. The check, not the prompt, is the guarantee.
  */

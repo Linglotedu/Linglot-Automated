@@ -409,7 +409,8 @@ export class Conversation {
       text: situationOf(turn, this.d.clock.now(), results, first), system: `EM LÀM ĐƯỢC GÌ:\n${i.sheet}`, ...(i.images.length > 0 ? { images: i.images } : {}),
       tools: aiTools(shown, { all: i.tools.length, maySilent: !i.mustAnswer, offered: i.offered !== undefined }), steps,
     };
-    const opts = { tier: i.images.length > 0 ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "medium" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
+    // One model from the first step to the last: another one does not take the calls this one made.
+    const opts = { tier: turn.images.length > 0 ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "medium" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
     const once = async (): Promise<AiAnswer> => {
       const ms = this.d.timeoutMs();
       const answer = await within(this.d.clock, ms, this.d.ai.converse(input, opts));

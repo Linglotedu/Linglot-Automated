@@ -168,6 +168,9 @@ function sourceIn(text: string): ImportSource | undefined {
   return k === w ? undefined : k ? "k12" : "web";
 }
 
+/** How a table written into a message is called in what is said about it. */
+const PASTED = "bảng dán";
+
 const tableLike = (text: string): boolean => {
   const t = splitTable(text);
   return t.length >= 3 && t.filter((r) => r.length >= 2).length >= Math.ceil(t.length / 2);
@@ -361,8 +364,8 @@ async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: Impo
   }
   if (tableLike(text)) {
     const table = splitTable(text.slice(0, set.maxPasteChars));
-    if (text.length > set.maxPasteChars || table.length > set.maxRows + 1) out.notes.push(tooLong("bảng dán"));
-    else out.blocks.push({ kind: "table", table, label: "bảng dán" });
+    if (text.length > set.maxPasteChars || table.length > set.maxRows + 1) out.notes.push(tooLong(PASTED));
+    else out.blocks.push({ kind: "table", table, label: PASTED });
   }
   return out;
 }
@@ -393,6 +396,13 @@ function classOfNames(ctx: Ctx, names: string[]): string | undefined {
   if (!best || best.n < 1 || best.n * 2 < names.length || (scores[1] !== undefined && scores[1].n >= best.n)) return undefined;
   return best.id;
 }
+
+/** A list of results has a column of names, or names a student of some class. */
+const isList = (ctx: Ctx, table: readonly (readonly string[])[]): boolean => {
+  const rosters = activeClassIds(ctx).map((id) => ctx.pack.students.list(id));
+  if (table.slice(0, 5).some((r) => r.some((c) => /^(?:ho (?:va )?ten|ten|(?:full |student )?name)(?: hoc (?:sinh|vien))?$/u.test(foldVi(c).trim())))) return true;
+  return table.some((r) => r.some((c) => c.trim() !== "" && c.length <= 60 && rosters.some((x) => resolveName(c, x).ok)));
+};
 
 // --- applying one list -----------------------------------------------------------------------------------------------------------
 
@@ -532,6 +542,8 @@ async function readMessage(ctx: Ctx, row: InboxRow): Promise<string> {
   const lines: Bi[] = [...got.notes];
   let needsSource = false;
   for (const b of got.blocks) {
+    // Words in lines ("1. ...", "2. ...") cut like a table but name nobody: something said, which the conversation answers.
+    if (b.kind === "table" && b.label === PASTED && !isList(ctx, b.table)) continue;
     // Which source: the words first, then what the page itself shows, then the one thing Vinh is waiting for.
     const seen = b.kind === "page" ? (b.page.source ?? undefined) : readTable(b.table, weekFor(ctx, "k12")).source;
     const source = hint ?? seen ?? onlyOpenSource(ctx);

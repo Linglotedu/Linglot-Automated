@@ -13,7 +13,7 @@ import { isPage, pagesOf, samePage, type Page, type PageError } from "../../src/
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
-import { commentFactsOf, gvTitleOf, writeComment } from "./comment.js";
+import { commentFactsOf, gvTitleOf, writeComment, type CommentFacts } from "./comment.js";
 import { tellLatePhoto, tellUnread } from "./flow.js";
 import { judged, judgeNew, type OpenAnswer } from "./judge.js";
 import { askPhoto, askUnclear, moveQuestion, saidOf, type Said } from "./questions.js";
@@ -558,12 +558,13 @@ function problemsOf(rows: PageRow[], unreadable: number[]): Bi[] {
 export const selfToStudent = (ctx: Ctx): Bi => ({ vi: personaOf(ctx.pack.settings).studentSelf, en: "I" });
 
 /** The comment of graded pages (`comment.ts`): the writer tier's, checked against the facts, else the template's. */
-export async function commentOf(ctx: Ctx, classId: string, pages: readonly GradedPage[], score: number | undefined): Promise<Bi> {
+export async function commentOf(ctx: Ctx, classId: string | undefined, pages: readonly GradedPage[], score: number | undefined, o: { listed?: boolean } = {}): Promise<Bi> {
   const persona = personaOf(ctx.pack.settings);
-  const voice = settingsOf(ctx, classId).commentVoice;
+  const voice = ctx.settings.get<GradingSettings>(classId).commentVoice;
   // In Vinh's own voice he calls himself as he does with students ("thầy").
-  const title = voice === "persona" ? persona.studentSelf : gvTitleOf(persona, ctx.pack.classes.get(classId)?.gvId);
-  const facts = commentFactsOf(pages, score, voice, title);
+  const title = voice === "persona" ? persona.studentSelf : gvTitleOf(persona, classId === undefined ? undefined : ctx.pack.classes.get(classId)?.gvId);
+  const rules = ctx.pack.notebook.standingNotesFor({ audience: "staff", ...(classId === undefined ? {} : { classId }) }).map((r) => r.text);
+  const facts: CommentFacts = { ...commentFactsOf(pages, score, voice, title), ...(rules.length > 0 ? { rules } : {}), ...(o.listed === true ? { listed: true } : {}) };
   return writeComment({ ai: ctx.ai, budgetLeft: () => budgetLeft(ctx), both: (n, d) => ctx.templates.both(n, d), feature: FEATURE_ID, log: ctx.log }, facts);
 }
 

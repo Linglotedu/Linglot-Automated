@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Bi, IncomingEvent, Mode } from "@linglot/core";
+import type { AttachmentRef, Bi, IncomingEvent, Mode } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import type { SessionRecord, SessionReport } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
@@ -13,6 +13,9 @@ import type { WatchSettings } from "./settings.js";
 export const REPORT_RULE = "Điều 22: Gửi báo cáo buổi học muộn; Điều 19 b";
 export const CLASSIFY_PROMPT = "report-classify";
 export const EXTRACT_PROMPT = "report-extract";
+const PICTURE_PROMPT = "report-picture";
+/** Pictures of one message that are looked at. */
+const MAX_PICTURES = 3;
 
 /** The AI's answer on a borderline message counts only from this confidence. */
 const MIN_CONFIDENCE = 0.7;
@@ -39,6 +42,8 @@ const aiReportSchema = z.object({
   nextLesson: z.string().nullish(),
   unreadable: z.array(z.string()).nullish(),
 });
+
+const pictureSchema = z.object({ report: z.boolean(), confidence: z.number().min(0).max(1), text: z.string().max(8000).nullish() });
 
 const FILLABLE = ["headcount", "content", "homework", "recordingUrl", "passcode", "nextLesson"] as const;
 
@@ -165,15 +170,40 @@ export async function onReportMessage(ctx: Ctx, e: IncomingEvent): Promise<void>
   const r = looksLikeReport(text);
   const maybeReport = r.score >= 2 || r.sections[0] === "heading";
   const url = recordingUrlIn(textWithLinks(e));
-  if (!maybeReport && url === undefined) return;
+  const photos = e.attachments.filter((a) => a.kind === "photo");
+  if (!maybeReport && url === undefined && photos.length === 0) return;
   const cls = staffClassOf(ctx, e);
   if (!cls) return;
   if (maybeReport && (await reportMessage(ctx, e, cls, text, mode))) return;
+  if (photos.length > 0) {
+    const read = await readPictures(ctx, cls, photos, text, e.at);
+    if (read !== undefined && (await reportMessage(ctx, e, cls, read, mode, true))) return;
+  }
   if (url !== undefined) recordingApart(ctx, cls, url, e.at);
 }
 
-/** True when the message is a lesson's report (new or sent again). */
-async function reportMessage(ctx: Ctx, e: IncomingEvent, cls: ClassRecord, text: string, mode: Mode): Promise<boolean> {
+/**
+ * What a picture says when it is a lesson's report: teachers often send the report as an image. Looked at only while a lesson of
+ * the last 24 hours has no report yet, so other pictures cost nothing. A web address read off a picture is not one to keep.
+ */
+async function readPictures(ctx: Ctx, cls: ClassRecord, photos: AttachmentRef[], words: string, at: Date): Promise<string | undefined> {
+  const t = at.getTime();
+  const waiting = ctx.pack.calendar.list(cls.id, new Date(t - MATCH_WITHIN_MS), new Date(t + 1), { status: ["planned", "held"] }).some((s) => ctx.pack.calendar.reportOf(s.id) === undefined);
+  if (!waiting) return undefined;
+  try {
+    const images: string[] = [];
+    for (const p of photos.slice(0, MAX_PICTURES)) images.push((await ctx.media.get(p)).path);
+    const a = await ctx.ai.extract(pictureSchema, { images, ...(words.trim() === "" ? {} : { text: words }) }, { tier: "vision", feature: FEATURE_ID, prompt: PICTURE_PROMPT });
+    if (!a.report || a.confidence < MIN_CONFIDENCE || !a.text) return undefined;
+    return a.text.replace(/https?:\/\/\S+/gu, "").trim();
+  } catch (err) {
+    ctx.log.warn({ err: msgOf(err), classId: cls.id }, "picture in the main group not read; it is not counted as a lesson report");
+    return undefined;
+  }
+}
+
+/** True when the message is a lesson's report (new or sent again). `pictured`: its text was read off a picture and is surely a report. */
+async function reportMessage(ctx: Ctx, e: IncomingEvent, cls: ClassRecord, text: string, mode: Mode, pictured = false): Promise<boolean> {
   const at = e.at;
   const match = sessionFor(ctx, cls, text, at);
   if (!match) {
@@ -183,7 +213,7 @@ async function reportMessage(ctx: Ctx, e: IncomingEvent, cls: ClassRecord, text:
   const session = match.session;
   const heading = reportHeadingOf(text);
   if (match.duplicate) {
-    if (!surelyReport(text)) return false;
+    if (!pictured && !surelyReport(text)) return false;
     // Sent again, perhaps corrected: the first report stays, but what it lacked may be here now.
     ctx.log.info({ classId: cls.id, sessionId: session.id, msgId: e.msgId }, "lesson report for a lesson that already has one; the first is kept");
     const url = recordingOf(parseReport(text));
@@ -191,7 +221,7 @@ async function reportMessage(ctx: Ctx, e: IncomingEvent, cls: ClassRecord, text:
     if (headingProblem(ctx, cls, session, heading) === undefined) ctx.pack.teacherTasks.done(ownKey("heading", cls.id, session.id));
     return true;
   }
-  if (!(await isReport(ctx, text))) return false;
+  if (!pictured && !(await isReport(ctx, text))) return false;
 
   const parsed = await fillWithAi(ctx, text, parseReport(text));
   const recordingUrl = recordingOf(parsed);
@@ -204,8 +234,8 @@ async function reportMessage(ctx: Ctx, e: IncomingEvent, cls: ClassRecord, text:
     ...(parsed.passcode === undefined ? {} : { passcode: parsed.passcode }),
     ...(parsed.nextLesson === undefined ? {} : { nextLesson: parsed.nextLesson }),
     ...(heading.n === undefined ? {} : { headingN: heading.n }),
-    workbook: parsed.workbookNamed || e.attachments.length > 0,
-    attachments: e.attachments.length,
+    workbook: parsed.workbookNamed || (!pictured && e.attachments.length > 0),
+    attachments: pictured ? 0 : e.attachments.length,
   };
   const added = ctx.pack.calendar.recordReport(session.id, {
     msgId: e.msgId,

@@ -1,1 +1,1 @@
-Score: {{score}}. Every answer is right, and {{title}} says well done!
+{{#if score}}Score: {{score}}. {{/if}}Every answer is right, and {{title}} says well done!

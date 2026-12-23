@@ -285,6 +285,25 @@ describe("the lesson report", () => {
     expect(toTeachers(t)).toHaveLength(1);
   }, 60_000);
 
+  it("a report sent as a picture counts; another picture does not, and none is looked at once the report is there", async () => {
+    const t = await afterLesson();
+    const picture = (n: number) => ({ attachments: [{ kind: "photo" as const, refId: `r${n}`, url: `https://photo.example.test/r${n}.jpg` }] });
+    await until(t, 22, 21, 50);
+    t.ai.reply(/trang sách/u, { report: false, confidence: 0.95 });
+    t.ai.reply(/báo cáo đây/u, { report: true, confidence: 0.95, text: "BÁO CÁO BUỔI HỌC 1 (22/12)\nSĩ số: 4/4\nNội dung: Unit 9 - Reading\nDặn dò: Ghi từ mới vào vở\nRecord: bổ sung sau\nBuổi sau: Unit 10" });
+    for (const n of [1, 2, 3]) t.channel.addMedia(`r${n}`, Buffer.from([0xff, 0xd8, 0xff, 0xe0, n]), "image/jpeg");
+    await post(t, "trang sách nhé", picture(1));
+    expect(calendar(t).get(TUE)?.status).toBe("planned");
+    await post(t, "báo cáo đây ạ", picture(2));
+    expect(calendar(t).reportOf(TUE)?.fields).toMatchObject({ headcount: { present: 4, total: 4 }, content: "Unit 9 - Reading", attachments: 0 });
+    const calls = t.ai.calls.length;
+    await post(t, "thêm ảnh lớp", picture(3));
+    expect(t.ai.calls.length).toBe(calls);
+    await until(t, 22, 23, 0);
+    expect(toTeachers(t)).toEqual([RECORD_ASK]);
+    expect(lapses(t, REPORT_RULE)).toEqual([]);
+  });
+
   it("borderline text: the fast model decides, and a failure is not a report; a parent's report is ignored", async () => {
     const t = await afterLesson();
     await until(t, 22, 21, 50);

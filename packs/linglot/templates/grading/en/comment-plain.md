@@ -1,1 +1,1 @@
-{{#if score}}Score: {{score}}. {{/if}}Please look again at the items {{title}} marked.
+{{#if score}}Score: {{score}}. {{/if}}{{#if high}}Very well done! {{/if}}{{#if low}}Please watch the lesson video again to get this part clear. {{/if}}{{#if hasWrong}}Please correct your mistakes in red pen on the page you did, so that you remember them.{{/if}}{{#if noWrong}}Please look again at the items {{title}} marked.{{/if}}

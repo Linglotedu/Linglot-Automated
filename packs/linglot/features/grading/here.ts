@@ -11,7 +11,7 @@ import { annotate } from "../../src/grading/annotate.js";
 import { workSetIn } from "../../src/grading/work-set.js";
 import { recognizeGroup } from "../../src/recognition.js";
 import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, budgetLeft, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, VIEWERS, type Ctx } from "./engine.js";
+import { answersOf, answersPageSchema, budgetLeft, commentOf, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, VIEWERS, type Ctx } from "./engine.js";
 import { judged, judgeNew } from "./judge.js";
 import { checkWrong } from "./check.js";
 import type { GradingSettings } from "./settings.js";
@@ -304,12 +304,14 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: st
   const open = marked.flatMap((m) => m.items.filter((i) => i.verdict === "unsure" && !lacked.has(`${m.n}/${labelKey(i)}`))).length;
   const total = { ...all, open, score: open > Math.max(1, 0.1 * (all.graded + open)) ? undefined : all.score };
   const images = await draw(marked, total.score);
+  const comment = await commentOf(ctx, classId, marked.map((m) => ({ page: m.printed ?? 0, hash: "", path: m.page.path, items: m.items })), total.score, { listed: true });
+  const blurred = read.flatMap((r, i) => (r.unreadable === true && r.exercises.length === 0 ? [i + 1] : [])).join(", ");
   const data = hereData(marked, keyed.flatMap((k) => k.items.filter((i) => i.unsure === true)), total, problems);
   return {
     ...biMessage(ctx.templates.both("here", data)),
     data: { ok: true, ...(total.score !== undefined ? { score: total.score } : {}), right: total.right, counted: total.graded, noKey: marked.some((m) => m.key.own), recorded: false },
     images,
-    forFamily: { text: ctx.templates.both("here-family", data), note: ctx.templates.both("here-note", { ...data, group: to?.name ?? "", sentAt }), ...(to !== undefined ? { threadId: to.id } : {}) },
+    forFamily: { text: ctx.templates.both("here-family", { ...data, comment, hasBlurred: blurred !== "", blurred }), note: ctx.templates.both("here-note", { ...data, group: to?.name ?? "", sentAt }), ...(to !== undefined ? { threadId: to.id } : {}) },
   };
 }
 

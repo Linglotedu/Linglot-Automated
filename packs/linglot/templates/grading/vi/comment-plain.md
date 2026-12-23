@@ -1,1 +1,1 @@
-{{#if score}}Điểm: {{score}}. {{/if}}Em xem lại các câu {{title}} đánh dấu nhé.
+{{#if score}}Điểm: {{score}}. {{/if}}{{#if high}}Em làm tốt lắm! {{/if}}{{#if low}}Em xem lại video bài học để nắm chắc phần này nhé. {{/if}}{{#if hasWrong}}Em lấy bút đỏ sửa lại lỗi sai vào bài đã làm nhé, để nhớ và rút kinh nghiệm.{{/if}}{{#if noWrong}}Em xem lại các câu {{title}} đánh dấu nhé.{{/if}}
