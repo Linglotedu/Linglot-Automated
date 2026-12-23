@@ -88,7 +88,7 @@ function keepOne(actx: ActionCtx, a: { book?: string | undefined; classId?: stri
   if (classId !== undefined && ctx.pack.books.of(classId) === undefined) ctx.pack.books.set(classId, bookId, by);
   return {
     ...biMessage({ vi: `Dạ {{me}} nhận sách ${title} rồi ạ. {{Me}} đọc từng trang rồi cất, xong {{me}} báo ở đây.`, en: `I have ${title}. I read it page by page and keep it, and say here when it is done.` }),
-    data: { ok: true, book: bookId, title, state: "mới nhận, đang đọc, chưa cất xong; đọc xong em tự báo ở đây" },
+    data: { ok: true, book: bookId, title, state: "mới nhận, đang đọc, chưa cất xong; đọc xong em tự báo ở đây", use: "khi chấm em mở trang có đề; em chưa tự tra đáp án in trong sách giáo viên, đừng hứa vậy" },
   };
 }
 

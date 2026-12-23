@@ -119,8 +119,12 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     const asked = textsTo(t, GV);
     expect(asked).toHaveLength(2);
     expect(asked.join("\n")).not.toContain("#H");
-    const wrong = await run(t, "handoff.answer", GV, GV, { student: "Bảo", text: "Được em nhé" });
-    expect(wrong.messageVi).toContain("không có câu hỏi nào đang chờ");
+    for (const [who, student] of [[GV, "Bảo"], [GV, "ền"], ["gv-lop-khac", "Minh Hiền"]] as const) {
+      const wrong = await run(t, "handoff.answer", who, who, { student, text: "Được em nhé" });
+      expect(wrong.messageVi).toContain("không có câu hỏi nào đang chờ");
+      // The teacher of the class is told which questions wait; one of another class is not.
+      expect(JSON.stringify(wrong.result?.data ?? {}).includes("cuối tuần nộp")).toBe(who === GV);
+    }
     await run(t, "handoff.answer", GV, GV, { student: "Minh Hiền", text: "Được em nhé" });
     await t.flush();
     expect(textsTo(t, PG).filter((x) => x.includes("“Được em nhé”"))).toHaveLength(1);

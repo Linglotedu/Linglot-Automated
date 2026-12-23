@@ -180,9 +180,15 @@ async function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
   if (n === undefined) {
     // People answer by replying to the question, with no number: the name in it, or the only one still open here, says which it is.
     const place = ctx.directory.group(r.threadId);
-    const open = openCases(ctx, place?.kind === "teachers" ? place.classId : undefined);
-    const said = foldVi(a.student ?? "").trim();
-    const fit = said === "" ? open : open.filter((c) => foldVi(c.name).endsWith(said) || said.endsWith(foldVi(c.name)));
+    const open = openCases(ctx, r.zaloId, place?.kind === "teachers" ? place.classId : undefined);
+    const words = (name: string): string[] => foldVi(name).split(/\s+/u).filter((w) => w !== "");
+    const said = words(a.student ?? "");
+    // Whole words from the end ("Minh Hiền", "Hiền"): "An" is never "Lan", and a question of nobody known is nobody's.
+    const same = (name: string[]): boolean => {
+      const k = Math.min(name.length, said.length);
+      return k > 0 && name.slice(-k).join(" ") === said.slice(-k).join(" ");
+    };
+    const fit = said.length === 0 ? open : open.filter((c) => same(words(c.name)));
     const one = new Set(fit.map((c) => c.threadId)).size === 1 ? fit.at(-1) : undefined;
     if (one === undefined) {
       return notDone(

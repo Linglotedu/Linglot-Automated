@@ -173,10 +173,10 @@ function caseRow(ctx: HandoffCtx, n: number): CaseRow | undefined {
   return ctx.db.prepare("SELECT * FROM f_handoff_cases WHERE n = ?").get(n) as CaseRow | undefined;
 }
 
-/** The questions still waiting for an answer, oldest first: the child's name, what was asked. */
-export function openCases(ctx: HandoffCtx, classId: string | undefined): { n: number; threadId: string; name: string; text: string }[] {
-  const rows = ctx.db.prepare("SELECT n, thread_id, student_id, text FROM f_handoff_cases WHERE state = 'open' AND (? IS NULL OR class_id = ?) ORDER BY n").all(classId ?? null, classId ?? null) as Pick<CaseRow, "n" | "thread_id" | "student_id" | "text">[];
-  return rows.map((r) => ({ n: r.n, threadId: r.thread_id, name: r.student_id === null ? "" : (ctx.pack.students.get(r.student_id)?.name ?? ""), text: r.text ?? "" }));
+/** The questions still waiting that this person may answer, oldest first: the child's name, what was asked. */
+export function openCases(ctx: HandoffCtx, by: string, classId: string | undefined): { n: number; threadId: string; name: string; text: string }[] {
+  const rows = ctx.db.prepare("SELECT * FROM f_handoff_cases WHERE state = 'open' AND (? IS NULL OR class_id = ?) ORDER BY n").all(classId ?? null, classId ?? null) as CaseRow[];
+  return rows.filter((r) => mayAnswer(ctx, r, by)).map((r) => ({ n: r.n, threadId: r.thread_id, name: r.student_id === null ? "" : (ctx.pack.students.get(r.student_id)?.name ?? ""), text: r.text ?? "" }));
 }
 
 /** The management: the people routed for anything that is not teaching or homework (BQL). */
@@ -408,6 +408,14 @@ function mayAnswerFor(ctx: HandoffCtx, zaloId: string, classId: string): boolean
   return isCentreManagement(ctx, zaloId) || ctx.pack.people.isStaffOf(zaloId, classId);
 }
 
+/** Whether this person may answer the case. Checked again each time: a GV or TA asked last week may no longer teach the class. */
+function mayAnswer(ctx: HandoffCtx, r: CaseRow, by: string): boolean {
+  const asked = [...(JSON.parse(r.asked_json) as string[]), ...(JSON.parse(r.escalated_json ?? "[]") as string[])];
+  // In the class's teacher group everybody read the question, so its GV and its TA may both answer a teaching matter.
+  const teacher = TEACHER_TOPICS.has(r.topic) && (ctx.directory.hasRole(by, "gv", r.class_id) || ctx.directory.hasRole(by, "ta", r.class_id));
+  return isCentreManagement(ctx, by) || teacher || (asked.includes(by) && ctx.pack.people.isStaffOf(by, r.class_id));
+}
+
 /**
  * The answer of a person asked about case `n`: their words go to the family's thread unchanged, in Vinh's frame. Only the
  * people asked or those it was passed on to, while they are still the class's staff, and the centre's management may
@@ -417,11 +425,7 @@ function mayAnswerFor(ctx: HandoffCtx, zaloId: string, classId: string): boolean
 export function answerCase(ctx: HandoffCtx, n: number, by: string, text: string): AnswerOutcome {
   const r = caseRow(ctx, n);
   if (!r) return { kind: "unknown" };
-  const asked = [...(JSON.parse(r.asked_json) as string[]), ...(JSON.parse(r.escalated_json ?? "[]") as string[])];
-  // Checked again now: a GV or TA asked last week may no longer teach the class.
-  // In the class's teacher group everybody read the question, so its GV and its TA may both answer a teaching matter.
-  const teacher = TEACHER_TOPICS.has(r.topic) && (ctx.directory.hasRole(by, "gv", r.class_id) || ctx.directory.hasRole(by, "ta", r.class_id));
-  if (!isCentreManagement(ctx, by) && !teacher && !(asked.includes(by) && ctx.pack.people.isStaffOf(by, r.class_id))) return { kind: "not-asked" };
+  if (!mayAnswer(ctx, r, by)) return { kind: "not-asked" };
   const where = whereOf(ctx, r.thread_id, r.class_id, r.student_id ?? undefined);
   if (r.state === "answered") {
     const at = new Date(r.answered_at ?? r.asked_at);
