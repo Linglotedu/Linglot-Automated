@@ -21,9 +21,20 @@ not start yet. Everything lives in `/srv/linglot`; the data is in `/srv/linglot/
 
 ## 2. The dashboard's address
 
-In Cloudflare Zero Trust, make a tunnel with the public address `app.linglot.vn` going to `http://linglot:47800`, and an
-Access application for the same address that lets in named e-mails only. Put the tunnel's token in
-`/srv/linglot/tunnel.env` as `TUNNEL_TOKEN=...`.
+In Cloudflare One, first make a self-hosted Access application for `app.linglot.vn` with a policy of named e-mails, so
+the address is never open to strangers. Then, on the server (`login` prints a link to approve in a browser):
+
+```
+install -d -m 700 -o 65532 -g 65532 /root/cf
+cf() { docker run --rm -v /root/cf:/home/nonroot/.cloudflared cloudflare/cloudflared:latest tunnel "$@"; }
+cf login
+cf create linglot-bot
+echo "TUNNEL_TOKEN=$(cf token linglot-bot)" > /srv/linglot/tunnel.env
+cf route dns linglot-bot app.linglot.vn
+rm -r /root/cf
+```
+
+The last line matters: the approval file can change the whole domain, and the tunnel does not need it afterwards.
 
 ## 3. Move the bot
 
