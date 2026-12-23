@@ -2,15 +2,14 @@
 
 Open items only; each has a default until the real answer arrives, and nothing here blocks the code. Going live also needs
 the steps in [the going-live guide](huong-dan/bat-dau-chay-that.md). The repository is public: answers with real names,
-links or ids go on the dashboard or the PC, never into this file.
+links or ids go on the dashboard or into Tri's private notes, never into this file.
 
 ## Data and access
 
 | # | What | Needed for | Until then |
 |---|---|---|---|
-| D-1, D-2 | The link of the pilot class's THEO DÕI HỌC TẬP file, and the Google service account's key on the dashboard; the Status page shows whether it works and the address to share files with | Plan, chasing, statistics (T2, T7) | Timetable typed by command; no chasing from the plan |
+| D-1, D-2 | The link of each new class's THEO DÕI HỌC TẬP file, sent to Vinh in the control room | Plan, chasing, statistics (T2, T7) | Timetable typed by command; no chasing from the plan |
 | D-18, D-4 | The account "Linglot" in the pilot class's teacher group, main group and every private group; Vinh recognises them by name | Every teacher and family message; late students | Vinh writes to the main teacher alone, and only in the groups it is in |
-| D-21 | Test mode off in `machine.yaml`; which classes hear from him is said in the start command | Anything reaching the class | Only the test group receives messages |
 | D-22 | cô Hà shares each class file as editor with the address on the Status page | D-1, D-2 | The file is not read |
 | D-23 | The coordinator's and the owner's Zalo ids in `results-import.coordinatorId` and `ownerId` (read-only on the page) | Tags on the K12 and web reminders | The reminders go to the operations group untagged |
 | D-5, D-16 | About 30 Workbook papers teachers have marked: the clean photos and the teacher's verdict per item (format in `docs/features/grading.md`) | Knowing how well he marks (T6) | Nothing waits for it: marked pages go to the teachers, who check them |

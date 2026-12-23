@@ -9,3 +9,8 @@ release/
 
 # Agent worktrees made by the coding tool
 .claude/worktrees/
+
+# Sign-ins, keys and backups: never in this public repository
+credentials.json
+*.env
+*.lglbk
