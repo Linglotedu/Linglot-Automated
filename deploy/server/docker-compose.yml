@@ -1,4 +1,4 @@
-# The Linglot assistant on its own server (docs/guides/server.md). `setup.sh` puts this file in /srv/linglot.
+# The Linglot assistant on its own server (docs/server.md). `setup.sh` puts this file in /srv/linglot.
 services:
   linglot:
     image: ${LINGLOT_IMAGE:-ghcr.io/linglotedu/linglot-automated:latest}

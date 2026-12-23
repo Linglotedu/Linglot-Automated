@@ -18,7 +18,7 @@ Có mật khẩu rồi thì mở Bảng điều khiển ở trình duyệt nào 
 
 ### Trên máy chủ
 
-Phần này cho Tri hoặc người quản trị máy chủ: xem [Running on a server](../guides/server.md) (tiếng Anh). Bot chạy trên máy chủ Ubuntu, tự cập nhật mỗi đêm, Bảng điều khiển mở qua địa chỉ web có đăng nhập.
+Phần này cho Tri hoặc người quản trị máy chủ: xem [Running on a server](../server.md) (tiếng Anh). Bot chạy trên máy chủ Ubuntu, tự cập nhật mỗi đêm, Bảng điều khiển mở qua địa chỉ web có đăng nhập.
 
 ## Cần chuẩn bị
 

@@ -138,7 +138,7 @@ jobs:
           echo "::error::The installer kit did not build; v$VERSION went out without Linglot-CaiDat.zip. The next release carries it once fixed."
           exit 1
 
-  # The same version as a server image (docs/guides/server.md). The server takes `latest` every night.
+  # The same version as a server image (docs/server.md). The server takes `latest` every night.
   image:
     needs: release
     runs-on: ubuntu-latest

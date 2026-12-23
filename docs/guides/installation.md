@@ -18,7 +18,7 @@ Once a password is set, the dashboard opens in any browser that can reach the co
 
 ### On a server
 
-See [Running on a server](server.md): Docker on Ubuntu, nightly updates, the dashboard behind Cloudflare's sign-in.
+See [Running on a server](../server.md): Docker on Ubuntu, nightly updates, the dashboard behind Cloudflare's sign-in.
 
 ## What you need
 

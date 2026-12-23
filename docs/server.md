@@ -25,7 +25,7 @@ Access application for the same address that lets in named e-mails only. Put the
 ## 3. Move the bot
 
 1. On the old computer: **Maintenance**, **Move the bot to another computer**. The bot there stops for good. Download the
-   file, then press **Turn the bot on this computer off completely**.
+   file, then press **Switch the bot off for good on this computer**.
 2. Copy the file over and restore it. The password of the move is asked for on the screen:
 
 ```

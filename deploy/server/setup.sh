@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prepares a fresh Ubuntu 24.04 server for the assistant. Run as root from this folder; running it again is harmless.
-# It does not start the bot: the data is moved in first (docs/guides/server.md).
+# It does not start the bot: the data is moved in first (docs/server.md).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 export DEBIAN_FRONTEND=noninteractive
