@@ -6,7 +6,7 @@ import {
   Alerts, Archive, Asks, Broadcasts, CatchUp, CommandBus, ConnectionLog, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, MediaStore, migrate, MigrationError, ModeRegistry, Limiter, classOpen, startReach, startState,
   openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, ActionNames, IntentLog, Conversation, capabilitySheet, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
-  TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
+  TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, ZOOM_ATTENDANCE, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type Mode, type OutgoingMessage, type PackDef, type Platform, type SentRef
@@ -478,7 +478,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       outbox, limiter, channel, directory, archive, bus: events, settings, clock, random, pinned, logger, link,
       allowedThreads: () => allowList,
       // The approval of a main-group post was checked when it was queued.
-      refusalOf: (m) => refusalOf(m, "queued", { directory, pinned }),
+      refusalOf: (m) => refusalOf(m, m.feature === ZOOM_ATTENDANCE ? ZOOM_ATTENDANCE : "queued", { directory, pinned }),
     });
     dispatcherRef = dispatcher;
     const broadcasts = new Broadcasts(db, { outbox, clock, settings, random, logger });

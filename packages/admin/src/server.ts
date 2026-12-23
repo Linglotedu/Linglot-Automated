@@ -23,6 +23,7 @@ import { needsSetup, SETUP_PATH, setupRoutes } from "./pages/setup.js";
 import { statusRoutes } from "./pages/status.js";
 import { sendAsVinhRoutes } from "./pages/send-as-vinh.js";
 import { zaloRoutes } from "./pages/zalo.js";
+import { handleRelay, RELAY_PATH } from "./relay.js";
 import { MAX_UPLOAD_BYTES, receiveMoveUpload } from "./upload.js";
 import { resetOverride } from "./settings-audit.js";
 
@@ -212,6 +213,8 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     }
     if (method === "GET" && url.pathname === "/static/admin.css") return text(res, 200, CSS, "text/css; charset=utf-8");
     if (method === "GET" && url.pathname === "/static/admin.js") return text(res, 200, APP_JS, "text/javascript; charset=utf-8");
+
+    if (url.pathname === RELAY_PATH) return handleRelay(req, res, { deps, clock, log, moved: isMoved(deps.dataDir), readText });
 
     // No token needed: proves this server holds the admin token without revealing it. The installer checks it before it
     // opens a browser at a URL that carries the token (another program could be listening on the port).

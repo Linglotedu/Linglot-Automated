@@ -34,11 +34,11 @@ export type StartReach = { main: number; teachers: number; families: number };
 
 const live = (m: Mode): boolean => m === "auto" || m === "confirm";
 
-/** The features the switch governs: all that write to families or teachers by themselves. */
-function governed(modes: ModeRegistry): { feature: string; title: Bi; mode: Mode }[] {
+/** The features the switch governs: all that write to families or teachers by themselves. A pause also takes those with a switch of their own. */
+function governed(modes: ModeRegistry, pause = false): { feature: string; title: Bi; mode: Mode }[] {
   return modes
     .list()
-    .filter((f) => f.managementOnly !== true && f.maxMode === "auto")
+    .filter((f) => f.managementOnly !== true && f.maxMode === "auto" && (pause || f.ownSwitch !== true))
     .map((f) => ({ feature: f.feature, title: f.title ?? { vi: f.feature, en: f.feature }, mode: f.mode }));
 }
 
@@ -80,7 +80,7 @@ export function startAll(d: StartDeps, classes: readonly string[], by: Requester
 
 /** Puts every governed feature back to drafts and withdraws what they still had waiting. Safe to repeat. */
 export function pauseAll(d: StartDeps, by: Requester): { state: StartState; withdrawn: number } {
-  const running = governed(d.modes).filter((f) => live(f.mode));
+  const running = governed(d.modes, true).filter((f) => live(f.mode));
   for (const f of running) d.modes.set(f.feature, "shadow", by, "pause");
   d.settings.clearOverride("outbox", "classes");
   return { state: startState(d), withdrawn: d.withdraw?.(running.map((f) => f.feature)) ?? 0 };

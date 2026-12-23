@@ -8,7 +8,7 @@ anything in [AGENTS.md](../AGENTS.md).
 
 Linglot is an online English centre that runs on Zoom and Zalo. Each class has a main group, a teacher group ("GV B1.9")
 and one private group per student; the centre has one operations (control) group for the management and the staff group
-GV LINGLOT ONLINE, which Vinh only reads. The assistant drives the shared Zalo account "Linglot" and speaks as **Vinh**
+GV LINGLOT ONLINE, which Vinh only reads (the attendance relay alone posts there). The assistant drives the shared Zalo account "Linglot" and speaks as **Vinh**
 (setting `persona`), who says he is automated when asked. He follows each class's plan in its Google Sheets file:
 lesson reminders, chasing homework in the private groups, reminding teachers, marking the Workbook for the teachers to
 pass on, the Friday and Monday tables, K12 and web results, exams, fees and make-up lessons. He asks a person whenever
@@ -44,7 +44,7 @@ Each package has one job; the import boundaries are enforced by `test/repo/bound
 
 The features, in load order (`packs/linglot/src/index.ts`), each with a page in [features/](features/), plus the core's
 `core-maintenance`: `group-registry`, `control-room`, `staff`, `teacher-watch`, `weekly-plan`, `reminders`,
-`late-students`, `submissions`, `scores-capture`, `nudges`, `friday-progress`, `weekly-stats`, `results-import`,
+`late-students`, `zoom-attendance`, `submissions`, `scores-capture`, `nudges`, `friday-progress`, `weekly-stats`, `results-import`,
 `answer-keys`, `grading`, `risk-flags`, `test-cycles`, `make-up`, `lapses-ledger`, `knowledge-notes`, `notebook`,
 `monthly-report`, `handoff`, `family-qa`, `class-insight`, `classes-timetable`.
 
@@ -131,7 +131,7 @@ is sent. A refused message stays in the outbox as skipped with its reason, and o
 | `teachers` | "GV B2.11", "GV Minh Anh 1-1" | freely, through `tellTeachers`; no such group: the main teacher alone |
 | `main` | "<lớp> NHÓM CHÍNH" | the 30-minute reminder and the Friday and Monday tables (`cleared`); anything else waits for "duyệt" in the operations group |
 | `private`, `one_to_one` | "<lớp>. <tên>", "… 1-1" | on, unless that family was switched off (`directory.voiceOn`) |
-| `staff` | "GV LINGLOT ONLINE" | never |
+| `staff` | "GV LINGLOT ONLINE" | never, except the finished attendance messages of `zoom-attendance` |
 
 A plain recognised name settles a group when no other group claims the same place; a
 person's word always wins, and what stays unclear is asked once a week. Staff roles come from the management; a member of

@@ -84,6 +84,13 @@ describe("where the account may write", () => {
     expect(outbox.pending()).toHaveLength(4);
   });
 
+  it("lets only the attendance relay write in the staff group, once it is confirmed", () => {
+    group("online", "staff");
+    group("other", "staff", { confirmed: false });
+    expect(outbox.enqueue(to("online"), opts({ cleared: "zoom-attendance" })).id).not.toBe("");
+    expect(outbox.enqueue(to("other"), opts({ cleared: "zoom-attendance" })).refused).toBe("not-confirmed");
+  });
+
   it("keeps drafts of a feature in trial mode, and leaves the pinned groups and teacher groups open", () => {
     group("pg", "private");
     group("control", "staff");

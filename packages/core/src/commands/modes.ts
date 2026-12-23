@@ -9,10 +9,12 @@ type ModeDeclaration = {
   maxMode?: Mode;
   /** It writes only to the management: the start switch leaves it as it is. */
   managementOnly?: boolean;
+  /** Switched on by itself on the dashboard: the start switch does not turn it on (the pause does turn it off). */
+  ownSwitch?: boolean;
   /** What people call the feature. */
   title?: Bi;
 };
-type ModeState = { feature: string; mode: Mode; maxMode: Mode; managementOnly?: boolean; title?: Bi };
+type ModeState = { feature: string; mode: Mode; maxMode: Mode; managementOnly?: boolean; ownSwitch?: boolean; title?: Bi };
 
 const rank = (m: Mode): number => MODE_ORDER.indexOf(m);
 
@@ -69,7 +71,7 @@ export class ModeRegistry {
   /** Every declared feature with its current mode (for the admin page and the help text). */
   list(): ModeState[] {
     return [...this.declared].map(([feature, d]) => ({
-      feature, mode: this.get(feature), maxMode: d.maxMode ?? "auto", ...(d.managementOnly ? { managementOnly: true } : {}), ...(d.title ? { title: d.title } : {}),
+      feature, mode: this.get(feature), maxMode: d.maxMode ?? "auto", ...(d.managementOnly ? { managementOnly: true } : {}), ...(d.ownSwitch ? { ownSwitch: true } : {}), ...(d.title ? { title: d.title } : {}),
     }));
   }
 

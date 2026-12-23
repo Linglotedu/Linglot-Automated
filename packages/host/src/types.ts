@@ -16,6 +16,7 @@ export const KNOWN_SECRET_NAMES = [
   "GITHUB_READ_TOKEN",
   "BACKUP_PASSPHRASE",
   "HEALTHCHECK_URL",
+  "STAFF_RELAY_KEY",
 ] as const;
 export type SecretName = (typeof KNOWN_SECRET_NAMES)[number];
 

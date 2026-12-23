@@ -252,6 +252,17 @@ describe("pages", () => {
     expect((await get("/cai-dat")).body).not.toContain(SECRET_VALUE);
   });
 
+  it("makes the Zoom tool's key and shows it once; it is never typed", async () => {
+    expect((await get("/cai-dat")).body).toContain('action="/cai-dat/khoa-diem-danh"');
+    const made = await post("/cai-dat/khoa-diem-danh", {});
+    const key = secrets.values.get("STAFF_RELAY_KEY") ?? "";
+    expect(key).toMatch(/^[\w-]{43}$/);
+    expect(made.body).toContain(`<code>${key}</code>`);
+    const page = (await get("/cai-dat")).body;
+    expect(page).not.toContain(key);
+    expect(page).toContain("Tạo khoá mới (khoá cũ hết dùng)");
+  });
+
   it("saving a key stores it, and neither the redirect nor the page after it shows the value", async () => {
     const r = await post("/cai-dat/khoa", { name: "GITHUB_READ_TOKEN", value: SECRET_VALUE, expiresAt: "2027-03-01" });
     expect(r.status).toBe(303);

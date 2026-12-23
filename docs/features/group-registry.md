@@ -61,7 +61,7 @@ Ban quản lý nói trong nhóm điều hành (làm ngay, trả lời một hai 
 | "thêm nhóm lớp B1.9" | Nhận nhóm chính, nhóm "GV B1.9" và các nhóm riêng khớp chắc; nhóm chưa chắc thì hỏi |
 | "thêm nhóm B1.9 Nguyễn An" / "bỏ nhóm B1.9 Nguyễn An" | Một nhóm; bỏ nhóm thì tin đang chờ gửi vào đó cũng bị hủy |
 | "nhóm Cô Lan và Vinh là nhóm giáo viên lớp B1.9" | Nhóm có tên không theo mẫu |
-| "thêm nhóm GV LINGLOT ONLINE" | Xác nhận nhóm giáo viên chung: Vinh đọc, không bao giờ nhắn vào |
+| "thêm nhóm GV LINGLOT ONLINE" | Xác nhận nhóm giáo viên chung: Vinh đọc, không tự nhắn vào (trừ tin điểm danh chuyển tiếp) |
 | "nhóm Bé Bi là của bạn Nguyễn An lớp B1.9" | Nhóm riêng có tên không khớp |
 | "ngừng nhắn nhà Minh lớp B1.9" / "nhắn lại nhà Minh lớp B1.9" | Tắt hẳn hoặc bật lại nhóm riêng của nhà đó (`directory.voiceOn`) |
 

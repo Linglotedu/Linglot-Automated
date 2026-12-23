@@ -377,7 +377,7 @@ export class PluginHost {
       }
       // Settings and modes have no undo, so they go last: nothing after them can fail.
       p.settings.register(def.id, def.settings.schema, x.defaults, def.settings.fields ? { fields: def.settings.fields } : {});
-      p.modes.declare(def.id, { defaultMode: def.defaultMode, title: def.title, ...(def.maxMode ? { maxMode: def.maxMode } : {}), ...(def.managementOnly ? { managementOnly: true } : {}) });
+      p.modes.declare(def.id, { defaultMode: def.defaultMode, title: def.title, ...(def.maxMode ? { maxMode: def.maxMode } : {}), ...(def.managementOnly ? { managementOnly: true } : {}), ...(def.ownSwitch ? { ownSwitch: true } : {}) });
       this.templates.set(def.id, x.templates);
       this.ctxs.set(def.id, ctx);
       for (const job of def.jobs ?? []) this.jobs.push({ feature: def.id, job });

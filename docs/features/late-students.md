@@ -3,7 +3,8 @@
 ## Mục đích
 
 Khi vào ca dạy, giáo viên nhắn lên nhóm GV LINGLOT ONLINE em nào vắng hoặc vào muộn. Vinh đọc tin đó và nhắn ngay vào nhóm riêng của
-em, kèm link học hôm nay, để em vào lớp. Vinh chỉ đọc nhóm GV LINGLOT ONLINE, không bao giờ viết vào đó.
+em, kèm link học hôm nay, để em vào lớp. Tính năng này chỉ đọc nhóm GV LINGLOT ONLINE, không viết vào đó
+(tin điểm danh từ Zoom là việc của [zoom-attendance](zoom-attendance.md)).
 
 English: a teacher's absent/late line in GV LINGLOT ONLINE reaches the student's private group once, with today's lesson link.
 

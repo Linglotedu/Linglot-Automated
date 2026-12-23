@@ -146,7 +146,7 @@ Once a kind of work is in, he stops asking about it. A student reported ill is n
 
 ## The GV LINGLOT ONLINE group
 
-Vinh only **reads** this group. When a teacher reports a student absent or late, Vinh writes at once in that student's private group with today's lesson link (not to a family you told him to leave alone). If the student has leave or has joined, that is the end of it. If the family gives a reason, or nobody answers in 10 minutes, Vinh tells the teacher group once. A name he is not sure of is asked about in the teacher group, never guessed.
+Vinh only **reads** this group. The one exception: attendance messages written by the Zoom tool are passed on here word for word once “Zoom attendance relay” is switched on under Features. When a teacher reports a student absent or late, Vinh writes at once in that student's private group with today's lesson link (not to a family you told him to leave alone). If the student has leave or has joined, that is the end of it. If the family gives a reason, or nobody answers in 10 minutes, Vinh tells the teacher group once. A name he is not sure of is asked about in the teacher group, never guessed.
 
 ## Talking with Vinh
 

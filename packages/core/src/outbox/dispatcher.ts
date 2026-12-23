@@ -7,7 +7,7 @@ import type { EventBus } from "../events/bus.js";
 import type { CoreEvents } from "../events/types.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import { audienceOf } from "./audience.js";
-import { REFUSAL_TEXT, type Refusal } from "./gate.js";
+import { REFUSAL_TEXT, ZOOM_ATTENDANCE, type Refusal } from "./gate.js";
 import { isConversation, type Audience, type Limiter } from "./limiter.js";
 import type { Outbox, OutboxItem } from "./outbox.js";
 import type { ConnectionLog } from "./connection-log.js";
@@ -19,7 +19,7 @@ type DispatcherDeps = {
   channel: Channel;
   directory: Pick<Directory, "group" | "rolesOf">;
   /** The rules on where the account may write (`refusalOf`), asked again before each send. Without it only an unconfirmed private group is refused. */
-  refusalOf?: (m: { threadId: string; threadKind: "user" | "group" }) => Refusal | undefined;
+  refusalOf?: (m: { threadId: string; threadKind: "user" | "group"; feature?: string }) => Refusal | undefined;
   archive: Pick<Archive, "recordSent">;
   bus: Pick<EventBus<CoreEvents>, "emit">;
   settings: SettingsRegistry;
@@ -269,7 +269,7 @@ export class Dispatcher {
     return this.d.settings.effective<OutboxSettings>("outbox");
   }
 
-  private inspect(item: Pick<OutboxItem, "threadId" | "threadKind">): Inspection {
+  private inspect(item: Pick<OutboxItem, "threadId" | "threadKind"> & { feature?: string }): Inspection {
     const allowed = this.d.allowedThreads?.();
     if (allowed && !allowed.has(item.threadId)) return { skip: "thread not on the test allow-list" };
     if (item.threadKind === "group") {
@@ -306,9 +306,9 @@ export class Dispatcher {
     return true;
   }
 
-  /** A family never reads a message after its deadline, also when the feature that sent it does not take it back. */
+  /** A family never reads a message after its deadline, nor do the teachers read old attendance, also when the feature that sent it does not take it back. */
   private expired(item: OutboxItem, audience: Audience, now: Date): boolean {
-    return audience === "family" && item.deadline !== undefined && item.deadline.getTime() < now.getTime();
+    return (audience === "family" || item.feature === ZOOM_ATTENDANCE) && item.deadline !== undefined && item.deadline.getTime() < now.getTime();
   }
 
   private skip(item: OutboxItem, reason: string): void {

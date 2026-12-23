@@ -9,7 +9,7 @@ Vinh on.
 
 - [AGENTS.md](AGENTS.md): how changes to this repo are made
 - [docs/architecture.md](docs/architecture.md): how the system is built
-- [docs/design/](docs/design/): how Vinh behaves, and the planned Zoom attendance contract
+- [docs/design/](docs/design/): how Vinh behaves, and the Zoom attendance contract
 - [docs/features/](docs/features/): one page per feature
 - [docs/huong-dan/](docs/huong-dan/) and [docs/guides/](docs/guides/): guides for the centre, in Vietnamese and English
 - [docs/reference/](docs/reference/): the centre's rules

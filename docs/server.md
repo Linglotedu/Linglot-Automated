@@ -36,6 +36,9 @@ rm -r /root/cf
 
 The last line matters: the approval file can change the whole domain, and the tunnel does not need it afterwards.
 
+For the Zoom attendance relay, add a second self-hosted application for exactly `app.linglot.vn/relay/staff-message` with one
+policy: action Bypass, include Everyone. The Zoom tool cannot sign in; its key (dashboard, Settings, Keys) guards that path.
+
 ## 3. Move the bot
 
 1. On the old computer: **Maintenance**, **Move the bot to another computer**. The bot there stops for good. Download the

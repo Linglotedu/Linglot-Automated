@@ -1,5 +1,6 @@
 import { AuditLog, foldVi, SettingsError, type SettingField } from "@linglot/core";
 import { KNOWN_SECRET_NAMES, pingRemoteCheck, secretShapeProblem } from "@linglot/host";
+import { randomBytes } from "node:crypto";
 import type { Page, PageCtx } from "../ctx.js";
 import { html, raw, type Safe } from "../html.js";
 import { join, perLang, same, type T } from "../i18n.js";
@@ -8,6 +9,7 @@ import { updateMachineYaml } from "../machine-yaml.js";
 import { auditSettingChange as audit, resetOverride as resetStored, SETTINGS_AUDIT_ACTION as AUDIT_ACTION } from "../settings-audit.js";
 import { COMMON, FEATURES, LAYOUT, LOGIN, SETUP, PICK, SCOPE, SECRET_LABEL, SETTINGS as S, STATUS } from "../strings.js";
 import { passwordProblem } from "../password.js";
+import { RELAY_KEY, RELAY_PATH } from "../relay.js";
 import { PASSWORD_PROBLEM } from "./login.js";
 
 const WITH_EXPIRY = new Set(["GITHUB_READ_TOKEN"]);
@@ -35,6 +37,14 @@ const ESSENTIAL_KEYS: readonly string[] = ["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN"
 async function keyRow(ctx: PageCtx, name: string): Promise<{ row: Safe; level: "ok" | "off" | "bad" }> {
   const { t, p } = ctx;
   const st = await secretStatus(ctx, name);
+  if (name === RELAY_KEY) {
+    // Made here, never typed: the person carries it to the Zoom tool once.
+    const row = html`<li class="key"><form method="post" action="/cai-dat/khoa-diem-danh">
+${hiddenCsrf(ctx.csrf)}<div class="name"><strong>${t(secretLabel(name))}</strong><span class="pill ${st.level}">${t(st.text)}</span>${st.when ? html`<span class="meta">${t(st.when)}</span> ` : ""}<small><code>${name}</code></small></div>
+<div class="entry"><button type="submit"${st.level === "ok" ? raw(' class="secondary"') : ""}>${t(st.level === "ok" ? S.relayRemake : S.relayMake)}</button></div>
+</form></li>`;
+    return { row, level: st.level };
+  }
   const field = MULTILINE.has(name)
     ? html`<textarea name="value" rows="3" autocomplete="off" spellcheck="false" aria-label="${p(join(secretLabel(name), S.newValue))}"></textarea>`
     : html`<input type="password" name="value" autocomplete="new-password" spellcheck="false" aria-label="${p(join(secretLabel(name), S.newValue))}">`;
@@ -445,6 +455,22 @@ ${advancedSection(ctx)}`,
   },
 };
 
+/** Makes the Zoom tool's key, stores it and shows it on this one page, never again. */
+const makeRelayKey: Page = {
+  title: LAYOUT.nav.settings,
+  async post(ctx) {
+    const { t } = ctx;
+    const key = randomBytes(32).toString("base64url");
+    await ctx.deps.secrets.set(RELAY_KEY, key);
+    ctx.log.info({ name: RELAY_KEY }, "the attendance key was made on the admin page");
+    return {
+      body: html`<h2>${t(S.relayMadeHeading)}</h2><p>${t(S.relayMadeIntro)}</p>
+<ul class="keys"><li><strong>STAFF_KEY</strong><p><code>${key}</code></p></li><li><strong>STAFF_URL</strong><p>${t(S.relayAddress)} <code>${RELAY_PATH}</code></p></li></ul>
+<p class="note">${t(S.relayMadeNote)}</p><p><a href="/cai-dat#khoa">${t(S.relayBack)}</a></p>`,
+    };
+  },
+};
+
 const saveKey: Page = {
   title: settingsMain.title,
   async post(ctx) {
@@ -714,6 +740,7 @@ export async function applyGroups(ctx: PageCtx, o: { requireWord: boolean }): Pr
 export const settingsRoutes: Record<string, Page> = {
   "/cai-dat": settingsMain,
   "/cai-dat/khoa": saveKey,
+  "/cai-dat/khoa-diem-danh": makeRelayKey,
   "/cai-dat/thu-bao-dong": testAlert,
   "/cai-dat/dat-lai": resetOverride,
   "/cai-dat/sua": editSetting,

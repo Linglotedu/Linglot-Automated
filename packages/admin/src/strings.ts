@@ -350,6 +350,7 @@ export const SECRET_LABEL: Record<string, T> = {
   GITHUB_READ_TOKEN: t("Token GitHub chỉ đọc (không bắt buộc, chỉ khi repo riêng tư)", "Read-only GitHub token (optional, only for a private repository)"),
   BACKUP_PASSPHRASE: t("Mật khẩu cho bản sao lưu ngoài máy", "Password for off-site backups"),
   HEALTHCHECK_URL: t("Đường dẫn kiểm tra từ xa (healthchecks.io)", "Remote check URL (healthchecks.io)"),
+  STAFF_RELAY_KEY: t("Khoá nhận tin điểm danh từ công cụ Zoom", "Key for attendance messages from the Zoom tool"),
 };
 
 /** Scopes of the core, named for people; a feature's scope takes the feature's title. */
@@ -380,8 +381,8 @@ export const SETTINGS = {
   otherKeys: t("Khoá khác (không bắt buộc)", "Other keys (optional)"),
   otherKeysBad: t("có khoá không đọc được", "a key is unreadable"),
   otherKeysIntro: t(
-    "Chỉ cần khi Tri bảo: khoá AI dự phòng, e-mail báo động, tài khoản Google, GitHub, mật khẩu sao lưu ngoài máy.",
-    "Only needed when Tri says so: spare AI keys, alert e-mail, the Google account, GitHub, the off-site backup password.",
+    "Chỉ cần khi Tri bảo: khoá AI dự phòng, e-mail báo động, tài khoản Google, GitHub, mật khẩu sao lưu ngoài máy, khoá điểm danh Zoom.",
+    "Only needed when Tri says so: spare AI keys, alert e-mail, the Google account, GitHub, the off-site backup password, the Zoom attendance key.",
   ),
   overridesCount: (n: number): T => t(`Cài đặt đã chỉnh riêng (${n})`, `Settings changed on this computer (${n})`),
   unknownName: t("chưa biết tên", "name not known"),
@@ -395,6 +396,13 @@ export const SETTINGS = {
   expiresAt: t("Ngày hết hạn", "Expiry date"),
   replaceKey: t("Thay khoá", "Replace key"),
   saveKey: t("Lưu khoá", "Save key"),
+  relayMake: t("Tạo khoá", "Make a key"),
+  relayRemake: t("Tạo khoá mới (khoá cũ hết dùng)", "Make a new key (the old one stops working)"),
+  relayMadeHeading: t("Khoá cho công cụ Zoom", "The Zoom tool's key"),
+  relayMadeIntro: t("Chép hai giá trị này vào công cụ Zoom: Apps Script, Project Settings, Script properties. Khoá chỉ hiện một lần này.", "Copy these two values into the Zoom tool: Apps Script, Project Settings, Script properties. The key is shown only this once."),
+  relayAddress: t("Địa chỉ Bảng điều khiển này (ví dụ https://app.linglot.vn), rồi thêm", "This dashboard's address (for example https://app.linglot.vn), followed by"),
+  relayMadeNote: t("Đừng tải lại trang này: tải lại sẽ tạo khoá khác.", "Do not reload this page: that would make another key."),
+  relayBack: t("Đã chép xong, về Cài đặt", "Copied, back to Settings"),
   privateRepo: t("Repo riêng tư (không bắt buộc)", "Private repository (optional)"),
   privateRepoNote: t("Chỉ cần khi Tri chuyển kho mã nguồn sang riêng tư. Kho hiện là công khai: để trống.", "Only needed if Tri makes the code repository private. It is public now: leave this empty."),
   overridesHeading: t("Cài đặt đã chỉnh riêng", "Settings changed on this computer"),

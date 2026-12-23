@@ -211,6 +211,8 @@ export type FeatureDef = {
    * families or staff groups by itself waits for an approval first. Only such a feature may start in "auto".
    */
   managementOnly?: boolean;
+  /** Has a switch of its own on the dashboard: "Vinh bắt đầu đi" does not turn it on. */
+  ownSwitch?: boolean;
   /** The highest mode this feature may ever run in. */
   maxMode?: Mode;
   actions?: AnyActionDef[];
