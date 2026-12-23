@@ -65,3 +65,10 @@ one has run well for a few days.
 | What it says | `docker logs --tail 50 linglot`, or `/srv/linglot/data/logs` |
 | Restart | `docker restart linglot` |
 | New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |
+
+## A second copy of the backups
+
+A backup that stays on the server is lost with it. Set `backupCopyDir: /data/backups/offsite` in `data/config/machine.yaml`
+and give the dashboard a "Password for off-site backups" (Settings → Keys and passwords → Other keys). Every night at
+02:30, and whenever someone presses "Back up now", an encrypted copy lands in that folder. Another computer then fetches
+the folder over SSH on a schedule; it only reads, and it never starts the bot.

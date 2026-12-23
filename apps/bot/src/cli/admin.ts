@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { createBackup, EmailSink, isMoved, isEncryptedBackup, prepareMove, restoreBackup, runDoctor, runSelfTest, type Channel, type Clock, type LoadPackOptions, type MachineConfig, type PackDef } from "@linglot/core";
+import { backupName, copyOffsite, createBackup, EmailSink, isMoved, isEncryptedBackup, prepareMove, restoreBackup, runDoctor, runSelfTest, type Channel, type Clock, type LoadPackOptions, type MachineConfig, type PackDef } from "@linglot/core";
 import { readFileSync } from "node:fs";
 import { AdminBindRefusedError, createQrHolder, passwordProblem, PasswordStore, startAdmin, type AdminDeps, type AdminLog, type AdminServer, type QrHolder } from "@linglot/admin";
 import type { Host } from "@linglot/host";
@@ -78,8 +78,14 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
     },
     ...(o.pack.fileAccess ? { fileAccess: () => (o.pack.fileAccess as NonNullable<PackDef["fileAccess"]>)(s.plugins.packServices()) } : {}),
     ...(o.pack.recognizeGroupKind ? { recognizeKind: (name: string) => (o.pack.recognizeGroupKind as NonNullable<PackDef["recognizeGroupKind"]>)(name, s.settings) } : {}),
-    backupNow: () =>
-      createBackup({ dataDir, outFile: join(dataDir, "backups", `linglot-manual-${stamp(clock)}.tar.gz`), includeMedia: false, db: s.db, clock, version: o.version, host: machine.host }),
+    // Like the nightly backup, it also makes the encrypted copy for elsewhere when a folder and a password are set.
+    backupNow: async () => {
+      const name = backupName(clock.now());
+      const made = await createBackup({ dataDir, outFile: join(dataDir, "backups", `linglot-manual-${stamp(clock)}.tar.gz`), includeMedia: false, db: s.db, clock, version: o.version, host: machine.host });
+      const passphrase = machine.backupCopyDir ? await host.secrets.get("BACKUP_PASSPHRASE") : undefined;
+      if (machine.backupCopyDir && passphrase) await copyOffsite({ file: made.file, name, copyDir: machine.backupCopyDir, passphrase });
+      return made;
+    },
     // Whole-file restore: stop the bot (closes the database, frees the lock), restore under the lock, then ask the
     // process to exit so the launcher starts a fresh bot on the restored data. The page has already checked `file`
     // is a bare name from data/backups.

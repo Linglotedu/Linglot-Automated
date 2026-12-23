@@ -35,13 +35,26 @@ async function prune(dir: string, pattern: RegExp, keep: number): Promise<void> 
   for (const n of names.slice(0, Math.max(0, names.length - keep))) await rm(join(dir, n), { force: true });
 }
 
+/** The name of an ordinary backup made at `now`, in Vietnam time, so names sort by age. */
+export function backupName(now: Date): string {
+  const p = vnParts(now);
+  return `linglot-${p.y}${two(p.m)}${two(p.d)}-${two(p.hh)}${two(p.mm)}${two(now.getUTCSeconds())}.tar.gz`;
+}
+
+/** Encrypts `file` into the off-site folder as `<name>.lglbk` and keeps the newest `keep` copies there. */
+export async function copyOffsite(o: { file: string; name: string; copyDir: string; passphrase: string; keep?: number }): Promise<void> {
+  // A drive root (E:\) always exists, and Node on Windows refuses mkdir on one even with recursive.
+  if (!existsSync(o.copyDir)) await mkdir(o.copyDir, { recursive: true });
+  await encryptFile(o.file, join(o.copyDir, `${o.name}.lglbk`), o.passphrase);
+  await prune(o.copyDir, OFFSITE_NAME, o.keep ?? KEEP_BACKUPS);
+}
+
 /** Local backup without secrets, integrity check, optional encrypted off-site copy, pruning to the newest 30. */
 export function createNightlyBackup(d: NightlyDeps): { run(): Promise<{ file: string }> ; job: JobDef } {
   const keep = d.keep ?? KEEP_BACKUPS;
   let warnedNoPassphrase = false;
   async function run(): Promise<{ file: string }> {
-    const p = vnParts(d.clock.now());
-    const name = `linglot-${p.y}${two(p.m)}${two(p.d)}-${two(p.hh)}${two(p.mm)}${two(d.clock.now().getUTCSeconds())}.tar.gz`;
+    const name = backupName(d.clock.now());
     const dir = join(d.dataDir, "backups");
     await mkdir(dir, { recursive: true });
     const file = join(dir, name);
@@ -61,10 +74,7 @@ export function createNightlyBackup(d: NightlyDeps): { run(): Promise<{ file: st
           }
         } else {
           warnedNoPassphrase = false;
-          // A drive root (E:\) always exists, and Node on Windows refuses mkdir on one even with recursive.
-          if (!existsSync(copyDir)) await mkdir(copyDir, { recursive: true });
-          await encryptFile(file, join(copyDir, `${name}.lglbk`), pass);
-          await prune(copyDir, OFFSITE_NAME, keep);
+          await copyOffsite({ file, name, copyDir, passphrase: pass, keep });
         }
       } catch (e) {
         d.log.error({ err: e instanceof Error ? e.message : String(e) }, "off-site backup copy failed");

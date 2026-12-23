@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
-  createBackup, encryptFile, restoreBackup, defineAction, defineFeature, definePack, writeHeartbeat, loadMachineConfig, migrateDatabase, openDatabase, readHeartbeat, vnDate,
+  backupName, createBackup, encryptFile, isEncryptedBackup, restoreBackup, defineAction, defineFeature, definePack, writeHeartbeat, loadMachineConfig, migrateDatabase, openDatabase, readHeartbeat, vnDate,
   type Channel, type FeatureDef, type PackDef,
 } from "@linglot/core";
 import { createHost } from "@linglot/host";
@@ -441,6 +441,30 @@ describe("admin page wiring", () => {
       expect(page).toContain("Trạng thái thử");
       // Song ngữ by default: the English under the Vietnamese.
       expect(page).toContain('<p>Trả lời “Trạng thái” trong nhóm điều hành để thử.<span class="en" lang="en">Answers “Status” in the control group, for testing.</span></p>');
+    } finally {
+      await admin.close();
+    }
+  });
+
+  it("“Sao lưu ngay” also leaves the encrypted copy for elsewhere, named in Vietnam time, once a password is set", async () => {
+    const bot = await makeBot();
+    await bot.start();
+    const copy = join(dir, "backups", "offsite");
+    bot.services.machine.backupCopyDir = copy;
+    const admin = await adminFor(bot, () => {});
+    try {
+      const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
+      const base = `http://127.0.0.1:${admin.port}`;
+      const login = await fetch(`${base}/?t=${token}`, { redirect: "manual" });
+      const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+      const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)![1]!;
+      const press = () => fetch(`${base}/bao-tri/sao-luu`, { method: "POST", redirect: "manual", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: csrf }) });
+      await press();
+      expect(existsSync(copy)).toBe(false);
+      await createHost(loadMachineConfig(dir), dir, { warn: () => {} }).secrets.set("BACKUP_PASSPHRASE", "mat-khau-thu");
+      await press();
+      expect(readdirSync(copy)).toEqual([`${backupName(clock.now())}.lglbk`]);
+      expect(await isEncryptedBackup(join(copy, readdirSync(copy)[0]!))).toBe(true);
     } finally {
       await admin.close();
     }
