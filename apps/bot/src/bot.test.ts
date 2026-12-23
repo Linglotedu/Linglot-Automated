@@ -397,7 +397,7 @@ describe("admin page wiring", () => {
       const login = await fetch(`http://127.0.0.1:${refused.port}/?t=${token}`, { redirect: "manual" });
       const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
       const page = await (await fetch(`http://127.0.0.1:${refused.port}/bao-tri`, { headers: { cookie: `${cookie}; lgl_lang=en` } })).text();
-      expect(page).toContain("The bot runs in Docker: update it with a new image");
+      expect(page).toContain("The bot runs on a server and updates itself every night at 03:00");
       expect(page).not.toContain('action="/bao-tri/cap-nhat"');
     } finally {
       await refused.close();
