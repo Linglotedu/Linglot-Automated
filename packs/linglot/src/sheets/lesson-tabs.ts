@@ -71,9 +71,12 @@ export function absentIn(rows: string[][], date: string, roster: RosterName[], o
 
 export type LessonNotes = { content?: string; homework?: string; recordingUrl?: string };
 
-const CONTENT = /^(?:\d+\s*[.)/-]\s*)?noi dung(?!\s+(?:buoi\s+)?(?:sau|tiep))(?:\s+(?:bai hoc|buoi hoc|bai giang|hom nay))?\b/u;
-const HOMEWORK = /^(?:\d+\s*[.)/-]\s*)?(?:bai tap(?: ve nha)?|btvn|dan do|homework)\b/u;
+const CONTENT = /^(?:\d+\s*[.)/-]\s*)?noi dung(?!\s+(?:(?:buoi\s+)?(?:sau|tiep)|du kien))(?:\s+(?:bai hoc|buoi hoc|bai giang|hom nay|hoc))?\b/u;
+const HOMEWORK = /^(?:\d+\s*[.)/-]\s*)?(?:bai tap(?: ve nha)?|btvn|dan do(?: ve nha)?|homework)\b/u;
 const RECORD = /^(?:\d+\s*[.)/-]\s*)?(?:link\s+)?(?:record|recording|ghi hinh)\b/u;
+/** The headcount's row: its "11/11" is no date. */
+const HEADCOUNT = /^(?:\d+\s*[.)/-]\s*)?(?:si so|diem danh|attendance|headcount)\b/u;
+const isHeadcount = (row: string[]): boolean => HEADCOUNT.test(foldVi(row.find((c) => c.trim() !== "") ?? "").trim());
 const URL = /https?:\/\/[^\s<>"'()]+/u;
 /** A report written as a block of rows under its date is at most this long. */
 const BLOCK = 14;
@@ -102,7 +105,7 @@ export function lessonIn(rows: string[][], date: string): LessonNotes {
   const out: LessonNotes = {};
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r] ?? [];
-    if (!row.some((c) => c.length <= 80 && dateIn(c, d, m))) continue;
+    if (isHeadcount(row) || !row.some((c) => c.length <= 80 && dateIn(c, d, m))) continue;
     for (const [key, label] of [["content", CONTENT], ["homework", HOMEWORK], ["recordingUrl", RECORD]] as const) {
       if (out[key] !== undefined) continue;
       let value: string | undefined;
@@ -113,7 +116,7 @@ export function lessonIn(rows: string[][], date: string): LessonNotes {
       }
       for (let b = r; b < Math.min(rows.length, r + BLOCK) && value === undefined; b++) {
         // The next lesson's block begins at the next date.
-        if (b > r && (rows[b] ?? []).some((c) => otherDay(c) && !dateIn(c, d, m))) break;
+        if (b > r && !isHeadcount(rows[b] ?? []) && (rows[b] ?? []).some((c) => otherDay(c) && !dateIn(c, d, m))) break;
         const col = (rows[b] ?? []).findIndex((c) => label.test(foldVi(c).trim()));
         if (col >= 0) value = valueAfter(rows[b] ?? [], col, label);
       }

@@ -43,5 +43,8 @@ describe("the class file about one lesson", () => {
     expect(lessonIn(blocks, "2026-12-15")).toEqual({ content: "Unit 4", homework: "Workbook" });
     expect(lessonIn(blocks, "2026-12-18")).toEqual({ content: "Unit 5 đọc" });
     expect(lessonIn(blocks, "2026-12-22")).toEqual({});
+    const template = [["BÁO CÁO BUỔI HỌC LỚP B2.11, BUỔI 1 - ĐỢT 2 (22/12)"], ["1. Sĩ số", "11/11", "Vắng: 0"], ["2. Nội dung học", "Unit 9 - Vocab"], ["3. Dặn dò về nhà", "Ghi từ mới vào vở"], ["4. Buổi học tiếp theo"], ["Nội dung dự kiến", "Unit 10"]];
+    expect(lessonIn(template, "2026-12-22")).toEqual({ content: "Unit 9 - Vocab", homework: "Ghi từ mới vào vở" });
+    expect(lessonIn(template.filter((r) => !r[0]?.startsWith("2.")), "2026-12-22")).toEqual({ homework: "Ghi từ mới vào vở" });
   });
 });
