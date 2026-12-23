@@ -153,6 +153,14 @@ describe("how to work", () => {
     expect(evening(t, CLASS)).toBe("18:00");
   });
 
+  it("gives a text for a family the staff's rules without anybody's name", async () => {
+    const t = await start();
+    await run(t, GV, "notebook.adjust", { text: "Dưới 6 điểm thì nhắc xem lại video, bạn Gia Bảo hay chép bài nên nhắc kỹ", classId: CLASS });
+    const rules = book.rulesForFamilyText(CLASS).join();
+    expect(rules).toContain("xem lại video");
+    expect(rules).not.toContain("Bảo");
+  });
+
   it("an instruction with an end runs out by itself; one with no setting is kept as a rule", async () => {
     const t = await start({ at: vnDate(2026, 12, 21, 23, 0) });
     await run(t, GV, "notebook.adjust", { text: "hôm nay nhắc bài lúc 20h", classId: CLASS, setting: "homework-reminder-time", value: "20:00", until: "today" });

@@ -684,6 +684,13 @@ export class Notebook {
     return this.memoryFor(q).entries.filter((e) => e.kind === "rule").map(({ id, text }) => ({ id, text }));
   }
 
+  /** The staff's rules for a text a family will read: nobody's name, link or number goes with them, so none can be repeated. */
+  rulesForFamilyText(classId?: string): string[] {
+    const rules = this.standingNotesFor({ audience: "staff", ...(classId === undefined ? {} : { classId }) });
+    const names = rules.length > 0 ? this.knownNames() : [];
+    return rules.map((r) => scrub(r.text, names));
+  }
+
   // --- writing down what could not be done ---------------------------------------------------------------------------------------
 
   /**

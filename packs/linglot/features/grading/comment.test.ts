@@ -69,6 +69,10 @@ describe("comment: the check", () => {
     expect(commentProblem("Em xem lại bài 5 nhé.", FACTS)).toMatch(/exercise 5/u);
   });
 
+  it("refuses what stands for a name taken out of the staff's rules", () => {
+    expect(commentProblem("Em xem lại bài 2 câu 9 nhé, như [tên] vậy.", FACTS)).toMatch(/blank/u);
+  });
+
   it("refuses a number or a quoted word the facts do not hold", () => {
     expect(commentProblem("Em được 7 điểm rồi.", FACTS)).toMatch(/number 7/u);
     expect(commentProblem("Em viết “gone” chưa đúng nhé.", FACTS)).toMatch(/quoted/u);

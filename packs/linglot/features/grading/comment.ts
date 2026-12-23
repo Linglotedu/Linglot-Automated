@@ -99,6 +99,8 @@ export function commentProblem(text: string, f: CommentFacts): string | undefine
   const t = text.trim();
   if (t === "") return "empty";
   if (t.length > MAX_COMMENT) return "too long";
+  // What stands for a name or a link taken out of the staff's rules.
+  if (/\[[^\]]+\]/u.test(t)) return "a rule's blank";
   const sentences = t.split(/[.!?…]+(?:\s+|$)/u).filter((s) => s.trim() !== "").length;
   if (sentences > MAX_SENTENCES) return `${sentences} sentences`;
   if (JUDGING_RE.test(t.normalize("NFC").toLowerCase())) return "about the student, not the work";

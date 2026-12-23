@@ -563,7 +563,7 @@ export async function commentOf(ctx: Ctx, classId: string | undefined, pages: re
   const voice = ctx.settings.get<GradingSettings>(classId).commentVoice;
   // In Vinh's own voice he calls himself as he does with students ("thầy").
   const title = voice === "persona" ? persona.studentSelf : gvTitleOf(persona, classId === undefined ? undefined : ctx.pack.classes.get(classId)?.gvId);
-  const rules = ctx.pack.notebook.standingNotesFor({ audience: "staff", ...(classId === undefined ? {} : { classId }) }).map((r) => r.text);
+  const rules = ctx.pack.notebook.rulesForFamilyText(classId);
   const facts: CommentFacts = { ...commentFactsOf(pages, score, voice, title), ...(rules.length > 0 ? { rules } : {}), ...(o.listed === true ? { listed: true } : {}) };
   return writeComment({ ai: ctx.ai, budgetLeft: () => budgetLeft(ctx), both: (n, d) => ctx.templates.both(n, d), feature: FEATURE_ID, log: ctx.log }, facts);
 }
