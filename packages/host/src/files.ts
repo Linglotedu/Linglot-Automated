@@ -43,6 +43,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 /** A JSON file `{ NAME: { blob, setAt, expiresAt? } }`; the codec decides how `blob` protects the value. */
 export class FileSecretStore implements SecretStore {
   private queue: Promise<unknown> = Promise.resolve();
+  /** What was read once, by the protected form it came from: on Windows each reading starts a program, which a PC short of memory refuses. */
+  private readonly opened = new Map<string, { blob: string; value: string }>();
 
   constructor(
     private readonly file: string,
@@ -81,7 +83,11 @@ export class FileSecretStore implements SecretStore {
   private async decode(name: string, entry: Entry): Promise<string | undefined> {
     try {
       if (typeof entry.blob !== "string") throw new Error("missing blob");
-      return await this.codec.decode(entry.blob);
+      const known = this.opened.get(name);
+      if (known?.blob === entry.blob) return known.value;
+      const value = await this.codec.decode(entry.blob);
+      this.opened.set(name, { blob: entry.blob, value });
+      return value;
     } catch (cause) {
       this.opts.onProblem?.(new SecretUnreadableError(name, cause));
       return undefined;
