@@ -107,6 +107,7 @@ export const talk: Command = async (env, { flags, dataDir }) => {
   const test = real?.testGroupId ?? "talk-test";
   // The class files are read as he reads them for real; a change is answered as if it were made, and goes nowhere.
   const kept = live && real ? env.createHost(real).secrets : undefined;
+  // The time the network gives is the script's own: any other would hold back every message to families.
   const readOnly = ((url: string | URL | Request, init?: RequestInit) => {
     const at = new URL(url instanceof Request ? url.url : url);
     const reads = (at.hostname === "sheets.googleapis.com" && (init?.method ?? "GET") === "GET") || at.hostname === "oauth2.googleapis.com";
@@ -115,7 +116,7 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       if (typeof init?.body === "string") env.out(`  (file, chưa ghi) ${init.body}`);
       return Promise.resolve(new Response("{}"));
     }
-    return reads ? env.fetchImpl(url, init) : at.hostname.endsWith("googleapis.com") ? Promise.reject(new Error("talk: a class file is only read")) : Promise.resolve(new Response(null, { headers: { date: env.clock.now().toUTCString() } }));
+    return reads ? env.fetchImpl(url, init) : at.hostname.endsWith("googleapis.com") ? Promise.reject(new Error("talk: a class file is only read")) : Promise.resolve(new Response(null, { headers: { date: tb.clock.now().toUTCString() } }));
   }) as typeof fetch;
   const tb = await createTestBot({
     ...(kept !== undefined ? { readSecret: (name: string) => (name === "GOOGLE_SA_JSON" ? kept.get(name) : Promise.resolve(undefined)), fetchImpl: readOnly } : {}),
@@ -215,14 +216,19 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       s.db.prepare(`UPDATE p_linglot_sessions SET status = 'planned', report_at = NULL, recording_url = NULL WHERE id IN ${recent} AND status = 'held'`).run(inMain, since);
     }
     const inFamily = script.messages.filter((m) => m.where === "family");
+    let familyGroup = FAMILY_GROUP;
     if (inFamily.length > 0) {
-      d.upsertGroup({ zaloId: FAMILY_GROUP, name: "Nhóm riêng (thử)", memberCount: 4 });
       const classId = inFamily.find((m) => m.class !== undefined)?.class ?? "B1.1";
       const name = inFamily.find((m) => m.student !== undefined)?.student;
       const child = name === undefined ? undefined : (s.db.prepare("SELECT id, name FROM p_linglot_students WHERE class_id = ?").all(classId) as { id: string; name: string }[]).find((x) => foldVi(x.name).endsWith(foldVi(name)));
       if (name !== undefined && child === undefined) env.err(`Không thấy ${name} trong lớp ${classId}.`);
-      d.classifyGroup(FAMILY_GROUP, { kind: "private", classId, ...(child ? { subjectId: child.id } : {}), confidence: 1, evidence: person });
-      d.setVoice(FAMILY_GROUP, true, "talk");
+      // The child's own group with what was really said there, when the copy has one.
+      familyGroup = d.activeGroups().find((g) => child !== undefined && g.kind === "private" && g.subjectId === child.id)?.zaloId ?? FAMILY_GROUP;
+      if (familyGroup === FAMILY_GROUP) {
+        d.upsertGroup({ zaloId: FAMILY_GROUP, name: "Nhóm riêng (thử)", memberCount: 4 });
+        d.classifyGroup(FAMILY_GROUP, { kind: "private", classId, ...(child ? { subjectId: child.id } : {}), confidence: 1, evidence: person });
+      }
+      d.setVoice(familyGroup, true, "talk");
     }
 
     const spent = (): number => (s.db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS n FROM ai_calls").get() as { n: number }).n;
@@ -234,7 +240,7 @@ export const talk: Command = async (env, { flags, dataDir }) => {
         break;
       }
       const who = `talk-${m.from}`;
-      const thread = { control, test, staff: STAFF_GROUP, family: FAMILY_GROUP, main: mainGroup, dm: who }[m.where];
+      const thread = { control, test, staff: STAFF_GROUP, family: familyGroup, main: mainGroup, dm: who }[m.where];
       if (m.role !== undefined) {
         if (m.role === "ph" || m.role === "hs") d.setMemberRole(thread, who, { role: m.role, confidence: 1, evidence: person });
         else if (!d.rolesOf(who).some((r) => r.role === m.role)) d.grantRole(who, m.role, m.class !== undefined && m.where !== "family" ? { classId: m.class } : {});

@@ -118,6 +118,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "watch.unanswered": { classId: "IE8" },
   "week.summary": {},
   "zalo.open": {},
+  "zalo.sent": {},
   "zalo.unsend": { group: "IE8" },
 };
 
@@ -367,5 +368,36 @@ it("takes back the words and pictures of his last sending in a group, and nothin
   }
   const out = await run(t, "zalo.unsend", { group: g.name });
   expect(channel.unsent.map((x) => x.msgId).sort()).toEqual(["anh", "chu"]);
-  expect(dataOf(out)).toMatchObject({ ok: true, takenBack: 2 });
+  expect(dataOf(out)).toMatchObject({ ok: true });
+  expect(dataOf(out).takenBack).toHaveLength(2);
+});
+
+it("takes back messages picked by their id in several groups; asked again, says it is done and leaves the others alone", async () => {
+  const t = await emptyCentre();
+  const { channel, clock } = t;
+  const { directory, outbox } = t.bot.services;
+  channel.groups = [{ id: "g-an", name: "IE8 An", memberCount: 3, memberIds: [] }, { id: "g-binh", name: "IE8 Bình", memberCount: 3, memberIds: [] }];
+  await clock.advance(10 * 60_000);
+  for (const g of channel.groups) directory.upsertGroup({ zaloId: g.id, name: g.name, memberCount: 3 });
+  const send = async (threadId: string, text: string): Promise<void> => {
+    outbox.enqueue({ threadId, threadKind: "group", text }, { priority: 1, idempotencyKey: `${threadId}:${text}`, feature: "core-admin", correlationId: "t" });
+    await clock.advance(5 * 60_000);
+    await t.flush();
+  };
+  await send("g-an", "An ơi, thầy chưa thấy vở ghi của em.");
+  await send("g-an", "Dạ em thấy rồi ạ, em cảm ơn chị nhé!");
+  await send("g-binh", "Em nhận được vở ghi rồi nhé ạ!");
+  const list = dataOf(await run(t, "zalo.sent", {})).messages as string[];
+  const id = (words: string): number => Number(/^id (\d+)/u.exec(list.find((l) => l.includes(words)) ?? "")?.[1]);
+  expect(list).toHaveLength(3);
+  const ids = [id("cảm ơn chị"), id("nhận được vở ghi")];
+  expect(dataOf(await run(t, "zalo.unsend", { ids })).takenBack).toHaveLength(2);
+  expect(channel.unsent.map((x) => x.threadId).sort()).toEqual(["g-an", "g-binh"]);
+  // "Thu hồi đi" once more: the right reminder before it stays.
+  for (const again of [{ ids }, { group: "IE8 An" }, { group: "IE8 An", text: "cảm ơn chị" }]) {
+    const d = dataOf(await run(t, "zalo.unsend", again));
+    expect(d).toMatchObject({ ok: true, takenBack: [] });
+    expect(d.alreadyTakenBack).toBeDefined();
+  }
+  expect(channel.unsent).toHaveLength(2);
 });

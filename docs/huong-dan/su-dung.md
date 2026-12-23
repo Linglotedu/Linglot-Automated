@@ -4,7 +4,7 @@
 
 Hướng dẫn này kể Vinh làm gì ở từng nhóm Zalo, cách nói chuyện với Vinh, và cách dùng Bảng điều khiển. Cho Vinh chạy thật lần đầu: xem [Cho Vinh chạy thật](bat-dau-chay-that.md).
 
-Tài khoản Zalo "Linglot" nói với tên **Vinh**, trợ giảng của trung tâm: xưng "em" với thầy cô và phụ huynh, "thầy" với học sinh. Tên lớp, tên người trong ví dụ đều là tên bịa (lớp B1.9, GV chính cô Lan, trợ giảng cô Mai, bạn Khôi).
+Tài khoản Zalo "Linglot" nói với tên **Vinh**, trợ giảng của trung tâm: xưng "em" với thầy cô; trong nhóm của học sinh và phụ huynh luôn xưng "thầy". Tên lớp, tên người trong ví dụ đều là tên bịa (lớp B1.9, GV chính cô Lan, trợ giảng cô Mai, bạn Khôi).
 
 Vinh làm việc trong năm loại nhóm: **nhóm vận hành** (ban quản lý), **nhóm giáo viên** của từng lớp ("GV B1.9"), **nhóm chính** của lớp ("B1.9 NHÓM CHÍNH"), **nhóm riêng** của từng bạn ("B1.9. <tên bạn>") và **GV LINGLOT ONLINE** (chỉ đọc). Việc nào còn ở mức **nháp** thì tin Vinh tự gửi chỉ là bản nháp, không ai nhận.
 

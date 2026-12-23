@@ -191,7 +191,7 @@ describe("family tools in a class main group", () => {
   });
 });
 
-const HOLDING = "Dạ em nhận được tin rồi ạ, em đã báo cô phụ trách và cô sẽ trả lời gia đình trực tiếp.";
+const HOLDING = "Dạ thầy nhận được tin rồi ạ, thầy đã báo cô phụ trách và cô sẽ trả lời gia đình trực tiếp.";
 
 describe("the holding line", () => {
   it("answers heat with one line when the account spoke in the thread in the last 30 minutes, else silence", async () => {

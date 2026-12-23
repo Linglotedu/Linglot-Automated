@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { defineAction, foldVi, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type GroupRecord, type IncomingEvent } from "@linglot/core";
+import { defineAction, foldVi, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type GroupRecord } from "@linglot/core";
 import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { hearClass, noClasses, notDone, staffTool, unknownClass } from "../../src/coping.js";
@@ -217,57 +217,120 @@ const zaloOpen = defineAction({
 
 /** Messages this close together went out as one: the words and the pictures under them. */
 const ONE_SENDING_MS = 60_000;
-const MAX_UNSENT = 12;
+const MAX_UNSENT = 30;
+const SENT_LINES = 80;
+const SENT_DAYS = 14;
+
+/** One message Vinh sent: from the outbox (which knows what he said and Zalo's ids for it), else from Zalo's own history. */
+type Sent = { id?: number; msgId: string; cliMsgId: string; threadId: string; threadKind: "group"; at: Date; text: string; images: number; gone?: string };
+
+function sentIn(ctx: Ctx, groups: readonly GroupRecord[]): Sent[] {
+  const rows = ctx.db
+    .prepare(
+      `SELECT o.seq, o.thread_id, o.message_json, o.sent_msg_id, o.sent_cli_msg_id, o.sent_at, t.at AS gone FROM outbox o
+       LEFT JOIN f_class_insight_taken_back t ON t.msg_id = o.sent_msg_id
+       WHERE o.state = 'sent' AND o.purpose = 'message' AND o.thread_kind = 'group' AND o.sent_msg_id IS NOT NULL AND o.sent_at > ?
+         AND o.thread_id IN (SELECT value FROM json_each(?)) ORDER BY o.sent_at DESC, o.seq DESC`,
+    )
+    .all(new Date(ctx.clock.now().getTime() - SENT_DAYS * 86_400_000).toISOString(), JSON.stringify(groups.map((g) => g.zaloId))) as
+    { seq: number; thread_id: string; message_json: string; sent_msg_id: string; sent_cli_msg_id: string | null; sent_at: string; gone: string | null }[];
+  return rows.map((r) => {
+    const m = JSON.parse(r.message_json) as { text?: string; images?: unknown[] };
+    return { id: r.seq, msgId: r.sent_msg_id, cliMsgId: r.sent_cli_msg_id ?? "", threadId: r.thread_id, threadKind: "group", at: new Date(r.sent_at), text: m.text ?? "", images: m.images?.length ?? 0, ...(r.gone !== null ? { gone: r.gone } : {}) };
+  });
+}
+const hm = (d: Date): string => { const p = vnParts(d); return `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")} ${p.d}/${p.m}`; };
+
+const zaloSent = defineAction({
+  ...READ,
+  id: "zalo.sent",
+  description: {
+    vi: "Nguyên văn những tin chính em đã gửi trong các nhóm Zalo, mới nhất trước, mỗi tin có số id và ghi rõ tin nào đã thu hồi. Lọc theo classId, group, kind (private: nhóm riêng của học viên). Dùng khi hỏi em đã nhắn gì ở đâu, và trước khi thu hồi mà phải chọn tin (ví dụ mọi tin xưng hô sai): đọc từng tin, chọn đúng id rồi gọi zalo.unsend. Chỉ đọc.",
+    en: "Word for word, what I myself sent in the Zalo groups, newest first, each with an id and whether it was taken back. classId, group and kind (private: students' own groups) narrow it. For what I wrote where, and before taking back messages that must be picked out: read each, choose the ids, then call zalo.unsend. Read-only.",
+  },
+  examples: [{ vi: "nhóm nào em xưng hô sai thì thu hồi hết", en: "take back every message where you addressed them wrongly" }, { vi: "hôm nay em nhắn gì cho các nhà lớp B1.7", en: "what did you write to the B1.7 families today" }],
+  args: z.object({ group: z.string().max(150).optional(), classId: zSaidClass.optional(), kind: z.enum(["private", "main", "teachers"]).optional(), nonce }),
+  idempotencyKey: (a) => a.nonce,
+  run(actx, a): Promise<ActionResult> {
+    const ctx = needCtx(actx);
+    const { open, near } = groupsFor(ctx, actx.requester, a.classId, a.group);
+    const groups = (a.group === undefined ? open : near).filter((g) => a.kind === undefined || g.kind === a.kind);
+    const name = new Map(groups.map((g) => [g.zaloId, g.name]));
+    const all = sentIn(ctx, groups);
+    const messages = all.slice(0, SENT_LINES).map((m) => `id ${m.id} [${hm(m.at)}] ${name.get(m.threadId)}: ${m.text.slice(0, 300)}${m.images > 0 ? ` [${m.images} ảnh]` : ""}${m.gone !== undefined ? ` (đã thu hồi lúc ${hm(new Date(m.gone))})` : ""}`);
+    return Promise.resolve({ data: { messages, ...(all.length > messages.length ? { olderNotShown: all.length - messages.length } : {}) } });
+  },
+});
 
 const zaloUnsend = defineAction({
   feature: FEATURE_ID,
   id: "zalo.unsend",
   description: {
-    vi: "Thu hồi tin em đã gửi trong một nhóm Zalo, cả chữ lẫn ảnh gửi cùng lúc, khi nhân viên bảo thu hồi, gỡ, xoá tin em gửi nhầm. group: tên nhóm (gần đúng cũng được), bỏ trống là nhóm đang nói; text: vài chữ trong tin đó, bỏ trống là lần gửi gần nhất của em trong nhóm. Chỉ thu hồi được tin của chính em.",
-    en: "Takes back what I sent in a Zalo group, the words and the pictures sent with them, when staff ask me to unsend or remove it. group: its name (roughly is fine), empty for this group; text: some words of that message, empty for the last thing I sent there. Only my own messages.",
+    vi: "Thu hồi tin em đã gửi trong nhóm Zalo, khi nhân viên bảo thu hồi, gỡ, xoá tin em gửi nhầm. Nhiều tin, nhiều nhóm hay phải chọn tin thì xem zalo.sent trước rồi ghi ids. Một tin thì group: tên nhóm (gần đúng cũng được), bỏ trống là nhóm đang nói; text: vài chữ trong tin đó, bỏ trống là lần gửi gần nhất của em trong nhóm (cả chữ lẫn ảnh gửi cùng lúc). Kết quả ghi alreadyTakenBack là tin đó đã thu hồi xong từ trước: nói vậy, đừng thu hồi tin khác thay vào. Chỉ thu hồi được tin của chính em.",
+    en: "Takes back what I sent in Zalo groups when staff ask me to unsend or remove it. Several messages or groups, or messages to be picked out: read zalo.sent first and give ids. One message: group, its name (roughly is fine), empty for this group; text, some words of it, empty for the last thing I sent there (words and pictures together). alreadyTakenBack in the result means it was gone before: say so and take nothing else back instead. Only my own messages.",
   },
   examples: [{ vi: "thu hồi tin em vừa gửi trong nhóm B1.7 Minh đi", en: "unsend what you just sent in the B1.7 Minh group" }, { vi: "gỡ mấy ảnh chấm sai đó xuống giúp cô", en: "take those wrongly marked pictures down" }],
-  args: z.object({ group: z.string().max(150).optional(), classId: zSaidClass.optional(), text: z.string().max(200).optional(), nonce }),
+  args: z.object({ ids: z.array(z.number().int()).max(MAX_UNSENT).optional(), group: z.string().max(150).optional(), classId: zSaidClass.optional(), text: z.string().max(200).optional(), nonce }),
   permission: [...READERS],
   scope: (a) => a.classId,
   noConfirm: true,
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
-  describeVi: (a) => `Thu hồi tin đã gửi trong nhóm ${a.group ?? "này"}`,
-  describeEn: (a) => `Take back what was sent in ${a.group ?? "this group"}`,
+  describeVi: (a) => (a.ids?.length ? `Thu hồi ${a.ids.length} tin đã gửi` : `Thu hồi tin đã gửi trong nhóm ${a.group ?? "này"}`),
+  describeEn: (a) => (a.ids?.length ? `Take back ${a.ids.length} messages` : `Take back what was sent in ${a.group ?? "this group"}`),
   async run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const r = actx.requester;
-    const { open, near } = groupsFor(ctx, r, a.classId, a.group);
-    const fit = a.group === undefined ? open.filter((g) => r.kind === "person" && g.zaloId === r.threadId) : near;
-    const g = fit[0];
-    if (g === undefined || fit.length > 1) return { data: { ok: false, why: "chưa rõ tin ở nhóm nào", whichGroup: (fit.length > 0 ? fit : open).slice(0, 60).map(groupLine) } };
     const { oldMessages, unsend } = ctx.pack.channel;
-    if (!oldMessages || !unsend) return say("Kênh này không thu hồi được tin.");
-    let mine: IncomingEvent[];
-    try {
-      mine = (await oldMessages(g.zaloId)).messages.filter((m) => m.fromSelf === true).sort((x, y) => y.at.getTime() - x.at.getTime());
-    } catch (err) {
-      ctx.log.warn({ err: msgOf(err) }, "a group's messages not read, nothing taken back");
-      return say(`Zalo chưa cho em đọc lại tin trong nhóm “${g.name}” nên chưa thu hồi được.`);
-    }
-    const words = foldVi(a.text ?? "").trim();
-    const from = words === "" ? 0 : mine.findIndex((m) => foldVi(m.text ?? "").includes(words));
-    const meant = mine[from];
-    if (meant === undefined) return say(`Em không thấy tin nào của em${words === "" ? "" : " có những chữ đó"} trong nhóm “${g.name}”.`);
-    const together = mine.filter((m) => Math.abs(m.at.getTime() - meant.at.getTime()) <= ONE_SENDING_MS).slice(0, MAX_UNSENT);
-    let gone = 0;
-    for (const m of together) {
+    if (!unsend) return say("Kênh này không thu hồi được tin.");
+    const { open, near } = groupsFor(ctx, r, a.classId, a.group);
+    const name = new Map(open.map((g) => [g.zaloId, g.name]));
+    let meant: Sent[];
+    if (a.ids !== undefined && a.ids.length > 0) {
+      const ids = new Set(a.ids);
+      meant = sentIn(ctx, open).filter((m) => m.id !== undefined && ids.has(m.id));
+      if (meant.length === 0) return say("Không có tin nào mang các id đó. Xem lại zalo.sent.");
+    } else {
+      const fit = a.group === undefined ? open.filter((g) => r.kind === "person" && g.zaloId === r.threadId) : near;
+      const g = fit[0];
+      if (g === undefined || fit.length > 1) return { data: { ok: false, why: "chưa rõ tin ở nhóm nào", whichGroup: (fit.length > 0 ? fit : open).slice(0, 60).map(groupLine) } };
+      const mine = sentIn(ctx, [g]);
+      // What a person typed on the account is not in the outbox: Zalo's own history has it.
       try {
-        await unsend(m.ref);
-        gone++;
+        const known = new Set(mine.map((m) => m.msgId));
+        for (const m of (await oldMessages?.(g.zaloId))?.messages ?? []) {
+          if (m.fromSelf === true && !known.has(m.msgId)) mine.push({ msgId: m.msgId, cliMsgId: m.ref.cliMsgId, threadId: g.zaloId, threadKind: "group", at: m.at, text: m.text ?? "", images: m.attachments.length });
+        }
+      } catch (err) {
+        ctx.log.warn({ err: msgOf(err) }, "a group's history not read: only what the outbox kept can be taken back");
+      }
+      mine.sort((x, y) => y.at.getTime() - x.at.getTime());
+      const words = foldVi(a.text ?? "").trim();
+      const first = words === "" ? mine[0] : mine.find((m) => foldVi(m.text).includes(words));
+      if (first === undefined) return say(`Em không thấy tin nào của em${words === "" ? "" : " có những chữ đó"} trong nhóm “${g.name}”. Xem zalo.sent để biết em đã gửi gì.`);
+      meant = mine.filter((m) => Math.abs(m.at.getTime() - first.at.getTime()) <= ONE_SENDING_MS);
+    }
+    const line = (m: Sent): string => `${name.get(m.threadId) ?? ""} [${hm(m.at)}]: ${m.text.slice(0, 120)}`;
+    const takenBack: string[] = [];
+    const stillThere: string[] = [];
+    for (const m of meant.filter((x) => x.gone === undefined)) {
+      try {
+        await unsend({ msgId: m.msgId, cliMsgId: m.cliMsgId, threadId: m.threadId, threadKind: m.threadKind });
+        ctx.db.prepare('INSERT OR IGNORE INTO f_class_insight_taken_back (msg_id, "by", at) VALUES (?, ?, ?)').run(m.msgId, r.kind === "person" ? r.zaloId : r.kind, ctx.clock.now().toISOString());
+        takenBack.push(line(m));
       } catch (err) {
         ctx.log.warn({ err: msgOf(err) }, "a message not taken back");
+        stillThere.push(line(m));
       }
     }
-    if (gone === 0) return say(`Zalo không cho thu hồi tin này nữa (thường là gửi lâu quá rồi). Tin vẫn còn trong nhóm “${g.name}”.`);
-    return { data: { ok: true, group: g.name, takenBack: gone, ...(meant.text !== undefined && meant.text !== "" ? { text: meant.text.slice(0, 120) } : {}), ...(gone < together.length ? { stillThere: together.length - gone } : {}) } };
+    const before = meant.filter((m) => m.gone !== undefined).map((m) => `${line(m)} (thu hồi lúc ${hm(new Date(m.gone as string))})`);
+    return {
+      data: {
+        ok: stillThere.length === 0, takenBack, ...(before.length > 0 ? { alreadyTakenBack: before } : {}),
+        ...(stillThere.length > 0 ? { stillThere, why: "Zalo không cho thu hồi những tin này nữa (thường là gửi lâu quá rồi)" } : {}),
+      },
+    };
   },
 });
 
-export const connectors: AnyActionDef[] = [staffTool(classOpen), staffTool(studentOpen), staffTool(sheetOpen), staffTool(sheetEdit), staffTool(zaloOpen), staffTool(zaloUnsend)];
+export const connectors: AnyActionDef[] = [staffTool(classOpen), staffTool(studentOpen), staffTool(sheetOpen), staffTool(sheetEdit), staffTool(zaloOpen), staffTool(zaloSent), staffTool(zaloUnsend)];

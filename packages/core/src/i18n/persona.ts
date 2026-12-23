@@ -3,7 +3,8 @@ import type { SettingsRegistry } from "../settings/settings.js";
 
 /**
  * Who the Zalo account speaks as: Vinh, the centre's assistant, a young man. He says honestly that he is automated when
- * asked, and refers to himself with `selfPronoun` ("em") or `name`. Setting scope `persona`, editable on the dashboard.
+ * asked, and refers to himself with `selfPronoun` ("em") or `name`; in the
+ * families' groups he is "thầy" to everyone, student or parent (the management's word: one form there, never two). Setting scope `persona`, editable on the dashboard.
  *
  * The one helper for the self-reference is a token in the Vietnamese text of anything the account says:
  * `{{me}}` (the pronoun: "em"), `{{Me}}` (the same at the start of a sentence: "Em") and `{{myName}}` ("Vinh").
@@ -60,7 +61,7 @@ export const personaSchema = z.object({
 });
 export type PersonaSettings = z.infer<typeof personaSchema>;
 export const PERSONA_DEFAULTS: PersonaSettings = {
-  name: "Vinh", selfPronoun: "em", staffAddress: "thầy cô", parentSelf: "em", parentAddress: "gia đình", studentSelf: "thầy", studentAddress: "em", titles: {},
+  name: "Vinh", selfPronoun: "em", staffAddress: "thầy cô", parentSelf: "thầy", parentAddress: "gia đình", studentSelf: "thầy", studentAddress: "em", titles: {},
 };
 export const PERSONA_SCOPE = "persona";
 
@@ -73,7 +74,7 @@ export function registerPersonaSettings(registry: SettingsRegistry): void {
       name: { labelVi: "Tên người mà tài khoản Zalo trả lời thay (ví dụ Vinh)", labelEn: "Name of the staff member the Zalo account answers for (e.g. Vinh)", edit: "page" },
       selfPronoun: { labelVi: "Tự xưng với nhân viên và ban quản lý (ví dụ em)", labelEn: "How the account refers to itself with staff and the management (Vietnamese pronoun)", edit: "page" },
       staffAddress: { labelVi: "Gọi nhân viên là (khi chưa biết danh xưng, ví dụ thầy cô)", labelEn: "How staff are addressed (Vietnamese form of address)", edit: "page" },
-      parentSelf: { labelVi: "Tự xưng với phụ huynh (ví dụ em)", labelEn: "How the account refers to itself with parents (Vietnamese pronoun)", edit: "page" },
+      parentSelf: { labelVi: "Tự xưng với phụ huynh (ví dụ thầy)", labelEn: "How the account refers to itself with parents (Vietnamese pronoun)", edit: "page" },
       parentAddress: { labelVi: "Gọi phụ huynh là (khi chưa biết danh xưng, ví dụ gia đình)", labelEn: "How parents are addressed (Vietnamese form of address)", edit: "page" },
       studentSelf: { labelVi: "Tự xưng với học viên (ví dụ thầy)", labelEn: "How the account refers to itself with students (Vietnamese pronoun)", edit: "page" },
       studentAddress: { labelVi: "Gọi học viên là (ví dụ em)", labelEn: "How students are addressed (Vietnamese form of address)", edit: "page" },

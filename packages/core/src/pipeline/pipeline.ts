@@ -705,6 +705,8 @@ export class Pipeline {
       ...(ownClass !== undefined ? [`Người này chỉ dạy một lớp, ${ownClass}: hỏi mà không nói lớp nào là hỏi lớp đó`] : []),
       `Nơi nhắn: ${PLACE_VI[cls]}${o.group ? `, tên nhóm "${o.group.name}"` : ""}`,
       ...(o.group?.classId !== undefined ? [`Nhóm này là của lớp ${o.group.classId}`] : []),
+      // Students write from a parent's account all the time: who is writing shows in the words, not in the account's role.
+      ...(isFamilyPlace(cls) && family ? [`Xưng hô ở nhóm này: em luôn tự xưng "${persona.studentSelf}", không bao giờ tự xưng "em", dù ai nhắn. Ai viết thì xem lời họ: tự xưng "em" hay "con", gọi "thầy", nói về bài của chính mình là học viên (hay dùng máy phụ huynh): gọi "${persona.studentAddress}", không gọi "con", "chị", "anh". Rõ là phụ huynh (nói "cháu", "con nhà tôi", "bé") mới gọi "anh/chị". Chưa rõ thì coi là học viên. Cả câu chỉ một cách gọi`] : []),
       ...(privately ? ["Nhóm này có phụ huynh đọc: câu trả lời của em sẽ gửi riêng cho người hỏi, không hiện trong nhóm"] : []),
       ...(mode === "family" ? ["Trong nhóm riêng này gia đình hỏi là hỏi trung tâm: em trả lời. Chỉ im lặng khi họ nói với người khác, hoặc tin không cần ai đáp"] : []),
       ...(waiting.length > 0 ? [`Em đã viết, ít phút nữa tự gửi, nên không nói lại: ${waiting.map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}`] : []),

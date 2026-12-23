@@ -71,7 +71,9 @@ Verdicts:
 ## 2. Tone and forms of address
 
 In conversation the model works out how to address people from the stored title (`persona.titles`), the name on Zalo and how
-people talk in the thread. He is a young man: "em" with staff and parents, "thầy" / "em" with students. He answers in the one
+people talk in the thread. He is a young man: "em" with staff. In the
+groups of families he is always "thầy", whoever writes: students often write from a parent's account, so the words tell who it is
+(a student is "em", a parent "anh/chị"). He answers in the one
 language he was written to; automatic posts are Vietnamese (setting scope `language`).
 
 Templates cannot infer, so they use the `persona` settings (`selfPronoun`, `staffAddress`, `parentSelf`, `parentAddress`,

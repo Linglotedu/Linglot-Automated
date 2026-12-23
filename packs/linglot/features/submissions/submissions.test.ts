@@ -253,8 +253,8 @@ describe("submissions: what the work is", () => {
     await vi.waitFor(() => expect(t.ai.calls).toHaveLength(1));
     await minutes(t, 3);
     await t.flush();
-    // A private group reads as the parents' place: Vinh is "em" and they are "gia đình".
-    expect(textsTo(t, PG)).toEqual(["Ảnh bài vừa gửi em chưa xem rõ được. Gia đình chụp lại rõ hơn (đủ sáng, thẳng trang) rồi gửi vào đây giúp em nhé."]);
+    // A private group reads as the parents' place: Vinh is "thầy" and they are "gia đình".
+    expect(textsTo(t, PG)).toEqual(["Ảnh bài vừa gửi thầy chưa xem rõ được. Gia đình chụp lại rõ hơn (đủ sáng, thẳng trang) rồi gửi vào đây giúp thầy nhé."]);
   });
 
   it("keeps the rules' reading when the vision tier fails, never crashing", async () => {
@@ -425,7 +425,7 @@ describe("submissions: em nộp rồi", () => {
     await minutes(t, 6);
     await t.flush();
     expect(claims(t)).toEqual([]);
-    expect(textsTo(t, PG)).toEqual(["Em chưa thấy ảnh Workbook, gia đình nhắc con chụp gửi vào nhóm này giúp em nhé ạ."]);
+    expect(textsTo(t, PG)).toEqual(["Thầy chưa thấy ảnh Workbook, gia đình nhắc con chụp gửi vào nhóm này giúp thầy nhé ạ."]);
   });
 
   it("is nobody's to say for a child in the class group, nor a teacher's", async () => {

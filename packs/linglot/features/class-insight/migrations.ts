@@ -27,4 +27,16 @@ CREATE TABLE f_class_insight_reminders (
 );
 `,
   },
+  {
+    owner: "class-insight",
+    id: "002_taken_back",
+    sql: `
+-- Vinh's own messages that Zalo took back (zalo.unsend): asked again, he says so and leaves the earlier ones alone.
+CREATE TABLE f_class_insight_taken_back (
+  msg_id TEXT PRIMARY KEY,
+  "by"   TEXT NOT NULL,
+  at     TEXT NOT NULL
+);
+`,
+  },
 ];
