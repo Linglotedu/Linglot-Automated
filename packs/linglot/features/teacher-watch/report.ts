@@ -40,6 +40,7 @@ const aiReportSchema = z.object({
   recordingUrl: z.string().nullish(),
   passcode: z.string().nullish(),
   nextLesson: z.string().nullish(),
+  ratings: z.array(z.object({ name: z.string().min(1), stars: z.number().int().min(1).max(5).nullish(), comment: z.string().nullish() })).nullish(),
   unreadable: z.array(z.string()).nullish(),
 });
 
@@ -130,19 +131,21 @@ function countsAnotherWay(ctx: Ctx, s: SessionRecord, by: number): boolean {
 }
 
 /**
- * Lines the rules could not place go to the fast tier once, for the fields still missing. Only missing fields are taken;
+ * Lines the rules could not place go to the fast tier once, for the fields still missing, and for ratings given to several students together. Only missing fields are taken;
  * a recording link must appear in the text as given. The lines the AI could not place either stay unparsed. Any failure
  * keeps what the rules read.
  */
 async function fillWithAi(ctx: Ctx, text: string, parsed: ParsedReport): Promise<ParsedReport> {
   const missing = FILLABLE.filter((k) => parsed[k] === undefined);
-  if (parsed.unparsed.length === 0 || missing.length === 0) return parsed;
+  const grouped = parsed.grouped === true;
+  if (!grouped && (parsed.unparsed.length === 0 || missing.length === 0)) return parsed;
   let a: z.infer<typeof aiReportSchema>;
   try {
-    a = await ctx.ai.extract(aiReportSchema, { text, system: `Thiếu / missing: ${missing.join(", ")}` }, { tier: "fast", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
+    a = await ctx.ai.extract(aiReportSchema, { text, system: `Thiếu / missing: ${[...missing, ...(grouped ? ["ratings"] : [])].join(", ")}` }, { tier: "fast", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
   } catch (err) {
     ctx.log.warn({ err: msgOf(err) }, "lesson report lines not read by the AI; they stay unread");
-    return parsed;
+    // What the rules made of a table of ratings names nobody for sure: only lines with stars of their own are kept.
+    return grouped ? { ...parsed, ratings: parsed.ratings.filter((r) => r.stars !== undefined) } : parsed;
   }
   const out: ParsedReport = { ...parsed };
   const nfc = text.normalize("NFC");
@@ -151,6 +154,12 @@ async function fillWithAi(ctx: Ctx, text: string, parsed: ParsedReport): Promise
     if (v === null || v === undefined) continue;
     if (k === "headcount") out.headcount = v as { present: number; total: number };
     else if (typeof v === "string" && v.trim() !== "" && (k !== "recordingUrl" || nfc.includes(v.trim()))) out[k] = v.trim().normalize("NFC");
+  }
+  if (grouped) {
+    const read = (a.ratings ?? []).filter((r) => nfc.includes(r.name.trim().normalize("NFC")));
+    out.ratings = read.length === 0
+      ? parsed.ratings.filter((r) => r.stars !== undefined)
+      : read.map((r) => ({ name: r.name.trim().normalize("NFC"), ...(r.stars ? { stars: r.stars } : {}), ...(r.comment ? { comment: r.comment.trim().normalize("NFC") } : {}) }));
   }
   const unreadable = new Set((a.unreadable ?? []).map((l) => l.normalize("NFC").trim()));
   out.unparsed = parsed.unparsed.filter((l) => unreadable.has(l));

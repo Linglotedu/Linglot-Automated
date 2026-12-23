@@ -9,7 +9,7 @@ const TALK_USAGE_VI = "Cách dùng: talk --file <kịch bản.json> [--live | --
 /** With `--live`: at most this many calls to the AI provider, retries included. */
 const TALK_MAX_AI_CALLS = 20;
 
-const WHERE = ["control", "test", "staff", "dm", "family"] as const;
+const WHERE = ["control", "test", "staff", "dm", "family", "main"] as const;
 
 /** A scripted conversation. `ai`: what the fake AI answers to this message, in order (without `--live`). */
 const talkScriptSchema = z.object({
@@ -47,6 +47,7 @@ type TalkScript = z.infer<typeof talkScriptSchema>;
 const MIME: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".pdf": "application/pdf" };
 const STAFF_GROUP = "talk-staff";
 const FAMILY_GROUP = "talk-family";
+const MAIN_GROUP = "talk-main";
 
 /** A release carries every prompt in its assets; a checkout keeps the pack's own beside the pack, so they are put together here. */
 function promptsFor(assetsRoot: string, tmp: string): string {
@@ -200,6 +201,19 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       d.upsertGroup({ zaloId: STAFF_GROUP, name: "Nhóm giáo viên (thử)", memberCount: 5 });
       d.classifyGroup(STAFF_GROUP, { kind: "teachers", classId: script.messages.find((m) => m.where === "staff" && m.class !== undefined)?.class ?? "B1.1", confidence: 1, evidence: person });
     }
+    // A class's main group, as after a lesson nobody reported yet: what is posted there is read as the first report.
+    const inMain = script.messages.find((m) => m.where === "main")?.class;
+    const mainGroup = d.activeGroups().find((g) => g.kind === "main" && g.classId === inMain)?.zaloId ?? MAIN_GROUP;
+    if (inMain !== undefined) {
+      if (mainGroup === MAIN_GROUP) {
+        d.upsertGroup({ zaloId: MAIN_GROUP, name: `${inMain} NHÓM CHÍNH (thử)`, memberCount: 20 });
+        d.classifyGroup(MAIN_GROUP, { kind: "main", classId: inMain, confidence: 1, evidence: person });
+      }
+      const recent = "(SELECT id FROM p_linglot_sessions WHERE class_id = ? AND start_at > ?)";
+      const since = new Date(tb.clock.now().getTime() - 86_400_000).toISOString();
+      s.db.prepare(`DELETE FROM p_linglot_session_reports WHERE session_id IN ${recent}`).run(inMain, since);
+      s.db.prepare(`UPDATE p_linglot_sessions SET status = 'planned', report_at = NULL, recording_url = NULL WHERE id IN ${recent} AND status = 'held'`).run(inMain, since);
+    }
     const inFamily = script.messages.filter((m) => m.where === "family");
     if (inFamily.length > 0) {
       d.upsertGroup({ zaloId: FAMILY_GROUP, name: "Nhóm riêng (thử)", memberCount: 4 });
@@ -220,7 +234,7 @@ export const talk: Command = async (env, { flags, dataDir }) => {
         break;
       }
       const who = `talk-${m.from}`;
-      const thread = { control, test, staff: STAFF_GROUP, family: FAMILY_GROUP, dm: who }[m.where];
+      const thread = { control, test, staff: STAFF_GROUP, family: FAMILY_GROUP, main: mainGroup, dm: who }[m.where];
       if (m.role !== undefined) {
         if (m.role === "ph" || m.role === "hs") d.setMemberRole(thread, who, { role: m.role, confidence: 1, evidence: person });
         else if (!d.rolesOf(who).some((r) => r.role === m.role)) d.grantRole(who, m.role, m.class !== undefined && m.where !== "family" ? { classId: m.class } : {});
@@ -262,6 +276,10 @@ export const talk: Command = async (env, { flags, dataDir }) => {
         env.out(`  Vinh: [ảnh ${kept}]`);
       });
       if (rows.length === 0) env.out("  (Vinh im lặng)");
+      if (m.where === "main") {
+        const kept = s.db.prepare("SELECT session_id, fields_json, ratings_json, absentees_json, unparsed_json FROM p_linglot_session_reports WHERE msg_id = ?").get(msgId) as Record<string, string> | undefined;
+        env.out(kept === undefined ? "  (không ghi thành báo cáo buổi học)" : `  Đã ghi báo cáo: ${Object.values(kept).join("\n    ")}`);
+      }
       if (asked.length > 0) env.out(`  → ${asked.join("; ")}`);
       env.out(`  · ${seconds.toFixed(1)} giây, ${calls - before.calls} lượt AI, ${(spent() - before.cost).toFixed(4)} USD`);
       await tb.flush();

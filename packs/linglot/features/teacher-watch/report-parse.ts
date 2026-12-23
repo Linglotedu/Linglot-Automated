@@ -14,6 +14,8 @@ export type ParsedReport = {
    * is `{ name: "An", comment: "tiến bộ" }`, and a remark that names nobody ("Cả lớp chăm") has the name "".
    */
   ratings: { name: string; stars?: number; comment?: string }[];
+  /** Students are rated together ("⭐⭐⭐⭐: An, Bình – nhận xét chung", a table pasted as text): `ratings` is not the whole of it. */
+  grouped?: true;
   /** The text names the Workbook ("workbook", "WB", "sách bài tập"). */
   workbookNamed: boolean;
   /** Lines the rules could not place, as written (NFC). */
@@ -27,14 +29,14 @@ type Field = "next" | "headcount" | "absent" | "homework" | "recording" | "passc
  * Each label must be followed by a separator (":", "-" and a space) or a space, or end the line.
  */
 const LABELS = ([
-  { field: "next", pattern: "(?:noi dung\\s+)?(?:buoi (?:hoc )?(?:sau|tiep theo|toi)|next (?:lesson|class))" },
+  { field: "next", pattern: "(?:noi dung\\s+)?(?:buoi (?:hoc )?(?:sau|tiep theo|toi)|next (?:lesson|class))|noi dung du kien|du kien" },
   { field: "headcount", pattern: "si so|attendance|headcount|diem danh|co mat|present" },
   { field: "absent", pattern: "vang(?: mat)?|absent(?:ees)?|nghi hoc" },
-  { field: "homework", pattern: "bai tap(?: ve nha)?(?:\\s*\\(btvn\\))?|btvn|dan do|homework" },
+  { field: "homework", pattern: "bai tap(?: ve nha)?(?:\\s*\\(btvn\\))?|btvn|dan do(?: ve nha)?|homework" },
   { field: "recording", pattern: "(?:link\\s+)?(?:record(?:ing)?|ghi hinh|video)(?: buoi hoc)?" },
   { field: "passcode", pattern: "passcode|pass|mat khau|mk" },
-  { field: "content", pattern: "noi dung(?: bai hoc| buoi hoc)?(?: hom nay)?|lesson content|content" },
-  { field: "ratings", pattern: "nhan xet(?: hoc vien| hoc sinh)?|danh gia|ratings?|comments?|feedback" },
+  { field: "content", pattern: "noi dung(?: bai hoc| buoi hoc| hoc)?(?: hom nay)?|lesson content|content" },
+  { field: "ratings", pattern: "nhan xet(?: hoc vien| hoc sinh)?|danh gia(?: hoc vien| hoc sinh)?|ratings?|comments?|feedback" },
 ] satisfies { field: Field; pattern: string }[]).map((l) => ({ field: l.field, re: new RegExp(`^(?:${l.pattern})(?![\\p{L}\\p{N}])\\s*(?:[:：]|[-–](?=\\s)|(?=\\s)|$)\\s*`, "u") }));
 
 const HEADING = /\b(?:bao cao buoi (?:hoc|day|\d{1,3})|lesson report)\b/u;
@@ -46,6 +48,9 @@ const THANKS = /^(?:cam on|thank)/u;
 const NONE = new Set(["khong", "khong co", "khong ai", "none", "no one", "nobody", "0", "-", "du", "full"]);
 const WORKBOOK = /(?<![\p{L}\p{N}])(?:workbook|wb|sach bai tap)(?![\p{L}\p{N}])/u;
 const STAR_CHARS = "⭐★🌟";
+/** The title of the ratings, starred itself ("5. ĐÁNH GIÁ HỌC SINH ⭐ - theo 3 tiêu chí"), and a line that begins with the stars. */
+const RATINGS_TITLE = /^(?:nhan xet|danh gia|ratings?|comments?|feedback)(?: hoc vien| hoc sinh)?$/u;
+const STARS_FIRST = /^\s*(?:[⭐★🌟]|[1-5]\s*(?:sao|stars?)(?![\p{L}]))/u;
 
 /**
  * Lower case without diacritics, `đ` → `d`, keeping every index: each code point folds to a string of its own length
@@ -175,10 +180,18 @@ export function parseReport(text: string): ParsedReport {
     if (WORKBOOK.test(folded)) out.workbookNamed = true;
 
     const rating = ratingOf(line);
+    if (rating && RATINGS_TITLE.test(fold(rating.name))) {
+      last = "ratings";
+      continue;
+    }
     if (rating) {
-      out.ratings.push(rating);
+      for (const name of rating.name.includes(",") ? names(rating.name) : [rating.name]) out.ratings.push({ ...rating, name });
       if (last !== "ratings") last = undefined;
       continue;
+    }
+    if (STARS_FIRST.test(folded)) {
+      out.grouped = true;
+      last = "ratings";
     }
     if (HEADING.test(folded)) {
       last = undefined;

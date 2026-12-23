@@ -145,6 +145,17 @@ describe("parseReport", () => {
     expect(r.unparsed).toEqual(["abc xyz"]);
   });
 
+  it("reads the centre's own template: what the next lesson plans is not what was taught, and the ratings' title is no student", () => {
+    const r = parseReport([
+      "BÁO CÁO BUỔI HỌC LỚP B2.11, BUỔI 1 - ĐỢT 2 (22/12)", "1. Sĩ số\t11/11\tVắng: 0", "2. Nội dung học\tUnit 9 - Vocab", "3. Dặn dò về nhà\tGhi từ mới vào vở",
+      "Recording:\t(sẽ bổ sung)", "4. Buổi học tiếp theo", "Nội dung dự kiến\tUnit 10 - các từ vựng về ăn uống", "5. ĐÁNH GIÁ HỌC SINH ⭐  -  Theo 3 tiêu chí: tập trung – tích cực",
+      "Mức độ\tHọc sinh", "⭐⭐⭐⭐⭐\tMinh Anh, Bảo Châu\tCác em rất tích cực",
+    ].join("\n"));
+    expect(r).toMatchObject({ headcount: { present: 11, total: 11 }, absentees: [], content: "Unit 9 - Vocab", homework: "Ghi từ mới vào vở", nextLesson: "Unit 10 - các từ vựng về ăn uống", grouped: true });
+    expect(r.ratings.filter((x) => x.stars !== undefined)).toEqual([]);
+    expect(parseReport("Nhận xét:\nMinh Anh, Bảo Châu: ⭐⭐⭐⭐ tốt").ratings).toEqual([{ name: "Minh Anh", stars: 4, comment: "tốt" }, { name: "Bảo Châu", stars: 4, comment: "tốt" }]);
+  });
+
   it("reads the date and the lesson number a heading names", () => {
     expect(reportHeadingOf("BÁO CÁO BUỔI HỌC 5 – LỚP B2.2 – 21/12/2026\nSĩ số: 8/10")).toEqual({ day: 21, month: 12, n: 5 });
     expect(reportHeadingOf("Báo cáo buổi dạy lớp IE9 ngày 23/12".normalize("NFD"))).toEqual({ day: 23, month: 12 });

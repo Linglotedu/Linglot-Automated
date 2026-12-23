@@ -304,6 +304,14 @@ describe("the lesson report", () => {
     expect(lapses(t, REPORT_RULE)).toEqual([]);
   });
 
+  it("students rated together: the model gives each their stars; a name the report does not have is dropped", async () => {
+    const t = await afterLesson();
+    await until(t, 22, 21, 50);
+    t.ai.reply(/ĐÁNH GIÁ HỌC SINH/u, { ratings: [{ name: "Minh Anh", stars: 5, comment: "Rất tích cực" }, { name: "Bảo Châu", stars: 5, comment: "Rất tích cực" }, { name: "Ai Đó", stars: 1 }] });
+    await post(t, "BÁO CÁO BUỔI HỌC 1 (22/12)\nSĩ số: 4/4\nNội dung học: Unit 9\nDặn dò: ghi từ mới\nNội dung dự kiến: Unit 10\n5. ĐÁNH GIÁ HỌC SINH ⭐ - Theo 3 tiêu chí\n⭐⭐⭐⭐⭐ Minh Anh, Bảo Châu Rất tích cực");
+    expect(calendar(t).reportOf(TUE)).toMatchObject({ fields: { content: "Unit 9", nextLesson: "Unit 10" }, ratings: [{ name: "Minh Anh", stars: 5, comment: "Rất tích cực" }, { name: "Bảo Châu", stars: 5, comment: "Rất tích cực" }] });
+  });
+
   it("borderline text: the fast model decides, and a failure is not a report; a parent's report is ignored", async () => {
     const t = await afterLesson();
     await until(t, 22, 21, 50);
