@@ -1,5 +1,6 @@
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { foldVi, sessionTryLimitFile, SignInLimit, signInLimitFile, systemClock } from "@linglot/core";
 import { createQrHolder } from "@linglot/admin";
@@ -35,18 +36,12 @@ async function askHidden(question: string): Promise<string> {
     })();
     return (await piped).shift() ?? "";
   }
-  // At a terminal: the prompt shows, the typed characters do not.
-  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-  const out = rl as unknown as { _writeToOutput: (s: string) => void };
-  let prompted = false;
-  out._writeToOutput = (s: string): void => {
-    if (!prompted) {
-      process.stdout.write(s);
-      prompted = true;
-    }
-  };
+  // At a terminal: the prompt shows, the typed characters go nowhere.
+  process.stdout.write(question);
+  const nowhere = new Writable({ write: (_chunk, _encoding, done) => done() });
+  const rl = createInterface({ input: process.stdin, output: nowhere, terminal: true });
   try {
-    return await rl.question(question);
+    return await rl.question("");
   } finally {
     rl.close();
     process.stdout.write("\n");
@@ -80,7 +75,7 @@ const env: CliEnv = {
     }),
   adminClient: (machine) => httpAdminClient({ port: machine.adminPort, tokenFile: join(machine.dataDir, "config", "admin-token"), fetchImpl: fetch }),
   confirm: async (q) => ["co", "yes", "y"].includes(foldVi(await ask(q)).trim()),
-  askSecret: (q) => ask(q),
+  askSecret: (q) => (process.stdin.isTTY ? askHidden(q) : Promise.resolve("")),
   askHidden,
   waitForShutdown: () =>
     new Promise<void>((resolve) => {
