@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, isoWeekVn, vnDate, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { biMessage, defineAction, foldVi, isoWeekVn, vnDate, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
-import { answerCase, codeOf, handOff, lastMessagesOf, relay, tellPeople, whenOf, whereOf } from "../../src/conversation/handoff.js";
+import { answerCase, codeOf, handOff, lastMessagesOf, openCases, relay, tellPeople, whenOf, whereOf } from "../../src/conversation/handoff.js";
 import { familyAnswerFromNotes } from "../../src/conversation/notes.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import { levelOf } from "../../src/domain/classes.js";
@@ -79,7 +79,9 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
   }
   const now = ctx.clock.now();
   const s = ctx.settings.get<HandoffSettings>(child.classId);
-  const notice = ctx.pack.notices.add({ kind: a.kind, threadId: r.threadId, ...(child.studentId !== undefined ? { studentId: child.studentId } : {}), classId: child.classId, senderId: r.zaloId, text: a.text, at: now, ...(a.from !== undefined ? { days: { from: a.from, to: a.to !== undefined && a.to >= a.from ? a.to : a.from } } : {}) });
+  // The same words again (sent twice, or read again with the next message): it was passed on already, and nobody hears it twice.
+  const before = ctx.pack.notices.since(new Date(now.getTime() - 3 * 86_400_000)).find((x) => x.threadId === r.threadId && x.kind === a.kind && foldVi(x.text).trim() === foldVi(a.text).trim());
+  const notice = before ?? ctx.pack.notices.add({ kind: a.kind, threadId: r.threadId, ...(child.studentId !== undefined ? { studentId: child.studentId } : {}), classId: child.classId, senderId: r.zaloId, text: a.text, at: now, ...(a.from !== undefined ? { days: { from: a.from, to: a.to !== undefined && a.to >= a.from ? a.to : a.from } } : {}) });
   if (a.kind === "absence" || a.kind === "excuse") {
     const sick = a.sick ?? saysSick(a.text);
     const paused = sick && child.studentId !== undefined && actx.mode !== "shadow";
@@ -108,7 +110,7 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
         detailEn: `A family in ${child.classId} sent a notice (${WHAT[a.kind].en}), but the class has no GV or TA in the role list${reached ? ", so Vinh told the management" : " and there is no management either, so nobody has been told"}. Please add people under Settings, "People and roles".`,
       });
     }
-    if (reached) tellPeople(ctx, { key: `handoff:notice:${child.classId}:${notice.id}`, classId: child.classId, to: recipients, text: told, place: routed.length > 0 ? "teachers" : "operations" });
+    if (reached && before === undefined) tellPeople(ctx, { key: `handoff:notice:${child.classId}:${notice.id}`, classId: child.classId, to: recipients, text: told, place: routed.length > 0 ? "teachers" : "operations" });
     if (sick) return biMessage(ctx.templates.both("noticed-sick", { name: name.trim().split(/\s+/u).at(-1) ?? "", unnamed: name.trim() === "", teachers: routed.length > 0, centre: reached && routed.length === 0 }));
     if (!reached) return biMessage(ctx.templates.both("noticed-recorded", {}));
     return biMessage(ctx.templates.both(routed.length > 0 ? REPLY[a.kind] : "noticed-centre", {}));
@@ -160,8 +162,10 @@ const familyNoticeAction = defineAction({
 // --- handoff.answer --------------------------------------------------------------------------------------------------------
 
 const answerArgs = z.object({
-  /** The number of the case (#H3 → 3). */
-  code: z.coerce.number().int().min(1),
+  /** The number of the case (#H3 → 3), when they give one. */
+  code: z.coerce.number().int().min(1).optional(),
+  /** Whose question it was: the name in the message they reply to. */
+  student: z.string().min(1).max(100).optional(),
   /** The answer, word for word: it goes to the family unchanged. */
   text: z.string().min(1).max(1500),
   nonce,
@@ -172,8 +176,24 @@ async function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const r = actx.requester;
   if (r.kind !== "person") return {};
-  const code = codeOf(a.code);
-  const out = answerCase(ctx, a.code, r.zaloId, a.text);
+  let n = a.code;
+  if (n === undefined) {
+    // People answer by replying to the question, with no number: the name in it, or the only one still open here, says which it is.
+    const place = ctx.directory.group(r.threadId);
+    const open = openCases(ctx, place?.kind === "teachers" ? place.classId : undefined);
+    const said = foldVi(a.student ?? "").trim();
+    const fit = said === "" ? open : open.filter((c) => foldVi(c.name).endsWith(said) || said.endsWith(foldVi(c.name)));
+    const one = new Set(fit.map((c) => c.threadId)).size === 1 ? fit.at(-1) : undefined;
+    if (one === undefined) {
+      return notDone(
+        fit.length > 0 ? { vi: "{{You}} trả lời bạn nào ạ?", en: "Which of them is this answer for?" } : { vi: "{{Me}} không có câu hỏi nào đang chờ của bạn này ạ. {{You}} muốn {{me}} nhắn gia đình bạn nào ạ?", en: "I have no open question from this student. Which family shall I write to?" },
+        { why: fit.length > 0 ? "đang có nhiều câu chờ trả lời" : "không có câu nào đang chờ (nhắn gia đình thì family.relay)", need: "câu trả lời này cho bạn nào", facts: { text: a.text, open: open.map((c) => `${c.name || c.threadId}: ${c.text}`) } },
+      );
+    }
+    n = one.n;
+  }
+  const code = codeOf(n);
+  const out = answerCase(ctx, n, r.zaloId, a.text);
   switch (out.kind) {
     case "unknown":
       return notDone({ vi: `{{Me}} không có câu hỏi nào mang số ${code} ạ. {{You}} trả lời gia đình bạn nào ạ?`, en: `I have no question ${code}. Which family is the answer for?` }, { why: "không có câu hỏi mang số này", need: "câu trả lời này cho gia đình bạn nào", facts: { text: a.text } });
@@ -192,7 +212,7 @@ async function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
     case "voiceless":
       return notDone(ctx.templates.both("relay-voiceless", { where: out.where }), { why: "chưa được nhắn vào nhóm của gia đình này", need: "ban quản lý cho phép nhắn nhóm này" });
     case "relayed":
-      await offerToKeep(ctx, actx, a.code, a.text);
+      await offerToKeep(ctx, actx, n, a.text);
       return relayedReply(ctx, out);
   }
 }
@@ -250,13 +270,13 @@ const handoffAnswerAction = staffTool(defineAction({
   noConfirm: true,
   addressedOnly: true,
   description: {
-    vi: "Trả lời câu hỏi của gia đình mà {{me}} đã chuyển và đang chờ (mã #H…; nhắn gia đình một chuyện khác thì family.relay): lời trả lời được gửi nguyên văn vào nhóm của gia đình. code: số của mã (#H3 → 3); text: câu trả lời, nguyên văn.",
-    en: "Answer a family's question I passed on and am waiting on (code #H…; anything else for a family is family.relay): the answer goes to the family's group word for word. code: the number of the code (#H3 → 3); text: the answer, word for word.",
+    vi: "Trả lời câu hỏi của gia đình mà {{me}} đã chuyển và đang chờ (nhắn gia đình một chuyện khác thì family.relay): lời trả lời được gửi nguyên văn vào nhóm của gia đình. Thường họ trả lời ngay dưới tin {{me}} chuyển, không ghi mã: student là tên học viên trong tin đó; code chỉ khi họ gõ mã (#H3 → 3); text: câu trả lời, nguyên văn.",
+    en: "Answer a family's question I passed on and am waiting on (anything else for a family is family.relay): the answer goes to the family's group word for word. They usually just reply to my message, with no code: student is the name in that message; code only when they type one (#H3 → 3); text: the answer, word for word.",
   },
-  examples: [{ vi: "#H3 Có, thứ 6 lớp học bù lúc 20h", en: "#H3 Yes, the make-up lesson is on Friday at 20:00" }, { vi: "trả lời mẹ An là thứ 7 học bù nhé", en: "answer An's mother: the make-up is on Saturday" }],
+  examples: [{ vi: "ok em nhé, cuối tuần nộp cũng được", en: "fine, the weekend is ok" }, { vi: "trả lời mẹ An là thứ 7 học bù nhé", en: "answer An's mother: the make-up is on Saturday" }],
   verbatim: ["text"],
   args: answerArgs,
-  idempotencyKey: (a: AnswerArgs) => `${a.code}:${a.nonce}`,
+  idempotencyKey: (a: AnswerArgs) => `${a.code ?? a.student ?? ""}:${a.nonce}`,
   run: answer,
 }));
 

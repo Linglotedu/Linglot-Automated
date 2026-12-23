@@ -80,6 +80,15 @@ describe("asking", () => {
     expect(sentTo(t, TEACHERS)).toHaveLength(1);
   });
 
+  it("passes a message on to a class's teachers as it is, and waits for no answer", async () => {
+    const t = await start({ features: ["notebook", "control-room"] });
+    const out = await run(t, BQL, "notebook.tell", { classId: CLASS, text: "Thầy cô ơi, mai mình họp lúc 19h ạ." }, CONTROL);
+    expect(JSON.stringify(out.result?.data)).toContain("đang gửi");
+    await t.run(5 * 60_000);
+    expect(sentTo(t, TEACHERS)).toEqual(["Thầy cô ơi, mai mình họp lúc 19h ạ."]);
+    expect(book.openQuestionsFor(TEACHERS, GV)).toEqual([]);
+  });
+
   // In a teacher group the conversation step reads the answer; where the account may not speak, the feature's own observer does.
   it.each(["conversation", "observer"])("an untagged answer without a code closes the right question once, and the asker hears it (%s)", async (reads) => {
     const t = await start({ features: ["notebook", "control-room"] });

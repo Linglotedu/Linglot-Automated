@@ -27,7 +27,7 @@ const keepArgs = z.object({ book: z.string().max(120).optional(), classId: zSaid
 
 /** "Sách Workbook Prepare 5" → "Prepare 5": the name a class's book goes by, whichever of its volumes this is. */
 function bareTitle(title: string): string {
-  return title.normalize("NFC").replace(/\.pdf$/iu, "").replace(/(?:^|(?<=[\s_-]))(?:sách|sach|quyển|cuốn|bài tập|bai tap|giáo khoa|học sinh|work ?book|student['’]?s?['’]? ?book|wb|sb|sbt|sgk)(?=$|[\s_-])/giu, " ").replace(/[\s_-]+/gu, " ").trim();
+  return title.normalize("NFC").replace(/\.pdf$/iu, "").replace(/(?:^|(?<=[\s_-]))(?:sách|sach|quyển|cuốn|bài tập|bai tap|giáo khoa|học sinh|work ?book|(?:student|teacher)['’]?s?['’]? ?book|wb|sb|sbt|sgk)(?=$|[\s_-])/giu, " ").replace(/[\s_-]+/gu, " ").trim();
 }
 
 /** The book this file belongs to: one a class already works from when the title names it, else the class's own when it names none, else a new one. */
@@ -47,21 +47,38 @@ function keepRun(actx: ActionCtx, a: z.infer<typeof keepArgs>): Promise<ActionRe
   const before = latestPhotos(ctx, by, threadId);
   const now = files(actx.attachments ?? []);
   const last = before.find((p) => files(p.attachments).length > 0);
-  const [file, second] = now.length > 0 ? now : files(last?.attachments ?? []);
-  if (file === undefined) return Promise.resolve(notDone({ vi: "{{Me}} chưa thấy tệp sách nào ạ. {{You}} gửi tệp PDF của sách vào đây, kèm tên sách, {{me}} giữ luôn.", en: "I see no book file. Send the book's PDF here with its name and I will keep it." }, { why: "chưa thấy tệp sách", need: "tệp PDF của sách", keep: false }));
-  if (second !== undefined) return Promise.resolve(notDone({ vi: "Mỗi lần một quyển thôi ạ, {{you}} trả lời vào từng tệp rồi nói tên sách giúp {{me}} nhé.", en: "One book at a time, please: reply to each file with the name of the book." }, { why: "nhiều tệp một lúc", need: "tên của từng quyển", keep: false }));
+  const sent = now.length > 0 ? now : files(last?.attachments ?? []);
+  if (sent.length === 0) return Promise.resolve(notDone({ vi: "{{Me}} chưa thấy tệp sách nào ạ. {{You}} gửi tệp PDF của sách vào đây, kèm tên sách, {{me}} giữ luôn.", en: "I see no book file. Send the book's PDF here with its name and I will keep it." }, { why: "chưa thấy tệp sách", need: "tệp PDF của sách", keep: false }));
+  const [only] = sent;
+  if (sent.length === 1 && only !== undefined) return Promise.resolve(keepOne(actx, a, only, before));
+  // Several at once: each goes by the name of its own file.
+  const each = sent.map((file) => keepOne(actx, { ...a, book: undefined }, file, before));
+  return Promise.resolve({
+    ...biMessage({ vi: each.map((x) => x.messageVi ?? "").join("\n"), en: each.map((x) => x.messageEn ?? "").join("\n") }),
+    data: { books: each.map((x) => x.data) },
+  });
+}
+
+/** The name in a file's own name: "PREPARE 4 TEACHER_S BOOK (2).pdf" is "PREPARE 4 TEACHER'S BOOK". */
+const titleOfFile = (name: string): string => name.normalize("NFC").replace(/\.pdf$/iu, "").replace(/\s*\(\d+\)\s*$/u, "").replace(/(?<=\p{L})_(s)(?=[\s_]|$)/giu, "'$1").replace(/_+/gu, " ").replace(/\s+/gu, " ").trim();
+
+function keepOne(actx: ActionCtx, a: { book?: string | undefined; classId?: string | undefined }, file: AttachmentRef, before: ReturnType<typeof latestPhotos>): ActionResult {
+  const ctx = needCtx(actx);
+  const r = actx.requester;
+  const by = byOf(r);
+  const threadId = r.kind === "person" ? r.threadId : r.kind;
   const same = ctx.pack.library.ofFile(file.refId);
   if (same !== undefined) {
     const pages = ctx.pack.library.pageCount(same.id);
-    return Promise.resolve({
+    return {
       ...biMessage(same.state === "ready"
         ? { vi: `Sách ${same.title} {{me}} đọc xong và cất rồi ạ, đủ ${pages} trang.`, en: `I have read ${same.title} and keep it, all ${pages} pages.` }
         : { vi: `Sách ${same.title} {{me}} đang đọc ạ, xong {{me}} báo ở đây.`, en: `I am still reading ${same.title} and say here when it is done.` }),
       data: { ok: true, title: same.title, state: same.state === "ready" ? "đọc xong hết, đã cất" : "đang đọc", ...(same.state === "ready" ? { pages } : {}) },
-    });
+    };
   }
-  const title = (a.book?.trim() ?? "") !== "" ? (a.book as string).trim() : bareTitle(file.name ?? "");
-  if (title === "") return Promise.resolve(notDone({ vi: "Sách này tên gì ạ?", en: "What is this book called?" }, { why: "chưa rõ tên sách", need: "tên sách", keep: false }));
+  const title = (a.book?.trim() ?? "") !== "" ? (a.book as string).trim() : titleOfFile(file.name ?? "");
+  if (title === "") return notDone({ vi: "Sách này tên gì ạ?", en: "What is this book called?" }, { why: "chưa rõ tên sách", need: "tên sách", keep: false });
   const place = ctx.directory.group(threadId);
   const classId = a.classId ?? (place?.kind === "teachers" && place.confirmed ? place.classId : undefined);
   const bookId = bookIdFor(ctx, title, classId);
@@ -69,10 +86,10 @@ function keepRun(actx: ActionCtx, a: z.infer<typeof keepArgs>): Promise<ActionRe
   ctx.pack.library.add({ bookId, title, by, threadId, file });
   // The class it was sent for works from it, unless it is known to use another.
   if (classId !== undefined && ctx.pack.books.of(classId) === undefined) ctx.pack.books.set(classId, bookId, by);
-  return Promise.resolve({
+  return {
     ...biMessage({ vi: `Dạ {{me}} nhận sách ${title} rồi ạ. {{Me}} đọc từng trang rồi cất, xong {{me}} báo ở đây.`, en: `I have ${title}. I read it page by page and keep it, and say here when it is done.` }),
-    data: { ok: true, book: bookId, title, tellsWhenDone: true },
-  });
+    data: { ok: true, book: bookId, title, state: "mới nhận, đang đọc, chưa cất xong; đọc xong em tự báo ở đây" },
+  };
 }
 
 const keepAction = staffTool(defineAction({

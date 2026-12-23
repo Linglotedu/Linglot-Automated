@@ -173,6 +173,12 @@ function caseRow(ctx: HandoffCtx, n: number): CaseRow | undefined {
   return ctx.db.prepare("SELECT * FROM f_handoff_cases WHERE n = ?").get(n) as CaseRow | undefined;
 }
 
+/** The questions still waiting for an answer, oldest first: the child's name, what was asked. */
+export function openCases(ctx: HandoffCtx, classId: string | undefined): { n: number; threadId: string; name: string; text: string }[] {
+  const rows = ctx.db.prepare("SELECT n, thread_id, student_id, text FROM f_handoff_cases WHERE state = 'open' AND (? IS NULL OR class_id = ?) ORDER BY n").all(classId ?? null, classId ?? null) as Pick<CaseRow, "n" | "thread_id" | "student_id" | "text">[];
+  return rows.map((r) => ({ n: r.n, threadId: r.thread_id, name: r.student_id === null ? "" : (ctx.pack.students.get(r.student_id)?.name ?? ""), text: r.text ?? "" }));
+}
+
 /** The management: the people routed for anything that is not teaching or homework (BQL). */
 const managementOf = (ctx: HandoffCtx, classId: string): string[] => ctx.pack.people.route("other", classId);
 

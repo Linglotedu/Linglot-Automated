@@ -6,12 +6,12 @@ const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "n
 
 export const handoffIntents: RuleIntent[] = [
   {
-    // "#H3 Có, thứ 6 20h": the answer to a question Vinh passed on. Typed, it runs at once; the words go to the family as written.
+    // The answer to a question Vinh passed on, mostly a reply to his message; the words go to the family as written.
     action: "handoff.answer",
     feature: FEATURE_ID,
     label: { vi: "Trả lời câu hỏi của gia đình", en: "Answer a family's question" },
-    example: { vi: "#H3 <câu trả lời>", en: "#H3 <the answer>" },
-    command: (a) => ({ vi: `#H${str(a.code)} ${str(a.text)}`, en: `#H${str(a.code)} ${str(a.text)}` }),
+    example: { vi: "trả lời <tên>: <câu trả lời>", en: "answer <name>: <the answer>" },
+    command: (a) => ({ vi: `trả lời ${str(a.student) || "gia đình"}: ${str(a.text)}`, en: `answer ${str(a.student) || "the family"}: ${str(a.text)}` }),
   },
   {
     // "nhắn gia đình Minh lớp B2.2: …": the teacher's words to one family's private group.

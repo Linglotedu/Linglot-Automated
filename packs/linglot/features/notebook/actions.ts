@@ -2,6 +2,7 @@ import { z } from "zod";
 import { biMessage, biText, defineAction, foldVi, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type PermissionRule } from "@linglot/core";
 import { normalClassId, zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool, unknownClass } from "../../src/coping.js";
+import { tellTeachers } from "../../src/teachers.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
 import { pickStaff, staffCandidates } from "../../src/staff-person.js";
 import { reminderActions } from "./reminders.js";
@@ -40,8 +41,8 @@ export const askAction = staffTool(defineAction({
   id: "notebook.ask",
   feature: FEATURE_ID,
   description: {
-    vi: "Hỏi giúp một người hoặc một nhóm của trung tâm, đợi và nhắc lại đến khi có câu trả lời, rồi báo lại người nhờ. Dùng khi đoán sai sẽ có hại, hoặc khi được nhờ hỏi. who: tên một nhân viên (“cô Mai”), “giáo viên lớp B1.9” hoặc “ban quản lý”; text: câu hỏi trọn ý, đọc riêng vẫn hiểu; why: cần biết để làm gì; options: các lựa chọn nếu có.",
-    en: "Asks a staff member or a staff group, waits and follows up until there is an answer, then tells whoever wanted to know. For when a wrong guess matters, or when told to ask. who: a staff member's name (“cô Mai”), “giáo viên lớp B1.9” or “ban quản lý”; text: the question, complete and clear on its own; why: what it is for; options: the choices, if any.",
+    vi: "Hỏi giúp một người hoặc một nhóm của trung tâm, đợi và nhắc lại đến khi có câu trả lời, rồi báo lại người nhờ. Dùng khi đoán sai sẽ có hại, hoặc khi được nhờ hỏi. Chỉ báo một tin, không chờ ai trả lời thì notebook.tell. who: tên một nhân viên (“cô Mai”), “giáo viên lớp B1.9” hoặc “ban quản lý”; text: câu hỏi trọn ý, đọc riêng vẫn hiểu; why: cần biết để làm gì; options: các lựa chọn nếu có.",
+    en: "Asks a staff member or a staff group, waits and follows up until there is an answer, then tells whoever wanted to know. For when a wrong guess matters, or when told to ask. Only passing something on, with no answer to wait for: notebook.tell. who: a staff member's name (“cô Mai”), “giáo viên lớp B1.9” or “ban quản lý”; text: the question, complete and clear on its own; why: what it is for; options: the choices, if any.",
   },
   examples: [
     { vi: "Vinh hỏi cô Lan giúp chị tuần sau lớp B1.9 có thi không", en: "ask Ms Lan whether B1.9 has the test next week" },
@@ -79,6 +80,39 @@ export const askAction = staffTool(defineAction({
     if (asked.state === "off") return notDone({ vi: "{{Me}} chưa có nơi nào để hỏi việc này ạ: chưa chọn nhóm vận hành, lớp cũng chưa có nhóm giáo viên.", en: "I have nowhere to ask this: no operations group is chosen, and the class has no teacher group." }, { why: "chưa có nhóm vận hành hay nhóm giáo viên", need: "nhóm vận hành hoặc nhóm giáo viên của lớp" });
     if (ctx.pack.modeOf(FEATURE_ID) === "shadow") return { ...biMessage({ vi: "(Chế độ thử: câu hỏi chỉ là bản nháp, chưa ai nhận được.)", en: "(Trial mode: the question is only a draft; nobody received it.)" }), data: asked };
     return { ...biMessage({ vi: "{{Me}} hỏi nhé, có câu trả lời {{me}} báo lại {{you}}.", en: "I will ask and tell you when there is an answer." }), data: asked };
+  },
+}));
+
+const tellArgs = z.object({ classId: zSaidClass.optional(), text: z.string().min(1).max(1500), nonce });
+
+const tellAction = staffTool(defineAction({
+  id: "notebook.tell",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Nhắn một tin vào nhóm giáo viên của một lớp theo lời nhân viên: báo tin, thông báo, dặn việc, không chờ ai trả lời. text: đúng tin sẽ hiện trong nhóm, viết trọn câu như em tự nhắn thầy cô, đủ thông tin và nói ai dặn nếu cần; classId: lớp nào.",
+    en: "Writes a message in a class's teacher group because a colleague said so: news, an announcement, an instruction; no answer is waited for. text: exactly what appears in the group, whole sentences as I write to the teachers myself, saying who asked for it if that matters; classId: which class.",
+  },
+  examples: [
+    { vi: "em nhắn vào nhóm giáo viên B1.9 là mai họp lúc 19h nhé", en: "tell the B1.9 teachers we meet at 19:00 tomorrow" },
+    { vi: "báo các cô lớp B2.2 từ giờ em sẽ nhắc bài học sinh", en: "let the B2.2 teachers know you remind the students from now on" },
+  ],
+  reach: "class",
+  args: tellArgs,
+  ...OWN,
+  describeVi: (a) => `Nhắn nhóm giáo viên${a.classId ? ` lớp ${a.classId}` : ""}: ${a.text}`,
+  describeEn: (a) => `Write to the teachers${a.classId ? ` of ${a.classId}` : ""}: ${a.text}`,
+  run(actx, a): Promise<ActionResult> {
+    const ctx = ctxOf(actx);
+    const classId = ctx.pack.notebook.classFor(actx.requester, a.classId);
+    if (classId === undefined) return done(notDone({ vi: "{{Me}} nhắn nhóm giáo viên lớp nào ạ?", en: "The teachers of which class?" }, { why: "chưa rõ lớp nào", need: "lớp cần nhắn" }));
+    if (!isPossibleClass(classId)) return done(unknownClass(ctx, classId));
+    const told = tellTeachers(ctx, { key: `${FEATURE_ID}:tell:${classId}:${a.nonce}`, classId, text: { vi: a.text, en: a.text }, tag: false });
+    if (!told.ok) return done(notDone({ vi: `Lớp ${classId} chưa có nhóm giáo viên nào {{me}} nhắn được ạ.`, en: `${classId} has no teacher group I can write to.` }, { why: "lớp chưa có nhóm giáo viên", need: "nhóm giáo viên của lớp" }));
+    const draft = ctx.pack.modeOf(FEATURE_ID, classId) === "shadow";
+    return done({
+      ...biMessage(draft ? { vi: "(Chế độ thử: tin chỉ là bản nháp.)", en: "(Trial mode: only a draft.)" } : { vi: `Dạ {{me}} nhắn nhóm giáo viên lớp ${classId} ngay đây ạ.`, en: `I am writing to the teachers of ${classId} now.` }),
+      data: { ok: true, classId, state: draft ? "chỉ là bản nháp, chưa ai nhận được" : "đang gửi, vài phút nữa mới hiện trong nhóm (đừng nói là đã gửi rồi)", text: a.text },
+    });
   },
 }));
 
@@ -411,4 +445,4 @@ const copyAction = defineAction({
   run: (actx) => done({ data: { text: bookOf(actx).copyText() } }),
 });
 
-export const notebookActions: AnyActionDef[] = [askAction, answerAction, adjustAction, rememberAction, familyRememberAction, learnAction, recallAction, forgetAction, noteAction, familyNoteAction, listAction, ...reminderActions, decideAction, rewordAction, dropAction, copyAction];
+export const notebookActions: AnyActionDef[] = [askAction, tellAction, answerAction, adjustAction, rememberAction, familyRememberAction, learnAction, recallAction, forgetAction, noteAction, familyNoteAction, listAction, ...reminderActions, decideAction, rewordAction, dropAction, copyAction];

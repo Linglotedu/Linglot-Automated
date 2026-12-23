@@ -41,4 +41,17 @@ describe("the book library", () => {
     expect(ctx.pack.library.ready(BOOK)).toHaveLength(1);
     expect(existsSync(ctx.pack.library.folderOf(first?.id ?? ""))).toBe(false);
   }, 60_000);
+
+  it("keeps every book of several sent at once, each by the name of its file", async () => {
+    w = await markingBot({ modes: { "answer-keys": "shadow" }, noKey: true });
+    const { t } = w;
+    const names = ["PREPARE 5 WORKBOOK (1).pdf", "PREPARE 5 STUDENT BOOK.pdf", "PREPARE 5 TEACHER_S BOOK.pdf"];
+    const out = await t.bot.services.commands.run({
+      action: "book.keep", args: {}, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test",
+      attachments: names.map((name, i) => ({ kind: "file" as const, refId: `b-${i}`, url: `https://file.example.test/b-${i}`, name, size: 80 * 1024 * 1024 })),
+    });
+    for (const x of ["PREPARE 5 WORKBOOK", "PREPARE 5 STUDENT BOOK", "PREPARE 5 TEACHER'S BOOK"]) expect(out.messageVi).toContain(`nhận sách ${x} rồi`);
+    const kept = (out.result?.data as { books: { book: string }[] }).books;
+    expect(new Set(kept.map((b) => b.book)).size).toBe(1);
+  }, 60_000);
 });

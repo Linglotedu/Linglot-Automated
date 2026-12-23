@@ -49,7 +49,7 @@ Khôi, the class has started. Please join now: https://zoom.us/j/1234567890
 If you are busy or cannot join, please let us know here (you or your family).
 ```
 
-Cho giáo viên: `late-ask-which`, `late-ask-unknown`, `late-ask-link`, `late-silence`, `late-reason`.
+Cho giáo viên: `late-ask-which`, `late-ask-unknown`, `late-ask-link`, `late-silence`, `late-reason`, `late-excused` (các bạn đã xin nghỉ, trước giờ học 15 phút).
 
 ## Duyệt
 
@@ -79,3 +79,4 @@ Bắt đầu ở "nháp": đọc tin và ghi nhớ, mọi tin là bản nháp.
 | `startsBeforeMin` | 15 | Tin báo được tính từ số phút này trước giờ học đến hết giờ |
 | `silenceMin` | 10 | Số phút em không trả lời hay vào lớp thì báo nhóm giáo viên |
 | `maxAgeMin` | 20 | Tin cũ hơn số phút này bị bỏ qua |
+| `excusedBeforeMin` | 15 | Trước giờ học bấy nhiêu phút thì báo nhóm giáo viên những bạn đã xin nghỉ; 0 là không báo |

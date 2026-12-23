@@ -44,7 +44,7 @@ You do not need to remember commands: write as you would to a person, with or wi
 - Make-up lessons granted to a student, a class's fees collected.
 - Which class is behind, whether the table was posted, what Vinh sent today, how the bot is doing.
 - Going live: `Vinh bắt đầu đi` (`Vinh start`); pausing: `Vinh tạm nghỉ`. Stop every message now: `dừng gửi` (`stop sending`).
-- Answering a family question Vinh brought up: `#H3 <answer>`.
+- Answering a family question Vinh brought up: reply to that message, no code needed.
 
 ### Approving messages to a main group
 
@@ -78,7 +78,7 @@ Vinh cannot open K12 or the LINGLOT web page, so he asks cô Hiền (Friday 19:3
 - **Fees**: from session 23 of a course, Vinh reminds cô Hà every 5 days to collect the next fees, until she says the class has paid. Families never hear about fees from Vinh.
 - **Make-up lessons**: when a student misses two lessons in a row, Vinh asks the operations group, with what each lesson covered. Only once the number is set does he hand it to the teacher group.
 - **Students to watch** (many absences, work missing for weeks, falling marks): Vinh reports them in the operations group, facts only.
-- **A family asks about fees, complains, wants to change class, or raises a private matter**: Vinh does not answer it but brings it to the operations group with a code (for example #H3). Answer `#H3 <answer>` and Vinh passes your words to the family.
+- **A family asks about fees, complains, wants to change class, or raises a private matter**: Vinh does not answer it but brings it to the operations group. Reply to that message and Vinh passes your words to the family.
 
 ## The class's teacher group
 

@@ -16,7 +16,7 @@ group at once; direct messages only where a class has no confirmed teacher group
 
 - **Phụ huynh, học viên** trong nhóm riêng: báo con nghỉ, báo lý do nộp muộn, xin gia hạn, nói con đã nộp mà vẫn bị ghi thiếu, hỏi
   điều Vinh không có dữ liệu. Vinh trả lời một câu; không bao giờ tự cho phép, gia hạn hay hứa.
-- **GV, TA của lớp** (và chuyên môn, ban quản lý khi câu hỏi thuộc việc của họ): nhận câu hỏi có mã `#H…`, trả lời; nhắn lời của mình
+- **GV, TA của lớp** (và chuyên môn, ban quản lý khi câu hỏi thuộc việc của họ): nhận câu hỏi, trả lời thẳng tin đó (không cần gõ mã); nhắn lời của mình
   cho gia đình một học viên; xem tin nào đang chờ; báo một bạn nghỉ.
 - **Ban quản lý**: được hỏi khi chưa ai trả lời; đọc số tin chờ quá lâu trong tin buổi sáng.
 
@@ -39,7 +39,7 @@ group at once; direct messages only where a class has no confirmed teacher group
 | Công cụ | Ví dụ | Ai |
 |---|---|---|
 | `family.notice` | "Tối nay cháu ốm, xin nghỉ buổi học ạ." / "Thứ 6 này cô có dạy bù không ạ?" | Gia đình, nói tự nhiên |
-| `handoff.answer` | "`#H3 Có, thứ 6 lớp học bù lúc 20h`" / "`answer #H3 Yes, Friday 20:00`" | Người được hỏi (GV, TA, nhân viên của lớp) và ban quản lý. Gõ kèm mã thì gửi ngay; viết tự do thì Vinh đọc lại và chờ đồng ý |
+| `handoff.answer` | trả lời ngay dưới tin Vinh chuyển: "Có, thứ 6 lớp học bù lúc 20h" / "Yes, Friday 20:00" | Người được hỏi (GV, TA, nhân viên của lớp) và ban quản lý. Vinh nhận ra câu hỏi theo tên học viên trong tin; mã `#H…` cũ vẫn dùng được |
 | `family.relay` | "nhắn gia đình Phạm Minh Hiền lớp B2.2: tuần này con làm bài rất tốt" / "tell the family of … in B2.2: …" | GV, TA của lớp, BQL. Tên phải khớp danh sách lớp; không chắc thì hỏi lại |
 | `watch.unanswered` | "tin phụ huynh nào chưa được trả lời" / "unanswered messages" | Nhân viên; GV, TA chỉ thấy lớp mình. Chỉ đọc |
 | `student.absent` | "Bạn An lớp chị ốm nghỉ tối nay" | GV, TA của lớp, BQL. Ghi nghỉ có phép; không gửi gì cho gia đình |
@@ -50,10 +50,10 @@ Vinh **không**: cho phép nghỉ, gia hạn, tính đúng hạn (GV làm bằng
 
 `packs/linglot/templates/handoff/` (gia đình: `language.family`; thầy cô: `language.staff`).
 
-- Cho gia đình: `holding` ("Dạ em đã hỏi thầy cô phụ trách, có câu trả lời em báo lại gia đình ngay ạ." / "I have asked the teacher in
+- Cho gia đình: `holding` ("Dạ thầy đã hỏi thầy cô phụ trách, có câu trả lời thầy báo lại gia đình ngay ạ." / "I have asked the teacher in
   charge and will let you know as soon as I hear back."), `noticed-*` (đã báo thầy cô), `relay` ("Dạ thầy cô lớp B2.2 nhắn gia đình:
   “…”" / "The teacher of B2.2 says: “…”"; trong giờ im lặng thì chờ hết giờ).
-- Cho thầy cô: `ask` (câu hỏi, các tin trước đó, cách trả lời bằng "#H3 …"), `escalate` (cho ban quản lý), `notice`, `relayed`,
+- Cho thầy cô: `ask` (câu hỏi, các tin trước đó, trả lời thẳng tin đó), `escalate` (cho ban quản lý), `notice`, `relayed`,
   `relay-voiceless`, `unanswered`.
 
 ## Duyệt

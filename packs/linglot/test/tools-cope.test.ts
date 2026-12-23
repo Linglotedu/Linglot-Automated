@@ -76,6 +76,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "makeup.order": { student: "An", lessons: 1 },
   "notebook.adjust": { text: "lớp IE8 nhắc bài lúc 8 rưỡi tối", classId: "IE8", setting: "homework-reminder-time", value: "8 rưỡi" },
   "notebook.answer": { questionId: 9, answer: "tuần sau thi" },
+  "notebook.tell": { classId: "IE8", text: "Mai mình họp lúc 19h ạ." },
   "notebook.ask": { who: "giáo viên lớp IE8", text: "Tuần sau lớp có thi không?" },
   "notebook.forget": { about: "chuyện nhắc bài" },
   "notebook.learn": { misunderstood: "bài tuần này", meant: "bài tuần trước", scope: "centre" },

@@ -1,5 +1,5 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
-import { tick, type Ctx } from "./engine.js";
+import { tellExcused, tick, type Ctx } from "./engine.js";
 
 export const lateStudentsJobs: JobDef[] = [
   {
@@ -10,6 +10,7 @@ export const lateStudentsJobs: JobDef[] = [
     catchUpMinutes: 0,
     run(c: FeatureCtx<unknown>) {
       tick(c as Ctx);
+      tellExcused(c as Ctx);
       return Promise.resolve();
     },
   },

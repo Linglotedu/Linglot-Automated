@@ -70,6 +70,16 @@ const minutes = async (t: TestBot, n: number): Promise<void> => {
   await t.flush();
 };
 
+describe("late-students: before the lesson", () => {
+  it("tells the teacher group once who asked to be away, and says nothing for a class where nobody did", async () => {
+    const { t, ids } = await start();
+    new NoticeStore({ db: t.bot.services.db, emit: () => {} }).add({ kind: "absence", threadId: "x", studentId: ids["Nguyễn Bảo An"] as string, classId: "B2.11", text: "Tối nay con nghỉ ạ", at: t.clock.now() });
+    await minutes(t, 3);
+    expect(textsTo(t, TEACHERS)).toEqual(["Thầy cô ơi, buổi 20:00 hôm nay lớp B2.11 có 1 bạn xin nghỉ ạ: Nguyễn Bảo An."]);
+    expect(textsTo(t, GV_OTHER)).toEqual([]);
+  });
+});
+
 describe("late-students: a teacher's line becomes one message to that child", () => {
   it("tells Khôi in his own group, with the class's link, after '2.11 vắng Minh Khôi ạ'", async () => {
     const { t, ids, group } = await start();
@@ -164,7 +174,8 @@ describe("late-students: a teacher's line becomes one message to that child", ()
     await t.say(STAFF, GV, "An vắng");
     await t.flush();
     for (const n of NAMES_B211) expect(textsTo(t, group(n))).toEqual([]);
-    expect(textsTo(t, TEACHERS)).toEqual([]);
+    // Only the note before the lesson of who asked to be away.
+    expect(textsTo(t, TEACHERS)).toEqual(["Thầy cô ơi, buổi 20:00 hôm nay lớp B2.11 có 1 bạn xin nghỉ ạ: Trần Gia Hân."]);
   });
 
   it("'đủ ạ', 'không ai vắng' and a sentence about something else do nothing, anywhere", async () => {

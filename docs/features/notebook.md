@@ -32,6 +32,7 @@ Nói tự nhiên; Vinh hiểu theo ý, không cần đúng chữ. Câu trả l�
 | Ví dụ (Việt / Anh) | Ai | Vinh làm gì |
 |---|---|---|
 | "Vinh hỏi cô Lan giúp chị tuần sau B1.9 có thi không" / "ask Ms Lan…" (`notebook.ask`) | nhân viên | Hỏi, đợi, báo lại người nhờ |
+| "nhắn nhóm giáo viên B1.9 là mai họp lúc 19h" (`notebook.tell`) | nhân viên | Nhắn đúng tin đó vào nhóm giáo viên, không chờ trả lời |
 | "lớp B1.9 nhắc bài lúc 20h thôi nhé" (`notebook.adjust`) | giáo viên, trợ giảng cho lớp mình; ban quản lý mọi lớp | Đổi cài đặt (bảng dưới) hoặc giữ làm lời dặn |
 | "gọi chị là chị Hoa nhé", "Bin là Gia Bảo lớp B1.9" (`notebook.remember`) | nhân viên; phụ huynh chỉ cách gọi mình và tên ở nhà của con | Nhớ |
 | "không phải, ý chị là lớp B1.7" (`notebook.learn`) | nhân viên | Nhớ lần hiểu nhầm 180 ngày |

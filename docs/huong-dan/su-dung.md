@@ -44,7 +44,7 @@ Cô không cần nhớ câu lệnh: cứ nhắn như nói với người, có d�
 - Số buổi kèm bù của một bạn, lớp đã thu xong học phí.
 - Lớp nào đang chậm, thống kê đã đăng chưa, hôm nay Vinh đã gửi gì, tình hình bot.
 - Cho Vinh chạy thật: `Vinh bắt đầu đi`; tạm dừng: `Vinh tạm nghỉ`. Dừng mọi tin ngay: `dừng gửi`.
-- Trả lời câu hỏi của gia đình mà Vinh chuyển lên: `#H3 <câu trả lời>`.
+- Trả lời câu hỏi của gia đình mà Vinh chuyển lên: trả lời thẳng tin đó, không cần mã.
 
 ### Duyệt tin vào nhóm chính
 
@@ -78,7 +78,7 @@ Vinh không tự mở được K12 và web LINGLOT, nên nhờ cô Hiền (thứ
 - **Học phí**: từ buổi 23 của khóa, cứ 5 ngày Vinh nhắc cô Hà thu đợt sau, tới khi cô báo lớp đã thu xong. Gia đình không bao giờ nghe về học phí từ Vinh.
 - **Kèm bù**: bạn nghỉ 2 buổi liền, Vinh hỏi nhóm vận hành kèm nội dung từng buổi. Cô chốt số buổi thì Vinh mới giao nhóm giáo viên.
 - **Học sinh cần chú ý** (vắng nhiều, thiếu bài nhiều tuần, điểm giảm): Vinh báo trong nhóm vận hành, chỉ nêu sự việc.
-- **Gia đình hỏi học phí, khiếu nại, đổi lớp, chuyện riêng**: Vinh không tự trả lời mà đưa vào nhóm vận hành kèm mã (ví dụ #H3). Cô trả lời `#H3 <câu trả lời>`, Vinh gửi nguyên lời cô cho gia đình.
+- **Gia đình hỏi học phí, khiếu nại, đổi lớp, chuyện riêng**: Vinh không tự trả lời mà đưa vào nhóm vận hành. Cô trả lời thẳng tin đó, Vinh gửi nguyên lời cô cho gia đình.
 
 ## Nhóm giáo viên của lớp
 

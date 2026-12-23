@@ -83,7 +83,7 @@ describe("knowledge.remember and family answers", () => {
     const out = await familyQuestion(t, "Tết các con nghỉ đến bao giờ ạ?");
     await t.flush();
     expect(out.messageVi).toBe("Dạ {{me}} gửi {{you}} thông tin của trung tâm: “lớp B2 nghỉ Tết từ 25/1 đến 5/2” ạ.");
-    expect(textsTo(t, GV).join("\n")).not.toContain("#H1");
+    expect(textsTo(t, GV).join("\n")).not.toContain("trả lời thẳng tin này");
   }, 120_000);
 
   it("keeps a fee note for the staff whatever was asked: never offered for a family's question, which goes to a person", async () => {
@@ -97,7 +97,7 @@ describe("knowledge.remember and family answers", () => {
     await t.flush();
     expect(t.ai.calls.filter((c) => isNoteMatch(c.input))).toEqual([]);
     expect(textsTo(t, PG).join("\n")).not.toContain("10/1");
-    expect(textsTo(t, GV).join("\n")).toContain("#H1");
+    expect(textsTo(t, GV).join("\n")).toContain("trả lời thẳng tin này");
   }, 120_000);
 });
 

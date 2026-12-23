@@ -113,6 +113,7 @@ late-students:
   startsBeforeMin: 15
   silenceMin: 10
   maxAgeMin: 20
+  excusedBeforeMin: 15 # minutes before a lesson: the teacher group hears who asked to be away; 0: never
   _source:
     startsBeforeMin: "BS-1 (§12): giáo viên báo vắng, muộn khi vào ca dạy"
     silenceMin: "BS-1 (§12): 10 phút không ai trả lời thì báo nhóm giáo viên"

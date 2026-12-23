@@ -1,0 +1,1 @@
+For today's {{time}} lesson of {{classId}}, {{count}} asked to be away: {{names}}.

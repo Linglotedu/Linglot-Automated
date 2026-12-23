@@ -86,7 +86,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(out.messageVi).toBe("Dạ {{me}} đã hỏi thầy cô phụ trách, có câu trả lời {{me}} báo lại {{you}} ngay ạ.");
     await t.flush();
     const ask = textsTo(t, GV).join("\n");
-    expect(ask).toContain("#H1");
+    expect(ask).toContain("trả lời thẳng tin này");
     expect(ask).toContain(`“${QUESTION}”`);
     expect(ask).toContain("nhóm riêng của Phạm Minh Hiền (lớp B2.2)");
 
@@ -106,6 +106,24 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await t.flush();
     expect(textsTo(t, PG)).toHaveLength(1);
     expect(textsTo(t, GV).at(-1)).toContain("đã được trả lời");
+  });
+
+  it("needs no code: the name in the message replied to says which question it is; the same words again reach nobody twice", async () => {
+    const { t } = await start();
+    const late = { kind: "extension", text: "Bài tóm tắt em xin cuối tuần nộp ạ" };
+    await run(t, "family.notice", PARENT, PG, late);
+    await run(t, "family.notice", PARENT, PG, late);
+    await run(t, "family.notice", PARENT, PG, { kind: "absence", text: "Mai em nghỉ ạ" });
+    await run(t, "family.notice", PARENT, PG, { kind: "absence", text: "Mai em nghỉ ạ" });
+    await t.flush();
+    const asked = textsTo(t, GV);
+    expect(asked).toHaveLength(2);
+    expect(asked.join("\n")).not.toContain("#H");
+    const wrong = await run(t, "handoff.answer", GV, GV, { student: "Bảo", text: "Được em nhé" });
+    expect(wrong.messageVi).toContain("không có câu hỏi nào đang chờ");
+    await run(t, "handoff.answer", GV, GV, { student: "Minh Hiền", text: "Được em nhé" });
+    await t.flush();
+    expect(textsTo(t, PG).filter((x) => x.includes("“Được em nhé”"))).toHaveLength(1);
   });
 
   it("offers only the person who answered, once, to keep the answer for the class; their 'ok' stores a family note for 90 days", async () => {
@@ -134,7 +152,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     const { t } = await start();
     await run(t, "family.notice", PARENT, PG, { kind: "question", text: QUESTION });
     await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("#H1");
+    expect(textsTo(t, GV).join("\n")).toContain("trả lời thẳng tin này");
     // The GV leaves the class: the class record and the role go, and the class's open case goes to the new GV.
     const s = t.bot.services;
     const classes = new ClassStore({ db: s.db, clock: t.clock, directory: s.directory, emit: () => {} });
@@ -148,7 +166,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     const bus = s.events as unknown as { emit(name: "class.changed", e: LinglotEvents["class.changed"]): Promise<void> };
     await bus.emit("class.changed", { classId: CLASS, fields: ["gvId"], by: "test" });
     await t.flush();
-    expect(textsTo(t, "gv-new").join("\n")).toContain("#H1");
+    expect(textsTo(t, "gv-new").join("\n")).toContain("trả lời thẳng tin này");
     await answerCase(t, "gv-new", 1, "Có nhé, thứ 6 lúc 20h");
     await t.flush();
     expect(textsTo(t, PG)).toHaveLength(1);
@@ -192,7 +210,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await t.run(15 * MIN);
     await t.flush();
     expect(textsTo(t, CONTROL)).toHaveLength(1);
-    expect(textsTo(t, CONTROL)[0]).toContain("Chưa có ai trả lời #H1");
+    expect(textsTo(t, CONTROL)[0]).toContain("tin này lớp chưa ai trả lời");
     await t.run(5 * HOUR);
     await t.flush();
     expect(textsTo(t, CONTROL)).toHaveLength(1);
@@ -206,7 +224,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     const { t } = await start();
     await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
     await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("#H1");
+    expect(textsTo(t, GV).join("\n")).toContain("trả lời thẳng tin này");
     const before = textsTo(t, PG).length;
     // The GV answers straight in the family's group ten minutes later.
     await t.run(10 * MIN);
@@ -362,7 +380,7 @@ describe("the parent-response watch (§4.7)", () => {
     await t.run(HOUR + 35 * MIN);
     await t.flush();
     expect(textsTo(t, GV)).toHaveLength(1);
-    expect(textsTo(t, GV)[0]).toContain("#H1");
+    expect(textsTo(t, GV)[0]).toContain("trả lời thẳng tin này");
   });
 
   it("takes Vinh's own answer to the question for an answer", async () => {
@@ -388,7 +406,7 @@ describe("the parent-response watch (§4.7)", () => {
     await t.run(6 * MIN);
     await t.flush();
     expect(textsTo(t, GV)).toHaveLength(1);
-    expect(textsTo(t, GV)[0]).toContain("#H1");
+    expect(textsTo(t, GV)[0]).toContain("trả lời thẳng tin này");
     expect(textsTo(t, GV)[0]).toContain("10:00 22/12");
     expect(textsTo(t, PG)).toEqual(["Dạ thầy đã hỏi thầy cô phụ trách, có câu trả lời thầy báo lại gia đình ngay ạ."]);
     const reads = new DigestReads({ db: t.bot.services.db });

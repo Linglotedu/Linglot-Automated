@@ -1,0 +1,1 @@
+{{You}} ơi, buổi {{time}} hôm nay lớp {{classId}} có {{count}} bạn xin nghỉ ạ: {{names}}.
