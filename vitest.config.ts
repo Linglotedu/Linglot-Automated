@@ -1,4 +1,7 @@
 import { defineConfig } from "vitest/config";
+import { useTempBesideRepo } from "./test/temp.js";
+
+useTempBesideRepo();
 
 const exclude = ["**/node_modules/**", "**/dist/**", ".tools/**", ".superpowers/**"];
 

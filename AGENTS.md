@@ -54,7 +54,7 @@ Node 24.24.0 (`.nvmrc`); install with `npm ci`.
 |---|---|
 | `npm run check` | Type-check (builds every `dist/`), lint with the boundary rules, all tests and repo checks. What CI runs; run it before every push. |
 | `npm run typecheck` | Only `tsc -b`; needed before the bot commands below, which use `apps/bot/dist/`. |
-| `npm test` | All tests. One file: `npx vitest run <path>`. |
+| `npm test` | All tests. One file: `npx vitest run <path>`. On Windows their temporary folders go to `test-tmp` beside the repository (`test/temp.ts`), and each run removes what stopped runs left there. |
 | `node apps/bot/dist/main.js --help` | The bot's command line. |
 | `node apps/bot/dist/main.js simulate` | One day of the whole bot on the fake channel in a temporary folder. Never touches real data or Zalo. Exit 0 = every check held. |
 | `node apps/bot/dist/main.js simulate --pilot` | The pilot week of one class against cô Hà's requirements (`apps/bot/src/simulation/pilot/`). |
