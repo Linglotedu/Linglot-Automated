@@ -22,7 +22,7 @@ services:
     container_name: linglot-tunnel
     profiles: [web]
     restart: unless-stopped
-    command: tunnel --no-autoupdate run
+    command: tunnel --no-autoupdate --url http://linglot:47800 run
     env_file: [{ path: tunnel.env, required: false }]
     networks:
       inside: { ipv4_address: 172.30.47.3 }

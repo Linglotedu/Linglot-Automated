@@ -163,7 +163,7 @@ still decides whether; the table never grants more.
 
 ## 7. Data and storage
 
-Everything lives under `<root>\data` (`C:\Linglot\data` on the PC):
+Everything lives under `<root>\data` (`/srv/linglot/data` on the server, `C:\Linglot\data` on a Windows PC):
 
 - **SQLite** `db/linglot.sqlite`: directory, archive, outbox, commands and audit, asks, jobs, settings overrides, feature
   modes, AI ledger, pack tables `p_linglot_*`, feature tables `f_<id>_*`. Migrations are additive only and never edited

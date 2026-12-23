@@ -120,6 +120,12 @@ what each `ActionDef` field means; what the code enforces:
 
 ## Essential rules
 
+- **The one live Vinh runs on the server.** Before saying anything about the live bot (is it up, which version, what
+  went wrong) and before any fix, look there first: `docker ps`, `/srv/linglot/data/health.json` and
+  `/srv/linglot/data/logs` (`docs/server.md`). A copy, log or dashboard on a PC is old and proves nothing.
+- **Never start Vinh anywhere else.** The copy under `C:\Linglot\` is retired and locked (`data\MOVED.txt`, service off):
+  never remove that file, start the service, restore a backup or install there. Two bots on one Zalo account can get it
+  locked. A move goes only by `docs/server.md`, with the old bot confirmed stopped before the new one starts.
 - **Bilingual.** Everything cô Hà, staff and the control room read is Vietnamese with diacritics (NFC) first, English
   second; families get `language.family` (Vietnamese by default). Code, logs, commits and developer docs are English.
 - **Foolproof.** A normal mistake by cô Hà or staff cannot happen, does no harm, or is caught at once with a clear next
@@ -130,7 +136,7 @@ what each `ActionDef` field means; what the code enforces:
   add approvals: the start switch is the one yes for routine messages.
 - **Never sign in to Zalo** from a development clone, and never repeatedly. Use `--fake-channel` and `simulate`. Send
   real messages only to the pinned test group.
-- **Never** work under `C:\Linglot\` or read its data, secrets or Zalo session; push on a red `main`, force-push or
+- **Never** read the live bot's chats, secrets or Zalo session, on the server or a PC, unless Tri asks for it; push on a red `main`, force-push or
   rewrite history; disable tests or lint rules; add a dependency without saying why in the change note.
 
 ## Where things are
