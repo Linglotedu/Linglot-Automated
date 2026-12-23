@@ -17,10 +17,14 @@ if ! swapon --show | grep -q .; then
 fi
 
 # Only SSH comes in, and only with a key (never locked out: this needs a key to be there already).
-ufw allow OpenSSH >/dev/null && ufw --force enable >/dev/null
+# The port SSH really uses here: some providers move it away from 22.
+for port in $(sshd -T | awk '$1 == "port" { print $2 }') $(echo "${SSH_CONNECTION:-}" | awk '{ print $4 }'); do
+  ufw allow "$port/tcp" >/dev/null
+done
+ufw --force enable >/dev/null
 if [ -s /root/.ssh/authorized_keys ]; then
   printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/00-linglot.conf
-  sshd -t && systemctl reload ssh
+  sshd -t && systemctl reload-or-restart ssh
 fi
 
 install -d -m 755 /srv/linglot

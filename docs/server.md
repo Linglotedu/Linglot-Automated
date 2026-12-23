@@ -13,6 +13,9 @@ scp -r deploy/server root@SERVER:/root/linglot-setup
 ssh root@SERVER bash /root/linglot-setup/setup.sh
 ```
 
+Some providers put SSH on another port: add `-P PORT` to `scp` and `-p PORT` to `ssh`, here and below. The firewall keeps the
+port SSH really uses open.
+
 This installs Docker, a firewall, 2 GB of swap and the nightly update (03:00), and gets the newest version. The bot does
 not start yet. Everything lives in `/srv/linglot`; the data is in `/srv/linglot/data`.
 
