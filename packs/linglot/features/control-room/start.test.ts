@@ -52,7 +52,7 @@ describe("“Vinh bắt đầu đi”", () => {
     expect(await say(t, "ừ em")).toContain("bắt đầu rồi");
     const now = modes(t);
     expect(now.get("nudges")).toBe("off"); // a person switched it off: the start leaves it
-    expect([...now].filter(([, m]) => m === "shadow").map(([f]) => f)).toEqual(["monthly-report"]);
+    expect([...now].filter(([, m]) => m === "shadow").map(([f]) => f)).toEqual(["zoom-attendance", "monthly-report"]); // the relay has a switch of its own
     expect(now.get("hand-marked")).toBe("auto");
     expect(t.bot.services.settings.effective<{ lapse: boolean }>("hand-marked").lapse).toBe(false);
   });
