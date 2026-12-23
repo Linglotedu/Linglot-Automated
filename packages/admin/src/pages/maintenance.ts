@@ -62,9 +62,7 @@ function containerUpdateSection(ctx: PageCtx): Safe {
   return html`<section class="panel" id="cap-nhat"><h2>${t(M.updateHeading)}</h2>
 <p class="state"><span class="label">${t(M.runningVersion)}</span> <strong>${ctx.deps.version}</strong></p>
 <div class="light off"><span class="mark">–</span><div><strong>${t(CONTAINER.title)}</strong>${t(CONTAINER.detail)}</div></div>
-<pre><code>git pull
-docker compose build
-docker compose up -d</code></pre>
+<pre><code>linglot-update</code></pre>
 <p class="note">${t(CONTAINER.rollback)}</p></section>`;
 }
 

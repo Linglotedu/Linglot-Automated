@@ -16,20 +16,9 @@ Hướng dẫn này giúp cô cài bot Linglot lên một máy tính Windows, t�
 
 Có mật khẩu rồi thì mở Bảng điều khiển ở trình duyệt nào đến được máy cũng được (đăng nhập giữ 30 ngày). Biểu tượng trên màn hình nền vẫn mở không cần mật khẩu, nhưng chỉ trên chính máy đó. Quên mật khẩu: trên chính máy chạy bot, bấm **Quên mật khẩu?** ở trang đăng nhập; Tri lấy cho cô một mã dùng một lần (15 phút).
 
-### Trên máy chủ (Docker)
+### Trên máy chủ
 
-Phần này cho Tri hoặc người quản trị máy chủ. Trên máy Linux có Docker, trong thư mục mã nguồn:
-
-```
-cp docker-compose.yml /srv/linglot/ && cd /srv/linglot
-LINGLOT_ADMIN_PASSWORD='một-mật-khẩu-dài' docker compose up -d --build
-```
-
-- Mọi dữ liệu nằm trong ổ `/data` của container. Khoá bí mật được mã hoá bằng `/data/config/secrets.key` (tự tạo) hoặc biến `LINGLOT_SECRETS_KEY` (mất biến này là mất các khoá đã lưu).
-- Bảng điều khiển chỉ mở ra mạng khi đã có mật khẩu. `LINGLOT_ADMIN_PASSWORD` chỉ dùng lần đầu; đặt hoặc đặt lại bằng `docker compose exec -it linglot node /app/bot.mjs admin set-password`.
-- Cổng 47800 chỉ mở cho chính máy chủ. Muốn vào từ xa: đặt reverse proxy có HTTPS phía trước, ghi tên miền vào `LINGLOT_ADMIN_HOSTS` và địa chỉ proxy vào `LINGLOT_TRUSTED_PROXIES`.
-- Cập nhật: `git pull`, `docker compose build`, `docker compose up -d` (nút cập nhật trên trang Bảo trì không dùng trong Docker).
-- Rồi mở Bảng điều khiển, đăng nhập và làm trang **Thiết lập ban đầu** như trên.
+Phần này cho Tri hoặc người quản trị máy chủ: xem [Running on a server](../guides/server.md) (tiếng Anh). Bot chạy trên máy chủ Ubuntu, tự cập nhật mỗi đêm, Bảng điều khiển mở qua địa chỉ web có đăng nhập.
 
 ## Cần chuẩn bị
 

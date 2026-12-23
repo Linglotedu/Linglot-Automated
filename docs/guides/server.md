@@ -1,0 +1,53 @@
+# Running on a server
+
+For Tri or whoever looks after the server. The bot runs in Docker on a small Ubuntu 24.04 server (2 GB of memory), updates
+itself every night, and its dashboard opens at a web address behind Cloudflare's sign-in. No port is open except SSH.
+
+**The order matters.** The old bot must have stopped completely before the new one starts. Two computers signed in to one
+Zalo account can get it locked.
+
+## 1. Prepare the server
+
+```
+scp -r deploy/server root@SERVER:/root/linglot-setup
+ssh root@SERVER bash /root/linglot-setup/setup.sh
+```
+
+This installs Docker, a firewall, 2 GB of swap and the nightly update (03:00), and gets the newest version. The bot does
+not start yet. Everything lives in `/srv/linglot`; the data is in `/srv/linglot/data`.
+
+## 2. The dashboard's address
+
+In Cloudflare Zero Trust, make a tunnel with the public address `app.linglot.vn` going to `http://linglot:47800`, and an
+Access application for the same address that lets in named e-mails only. Put the tunnel's token in
+`/srv/linglot/tunnel.env` as `TUNNEL_TOKEN=...`.
+
+## 3. Move the bot
+
+1. On the old computer: **Maintenance**, **Move the bot to another computer**. The bot there stops for good. Download the
+   file, then press **Turn the bot on this computer off completely**.
+2. Copy the file over and restore it. The password of the move is asked for on the screen:
+
+```
+scp linglot-move-*.lglbk root@SERVER:/srv/linglot/data/backups/move.lglbk
+ssh -t root@SERVER "chown -R 1000:1000 /srv/linglot/data && cd /srv/linglot && docker compose run --rm linglot restore /data/backups/move.lglbk"
+```
+
+3. Choose the dashboard's password, then start:
+
+```
+ssh -t root@SERVER "cd /srv/linglot && docker compose run --rm linglot admin set-password"
+ssh root@SERVER "cd /srv/linglot && docker compose --profile web up -d"
+```
+
+The keys, the settings, the photos and the Zalo sign-in all come along. Delete the move file on both sides once the new
+one has run well for a few days.
+
+## Day to day
+
+| | |
+|---|---|
+| Update now | `linglot-update` (it goes back by itself when the new version does not run) |
+| What it says | `docker logs --tail 50 linglot`, or `/srv/linglot/data/logs` |
+| Restart | `docker restart linglot` |
+| New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |

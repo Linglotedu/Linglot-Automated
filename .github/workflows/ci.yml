@@ -58,3 +58,7 @@ jobs:
           docker exec linglot-ci sh -c 'ls -l /data/config && stat -c "%a %U" /data/config/admin-password'
           docker rm -f linglot-ci
           [ "$ok" = 1 ]
+      - name: The server's files are sound
+        run: |
+          docker compose -f deploy/server/docker-compose.yml --profile web config -q
+          shellcheck deploy/server/*.sh

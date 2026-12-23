@@ -1,0 +1,33 @@
+# The Linglot assistant on its own server (docs/guides/server.md). `setup.sh` puts this file in /srv/linglot.
+services:
+  linglot:
+    image: ${LINGLOT_IMAGE:-ghcr.io/linglotedu/linglot-automated:latest}
+    container_name: linglot
+    restart: unless-stopped
+    # Time to finish what is being sent; the old one is always gone before the new one signs in to Zalo.
+    stop_grace_period: 60s
+    volumes:
+      - ./data:/data
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      LINGLOT_ADMIN_HOSTS: ${LINGLOT_ADMIN_HOSTS:-app.linglot.vn}
+      LINGLOT_TRUSTED_PROXIES: 172.30.47.3
+    networks:
+      inside: { ipv4_address: 172.30.47.2 }
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+  # The dashboard's only way in: an outgoing Cloudflare Tunnel, behind the sign-in of Cloudflare Access. No open port.
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: linglot-tunnel
+    profiles: [web]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    env_file: [{ path: tunnel.env, required: false }]
+    networks:
+      inside: { ipv4_address: 172.30.47.3 }
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+networks:
+  inside:
+    ipam: { config: [{ subnet: 172.30.47.0/24 }] }

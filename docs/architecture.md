@@ -185,10 +185,11 @@ The admin page listens on `127.0.0.1:47800` by default. A browser signs in with 
 with a one-time code from `admin reset-password`. While no control group is chosen, `/` opens the first-run page
 `/thiet-lap` (Zalo QR, control group and management, optional Telegram, optional password).
 
-The same bundle runs in Docker (`Dockerfile`, `docker-compose.yml`): one volume `/data`, `HEALTHCHECK` on `/healthz`,
+The same bundle runs in Docker (`Dockerfile`, `deploy/server`, guide `docs/guides/server.md`): one volume `/data`, `HEALTHCHECK` on `/healthz`,
 environment variables over `machine.yaml` (`LINGLOT_HOST`, `LINGLOT_ADMIN_HOST`, `LINGLOT_ADMIN_PORT`, …). The page
-binds beyond loopback only once a password is stored; outside access goes through an HTTPS reverse proxy. No launcher:
-updates are a new image; migrations run at start.
+binds beyond loopback only once a password is stored; outside access goes through a Cloudflare Tunnel behind Access. No launcher:
+the release publishes an image, the server takes it every night and goes back when it does not get healthy; migrations run
+at start. A restore rewrites the stored file paths to the new data folder (Windows to Linux included).
 
 ## 9. Releases and updates
 

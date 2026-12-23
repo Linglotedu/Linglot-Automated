@@ -137,3 +137,34 @@ jobs:
         run: |
           echo "::error::The installer kit did not build; v$VERSION went out without Linglot-CaiDat.zip. The next release carries it once fixed."
           exit 1
+
+  # The same version as a server image (docs/guides/server.md). The server takes `latest` every night.
+  image:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/linglotedu/linglot-automated
+      BUILD: ${{ github.run_number }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Build
+        run: docker build --build-arg BUILD="$BUILD" --build-arg COMMIT="$SHA" --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" -t "$IMAGE:$BUILD" -t "$IMAGE:latest" .
+      - name: Self-test inside the image
+        run: |
+          cp -r test/fixtures/sample-data "$RUNNER_TEMP/fixture"
+          chmod -R a+rwX "$RUNNER_TEMP/fixture"
+          docker run --rm -v "$RUNNER_TEMP/fixture:/fixture" "$IMAGE:$BUILD" self-test --data /fixture
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf %s "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push -q "$IMAGE:$BUILD"
+          docker push -q "$IMAGE:latest"

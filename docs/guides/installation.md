@@ -16,20 +16,9 @@ This guide installs the Linglot bot on a Windows computer, one step at a time, w
 
 Once a password is set, the dashboard opens in any browser that can reach the computer (sign-in lasts 30 days). The desktop icon still opens it without a password, but only on that computer. Forgot the password: on the bot's own computer, press **Forgot the password?** on the sign-in page; Tri gets you a one-time code (15 minutes).
 
-### On a server (Docker)
+### On a server
 
-This part is for Tri or whoever runs the server. On a Linux machine with Docker, in the source folder:
-
-```
-cp docker-compose.yml /srv/linglot/ && cd /srv/linglot
-LINGLOT_ADMIN_PASSWORD='a-long-password' docker compose up -d --build
-```
-
-- All data lives in the container's `/data` volume. Secrets are encrypted with `/data/config/secrets.key` (made by itself) or the `LINGLOT_SECRETS_KEY` variable (losing that variable loses the stored keys).
-- The dashboard opens to the network only once a password is set. `LINGLOT_ADMIN_PASSWORD` is used for the first start only; set or reset one with `docker compose exec -it linglot node /app/bot.mjs admin set-password`.
-- Port 47800 is open to the server itself only. For access from elsewhere: a reverse proxy with HTTPS in front, the domain in `LINGLOT_ADMIN_HOSTS` and the proxy's address in `LINGLOT_TRUSTED_PROXIES`.
-- Updating: `git pull`, `docker compose build`, `docker compose up -d` (the update buttons on the Maintenance page are not used in Docker).
-- Then open the dashboard, sign in and go through **First-time setup** as above.
+See [Running on a server](server.md): Docker on Ubuntu, nightly updates, the dashboard behind Cloudflare's sign-in.
 
 ## What you need
 

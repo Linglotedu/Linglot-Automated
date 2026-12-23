@@ -7,6 +7,7 @@ import { parse, stringify } from "yaml";
 import { integrityCheck, openDatabase, type Db } from "../db/database.js";
 import type { Clock } from "../time/clock.js";
 import { writeRestoredMarker } from "./after-restore.js";
+import { rebaseStoredPaths } from "./rebase-paths.js";
 import { decryptFile, encryptFile, isEncryptedBackup } from "./crypto.js";
 
 const DB_REL = join("db", "linglot.sqlite");
@@ -54,6 +55,8 @@ type BackupManifest = {
   includesMedia: boolean;
   forMove: boolean;
   includesSecrets: boolean;
+  /** The data folder it was made in: stored file paths start with it. Absent in older backups. */
+  dataDir?: string;
   /** Which install made it (a hash of its admin token, which is never packed). Absent in older backups. */
   machine?: string;
 };
@@ -159,6 +162,7 @@ async function createBackupUnlocked(o: CreateBackupOptions): Promise<{ file: str
       includesMedia: o.includeMedia,
       forMove: o.forMove ?? false,
       includesSecrets: o.secrets !== undefined,
+      dataDir: o.dataDir,
       ...((id) => (id ? { machine: id } : {}))(machineIdOf(o.dataDir)),
     };
     await writeFile(join(stage, "manifest.json"), JSON.stringify(manifest, null, 2));
@@ -208,14 +212,17 @@ async function restoreBackupUnlocked(o: RestoreOptions): Promise<RestoreResult> 
       if (!o.host) throw new Error("Bản sao lưu có chứa bí mật nhưng không có nơi để lưu chúng.");
     }
 
+    const manifest = JSON.parse(await readFile(join(out, "manifest.json"), "utf8")) as Partial<BackupManifest>;
     // Check the restored DB before touching the live folders.
     const check = openDatabase(join(out, DB_REL));
     let result: string;
-    try { result = integrityCheck(check); } finally { check.close(); }
+    try {
+      result = integrityCheck(check);
+      if (result === "ok" && typeof manifest.dataDir === "string" && manifest.dataDir !== "") rebaseStoredPaths(check, manifest.dataDir, o.dataDir);
+    } finally { check.close(); }
     if (result !== "ok") throw new Error(`Cơ sở dữ liệu trong bản sao lưu bị lỗi: ${result}`);
     if (secrets && o.host) await o.host.secretsImport(secrets);
 
-    const manifest = JSON.parse(await readFile(join(out, "manifest.json"), "utf8")) as Partial<BackupManifest>;
     // Impossible first: an ordinary backup restored on another computer must not make a twin of the old bot on the same
     // Zalo account. Its session stays behind (this computer keeps its own, if any) and the owner signs in with a QR.
     // Only a move file (the old computer is marked moved and stopped) or a backup of this same install carries it.

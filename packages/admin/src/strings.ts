@@ -904,13 +904,13 @@ export const SETUP = {
 
 /** The bot in a container (a server): the image is the version, so the page does not update it. */
 export const CONTAINER = {
-  title: t("Bot chạy trong Docker: cập nhật bằng bản image mới", "The bot runs in Docker: update it with a new image"),
+  title: t("Bot chạy trên máy chủ và tự cập nhật mỗi đêm lúc 03:00", "The bot runs on a server and updates itself every night at 03:00"),
   detail: t(
-    "Trên máy chủ, Tri (hoặc người quản trị máy chủ) chạy ba lệnh dưới đây trong thư mục có tệp docker-compose.yml. Dữ liệu nằm trong ổ /data nên được giữ nguyên; bot tự cập nhật cơ sở dữ liệu khi khởi động.",
-    "On the server, Tri (or whoever runs the server) runs the three commands below in the folder with docker-compose.yml. The data lives in the /data volume and is kept; the bot updates its database by itself when it starts.",
+    "Cần cập nhật ngay thì Tri (hoặc người quản trị máy chủ) chạy lệnh dưới đây trên máy chủ. Dữ liệu được giữ nguyên.",
+    "To update right away, Tri (or whoever runs the server) runs the command below on the server. The data is kept.",
   ),
-  rollback: t("Quay lại bản trước: đặt LINGLOT_VERSION về số phiên bản cũ rồi chạy docker compose up -d.", "Back to the previous version: set LINGLOT_VERSION back to the old version and run docker compose up -d."),
-  refused: t("Bot chạy trong Docker nên không cập nhật từ trang này. Xem hướng dẫn ở mục Bảo trì.", "The bot runs in Docker, so it is not updated from this page. See the instructions on the Maintenance page."),
+  rollback: t("Bản mới không chạy được thì máy chủ tự quay lại bản trước.", "When a new version does not run, the server goes back to the one before by itself."),
+  refused: t("Bot chạy trên máy chủ nên không cập nhật từ trang này. Xem hướng dẫn ở mục Bảo trì.", "The bot runs on a server, so it is not updated from this page. See the instructions on the Maintenance page."),
 } as const;
 
 /** "Sách" (pages/books.ts). */

@@ -190,6 +190,18 @@ describe("prepareMove", () => {
     expect(isMoved(dest)).toBe(false);
   });
 
+  it("stored file paths point into the new data folder afterwards", async () => {
+    db.prepare("insert into t(v) values (?)").run(join(src, "media", "zalo", "a.jpg"));
+    db.prepare("insert into t(v) values (?)").run(JSON.stringify([{ path: join(src, "media", "b.png") }]));
+    const file = await prepareMove({ clock: testClock, dataDir: src, db, host: fakeHost([]), passphrase: "mật khẩu chuyển máy" });
+    await restoreBackup({ clock: realClock, file, dataDir: dest, passphrase: "mật khẩu chuyển máy", host: fakeHost([]) });
+    const d = openDatabase(join(dest, "db", "linglot.sqlite"));
+    const rows = (d.prepare("select v from t order by id desc limit 2").all() as { v: string }[]).map((r) => r.v);
+    d.close();
+    expect(rows[1]).toBe(join(dest, "media", "zalo", "a.jpg"));
+    expect(JSON.parse(rows[0] ?? "")).toEqual([{ path: join(dest, "media", "b.png") }]);
+  });
+
   it("wrong passphrase on restore writes nothing", async () => {
     const file = await prepareMove({ clock: testClock, dataDir: src, db, host: fakeHost([]), passphrase: "mật khẩu chuyển máy" });
     await expect(restoreBackup({ clock: realClock, file, dataDir: dest, passphrase: "sai sai sai sai", host: fakeHost([]) })).rejects.toThrow(/Mật khẩu không đúng/);

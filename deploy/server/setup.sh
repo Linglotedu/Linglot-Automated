@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Prepares a fresh Ubuntu 24.04 server for the assistant. Run as root from this folder; running it again is harmless.
+# It does not start the bot: the data is moved in first (docs/guides/server.md).
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+export DEBIAN_FRONTEND=noninteractive
+
+apt-get update -q
+apt-get install -y -q docker.io docker-compose-v2 ufw unattended-upgrades sqlite3
+timedatectl set-timezone Asia/Ho_Chi_Minh
+systemctl enable -q --now docker unattended-upgrades
+
+# Room for a moment that needs more memory (many photos at once).
+if ! swapon --show | grep -q .; then
+  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap -q /swapfile && swapon /swapfile
+  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+# Only SSH comes in, and only with a key (never locked out: this needs a key to be there already).
+ufw allow OpenSSH >/dev/null && ufw --force enable >/dev/null
+if [ -s /root/.ssh/authorized_keys ]; then
+  printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' > /etc/ssh/sshd_config.d/00-linglot.conf
+  sshd -t && systemctl reload ssh
+fi
+
+install -d -m 755 /srv/linglot
+install -d -m 700 -o 1000 -g 1000 /srv/linglot/data
+install -m 644 "$here/docker-compose.yml" /srv/linglot/docker-compose.yml
+install -m 755 "$here/update.sh" /usr/local/bin/linglot-update
+[ -e /srv/linglot/tunnel.env ] || install -m 600 /dev/null /srv/linglot/tunnel.env
+
+cat > /etc/systemd/system/linglot-update.service <<'U'
+[Unit]
+Description=Update the Linglot assistant
+After=docker.service network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/linglot-update
+U
+cat > /etc/systemd/system/linglot-update.timer <<'U'
+[Unit]
+Description=Update the Linglot assistant every night
+[Timer]
+OnCalendar=*-*-* 03:00:00
+[Install]
+WantedBy=timers.target
+U
+systemctl daemon-reload
+systemctl enable -q --now linglot-update.timer
+docker compose --project-directory /srv/linglot pull -q linglot
+echo "Ready. Next: move the data in."
