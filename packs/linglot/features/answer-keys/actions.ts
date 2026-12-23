@@ -6,6 +6,7 @@ import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { notDone, saidBy, staffTool } from "../../src/coping.js";
 import type { KeyItemChange } from "../../src/domain/keys.js";
 import { normalizeLabel, type AnswerKey, type KeyItem } from "../../src/domain/scoring.js";
+import { keyOrBook } from "./ask.js";
 import {
   approverOf,
   bookProblem,
@@ -170,12 +171,12 @@ const PHOTO_PROBLEM: Record<"download" | "not-image" | "budget" | "ai" | "unread
 };
 
 /** No photo and no typed items: the stored key of the page, or what is needed to add one. */
-function showOrHow(ctx: Ctx, page: number | undefined, book: string | undefined, by: string, canAdd: boolean): ActionResult {
+async function showOrHow(ctx: Ctx, page: number | undefined, book: string | undefined, by: string, canAdd: boolean): Promise<ActionResult> {
   const need = canAdd ? "ảnh trang đáp án của sách giáo viên, hoặc đáp án gõ tay" : "giáo viên của lớp gửi đáp án";
   if (page === undefined) return notDone({ vi: "{{You}} gửi {{me}} ảnh trang đáp án, hoặc gõ đáp án vào đây nhé.", en: "Please send me a photo of the answer page, or type the answers here." }, { why: "chưa thấy ảnh hay đáp án nào", need, keep: false });
   const pick = pickSaid(ctx, book, by);
   if (!pick.ok) return bookProblem(pick);
-  const k = ctx.pack.keys.forPage(pick.bookId, page);
+  const k = await keyOrBook(ctx, pick.bookId, page);
   if (!k) return notDone({ vi: `Chưa có đáp án trang ${page} sách ${pick.bookId} ạ.${canAdd ? " {{You}} gửi ảnh trang đáp án là {{me}} lưu." : ""}`, en: `There is no key for page ${page}, book ${pick.bookId}.${canAdd ? " Send a photo of the answer page and I will store it." : ""}` }, { why: "trang này chưa có đáp án", need, keep: false, facts: { book: pick.bookId, page } });
   return biMessage(storedKeyList(ctx, k));
 }
@@ -522,13 +523,13 @@ const showAction = staffTool(defineAction({
   permission: [...KEY_PEOPLE],
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run(actx, a): Promise<ActionResult> {
+  async run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const pick = pickSaid(ctx, a.book, byOf(actx.requester));
-    if (!pick.ok) return Promise.resolve(bookProblem(pick));
-    const k = ctx.pack.keys.forPage(pick.bookId, a.page);
-    if (!k) return Promise.resolve({ ...biMessage({ vi: `Chưa có đáp án trang ${a.page} sách ${pick.bookId} ạ.`, en: `There is no key for page ${a.page}, book ${pick.bookId}.` }), data: { keyFound: false, page: a.page, book: pick.bookId } });
-    return Promise.resolve(biMessage(storedKeyList(ctx, k)));
+    if (!pick.ok) return bookProblem(pick);
+    const k = await keyOrBook(ctx, pick.bookId, a.page);
+    if (!k) return { ...biMessage({ vi: `Chưa có đáp án trang ${a.page} sách ${pick.bookId} ạ.`, en: `There is no key for page ${a.page}, book ${pick.bookId}.` }), data: { keyFound: false, page: a.page, book: pick.bookId } };
+    return biMessage(storedKeyList(ctx, k));
   },
 }));
 

@@ -3,7 +3,10 @@ first is image 1. Return only the JSON object the schema asks for, with one entr
 solve or correct anything.
 
 - `image`: the picture's number.
-- `printed`: the page number printed on the sheet, when you can read it. `book`: the book's title, only when it is printed there.
+- `printed`: the page number printed on the sheet, usually in a bottom corner beside the unit's name; `null` when it is not on the picture.
+  Look for it on every picture. `book`: the book's title, only when it is printed there.
+- `tasks`: the printed instruction of each exercise, its first twelve words copied word for word ("Look at the article about shoes before
+  reading it."). Empty when the sheet has only what the student wrote.
 - `refers`: page numbers of a book the student wrote on the sheet to say which page the answers are for ("P.36", "trang 36-37", "Workbook p 40").
   Leave it out when there is none; an exercise or unit number is not one.
 - `top`: which side of the picture the top of the printed text is on: "top" when the text reads normally, "left" or "right" when the page

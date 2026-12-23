@@ -421,7 +421,7 @@ describe("a piece a colleague shows him in a chat", () => {
     const withBook = (i: AiInput): boolean => isSolve(i) && (i.images ?? []).includes(lib.sheetPath(id, 0));
     t.ai.reply(withBook, { pages: [{ image: 2, exercises: [{ exercise: "2", items: [["1", "D"], ["2", "B"]].map(([item, a]) => ({ item, answers: [a], sure: true })) }] }] })
       .reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "2", items: ["1", "2"].map((item) => ({ item, answers: [], sure: false, lacks: "question" })) }] }] })
-      .reply((i) => (i.system ?? "").includes("Which book pages"), { images: [2] })
+      .reply((i) => (i.system ?? "").includes("Which book pages"), { matches: [{ book: 2, work: [1] }] })
       .reply(isHereRead, { pages: [{ image: 1, exercises: work }] })
       .reply(hears(/bai cua minh/), calls("grading.here", { student: "Minh", which: "workbook trang 36", sentByFamily: true }));
     t.channel.addMedia("vo-1", await pagePhoto(301), "image/jpeg");
@@ -429,6 +429,60 @@ describe("a piece a colleague shows him in a chat", () => {
     await t.say(TEACHERS, GV, "@Linglot chấm bài của Minh trang 36 nhé", { mentions: ["fake-account"] });
     await t.flush();
     expect(pictures(m, MINH.group)[0]?.text ?? "").toContain("10 điểm");
+  }, 60_000);
+
+  it("marks with the answers the teacher's book prints, for the book the work is from, and solves only the rest", async () => {
+    const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const { t, ctx } = m;
+    const lib = ctx.pack.library;
+    const keep = async (title: string, numbers: number[]): Promise<string> => {
+      const { id } = lib.add({ bookId: BOOK, title, by: GV, threadId: GV, file: { kind: "file", refId: title } });
+      lib.keepSheets(id, numbers.length);
+      numbers.forEach((n, i) => lib.readNumbers(id, i, [n]));
+      lib.finish(id);
+      mkdirSync(lib.folderOf(id), { recursive: true });
+      for (const i of numbers.keys()) writeFileSync(lib.sheetPath(id, i), await pagePhoto(400 + i));
+      return id;
+    };
+    const none = { unit: null, shows: null, answers: null, answerUnits: [], tasks: "" };
+    const wb = await keep("Workbook Prepare 5", [8, 9]);
+    lib.say(wb, 0, { ...none, unit: "2" });
+    lib.say(wb, 1, { ...none, tasks: "Read the article about shoes. Are these sentences true or false?" });
+    // The teacher's book shows the student's page 9 on its own page 20; the workbook's key is at its end, unit 2 going on over the page.
+    const tb = await keep("Teacher's Book Prepare 5", [20, 21, 22, 23]);
+    lib.say(tb, 0, { ...none, unit: "2", shows: 9 });
+    lib.say(tb, 1, { ...none, answers: "student" });
+    lib.say(tb, 2, { ...none, answers: "workbook", answerUnits: ["Unit 1", "Unit 2"] });
+    lib.say(tb, 3, { ...none, answers: "workbook", answerUnits: ["Unit 3"] });
+
+    const isMatch = (i: AiInput): boolean => (i.system ?? "").includes("Which book pages");
+    const isCopy = (i: AiInput): boolean => (i.system ?? "").includes("copy the printed answers");
+    const work = [{ exercise: "2", items: ["T", "F", "shoes"].map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }];
+    t.ai.reply(isMatch, { matches: [{ book: 3, work: [1] }] })
+      .reply(isCopy, { exercises: [{ exercise: "Reading 2", items: [{ item: "1", answers: ["T", "True"] }, { item: "2", answers: ["T", "True"] }] }] })
+      .reply(isCheck, () => { throw new Error("the book is not questioned"); })
+      .reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "2", items: [{ item: "1", answers: ["F"], sure: true }, { item: "3", answers: ["shoes"], sure: true }] }] }] })
+      .reply(isHereRead, { pages: [{ image: 1, printed: null, tasks: ["Read the article about shoes. Are these sentences true"], exercises: work }] })
+      .reply(hears(/cham bai nay/), calls("grading.here", { classId: CLASS, which: "trang 9" }));
+    t.channel.addMedia("wb-9", await pagePhoto(410), "image/jpeg");
+    await t.say(STAFF_GROUP, GV, "", { attachments: [photo("wb-9")] });
+    await t.say(STAFF_GROUP, GV, "Vinh chấm bài này nhé");
+    await t.flush();
+
+    const input = (f: (i: AiInput) => boolean) => t.ai.calls.find((c) => f(c.input))?.input;
+    expect(input(isMatch)?.images?.slice(1, 3)).toEqual([lib.sheetPath(tb, 0), lib.sheetPath(wb, 1)]);
+    // Page 9 of the workbook is of unit 2, by the page before it: its key is on both pages the unit is spread over.
+    expect(input(isCopy)?.images).toEqual([lib.sheetPath(wb, 1), lib.sheetPath(tb, 2), lib.sheetPath(tb, 3)]);
+    expect(input(isSolve)?.system).toContain("bài / exercise 2: 3.");
+    const text = sentTo(t, STAFF_GROUP).at(-1)?.text ?? "";
+    expect(text).toContain("đúng 2/3 câu");
+    expect(text).toContain("theo đáp án in trong sách Teacher's Book Prepare 5");
+    expect(text).toContain("Câu nào sách không có đáp án thì em tự giải");
+    expect(ctx.pack.keys.forPage(BOOK, 9)?.items).toHaveLength(2);
+    // The student's page 9 is another page: its answers are beside it, and never become the workbook's key.
+    const [shown] = lib.questionPages(BOOK, [9]).filter((q) => q.shown);
+    expect(shown && lib.answerSheets(shown).map((s) => s.path)).toEqual([lib.sheetPath(tb, 1)]);
   }, 60_000);
 
   it("takes the request from anybody in the teacher group, who need not say the class", async () => {

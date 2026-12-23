@@ -88,7 +88,7 @@ function keepOne(actx: ActionCtx, a: { book?: string | undefined; classId?: stri
   if (classId !== undefined && ctx.pack.books.of(classId) === undefined) ctx.pack.books.set(classId, bookId, by);
   return {
     ...biMessage({ vi: `Dạ {{me}} nhận sách ${title} rồi ạ. {{Me}} đọc từng trang rồi cất, xong {{me}} báo ở đây.`, en: `I have ${title}. I read it page by page and keep it, and say here when it is done.` }),
-    data: { ok: true, book: bookId, title, state: "mới nhận, đang đọc, chưa cất xong; đọc xong em tự báo ở đây", use: "khi chấm em mở trang có đề; em chưa tự tra đáp án in trong sách giáo viên, đừng hứa vậy" },
+    data: { ok: true, book: bookId, title, state: "mới nhận, đang đọc, chưa cất xong; đọc xong em tự báo ở đây", use: "khi chấm em mở trang có đề, và lấy đáp án in trong sách (sách giáo viên, phần đáp án cuối sách) nếu có" },
   };
 }
 
@@ -310,6 +310,36 @@ async function readNumbers(ctx: Ctx, b: LibraryBook): Promise<boolean> {
   return true;
 }
 
+/** Every field is asked for: one that may be left out is left out in silence. */
+const aboutSchema = z.object({
+  pages: z.array(z.object({ image: z.number().int().min(1), unit: z.string().max(60).nullable().default(null), shows: z.number().int().min(1).max(2000).nullable().default(null), tasks: z.array(z.string().max(200)).max(20).default([]), answers: z.enum(["workbook", "student"]).nullable().default(null), answerUnits: z.array(z.string().max(60)).max(20).default([]) })).max(PER_READ),
+});
+/** Parts of a book looked at in one go of the job: the next minute goes on. */
+const PARTS_PER_TICK = 12;
+
+/** What every page of a kept book is, so that the printed answers of an exercise can be found. Goes on at the next minute. */
+async function lookThrough(ctx: Ctx, b: LibraryBook): Promise<void> {
+  const lib = ctx.pack.library;
+  const all = lib.unlooked(b.id);
+  if (all.length === 0) return;
+  const parts = Array.from({ length: Math.min(PARTS_PER_TICK, Math.ceil(all.length / PER_READ)) }, (_, n) => all.slice(n * PER_READ, (n + 1) * PER_READ));
+  const look = async (part: number[]): Promise<void> => {
+    try {
+      const got = await ctx.ai.extract(aboutSchema, { images: part.map((i) => lib.sheetPath(b.id, i)), system: `Mỗi trang trong ${part.length} ảnh này là trang gì / what each of these ${part.length} page(s) of “${b.title}” is.` }, { tier: "vision", feature: FEATURE_ID, prompt: "book-index" });
+      if (lib.get(b.id) === undefined) return;
+      part.forEach((idx, n) => {
+        const p = got.pages.find((x) => x.image === n + 1);
+        lib.say(b.id, idx, { unit: p?.unit?.trim() || null, // Notes with answers name student's pages too, but show none.
+          shows: p?.answers == null ? (p?.shows ?? null) : null, answers: p?.answers ?? null, answerUnits: p?.answerUnits ?? [], tasks: (p?.tasks ?? []).join(" ") });
+      });
+    } catch (err) {
+      if (!isBudgetError(err)) ctx.log.warn({ err: msgOf(err) }, "pages of a kept book not looked through");
+    }
+  };
+  for (let i = 0; i < parts.length; i += 4) await Promise.all(parts.slice(i, i + 4).map(look));
+  if (lib.unlooked(b.id).length === 0) lib.forgetNotFound(b.bookId);
+}
+
 const TICK = "answer-keys:library";
 
 /** One book at a time. */
@@ -336,6 +366,7 @@ export async function libraryTick(ctx: Ctx): Promise<void> {
         await drop(ctx, b, { vi: "máy đọc tệp bị lỗi, nhờ gửi lại", en: "reading the file failed; please send it again" });
       }
     }
+    for (const b of ctx.pack.library.ready()) await lookThrough(ctx, b);
   } finally {
     ctx.pack.busy.delete(TICK);
   }

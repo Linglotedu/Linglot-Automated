@@ -1,9 +1,12 @@
 import type { IncomingEvent } from "@linglot/core";
+import { msgOf } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
+import type { AnswerKey } from "../../src/domain/scoring.js";
 import { namesWorkbook, workbookSetIn, type SetPage } from "../../src/grading/work-set.js";
+import { printedKeyOf } from "../../src/grading/printed-key.js";
 import { addressOf, tellTeachers } from "../../src/teachers.js";
-import { FEATURE_ID, modeOf, unitOf, type Ctx } from "./engine.js";
+import { FEATURE_ID, isBudgetError, modeOf, unitOf, type Ctx } from "./engine.js";
 
 /**
  * Asking for keys (BS-1 §8): the moment Workbook pages are set and one has no key, the class's teacher group is asked, once per
@@ -79,12 +82,48 @@ export function closeAsks(ctx: Ctx): void {
   }
 }
 
+/** The page's key: the stored one, else copied now from the kept book that prints it. */
+export async function keyOrBook(ctx: Ctx, bookId: string, page: number): Promise<AnswerKey | undefined> {
+  const q = ctx.pack.keys.forPage(bookId, page) === undefined ? ctx.pack.library.questionPages(bookId, [page]).find((p) => p.workbook) : undefined;
+  if (q !== undefined) await printedKeyOf(ctx, q, FEATURE_ID).catch((err: unknown) => ctx.log.warn({ err: msgOf(err), page }, "the printed answers of a page were not copied"));
+  return ctx.pack.keys.forPage(bookId, page);
+}
+
+/** A book that was just sent is still being looked through, or the AI did not answer: the teachers are not troubled before this long. */
+const WAIT_FOR_BOOK_MS = 30 * 60_000;
+
+/**
+ * Before the teachers are asked: the answers of the page are copied from the centre's own book when it prints them. The pages it may
+ * still give are kept back for now.
+ */
+export async function fromBooks(ctx: Ctx): Promise<ReadonlySet<string>> {
+  const wait = new Set<string>();
+  if (modeOf(ctx) === "off") return wait;
+  const { library } = ctx.pack;
+  for (const r of ctx.db.prepare("SELECT book_id, page, class_id, first_at FROM f_answer_keys_missing WHERE asked_at IS NULL ORDER BY book_id, page").all() as (MissingRow & { first_at: string })[]) {
+    if (settled(ctx, r.book_id, r.page) || library.ready(r.book_id).length === 0) continue;
+    const later = (): void => void (ctx.clock.now().getTime() - Date.parse(r.first_at) < WAIT_FOR_BOOK_MS && wait.add(pageKey(r)));
+    const q = library.questionPages(r.book_id, [r.page]).find((p) => p.workbook);
+    try {
+      if (q !== undefined && (await printedKeyOf(ctx, q, FEATURE_ID)) !== undefined) continue;
+      if (!library.looked(r.book_id)) later();
+    } catch (err) {
+      if (isBudgetError(err)) return wait;
+      ctx.log.warn({ err: msgOf(err), page: r.page }, "the printed answers of a page were not copied");
+      later();
+    }
+  }
+  return wait;
+}
+
+const pageKey = (r: MissingRow): string => `${r.book_id}|${r.page}`;
+
 /**
  * Once a minute: one message per class with every page noted and not asked for yet, and the question about its book. A page is
  * asked for once, ever; in trial mode the message is a draft and the question stays open. A page whose key came meanwhile, or a
  * class whose book is known by now, is dropped.
  */
-export function askMissing(ctx: Ctx): void {
+export function askMissing(ctx: Ctx, wait: ReadonlySet<string> = new Set()): void {
   const mode = modeOf(ctx);
   if (mode === "off") return;
   closeAsks(ctx);
@@ -99,7 +138,7 @@ export function askMissing(ctx: Ctx): void {
   };
   for (const r of ctx.db.prepare("SELECT book_id, page, class_id FROM f_answer_keys_missing WHERE asked_at IS NULL ORDER BY class_id, book_id, page").all() as MissingRow[]) {
     if (settled(ctx, r.book_id, r.page)) pageAsked.run(at, "key-came", r.book_id, r.page);
-    else slot(r.class_id).pages.push(r);
+    else if (!wait.has(pageKey(r))) slot(r.class_id).pages.push(r);
   }
   for (const r of ctx.db.prepare("SELECT class_id FROM f_answer_keys_book_asks WHERE asked_at IS NULL ORDER BY class_id").all() as { class_id: string }[]) {
     if (ctx.pack.books.of(r.class_id) !== undefined) bookAsked.run(at, "book-known", r.class_id);

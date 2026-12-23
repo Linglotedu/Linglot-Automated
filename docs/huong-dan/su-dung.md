@@ -104,6 +104,7 @@ Vinh đọc tab KẾ HOẠCH mười phút một lần để biết ngày giờ 
 30 phút sau ảnh bài cuối của một bạn, Vinh gửi bài đã chấm kèm điểm vào nhóm giáo viên. Vinh **không bao giờ** tự gửi bài đã chấm vào nhóm riêng: thầy cô xem rồi chuyển. 2 giờ sau còn bài chưa chuyển thì Vinh nhắc một lần.
 
 - **Sửa bài chấm**: trả lời vào ảnh bài, nói câu nào đúng câu nào sai. Vinh gửi lại ảnh mới.
+- **Có sách giáo viên**: gửi tệp PDF một lần, Vinh tự lấy đáp án in trong đó để chấm, cả Workbook lẫn Student's Book nếu sách có in.
 - **Chưa có đáp án**: Vinh hỏi trong nhóm. Thầy cô gửi ảnh trang đáp án; Vinh đọc lại thành danh sách để thầy cô xác nhận.
 - **Không có đáp án**: bảo Vinh tự chấm. Vinh tự giải, nói rõ là tự giải, câu không chắc để dấu ?.
 - **Chấm ngay một bài**: gửi ảnh hoặc PDF (tối đa 10 trang) và nhờ Vinh chấm. Vinh gửi lại bài có bút đỏ ngay tại đó, không ghi điểm.

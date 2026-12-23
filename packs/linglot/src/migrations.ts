@@ -758,4 +758,33 @@ CREATE TABLE p_linglot_library_pages (
 ALTER TABLE p_linglot_library ADD COLUMN note_json TEXT;
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "017_library_answers",
+    sql: `
+-- What each picture of a kept book is: its unit, the student's book page a teacher's book shows on it, the
+-- instructions of its exercises, and whose answers it prints
+-- ("workbook" or "student", with the units of a workbook's key).
+CREATE TABLE p_linglot_library_about (
+  library_id        TEXT NOT NULL,
+  idx               INTEGER NOT NULL,
+  unit              TEXT,
+  shows             INTEGER,
+  answers           TEXT,
+  tasks             TEXT NOT NULL,
+  answer_units_json TEXT NOT NULL,
+  PRIMARY KEY (library_id, idx)
+);
+
+-- The answers a kept book prints for one page of questions, copied once (none: no items), and the title of the book they are printed in.
+CREATE TABLE p_linglot_library_keys (
+  library_id TEXT NOT NULL,
+  idx        INTEGER NOT NULL,
+  items_json TEXT NOT NULL,
+  title      TEXT NOT NULL,
+  at         TEXT NOT NULL,
+  PRIMARY KEY (library_id, idx)
+);
+`,
+  },
 ];

@@ -27,10 +27,10 @@ const MAX_EXERCISES = 8;
  * Looks once more, closely, at every answer about to be marked wrong by a solution of Vinh's own: each exercise with one in it is shown
  * enlarged by itself. On a whole page he misses which word is underlined, or his solution slips by one item and a row of right answers
  * turns wrong. `piece`: every page of the work, shown whole after it, since the questions may be about a text further up or on another
- * page. A teacher's own key is never questioned. What this look does not settle becomes unsure, never wrong on a guess.
+ * page. A teacher's own key, and what a book prints, is never questioned (`own` picks what is his). What this look does not settle becomes unsure, never wrong on a guess.
  */
-export async function checkWrong(ctx: Ctx, page: Page, items: readonly Graded[], piece: readonly Page[]): Promise<Graded[]> {
-  const doubtful = items.filter((i) => i.verdict === "wrong" && i.answer.trim() !== "" && i.by === undefined);
+export async function checkWrong(ctx: Ctx, page: Page, items: readonly Graded[], piece: readonly Page[], own: (i: Graded) => boolean = () => true): Promise<Graded[]> {
+  const doubtful = items.filter((i) => i.verdict === "wrong" && i.answer.trim() !== "" && i.by === undefined && own(i));
   if (doubtful.length === 0) return [...items];
   const exercises = [...new Set(doubtful.map((i) => i.exercise))];
   const said = new Map<string, Checked>();

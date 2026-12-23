@@ -47,6 +47,11 @@ trang in trên đó rồi báo đọc xong, có bao nhiêu trang. Gửi lại c�
 thì lớp đó dùng sách này. Sách nằm ở `data/media/kept/books`, đi kèm bản sao lưu có ảnh.
 Trên Bảng điều khiển, trang **Sách** (`/sach`) làm được cùng việc đó: tải PDF lên, chọn hoặc đổi sách của từng lớp, xem từng trang, xem đáp án đã lưu, đổi tên, xóa.
 
+**Đáp án in trong sách.** Vinh xem qua từng trang sách đang giữ một lần: trang thuộc Unit nào, có bài gì, có in đáp án không (phần đáp án
+Workbook ở cuối sách giáo viên, ô "Answers" cạnh trang Student's Book). Trang Workbook nào cần mà chưa có đáp án thì Vinh chép từ sách ra
+rồi lưu như đáp án thường, không hỏi thầy cô; thầy cô vẫn sửa được từng câu. Sách không in thì mới hỏi trong nhóm. Sách vừa gửi còn đang xem
+qua thì chờ tối đa 30 phút rồi mới hỏi. Đáp án Student's Book giữ riêng, không lẫn với trang Workbook cùng số.
+
 **Câu mở**: đáp án chỉ là mẫu; câu trả lời khác mẫu được đọc xem đúng nghĩa, đúng ngữ pháp không. Tên sách lạ không bao giờ tạo sách mới.
 
 ## Tin nhắn mẫu

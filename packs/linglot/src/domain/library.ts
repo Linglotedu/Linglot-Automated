@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { compactVi, type AttachmentRef, type Bi, type Clock, type Db } from "@linglot/core";
+import type { KeyItem } from "./scoring.js";
 
 /**
  * The centre's books, kept for good: each was sent once as a file, and every page of it is a picture in `dir`, found by the page number printed on it. `bookId` is the name the classes' books go by ("Prepare 5"), `title` the
@@ -8,6 +9,16 @@ import { compactVi, type AttachmentRef, type Bi, type Clock, type Db } from "@li
  */
 export type LibraryBook = { id: string; bookId: string; title: string; by: string; threadId: string; file: AttachmentRef; state: "new" | "reading" | "ready" | "failed"; sheets: number };
 export type LibraryPage = { title: string; page: number; path: string };
+/** What one picture of a book is (`book-index.v1.md`). */
+export type SheetAbout = { unit: string | null; shows: number | null; answers: "workbook" | "student" | null; answerUnits: string[]; tasks: string };
+/** A page with questions: of a workbook or a student's book, or a student's book page a teacher's book shows (`shown`). */
+export type QuestionPage = LibraryPage & { libraryId: string; bookId: string; idx: number; workbook: boolean; shown: boolean };
+export type PrintedKey = { items: KeyItem[]; title: string };
+type AboutRow = { idx: number; unit: string | null; shows: number | null; answers: SheetAbout["answers"]; answer_units_json: string; tasks: string };
+/** "Unit 2", "2." and "2" are the same unit. */
+const unitKey = (u: string): string => compactVi(u).replace(/^unit/u, "").replace(/[^\p{L}\p{N}]/gu, "");
+/** A workbook's page needs at most the key pages its unit is spread over; a student's page is answered right beside it. */
+const MAX_ANSWER_SHEETS = 4;
 type Row = { id: string; book_id: string; title: string; by_id: string; thread_id: string; file_json: string; state: LibraryBook["state"]; sheets: number };
 
 export class Library {
@@ -72,7 +83,7 @@ export class Library {
   /** Forgets the book; its folder is the caller's to delete. */
   remove(id: string): void {
     this.o.db.transaction(() => {
-      for (const table of ["p_linglot_library_pages", "p_linglot_library_sheets"]) this.o.db.prepare(`DELETE FROM ${table} WHERE library_id = ?`).run(id);
+      for (const table of ["p_linglot_library_pages", "p_linglot_library_sheets", "p_linglot_library_about", "p_linglot_library_keys"]) this.o.db.prepare(`DELETE FROM ${table} WHERE library_id = ?`).run(id);
       this.o.db.prepare("DELETE FROM p_linglot_library WHERE id = ?").run(id);
     })();
   }
@@ -117,6 +128,104 @@ export class Library {
       this.setState(id, "ready");
     })();
     return { pages: [...pages.keys()].sort((x, y) => x - y), replaced };
+  }
+
+  // --- the answers a book prints ---------------------------------------------------------------------------------------------------
+
+  /** The pictures of the book nobody looked at yet to say what they are. */
+  unlooked(id: string): number[] {
+    return (this.o.db.prepare("SELECT s.idx FROM p_linglot_library_sheets s LEFT JOIN p_linglot_library_about a ON a.library_id = s.library_id AND a.idx = s.idx WHERE s.library_id = ? AND a.idx IS NULL ORDER BY s.idx").all(id) as { idx: number }[]).map((r) => r.idx);
+  }
+
+  /** Every kept picture of this book (all its volumes) is known for what it is. */
+  looked(bookId: string): boolean {
+    return this.ready(bookId).every((b) => this.unlooked(b.id).length === 0);
+  }
+
+  say(id: string, idx: number, a: SheetAbout): void {
+    this.o.db.prepare("INSERT OR REPLACE INTO p_linglot_library_about (library_id, idx, unit, shows, answers, tasks, answer_units_json) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, idx, a.unit, a.shows, a.answers, a.tasks, JSON.stringify(a.answerUnits));
+  }
+
+  /** In the order of the file. A page that names no unit is of the unit before it, and a key goes on over the page. */
+  private about(id: string): (SheetAbout & { idx: number })[] {
+    let unit: string | null = null;
+    let keyUnit: string | null = null;
+    return (this.o.db.prepare("SELECT * FROM p_linglot_library_about WHERE library_id = ? ORDER BY idx").all(id) as AboutRow[]).map((r) => {
+      unit = r.unit ?? unit;
+      const own = JSON.parse(r.answer_units_json) as string[];
+      const units = r.answers !== "workbook" ? [] : keyUnit === null ? own : [keyUnit, ...own];
+      keyUnit = r.answers === "workbook" ? (own.at(-1) ?? keyUnit) : null;
+      return { idx: r.idx, unit, shows: r.shows, answers: r.answers, answerUnits: units, tasks: r.tasks };
+    });
+  }
+
+  /** The pages with questions that go by these numbers. A teacher's book is asked for the student's pages it shows, never for its own numbers. */
+  questionPages(bookId: string | undefined, wanted: readonly number[]): QuestionPage[] {
+    const find = this.o.db.prepare("SELECT idx FROM p_linglot_library_pages WHERE library_id = ? AND page = ?");
+    const books = this.ready(bookId).map((b) => {
+      const about = this.about(b.id);
+      return { b, about, teacher: about.some((a) => a.shows !== null) };
+    });
+    return [...new Set(wanted)].flatMap((page) =>
+      books.flatMap(({ b, about, teacher }): QuestionPage[] => {
+        const idx = teacher ? about.find((a) => a.shows === page)?.idx : (find.get(b.id, page) as { idx: number } | undefined)?.idx;
+        if (idx === undefined || (!teacher && about.some((a) => a.idx === idx && a.answers !== null))) return [];
+        return [{ libraryId: b.id, bookId: b.bookId, title: b.title, page, path: this.sheetPath(b.id, idx), idx, workbook: !teacher && /work ?book/iu.test(b.title), shown: teacher }];
+      }),
+    );
+  }
+
+  /**
+   * The pages with these exercises, the likeliest first, by the words of their instructions: a photo often leaves the page number out.
+   * Exercises are often worded alike, so it is a guess to be looked at, never the answer.
+   */
+  pagesWithTasks(bookId: string | undefined, tasks: string): QuestionPage[] {
+    const words = (s: string): Set<string> => new Set(s.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
+    const said = words(tasks);
+    if (said.size < 5) return [];
+    const hits = this.ready(bookId).flatMap((b) => {
+      const about = this.about(b.id);
+      const teacher = about.some((a) => a.shows !== null);
+      const page = this.o.db.prepare("SELECT page FROM p_linglot_library_pages WHERE library_id = ? AND idx = ?");
+      return about.flatMap((a) => {
+        const n = teacher ? a.shows : ((page.get(b.id, a.idx) as { page: number } | undefined)?.page ?? null);
+        const has = words(a.tasks);
+        const share = [...said].filter((w) => has.has(w)).length / said.size;
+        return n === null || share < 0.6 ? [] : [{ n, id: b.id, share }];
+      });
+    });
+    return hits.sort((x, y) => y.share - x.share).slice(0, 3).flatMap((h) => this.questionPages(bookId, [h.n]).filter((q) => q.libraryId === h.id));
+  }
+
+  /** The pictures the answers to this page may be printed on, in any volume of its book. */
+  answerSheets(q: QuestionPage): { title: string; path: string }[] {
+    const out: { title: string; path: string; idx: number }[] = [];
+    for (const b of this.ready(q.bookId)) {
+      const about = this.about(b.id);
+      const take = (list: readonly { idx: number }[]): void => void out.push(...list.map((a) => ({ title: b.title, path: this.sheetPath(b.id, a.idx), idx: a.idx })));
+      if (q.workbook) {
+        const unit = this.about(q.libraryId).find((a) => a.idx === q.idx)?.unit;
+        if (unit != null) take(about.filter((a) => a.answers === "workbook" && a.answerUnits.some((u) => unitKey(u) === unitKey(unit))));
+        continue;
+      }
+      const at = about.find((a) => a.shows === q.page)?.idx;
+      if (at !== undefined) take(about.filter((a) => a.answers === "student" && Math.abs(a.idx - at) <= 2).sort((x, y) => Math.abs(x.idx - at) - Math.abs(y.idx - at)));
+    }
+    return out.slice(0, MAX_ANSWER_SHEETS).map(({ title, path }) => ({ title, path }));
+  }
+
+  printedKey(q: Pick<QuestionPage, "libraryId" | "idx">): PrintedKey | undefined {
+    const r = this.o.db.prepare("SELECT items_json, title FROM p_linglot_library_keys WHERE library_id = ? AND idx = ?").get(q.libraryId, q.idx) as { items_json: string; title: string } | undefined;
+    return r === undefined ? undefined : { items: JSON.parse(r.items_json) as KeyItem[], title: r.title };
+  }
+
+  keepPrintedKey(q: Pick<QuestionPage, "libraryId" | "idx">, k: PrintedKey): void {
+    this.o.db.prepare("INSERT OR REPLACE INTO p_linglot_library_keys (library_id, idx, items_json, title, at) VALUES (?, ?, ?, ?, ?)").run(q.libraryId, q.idx, JSON.stringify(k.items), k.title, this.o.clock.now().toISOString());
+  }
+
+  /** Another volume is known now: a page whose answers were not found is looked for again. */
+  forgetNotFound(bookId: string): void {
+    for (const b of this.ready(bookId)) this.o.db.prepare("DELETE FROM p_linglot_library_keys WHERE library_id = ? AND items_json = '[]'").run(b.id);
   }
 
   /** These pages in the book (in every book kept, when it is not known which), in the order asked for. */
