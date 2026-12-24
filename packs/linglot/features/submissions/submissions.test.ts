@@ -55,6 +55,12 @@ const subs = (t: TestBot) => new SubmissionStore({ db: t.bot.services.db, clock:
 const photo = (n: number, name?: string): AttachmentRef => ({ kind: "photo", refId: `p${n}`, url: `https://photo.example.test/p${n}.jpg`, ...(name ? { name } : {}) });
 const send = (t: TestBot, thread: string, from: string, n: number, text = "", name?: string) => t.say(thread, from, text, { msgId: `m${n}`, attachments: [photo(n, name)] });
 const minutes = (t: TestBot, m: number) => t.run(m * 60_000);
+/** To the first look at a burst sent just now, and until that look has failed: the next one is a minute later, however fast the files are read. */
+const firstLookFails = async (t: TestBot): Promise<void> => {
+  await minutes(t, 2);
+  await vi.waitFor(() => expect(t.bot.services.db.prepare("SELECT state, outcome FROM f_submissions_bursts").all()).toEqual([{ state: "open", outcome: "ai-failed" }]));
+  expect(t.ai.calls).toHaveLength(1);
+};
 const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
 const screenshots = (t: TestBot): LinglotEvents["screenshot.received"][] => {
   const got: LinglotEvents["screenshot.received"][] = [];
@@ -262,10 +268,9 @@ describe("submissions: what the work is", () => {
     t.channel.addMedia("p1", "ảnh", "image/png");
     t.ai.failWith(new Error("AI off"));
     await send(t, PG, STUDENT, 1, "", "Screenshot_2.png");
-    for (const looks of [1, 2]) {
-      await minutes(t, 3);
-      await vi.waitFor(() => expect(t.ai.calls).toHaveLength(looks));
-    }
+    await firstLookFails(t);
+    await minutes(t, 1);
+    await vi.waitFor(() => expect(t.ai.calls).toHaveLength(2));
     await minutes(t, 5);
     await t.flush();
     expect(t.ai.calls).toHaveLength(2);
@@ -279,8 +284,7 @@ describe("submissions: what the work is", () => {
     t.channel.addMedia("p1", "ảnh kết quả", "image/jpeg");
     t.ai.failWith(new Error("503"));
     await send(t, PG, STUDENT, 1);
-    await minutes(t, 3);
-    await vi.waitFor(() => expect(t.ai.calls).toHaveLength(1));
+    await firstLookFails(t);
     t.ai.recover().reply(isVision, sorted(["a1", [1], 0.9]));
     await minutes(t, 3);
     await vi.waitFor(() => expect(subs(t).forWeek(CLASS, WEEK)[0]).toMatchObject({ assignmentId: k12, classifiedBy: "ai" }));
