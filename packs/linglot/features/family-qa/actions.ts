@@ -71,6 +71,12 @@ const STAFF_READ = { readOnly: true, noConfirm: true, reach: "read" as const, pe
 const desc = (vi: string, en: string, family: boolean): Bi =>
   family ? { vi: `${vi} ${FAMILY_ONLY.vi} ${QUESTION_ARG.vi}`, en: `${en} ${FAMILY_ONLY.en} ${QUESTION_ARG.en}` } : { vi, en };
 
+/** How every class hands in, until the management writes its own text for the level (`howto`). */
+const HAND_IN: Bi = {
+  vi: "Chụp bài gửi thẳng vào nhóm này; bài làm trên web (TAK12, Shadowing) thì làm xong nhắn một câu vào nhóm này.",
+  en: "Send a photo of the work in this group; for web work (TAK12, Shadowing), write a line in this group once it is done.",
+};
+
 // --- child.open -----------------------------------------------------------------------------------------------------------------
 
 /** The family's connector: their own child's record and what the whole class may know. Open before he reads their message. */
@@ -98,16 +104,17 @@ const childOpenAction = defineAction({
     const child = place.kind === "family" ? studentRecord(ctx, classId, place.child.studentId, { forFamily: true }) : { student: "chưa rõ là bạn nào trong lớp: chuyện chung của lớp thì trả lời được, chuyện riêng của bạn thì chuyển thầy cô" };
     // The management's own word on a matter ("lớp B2 nghỉ Tết từ …") stands beside the record.
     const notes = ctx.pack.modeOf("knowledge-notes") === "off" ? [] : familyNotes(ctx, classId, ctx.clock.now()).slice(0, 20).map((n) => n.text);
-    return Promise.resolve({ data: { class: classFactsForAll(ctx, classId), child, ...(notes.length > 0 ? { centreSays: notes } : {}) } });
+    return Promise.resolve({ data: { class: classFactsForAll(ctx, classId), child, howToHandIn: howtoOf(ctx, classId) ?? HAND_IN.vi, ...(notes.length > 0 ? { centreSays: notes } : {}) } });
   },
 });
 
 // --- howto -----------------------------------------------------------------------------------------------------------------
 
-/** The text BQL set for the class's level, word for word; nothing set → a line to the family and one alert to BQL. */
-function howtoAnswer(ctx: Ctx, classId: string): Bi {
+/** The text BQL set for the class's level, word for word; nothing set → how work is handed in is known anyway; for files a line to the family and one alert to BQL. */
+function howtoAnswer(ctx: Ctx, classId: string, about: "hand-in" | "files"): Bi {
   const text = howtoOf(ctx, classId);
   if (text !== undefined) return ctx.templates.both("howto", { text });
+  if (about === "hand-in") return HAND_IN;
   const level = ctx.pack.classes.get(classId)?.level ?? levelOf(classId) ?? "?";
   ctx.pack.alert({
     level: "warn",
@@ -120,21 +127,24 @@ function howtoAnswer(ctx: Ctx, classId: string): Bi {
   return ctx.templates.both("howto-missing", {});
 }
 
+const howtoArgs = familyArgs.extend({ about: z.enum(["hand-in", "files"]).default("files") });
+type HowtoArgs = z.infer<typeof howtoArgs>;
+
 const howtoAction = defineAction({
   id: "howto",
   feature: FEATURE_ID,
   ...FAMILY_READ,
   classWide: true,
   description: desc(
-    "Cách nộp bài, file sách và tài liệu của lớp, đúng nội dung ban quản lý đã soạn cho trình độ của lớp.",
-    "How to hand in homework, the book files and materials, exactly as the management wrote them for the class's level.",
+    "File sách và tài liệu của lớp (about = files), hay cách nộp bài (about = hand-in; đã có sẵn ở howToHandIn trong hồ sơ, trả lời luôn được), đúng nội dung ban quản lý đã soạn.",
+    "The class's book files and materials (about = files), or how to hand in (about = hand-in; already in the record as howToHandIn, answer at once), exactly as the management wrote it.",
     true,
   ),
-  examples: [{ vi: "Cho em xin file sách / hướng dẫn nộp bài", en: "Can I have the book files / how to hand in homework?" }],
-  args: familyArgs,
+  examples: [{ vi: "Cho em xin file sách với ạ", en: "Can I have the book files?" }],
+  args: howtoArgs,
   idempotencyKey: (a) => a.nonce,
   // The management's own text with its links, word for word: never rephrased.
-  run: (actx, a: FamilyArgs) => aboutClass(actx, a, howtoAnswer),
+  run: (actx, a: HowtoArgs) => aboutClass(actx, a, (ctx, classId) => howtoAnswer(ctx, classId, a.about)),
 });
 
 const howtoStaffAction = staffTool(defineAction({

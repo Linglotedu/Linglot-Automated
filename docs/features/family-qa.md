@@ -51,7 +51,7 @@ Zoom từ trí nhớ (chỉ nói cô đã gửi link trong nhóm lớp lúc mấ
 
 Câu mẫu (dùng khi AI tắt, lỗi, hết ngân sách, hoặc câu AI viết không qua kiểm tra) ở `packs/linglot/templates/family-qa/`,
 `language.family`. `howto` gửi đúng nguyên văn nội
-dung BQL đã soạn; chưa soạn thì `howto-missing` ("Dạ em đã nhờ cô phụ trách gửi hướng dẫn cho gia đình ạ.") và một cảnh báo cho
+dung BQL đã soạn; chưa soạn thì `howto-missing` ("Dạ em đã nhờ cô phụ trách gửi tài liệu cho gia đình ạ.") và một cảnh báo cho
 BQL, mỗi trình độ một lần.
 
 ## Duyệt
@@ -78,6 +78,6 @@ cho thầy cô (`handoff`) vẫn chạy.
 
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
-| `howto.A2`, `howto.B1`, `howto.B2`, `howto.C1`, `howto.IELTS` | trống | Hướng dẫn nộp bài, file sách cho trình độ đó (tối đa 1500 chữ, có link được). Trống thì Vinh nhờ người trả lời |
+| `howto.A2`, `howto.B1`, `howto.B2`, `howto.C1`, `howto.IELTS` | trống | Hướng dẫn nộp bài, file sách cho trình độ đó (tối đa 1500 chữ, có link được). Trống thì cách nộp bài Vinh tự trả lời (chụp gửi vào nhóm này), file sách thì nhờ người gửi |
 
 `qa.pgAnswerAfterMinutes` và công tắc từng nhà (`directory.voiceOn`) là cài đặt của lõi.

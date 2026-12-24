@@ -1,1 +1,1 @@
-I have asked the person in charge to send you the instructions.
+I have asked the person in charge to send you the materials.

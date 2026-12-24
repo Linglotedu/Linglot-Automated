@@ -1,1 +1,1 @@
-Dạ {{me}} đã nhờ cô phụ trách gửi hướng dẫn cho {{you}} ạ.
+Dạ {{me}} đã nhờ cô phụ trách gửi tài liệu cho {{you}} ạ.

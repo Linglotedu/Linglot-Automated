@@ -148,16 +148,25 @@ describe("child.open: the record of the family's own child, open before he answe
 });
 
 describe("the how-to", () => {
+  it("knows how work is handed in without asking anyone: the management's text, else a photo in this group", async () => {
+    const { t } = await start();
+    const how = async (): Promise<unknown> => ((await ask(t, "child.open", PARENT_HIEN, PG_HIEN, {})).result?.data as { howToHandIn?: string } | undefined)?.howToHandIn;
+    expect(await how()).toContain("gửi thẳng vào nhóm này");
+    expect((await ask(t, "howto", PARENT_HIEN, PG_HIEN, { about: "hand-in" })).messageVi).toContain("gửi thẳng vào nhóm này");
+    t.bot.services.settings.setOverride(FEATURE, "howto.B2", "Chụp từng trang, gửi vào nhóm riêng.", "test", "test");
+    expect(await how()).toBe("Chụp từng trang, gửi vào nhóm riêng.");
+  });
+
   it("howto passes the management's text on word for word, and with nothing set asks a person once", async () => {
     const { t } = await start();
     const alerts: string[] = [];
     t.bot.services.events.on("alert.raised", (a) => void alerts.push(a.key));
-    const none = await ask(t, "howto", PARENT_HIEN, PG_HIEN);
-    expect(none.messageVi).toBe("Dạ {{me}} đã nhờ cô phụ trách gửi hướng dẫn cho {{you}} ạ.");
+    const none = await ask(t, "howto", PARENT_HIEN, PG_HIEN, { about: "files" });
+    expect(none.messageVi).toBe("Dạ {{me}} đã nhờ cô phụ trách gửi tài liệu cho {{you}} ạ.");
     await t.flush();
     expect(alerts).toEqual(["family-qa:howto-missing:B2"]);
     t.bot.services.settings.setOverride(FEATURE, "howto.B2", "Chụp từng trang, gửi vào nhóm riêng. File sách: https://example.test/b2", "test", "test");
-    const set = await ask(t, "howto", PARENT_HIEN, PG_HIEN);
+    const set = await ask(t, "howto", PARENT_HIEN, PG_HIEN, { about: "files" });
     expect(set.messageVi).toBe("Chụp từng trang, gửi vào nhóm riêng. File sách: https://example.test/b2");
     expect(t.ai.calls).toEqual([]);
   });
