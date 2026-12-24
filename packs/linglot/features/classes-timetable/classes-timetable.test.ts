@@ -426,7 +426,7 @@ describe("classes-timetable: definition", () => {
   it("keeps its defaults in defaults.yaml with the rules they come from", () => {
     const yaml = loadDefaultsYaml(fileURLToPath(new URL("../../config/defaults.yaml", import.meta.url)));
     expect(yaml.values[FEATURE]).toEqual(TIMETABLE_DEFAULTS);
-    expect(TIMETABLE_DEFAULTS).toEqual({ generateAt: "00:05", horizonDays: 14, defaultDurationMin: 105, cycleLength: 24, newCycleLength: 26, newCycleFrom: "2026-12-01", ownTab: "VINH", writePeopleTabs: true });
+    expect(TIMETABLE_DEFAULTS).toEqual({ generateAt: "00:05", horizonDays: 14, defaultDurationMin: 105, cycleLength: 24, newCycleLength: 26, newCycleFrom: "2026-12-01", ownTab: "THỬ NGHIỆM TRỢ GIẢNG", writePeopleTabs: true });
   });
 
   it("has additive migrations whose tables carry the right prefix", () => {

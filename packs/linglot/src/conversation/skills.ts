@@ -10,11 +10,11 @@ export const SKILLS: SkillSet = {
     "class.open", "student.open", "sheet.open", "zalo.open",
     "homework.missing", "student.absent", "grading.here", "handoff.answer",
     "notebook.adjust", "notebook.learn", "notebook.note", "notebook.remember", "notebook.remind",
-    "exam.schedule", "class.request", "fees.collected", "handmarked.done", "control.broadcast",
+    "exam.schedule", "class.request", "fees.collected", "handmarked.done", "stats.file", "control.broadcast",
   ],
   skills: [
     {
-      id: "homework", what: "bài tập: ghi đã nộp, gia hạn, nhắc nộp, tạm nghỉ nhắc, bảng thống kê tuần, tiến độ",
+      id: "homework", what: "bài tập: ghi đã nộp, gia hạn, nhắc nộp, tạm nghỉ nhắc, bảng thống kê tuần (cả trong file lớp), tiến độ",
       tools: ["submission.mark", "submission.extend", "homework.remindClass", "homework.remindStudent", "student.pause", "student.resume", "stats.status", "stats.seen", "stats.correct", "week.summary", "progress.overview"],
     },
     {

@@ -81,11 +81,10 @@ judges. He stays out for a while after a person typed on the account in that thr
 **Conversation** (`packages/core/src/conversation/turn.ts`, `agent.ts`). One turn, one agent, up to 7 rounds of tools:
 
 - The model gets who writes and where, the time, the thread's recent messages and photos, what runs today, open questions
-  and what people asked him to keep. The record of the class or child being talked about is already open (`ActionDef.opens`).
+  and what people asked him to keep; staff also what was sent as him from the dashboard in the last day. The record of the class or child being talked about is already open (`ActionDef.opens`).
 - **One reader per source, not one per question**: `class.open`, `student.open`, `sheet.open`, `zalo.open`; `child.open` for a
-  family, its own child only. With the everyday actions they are always shown; five more are searched with the words of the talk,
-  and `open_skill` opens a whole part of the work with its guide (`packs/linglot/src/conversation/skills.ts`). Few, broad
-  tools are chosen better than many narrow ones, and keep a message cheap.
+  family, its own child only. With the everyday actions they are always shown; `open_skill` opens a whole other part of the work with its
+  guide (`packs/linglot/src/conversation/skills.ts`). Few, broad tools are chosen better than many narrow ones, and keep a message cheap.
 - Read-only and `bookkeeping` tools run at once. A tool that changes or sends something ends the turn with a read-back that
   names every target and holds the exact words; it runs on that person's yes.
 - **Photos** are those sent with the message or replied to, the writer's own from the last 10 minutes, or the last ones a colleague
@@ -141,7 +140,7 @@ management; members of a private group are taken as student or parent only.
 | Quiet hours | None by default; two different times in `outbox.quietStart` and `quietEnd` hold sends to families in between |
 | Test mode | `testMode` in `machine.yaml` limits sends to an allow-list |
 | AI spending | `ai.dailyUsd` and `ai.monthlyUsd`; background work may use half of the day's, so chat keeps the rest |
-| Class files | `ClassSheets` writes only blocks it recognises and cells whose value is still its own; a person's edit stays |
+| Class files | `ClassSheets` writes only blocks it recognises and cells whose value is still its own; a person's edit stays. Statistics, colours and dropdowns only in his own tab |
 | Sandbox | A feature writes only its `f_<id>_*` tables and reads only its declared `secrets` and `hosts` |
 
 ## 8. Data

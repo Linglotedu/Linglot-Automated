@@ -140,6 +140,15 @@ function shownName(ctx: Ctx, id: string): string {
   return zalo?.name ?? "có rồi, chưa rõ tên";
 }
 
+/** Whether this week's statistics stand in his tab of the class's file, so he never has to guess. */
+function statsInFile(ctx: Ctx, classId: string, week: string): string | undefined {
+  const mode = ctx.pack.sheets.mode("weekly-stats", classId);
+  if (mode === "off" || (ctx.pack.classes.get(classId)?.sheetId ?? "") === "") return undefined;
+  if (mode === "shadow") return "chưa ghi, vì em chưa bắt đầu nhận bài của lớp này";
+  const at = ctx.pack.sheets.writtenAt(classId, [`stats:${week}`, `stats-week:${mondayOfIsoWeek(week)}`]);
+  return at === undefined ? "chưa ghi lần nào (ghi bằng stats.file)" : `đã ghi vào tab "${ctx.pack.sheets.ownTab(classId)}", lần cuối ${moment(at)}`;
+}
+
 /** Everything about a class, for its staff and the management. */
 export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> {
   const now = ctx.clock.now();
@@ -184,6 +193,7 @@ export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> 
       }),
       whoHandedIn: homework,
       statsOfLastWeek: ctx.pack.statsState(classId, weekBefore(week)),
+      statsOfThisWeekInFile: statsInFile(ctx, classId, week),
       familyMessagesWaiting: waiting && waiting.waiting + waiting.openCases > 0 ? waiting.waiting + waiting.openCases : undefined,
     }),
   };

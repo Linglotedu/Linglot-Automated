@@ -1,7 +1,10 @@
 import { refusedWith } from "./errors.js";
 
-/** One cell to write, by its A1 address in a tab ("B11"). */
-export type SheetCell = { a1: string; value: string | number };
+/** One cell to write, by its A1 address in a tab ("B11"). `like`: the cell whose look it takes over (colours, number format, dropdown). */
+export type SheetCell = { a1: string; value: string | number; like?: string };
+
+/** The look of one cell given to a whole area ("C3:C15"); `merge` makes the area one cell. */
+export type SheetLook = { from: string; to: string; merge?: true };
 
 /** One step in rearranging a tab; rows are 1-based and as they stand once the steps before it are done. */
 export type SheetStep =
@@ -9,14 +12,17 @@ export type SheetStep =
   | { op: "insert"; /** The first new row. */ row: number; count: number; /** With the look and the tick boxes of the row above, for one more line of a list. */ like?: boolean }
   | { op: "set"; a1: string; value: string | number };
 
+/** The address people open a spreadsheet with. */
+export const linkOf = (sheetId: string): string => `https://docs.google.com/spreadsheets/d/${sheetId}/edit`;
+
 /** What the pack needs from a spreadsheet store. `GoogleSheetsClient` is the real one; tests use `FakeSheets`. */
 export interface SheetsPort {
   /** The titles of the spreadsheet's tabs, in order. */
   tabs(sheetId: string): Promise<string[]>;
   /** The cells of a tab (or of an A1 range in it) as text; numbers come unformatted ("9.5", "46151"). */
   read(sheetId: string, tab: string, range?: string): Promise<string[][]>;
-  /** Overwrites the given cells: text as typed (never parsed), numbers as numbers with the format "0.0#". */
-  write(sheetId: string, tab: string, cells: SheetCell[]): Promise<void>;
+  /** Overwrites the given cells, everything together or nothing: text as typed (never parsed), numbers as numbers, with the format "0.0#" unless `like` gives one. `looks` come first. */
+  write(sheetId: string, tab: string, cells: SheetCell[], looks?: SheetLook[]): Promise<void>;
   /** The same as a person typing: a number is a number and TRUE a tick, each shown the way the cell shows them; the rest is text. */
   type(sheetId: string, tab: string, cells: SheetCell[]): Promise<void>;
   /** Moves whole rows with all they hold, adds empty rows and sets cells: everything together, or nothing. */
@@ -50,6 +56,15 @@ export function parseA1(a1: string): { row: number; col: number } {
   for (const ch of m[1] as string) col = col * 26 + (ch.charCodeAt(0) - 64);
   return { row: Number(m[2]), col };
 }
+
+/** The area "C3:D15" (or one cell) as Google counts it: from 0, the end not included. */
+function areaOf(range: string): { startRowIndex: number; endRowIndex: number; startColumnIndex: number; endColumnIndex: number } {
+  const [from, to] = range.split(":") as [string, string | undefined];
+  const [a, b] = [parseA1(from), parseA1(to ?? from)];
+  return { startRowIndex: a.row - 1, endRowIndex: b.row, startColumnIndex: a.col - 1, endColumnIndex: b.col };
+}
+type Area = ReturnType<typeof areaOf>;
+const meet = (a: Area, b: Area): boolean => a.startRowIndex < b.endRowIndex && b.startRowIndex < a.endRowIndex && a.startColumnIndex < b.endColumnIndex && b.startColumnIndex < a.endColumnIndex;
 
 /** The 1-based number of the last row with a non-empty cell (0 for an empty tab). */
 export function lastUsedRow(rows: string[][]): number {
@@ -89,9 +104,8 @@ const cellText = (c: unknown): string => (typeof c === "string" ? c : typeof c =
 const REQUEST_MS = 20_000;
 
 /**
- * Google Sheets REST API v4 through plain `fetch`. Text goes through `values.batchUpdate` with `valueInputOption: RAW`
- * (so "9.5" stays text, never a date); numbers through `spreadsheets.batchUpdate` with their value and the "0.0#"
- * number format in one request. `append` writes below the last used row, never between rows.
+ * Google Sheets REST API v4 through plain `fetch`. Cells are set through `spreadsheets.batchUpdate` with their typed value
+ * (so "9.5" as text stays text, never a date), all in one request. `append` writes below the last used row, never between rows.
  */
 export class GoogleSheetsClient implements SheetsPort {
   private readonly gids = new Map<string, Map<string, number>>();
@@ -135,30 +149,50 @@ export class GoogleSheetsClient implements SheetsPort {
     return (data.values ?? []).map((row) => row.map(cellText));
   }
 
-  async write(sheetId: string, tab: string, cells: SheetCell[]): Promise<void> {
-    const text = cells.filter((c): c is { a1: string; value: string } => typeof c.value === "string");
-    const numbers = cells.filter((c): c is { a1: string; value: number } => typeof c.value === "number");
-    if (text.length > 0) {
-      await this.call(`${SHEETS}/${encodeURIComponent(sheetId)}/values:batchUpdate`, {
-        valueInputOption: "RAW",
-        data: text.map((c) => ({ range: `${quoted(tab)}!${c.a1}`, values: [[c.value]] })),
-      });
-    }
-    if (numbers.length > 0) {
-      const gid = await this.gid(sheetId, tab);
-      await this.call(`${SHEETS}/${encodeURIComponent(sheetId)}:batchUpdate`, {
-        requests: numbers.map((c) => {
-          const { row, col } = parseA1(c.a1);
-          return {
+  async write(sheetId: string, tab: string, cells: SheetCell[], looks: SheetLook[] = []): Promise<void> {
+    if (cells.length + looks.length === 0) return;
+    const gid = await this.gid(sheetId, tab);
+    const at = (range: string): object => ({ sheetId: gid, ...areaOf(range) });
+    const paste = (from: string, to: string): object[] =>
+      ["PASTE_FORMAT", "PASTE_DATA_VALIDATION"].map((pasteType) => ({ copyPaste: { source: at(from), destination: at(to), pasteType } }));
+    await this.call(`${SHEETS}/${encodeURIComponent(sheetId)}:batchUpdate`, {
+      requests: [
+        ...(looks.length > 0 ? await this.room(sheetId, gid, looks) : []),
+        ...looks.flatMap((l) => [...paste(l.from, l.to), ...(l.merge ? [{ mergeCells: { range: at(l.to), mergeType: "MERGE_ALL" } }] : [])]),
+        ...cells.flatMap((c) => [
+          ...(c.like === undefined ? [] : paste(c.like, c.a1)),
+          {
             updateCells: {
-              range: { sheetId: gid, startRowIndex: row - 1, endRowIndex: row, startColumnIndex: col - 1, endColumnIndex: col },
-              rows: [{ values: [{ userEnteredValue: { numberValue: c.value }, userEnteredFormat: { numberFormat: NUMBER_FORMAT } }] }],
-              fields: "userEnteredValue,userEnteredFormat.numberFormat",
+              range: at(c.a1),
+              rows: [{
+                values: [{
+                  userEnteredValue: typeof c.value === "number" ? { numberValue: c.value } : { stringValue: c.value },
+                  ...(typeof c.value === "number" && c.like === undefined ? { userEnteredFormat: { numberFormat: NUMBER_FORMAT } } : {}),
+                }],
+              }],
+              fields: typeof c.value === "number" && c.like === undefined ? "userEnteredValue,userEnteredFormat.numberFormat" : "userEnteredValue",
             },
-          };
-        }),
-      });
-    }
+          },
+        ]),
+      ],
+    });
+  }
+
+  /**
+   * What has to go first so that `looks` fit: columns the tab does not have yet, and empty cells joined there before. Joined cells
+   * that begin outside (the header of the week before) stay as they are, even if Google then refuses the write.
+   */
+  private async room(sheetId: string, gid: number, looks: SheetLook[]): Promise<object[]> {
+    const m = await this.call<{ sheets?: { properties?: { sheetId?: number; gridProperties?: { columnCount?: number } }; merges?: (Area & { sheetId?: number })[] }[] }>(
+      `${SHEETS}/${encodeURIComponent(sheetId)}?fields=sheets(properties(sheetId,gridProperties.columnCount),merges)`,
+    );
+    const sheet = m.sheets?.find((s) => (s.properties?.sheetId ?? 0) === gid);
+    const areas = looks.map((l) => areaOf(l.to));
+    const more = Math.max(...areas.map((a) => a.endColumnIndex)) - (sheet?.properties?.gridProperties?.columnCount ?? 0);
+    return [
+      ...(sheet && more > 0 ? [{ appendDimension: { sheetId: gid, dimension: "COLUMNS", length: more } }] : []),
+      ...(sheet?.merges ?? []).filter((x) => areas.some((a) => meet(a, { ...x, endRowIndex: x.startRowIndex + 1, endColumnIndex: x.startColumnIndex + 1 }))).map((range) => ({ unmergeCells: { range: { ...range, sheetId: gid } } })),
+    ];
   }
 
   async type(sheetId: string, tab: string, cells: SheetCell[]): Promise<void> {

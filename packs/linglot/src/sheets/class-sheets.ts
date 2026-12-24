@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { foldVi, vnDate, vnParts, type AlertEvent, type Clock, type Db, type Mode } from "@linglot/core";
 import type { ClassStore } from "../domain/classes.js";
-import { a1Of, lastUsedRow, parseA1, type SheetCell, type SheetsPort, type SheetStep } from "./client.js";
+import { a1Of, lastUsedRow, parseA1, type SheetCell, type SheetLook, type SheetsPort, type SheetStep } from "./client.js";
 
 /** A block the bot owns in a class sheet, recognised by its header cell (its first column, A unless `col` says otherwise). */
 export type SheetBlock = {
@@ -23,10 +23,8 @@ export type SheetPolicy = {
   writePeopleTabs: boolean;
 };
 
-export const DEFAULT_SHEET_POLICY: SheetPolicy = { ownTab: "VINH", writePeopleTabs: true };
-
-/** A tab the teachers keep for their own trials: never read as data, never written. */
-const NOT_OURS = /^thu nghiem tro giang/u;
+/** The tab the staff made for him in every class's file. */
+export const DEFAULT_SHEET_POLICY: SheetPolicy = { ownTab: "THỬ NGHIỆM TRỢ GIẢNG", writePeopleTabs: true };
 
 /** A cell the bot wanted to change but kept, because a person wrote it (or the bot never did). */
 export type PersonChange = { cell: string; bot: string; person: string };
@@ -61,6 +59,8 @@ const ROW_MARK = "\u001f";
 
 type Payload = { kind: "block"; block: SheetBlock } | { kind: "column"; tab: string; columnHeader: string; values: Record<string, string> } | {
       kind: "cells"; tab: string; cells: SheetCell[];
+      /** Looks given to empty areas together with the cells. */
+      looks?: SheetLook[];
       /** The cells of a lesson somebody just told him to change, with what each said then: written over while it still says so. */
       told?: Record<string, string>;
       /** What the cells of an edit somebody asked for said before it (`edit`), to put them back. */
@@ -110,6 +110,13 @@ function toRow(r: Row): SheetWriteRow {
 
 const skipped = (reasonVi: string, reasonEn: string): WriteOutcome => ({ state: "skipped", reasonVi, reasonEn });
 
+/** What the cells of an area say: "C3:D15", or one cell. */
+function cellsIn(rows: string[][], range: string): { a1: string; text: string }[] {
+  const [from, to] = range.split(":").map(parseA1) as [ReturnType<typeof parseA1>, ReturnType<typeof parseA1> | undefined];
+  const end = to ?? from;
+  return rows.slice(from.row - 1, end.row).flatMap((r, i) => r.slice(from.col - 1, end.col).map((text, j) => ({ a1: a1Of(from.row + i, from.col + j), text })));
+}
+
 /** The rows of the block whose header is at index `i`: the header row and every row down to the first empty one. */
 function blockAt(rows: string[][], i: number): string[][] {
   const out: string[][] = [];
@@ -121,11 +128,12 @@ function blockAt(rows: string[][], i: number): string[][] {
   return out;
 }
 
-/** The tab whose folded title is `prefix`, else the first that starts with it; never a tab the teachers keep for their trials. */
-function findTab(titles: string[], prefix: string): string | undefined {
-  const want = foldVi(prefix);
-  const ours = titles.filter((t) => !NOT_OURS.test(foldVi(t)));
-  return ours.find((t) => foldVi(t) === want) ?? ours.find((t) => foldVi(t).startsWith(want));
+const starts = (title: string, prefix: string): boolean => foldVi(title).startsWith(foldVi(prefix));
+
+/** The tab whose folded title is `prefix`, else the first that starts with it; Vinh's `own` tab only when no other does, so it is never taken for a teachers' tab. */
+function findTab(titles: string[], prefix: string, own: string): string | undefined {
+  const hits = titles.filter((t) => starts(t, prefix));
+  return hits.find((t) => foldVi(t) === foldVi(prefix)) ?? hits.find((t) => !starts(t, own)) ?? hits[0];
 }
 
 /**
@@ -161,10 +169,13 @@ export class ClassSheets {
 
   /** True when Vinh may write in this tab of the class's file: his own always, the people's only while the class allows it. */
   mayWrite(classId: string, tab: string): boolean {
-    const t = foldVi(tab);
-    if (NOT_OURS.test(t)) return false;
     const p = this.policyOf(classId);
-    return p.writePeopleTabs || t === foldVi(p.ownTab);
+    return p.writePeopleTabs || starts(tab, p.ownTab);
+  }
+
+  /** Whether a feature writes into this class's file now: its mode there. */
+  mode(feature: string, classId: string): Mode {
+    return this.o.modeOf(feature, classId);
   }
 
   /** The title of Vinh's own tab of the class's file, created when it is not there; undefined without a spreadsheet. A failure to reach Google is thrown. */
@@ -172,7 +183,7 @@ export class ClassSheets {
     const sheetId = this.o.classes.get(classId)?.sheetId;
     if (sheetId === undefined || sheetId === "") return undefined;
     const want = this.policyOf(classId).ownTab;
-    const found = (await this.o.port.tabs(sheetId)).find((t) => foldVi(t) === foldVi(want));
+    const found = findTab(await this.o.port.tabs(sheetId), want, want);
     if (found !== undefined) return found;
     await this.o.port.addTab(sheetId, want);
     return want;
@@ -182,7 +193,7 @@ export class ClassSheets {
   async findBlock(classId: string, tab: string, headerPrefix: string): Promise<{ row: number; rows: string[][] } | undefined> {
     const sheetId = this.o.classes.get(classId)?.sheetId;
     if (sheetId === undefined) return undefined;
-    const title = await this.tabTitle(sheetId, tab);
+    const title = await this.tabTitle(classId, sheetId, tab);
     if (title === undefined) return undefined;
     const rows = await this.o.port.read(sheetId, title);
     const prefix = foldVi(headerPrefix);
@@ -197,7 +208,7 @@ export class ClassSheets {
   async readTab(classId: string, tab: string): Promise<{ title: string; rows: string[][] } | undefined> {
     const sheetId = this.o.classes.get(classId)?.sheetId;
     if (sheetId === undefined || sheetId === "") return undefined;
-    const title = await this.tabTitle(sheetId, tab);
+    const title = await this.tabTitle(classId, sheetId, tab);
     if (title === undefined) return undefined;
     return { title, rows: await this.o.port.read(sheetId, title) };
   }
@@ -206,7 +217,7 @@ export class ClassSheets {
   async tabTitles(classId: string): Promise<string[] | undefined> {
     const sheetId = this.o.classes.get(classId)?.sheetId;
     if (sheetId === undefined || sheetId === "") return undefined;
-    return (await this.o.port.tabs(sheetId)).filter((t) => !NOT_OURS.test(foldVi(t)));
+    return this.o.port.tabs(sheetId);
   }
 
   /** The title of Vinh's own tab in the class's file (setting `classes-timetable.ownTab`). */
@@ -224,7 +235,7 @@ export class ClassSheets {
     const titles = await this.o.port.tabs(sheetId);
     const out = new Map<string, { title: string; rows: string[][] }>();
     for (const tab of tabs) {
-      const title = findTab(titles, tab);
+      const title = findTab(titles, tab, this.ownTab(classId));
       if (title !== undefined) out.set(tab, { title, rows: await this.o.port.read(sheetId, title) });
     }
     return out;
@@ -235,10 +246,11 @@ export class ClassSheets {
    * changed; a person's cell is kept and reported in `personChanged`. `label` names the write in the retry queue: a later write
    * with the same label replaces one still waiting (default: the first address). `told`: the cells of a lesson the management or the
    * class's teacher just told him to change, with their present text: these are written over, whoever typed them, unless they say
-   * something else by then. It needs no approval; the feature's mode holds as for any write.
+   * something else by then. `looks`: empty areas that take over the look of a cell; looks are only given in his own tab. It needs no
+   * approval; the feature's mode holds as for any write.
    */
-  writeCells(classId: string, tab: string, cells: SheetCell[], o: { feature: string; mode: Mode; label?: string; told?: Record<string, string> }): Promise<WriteOutcome> {
-    return this.submit(classId, tab, o.label ?? cells[0]?.a1 ?? "", { kind: "cells", tab, cells, ...(o.told ? { told: o.told } : {}) }, o);
+  writeCells(classId: string, tab: string, cells: SheetCell[], o: { feature: string; mode: Mode; label?: string; told?: Record<string, string>; looks?: SheetLook[] }): Promise<WriteOutcome> {
+    return this.submit(classId, tab, o.label ?? cells[0]?.a1 ?? "", { kind: "cells", tab, cells, ...(o.told ? { told: o.told } : {}), ...(o.looks?.length ? { looks: o.looks } : {}) }, o);
   }
 
   /**
@@ -249,7 +261,7 @@ export class ClassSheets {
     const sheetId = this.o.classes.get(classId)?.sheetId;
     if (sheetId === undefined || sheetId === "") return Promise.resolve({ state: "no-tab" });
     return this.alone(sheetId, async (): Promise<EditOutcome> => {
-      const title = await this.tabTitle(sheetId, tab);
+      const title = await this.tabTitle(classId, sheetId, tab);
       if (title === undefined) return { state: "no-tab" };
       if (!this.mayWrite(classId, title)) return { state: "not-allowed" };
       const [rows, fixed] = [await this.o.port.read(sheetId, title), await this.o.port.formulas(sheetId, title)];
@@ -275,7 +287,7 @@ export class ClassSheets {
     const sheetId = this.o.classes.get(classId)?.sheetId;
     if (sheetId === undefined || sheetId === "") return Promise.resolve("no-tab");
     return this.alone(sheetId, async () => {
-      const title = await this.tabTitle(sheetId, tab);
+      const title = await this.tabTitle(classId, sheetId, tab);
       if (title === undefined) return "no-tab";
       if (!this.mayWrite(classId, title)) return "not-allowed";
       const steps = plan(await this.o.port.read(sheetId, title), await this.o.port.formulas(sheetId, title));
@@ -307,6 +319,14 @@ export class ClassSheets {
   /** Writes `values` (row label → value) into the column headed `columnHeader`; a missing column is skipped, never created. */
   fillColumn(classId: string, tab: string, columnHeader: string, values: Record<string, string>, o: { feature: string; mode: Mode }): Promise<WriteOutcome> {
     return this.submit(classId, tab, columnHeader, { kind: "column", tab, columnHeader, values }, o);
+  }
+
+  /** When one of these writes of his (by `label`) last went into his own tab of the class's file. */
+  writtenAt(classId: string, labels: readonly string[]): Date | undefined {
+    const r = this.o.db
+      .prepare(`SELECT MAX(updated_at) AS at FROM p_linglot_sheet_writes WHERE class_id = ? AND sheet_id = ? AND state = 'done' AND header IN (${labels.map(() => "?").join(", ")})`)
+      .get(classId, this.o.classes.get(classId)?.sheetId ?? "", ...labels) as { at: string | null };
+    return r.at === null ? undefined : new Date(r.at);
   }
 
   /** Writes waiting for another try, oldest first. */
@@ -427,8 +447,8 @@ export class ClassSheets {
     })();
   }
 
-  private async tabTitle(sheetId: string, prefix: string): Promise<string | undefined> {
-    return findTab(await this.o.port.tabs(sheetId), prefix);
+  private async tabTitle(classId: string, sheetId: string, prefix: string): Promise<string | undefined> {
+    return findTab(await this.o.port.tabs(sheetId), prefix, this.ownTab(classId));
   }
 
   private notOurs(classId: string, tab: string): WriteOutcome {
@@ -457,7 +477,7 @@ export class ClassSheets {
   }
 
   private async applyBlock(classId: string, sheetId: string, block: SheetBlock): Promise<WriteOutcome> {
-    const title = await this.tabTitle(sheetId, block.tab);
+    const title = await this.tabTitle(classId, sheetId, block.tab);
     if (title === undefined) return this.noTab(classId, block.tab);
     const rows = await this.o.port.read(sheetId, title);
     const col = block.col ?? 0;
@@ -494,7 +514,7 @@ export class ClassSheets {
   }
 
   private async applyCells(classId: string, sheetId: string, p: Extract<Payload, { kind: "cells" }>): Promise<WriteOutcome> {
-    const title = await this.tabTitle(sheetId, p.tab);
+    const title = await this.tabTitle(classId, sheetId, p.tab);
     if (title === undefined) return this.noTab(classId, p.tab);
     const rows = await this.o.port.read(sheetId, title);
     const toWrite: SheetCell[] = [];
@@ -507,14 +527,17 @@ export class ClassSheets {
       else personChanged.push({ cell: c.a1, bot: String(c.value), person: current });
     }
     if (toWrite.length > 0) {
-      await this.o.port.write(sheetId, title, toWrite);
+      // Colours, dropdowns and joined cells are given in his own tab only, and never where somebody has written.
+      const own = starts(title, this.ownTab(classId));
+      const looks = own ? (p.looks ?? []).filter((l) => cellsIn(rows, l.to).every((c) => c.text === "" || this.botValue(sheetId, title, c.a1) === c.text)) : [];
+      await this.o.port.write(sheetId, title, own ? toWrite : toWrite.map(({ a1, value }) => ({ a1, value })), looks);
       this.remember(classId, sheetId, title, toWrite);
     }
     return personChanged.length > 0 ? { state: "done", personChanged } : { state: "done" };
   }
 
   private async applyColumn(classId: string, sheetId: string, p: Extract<Payload, { kind: "column" }>): Promise<WriteOutcome> {
-    const title = await this.tabTitle(sheetId, p.tab);
+    const title = await this.tabTitle(classId, sheetId, p.tab);
     if (title === undefined) return this.noTab(classId, p.tab);
     const rows = await this.o.port.read(sheetId, title);
     const want = foldVi(p.columnHeader);

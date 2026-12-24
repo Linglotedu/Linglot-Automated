@@ -1,4 +1,4 @@
-import { a1Of, lastUsedRow, parseA1, type SheetCell, type SheetsPort, type SheetStep } from "../../src/sheets/client.js";
+import { a1Of, lastUsedRow, parseA1, type SheetCell, type SheetLook, type SheetsPort, type SheetStep } from "../../src/sheets/client.js";
 import { SheetError } from "../../src/sheets/errors.js";
 
 /** One cell the fake was asked to change. `format` is set for numbers, as the real client formats them. */
@@ -15,6 +15,8 @@ export class FakeSheets implements SheetsPort {
   /** Spreadsheet id → tab title → rows of cells. */
   readonly sheets: Record<string, Tabs>;
   readonly writes: FakeWrite[] = [];
+  /** The looks given to empty areas, and to single cells with their value. */
+  readonly looks: (SheetLook & { tab: string })[] = [];
   readonly calls: { op: "tabs" | "read" | "write" | "append"; sheetId: string; tab?: string }[] = [];
   failing: Error | undefined;
 
@@ -66,10 +68,11 @@ export class FakeSheets implements SheetsPort {
     return Promise.resolve();
   }
 
-  write(sheetId: string, tab: string, cells: SheetCell[]): Promise<void> {
+  write(sheetId: string, tab: string, cells: SheetCell[], looks: SheetLook[] = []): Promise<void> {
     this.calls.push({ op: "write", sheetId, tab });
     this.check();
     const rows = this.tab(sheetId, tab);
+    this.looks.push(...[...looks, ...cells.flatMap((c) => (c.like === undefined ? [] : [{ from: c.like, to: c.a1 }]))].map((l) => ({ ...l, tab })));
     for (const c of cells) {
       this.set(rows, c.a1, c.value);
       this.writes.push({ op: "write", sheetId, tab, a1: c.a1, value: c.value, ...(typeof c.value === "number" ? { format: "0.0#" } : {}) });

@@ -25,6 +25,7 @@ const MG = "g-mg-b2-2";
 const PG_HA = "g-pg-b2-2-ha";
 const PG_AN = "g-pg-b2-2-an";
 const SHEET = "sheet-b2-2";
+const OWN = "THỬ NGHIỆM TRỢ GIẢNG";
 
 let tb: TestBot | undefined;
 afterEach(async () => {
@@ -38,11 +39,11 @@ type World = { t: TestBot; fake: FakeSheets; an: string; ha: string; minh: strin
  * B2.2 on Monday 28/12 at 08:55, with its three groups, the private groups of An and Hà, and its file. Last week's plan set a
  * Workbook, TAK12 and the notebook. An did everything well; Hà lacks the notebook; Minh handed in his Workbook, marked or not.
  */
-async function start(o: { mode?: Mode; at?: Date; marked?: boolean; k12?: boolean; teachers?: boolean } = {}): Promise<World> {
+async function start(o: { mode?: Mode; submissions?: Mode; at?: Date; marked?: boolean; k12?: boolean; teachers?: boolean } = {}): Promise<World> {
   const fake = new FakeSheets({ [SHEET]: { "THỐNG KÊ BÀI TẬP": [["Họ Tên", "Tuần 15 (14/12 - 20/12)"], ["", "Workbook", "K12"], ["Lê An", "9", "Tốt"]] } });
   tb = await createTestBot({
     pack: createLinglotPack({ sheets: fake }), start: o.at ?? vnDate(2026, 12, 28, 8, 55), enabled: [FEATURE, "classes-timetable", "teacher-watch", "submissions"],
-    modes: { [FEATURE]: o.mode ?? "auto", "teacher-watch": "auto" }, heartbeatMs: 3_600_000,
+    modes: { [FEATURE]: o.mode ?? "auto", "teacher-watch": "auto", submissions: o.submissions ?? "auto" }, heartbeatMs: 3_600_000,
   });
   const t = tb;
   const db = t.bot.services.db;
@@ -150,11 +151,10 @@ describe("weekly-stats: a complete table", () => {
     expect(t.bot.services.db.prepare("SELECT sent_at IS NOT NULL AS sent FROM f_weekly_stats_rounds").get()).toEqual({ sent: 1 });
     expect(texts(t, PG_HA)).toEqual([expect.stringMatching(/^Hà ơi, tuần vừa rồi em làm TAK12 rất tốt, \S+ khen em\. Em còn thiếu vở ghi, tuần này em cố gắng nộp đủ giúp \S+ nhé\.$/u)]);
     expect(sent(t, PG_AN)).toEqual([]);
-    // The week in Vinh's own tab, numbered on from the teachers'; in their tab it is added below, what they wrote untouched.
-    expect(fake.sheets[SHEET]?.VINH?.slice(0, 4)).toEqual([["Họ và tên", "Tuần 16 (21/12 - 27/12/2026)"], ["", "Workbook", "TAK12", "Vở ghi"], ["Lê An", "9.5", "Rất tốt", "Đã nộp"], ["Trần Thu Hà", "8", "Rất tốt", "Chưa nộp"]]);
+    // The week in Vinh's own tab, numbered on from the teachers'; their tab is only read.
+    expect(fake.sheets[SHEET]?.[OWN]?.slice(0, 4)).toEqual([["Họ và tên", "Tuần 16 (21/12 - 27/12)"], ["", "Workbook", "K12", "Vở ghi"], ["Lê An", "9.5", "Rất tốt", "Đã nộp"], ["Trần Thu Hà", "8", "Rất tốt", "Chưa nộp"]]);
     const theirs = fake.sheets[SHEET]?.["THỐNG KÊ BÀI TẬP"] ?? [];
-    expect(theirs.slice(0, 3)).toEqual([["Họ Tên", "Tuần 15 (14/12 - 20/12)"], ["", "Workbook", "K12"], ["Lê An", "9", "Tốt"]]);
-    expect(theirs.slice(3).filter((r) => r.includes("Lê An"))).toHaveLength(1);
+    expect(theirs).toEqual([["Họ Tên", "Tuần 15 (14/12 - 20/12)"], ["", "Workbook", "K12"], ["Lê An", "9", "Tốt"]]);
 
     await until(t, 28, 13, 0);
     expect([sent(t, MG).length, sent(t, PG_HA).length, texts(t, TEACHERS).filter((x) => x.includes("ơi,")).length]).toEqual([1, 1, 0]);
@@ -355,13 +355,46 @@ describe("weekly-stats: marks are missing", () => {
 });
 
 describe("weekly-stats: the week closes on Sunday at 20:00, and marks enter the file as they come", () => {
-  it("closes once; a new mark reaches Vinh's tab within minutes, without saying yet what is missing", async () => {
-    const { t, fake, minh, wb } = await start({ at: vnDate(2026, 12, 27, 19, 55), marked: false });
-    await until(t, 27, 20, 2);
-    expect(t.bot.services.db.prepare("SELECT status FROM p_linglot_weeks WHERE class_id = ? AND iso_week = ?").get(CLASS, WEEK)).toEqual({ status: "closed" });
+  it("a class he began with in the middle of the week: nobody is written down as missing", async () => {
+    const { t, fake } = await start({ at: vnDate(2026, 12, 27, 19, 50), mode: "shadow" });
+    await until(t, 27, 20, 3);
+    expect(fake.sheets[SHEET]?.[OWN]?.[3]).toEqual(["Trần Thu Hà", "8", "Rất tốt"]);
+  }, 240_000);
+
+  it("while the posts are drafts: the new week stands there, work and marks go in as they come, what is missing only after the close", async () => {
+    const { t, fake, minh, ha, wb } = await start({ at: vnDate(2026, 12, 27, 19, 50), marked: false, mode: "shadow" });
+    // He took in homework of this class before this week.
+    new SubmissionStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).record({ studentId: ha, classId: CLASS, isoWeek: "2026-W51", mediaIds: ["m"], receivedAt: vnDate(2026, 12, 16, 20, 0), sourceMsgId: "before", classifiedBy: "rule", confidence: 0.9 });
+    const own = (): string[][] | undefined => fake.sheets[SHEET]?.[OWN]?.slice(1);
+    await until(t, 27, 19, 52);
+    expect(own()).toEqual([["", "Workbook", "K12", "Vở ghi"], ["Lê An", "9.5", "Rất tốt", "Đã nộp"], ["Trần Thu Hà", "8", "Rất tốt"], ["Đỗ Đức Minh", "Đã nộp", "Không đạt", "Đã nộp"]]);
     store(t).record({ classId: CLASS, isoWeek: WEEK, studentId: minh, kind: "workbook", assignmentId: wb, value: 8.6, source: "bot" });
-    await until(t, 27, 20, 5);
-    expect(fake.sheets[SHEET]?.VINH?.slice(2)).toEqual([["Lê An", "9.5", "Rất tốt", "Đã nộp"], ["Trần Thu Hà", "8", "Rất tốt", ""], ["Đỗ Đức Minh", "8.6", "Không đạt", "Đã nộp"]]);
+    await until(t, 27, 19, 55);
+    expect(own()?.[3]).toEqual(["Đỗ Đức Minh", "8.6", "Không đạt", "Đã nộp"]);
+    expect(own()?.[2]).toEqual(["Trần Thu Hà", "8", "Rất tốt"]);
+    await until(t, 27, 20, 3);
+    expect(t.bot.services.db.prepare("SELECT status FROM p_linglot_weeks WHERE class_id = ? AND iso_week = ?").get(CLASS, WEEK)).toEqual({ status: "closed" });
+    expect(own()?.[2]).toEqual(["Trần Thu Hà", "8", "Rất tốt", "Chưa nộp"]);
+    expect(t.channel.sent).toEqual([]);
+  }, 240_000);
+
+  it("asked in the chat he writes now and says how the week stands; nothing where he does not take in the homework", async () => {
+    const { t, fake } = await start({ at: vnDate(2026, 12, 27, 19, 50), marked: false, mode: "shadow" });
+    const ask = (args: object = { classId: CLASS }, zaloId = BQL) => t.bot.services.commands.run({ action: "stats.file", args, requester: { kind: "person", zaloId, threadId: zaloId === BQL ? CONTROL : zaloId }, reason: "test" });
+    // A teacher of one class: not every class at once, and not somebody else's.
+    const untouched = structuredClone(fake.sheets[SHEET]);
+    expect((await ask({}, GV)).status).toBe("denied");
+    expect((await ask({ classId: "B1.7" }, GV)).status).toBe("denied");
+    expect(fake.sheets[SHEET]).toEqual(untouched);
+    expect((await ask()).result?.data).toMatchObject({ ok: true, tab: OWN, week: "21/12 - 27/12", students: 3, work: [{ name: "Workbook", marked: 2, handedIn: 1, empty: 0 }, { name: "TAK12", marked: 3 }, { name: "Vở ghi", handedIn: 2, empty: 1 }] });
+    expect(fake.sheets[SHEET]?.[OWN]?.[2]).toEqual(["Lê An", "9.5", "Rất tốt", "Đã nộp"]);
+    expect((await ask({})).result?.data).toMatchObject({ classes: [{ classId: CLASS, ok: true }] }); // no class named: every class
+    t.bot.services.modes.set("submissions", "shadow", { kind: "scheduler" }, "test");
+    const before = structuredClone(fake.sheets[SHEET]);
+    (fake.sheets[SHEET]?.[OWN]?.[2] as string[])[1] = "";
+    (before?.[OWN]?.[2] as string[])[1] = "";
+    expect((await ask()).result?.data).toMatchObject({ ok: false });
+    expect(fake.sheets[SHEET]).toEqual(before);
   }, 240_000);
 });
 

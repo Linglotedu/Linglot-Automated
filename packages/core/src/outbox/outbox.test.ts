@@ -31,6 +31,15 @@ describe("Outbox", () => {
     expect(outbox.pending()).toHaveLength(1);
   });
 
+  it("lists what people sent as him from the dashboard: sent ones only, for as long as asked", () => {
+    outbox.enqueue(msg("từ trang quản lý"), opts("p1", { feature: "core-admin" }));
+    outbox.enqueue(msg("còn chờ"), opts("p2", { feature: "core-admin" }));
+    outbox.enqueue(msg("của một tính năng"), opts("p3"));
+    db.prepare("UPDATE outbox SET state = 'sent', sent_at = ? WHERE idempotency_key IN ('p1', 'p3')").run(now.toISOString());
+    expect(outbox.sentFromDashboard(now)).toEqual([{ threadId: "g1", at: now, text: "từ trang quản lý" }]);
+    expect(outbox.sentFromDashboard(new Date(now.getTime() + 1))).toEqual([]);
+  });
+
   it("treats a cancelled key as used", () => {
     const a = outbox.enqueue(msg("a"), opts("k1"));
     outbox.cancel(a.id, "no longer needed");

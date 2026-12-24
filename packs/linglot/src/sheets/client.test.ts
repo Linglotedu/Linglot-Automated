@@ -5,13 +5,14 @@ import { GoogleAuth, RosterNotConfigured, SHEETS_SCOPE } from "./google-auth.js"
 
 type Call = { url: string; method: string; body?: unknown };
 
-function fakeGoogle(values: unknown[][] = [], updatedRange: string | null = "'THỐNG KÊ BÀI TẬP'!A5:B6") {
+function fakeGoogle(values: unknown[][] = [], updatedRange: string | null = "'THỐNG KÊ BÀI TẬP'!A5:B6", grid: object[] = []) {
   const calls: Call[] = [];
   const f = ((url: string, init?: RequestInit) => {
     calls.push({ url, method: init?.method ?? "GET", ...(typeof init?.body === "string" && url.includes("sheets.googleapis") ? { body: JSON.parse(init.body) as unknown } : {}) });
     const json = (body: unknown): Promise<Response> => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
     if (url === "https://oauth2.googleapis.com/token") return json({ access_token: "tok-1", expires_in: 3600 });
     if (url.includes("?fields=sheets.properties")) return json({ sheets: [{ properties: { title: "DANH SÁCH B2.2", sheetId: 0 } }, { properties: { title: "THỐNG KÊ BÀI TẬP", sheetId: 77 } }] });
+    if (url.includes("merges")) return json({ sheets: grid });
     if (url.includes(":append")) return json(updatedRange === null ? {} : { updates: { updatedRange } });
     if (url.includes("/values/")) return json({ values });
     return json({});
@@ -60,34 +61,51 @@ describe("GoogleSheetsClient", () => {
     ]);
   });
 
-  it("writes text as RAW and numbers as numbers with the 0.0# format", async () => {
+  const cellAt = (row: number, col: number, toRow = row, toCol = col): object => ({ sheetId: 77, startRowIndex: row - 1, endRowIndex: toRow, startColumnIndex: col - 1, endColumnIndex: toCol });
+
+  it("writes text as text and numbers as numbers with the 0.0# format, in one request", async () => {
     const g = fakeGoogle();
     await client(g).write("sheet-b2-2", "THỐNG KÊ BÀI TẬP", [
       { a1: "A2", value: "9.5" },
       { a1: "B2", value: 9.5 },
     ]);
-    const [text, meta, numbers] = g.calls();
+    const [meta, sent, ...more] = g.calls();
     expect(meta?.url).toContain("fields=sheets.properties(title,sheetId)");
-    expect(text).toEqual({
-      url: "https://sheets.googleapis.com/v4/spreadsheets/sheet-b2-2/values:batchUpdate",
-      method: "POST",
-      body: { valueInputOption: "RAW", data: [{ range: "'THỐNG KÊ BÀI TẬP'!A2", values: [["9.5"]] }] },
-    });
-    expect(numbers).toEqual({
+    expect(more).toEqual([]);
+    expect(sent).toEqual({
       url: "https://sheets.googleapis.com/v4/spreadsheets/sheet-b2-2:batchUpdate",
       method: "POST",
       body: {
         requests: [
-          {
-            updateCells: {
-              range: { sheetId: 77, startRowIndex: 1, endRowIndex: 2, startColumnIndex: 1, endColumnIndex: 2 },
-              rows: [{ values: [{ userEnteredValue: { numberValue: 9.5 }, userEnteredFormat: { numberFormat: { type: "NUMBER", pattern: "0.0#" } } }] }],
-              fields: "userEnteredValue,userEnteredFormat.numberFormat",
-            },
-          },
+          { updateCells: { range: cellAt(2, 1), rows: [{ values: [{ userEnteredValue: { stringValue: "9.5" } }] }], fields: "userEnteredValue" } },
+          { updateCells: { range: cellAt(2, 2), rows: [{ values: [{ userEnteredValue: { numberValue: 9.5 }, userEnteredFormat: { numberFormat: { type: "NUMBER", pattern: "0.0#" } } }] }], fields: "userEnteredValue,userEnteredFormat.numberFormat" } },
         ],
       },
     });
+  });
+
+  it("never parts joined cells that begin before or above the new week", async () => {
+    const joined = (startRowIndex: number, startColumnIndex: number, endRowIndex: number, endColumnIndex: number): object => ({ sheetId: 77, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex });
+    const g = fakeGoogle([], null, [{ properties: { sheetId: 77, gridProperties: { columnCount: 20 } }, merges: [joined(1, 5, 2, 10), joined(0, 9, 3, 10)] }]);
+    await client(g).write("sheet-b2-2", "THỐNG KÊ BÀI TẬP", [], [{ from: "C2", to: "I2:K2", merge: true }]);
+    expect(JSON.stringify(g.calls())).toContain("mergeCells");
+    expect(JSON.stringify(g.calls())).not.toContain("unmergeCells");
+  });
+
+  it("copies looks and dropdowns first, never a value: makes room to the right, parts what was joined there, joins the header", async () => {
+    const g = fakeGoogle([], null, [{ properties: { sheetId: 0 } }, { properties: { sheetId: 77, gridProperties: { columnCount: 9 } }, merges: [{ sheetId: 77, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 8, endColumnIndex: 9 }, { sheetId: 77, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 2 }] }]);
+    await client(g).write("sheet-b2-2", "THỐNG KÊ BÀI TẬP", [{ a1: "I3", value: 8, like: "C4" }], [{ from: "C1", to: "I1:K1", merge: true }]);
+    const sent = g.calls().filter((c) => c.method === "POST");
+    expect(sent).toHaveLength(1);
+    const paste = (source: object, destination: object): object[] => ["PASTE_FORMAT", "PASTE_DATA_VALIDATION"].map((pasteType) => ({ copyPaste: { source, destination, pasteType } }));
+    expect((sent[0]?.body as { requests: object[] }).requests).toEqual([
+      { appendDimension: { sheetId: 77, dimension: "COLUMNS", length: 2 } },
+      { unmergeCells: { range: cellAt(1, 9) } },
+      ...paste(cellAt(1, 3), cellAt(1, 9, 1, 11)),
+      { mergeCells: { range: cellAt(1, 9, 1, 11), mergeType: "MERGE_ALL" } },
+      ...paste(cellAt(4, 3), cellAt(3, 9)),
+      { updateCells: { range: cellAt(3, 9), rows: [{ values: [{ userEnteredValue: { numberValue: 8 } }] }], fields: "userEnteredValue" } },
+    ]);
   });
 
   it("appends below the last used row with INSERT_ROWS, then formats the numbers", async () => {

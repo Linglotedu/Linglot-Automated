@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { biMessage, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { STAT_KINDS, STAT_NAMES } from "../../src/domain/stats-table.js";
+import type { ClassRecord } from "../../src/domain/classes.js";
+import { linkOf } from "../../src/sheets/client.js";
 import { spanOf } from "../../src/stats.js";
 import { applyEdit } from "./edits.js";
-import { byPersonOf, FEATURE_ID, hhmm, markByPerson, POST_ACTION, postRound, roundOf, settingsOf, statsTimes, statsWeekAt, type Ctx } from "./engine.js";
+import { byPersonOf, FEATURE_ID, hhmm, markByPerson, POST_ACTION, postRound, roundOf, settingsOf, statsTimes, statsWeekAt, writeWeek, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const zWeek = z.string().regex(/^\d{4}-W\d{2}$/u);
@@ -151,6 +153,62 @@ const seenAction = staffTool(defineAction({
   },
 }));
 
+// --- stats.file -----------------------------------------------------------------------------------------------------------
+
+const fileArgs = z.object({ classId: zSaidClass.optional(), week: z.enum(["this", "last"]).default("this"), nonce });
+
+const EMPTY_CELLS = "Ô trống là em chưa thấy nộp hay chưa có kết quả; 'chưa nộp' chỉ được ghi sau khi chốt tuần tối Chủ nhật, và chỉ khi em nhận bài của lớp từ đầu tuần đó. Ô người ta gõ thì giữ nguyên.";
+
+/** Writes one class's week into its file now, and says how the week stands there, or why it is not written. */
+async function fileNow(ctx: Ctx, cls: ClassRecord, which: "this" | "last"): Promise<Record<string, unknown>> {
+  const no = (why: string): Record<string, unknown> => ({ classId: cls.id, ok: false, why });
+  if ((cls.sheetId ?? "") === "") return no("lớp chưa có link file; cần link file và quyền chỉnh sửa cho địa chỉ của em");
+  const mode = ctx.pack.sheets.mode(FEATURE_ID, cls.id);
+  if (mode === "off") return no("việc ghi thống kê vào file đang tắt ở Bảng điều khiển");
+  if (mode === "shadow") return no("em chưa bắt đầu nhận bài của lớp này nên chưa có số liệu để ghi; quản lý cho bắt đầu lớp này thì em tự ghi");
+  const now = ctx.clock.now();
+  const week = which === "last" ? statsWeekAt(now) : isoWeekVn(now);
+  const { table, written } = await writeWeek(ctx, cls, week);
+  if (!table) return no("tuần đó chưa có bài tập nào trong kế hoạch và chưa có bài nộp");
+  if (written === undefined || written.state === "queued") return no("chưa mở được file (Google không trả lời hoặc file chưa chia sẻ quyền chỉnh sửa cho em); khi mở được em tự ghi");
+  if (written.state !== "done") return no("trong tab chưa có tuần đó mà đã có tuần sau, nên em không chèn vào giữa");
+  const { from, to } = spanOf(week);
+  const count = (i: number, states: string[]): number => table.rows.filter((r) => states.includes(r.cells[i]?.state ?? "")).length;
+  return {
+    classId: cls.id, ok: true, tab: ctx.pack.sheets.ownTab(cls.id), link: linkOf(cls.sheetId ?? ""), week: `${from} - ${to}`, students: table.rows.length,
+    work: table.columns.map((k, i) => ({ name: STAT_NAMES[k].vi, marked: count(i, ["mark"]), handedIn: count(i, ["done", "handed", "partial"]), empty: count(i, ["waiting", "none", "missing"]) })),
+    ...(written.unclear.length > 0 ? { sameName: table.rows.filter((r) => written.unclear.includes(r.studentId)).map((r) => r.name), sameNameNote: "các bạn này trùng tên ngắn trong tab nên em để trống, cần ghi đủ họ tên ở cột tên" } : {}),
+  };
+}
+
+const fileAction = defineAction(staffTool({
+  id: "stats.file",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Ghi ngay thống kê bài tập tuần vào tab THỬ NGHIỆM TRỢ GIẢNG trong file lớp, chưa có tuần đó thì tự thêm tuần mới; trả về link và tuần đó đã có gì. Sau đó {{me}} tự ghi tiếp hằng ngày. classId: mã lớp như B2.2, bỏ trống = mọi lớp. week: this, last.",
+    en: "Writes the weekly homework stats into the tab THỬ NGHIỆM TRỢ GIẢNG of the class's file now, adding the week when it is not there; gives the link and how the week stands. I keep it up every day from then on. classId: a class code such as B2.2, empty = every class. week: this, last.",
+  },
+  examples: [{ vi: "mỗi file lớp có sheet thử nghiệm trợ giảng, thống kê tuần này vào đó nhé", en: "put this week's stats into the trial tab of each class file" }, { vi: "copy ra tuần mới trong file B2.2 để thống kê giúp cô", en: "add the new week in the B2.2 file" }],
+  reach: "class",
+  args: fileArgs,
+  permission: ["role:bql", "role:admin", "role:chuyen_mon", "role:gv(own-class)", "role:ta(own-class)"],
+  scope: (a) => a.classId,
+  noConfirm: true,
+  bookkeeping: true,
+  idempotencyKey: (a) => a.nonce,
+  describeVi: (a) => `cập nhật thống kê tuần của ${a.classId === undefined ? "các lớp" : `lớp ${a.classId}`} vào file`,
+  describeEn: (a) => `bring the weekly stats of ${a.classId ?? "every class"} in the class file up to date`,
+  async run(actx, a: z.infer<typeof fileArgs>): Promise<ActionResult> {
+    const ctx = needCtx(actx);
+    const classes = a.classId !== undefined ? [ctx.pack.classes.view(a.classId)] : ctx.pack.classes.list({ status: "active" });
+    if (classes.length === 0) return noClasses(ctx, actx.requester);
+    const done: Record<string, unknown>[] = [];
+    for (const c of classes) done.push(await fileNow(ctx, c, a.week));
+    const note = done.some((x) => x.ok === true) ? { note: EMPTY_CELLS } : {};
+    return { data: a.classId !== undefined ? { ...done[0], ...note } : { classes: done, ...note } };
+  },
+}));
+
 // --- stats.status ---------------------------------------------------------------------------------------------------------
 
 const statusArgs = z.object({ classId: zSaidClass.optional(), nonce });
@@ -214,4 +272,4 @@ export const statusAction = staffTool(defineAction({
   },
 }));
 
-export const weeklyStatsActions: AnyActionDef[] = [postAction, correctAction, seenAction, statusAction];
+export const weeklyStatsActions: AnyActionDef[] = [postAction, correctAction, seenAction, fileAction, statusAction];

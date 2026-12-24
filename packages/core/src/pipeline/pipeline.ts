@@ -61,6 +61,8 @@ type PipelineDeps = {
     mayBeOwnSend?(threadId: string, msgId: string): boolean;
     /** A question sent as him from the dashboard still waits for its answer in this thread. */
     pageQuestionOpen?(threadId: string, since: Date): boolean;
+    /** What people sent as him from the dashboard since then, newest first. */
+    sentFromDashboard?(since: Date): { threadId: string; at: Date; text: string }[];
     /** Is this the last thing he said in the thread? */
     isLastSaid?(threadId: string, msgId: string): boolean;
     /** What features already queued for the thread in answer to the message with this correlation id. */
@@ -135,6 +137,7 @@ const LATE_STAFF_MS = 2 * 3_600_000;
 type Late = { answered: boolean };
 /** How far back the earlier lines of a thread go. */
 const HISTORY_MS = 12 * 3_600_000;
+const DAY_MS = 24 * 3_600_000;
 /** What he is told when a family's message went to a person: he only says so. */
 const PASSED_ON =
   "Việc này người của trung tâm trả lời, không phải em, và em đã báo cô phụ trách rồi. Chỉ nói một hai câu: em nhận được tin, đã báo cô phụ trách, cô sẽ trả lời trực tiếp. Không giải thích, không cãi, không hứa gì thêm.";
@@ -700,6 +703,18 @@ export class Pipeline {
     return true;
   }
 
+  /** What people sent as him from the dashboard in the last day: the management hears of every group, others of this one and the staff's group. */
+  private sentByHand(threadId: string, rank: Rank): string[] {
+    const since = new Date(this.d.clock.now().getTime() - DAY_MS);
+    return (this.d.outbox.sentFromDashboard?.(since) ?? []).flatMap((m) => {
+      const g = this.d.directory.group(m.threadId);
+      if (!g || !(rank === "bql" || rank === "admin" || m.threadId === threadId || g.kind === "staff")) return [];
+      const { hh, mm, d, m: month } = vnParts(m.at);
+      const text = m.text.replace(/\s+/gu, " ").trim();
+      return [`${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")} ${d}/${month}, nhóm "${g.name}": «${text.length > 120 ? `${text.slice(0, 120)}…` : text}»`];
+    });
+  }
+
   /** The situation of one turn, as the model reads it. Names are shown as on Zalo; ids never. */
   private async turnInput(o: Asked, mode: AddressMode, privately: boolean, recorded: () => void, carried: readonly string[] = []): Promise<TurnInput> {
     const { e, cls, rank, persona } = o;
@@ -719,6 +734,7 @@ export class Pipeline {
     };
     const label = (name: string, r: Rank): string => `${name || "(không rõ tên)"}${r === "unknown" ? "" : ` (${ROLE_VI[r]})`}`;
     const waiting = family ? (this.d.outbox.waitingTexts?.(e.threadId, `${FAMILY_ANSWER}:`) ?? []) : [];
+    const byHand = family || o.stranger !== undefined ? [] : this.sentByHand(e.threadId, rank);
     const title = persona.titles[e.senderId];
     const classes = [...new Set(roles.map((r) => r.classId).filter((c): c is string => c !== undefined))];
     const situation = [
@@ -735,6 +751,7 @@ export class Pipeline {
       ...(mode === "family" ? ["Trong nhóm riêng này gia đình hỏi là hỏi trung tâm: em trả lời. Chỉ im lặng khi họ nói với người khác, hoặc tin không cần ai đáp"] : []),
       ...(waiting.length > 0 ? [`Em đã viết cho nhóm này mà CHƯA GỬI. Tin mới không cần gì thêm thì đừng viết nữa (im lặng hay just_like), câu cũ tự gửi. Cần viết thì viết MỘT câu gộp đủ ý cả hai: câu mới thay câu cũ. Câu cũ: ${waiting.map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}`] : []),
       ...(!family && carried.some((t) => t !== "") ? [`Người này nhắn liền mấy tin, em CHƯA làm và chưa trả lời tin trước: ${carried.filter((t) => t !== "").map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}. Đọc chung với tin mới, làm đủ mọi việc trong đó, trả lời MỘT câu`] : []),
+      ...(byHand.length > 0 ? [`Trong một ngày qua, ban quản lý tự viết và gửi các tin này bằng tài khoản của em, từ Bảng điều khiển (không phải em gửi nhầm; ai hỏi thì nói vậy): ${byHand.join("; ")}`] : []),
       ...(mode === "followup" ? ["Người này vừa nói chuyện với em, nên thường là họ nói tiếp với em"] : []),
       `Trả lời bằng: ${o.lang === "en" ? "tiếng Anh" : "tiếng Việt"}`,
     ];

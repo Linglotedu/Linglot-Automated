@@ -80,10 +80,21 @@ describe("which tabs Vinh may write", () => {
     expect(fake.writes).toEqual([]);
   });
 
-  it("never reads or writes the teachers' own trial tab", async () => {
-    (fake.sheets[SHEET] as Record<string, string[][]>)["THỬ NGHIỆM TRỢ GIẢNG"] = [["x"]];
-    expect(await sheets.readTab("B2.2", "thu nghiem")).toBeUndefined();
-    expect(sheets.mayWrite("B2.2", "THỬ NGHIỆM TRỢ GIẢNG")).toBe(false);
+  it("takes Vinh's own tab for a teachers' tab only when it is asked for by name; colours go nowhere else", async () => {
+    policy = { ownTab: "THỐNG KÊ CỦA VINH", writePeopleTabs: true };
+    const tabs = fake.sheets[SHEET] as Record<string, string[][]>;
+    fake.sheets[SHEET] = { "THỐNG KÊ CỦA VINH": [["x"]], ...tabs };
+    expect((await sheets.readTab("B2.2", "thong ke"))?.title).toBe("THỐNG KÊ BÀI TẬP");
+    expect((await sheets.readTab("B2.2", "thong ke cua vinh"))?.title).toBe("THỐNG KÊ CỦA VINH");
+    const looks = [{ from: "A1", to: "J1:K1", merge: true as const }];
+    await sheets.writeCells("B2.2", "thong ke bai tap", [{ a1: "J1", value: "y", like: "A1" }], { ...auto, looks });
+    expect(fake.looks).toEqual([]);
+    await sheets.writeCells("B2.2", "THỐNG KÊ CỦA VINH", [{ a1: "J1", value: "y" }], { ...auto, looks: [...looks, { from: "A1", to: "A1:B1" }] });
+    expect(fake.looks).toEqual([{ ...looks[0], tab: "THỐNG KÊ CỦA VINH" }]);
+    // When he last wrote it, by its label: what he tells people who ask.
+    await sheets.writeCells("B2.2", "THỐNG KÊ CỦA VINH", [{ a1: "J2", value: "z" }], { ...auto, label: "stats:2026-W52" });
+    expect(sheets.writtenAt("B2.2", ["stats:2026-W52", "stats-week:2026-12-21"])).toEqual(t.clock.now());
+    expect(sheets.writtenAt("B2.2", ["stats:2026-W51"])).toBeUndefined();
   });
 });
 
@@ -288,8 +299,7 @@ describe("ClassSheets.writeCells, readTabs and a block in another column", () =>
     expect((await sheets.writeCells("B2.2", tab, [{ a1: "H3", value: 9 }], auto)).state).toBe("skipped");
   });
 
-  it("reads several tabs at once and never the teachers' trial tab", async () => {
-    (fake.sheets[SHEET] as Record<string, string[][]>)["THỬ NGHIỆM TRỢ GIẢNG"] = [["x"]];
+  it("reads several tabs at once", async () => {
     const tabs = await sheets.readTabs("B2.2", ["ke hoach", "thu nghiem", "VINH"]);
     expect([...(tabs?.keys() ?? [])]).toEqual(["ke hoach"]);
     expect(await sheets.readTabs("B1.7", ["ke hoach"])).toBeUndefined();

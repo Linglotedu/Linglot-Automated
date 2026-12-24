@@ -325,6 +325,14 @@ export class Outbox {
     return row?.feature === "core-admin" && ((JSON.parse(row.message_json) as { text?: string }).text ?? "").trimEnd().endsWith("?");
   }
 
+  /** What people sent as him from the dashboard since then, newest first, at most five. */
+  sentFromDashboard(since: Date): { threadId: string; at: Date; text: string }[] {
+    const rows = this.db
+      .prepare("SELECT thread_id, sent_at, message_json FROM outbox WHERE feature = 'core-admin' AND state = 'sent' AND purpose = 'message' AND sent_at >= ? ORDER BY sent_at DESC, seq DESC LIMIT 5")
+      .all(since.toISOString()) as { thread_id: string; sent_at: string; message_json: string }[];
+    return rows.map((r) => ({ threadId: r.thread_id, at: new Date(r.sent_at), text: (JSON.parse(r.message_json) as { text?: string }).text ?? "" }));
+  }
+
   /** What features have already queued for this thread in answer to the message being processed. */
   saidFor(correlationId: string, threadId: string): string[] {
     const rows = this.db

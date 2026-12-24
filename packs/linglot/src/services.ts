@@ -313,6 +313,12 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   };
   const askedInTrial = (f: string, classId?: string): boolean => isAsked(f) && setMode(f, classId) === "shadow";
   const modeOf = (f: string, classId?: string): Mode => (askedInTrial(f, classId) ? "auto" : setMode(f, classId));
+  /**
+   * The weekly statistics in a class's file (setting `weekly-stats.writeOwnTab`) follow the homework he takes in there, not the Monday
+   * posts, which may still be drafts: the figures are true wherever he receives the work.
+   */
+  const sheetModeOf = (f: string, classId?: string): Mode =>
+    f !== "weekly-stats" ? modeOf(f, classId) : platform.modes.get(f) === "off" || !platform.settings.effective<{ writeOwnTab: boolean }>(f, classId).writeOwnTab ? "off" : modeOf("submissions", classId);
   const startDeps = { modes: platform.modes, settings: platform.settings, directory: platform.directory, withdraw: (features: string[]) => platform.outbox.cancelFeatures(features, "paused: back to drafts") };
   const notebook = new Notebook({
     db: platform.db, clock: platform.clock, directory: platform.directory, settings: platform.settings, classes, calendar, students, families, people, pinned: platform.pinned,
@@ -349,7 +355,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     exams: new ExamStore({ db: platform.db, clock: platform.clock }),
     sheetProblems: new SheetProblems({ db: platform.db, clock: platform.clock }),
     askOperations: (q) => operations.ask(q),
-    sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf, policy: (classId) => sheetPolicyOf(platform, classId) }),
+    sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: sheetModeOf, policy: (classId) => sheetPolicyOf(platform, classId) }),
     steps: { skippedSince: (d) => reads.skippedSince(d) },
     statsState: (classId, isoWeek) => reads.statsStateOf(classId, isoWeek),
     familiesWaiting: () => reads.familiesWaiting(),

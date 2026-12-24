@@ -9,6 +9,7 @@ import { StepLedger } from "../../src/domain/steps.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
+import type { StatsWritten } from "../../src/sheets/stats-tab.js";
 import { drawTable, loadTable, spanOf, writeTable } from "../../src/stats.js";
 import { tellTeachers, type TellTeachers } from "../../src/teachers.js";
 import { pickBest } from "./notebook.js";
@@ -376,6 +377,8 @@ function closeStep(ctx: Ctx, cls: ClassRecord, set: WeeklyStatsSettings, now: Da
     if (ledger.claim(key, { dueAt, until, now }) !== "run") continue;
     try {
       if (row.status === "posted") ctx.pack.weeks.upsert(cls.id, week, { status: "closed" }, FEATURE_ID);
+      // Now what was not handed in is certain, and is written too.
+      writeSoon(ctx, cls.id, week);
       ctx.pack.emit("week.closed", { classId: cls.id, isoWeek: week, at: now });
       ledger.finish(key, "done");
     } catch (err) {
@@ -564,20 +567,51 @@ function tellOperations(ctx: Ctx, week: string, late: Late[]): void {
   ctx.pack.askOperations({ key: `${FEATURE_ID}:late:${week}:${first.classId}`, feature: FEATURE_ID, text });
 }
 
-/** Marks that came in since: each class's week is written into its file again, a few classes a minute. */
-async function writeMarks(ctx: Ctx): Promise<void> {
+// --- the class's file ---------------------------------------------------------------------------------------------------------
+
+/** Something about this week changed: it is written into the class's file at the next tick. */
+export const writeSoon = (ctx: Ctx, classId: string, week: string): void =>
+  void ctx.db.prepare("INSERT INTO f_weekly_stats_dirty (class_id, iso_week, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(classId, week, ctx.clock.now().toISOString());
+
+/** He writes this class's statistics into its file: it has one, and he takes in the class's homework. */
+const keepsFile = (ctx: Ctx, cls: ClassRecord): boolean => (cls.sheetId ?? "") !== "" && !["off", "shadow"].includes(ctx.pack.sheets.mode(FEATURE_ID, cls.id));
+
+/** From Monday morning the new week stands in the file, ready to be filled: once per class and week. */
+function newWeekStep(ctx: Ctx, cls: ClassRecord, set: WeeklyStatsSettings, now: Date): void {
+  const week = isoWeekVn(now);
+  const window = { dueAt: atTime(mondayOfIsoWeek(week), set.draftAt), until: closesAt(set, week), now };
+  const key = `file-week:${cls.id}:${week}`;
+  if (now.getTime() >= window.until.getTime() || !keepsFile(ctx, cls) || ledgerOf(ctx).claim(key, window) !== "run") return;
+  writeSoon(ctx, cls.id, week);
+  ledgerOf(ctx).finish(key, "done");
+}
+
+/**
+ * Writes a class's week into Vinh's tab of its file as it stands now. "Not handed in" is written only once the week is closed, and
+ * only when he took in the class's homework from the start of that week: what came before he never saw.
+ */
+export async function writeWeek(ctx: Ctx, cls: ClassRecord, week: string): Promise<{ table?: StatsTable; written?: StatsWritten | undefined }> {
+  const set = settingsOf(ctx, cls.id);
+  const closed = ctx.clock.now().getTime() >= closesAt(set, week).getTime();
+  const first = ctx.pack.submissions.firstOf(cls.id);
+  const sawAll = first !== undefined && first.getTime() < atTime(addDays(mondayOfIsoWeek(week), 1), "00:00").getTime();
+  const table = await loadTable(ctx, cls.id, week, { final: closed, kinds: set.kinds, staffOnly: true });
+  return table ? { table, written: await writeTable(ctx, cls, week, table, closed && sawAll) } : {};
+}
+
+/** What came in since: each class's week is written into its file again, a few classes a minute. */
+async function writeFiles(ctx: Ctx): Promise<void> {
   const rows = ctx.db.prepare("SELECT class_id, iso_week FROM f_weekly_stats_dirty ORDER BY at LIMIT 4").all() as { class_id: string; iso_week: string }[];
   const now = ctx.clock.now();
   for (const r of rows) {
     ctx.db.prepare("DELETE FROM f_weekly_stats_dirty WHERE class_id = ? AND iso_week = ?").run(r.class_id, r.iso_week);
     const cls = ctx.pack.classes.get(r.class_id);
-    if (cls?.status !== "active" || (cls.sheetId ?? "") === "" || r.iso_week < statsWeekAt(now)) continue;
-    const table = await loadTable(ctx, cls.id, r.iso_week, { final: false, kinds: settingsOf(ctx, cls.id).kinds, staffOnly: true });
-    if (table) await writeTable(ctx, cls, r.iso_week, table, false);
+    if (cls?.status !== "active" || !keepsFile(ctx, cls) || r.iso_week < statsWeekAt(now)) continue;
+    await writeWeek(ctx, cls, r.iso_week);
   }
 }
 
-/** Once a minute, class by class: the Sunday close, then last week's table from Monday 09:00 on, and new marks into the files. */
+/** Once a minute, class by class: the Sunday close, then last week's table from Monday 09:00 on, and what came in into the files. */
 export async function tick(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off") return;
   const now = ctx.clock.now();
@@ -588,6 +622,7 @@ export async function tick(ctx: Ctx): Promise<void> {
     const t = statsTimes(set, week);
     try {
       closeStep(ctx, cls, set, now);
+      newWeekStep(ctx, cls, set, now);
       if (now.getTime() >= t.end.getTime()) closeTasks(ctx, cls.id, week);
       else if (now.getTime() >= t.draftAt.getTime()) {
         const l = await mondayStep(ctx, cls, week, set, now);
@@ -598,5 +633,5 @@ export async function tick(ctx: Ctx): Promise<void> {
     }
   }
   tellOperations(ctx, week, late);
-  await writeMarks(ctx);
+  await writeFiles(ctx);
 }

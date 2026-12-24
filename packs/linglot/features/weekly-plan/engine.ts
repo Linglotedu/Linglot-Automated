@@ -42,5 +42,3 @@ export const thisMonday = (now: Date): string => addDays(vnDay(now), 1 - vnParts
 export const ddmmOf = (date: string): string => `${date.slice(8)}/${date.slice(5, 7)}`;
 /** A cell on one line, for a message. */
 export const oneLine = (text: string): string => text.split(/\s*\n\s*/u).filter((l) => l !== "").join("; ");
-/** The link people open the class's file with. */
-export const linkOf = (sheetId: string): string => `https://docs.google.com/spreadsheets/d/${sheetId}/edit`;

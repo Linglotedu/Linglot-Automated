@@ -124,7 +124,7 @@ describe("who left and who joined", () => {
 });
 
 describe("a cell of the file", () => {
-  it("is changed when the management asks and put back again; never a formula, the teachers' trial tab or for a teacher", async () => {
+  it("is changed when the management asks and put back again; never a formula or for a teacher", async () => {
     const { sheets, run } = await start();
     const at = (): string | undefined => (sheets.sheets.s1?.[LIST] as string[][])[3]?.[3];
     const out = await run("sheet.edit", { tab: "danh sách", cells: [{ cell: "d4", value: "ok" }, { cell: "C9", value: "5" }] });
@@ -133,9 +133,7 @@ describe("a cell of the file", () => {
     expect(at()).toBe("ok");
     await run("sheet.edit", { undo: true });
     expect(at()).toBe("no");
-    expect((await run("sheet.edit", { tab: "THỬ NGHIỆM TRỢ GIẢNG", cells: [{ cell: "A1", value: "y" }] })).result?.data).toMatchObject({ ok: false });
     await run("sheet.edit", { tab: "danh sách", cells: [{ cell: "D4", value: "ok" }] }, "gv");
     expect(at()).toBe("no");
-    expect(sheets.sheets.s1?.["THỬ NGHIỆM TRỢ GIẢNG"]).toEqual([["x"]]);
   });
 });

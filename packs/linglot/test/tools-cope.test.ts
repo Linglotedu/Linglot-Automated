@@ -105,6 +105,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "sheet.open": { classId: "IE8" },
   "student.open": { classId: "IE8", student: "An" },
   "stats.correct": { classId: "IE8", student: "An", kind: "workbook", value: "9" },
+  "stats.file": {},
   "stats.seen": { classId: "IE8" },
   "stats.status": { classId: "IE8" },
   "student.absent": { classId: "IE8", student: "An", text: "bạn An lớp chị ốm nghỉ tối nay" },

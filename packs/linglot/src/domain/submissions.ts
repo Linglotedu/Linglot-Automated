@@ -219,6 +219,12 @@ export class SubmissionStore {
     return r ? this.read(r) : undefined;
   }
 
+  /** When this class's first homework reached him; what was handed in before that he never saw. */
+  firstOf(classId: string): Date | undefined {
+    const r = this.db.prepare("SELECT MIN(received_at) AS at FROM p_linglot_submissions WHERE class_id = ?").get(classId) as { at: string | null };
+    return r.at === null ? undefined : new Date(r.at);
+  }
+
   /** The submissions that count in a class's week, oldest first. `closed`: also those received after the week closed. */
   forWeek(classId: string, isoWeek: string, o: { closed?: boolean } = {}): Submission[] {
     const rows = this.db.prepare("SELECT * FROM p_linglot_submissions WHERE class_id = ? AND for_week = ? ORDER BY received_at, rowid").all(classId, isoWeek) as SubmissionRow[];

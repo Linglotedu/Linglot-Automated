@@ -30,14 +30,14 @@ classes-timetable:
   cycleLength: 24
   newCycleLength: 26
   newCycleFrom: "2026-12-01"
-  ownTab: "VINH"
+  ownTab: "THỬ NGHIỆM TRỢ GIẢNG"
   writePeopleTabs: true
   _source:
     generateAt: "Điều 10.1"
     cycleLength: "BS-1 (§12): thi cuối kỳ ở buổi 24, thu tiền từ buổi 23; mỗi lớp đặt số riêng được"
     newCycleLength: "Cô Hà, 21/12/2026: thiết kế mới 26 buổi một giai đoạn cho khóa mở từ 01/12/2026; khóa cũ giữ 24; IELTS không theo"
     newCycleFrom: "Cô Hà, 21/12/2026"
-    ownTab: "Tab riêng của Vinh, dùng khi file chưa có tab KẾ HOẠCH"
+    ownTab: "Trung tâm, 24/12/2026: mỗi file lớp có sẵn tab này để Vinh thống kê; cũng là chỗ chép kế hoạch khi file chưa có tab KẾ HOẠCH"
     writePeopleTabs: "Chủ trung tâm, 21/12/2026: ghi được vào tab của giáo viên từ đầu, không đè lên ô người ta đã gõ"
 
 staff:
@@ -172,6 +172,7 @@ weekly-stats:
   until: "22:00"
   hourlyMinutes: 60
   kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true }
+  writeOwnTab: true
   notes: true
   bestNotebook: true
   notebookReads: 12
@@ -184,6 +185,7 @@ weekly-stats:
     until: "BS-1 (§10, §14): duyệt muộn thì đăng ngay khi có người duyệt, trong ngày thứ 2"
     hourlyMinutes: "BS-1 (§10, §12): từ 11h thứ 2 cứ 1 giờ nhắc 1 lần đến khi thấy thống kê trên nhóm chính"
     kinds: "BS-1 (§10): các cột của bảng"
+    writeOwnTab: "Trung tâm, 24/12/2026: Vinh thống kê vào tab THỬ NGHIỆM TRỢ GIẢNG của từng file, tự thêm tuần mới"
     notes: "BS-1 (§5, §6): 11h thứ 2 nhắn nhẹ nhàng các em cần nhắc trong nhóm riêng"
     bestNotebook: "BS-1 (§9): mỗi tuần khen một quyển vở đẹp nhất cùng thống kê"
     notebookReads: "Giới hạn chi phí AI xem ảnh"

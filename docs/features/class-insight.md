@@ -24,7 +24,7 @@ Hồ sơ lớp đang nói tới được mở sẵn (`class.open`, `student.open
   tạm dừng nhắc hay được gia hạn không tính thiếu. Chỉ nêu sự việc, không nhận xét.
 - `staff.remind` nhắc thống kê chờ duyệt và tin phụ huynh chờ trả lời (không gồm kế hoạch tuần); đọc lại câu sẽ gửi, chờ đồng ý. Cùng
   một việc chỉ nhắc một lần một ngày.
-- `sheet.edit` (sửa ô trong file lớp): chỉ ban quản lý; không ghi đè công thức, không đụng tab "THỬ NGHIỆM TRỢ GIẢNG", trả lại được.
+- `sheet.edit` (sửa ô trong file lớp): chỉ ban quản lý; không ghi đè công thức, trả lại được.
 - `zalo.unsend` chỉ thu hồi tin của chính Vinh, trong hạn của Zalo; giáo viên, trợ giảng chỉ ở nhóm lớp mình.
 
 ## Cài đặt

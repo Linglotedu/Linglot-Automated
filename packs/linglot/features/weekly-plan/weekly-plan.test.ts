@@ -11,6 +11,7 @@ const GV = "gv-lan";
 const MAIN = "g-main";
 const TEACHERS = "g-teachers";
 const SHEET = "sheet-1";
+const OWN = "THỬ NGHIỆM TRỢ GIẢNG";
 const W52 = "2026-W52";
 const W53 = "2026-W53";
 
@@ -163,19 +164,19 @@ describe("weekly-plan: the new week on Sunday", () => {
   it("copies the last week into Vinh's own tab, tells the teacher group, and follows what they change there", async () => {
     await start({ at: vnDate(2026, 12, 27, 7, 30) });
     await until(27, 8, 12);
-    expect(tab("VINH")).toEqual([
+    expect(tab(OWN)).toEqual([
       ["KẾ HOẠCH TUẦN 13 LỚP B1.9 (28/12 - 03/01)"], ["Ngày", "Nhiệm vụ HS"], ["Thứ 2", "Nộp Shadowing"], ["Thứ 3", "HỌC BUỔI 13 lúc 20h\nNhận BT Workbook 13 + Nộp vở ghi"], ["Thứ 4", ""], ["Thứ 5", "Nạp BT wb"], ["Thứ 6", "Nộp TAK12"], ["Thứ 7", ""], ["CN", ""],
     ]);
     expect(tab()).toEqual([...w51, ...w52]);
     const msg = said();
     expect(msg).toHaveLength(1);
     expect(msg[0]).toBe(
-      "Thầy cô ơi, em lên kế hoạch tuần 28/12 - 03/01 cho lớp B1.9 rồi ạ: buổi 13 Thứ 3 (29/12) lúc 20:00. Tuần này có Tết Dương lịch (01/01), lớp có nghỉ hôm nào không ạ?\nThầy cô xem ở tab VINH, cần đổi gì thì sửa thẳng trong đó, em làm theo bản đã sửa:\nhttps://docs.google.com/spreadsheets/d/sheet-1/edit\nThầy cô đăng lên nhóm chính trước 13:30 giúp em nhé.",
+      "Thầy cô ơi, em lên kế hoạch tuần 28/12 - 03/01 cho lớp B1.9 rồi ạ: buổi 13 Thứ 3 (29/12) lúc 20:00. Tuần này có Tết Dương lịch (01/01), lớp có nghỉ hôm nào không ạ?\nThầy cô xem ở tab THỬ NGHIỆM TRỢ GIẢNG, cần đổi gì thì sửa thẳng trong đó, em làm theo bản đã sửa:\nhttps://docs.google.com/spreadsheets/d/sheet-1/edit\nThầy cô đăng lên nhóm chính trước 13:30 giúp em nhé.",
     );
     expect(t.channel.sent.find((m) => m.threadId === TEACHERS)?.mentionIds).toEqual([GV]);
     expect(homework(W53)).toHaveLength(4);
-    (tab("VINH")[6] as string[])[1] = "Nghỉ Tết";
-    (tab("VINH")[3] as string[])[1] = "HỌC BUỔI 13 lúc 19h";
+    (tab(OWN)[6] as string[])[1] = "Nghỉ Tết";
+    (tab(OWN)[3] as string[])[1] = "HỌC BUỔI 13 lúc 19h";
     await until(27, 8, 45);
     expect(homework(W53)).toEqual(["Shadowing 12-28T23:59", "Workbook 12-31T23:59"]);
     expect(lessons()).toContain("2026-12-29-1900 13");

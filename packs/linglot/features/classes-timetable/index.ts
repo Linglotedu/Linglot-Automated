@@ -32,7 +32,7 @@ export const classesTimetable = defineFeature({
     fields: {
       generateAt: { labelVi: "Giờ lập lịch các buổi học mỗi đêm", labelEn: "Time the coming sessions are laid out each night", edit: "page" },
       ownTab: { labelVi: "Tên tab riêng của Vinh trong file theo dõi của lớp", labelEn: "Name of Vinh's own tab in a class's file", edit: "page" },
-      writePeopleTabs: { labelVi: "Cho Vinh ghi vào các tab của giáo viên trong file lớp (thống kê, KẾ HOẠCH); không đè lên ô người ta đã gõ", labelEn: "Let Vinh write in the teachers' tabs of the class's file (statistics, KẾ HOẠCH)", edit: "confirm" },
+      writePeopleTabs: { labelVi: "Cho Vinh ghi vào các tab của giáo viên trong file lớp (KẾ HOẠCH, danh sách); không đè lên ô người ta đã gõ", labelEn: "Let Vinh write in the teachers' tabs of the class's file (KẾ HOẠCH, the student list)", edit: "confirm" },
     },
   },
   actions: timetableActions,

@@ -1,12 +1,13 @@
 # Thống kê bài tập tuần / Weekly stats (weekly-stats)
 
-Vinh chốt bài tập tuần, lập bảng điểm, cho thầy cô xem rồi đăng lên nhóm chính.
+Vinh ghi thống kê bài tập tuần vào file lớp, chốt tuần, lập bảng điểm, cho thầy cô xem rồi đăng lên nhóm chính.
 
 Quy định: BS-1 §5, §6, §9–§11, §14; Điều 14.4, 19 b; Quy trình trợ giảng 7, 8.
 
 ## Khi nào chạy
 
-- Chủ nhật 20:00: chốt tuần.
+- Hằng ngày: có bài nộp hay có điểm là ghi vào file lớp. Sáng thứ 2 (09:00) thêm tuần mới.
+- Chủ nhật 20:00: chốt tuần, ghi "Chưa nộp" vào file.
 - Thứ 2 09:00: bảng đủ điểm được gửi vào nhóm giáo viên và nhóm vận hành. Còn bài chưa chấm thì nhắc giáo viên (kèm lưu ý trừ lương).
 - Thứ 2 11:00: đăng bảng. Bảng xong muộn thì đăng 30 phút sau khi cho xem, đến 22:00.
 - Từ 11:00, còn chưa chấm thì nhắc mỗi giờ, báo nhóm vận hành và ghi vào [sổ vi phạm](lapses-ledger.md). Thôi nhắc từ thứ 6.
@@ -18,6 +19,15 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 - "sửa Workbook của An lớp B2.2 thành 8,6" (change the score); "sửa: bỏ khen vở".
 - "thống kê B2.2 đăng rồi" (already posted).
 - "thống kê B2.2 đăng chưa" (was it posted).
+- "thống kê tuần này vào file lớp B2.2" (write the week into the file now); không nói lớp là mọi lớp.
+
+## Trong file lớp
+
+- Chỉ ghi vào tab riêng của Vinh ([`ownTab`](classes-timetable.md#cài-đặt)); tab của thầy cô chỉ đọc. Ô có người gõ thì giữ nguyên.
+- Tuần mới theo đúng kiểu tuần trước trong tab: cột, màu, ô chọn, chữ lớp quen dùng ("Done", "Đã làm đầy đủ"), số tuần đếm tiếp.
+- Ô trống là chưa thấy nộp hoặc chưa có điểm. "Chưa nộp" chỉ ghi khi Vinh nhận bài của lớp từ đầu tuần đó.
+- Hai bạn trùng tên ngắn: nhận ra nhờ tên đầy đủ cùng dòng ở tab của thầy cô; vẫn không rõ thì để trống và nói tên.
+- Chạy với lớp đang cho Vinh [nhận bài](submissions.md), kể cả khi việc đăng bảng còn ở "nháp".
 
 ## Lưu ý
 
@@ -37,6 +47,7 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 | `draftAt` / `postAt` / `until` | 09:00 / 11:00 / 22:00 | Lịch thứ 2 |
 | `hourlyMinutes` | 60 | Nhắc lại khi chưa chấm |
 | `kinds` | 7 loại bật | Cột của bảng |
+| `writeOwnTab` | true | Ghi vào file lớp |
 | `notes` | true | Tin riêng cho bạn còn thiếu |
 | `bestNotebook` | true | Kèm vở đẹp nhất |
 | `notebookReads` / `notebookRestWeeks` | 12 / 4 | Số vở xem; số tuần không chọn lại |

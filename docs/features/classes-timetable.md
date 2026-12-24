@@ -35,5 +35,5 @@ Ban quản lý đổi được mọi thứ; giáo viên hủy, dời buổi lớ
 | `defaultDurationMin` | 105 | Phút một buổi khi không nói |
 | `cycleLength` | 24 | Số buổi một khóa |
 | `newCycleLength`, `newCycleFrom` | 26, 2026-12-01 | Khóa mở từ ngày này (trừ IELTS) |
-| `ownTab` | VINH | Tab riêng của Vinh trong file lớp |
+| `ownTab` | THỬ NGHIỆM TRỢ GIẢNG | Tab riêng của Vinh trong file lớp |
 | `writePeopleTabs` | bật | Ghi vào tab của giáo viên, không đè ô đã gõ |

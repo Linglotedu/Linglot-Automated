@@ -26,6 +26,8 @@ export const weeklyStatsSettingsSchema = z.object({
     workbook_fix: z.boolean(),
     writing_fix: z.boolean(),
   }),
+  /** The week's results go into Vinh's own tab of the class's file as they come, also while the posts are drafts. */
+  writeOwnTab: z.boolean(),
   /** With the post, a gentle private message to each child who still lacks something. */
   notes: z.boolean(),
   /** The week's best notebook goes with the post, with its picture. */
@@ -47,6 +49,7 @@ export const WEEKLY_STATS_DEFAULTS: WeeklyStatsSettings = {
   until: "22:00",
   hourlyMinutes: 60,
   kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true },
+  writeOwnTab: true,
   notes: true,
   bestNotebook: true,
   notebookReads: 12,

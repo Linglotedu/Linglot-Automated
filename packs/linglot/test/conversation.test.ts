@@ -579,6 +579,29 @@ describe("when he speaks", () => {
     expect(t.ai.calls.at(-1)!.input.text).toMatch(/IE8[\s\S]*28/u);
   }, 90_000);
 
+  it("knows what somebody sent as him from the dashboard, so he never calls it his mistake; a teacher hears only of the staff's group", async () => {
+    const t = await start();
+    const s = t.bot.services;
+    s.directory.upsertGroup({ zaloId: "g-staff", name: "GV toàn trung tâm", memberCount: 9 });
+    s.directory.classifyGroup("g-staff", { kind: "staff", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    for (const [threadId, text] of [["g-staff", "Từ giờ sách mới gửi cho Tri nhé"], [MAIN, "Mai lớp nghỉ nhé"]] as const) {
+      s.outbox.enqueue({ threadId, threadKind: "group", text }, { priority: 1, idempotencyKey: `page:${threadId}`, feature: "core-admin", correlationId: "page", cleared: "core-admin", reader: { audience: "staff" } });
+    }
+    await t.flush();
+    t.ai.reply(hears(/./), says("Dạ tin đó ban quản lý nhờ em đăng ạ."));
+    await t.say(CONTROL, BQL, "Vinh ơi sao lại nhắn lên nhóm giáo viên thế");
+    await t.flush();
+    const asked = t.ai.calls.at(-1)?.input.text ?? "";
+    expect(asked).toContain("ban quản lý tự viết và gửi các tin này");
+    expect(asked).toContain('nhóm "GV toàn trung tâm": «Từ giờ sách mới gửi cho Tri nhé»');
+    expect(asked).toContain("«Mai lớp nghỉ nhé»");
+    s.directory.grantRole("gv-an", "gv", { classId: "B1.2" });
+    await t.say("gv-an", "gv-an", "Vinh ơi hôm nay có gì mới không", DM);
+    await t.flush();
+    expect(t.ai.calls.at(-1)?.input.text).toContain("«Từ giờ sách mới gửi cho Tri nhé»");
+    expect(t.ai.calls.at(-1)?.input.text).not.toContain("«Mai lớp nghỉ nhé»");
+  });
+
   it("hears the untagged answer to a question sent as him from the dashboard, hours later", async () => {
     const t = await start();
     t.ai.reply((i) => isTurn(i) && (i.text ?? "").includes("một khóa bao nhiêu buổi vậy cô?"), says("Dạ vâng, em cảm ơn cô ạ."));

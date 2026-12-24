@@ -5,7 +5,7 @@ import { isStatKind } from "../../src/domain/stats-table.js";
 import { DEFAULT_THRESHOLDS, matchStudent, type RosterName } from "../../src/matching.js";
 import { saysStats, showsResults, staffPostOf } from "../../src/stats.js";
 import { applyEdit, CLS, parseEdit, waitingRound } from "./edits.js";
-import { atTime, byPersonOf, FEATURE_ID, lookAgain, markByPerson, modeOf, onPostSent, POST_KEY_PREFIX, settingsOf, statsDay, statsTimes, statsWeekAt, type Ctx } from "./engine.js";
+import { atTime, byPersonOf, FEATURE_ID, lookAgain, markByPerson, modeOf, onPostSent, POST_KEY_PREFIX, settingsOf, statsDay, statsTimes, statsWeekAt, writeSoon, type Ctx } from "./engine.js";
 
 // --- a table somebody posted ---------------------------------------------------------------------------------------------------
 
@@ -218,7 +218,7 @@ export async function readNotes(ctx: Ctx): Promise<void> {
 /** A mark was stored or changed: the class's file is written again, and a table waiting for marks is looked at again. */
 export function onScore(ctx: Ctx, e: LinglotEvents["score.recorded"]): void {
   if (modeOf(ctx) === "off" || !isStatKind(e.kind)) return;
-  ctx.db.prepare("INSERT INTO f_weekly_stats_dirty (class_id, iso_week, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(e.classId, e.isoWeek, ctx.clock.now().toISOString());
+  writeSoon(ctx, e.classId, e.isoWeek);
   lookAgain(ctx, e.classId, e.isoWeek);
 }
 
@@ -238,6 +238,9 @@ export const weeklyStatsObservers: Observer[] = [
   observer("stats-sent", "send.done", (ctx, e: { outboxId: string }) => onPostSent(ctx, e.outboxId)),
   observer("stats-late", "send.late", onSendLate),
   observer("stats-score", "score.recorded", onScore),
+  observer("stats-handed-in", "submission.recorded", (ctx, e: LinglotEvents["submission.recorded"]) => {
+    if (modeOf(ctx) !== "off") writeSoon(ctx, e.classId, e.isoWeek);
+  }),
   observer("stats-edit", "message.received", onEditMessage, (e) => e.kind === "message" && typeof e.text === "string"),
   observer("stats-by-person", "message.received", onGroupPost, (e) => e.kind === "message" && e.threadKind === "group"),
 ];

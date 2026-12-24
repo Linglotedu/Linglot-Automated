@@ -23,7 +23,8 @@ const KIND_FIELD = (vi: string, en: string) => ({ labelVi: `Cột ${vi} trong th
  * from the marks Vinh has and what the teachers wrote in the class's file: complete, its picture is shown to the class's teachers and
  * the operations group, and is posted at 11:00 with a comment, the best students and the best notebook; the children
  * who lack something get a gentle private note. Work left unmarked is asked for at 09:00, and from 11:00 every hour until
- * the table is seen in the main group. Marks are written into the class's file as they come in.
+ * the table is seen in the main group. Hand-ins and marks go into Vinh's own tab of the class's file as they come
+ * (`writeOwnTab`), also while the posts are drafts; he makes each new week there himself.
  */
 export const weeklyStats = defineFeature({
   id: FEATURE_ID,
@@ -53,6 +54,7 @@ export const weeklyStats = defineFeature({
       "kinds.notebook": KIND_FIELD("Vở ghi", "Notebook"),
       "kinds.workbook_fix": KIND_FIELD("Vở chữa Workbook", "Workbook corrections"),
       "kinds.writing_fix": KIND_FIELD("Vở chữa bài viết", "Writing corrections"),
+      writeOwnTab: { labelVi: "Ghi thống kê vào tab riêng của Vinh trong file lớp, tự thêm tuần mới (kể cả khi bài đăng thứ 2 còn là bản nháp)", labelEn: "Write the stats into Vinh's own tab of the class's file, adding each new week (also while the Monday post is a draft)", edit: "page" },
       notes: { labelVi: "Khi đăng thống kê, nhắn riêng nhẹ nhàng các em còn thiếu bài", labelEn: "When the stats are posted, send a gentle private note to each child who lacks something", edit: "page" },
       bestNotebook: { labelVi: "Khen quyển vở đẹp nhất tuần kèm ảnh (thầy cô xem ảnh trước)", labelEn: "Praise the week's best notebook with its picture (the teachers see it first)", edit: "page" },
       notebookReads: { labelVi: "Số quyển vở tối đa AI xem mỗi tuần để chọn quyển đẹp nhất", labelEn: "Most notebooks the AI looks at each week to choose the best", edit: "page" },

@@ -10,7 +10,7 @@ import { mondayOfIsoWeek } from "./domain/weeks.js";
 import { resolveName } from "./matching.js";
 import { renderTable } from "./media/table-image.js";
 import type { LinglotServices } from "./services.js";
-import { statsTab, type StatsTabDeps } from "./sheets/stats-tab.js";
+import { statsTab, type StatsTabDeps, type StatsWritten } from "./sheets/stats-tab.js";
 
 /* What the Friday table and the Monday table share: the week's data, the picture, and seeing that a person posted a table. */
 
@@ -62,13 +62,14 @@ function keepMarks(ctx: Ctx, classId: string, week: string, file: FileWeek): voi
   }
 }
 
-/** Writes the week's table into the class's file. Never throws: the file is a copy, and the next change writes it again. */
-export async function writeTable(ctx: Ctx, cls: ClassRecord, week: string, table: StatsTable, final: boolean): Promise<void> {
-  if ((cls.sheetId ?? "") === "") return;
+/** Writes the week's table into Vinh's own tab of the class's file. Never throws: the file is a copy, and the next change writes it again. Undefined when Google could not be reached. */
+export async function writeTable(ctx: Ctx, cls: ClassRecord, week: string, table: StatsTable, final: boolean): Promise<StatsWritten | undefined> {
+  if ((cls.sheetId ?? "") === "") return { state: "skipped", unclear: [] };
   try {
-    await statsTab.write(depsOf(ctx, cls.id), cls, week, table, { feature: ctx.feature, mode: ctx.pack.modeOf(ctx.feature, cls.id), final });
+    return await statsTab.write(depsOf(ctx, cls.id), cls, week, table, { feature: ctx.feature, mode: ctx.pack.sheets.mode(ctx.feature, cls.id), final });
   } catch (err) {
     ctx.log.warn({ classId: cls.id, week, err: msgOf(err) }, "the week's results were not written into the class's file");
+    return undefined;
   }
 }
 
