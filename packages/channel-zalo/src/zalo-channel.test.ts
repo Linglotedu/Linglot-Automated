@@ -34,7 +34,7 @@ function make(extra: Partial<ZaloChannelOptions> = {}): ZaloChannel {
     clock,
     log: { info: log("info"), warn: log("warn"), error: log("error") },
     zcaFactory: stub.factory,
-    host: "windows-service",
+    host: "linux-docker",
     onStatus: (s) => statuses.push(s),
     echoWaitMs: 1000,
     // Never the real probe (it would contact Zalo): tests say whether Zalo answers.
@@ -795,7 +795,7 @@ describe("dev host guard (one bot per account)", () => {
   it.each([
     ["a different account on dev", { host: "dev" as const, productionAccountId: "1234" }],
     ["the production account with the override", { host: "dev" as const, productionAccountId: STUB_OWN_ID, allowProductionInDev: true }],
-    ["the production account on the service host", { host: "windows-service" as const, productionAccountId: STUB_OWN_ID }],
+    ["the production account on the server", { host: "linux-docker" as const, productionAccountId: STUB_OWN_ID }],
   ])("allows %s", async (_n, extra) => {
     const c = make(extra);
     await c.start(() => {});

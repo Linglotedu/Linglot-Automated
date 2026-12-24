@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import type { AiClient, Channel, ClosableLogger, Clock, MachineConfig, PackDef } from "@linglot/core";
 import type { QrHolder } from "@linglot/admin";
 import type { Host } from "@linglot/host";
-import type { LauncherLink } from "@linglot/runtime";
 import type { AdminClient } from "./admin-client.js";
 
 /** Everything a command touches outside its own logic. `main.ts` builds the real one; tests pass fakes. */
@@ -33,11 +32,10 @@ export type CliEnv = {
    * script it). Never from the command line itself. Default: `askSecret`.
    */
   askHidden?(questionVi: string): Promise<string>;
-  /** Resolves when the bot should stop (Ctrl+C, service stop). */
+  /** Resolves when the bot should stop (Ctrl+C, the container stopping). */
   waitForShutdown(): Promise<void>;
   /** Default: the AI gateway. Tests pass a fake. */
   ai?: AiClient;
-  launcher?: LauncherLink;
   /** Holds the newest sign-in QR for the admin page; the Zalo channel's onQr writes to it. */
   qr?: QrHolder;
   /** Admin page port: default the machine's adminPort; `false` leaves the page off (tests). */

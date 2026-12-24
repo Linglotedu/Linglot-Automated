@@ -17,7 +17,7 @@ const write = (text: string) => {
 describe("loadMachineConfig", () => {
   it("fills defaults when the file is missing", () => {
     expect(loadMachineConfig(dir)).toEqual({
-      host: "dev", dataDir: dir, adminPort: 47800, testMode: false, testAllowList: [], admins: [], releaseRepo: "linglotedu/Linglot-Automated",
+      host: "dev", dataDir: dir, adminPort: 47800, testMode: false, testAllowList: [], admins: [],
     });
   });
   it("takes a server's values from the environment over the file", () => {
@@ -28,8 +28,8 @@ describe("loadMachineConfig", () => {
     expect(() => loadMachineConfig(dir, { LINGLOT_ADMIN_PORT: "nope" })).toThrow(/adminPort/);
   });
   it("fills defaults for a partial file and keeps given values", () => {
-    write("host: windows-service\ncontrolGroupId: g1\nadmins: [u1]\nbackupCopyDir: E:/b\n");
-    expect(loadMachineConfig(dir)).toMatchObject({ host: "windows-service", adminPort: 47800, controlGroupId: "g1", admins: ["u1"], backupCopyDir: "E:/b", dataDir: dir });
+    write("host: linux-docker\ncontrolGroupId: g1\nadmins: [u1]\nbackupCopyDir: E:/b\n");
+    expect(loadMachineConfig(dir)).toMatchObject({ host: "linux-docker", adminPort: 47800, controlGroupId: "g1", admins: ["u1"], backupCopyDir: "E:/b", dataDir: dir });
   });
   it("rejects an unknown host and a bad port", () => {
     write("host: mac\n");

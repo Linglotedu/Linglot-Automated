@@ -37,8 +37,6 @@ type SchedulerDeps = {
   listClasses?: () => string[];
   /** How often to check for anything already due after a sleep or clock jump. Default 60 s. */
   resyncMs?: number;
-  /** Told about every failed job run (the launcher watches these for 24 h after an update). Must not throw. */
-  onJobError?: (job: string, at: Date) => void;
 };
 
 const TIME_ZONE = "Asia/Ho_Chi_Minh";
@@ -520,11 +518,6 @@ export class Scheduler implements SchedulePort {
     if (error === undefined) {
       this.d.db.prepare("UPDATE jobs SET last_status = 'done', last_error = NULL, running_for = NULL, consecutive_failures = 0 WHERE key = ?").run(key);
       return;
-    }
-    try {
-      this.d.onJobError?.(key, this.d.clock.now());
-    } catch {
-      // a report that fails must not change how the failure is recorded
     }
     const failures = (this.row(key)?.consecutive_failures ?? 0) + 1;
     this.d.db.prepare("UPDATE jobs SET last_status = 'error', last_error = ?, running_for = NULL, consecutive_failures = ? WHERE key = ?").run(error, failures, key);

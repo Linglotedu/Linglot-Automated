@@ -35,7 +35,6 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** A nightly backup older than this means at least one night was missed. */
 const BACKUP_STALE_MS = 36 * HOUR;
-const TOKEN_WARN_DAYS = 30;
 const AI_KEYS = ["AI_GEMINI_KEY", "AI_GROQ_KEY", "AI_OPENROUTER_KEY", "AI_DEEPSEEK_KEY", "AI_CLAUDE_KEY"];
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const ago = (ms: number): string => (ms >= DAY ? `${Math.floor(ms / DAY)} ngày` : ms >= HOUR ? `${Math.floor(ms / HOUR)} giờ` : `${Math.max(0, Math.round(ms / 60_000))} phút`);
@@ -99,7 +98,7 @@ export async function runDoctor(d: DoctorDeps): Promise<DoctorLine[]> {
   if (d.secrets) {
     const s = d.secrets;
     await guard("Khoá bí mật", async () => {
-      const all = [...AI_KEYS, "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SMTP_URL", "GITHUB_READ_TOKEN", "BACKUP_PASSPHRASE"];
+      const all = [...AI_KEYS, "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SMTP_URL", "BACKUP_PASSPHRASE"];
       for (const name of all) {
         if ((await s.meta(name))?.unreadable) add("fail", `Không đọc được khoá ${name}.`, "Nhập lại khoá này ở Bảng điều khiển, mục Cài đặt, phần “Khoá và mật khẩu”.");
       }
@@ -114,17 +113,6 @@ export async function runDoctor(d: DoctorDeps): Promise<DoctorLine[]> {
         if (await has(s, "BACKUP_PASSPHRASE")) add("ok", "Có mật khẩu cho bản sao lưu ngoài máy.");
         else add("fail", "Đã chọn thư mục sao lưu ngoài máy nhưng thiếu mật khẩu BACKUP_PASSPHRASE.", "Nhập “Mật khẩu cho bản sao lưu ngoài máy” ở Bảng điều khiển, mục Cài đặt, phần “Khoá và mật khẩu”.");
       }
-      const gh = await s.meta("GITHUB_READ_TOKEN");
-      if (!gh || !(await has(s, "GITHUB_READ_TOKEN"))) {
-        add("warn", "Chưa có GITHUB_READ_TOKEN: bot không tự cập nhật được.", "Nhập token GitHub (chỉ đọc) cùng ngày hết hạn.");
-      } else if (gh.expiresAt) {
-        const left = new Date(gh.expiresAt).getTime() - now.getTime();
-        if (left <= 0) add("fail", `Token GitHub đã hết hạn từ ${gh.expiresAt.slice(0, 10)}: bot không tự cập nhật được.`, "Tạo token mới và nhập lại.");
-        else if (left <= TOKEN_WARN_DAYS * DAY) add("warn", `Token GitHub hết hạn sau ${Math.ceil(left / DAY)} ngày (${gh.expiresAt.slice(0, 10)}).`, "Tạo token mới trước ngày đó.");
-        else add("ok", `Token GitHub còn hạn tới ${gh.expiresAt.slice(0, 10)}.`);
-      } else {
-        add("warn", "Token GitHub không có ngày hết hạn được ghi lại.", "Nhập lại token cùng ngày hết hạn.");
-      }
     });
   }
 
@@ -132,7 +120,7 @@ export async function runDoctor(d: DoctorDeps): Promise<DoctorLine[]> {
     const file = join(d.dataDir, "health.json");
     const age = heartbeatAgeMs(file, now);
     if (age === undefined) add("warn", "Không thấy nhịp tim của bot (bot đang không chạy?).");
-    else if (age > HEARTBEAT_STALE_MS) add("fail", `Nhịp tim cuối cách đây ${ago(age)}: bot đang dừng hoặc bị treo.`, "Khởi động lại dịch vụ Linglot Assistant.");
+    else if (age > HEARTBEAT_STALE_MS) add("fail", `Nhịp tim cuối cách đây ${ago(age)}: bot đang dừng hoặc bị treo.`, "Khởi động lại bot trên máy chủ.");
     else add("ok", `Bot đang chạy (nhịp tim ${ago(age)} trước, trạng thái ${readHeartbeat(file)?.phase ?? "?"}).`);
     return Promise.resolve();
   });
@@ -150,7 +138,7 @@ export async function runDoctor(d: DoctorDeps): Promise<DoctorLine[]> {
   if (d.fetchImpl) {
     const r = await measureClockDrift({ fetchImpl: d.fetchImpl, clock: d.clock });
     if (!r.ok) add("warn", `Không kiểm tra được giờ máy (${r.error}).`);
-    else if (Math.abs(r.driftMs) > MAX_CLOCK_DRIFT_MS) add("warn", `Đồng hồ máy ${describeDriftVi(r.driftMs)}.`, "Cài đặt Windows → Thời gian → Đồng bộ ngay.");
+    else if (Math.abs(r.driftMs) > MAX_CLOCK_DRIFT_MS) add("warn", `Đồng hồ máy ${describeDriftVi(r.driftMs)}.`, "Chỉnh lại giờ của máy chạy bot.");
     else add("ok", "Đồng hồ máy đúng giờ.");
   }
   return out;

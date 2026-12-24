@@ -96,7 +96,7 @@ Private groups are on from the moment Vinh starts. In each one he talks only abo
 
 ## The dashboard
 
-Bot on a server: open the web address Tri gives you, sign in with your e-mail, then type the dashboard password (kept for 30 days). Bot on a Windows PC: double-click the **Bảng điều khiển Linglot** (Linglot dashboard) icon. Choose the language at the top right.
+Open the web address Tri gives you, sign in with your e-mail, then type the dashboard password (kept for 30 days). Choose the language at the top right.
 
 - **Status**: what needs someone, what waits for approval, the **Stop sending** button.
 - **Zalo**: the connection and signing in again; a box to send one message as Vinh to the management or the test group.
@@ -104,7 +104,7 @@ Bot on a server: open the web address Tri gives you, sign in with your e-mail, t
 - **Books**: upload book PDFs (up to 300 MB), choose which class uses which book, see the stored answers.
 - **Notebook**: Vinh's open questions, what he remembers, what he could not do.
 - **Settings**: keys, groups, people and roles, message languages. To change a time or a number: **Advanced**, **Change settings**, edit the box, then press **Save** on that row. Sending limits also need the word `CHANGE`. Rows marked "View only" are Tri's.
-- **Maintenance**: updates, backups, reporting a problem to Tri, paused jobs. **Restore** replaces all data with an older copy: only when Tri says so.
+- **Maintenance**: the running version, backups, reporting a problem to Tri, paused jobs. **Restore** replaces all data with an older copy: only when Tri says so.
 
 ![The Status page](../images/dashboard-status.png)
 

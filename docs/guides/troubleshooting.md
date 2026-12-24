@@ -6,15 +6,15 @@ Find what you see on the left and do what it says on the right. Problems show on
 
 **Report a problem to Tri**: **Maintenance** page, press **Report a problem to Tri**. If the page does not say it was sent by e-mail, press **Download the problem report** and send the file to Tri over Zalo. It holds no messages, keys or passwords.
 
-When the bot runs on a server, Tri looks after the machine, the disk and restarts. Steps marked "Windows PC" are only for a bot on a Windows PC.
+The bot runs on a server; Tri looks after the machine, the disk and restarts.
 
 ## The bot and the dashboard
 
 | You see | Do this |
 |---|---|
-| The dashboard does not open, or "The bot is starting" | Wait 5 minutes and open it again; the bot restarts by itself. After 10 minutes: message Tri. Windows PC: check that it is on, then restart it **once** |
+| The dashboard does not open, or "The bot is starting" | Wait 5 minutes and open it again; the bot restarts by itself. After 10 minutes: message Tri. |
 | "The bot needs checking", "The Linglot bot keeps crashing" | Report a problem to Tri |
-| Forgotten dashboard password | Server: ask Tri to set a new one. Windows PC: on that computer press **Forgot the password?** and ask Tri for a one-time code |
+| Forgotten dashboard password | Ask Tri to set a new one |
 | "The update failed; the old version is back" | The bot runs the old version and no data is lost. Message Tri; do not update again |
 | "Errors after the recent update" | Message Tri. |
 | "No good version is running", "The old bot could not be stopped" | Message Tri **at once** |
@@ -44,7 +44,7 @@ When AI fails, scheduled messages still go out, but Vinh cannot chat, read photo
 
 | You see | Do this |
 |---|---|
-| "Backup: old" or "none yet" | **Maintenance** page, press **Back up now**. If it fails: message Tri. Windows PC: free the C: drive to more than 2 GB, delete nothing in `C:\Linglot`, and leave the computer on overnight (the bot backs up at 02:30) |
+| "Backup: old" or "none yet" | **Maintenance** page, press **Back up now**. If it fails: message Tri. (The bot backs up by itself at 02:30.) |
 | The job **nightly-backup** is paused | Once a backup works, press **Run again** on that row. For any other paused job, ask Tri first |
 | "The database has errors" | Message Tri **at once**; do not restore anything yourself |
 
@@ -58,7 +58,7 @@ Check in this order:
 4. **Does Vinh know whose group it is?** **Status** page, "Unclear groups": tell Vinh which student and class the group belongs to.
 5. **Was he told to stop writing to that family?** Tell him to start again.
 6. **Are quiet hours or test mode set?** There are no quiet hours by default; for test mode, ask Tri to switch it off.
-7. **Is the computer's clock wrong?** The bot holds messages to families. Windows PC: Windows Settings, **Time & language**, **Sync now**.
+7. **Is the computer's clock wrong?** The bot holds messages to families. Message Tri.
 
 If the bot stops in the middle of sending, it does not send that message again, to avoid sending twice: look in the group, and ask Vinh again if it is not there.
 

@@ -24,7 +24,7 @@ type StartAdminForBotOptions = {
   port: number;
   /**
    * Called when a restore has finished (or failed after the bot was stopped), or a move is finished: the process must
-   * exit, so the launcher starts it again (after a move it idles on MOVED.txt).
+   * exit, so Docker starts it again (after a move only the move page runs).
    */
   requestRestart: () => void;
   /** The process environment (`LINGLOT_ADMIN_PASSWORD`, `LINGLOT_ADMIN_PASSWORD_FILE`); default `process.env`. */
@@ -87,7 +87,7 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
       return made;
     },
     // Whole-file restore: stop the bot (closes the database, frees the lock), restore under the lock, then ask the
-    // process to exit so the launcher starts a fresh bot on the restored data. The page has already checked `file`
+    // process to exit so Docker starts a fresh bot on the restored data. The page has already checked `file`
     // is a bare name from data/backups.
     restore: async (file, passphrase) => {
       const path = join(dataDir, "backups", file);
@@ -113,18 +113,17 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
       return { kept, sessionDropped };
     },
     // The move stops the bot's own work but not the process: the page stays up to hand out the move file (the data
-    // folder is unreadable for the person), and `finishMove` disables and stops the service once they have it. Until
-    // then the service stays enabled, so after a reboot the launcher serves this page again (MOVED.txt keeps the bot
-    // itself from ever running).
+    // folder is unreadable for the person), and `finishMove` ends the process once they have it. After a restart
+    // only this page is served again: MOVED.txt keeps the bot itself from ever running.
     move: async (passphrase) => {
       let file: string | undefined;
       let failure: Error | undefined;
       try {
-        file = await prepareMove({ dataDir, db: s.db, host: { ...moveHost(host), disableService: () => Promise.resolve(), stopService: () => Promise.resolve() }, passphrase, includeMedia: true, clock, version: o.version, hostName: machine.host });
+        file = await prepareMove({ dataDir, db: s.db, host: moveHost(host), passphrase, includeMedia: true, clock, version: o.version, hostName: machine.host });
       } catch (err) {
         failure = err instanceof Error ? err : new Error(String(err));
       }
-      // Once MOVED.txt exists this bot must not keep working, even when disabling the service failed after it.
+      // Once MOVED.txt exists this bot must not keep working, even when something failed after it.
       if (isMoved(dataDir)) {
         try {
           await bot.stop();
@@ -141,14 +140,10 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
       if (failure !== undefined) throw failure;
       return file as string;
     },
-    finishMove: async () => {
-      try {
-        await switchOffForGood(host);
-      } finally {
-        o.requestRestart();
-      }
+    finishMove: () => {
+      o.requestRestart();
+      return Promise.resolve();
     },
-    ...(machine.host === "linux-docker" ? { container: true } : {}),
     sendSupport: (m) => email.sendFile({ subject: m.subjectVi, text: m.textVi, file: m.file, filename: m.file.split(/[\\/]/).pop() ?? "bao-loi.zip" }),
   };
   const env = o.env ?? process.env;
@@ -180,8 +175,8 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
 
 /**
  * The admin page of a bot started on a data folder marked MOVED.txt: no bot runs, the page only hands out the move
- * file and stops the service ("Tắt hẳn bot trên máy này"). This is how the file stays reachable when the old machine
- * restarted before it was downloaded (for example after disabling the service failed).
+ * file and ends ("Tắt hẳn bot trên máy này"). This is how the file stays reachable when the old machine restarted
+ * before it was downloaded.
  */
 export async function startMovedAdmin(o: { host: Host; dataDir: string; clock: Clock; version: string; port: number; log: AdminLog; finished: () => void }): Promise<Pick<AdminServer, "close" | "port">> {
   const status = (): ReturnType<AdminDeps["bot"]["status"]> => ({
@@ -197,32 +192,13 @@ export async function startMovedAdmin(o: { host: Host; dataDir: string; clock: C
     version: o.version,
     doctor: () => Promise.resolve([]),
     backupNow: () => Promise.reject(new Error("moved")),
-    finishMove: async () => {
-      try {
-        await switchOffForGood(o.host);
-      } finally {
-        o.finished();
-      }
+    finishMove: () => {
+      o.finished();
+      return Promise.resolve();
     },
   } as unknown as AdminDeps;
   const srv = await startAdmin({ port: o.port, host: "127.0.0.1", tokenFile: join(o.dataDir, "config", "admin-token"), deps, clock: o.clock, log: o.log });
   return { close: () => srv.close(), port: srv.port };
-}
-
-/**
- * "Tắt hẳn bot trên máy này": the service no longer starts with Windows, then stops (last: it may end this process).
- * It stops even when disabling failed; that error is then reported (the page says to restart the computer once).
- */
-async function switchOffForGood(host: Host): Promise<void> {
-  const h = moveHost(host);
-  let failed: Error | undefined;
-  try {
-    await h.disableService();
-  } catch (err) {
-    failed = err instanceof Error ? err : new Error("disabling the service failed");
-  }
-  await h.stopService();
-  if (failed !== undefined) throw failed;
 }
 
 export { createQrHolder };

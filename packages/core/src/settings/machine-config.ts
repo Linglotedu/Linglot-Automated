@@ -4,7 +4,7 @@ import { parse } from "yaml";
 import { z } from "zod";
 
 const schema = z.object({
-  host: z.enum(["windows-service", "linux-docker", "dev"]).default("dev"),
+  host: z.enum(["linux-docker", "dev"]).default("dev"),
   adminPort: z.number().int().min(1).max(65535).default(47800),
   /** Where the dashboard listens (127.0.0.1 when absent). Anything but loopback needs a dashboard password (the page refuses otherwise). */
   adminHost: z.string().min(1).optional(),
@@ -15,7 +15,6 @@ const schema = z.object({
   testMode: z.boolean().default(false),
   testAllowList: z.array(z.string()).default([]),
   backupCopyDir: z.string().optional(),
-  releaseRepo: z.string().default("linglotedu/Linglot-Automated"),
   controlGroupId: z.string().optional(),
   testGroupId: z.string().optional(),
   admins: z.array(z.string()).default([]),

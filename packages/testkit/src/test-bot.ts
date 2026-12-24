@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadMachineConfig, vnDate, type IncomingEvent, type MachineConfig, type Mode, type PackDef } from "@linglot/core";
 import { createHost } from "@linglot/host";
-import { compose, FakeLauncherLink, type Bot } from "@linglot/runtime";
+import { compose, type Bot } from "@linglot/runtime";
 import { echoPack } from "./echo-pack.js";
 
 export { echoFeature, echoPack } from "./echo-pack.js";
@@ -89,7 +89,7 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
 
   const assetsRoot = o.assetsRoot ?? coreAssets();
   const hostOf = () => {
-    const host = createHost(loadMachineConfig(dir), dir, { warn: () => {} });
+    const host = createHost(loadMachineConfig(dir), { warn: () => {} });
     const own = host.secrets.get.bind(host.secrets);
     if (o.readSecret) host.secrets.get = async (name) => (await o.readSecret?.(name)) ?? own(name);
     return host;
@@ -97,8 +97,8 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
 
   const build = async (): Promise<Bot> => {
     const bot = await compose({
-      dataDir: dir, root: dir, host: hostOf(), channel, ai, clock, dryRun: false, pack,
-      ...(o.enabled ? { enabled: o.enabled } : {}), assetsRoot, fetchImpl: o.fetchImpl ?? fakeFetch, launcher: new FakeLauncherLink(false), random: () => 0.5,
+      dataDir: dir, host: hostOf(), channel, ai, clock, dryRun: false, pack,
+      ...(o.enabled ? { enabled: o.enabled } : {}), assetsRoot, fetchImpl: o.fetchImpl ?? fakeFetch, random: () => 0.5,
       ...(o.heartbeatMs !== undefined ? { heartbeatMs: o.heartbeatMs } : {}),
       ...(o.settings?.["pipeline.burstWaitMs"] === undefined ? { burstWaitMs: 0 } : {}),
     });

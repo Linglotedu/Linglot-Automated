@@ -6,15 +6,15 @@ Tìm điều cô thấy ở cột trái, làm theo cột phải. Sự cố hiệ
 
 **Báo lỗi cho Tri**: trang **Bảo trì**, bấm **Báo lỗi cho Tri**. Nếu trang không báo đã gửi qua e-mail, bấm **Tải gói báo lỗi về** rồi gửi tệp cho Tri qua Zalo. Gói không có tin nhắn, khoá hay mật khẩu.
 
-Bot chạy trên máy chủ thì Tri lo phần máy, ổ đĩa và khởi động lại. Các việc ghi "máy Windows" chỉ dành cho bot chạy trên máy Windows.
+Bot chạy trên máy chủ; Tri lo phần máy, ổ đĩa và khởi động lại.
 
 ## Bot và Bảng điều khiển
 
 | Cô thấy | Cô làm |
 |---|---|
-| Bảng điều khiển không mở được, hoặc "Bot đang khởi động" | Đợi 5 phút rồi mở lại; bot tự chạy lại. Quá 10 phút: nhắn Tri. Máy Windows: xem máy có bật không, rồi khởi động lại máy **một lần** |
+| Bảng điều khiển không mở được, hoặc "Bot đang khởi động" | Đợi 5 phút rồi mở lại; bot tự chạy lại. Quá 10 phút: nhắn Tri. |
 | "Bot cần được xem", "Bot Linglot liên tục bị lỗi" | Báo lỗi cho Tri |
-| Quên mật khẩu Bảng điều khiển | Máy chủ: nhờ Tri đặt lại. Máy Windows: trên chính máy đó, bấm **Quên mật khẩu?** và xin Tri mã dùng một lần |
+| Quên mật khẩu Bảng điều khiển | Nhờ Tri đặt lại |
 | "Cập nhật không thành công, đã quay lại bản cũ" | Bot vẫn chạy bản cũ, dữ liệu còn nguyên. Nhắn Tri, đừng cập nhật lại |
 | "Sau lần cập nhật gần đây có lỗi" | Nhắn Tri. |
 | "Không có bản tốt nào đang chạy", "Không dừng được bot cũ" | Nhắn Tri **ngay** |
@@ -44,7 +44,7 @@ Khi AI hỏng, tin theo lịch vẫn chạy, nhưng Vinh không trò chuyện, �
 
 | Cô thấy | Cô làm |
 |---|---|
-| "Sao lưu: đã cũ" hoặc "chưa có bản nào" | Trang **Bảo trì**, bấm **Sao lưu ngay**. Không được: nhắn Tri. Máy Windows: dọn ổ C: cho còn trên 2 GB, đừng xoá gì trong `C:\Linglot`, và để máy bật qua đêm (bot sao lưu lúc 02:30) |
+| "Sao lưu: đã cũ" hoặc "chưa có bản nào" | Trang **Bảo trì**, bấm **Sao lưu ngay**. Không được: nhắn Tri. (Bot tự sao lưu lúc 02:30.) |
 | Công việc **nightly-backup** bị tạm dừng | Sao lưu được rồi thì bấm **Chạy lại** ở dòng đó. Việc khác bị tạm dừng thì hỏi Tri trước |
 | "Cơ sở dữ liệu có lỗi" | Nhắn Tri **ngay**, đừng tự khôi phục |
 
@@ -58,7 +58,7 @@ Xem lần lượt:
 4. **Vinh có biết nhóm đó của ai không?** Trang **Trạng thái**, phần "Nhóm chưa rõ": nói cho Vinh nhóm đó của bạn nào, lớp nào.
 5. **Nhà đó đã được bảo ngừng nhắn?** Bảo Vinh nhắn lại.
 6. **Có đặt giờ im lặng hay chế độ thử không?** Mặc định không có giờ im lặng; chế độ thử thì nhờ Tri tắt.
-7. **Đồng hồ máy sai giờ?** Bot giữ tin gửi gia đình. Máy Windows: Cài đặt của Windows, **Thời gian và ngôn ngữ**, **Đồng bộ ngay**.
+7. **Đồng hồ máy sai giờ?** Bot giữ tin gửi gia đình. Nhắn Tri.
 
 Bot dừng đúng lúc đang gửi thì không gửi lại tin đó, để tránh gửi trùng: vào nhóm xem, chưa có thì bảo lại Vinh.
 

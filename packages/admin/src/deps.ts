@@ -31,7 +31,7 @@ export type SupportMail = { subjectVi: string; textVi: string; file: string };
  * one is missing the page says it is not available and what to do instead.
  */
 export type AdminDeps = {
-  bot: Pick<Bot, "status"> & { services: Pick<BotServices, "commands" | "modes" | "settings" | "drafts" | "directory" | "launcher" | "db" | "machine" | "scheduler" | "alerts" | "broadcasts" | "outbox"> };
+  bot: Pick<Bot, "status"> & { services: Pick<BotServices, "commands" | "modes" | "settings" | "drafts" | "directory" | "db" | "machine" | "scheduler" | "alerts" | "broadcasts" | "outbox"> };
   channel: Channel;
   secrets: SecretStore;
   qr: QrHolder;
@@ -57,21 +57,16 @@ export type AdminDeps = {
    */
   restore?(file: string, passphrase?: string): Promise<{ kept: string; sessionDropped: boolean } | void>;
   /**
-   * Prepares a machine move: encrypted archive with secrets in `data/backups`, MOVED.txt, service disabled, and the
+   * Prepares a machine move: encrypted archive with secrets in `data/backups`, MOVED.txt, and the
    * bot's own work stopped (Zalo, jobs, database). The process keeps serving the page; `finishMove` stops it.
    * Returns the archive path.
    */
   move?(passphrase: string): Promise<string>;
   /**
-   * After a move the page stays up (the bot itself has stopped) so the move file can be downloaded; this stops the
-   * service for good once the person has it.
+   * After a move the page stays up (the bot itself has stopped) so the move file can be downloaded; this ends
+   * the process once the person has it.
    */
   finishMove?(): Promise<void>;
-  /**
-   * The bot runs in a container (host `linux-docker`): it has no launcher, so the page's update, rollback and automatic
-   * update are off, and the page says to update the image instead.
-   */
-  container?: boolean;
   /** One GET to the remote check URL after it is saved. Default: the real request (`pingRemoteCheck`). */
   remotePing?(url: string): Promise<TestOutcome>;
   /** E-mails the support bundle through the e-mail alert sink. "skipped" when e-mail is not set up. */

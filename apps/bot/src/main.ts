@@ -58,7 +58,7 @@ const env: CliEnv = {
   clock: systemClock,
   fetchImpl: fetch,
   pack,
-  createHost: (machine) => createHost(machine, paths.root),
+  createHost: (machine) => createHost(machine),
   createChannel: ({ machine, log, clock, allowProductionInDev }) =>
     new ZaloChannel({
       sessionFile: join(machine.dataDir, "zalo", "session.json"),
@@ -81,8 +81,6 @@ const env: CliEnv = {
     new Promise<void>((resolve) => {
       process.once("SIGINT", () => resolve());
       process.once("SIGTERM", () => resolve());
-      // Started by the launcher: if it goes away, stop cleanly rather than run unsupervised.
-      if (typeof process.send === "function") process.once("disconnect", () => resolve());
     }),
 };
 

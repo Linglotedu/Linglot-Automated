@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,17 +9,14 @@ import {
   TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, ZOOM_ATTENDANCE, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
-  type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type Mode, type OutgoingMessage, type PackDef, type Platform, type SentRef
+  type HealthPhase, type LoadReport, type SignInState, type MachineConfig, type MaintenanceSettings, type Mode, type OutgoingMessage, type PackDef, type Platform, type SentRef
 } from "@linglot/core";
 import { AI_PROMPTS_DIR, aiMigrations, createAiGateway, registerAiSettings } from "@linglot/ai";
 import { KNOWN_SECRET_NAMES, type Host } from "@linglot/host";
-import { createLauncherLink, type LauncherLink } from "./launcher-link.js";
 import { acquireBotLock, type BotLock } from "./lock.js";
 
 type ComposeOptions = {
   dataDir: string;
-  /** Install root (`C:\Linglot`), or the repository in development. */
-  root: string;
   host: Host;
   channel: Channel;
   /** Default: the AI gateway with this machine's keys. A client with a `probe()` gets the daily AI check, as the gateway does. */
@@ -35,19 +32,14 @@ type ComposeOptions = {
   version?: string;
   /** For the clock check. Default the global fetch. */
   fetchImpl?: typeof fetch;
-  /** Default: the IPC link to the launcher (a no-op when the bot was not started by it). */
-  launcher?: LauncherLink;
   /** Default: a daily file logger in `data/logs`. A logger passed in is not closed by `stop()`. */
   log?: ClosableLogger;
   random?: () => number;
   /** Heartbeat period; default 30 s. */
   heartbeatMs?: number;
-  /**
-   * Asks the process to end with `code` (the bot's own restart: a Zalo login hung beyond recovery). The launcher
-   * restarts a bot that exits 1 with its usual crash backoff.
-   */
   /** Overrides `pipeline.burstWaitMs` in memory (tests on FakeClock pass 0 without touching stored settings). */
   burstWaitMs?: number;
+  /** Asks the process to end with `code` (the bot's own restart: a Zalo login hung beyond recovery); Docker starts it again. */
   requestExit?: (code: number) => void;
 };
 
@@ -68,10 +60,6 @@ type BotStatus = {
   /** Why the bot is not working normally (`needs-attention`, `failed`), in Vietnamese and English. */
   reasonVi?: string;
   reasonEn?: string;
-  /** The daily automatic update (setting scope `updates`), for the launcher. */
-  updates?: { auto: boolean; at: string };
-  /** A broadcast is going out (one in state `running`). */
-  broadcasting?: boolean;
 };
 
 /** The wired services, for the admin page (Task 24) and the test bot (Task 23b). */
@@ -96,7 +84,6 @@ export type BotServices = {
   plugins: PluginHost;
   pipeline: Pipeline;
   ai: AiClient;
-  launcher: LauncherLink;
   /** Runs the clock check now (also hourly as a job). */
   checkClock(): Promise<void>;
 };
@@ -116,7 +103,7 @@ export class BotRefusedError extends Error {
   }
 }
 
-/** The bot could not start. `reasonVi`/`reasonEn` are what `health.json`, the launcher and the admin page show. */
+/** The bot could not start. `reasonVi`/`reasonEn` are what `health.json` and the admin page show. */
 export class BotStartError extends Error {
   constructor(readonly kind: "config" | "database" | "migration" | "other", readonly reasonVi: string, readonly reasonEn: string, options?: { cause?: unknown }) {
     super(`Bot could not start (${kind}): ${reasonVi}`, options);
@@ -143,44 +130,22 @@ export function startFailureEn(err: unknown): string {
   return `The bot could not start: ${msgOf(err)}`;
 }
 
-/** Process exit code for a start-up failure: 2 moved (the launcher idles), 3 locked (it retries after back-off), 1 anything else. */
+/** Process exit code for a start-up failure: 2 moved, 3 locked, 1 anything else. */
 export function startExitCode(err: unknown): number {
   if (err instanceof BotRefusedError) return err.reason === "moved" ? 2 : 3;
   return 1;
 }
 
-/** True when `root` holds an installed service (the installer's `bin\service\LinglotAssistant.exe`), not a development checkout. */
-export function installedTree(root: string): boolean {
-  return existsSync(join(root, "bin", "service", "LinglotAssistant.exe"));
-}
-
-export const CONFIG_LOST_VI =
-  "Tệp cấu hình máy (machine.yaml) bị mất, trống hoặc sai trên máy đã cài, nên bot không chạy (để không chạy nhầm ở chế độ thử, mất khoá và nhóm đã chọn). Chạy lại trình cài đặt “Cai dat Linglot.cmd” để sửa; nếu vẫn vậy, báo Tri.";
-export const CONFIG_LOST_EN =
-  "The machine's configuration file (machine.yaml) is missing, empty or wrong on an installed computer, so the bot does not run (rather than run by mistake in development mode, without its keys and chosen groups). Run the installer “Cai dat Linglot.cmd” again to fix it; if that does not help, tell Tri.";
-
-/**
- * Reads machine.yaml, turning any problem into a Vietnamese `BotStartError`. With `root` of an installed service, a
- * missing or empty file, or one whose host is not `windows-service`, is refused too: the defaults are a development
- * machine's, never safe on the production PC.
- */
-export function loadMachineConfigVi(dataDir: string, root?: string): MachineConfig {
-  let machine: MachineConfig;
+/** Reads machine.yaml, turning any problem into a Vietnamese `BotStartError`. */
+export function loadMachineConfigVi(dataDir: string): MachineConfig {
   try {
-    machine = loadMachineConfig(dataDir);
+    return loadMachineConfig(dataDir);
   } catch (err) {
     throw new BotStartError("config", `Không đọc được tệp cấu hình máy (machine.yaml): ${msgOf(err)}`, `The machine's configuration file (machine.yaml) could not be read: ${msgOf(err)}`, { cause: err });
   }
-  if (root !== undefined && installedTree(root)) {
-    const file = join(dataDir, "config", "machine.yaml");
-    const text = existsSync(file) ? readFileSync(file, "utf8") : "";
-    if (text.trim() === "" || machine.host !== "windows-service") throw new BotStartError("config", CONFIG_LOST_VI, CONFIG_LOST_EN);
-  }
-  return machine;
 }
 
-
-/** Leaves a critical alert where the next start (or the launcher) picks it up, when the database cannot hold it. */
+/** Leaves a critical alert where the next start picks it up, when the database cannot hold it. */
 function writePendingAlert(dataDir: string, now: Date, a: { key: string; titleVi: string; detailVi: string; titleEn: string; detailEn: string }): void {
   try {
     const dir = join(dataDir, "alerts", "pending");
@@ -296,8 +261,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
   let dispatcherRef: Dispatcher | undefined;
   let dbRef: Db | undefined;
   const count = (state: string): number => (dbRef ? (dbRef.prepare("SELECT COUNT(*) AS n FROM outbox WHERE state = ?").get(state) as { n: number }).n : 0);
-  let updatesRef: (() => UpdateSettings) | undefined;
-  const broadcasting = (): boolean => (dbRef ? (dbRef.prepare("SELECT COUNT(*) AS n FROM broadcasts WHERE state = 'running'").get() as { n: number }).n > 0 : false);
   const status = (): BotStatus => {
     const channel = o.channel.status();
     const live: BotPhase = phase === "running" && channel.needsQr ? "needs-qr" : phase;
@@ -310,7 +273,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       ...(hold !== undefined ? { familyHold: hold, familyHoldEn: holdEn ?? hold } : {}),
       ...(sendHold !== undefined ? { sendHold } : {}),
       ...(reasonVi !== undefined ? { reasonVi, reasonEn: reasonEn ?? reasonVi } : {}),
-      ...(updatesRef && dbRef ? { updates: ((u) => ({ auto: u.auto, at: u.autoAt }))(updatesRef()), broadcasting: broadcasting() } : {}),
     };
   };
   // Declared before the heartbeat: its onError reads it, and the first beat runs at once (a failed first write must log, not throw).
@@ -331,7 +293,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
   let db: Db | undefined;
   let alertsRef: Alerts | undefined;
   try {
-    const machine = loadMachineConfigVi(dataDir, o.root);
+    const machine = loadMachineConfigVi(dataDir);
     log = o.log ?? createLogger({ dir: join(dataDir, "logs"), clock });
     const logger = log;
     if (databaseLost(dataDir)) {
@@ -401,7 +363,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const settings = new SettingsRegistry(db, { now: () => clock.now(), logger });
     registerCoreSettings(settings);
     registerAiSettings(settings);
-    updatesRef = () => settings.effective<UpdateSettings>(UPDATES_SCOPE);
 
     const events = new EventBus<CoreEvents>(logger);
     const getSecret = (name: string): Promise<string | undefined> => o.host.secrets.get(name);
@@ -505,7 +466,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     }
 
     const theDb2 = db;
-    const launcher = o.launcher ?? createLauncherLink();
     const scheduler = new Scheduler({
       db, clock, bus: events, log: logger,
       jobs: () => plugins.report().jobs,
@@ -513,8 +473,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       settingsOf: (f, classId) => settings.effective(f, classId),
       // Until the pack provides its own class list (Task 29), the classes are those of active classified groups.
       listClasses: () => (theDb2.prepare("SELECT DISTINCT class_id FROM dir_groups WHERE class_id IS NOT NULL AND active = 1 ORDER BY class_id").all() as { class_id: string }[]).map((r) => r.class_id),
-      // The launcher watches job failures for 24 h after an update (M18).
-      onJobError: (job, at) => void launcher.reportJobError(job, at),
     });
     const asks = new Asks({
       db, clock, schedule: scheduler, outbox, directory, events,
@@ -650,16 +608,10 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       ...(o.burstWaitMs !== undefined ? { burstWaitMs: o.burstWaitMs } : {}),
     });
     const catchUp = new CatchUp({ link, clock, channel, groups: () => directory.activeGroups(), deliver: (events) => pipeline.catchUp(events), log: logger });
-    launcher.setOverridesProvider(() => settings.overrideDefaults());
-    // The launcher leaves alerts (for example the post-update watch) as files; read them now, not at the next start.
-    launcher.onAlertsPending(() => {
-      void alerts.drainPendingFiles(join(dataDir, "alerts", "pending")).catch((err: unknown) => logger.warn({ err: msgOf(err) }, "pending alert files could not be read"));
-    });
-
     let channelStart: Promise<void> | undefined;
     const services: BotServices = {
       db, machine, log: logger, events, settings, directory, archive, modes, outbox, dispatcher, broadcasts, drafts, commands, asks, workflows,
-      scheduler, alerts, plugins, pipeline, ai, launcher, checkClock: () => maintenance.checkClock(),
+      scheduler, alerts, plugins, pipeline, ai, checkClock: () => maintenance.checkClock(),
     };
     const theDb3 = db;
     // A channel that stopped because another session took the account over needs a person: one critical alert each time.
@@ -742,7 +694,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         stopAlerts();
         heartbeat.stop();
         heartbeat.beat();
-        launcher.close();
         logger.info({}, "bot stopped");
         phase = "stopped";
         dbRef = undefined;

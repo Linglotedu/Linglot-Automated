@@ -96,7 +96,7 @@ Nhóm riêng bật sẵn khi Vinh bắt đầu. Trong mỗi nhóm, Vinh chỉ n�
 
 ## Bảng điều khiển
 
-Bot chạy trên máy chủ: mở địa chỉ web Tri gửi, đăng nhập bằng e-mail, rồi nhập mật khẩu Bảng điều khiển (giữ 30 ngày). Bot chạy trên máy Windows: bấm đúp biểu tượng **Bảng điều khiển Linglot**. Chọn ngôn ngữ ở góc trên bên phải.
+Mở địa chỉ web Tri gửi, đăng nhập bằng e-mail, rồi nhập mật khẩu Bảng điều khiển (giữ 30 ngày). Chọn ngôn ngữ ở góc trên bên phải.
 
 - **Trạng thái**: việc cần xử lý, việc đang chờ duyệt, nút **Dừng gửi**.
 - **Zalo**: kết nối và đăng nhập lại; ô gửi một tin với tên Vinh cho ban quản lý hoặc nhóm thử nghiệm.
@@ -104,7 +104,7 @@ Bot chạy trên máy chủ: mở địa chỉ web Tri gửi, đăng nhập bằ
 - **Sách**: tải sách PDF lên (tối đa 300 MB), chọn lớp dùng sách nào, xem đáp án đã lưu.
 - **Sổ tay**: câu Vinh đang chờ trả lời, điều Vinh nhớ, việc Vinh chưa làm được.
 - **Cài đặt**: khoá, nhóm, người và vai trò, ngôn ngữ tin nhắn. Đổi giờ hay con số: **Nâng cao**, **Sửa cài đặt**, sửa ô rồi bấm **Lưu** ở dòng đó. Giới hạn gửi tin cần gõ thêm `THAY DOI`. Dòng "Chỉ xem" thì nhờ Tri.
-- **Bảo trì**: cập nhật, sao lưu, báo lỗi cho Tri, công việc bị tạm dừng. **Khôi phục** thay toàn bộ dữ liệu bằng bản cũ: chỉ làm khi Tri bảo.
+- **Bảo trì**: bản đang chạy, sao lưu, báo lỗi cho Tri, công việc bị tạm dừng. **Khôi phục** thay toàn bộ dữ liệu bằng bản cũ: chỉ làm khi Tri bảo.
 
 ![Trang Trạng thái](../images/dashboard-status.png)
 

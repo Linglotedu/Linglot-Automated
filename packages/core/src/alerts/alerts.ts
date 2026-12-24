@@ -338,8 +338,8 @@ export class Alerts {
   }
 
   /**
-   * Raises the alerts the launcher wrote to `dir` while the bot was down, then deletes each file.
-   * Contract: the launcher writes `<name>.json.tmp` and renames it to `<name>.json`, so a `.json` file is whole
+   * Raises the alerts written to `dir` when the database could not hold them, then deletes each file.
+   * Contract: the writer makes `<name>.json.tmp` and renames it to `<name>.json`, so a `.json` file is whole
    * (the `.json` filter skips `.tmp`). Defensively, a file that cannot be read is left for the next drain, and an
    * unparsable file written less than 10 s ago is skipped this time; only an older one moves to `dir/bad`.
    * One bad file never stops the others.
@@ -374,7 +374,7 @@ export class Alerts {
       await rename(file, join(dir, "bad", name));
       return;
     }
-    // The launcher writes both languages; a file from an older launcher has only Vietnamese.
+    // A file may hold only Vietnamese.
     this.raise({
       level: parsed.level, key: parsed.key, titleVi: parsed.titleVi, detailVi: parsed.detailVi,
       titleEn: parsed.titleEn ?? parsed.titleVi, detailEn: parsed.detailEn ?? parsed.detailVi, at: parsed.at ? new Date(parsed.at) : undefined,

@@ -21,7 +21,6 @@ let scheduler: Scheduler;
 const SAT = 19; // 2026-12-19 is a Saturday in Vietnam
 const vn = (day: number, hh: number, mm = 0) => vnDate(2026, 12, day, hh, mm);
 
-let jobErrors: { job: string; at: string }[] = [];
 
 function make(over: { db?: Db; clock?: Clock; resyncMs?: number; ctx?: boolean } = {}): Scheduler {
   const bus = new EventBus<CoreEvents>();
@@ -33,7 +32,6 @@ function make(over: { db?: Db; clock?: Clock; resyncMs?: number; ctx?: boolean }
     ctxOf: () => (over.ctx === false ? undefined : ({} as FeatureCtx)),
     settingsOf: (_f, classId) => (classId === undefined ? settings : { ...settings, ...(settings[classId] as object | undefined) }),
     listClasses: () => classes,
-    onJobError: (job, at) => void jobErrors.push({ job, at: at.toISOString() }),
   });
 }
 
@@ -199,17 +197,6 @@ describe("recurring jobs", () => {
     await clock.set(vn(19, 16));
     expect(calls).toHaveLength(1);
     expect(scheduler.list()[0]?.nextRunAt).toBeNull();
-  });
-
-  it("reports each failed run to onJobError (the launcher's post-update watch), not successful ones", async () => {
-    jobErrors = [];
-    addJob({ id: "daily", schedule: () => ({ cron: "0 8 * * *" }) });
-    scheduler.start();
-    failNext = true;
-    await clock.set(vn(19, 8, 1));
-    failNext = false;
-    await clock.set(vn(20, 8, 1));
-    expect(jobErrors).toEqual([{ job: "hw:daily", at: vn(19, 8).toISOString() }]);
   });
 
   it("pauses a job after three failures in a row, and a success resets the count", async () => {

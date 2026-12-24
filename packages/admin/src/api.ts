@@ -5,7 +5,7 @@ import { backupFiles, lastSendAt } from "./status-model.js";
 
 export type ApiReply = { status: number; body: unknown };
 
-/** `GET /api/status`: the bot's status plus the launcher's update state. */
+/** `GET /api/status`: the bot's status, its last send and its last backup. */
 export function apiStatus(deps: AdminDeps): ApiReply {
   const s = deps.bot.status();
   const sent = lastSendAt(deps.bot.services.db);
@@ -17,7 +17,6 @@ export function apiStatus(deps: AdminDeps): ApiReply {
       adminVersion: deps.version,
       lastSendAt: sent ? sent.toISOString() : null,
       lastBackupAt: backup ? backup.at.toISOString() : null,
-      launcher: { connected: deps.bot.services.launcher.connected, update: deps.bot.services.launcher.lastStatus() ?? null },
     },
   };
 }
@@ -37,12 +36,4 @@ export async function apiCheck(deps: AdminDeps): Promise<ApiReply> {
   } catch (err) {
     return { status: 500, body: { error: msgOf(err) } };
   }
-}
-
-export function apiLauncher(deps: AdminDeps, what: "update" | "rollback"): ApiReply {
-  // In a container the image is the version: a new one comes from `docker compose pull`, never from the bot.
-  if (deps.container) return { status: 409, body: { ok: false, error: "container: update the image instead" } };
-  const link = deps.bot.services.launcher;
-  const ok = what === "update" ? link.requestUpdate() : link.requestRollback();
-  return ok ? { status: 202, body: { ok: true } } : { status: 503, body: { ok: false, error: "no launcher" } };
 }

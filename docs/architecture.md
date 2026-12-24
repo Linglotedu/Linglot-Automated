@@ -33,7 +33,7 @@ Import boundaries are enforced by `test/repo/boundaries.test.ts`.
 | `packages/core` | Pipeline, command bus, access table, outbox, approvals, scheduler, settings, directory, archive, alerts, backups | Imports no pack; time only through `Clock`; only the outbox calls `channel.send` |
 | `packages/channel-zalo` | Zalo through `zca-js`: session, sign-in, events | The only place that imports `zca-js` |
 | `packages/ai` | AI gateway: tiers `fast`, `writer`, `vision`; circuit breaker, cost ledger, prompts | The core uses it by interface |
-| `packages/host` | Windows and Linux: secrets store, service, file permissions | No Zalo, no features |
+| `packages/host` | The machine: secrets store, disk check (server or development) | No Zalo, no features |
 | `packages/runtime` | `compose`: wires everything into a running bot; the bot lock | Wiring only |
 | `packages/admin` | The dashboard; its texts in `strings.ts` | Through core services only |
 | `packages/testkit` | `createTestBot`, fake channel, fake clock | Tests only |
@@ -147,7 +147,7 @@ Under `/srv/linglot/data` on the server:
   and never edited once released (CI checks).
 - **Settings**: code defaults, then `defaults.yaml`, then a global, then a class override, stored with who and why. Machine
   values (port, pinned groups, admins, test mode) are in `config/machine.yaml`.
-- **Secrets**: encrypted (DPAPI on Windows, AES-256-GCM on Linux), never in a backup.
+- **Secrets**: encrypted (AES-256-GCM), never in a backup.
 - **Message text** is stored for the control, test and staff groups and staff direct messages; families' only where
   `archive.familyText` is on. Archive 365 days, media 120, logs 90 days without text, names or tokens.
 - **Backups** nightly, integrity-checked, newest 30 kept; an encrypted copy goes to `backupCopyDir` when set.

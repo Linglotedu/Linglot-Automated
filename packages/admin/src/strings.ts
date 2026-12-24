@@ -361,7 +361,6 @@ export const SCOPE: Record<string, T> = {
   commands: t("Lệnh và duyệt", "Commands and approvals"),
   alerts: t("Cảnh báo", "Alerts"),
   ai: t("AI", "AI"),
-  updates: t("Tự cập nhật", "Automatic update"),
   language: t("Ngôn ngữ", "Language"),
   conversation: t("Trò chuyện với Vinh", "Talking with Vinh"),
   persona: t("Tên và cách xưng hô", "Name and forms of address"),
@@ -510,40 +509,7 @@ export const MAINT = {
   heading: t("Bảo trì", "Maintenance"),
   partsLabel: t("Các phần của trang Bảo trì", "Parts of the Maintenance page"),
   updateHeading: t("Cập nhật", "Update"),
-  updateErrors: t("Sau lần cập nhật gần đây có lỗi", "Errors after the recent update"),
-  updateErrorsFix: t("Nếu bot chạy không ổn, bấm “Quay lại bản trước”, rồi báo Tri.", "If the bot is not working well, press “Go back to the previous version”, then tell Tri."),
-  noLauncher: t(
-    "Không nối được với trình cập nhật (bot đang chạy ở chế độ phát triển, không qua trình khởi chạy). Hai nút dưới chưa dùng được.",
-    "Cannot reach the updater (the bot runs in development mode, not through the launcher). The two buttons below do not work yet.",
-  ),
-  updateState: t("Tình trạng:", "State:"),
-  /** "Tình trạng: <bold state> (time, from → to)". */
-  updateStateLine: (tail: string): T => t(`Tình trạng: ${VALUE}${tail}`, `State: ${VALUE}${tail}`),
-  noUpdateInfo: t("Chưa có thông tin cập nhật.", "No update information yet."),
   runningVersion: t("Bản đang chạy:", "Running version:"),
-  lastCheck: (when: string, ago: string): T => t(`Lần kiểm tra bản mới gần nhất: ${when} (${ago}).`, `Last check for a new version: ${when} (${ago}).`),
-  noNewerAt: (version: string): T => t(`Lúc đó chưa có bản nào mới hơn bản ${version}.`, `At that time there was no version newer than ${version}.`),
-  /** The updater's own words go in bold at `VALUE`. */
-  updaterSaid: (when: string, ago: string): T => t(`Trình cập nhật báo lúc ${when} (${ago}): ${VALUE}`, `The updater said at ${when} (${ago}): ${VALUE}`),
-  recheckNote: t(
-    "Bấm “Đồng ý, cập nhật” thì máy kiểm tra lại ngay và chỉ cài khi có bản mới hơn; nếu chưa có, bot vẫn chạy như cũ.",
-    "Pressing “Yes, update” checks again at once and installs only if there is a newer version; if there is none, the bot keeps running as it is.",
-  ),
-  updateNow: t("Cập nhật bây giờ", "Update now"),
-  rollback: t("Quay lại bản trước", "Go back to the previous version"),
-  autoHeading: t("Tự cập nhật", "Automatic update"),
-  /** The state is a whole text of its own, never a word put into a sentence. */
-  autoStateOn: t("Tự cập nhật: đang bật", "Automatic update: on"),
-  autoStatePaused: t("Tự cập nhật: đang tạm dừng", "Automatic update: paused"),
-  autoOnDetail: (at: string): T =>
-    t(
-      `Mỗi ngày lúc ${at} (giờ Việt Nam) máy tự kiểm tra và cài bản mới, như khi bấm “Cập nhật bây giờ”. Hôm nào bot đang gửi tin hàng loạt thì để sang hôm sau.`,
-      `Every day at ${at} (Vietnam time) the computer checks for and installs a new version, as if “Update now” were pressed. On a day the bot is sending a broadcast, it waits until the next day.`,
-    ),
-  autoPause: t("Tạm dừng tự cập nhật", "Pause automatic updates"),
-  autoOffDetail: t("Máy chỉ cập nhật khi có người bấm “Cập nhật bây giờ”.", "The computer updates only when someone presses “Update now”."),
-  autoResume: t("Bật lại tự cập nhật", "Turn automatic updates back on"),
-  autoAtNote: t("Giờ tự cập nhật đổi được ở mục Cài đặt, phần “Sửa cài đặt” (Tự cập nhật, autoAt).", "The update time can be changed under Settings, “Change settings” (Automatic update, autoAt)."),
   backupHeading: t("Sao lưu và khôi phục", "Backup and restore"),
   backupNow: t("Sao lưu ngay", "Back up now"),
   noBackups: t("Chưa có bản sao lưu nào.", "No backups yet."),
@@ -609,23 +575,6 @@ export const MAINT = {
     "The browser saves the file in Downloads. Open Zalo, go to the chat with Tri and send him the file (press the paper-clip icon, choose the file).",
   ),
   noBundle: t("Chưa có gói báo lỗi nào.", "No problem report yet."),
-  confirmUpdateTitle: t("Xác nhận cập nhật", "Confirm the update"),
-  confirmUpdateHeading: t("Cập nhật bây giờ?", "Update now?"),
-  confirmUpdateWarn: t("Bot sẽ dừng, cập nhật rồi khởi động lại.", "The bot will stop, update and start again."),
-  confirmDowntime: t("Mất vài phút, trong thời gian đó bot không trả lời.", "It takes a few minutes, during which the bot does not answer."),
-  notesHeading: t("Ghi chú cập nhật", "Update notes"),
-  noNotes: t("Chưa có ghi chú.", "No notes yet."),
-  noNewVersion: t("Trình cập nhật chưa báo bản mới nào.", "The updater has not reported a new version."),
-  confirmUpdateYes: t("Đồng ý, cập nhật", "Yes, update"),
-  updateRequested: t("Đã yêu cầu cập nhật. Xem tình trạng ở mục Cập nhật.", "The update was requested. See its state under Update."),
-  launcherMissing: t("Không gửi được yêu cầu: bot không chạy qua trình khởi chạy.", "The request could not be sent: the bot does not run through the launcher."),
-  confirmRollbackTitle: t("Xác nhận quay lại bản trước", "Confirm going back to the previous version"),
-  confirmRollbackHeading: t("Quay lại bản trước?", "Go back to the previous version?"),
-  confirmRollbackWarn: t("Bot sẽ dừng, chạy lại bằng phiên bản cũ và khởi động lại.", "The bot will stop, switch to the old version and start again."),
-  confirmRollbackYes: t("Đồng ý, quay lại bản trước", "Yes, go back to the previous version"),
-  rollbackRequested: t("Đã yêu cầu quay lại bản trước.", "Going back to the previous version was requested."),
-  autoResumed: t("Đã bật lại tự cập nhật.", "Automatic updates are on again."),
-  autoPaused: t("Đã tạm dừng tự cập nhật. Bấm “Bật lại tự cập nhật” khi muốn máy tự cập nhật lại.", "Automatic updates are paused. Press “Turn automatic updates back on” when the computer should update by itself again."),
   backedUp: (size: string): T => t(`Đã sao lưu (${size}).`, `Backed up (${size}).`),
   backupFailed: t("Sao lưu không thành công. Bấm “Báo lỗi cho Tri”.", "The backup failed. Press “Report a problem to Tri”."),
   noSuchBackup: t("Không chọn được bản sao lưu này.", "This backup cannot be chosen."),
@@ -773,17 +722,6 @@ export const BUSY = {
 } as const;
 
 /** Going back to the previous version: where to, once, and what the nightly update does afterwards. */
-export const ROLLBACK = {
-  fromTo: (from: string, to: string): T => t(`Bot sẽ quay lại từ bản ${from} về bản ${to}.`, `The bot goes back from version ${from} to version ${to}.`),
-  holdNote: t(
-    "Sau đó tự cập nhật hằng đêm sẽ bỏ qua bản đang dùng cho tới khi có bản mới hơn. Muốn cài lại bản này, bấm “Cập nhật bây giờ”.",
-    "Afterwards the nightly automatic update skips the current version until a newer one comes out. To install it again, press “Update now”.",
-  ),
-  none: t("Không có bản cũ hơn trên máy để quay lại.", "There is no older version on this computer to go back to."),
-  busy: t("Đang có một lần cập nhật hoặc quay lại; chờ xong rồi xem lại mục Cập nhật.", "An update or rollback is already running; wait for it to finish, then look at Update again."),
-  already: (version: string): T => t(`Bot đã chạy bản ${version}, nên không quay lại thêm. Xem tình trạng ở mục Cập nhật.`, `The bot already runs version ${version}, so it does not go back further. See the state under Update.`),
-} as const;
-
 /** "Tắt hẳn bot trên máy này": only once the move file was downloaded, and with a typed word. */
 export const FINISH = {
   notDownloaded: t("Chưa tải tệp chuyển máy về. Bấm “Tải tệp chuyển máy về” trước, chép tệp sang USB, rồi mới tắt hẳn.", "The move file has not been downloaded. Press “Download the move file” first, copy it to a USB stick, then switch off."),
@@ -910,15 +848,14 @@ export const SETUP = {
   firstChoice: t("Nhóm đã chọn rồi: đổi ở mục Cài đặt (cần gõ THAY DOI).", "The groups are already chosen: change them under Settings (it needs CHANGE typed)."),
 } as const;
 
-/** The bot in a container (a server): the image is the version, so the page does not update it. */
-export const CONTAINER = {
+/** How the bot is updated: the version is the Docker image, so the page only says so. */
+export const UPDATES = {
   title: t("Bot chạy trên máy chủ và tự cập nhật mỗi đêm lúc 03:00", "The bot runs on a server and updates itself every night at 03:00"),
   detail: t(
     "Cần cập nhật ngay thì Tri (hoặc người quản trị máy chủ) chạy lệnh dưới đây trên máy chủ. Dữ liệu được giữ nguyên.",
     "To update right away, Tri (or whoever runs the server) runs the command below on the server. The data is kept.",
   ),
   rollback: t("Bản mới không chạy được thì máy chủ tự quay lại bản trước.", "When a new version does not run, the server goes back to the one before by itself."),
-  refused: t("Bot chạy trên máy chủ nên không cập nhật từ trang này. Xem hướng dẫn ở mục Bảo trì.", "The bot runs on a server, so it is not updated from this page. See the instructions on the Maintenance page."),
 } as const;
 
 /** "Sách" (pages/books.ts). */

@@ -245,16 +245,6 @@ export class SettingsRegistry {
     return out;
   }
 
-  /** Every stored override with the default it masks (none for an unknown scope or path), for the updater's notes. */
-  overrideDefaults(): { scope: string; path: string; classId: string; default?: unknown }[] {
-    const rows = this.db.prepare("SELECT scope, path, class_id FROM settings_override ORDER BY scope, path, class_id").all() as Pick<Row, "scope" | "path" | "class_id">[];
-    return rows.map((r) => {
-      const s = this.scopes.get(r.scope);
-      const def = s ? getPath(s.defaults, r.path) : undefined;
-      return { scope: r.scope, path: r.path, classId: r.class_id, ...(def !== undefined ? { default: def } : {}) };
-    });
-  }
-
   /**
    * Checks every stored override against the registered schemas without changing anything (self-test, doctor,
    * update checks). `unknown-scope` (a removed feature) and `unknown-path` (a removed setting) are only warnings; the others mean the override

@@ -12,7 +12,7 @@ import {
   type Channel, type FeatureDef, type PackDef,
 } from "@linglot/core";
 import { createHost } from "@linglot/host";
-import { acquireBotLock, BotLockedError, BotRefusedError, BotStartError, compose, DB_BROKEN_VI, FakeLauncherLink, startFailureVi, type Bot } from "@linglot/runtime";
+import { acquireBotLock, BotLockedError, BotRefusedError, BotStartError, compose, DB_BROKEN_VI, startFailureVi, type Bot } from "@linglot/runtime";
 import { FakeAi, FakeChannel, FakeClock } from "@linglot/testkit";
 import { calls, hears } from "@linglot/testkit/test-bot";
 
@@ -77,8 +77,8 @@ function writeMachine(yaml: string): void {
 
 async function makeBot(over: Partial<Parameters<typeof compose>[0]> = {}): Promise<Bot> {
   const bot = await compose({
-    dataDir: dir, root: dir, host: over.host ?? createHost(loadMachineConfig(dir), dir, { warn: () => {} }), channel, ai: thinking(), clock, dryRun: false,
-    pack: fixturePack, assetsRoot, fetchImpl: fakeFetch, launcher: new FakeLauncherLink(false), random: () => 0.5, burstWaitMs: 0, ...over,
+    dataDir: dir, host: over.host ?? createHost(loadMachineConfig(dir), { warn: () => {} }), channel, ai: thinking(), clock, dryRun: false,
+    pack: fixturePack, assetsRoot, fetchImpl: fakeFetch, random: () => 0.5, burstWaitMs: 0, ...over,
   });
   bots.push(bot);
   return bot;
@@ -105,7 +105,7 @@ afterEach(async () => {
 });
 
 describe("compose", () => {
-  it("a stuck Zalo login: one critical alert and a request to restart the process (exit 1, the launcher restarts it)", async () => {
+  it("a stuck Zalo login: one critical alert and a request to restart the process (exit 1, Docker restarts it)", async () => {
     const exits: number[] = [];
     const bot = await makeBot({ requestExit: (code) => void exits.push(code) });
     await bot.start();
@@ -148,23 +148,6 @@ describe("compose", () => {
     await clock.advance(30 * 60_000);
     expect(rows()).toHaveLength(4); // only the back line of the second outage was added
     await bot.stop();
-  });
-
-  it("tells the launcher, in health.json, when to update by itself and whether a broadcast is going out", async () => {
-    const bot = await makeBot();
-    await bot.start();
-    expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ updates: { auto: true, at: "03:00" }, broadcasting: false });
-    bot.services.settings.setOverride("updates", "auto", false, "admin-page", "test");
-    bot.services.settings.setOverride("updates", "autoAt", "04:15", "admin-page", "test");
-    // A broadcast still going out (the dispatcher would finish a real one to unknown groups at once).
-    bot.services.db.prepare("INSERT INTO broadcasts (id, feature, requested_by, message_json, state, created_at) VALUES ('b1', 'fixture-status', 'tester', '{}', 'running', ?)").run(clock.now().toISOString());
-    expect(bot.status().broadcasting).toBe(true);
-    bot.services.db.prepare("UPDATE broadcasts SET state = 'done' WHERE id = 'b1'").run();
-    expect(bot.status().broadcasting).toBe(false);
-    await clock.advance(30_000);
-    expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ updates: { auto: false, at: "04:15" } });
-    await bot.stop();
-    expect(bot.status().updates).toBeUndefined();
   });
 
   it("starts, answers a control-room request end to end, writes heartbeats and stops cleanly", async () => {
@@ -271,29 +254,11 @@ describe("compose", () => {
   });
 
   it("writes a failed health.json naming machine.yaml when it cannot be read", async () => {
-    const host = createHost(loadMachineConfig(dir), dir, { warn: () => {} });
+    const host = createHost(loadMachineConfig(dir), { warn: () => {} });
     writeMachine("host: [không hợp lệ\n");
     const err = await makeBot({ host }).catch((e: unknown) => e);
     expect(startFailureVi(err)).toMatch(/^Không đọc được tệp cấu hình máy \(machine\.yaml\): /);
     expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ phase: "failed" });
-  });
-
-  it("an installed computer with machine.yaml empty, missing or not windows-service refuses to start, never as dev", async () => {
-    mkdirSync(join(dir, "bin", "service"), { recursive: true });
-    writeFileSync(join(dir, "bin", "service", "LinglotAssistant.exe"), "winsw");
-    for (const yaml of ["", "  \n", undefined, "host: dev\n"]) {
-      if (yaml === undefined) rmSync(join(dir, "config", "machine.yaml"));
-      else writeMachine(yaml);
-      const err = await makeBot().catch((e: unknown) => e);
-      expect(err).toBeInstanceOf(BotStartError);
-      expect(startFailureVi(err)).toContain("machine.yaml");
-      expect(startFailureVi(err)).toContain("Cai dat Linglot.cmd");
-      expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ phase: "failed" });
-    }
-    // The same file on a development checkout (no installed service) is the developer's default.
-    rmSync(join(dir, "bin"), { recursive: true });
-    writeMachine("");
-    await expect(makeBot()).resolves.toBeDefined();
   });
 
   it("refuses to start with a new empty database when the one it had is gone; a first start makes one", async () => {
@@ -308,22 +273,6 @@ describe("compose", () => {
     expect(existsSync(join(dir, "db", "linglot.sqlite"))).toBe(false); // no new empty database
     expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ phase: "failed" });
     expect(readdirSync(join(dir, "alerts", "pending")).length).toBe(1);
-  });
-
-  it("wires the launcher link: overrides with their defaults, pending alert files read on a nudge", async () => {
-    const link = new FakeLauncherLink();
-    const bot = await makeBot({ launcher: link });
-    await bot.start();
-    bot.services.settings.setOverride("alerts", "maxPerMinute", 7, "tri", "test");
-    expect(link.overridesProvider()).toEqual([{ scope: "alerts", path: "maxPerMinute", classId: "", default: bot.services.settings.overrideDefaults()[0]!.default }]);
-    expect(link.overridesProvider()[0]!.default).not.toBeUndefined();
-    mkdirSync(join(dir, "alerts", "pending"), { recursive: true });
-    writeFileSync(join(dir, "alerts", "pending", "x.json"), JSON.stringify({ level: "warn", key: "update-watch:57", titleVi: "Lỗi sau khi cập nhật", detailVi: "Công việc lỗi", at: clock.now().toISOString() }));
-    link.emitAlertsPending();
-    await vi.waitFor(() => {
-      const rows = bot.services.db.prepare("SELECT key FROM alerts WHERE key = 'update-watch:57'").all();
-      expect(rows).toHaveLength(1);
-    });
   });
 
   it("holds family sends at start when the clock is off", async () => {
@@ -370,12 +319,12 @@ describe("admin page wiring", () => {
   async function adminFor(bot: Bot, requestRestart: () => void): Promise<{ port: number; close(): Promise<void> }> {
     const machine = loadMachineConfig(dir);
     return startAdminForBot({
-      bot, channel, host: createHost(machine, dir, { warn: () => {} }), machine: bot.services.machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch,
+      bot, channel, host: createHost(machine, { warn: () => {} }), machine: bot.services.machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch,
       pack: fixturePack, qr: createQrHolder(clock), loadOptions: () => ({ pack: fixturePack, assetsRoot, clock, log: { info() {}, warn() {}, error() {} }, ai: new FakeAi() }), port: 0, requestRestart,
     });
   }
 
-  it("container mode: the page stays on this machine without a password, opens to the network with one, and offers no in-app update", async () => {
+  it("container mode: the page stays on this machine without a password, opens to the network with one, and says how it is updated", async () => {
     const bot = await makeBot();
     await bot.start();
     const machine = bot.services.machine;
@@ -387,18 +336,15 @@ describe("admin page wiring", () => {
       raised.push(a.key);
       return realRaise(a);
     };
-    const opts = { bot, channel, host: createHost({ ...machine, host: "dev" }, dir, { warn: () => {} }), machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch, pack: fixturePack, qr: createQrHolder(clock), loadOptions: () => ({ pack: fixturePack, assetsRoot, clock, log: { info() {}, warn() {}, error() {} }, ai: new FakeAi() }), port: 0, requestRestart: () => {} };
+    const opts = { bot, channel, host: createHost({ ...machine, host: "dev" }, { warn: () => {} }), machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch, pack: fixturePack, qr: createQrHolder(clock), loadOptions: () => ({ pack: fixturePack, assetsRoot, clock, log: { info() {}, warn() {}, error() {} }, ai: new FakeAi() }), port: 0, requestRestart: () => {} };
     const refused = await startAdminForBot({ ...opts, env: {} });
     try {
       expect(raised).toContain("admin.no-password");
       const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
-      const update = await fetch(`http://127.0.0.1:${refused.port}/api/update`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
-      expect(update.status).toBe(409);
       const login = await fetch(`http://127.0.0.1:${refused.port}/?t=${token}`, { redirect: "manual" });
       const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
       const page = await (await fetch(`http://127.0.0.1:${refused.port}/bao-tri`, { headers: { cookie: `${cookie}; lgl_lang=en` } })).text();
       expect(page).toContain("The bot runs on a server and updates itself every night at 03:00");
-      expect(page).not.toContain('action="/bao-tri/cap-nhat"');
     } finally {
       await refused.close();
     }
@@ -461,7 +407,7 @@ describe("admin page wiring", () => {
       const press = () => fetch(`${base}/bao-tri/sao-luu`, { method: "POST", redirect: "manual", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: csrf }) });
       await press();
       expect(existsSync(copy)).toBe(false);
-      await createHost(loadMachineConfig(dir), dir, { warn: () => {} }).secrets.set("BACKUP_PASSPHRASE", "mat-khau-thu");
+      await createHost(loadMachineConfig(dir), { warn: () => {} }).secrets.set("BACKUP_PASSPHRASE", "mat-khau-thu");
       await press();
       expect(readdirSync(copy)).toEqual([`${backupName(clock.now())}.lglbk`]);
       expect(await isEncryptedBackup(join(copy, readdirSync(copy)[0]!))).toBe(true);
@@ -621,9 +567,7 @@ describe("machine move from the page", () => {
     await bot.start();
     let restarted = 0;
     const machine = loadMachineConfig(dir);
-    const real = createHost(machine, dir, { warn: () => {} });
-    const service: string[] = [];
-    const host = { ...real, service: { ...real.service, disable: () => (service.push("disable"), Promise.resolve()), stop: () => (service.push("stop"), Promise.resolve()) } };
+    const host = createHost(machine, { warn: () => {} });
     const admin = await startAdminForBot({
       bot, channel, host, machine: bot.services.machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch,
       pack: fixturePack, qr: createQrHolder(clock), loadOptions: () => ({ pack: fixturePack, assetsRoot, clock, log: { info() {}, warn() {}, error() {} }, ai: new FakeAi() }), port: 0,
@@ -640,8 +584,6 @@ describe("machine move from the page", () => {
       expect(bot.status().phase).toBe("stopped");
       expect(existsSync(join(dir, "MOVED.txt"))).toBe(true);
       expect(restarted).toBe(0);
-      // The service stays enabled until "Tắt hẳn": after a reboot the launcher serves this page again.
-      expect(service).toEqual([]);
       const page = await (await fetch(`${base}/`, { headers: { cookie } })).text();
       expect(page).toContain("Đã tạo tệp chuyển máy. Bot đã dừng trên máy này.");
       expect(page).toContain("Tải tệp chuyển máy về");
@@ -649,7 +591,6 @@ describe("machine move from the page", () => {
       const early = await fetch(`${base}/bao-tri/tat-han`, form({ typed: "DA CHEP" }));
       expect(early.status).toBe(409);
       expect(await early.text()).toContain("Chưa tải tệp chuyển máy về");
-      expect(service).toEqual([]);
       const file = await fetch(`${base}/bao-tri/tep-chuyen-may/tai-ve`, { headers: { cookie } });
       expect(file.status).toBe(200);
       expect(file.headers.get("content-disposition")).toMatch(/^attachment; filename="linglot-move-\d{8}T\d{6}\.lglbk"$/);
@@ -664,44 +605,7 @@ describe("machine move from the page", () => {
       expect(ask).toContain("DA CHEP");
       expect(restarted).toBe(0);
       expect((await fetch(`${base}/bao-tri/tat-han`, form({ typed: "da chep" }))).status).toBe(200);
-      expect(service).toEqual(["disable", "stop"]);
       expect(restarted).toBe(1);
-    } finally {
-      await admin.close();
-    }
-  });
-});
-
-describe("machine move when disabling the service fails", () => {
-  it("makes the move all the same, and Tắt hẳn still stops the service and says it is not off for good", async () => {
-    const bot = await makeBot();
-    await bot.start();
-    const machine = loadMachineConfig(dir);
-    const real = createHost(machine, dir, { warn: () => {} });
-    const host = { ...real, service: { ...real.service, disable: () => Promise.reject(new Error("access denied")) } };
-    const admin = await startAdminForBot({
-      bot, channel, host, machine: bot.services.machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch,
-      pack: fixturePack, qr: createQrHolder(clock), loadOptions: () => ({ pack: fixturePack, assetsRoot, clock, log: { info() {}, warn() {}, error() {} }, ai: new FakeAi() }), port: 0,
-      requestRestart: () => {},
-    });
-    try {
-      const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
-      const base = `http://127.0.0.1:${admin.port}`;
-      const login = await fetch(`${base}/?t=${token}`, { redirect: "manual" });
-      const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
-      const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)![1]!;
-      const body = new URLSearchParams({ _csrf: csrf, passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "CHUYEN MAY" }).toString();
-      expect((await fetch(`${base}/bao-tri/chuyen-may`, { method: "POST", redirect: "manual", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body })).status).toBe(303);
-      expect(existsSync(join(dir, "MOVED.txt"))).toBe(true);
-      expect(bot.status().phase).toBe("stopped");
-      const page = await (await fetch(`${base}/`, { headers: { cookie } })).text();
-      expect(page).toContain("Đã tạo tệp chuyển máy. Bot đã dừng trên máy này.");
-      await (await fetch(`${base}/bao-tri/tep-chuyen-may/tai-ve`, { headers: { cookie } })).arrayBuffer();
-      const ask = new URLSearchParams({ _csrf: csrf }).toString();
-      await vi.waitFor(async () => expect((await fetch(`${base}/bao-tri/tat-han`, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: ask })).status).toBe(200));
-      const off = new URLSearchParams({ _csrf: csrf, typed: "COPIED" }).toString();
-      const done = await fetch(`${base}/bao-tri/tat-han`, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: off });
-      expect(await done.text()).toContain("Chưa tắt hẳn được");
     } finally {
       await admin.close();
     }
@@ -714,8 +618,7 @@ describe("machine move when the bot cannot be stopped either", () => {
     await real.start();
     const bot = { ...real, stop: () => Promise.reject(new Error("stuck")) };
     const machine = loadMachineConfig(dir);
-    const h = createHost(machine, dir, { warn: () => {} });
-    const host = { ...h, service: { ...h.service, disable: () => Promise.reject(new Error("access denied")) } };
+    const host = createHost(machine, { warn: () => {} });
     const admin = await startAdminForBot({
       bot, channel, host, machine: real.services.machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch,
       pack: fixturePack, qr: createQrHolder(clock), loadOptions: () => ({ pack: fixturePack, assetsRoot, clock, log: { info() {}, warn() {}, error() {} }, ai: new FakeAi() }), port: 0,
@@ -760,7 +663,7 @@ describe("a bot started on a moved folder", () => {
     const out: string[] = [];
     const run = runCli(["start"], {
       out: (l) => void out.push(l), err: (l) => void out.push(l), root: dir, dataDir: dir, assetsRoot, version: "0.1.0-test", clock, fetchImpl: fakeFetch, pack: fixturePack, ai: new FakeAi(),
-      launcher: new FakeLauncherLink(false), createHost: (m) => createHost(m, dir, { warn: () => {} }),
+      createHost: (m) => createHost(m, { warn: () => {} }),
       createChannel: (): Channel => {
         throw new Error("no channel on a moved folder");
       },
@@ -793,8 +696,8 @@ describe("command line", () => {
     out: (l) => void out.push(l),
     err: (l) => void err.push(l),
     root: dir, dataDir: dir, assetsRoot, version: "0.1.0-test", clock, fetchImpl: fakeFetch, pack: fixturePack, ai: new FakeAi(),
-    launcher: new FakeLauncherLink(false),
-    createHost: (m) => createHost(m, dir, { warn: () => {} }),
+   
+    createHost: (m) => createHost(m, { warn: () => {} }),
     createChannel: (): Channel => {
       throw new Error("tests never connect to Zalo");
     },
@@ -909,7 +812,7 @@ describe("command line", () => {
   it("check refuses without a running bot, also with --allow-signin on a real machine or unconfirmed", async () => {
     expect(await runCli(["check"], env())).toBe(1);
     expect(err).toEqual([CHECK_REFUSAL_VI]);
-    writeMachine("host: windows-service\n");
+    writeMachine("host: linux-docker\n");
     expect(await runCli(["check", "--allow-signin"], env())).toBe(1);
     writeMachine("host: dev\n");
     err = [];
@@ -994,16 +897,6 @@ describe("command line", () => {
     expect(hb?.phase).toBe("failed");
     expect(hb?.reasonVi).toMatch(/^Không đọc được tệp cấu hình máy \(machine\.yaml\)/);
     expect(err.join("\n")).toContain("machine.yaml");
-  });
-
-  it("start on an installed computer with an empty machine.yaml exits 1, never runs as dev, and tries Telegram with the machine's keys", async () => {
-    mkdirSync(join(dir, "bin", "service"), { recursive: true });
-    writeFileSync(join(dir, "bin", "service", "LinglotAssistant.exe"), "winsw");
-    writeMachine("");
-    const hosts: string[] = [];
-    expect(await runCli(["start", "--fake-channel"], env({ createHost: (m) => (hosts.push(m.host), createHost({ ...m, host: "dev" }, dir, { warn: () => {} })) }))).toBe(1);
-    expect(hosts).toEqual(["windows-service"]); // only for the alert's keys; no bot was built
-    expect(readHeartbeat(join(dir, "health.json"))?.reasonVi).toContain("Cai dat Linglot.cmd");
   });
 
   it("start on a moved folder exits 2 and says why in health.json", async () => {

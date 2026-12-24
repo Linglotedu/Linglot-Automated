@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { isMoved, SignInLimit, signInLimitFile, type Clock } from "@linglot/core";
-import { apiCheck, apiLauncher, apiStatus, type ApiReply } from "./api.js";
+import { apiCheck, apiStatus, type ApiReply } from "./api.js";
 import { createHmac } from "node:crypto";
 import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, PRE_CSRF_COOKIE, ensureToken, hostAllowed, parseCookies, safeEqual, whoamiProof } from "./auth.js";
 import type { Page, PageCtx, PageResult } from "./ctx.js";
@@ -227,7 +227,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     const isApi = url.pathname.startsWith("/api/");
     const bearer = bearerOf(req.headers.authorization);
     const cookies = parseCookies(req.headers.cookie);
-    // A Bearer token is for the API (command line, launcher); pages need the browser cookie.
+    // A Bearer token is for the API (command line); pages need the browser cookie.
     const viaBearer = local && isApi && bearer !== undefined && safeEqual(bearer, token);
     const viaCookie = local && !isApi && safeEqual(cookies[COOKIE_NAME], token);
     const sessionKeyNow = currentKey();
@@ -471,7 +471,5 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, method: stri
   }
   if (path === "/api/status" && method === "GET") return reply(apiStatus(deps));
   if (path === "/api/check" && method === "GET") return reply(await apiCheck(deps));
-  if (path === "/api/update" && method === "POST") return reply(apiLauncher(deps, "update"));
-  if (path === "/api/rollback" && method === "POST") return reply(apiLauncher(deps, "rollback"));
   return reply({ status: 404, body: { error: "not found" } });
 }

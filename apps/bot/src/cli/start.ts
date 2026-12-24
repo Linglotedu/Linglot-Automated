@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { HEARTBEAT_STALE_MS, heartbeatAgeMs, isMoved, TelegramSink, writeFailedHeartbeat, type Channel, type MachineConfig } from "@linglot/core";
-import { acquireBotLock, BotLockedError, CONFIG_LOST_EN, CONFIG_LOST_VI, compose, type BotLock, createLauncherLink, installedTree, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_EN, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureEn, startFailureVi } from "@linglot/runtime";
+import { HEARTBEAT_STALE_MS, heartbeatAgeMs, isMoved, writeFailedHeartbeat, type Channel, type MachineConfig } from "@linglot/core";
+import { acquireBotLock, BotLockedError, compose, type BotLock, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_EN, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureEn, startFailureVi } from "@linglot/runtime";
 import { createQrHolder, startAdminForBot, startMovedAdmin } from "./admin.js";
 import { startAdminWithRetry } from "./admin-retry.js";
 import { fileLog, loadOptions, type Command } from "./common.js";
@@ -10,8 +10,7 @@ export const DRY_RUN_REFUSED_VI = "Bot thật đang chạy — dừng bot trư�
 
 /**
  * `start [--dry-run] [--fake-channel] [--i-stopped-production]`: runs the bot until it is told to stop.
- * Exit codes: 2 the data folder was moved (the launcher idles), 3 another bot holds the lock (the launcher retries
- * after its back-off), 1 any other start-up failure (`health.json` says why, in Vietnamese).
+ * Exit codes: 2 the data folder was moved, 3 another bot holds the lock, 1 any other start-up failure (`health.json` says why, in Vietnamese).
  * `--dry-run` always runs on a throwaway copy of the data folder: the live folder is never written, except that a dry
  * run on the real channel holds the live `bot.lock` until it ends, so the real bot cannot sign in beside it.
  */
@@ -35,11 +34,8 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
     const finished = new Promise<void>((resolve) => (finish = resolve));
     try {
       const admin = await startMovedAdmin({ host: env.createHost(machine), dataDir: liveDir, clock: env.clock, version: env.version, port, log, finished: () => void setTimeout(finish, 1500) }); // the page answers before it closes
-      const link = env.launcher ?? createLauncherLink();
-      const stopRequested = new Promise<void>((resolve) => void link.onStop(resolve));
-      await Promise.race([env.waitForShutdown(), finished, stopRequested]);
+      await Promise.race([env.waitForShutdown(), finished]);
       await admin.close();
-      link.close();
     } catch (err) {
       log.warn({ err: err instanceof Error ? err.message : String(err) }, "moved-mode admin page could not start");
     } finally {
@@ -50,8 +46,7 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
   let liveLock: BotLock | undefined;
   if (dryRun && !flags["fake-channel"]) {
     // A dry run with the real channel signs in with a copy of the live session: never beside the real bot. It holds
-    // the live lock for its whole run, so a real bot started meanwhile (by the launcher after a back-off, or a
-    // repaired service) is refused with exit 3 instead of signing in to the same account.
+    // the live lock for its whole run, so a real bot started meanwhile is refused with exit 3 instead of signing in to the same account.
     const now = env.clock.now();
     const age = heartbeatAgeMs(join(liveDir, "health.json"), now);
     if (lockHolder(liveDir, { now }) || (age !== undefined && age < HEARTBEAT_STALE_MS)) {
@@ -80,30 +75,17 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
 
   let machine: MachineConfig;
   try {
-    machine = loadMachineConfigVi(dataDir, env.root);
+    machine = loadMachineConfigVi(dataDir);
   } catch (err) {
     const reasonVi = startFailureVi(err);
     log.error({ err: err instanceof Error ? err.message : String(err) }, "machine config could not be read");
     writeFailedHeartbeat(join(dataDir, "health.json"), { at: env.clock.now(), reasonVi, reasonEn: startFailureEn(err), version: env.version });
     env.err(reasonVi);
-    if (!dryRun && installedTree(env.root)) {
-      // On the production PC the keys are in its encrypted store whatever machine.yaml says: tell Tri straight away.
-      const host = env.createHost({ host: "windows-service", adminPort: 47800, testMode: false, testAllowList: [], releaseRepo: "linglotedu/Linglot-Automated", admins: [], dataDir });
-      try {
-        await new TelegramSink({ getSecret: (n) => host.secrets.get(n), log, fetchImpl: env.fetchImpl }).send({
-          level: "critical", key: "config.lost", at: env.clock.now(),
-          titleVi: "Bot không chạy: tệp cấu hình máy bị mất hoặc trống", detailVi: CONFIG_LOST_VI,
-          titleEn: "The bot does not run: the machine's configuration file is missing or empty", detailEn: CONFIG_LOST_EN,
-        });
-      } catch (sendErr) {
-        log.warn({ err: sendErr instanceof Error ? sendErr.message : String(sendErr) }, "config alert could not be sent");
-      }
-    }
     await cleanup();
     return 1;
   }
 
-  // The bot's own request to end (a hung Zalo login): the launcher restarts it like a crash.
+  // The bot's own request to end (a hung Zalo login): Docker restarts it like a crash.
   let exitCode = 0;
   let exitNow: (code: number) => void = () => {};
   const exitRequested = new Promise<void>((resolve) => {
@@ -126,9 +108,9 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
     }
     channelUsed = channel;
     bot = await compose({
-      dataDir, root: env.root, host, channel, clock: env.clock, dryRun, pack: env.pack, assetsRoot: env.assetsRoot,
+      dataDir, host, channel, clock: env.clock, dryRun, pack: env.pack, assetsRoot: env.assetsRoot,
       version: env.version, fetchImpl: env.fetchImpl, log, requestExit: (code) => exitNow(code),
-      ...(env.ai ? { ai: env.ai } : {}), ...(env.launcher ? { launcher: env.launcher } : {}),
+      ...(env.ai ? { ai: env.ai } : {}),
     });
   } catch (err) {
     log.error({ err: err instanceof Error ? err.message : String(err) }, "bot could not start");
@@ -161,14 +143,12 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
     admin = page;
     if (page.current() === undefined) env.err("Bảng điều khiển không khởi động được (cổng đang bị dùng?). Bot vẫn chạy và thử lại mỗi phút.");
   }
-  // The launcher can ask the bot to stop over IPC (it must not restart it afterwards: the exit code is 0 either way).
-  const stopRequested = new Promise<void>((resolve) => void bot.services.launcher.onStop(resolve));
-  await Promise.race([env.waitForShutdown(), restart, stopRequested, exitRequested]);
+  await Promise.race([env.waitForShutdown(), restart, exitRequested]);
   env.out("Đang dừng bot…");
   await admin?.close();
   await bot.stop();
   await cleanup();
-  // A bot that moved this machine's data away ends with 2, so the launcher idles instead of starting it again.
+  // A bot that moved this machine's data away ends with 2.
   if (!dryRun && isMoved(liveDir)) return 2;
   return exitCode;
 };

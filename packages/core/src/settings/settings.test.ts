@@ -152,18 +152,6 @@ describe("SettingsRegistry", () => {
     expect(r3.hiddenDefaults()).toEqual([]);
   });
 
-  it("overrideDefaults lists every override with the default it masks (the updater compares them with a new release)", () => {
-    const { r } = make();
-    r.setOverride("hw", "postAt", "21:00", "tri", "r");
-    r.setOverride("hw", "postAt", "19:00", "tri", "r", "A1.1");
-    db.prepare("INSERT INTO settings_override VALUES ('gone','x','','1','tri','r','t')").run();
-    expect(r.overrideDefaults()).toEqual([
-      { scope: "gone", path: "x", classId: "" },
-      { scope: "hw", path: "postAt", classId: "", default: "20:00" },
-      { scope: "hw", path: "postAt", classId: "A1.1", default: "20:00" },
-    ]);
-  });
-
   it("ignores overrides whose path the schema no longer knows, warning once", () => {
     db.prepare("INSERT INTO settings_override VALUES ('hw','removedKey','','1','tri','r','t')").run();
     const { r, warn } = make();

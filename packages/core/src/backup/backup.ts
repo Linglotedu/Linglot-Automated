@@ -77,8 +77,6 @@ export interface MoveHost {
   secretsExport(): Promise<Record<string, string>>;
   /** Stores the secrets, protected for this machine. */
   secretsImport(values: Record<string, string>): Promise<void>;
-  stopService(): Promise<void>;
-  disableService(): Promise<void>;
 }
 
 type CreateBackupOptions = {
@@ -130,7 +128,7 @@ function exclusive<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** True while `data/MOVED.txt` exists: the bot and launcher must not start. */
+/** True while `data/MOVED.txt` exists: the bot must not start. */
 export function isMoved(dataDir: string): boolean {
   return existsSync(join(dataDir, MOVED_FILE));
 }
@@ -266,8 +264,7 @@ type PrepareMoveOptions = {
 };
 
 /**
- * Prepares moving to another machine. Order: encrypted archive with secrets, then MOVED.txt, then disable the
- * service, then stop it LAST (the process doing this may be killed by the stop). Returns the archive path.
+ * Prepares moving to another machine: an encrypted archive with secrets, then MOVED.txt. Returns the archive path.
  */
 async function prepareMoveUnlocked(o: PrepareMoveOptions): Promise<string> {
   if (o.passphrase.length < 8) throw new Error("Mật khẩu để chuyển máy cần ít nhất 8 ký tự.");
@@ -285,8 +282,6 @@ async function prepareMoveUnlocked(o: PrepareMoveOptions): Promise<string> {
     await rm(join(plain, ".."), { recursive: true, force: true });
   }
   await writeFile(join(o.dataDir, MOVED_FILE), `Dữ liệu đã được chuyển sang máy khác lúc ${o.clock.now().toISOString()}.\nBản sao lưu: ${outFile}\nXóa tệp này nếu muốn chạy lại trên máy này.\n`);
-  await o.host.disableService();
-  await o.host.stopService();
   return outFile;
 }
 

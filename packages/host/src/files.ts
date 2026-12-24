@@ -7,8 +7,6 @@ type Entry = { blob: string; setAt: string; expiresAt?: string };
 export type Codec = { encode(plain: string): Promise<string>; decode(blob: string): Promise<string> };
 type StoreOptions = {
   mode?: number;
-  /** Runs on the temp file before it replaces the real one (Windows: restrict the ACL). */
-  protect?: (path: string) => Promise<void>;
   /** Called for a secret that cannot be read or a file that had to be set aside. */
   onProblem?: (problem: SecretUnreadableError | Error) => void;
 };
@@ -16,13 +14,12 @@ type StoreOptions = {
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 /** Writes through a temp file and a rename so a crash never leaves half a file. */
-export async function atomicWrite(file: string, text: string, mode?: number, protect?: (path: string) => Promise<void>): Promise<void> {
+export async function atomicWrite(file: string, text: string, mode?: number): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
   const tmp = join(dirname(file), `.${randomBytes(6).toString("hex")}.tmp`);
   try {
     // Create empty, restrict, and only then write: the secret never sits in a file others could open.
     await (await open(tmp, "wx", mode)).close();
-    if (protect) await protect(tmp);
     const fh = await open(tmp, "r+");
     try {
       await fh.writeFile(text, "utf8");
@@ -43,7 +40,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 /** A JSON file `{ NAME: { blob, setAt, expiresAt? } }`; the codec decides how `blob` protects the value. */
 export class FileSecretStore implements SecretStore {
   private queue: Promise<unknown> = Promise.resolve();
-  /** What was read once, by the protected form it came from: on Windows each reading starts a program, which a PC short of memory refuses. */
+  /** What was read once, by the protected form it came from. */
   private readonly opened = new Map<string, { blob: string; value: string }>();
 
   constructor(
@@ -116,7 +113,7 @@ export class FileSecretStore implements SecretStore {
       const blob = await this.codec.encode(value);
       const all = await this.read();
       all[name] = { blob, setAt: this.nowIso(), ...(opts?.expiresAt === undefined ? {} : { expiresAt: opts.expiresAt }) };
-      await atomicWrite(this.file, JSON.stringify(all, null, 2), this.opts.mode, this.opts.protect);
+      await atomicWrite(this.file, JSON.stringify(all, null, 2), this.opts.mode);
     };
     const next = this.queue.then(run, run);
     this.queue = next.catch(() => undefined);

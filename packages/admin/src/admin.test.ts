@@ -6,7 +6,6 @@ import { inflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Alerts, AuditLog, CHANNEL_REASONS, SignInLimit, signInLimitFile, type AlertSink, type ChannelStatus } from "@linglot/core";
 import type { SecretMeta, SecretStore } from "@linglot/host";
-import { FakeLauncherLink } from "@linglot/runtime";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { createQrHolder, startAdmin, type AdminDeps, type AdminServer } from "./index.js";
 import { buildSupportZip } from "./support.js";
@@ -151,10 +150,9 @@ describe("access control", () => {
   it("a Bearer token works on the API only; pages need the browser cookie", async () => {
     const r = await send(srv, { path: "/api/status", headers: { authorization: `Bearer ${token}` } });
     expect(r.status).toBe(200);
-    const body = JSON.parse(r.body) as { phase: string; version: string; queue: unknown; launcher: { connected: boolean } };
+    const body = JSON.parse(r.body) as { phase: string; version: string; queue: unknown };
     expect(body.phase).toBe("running");
-    expect(body.launcher.connected).toBe(false);
-    // The cookie is not an API credential: the API is for the command line and the launcher.
+    // The cookie is not an API credential: the API is for the command line.
     expect((await send(srv, { path: "/", headers: { authorization: `Bearer ${token}` } })).status).toBe(401);
     await login();
     expect((await send(srv, { path: "/api/status", headers: { cookie } })).status).toBe(401);
@@ -189,11 +187,6 @@ describe("API", () => {
     expect(tb.channel.sent).toHaveLength(0);
   });
 
-  it("/api/update and /api/rollback pass on to the launcher; 503 when there is none", async () => {
-    expect((await send(srv, { method: "POST", path: "/api/update", headers: auth() })).status).toBe(503);
-    expect((await send(srv, { method: "POST", path: "/api/rollback", headers: auth() })).status).toBe(503);
-    expect((await send(srv, { method: "GET", path: "/api/update", headers: auth() })).status).toBe(404);
-  });
 });
 
 describe("pages", () => {
@@ -518,7 +511,7 @@ describe("pages", () => {
     s.setOverride("outbox", "globalPerDay", 1200, "person:x", "thử");
     s.setOverride("archive", "familyText", true, "tri", "đã báo phụ huynh");
     s.setOverride("outbox", "splitAtCharacters", 1500, "tri", "thử");
-    s.setOverride("updates", "autoAt", "04:00", "admin-page", "thử");
+    s.setOverride("core-maintenance", "archiveDays", 400, "admin-page", "thử");
     const page = (await get("/cai-dat")).body;
     expect(page).toContain("Hàng đợi gửi tin: Số tin tối đa mỗi ngày (tất cả nhóm)");
     // readonly and hidden fields: no reset button, only the note
@@ -529,13 +522,13 @@ describe("pages", () => {
     }
     expect((await get("/cai-dat")).body).toContain("Mục này Tri đổi: “outbox.splitAtCharacters” chưa được đặt lại.");
     await post("/cai-dat/dat-lai", { scope: "outbox", path: "globalPerDay", classId: "" });
-    expect(s.overrides().map((o) => o.path).sort()).toEqual(["autoAt", "familyText", "globalPerDay", "splitAtCharacters"]);
+    expect(s.overrides().map((o) => o.path).sort()).toEqual(["archiveDays", "familyText", "globalPerDay", "splitAtCharacters"]);
     await post("/cai-dat/dat-lai", { scope: "outbox", path: "globalPerDay", classId: "", typed: "thay doi" });
-    await post("/cai-dat/dat-lai", { scope: "updates", path: "autoAt", classId: "" });
+    await post("/cai-dat/dat-lai", { scope: "core-maintenance", path: "archiveDays", classId: "" });
     expect(s.overrides().map((o) => o.path).sort()).toEqual(["familyText", "splitAtCharacters"]);
     const audit = new AuditLog(tb.bot.services.db).list({ action: "settings.change" }).map((r) => [r.actor, r.args]);
     expect(audit).toEqual([
-      ["admin-page", { scope: "updates", path: "autoAt", old: "04:00", new: null }],
+      ["admin-page", { scope: "core-maintenance", path: "archiveDays", old: 400, new: null }],
       ["admin-page", { scope: "outbox", path: "globalPerDay", old: 1200, new: null }],
     ]);
   });
@@ -568,13 +561,10 @@ describe("pages", () => {
     expect((await get("/static/admin.js")).body).toContain("location.reload");
   });
 
-  it("the maintenance page asks to confirm a rollback and reports when no launcher is attached", async () => {
+  it("the maintenance page says how the bot is updated and offers the problem report", async () => {
     const m = await get("/bao-tri");
-    expect(m.body).toContain("Không nối được với trình cập nhật");
-    expect(m.body).toContain('<h2 id="bao-loi">Báo lỗi cho Tri</h2>'); // the installer's "Báo lỗi cho Tri" shortcut opens /bao-tri#bao-loi
-    const ask = await post("/bao-tri/quay-lai", {});
-    expect(ask.status).toBe(200);
-    expect(ask.body).toContain("Quay lại bản trước?");
+    expect(m.body).toContain("tự cập nhật mỗi đêm lúc 03:00");
+    expect(m.body).toContain('<h2 id="bao-loi">Báo lỗi cho Tri</h2>');
   });
 
   it("restore and move need the typed confirmation and only accept files listed in data/backups", async () => {
@@ -658,7 +648,7 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
       }
     }
     const api = await send(srv, { path: "/api/status", headers: { authorization: `Bearer ${token}` } });
-    expect(api.body).toContain("some new english reason"); // the API (for Tri and the launcher) keeps the code
+    expect(api.body).toContain("some new english reason"); // the API (for Tri) keeps the code
   });
 
   it("offers “Đăng nhập lại” after a takeover stop; one press starts one fresh QR sign-in", async () => {
@@ -786,7 +776,7 @@ describe("editing setting values", () => {
     await secrets.set("AI_GEMINI_KEY", SECRET_VALUE);
     const r = await get("/cai-dat");
     expect(r.body).toContain("Sửa cài đặt");
-    expect(r.body).toMatch(/Giờ tự cập nhật \(giờ Việt Nam\)<\/td>\s*<td><form[\s\S]*?<input type="time" name="value" value="03:00"/);
+    expect(r.body).toMatch(/Giữ tin nhắn đã lưu \(ngày\)<\/td>\s*<td><form[\s\S]*?<input type="number" name="value" value="365"/);
     expect(r.body).toMatch(/Số tin tối đa mỗi ngày \(tất cả nhóm\)<\/td>\s*<td><form[\s\S]*?<input type="number" name="value" value="3000"[\s\S]*?Gõ chữ THAY DOI/);
     expect(r.body).toMatch(/Lưu nội dung tin nhắn của phụ huynh[^<]*<\/td>\s*<td><code>tắt<\/code><br><small>Chỉ xem/);
     expect(r.body).not.toContain("<code>globalPerDay</code>");
@@ -795,16 +785,16 @@ describe("editing setting values", () => {
   });
 
   it("saves a freely editable value, records who, when, old and new, and shows it in Vietnamese in the history", async () => {
-    expect((await post("/cai-dat/sua", { scope: "updates", path: "autoAt", value: "04:00" })).status).toBe(303);
-    expect(eff<{ autoAt: string }>("updates").autoAt).toBe("04:00");
+    expect((await post("/cai-dat/sua", { scope: "core-maintenance", path: "archiveDays", value: "400" })).status).toBe(303);
+    expect(eff<{ archiveDays: number }>("core-maintenance").archiveDays).toBe(400);
     await post("/cai-dat/sua", { scope: "commands", path: "approvalHours", value: "12" });
     expect(eff<{ approvalHours: number }>("commands").approvalHours).toBe(12);
-    expect(history().at(-1)).toEqual({ actor: "admin-page", args: { scope: "updates", path: "autoAt", old: "03:00", new: "04:00" } });
+    expect(history().at(-1)).toEqual({ actor: "admin-page", args: { scope: "core-maintenance", path: "archiveDays", old: 365, new: 400 } });
     const page = await get("/cai-dat");
     expect(page.body).toContain("Đã lưu “Lệnh và duyệt: Một yêu cầu duyệt còn hiệu lực trong (giờ)”.");
-    expect(page.body).toMatch(/Tự cập nhật: Giờ tự cập nhật \(giờ Việt Nam\)<\/td><td><code>03:00<\/code> → <code>04:00<\/code>/);
-    await post("/cai-dat/dat-lai", { scope: "updates", path: "autoAt", classId: "" });
-    expect(history()[0]).toEqual({ actor: "admin-page", args: { scope: "updates", path: "autoAt", old: "04:00", new: null } });
+    expect(page.body).toMatch(/Giữ tin nhắn đã lưu \(ngày\)<\/td><td><code>365<\/code> → <code>400<\/code>/);
+    await post("/cai-dat/dat-lai", { scope: "core-maintenance", path: "archiveDays", classId: "" });
+    expect(history()[0]).toEqual({ actor: "admin-page", args: { scope: "core-maintenance", path: "archiveDays", old: 400, new: null } });
   });
 
   it("needs the typed word THAY DOI for rate limits and quiet hours, and the outbox schema keeps them in bounds", async () => {
@@ -827,7 +817,7 @@ describe("editing setting values", () => {
       ["pipeline", "replyKinds", '["control"]'],
       ["outbox", "staffRoles", '["admin"]'],
       ["outbox", "splitAtCharacters", "2000"],
-      ["updates", "autoAt", "25:00"],
+      ["core-maintenance", "archiveDays", "0"],
       ["commands", "approvalHours", "abc"],
       ["nope", "x", "1"],
     ] as const) {
@@ -838,27 +828,6 @@ describe("editing setting values", () => {
     expect(history()).toEqual([]);
     const page = await get("/cai-dat");
     expect(page.body).toContain("cài đặt này chỉ xem trên trang; nhờ Tri đổi");
-  });
-});
-
-describe("automatic update switch", () => {
-  beforeEach(login);
-
-  it("shows the daily time and pauses and resumes the automatic update, with an audit row", async () => {
-    const page = await get("/bao-tri");
-    // The state is one whole text, never a word slotted into a sentence: a reader that drops inline markup still sees it.
-    expect(page.body).toContain('<span class="pill ok">Tự cập nhật: đang bật</span>');
-    expect(page.body).toContain("Mỗi ngày lúc 03:00");
-    expect(page.body).not.toMatch(/Tự cập nhật: <|Tự cập nhật: \./u);
-    expect((await post("/bao-tri/tu-cap-nhat", { auto: "off" })).status).toBe(303);
-    const s = tb.bot.services.settings;
-    expect(s.effective<{ auto: boolean }>("updates").auto).toBe(false);
-    expect((await get("/bao-tri")).body).toContain('<span class="pill warn">Tự cập nhật: đang tạm dừng</span>');
-    expect(new AuditLog(tb.bot.services.db).list({ action: "settings.change" }).map((r) => r.args)).toEqual([{ scope: "updates", path: "auto", old: true, new: false }]);
-    await post("/bao-tri/tu-cap-nhat", { auto: "on" });
-    expect(s.effective<{ auto: boolean }>("updates").auto).toBe(true);
-    await post("/bao-tri/tu-cap-nhat", { auto: "maybe" });
-    expect(s.effective<{ auto: boolean }>("updates").auto).toBe(true);
   });
 });
 
@@ -1182,62 +1151,5 @@ describe("after a restart and other edge cases", () => {
     // Anything that is no class code starts nothing.
     await post("/tinh-nang/bat-dau", { classes: "tất cả", confirm: "yes" });
     expect(modes.get("echo")).toBe("shadow");
-  });
-
-  it("a rollback names where it goes, goes there once, and the error banner goes once it is done", async () => {
-    await login();
-    const link = new FakeLauncherLink(true);
-    deps.bot = { status: () => tb.bot.status(), services: { ...tb.bot.services, launcher: link } };
-    const now = tb.clock.now();
-    tb.bot.services.alerts.raise({ level: "warn", key: "update-watch:5", titleVi: "Có lỗi sau lần cập nhật gần đây", detailVi: "Công việc lỗi.", titleEn: "Errors after the recent update", detailEn: "A job failed." });
-    // Nothing older on this computer: the button says why it cannot be used.
-    link.emitStatus({ state: "done", messageVi: "Đã cập nhật lên bản 9.9.9-test.", at: new Date(now.getTime() - 60_000).toISOString(), rollbackTo: "" });
-    const none = await get("/bao-tri");
-    expect(none.body).toContain("Sau lần cập nhật gần đây có lỗi");
-    expect(none.body).toMatch(/<button type="submit" class="secondary" disabled>Quay lại bản trước<\/button>/);
-    expect(none.body).toContain("Không có bản cũ hơn trên máy để quay lại");
-    link.emitStatus({ state: "done", messageVi: "Đã cập nhật lên bản 9.9.9-test.", at: new Date(now.getTime() - 60_000).toISOString(), rollbackTo: "9.9.8-test" });
-    const ask = await post("/bao-tri/quay-lai", {});
-    expect(ask.body).toContain("từ bản 9.9.9-test về bản 9.9.8-test");
-    expect(ask.body).toContain('name="from" value="9.9.9-test"');
-    expect(ask.body).toContain('name="to" value="9.9.8-test"');
-    await post("/bao-tri/quay-lai", { confirm: "yes", from: "9.9.9-test", to: "9.9.8-test" });
-    const rollbacks = (): unknown[] => link.sent.filter((m) => m.type === "rollback-request");
-    expect(rollbacks()).toEqual([{ type: "rollback-request", from: "9.9.9-test", to: "9.9.8-test" }]);
-    // The page went back (a new status after the alert): no red banner; a stale second press sends nothing.
-    link.emitStatus({ state: "rolled_back", messageVi: "Đã quay lại bản 9.9.8-test.", at: new Date(now.getTime() + 60_000).toISOString(), from: "9.9.9-test", to: "9.9.8-test", rollbackTo: "9.9.7-test" });
-    expect((await get("/bao-tri")).body).not.toContain("Sau lần cập nhật gần đây có lỗi");
-    await post("/bao-tri/quay-lai", { confirm: "yes", from: "9.9.10-test", to: "9.9.9-test" });
-    expect(rollbacks()).toHaveLength(1);
-    expect((await get("/bao-tri")).body).toContain("không quay lại thêm");
-    // While an update or rollback runs, a press is not "requested".
-    link.emitStatus({ state: "switching", messageVi: "Đang quay lại", at: now.toISOString(), rollbackTo: "9.9.7-test" });
-    await post("/bao-tri/quay-lai", { confirm: "yes", from: "9.9.9-test", to: "9.9.7-test" });
-    expect(rollbacks()).toHaveLength(1);
-    expect((await get("/bao-tri")).body).toContain("Đang có một lần cập nhật hoặc quay lại");
-  });
-
-  it("never repeats an old “newest version” as a fact: it says when the last check was and that pressing checks again", async () => {
-    await login();
-    const link = new FakeLauncherLink(true);
-    deps.bot = { status: () => tb.bot.status(), services: { ...tb.bot.services, launcher: link } };
-    const checked = new Date(tb.clock.now().getTime() - 40 * 60_000);
-    link.emitStatus({ state: "idle", messageVi: "Đang dùng bản mới nhất (9.9.9-test).", messageEn: "Already on the newest version (9.9.9-test).", at: checked.toISOString(), from: "9.9.9-test" });
-    for (const body of [(await post("/bao-tri/cap-nhat", {})).body, (await get("/bao-tri")).body]) {
-      expect(body).not.toContain("Đang dùng bản mới nhất");
-      expect(body).toMatch(/Lần kiểm tra bản mới gần nhất: \d\d:\d\d \d\d\/\d\d\/\d{4} \(40 phút trước\)\. Lúc đó chưa có bản nào mới hơn bản 9\.9\.9-test\./u);
-    }
-    expect((await post("/bao-tri/cap-nhat", {})).body).toContain("máy kiểm tra lại ngay và chỉ cài khi có bản mới hơn");
-    // Any other state is the updater's own words, with when it said them.
-    link.emitStatus({ state: "idle", messageVi: "Có bản mới 9.9.10-test.", at: checked.toISOString(), from: "9.9.9-test", to: "9.9.10-test" });
-    expect((await post("/bao-tri/cap-nhat", {})).body).toMatch(/Trình cập nhật báo lúc [^:]+:\d\d \d\d\/\d\d\/\d{4} \(40 phút trước\): <strong>Có bản mới 9\.9\.10-test\. \(9\.9\.9-test → 9\.9\.10-test\)<\/strong>/u);
-  });
-
-  it("asks to confirm an update and shows the notes the launcher sent", async () => {
-    await login();
-    const ask = await post("/bao-tri/cap-nhat", {});
-    expect(ask.status).toBe(200);
-    expect(ask.body).toContain("Cập nhật bây giờ?");
-    expect((await post("/bao-tri/cap-nhat", { confirm: "yes" })).status).toBe(303);
   });
 });

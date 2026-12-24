@@ -155,8 +155,7 @@ describe("doctor", () => {
       dataDir: dir, clock, fetchImpl: dateFetch(T0.toUTCString()),
       hostChecks: () => Promise.resolve([{ ok: true, messageVi: "Dịch vụ đang chạy." }]),
       secrets: secrets(
-        { AI_GROQ_KEY: "k", TELEGRAM_BOT_TOKEN: "t", TELEGRAM_CHAT_ID: "c", SMTP_URL: "smtp://a@b", GITHUB_READ_TOKEN: "g" },
-        { GITHUB_READ_TOKEN: { setAt: T0.toISOString(), expiresAt: "2027-06-01" } },
+        { AI_GROQ_KEY: "k", TELEGRAM_BOT_TOKEN: "t", TELEGRAM_CHAT_ID: "c", SMTP_URL: "smtp://a@b" },
       ),
       settingsProblems: () => Promise.resolve([]),
     });
@@ -164,20 +163,19 @@ describe("doctor", () => {
     expect(formatDoctor(lines)).toContain("✓ Cơ sở dữ liệu nguyên vẹn.");
   });
 
-  it("flags a stale heartbeat, an old backup, an expiring token, a bad override, a missing passphrase and clock drift", async () => {
+  it("flags a stale heartbeat, an old backup, a bad override, a missing passphrase and clock drift", async () => {
     writeHeartbeat(join(dir, "health.json"), { at: new Date(T0.getTime() - 10 * 60_000).toISOString(), ...status() });
     mkdirSync(join(dir, "backups"));
     writeFileSync(join(dir, "backups", "linglot-20261210-023000.tar.gz"), "x");
     utimesSync(join(dir, "backups", "linglot-20261210-023000.tar.gz"), new Date(T0.getTime() - 8 * 86_400_000), new Date(T0.getTime() - 8 * 86_400_000));
     const lines = await runDoctor({
       dataDir: dir, clock, fetchImpl: dateFetch(new Date(T0.getTime() + 10 * 60_000).toUTCString()), backupCopyDir: "E:\\sao lưu",
-      secrets: secrets({ GITHUB_READ_TOKEN: "g" }, { GITHUB_READ_TOKEN: { setAt: T0.toISOString(), expiresAt: "2027-01-05" } }),
+      secrets: secrets({}),
       settingsProblems: () => Promise.resolve([{ scope: "outbox", path: "x", classId: "", problem: "invalid", messageVi: "Cài đặt \"outbox.x\" sai.", messageEn: "Setting \"outbox.x\" is wrong." }]),
     });
     const text = formatDoctor(lines);
     expect(text).toContain("✗ Nhịp tim cuối cách đây 10 phút");
     expect(text).toContain("✗ Bản sao lưu mới nhất đã 8 ngày");
-    expect(text).toContain("! Token GitHub hết hạn sau 18 ngày");
     expect(text).toContain("✗ Cài đặt \"outbox.x\" sai.");
     expect(text).toContain("✗ Đã chọn thư mục sao lưu ngoài máy nhưng thiếu mật khẩu");
     expect(text).toContain("! Đồng hồ máy chậm 10 phút.");

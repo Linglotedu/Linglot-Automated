@@ -15,7 +15,6 @@ import { registerOutboxSettings } from "../outbox/settings.js";
 import { registerPipelineSettings } from "../pipeline/settings.js";
 import { registerConversationSettings } from "../conversation/settings.js";
 import type { SettingsRegistry } from "../settings/settings.js";
-import { registerUpdateSettings } from "../settings/update-settings.js";
 import { OldMessages } from "../archive/old-messages.js";
 import type { Channel } from "../channel/channel.js";
 import type { Clock } from "../time/clock.js";
@@ -45,7 +44,6 @@ export function registerCoreSettings(settings: SettingsRegistry): void {
   registerPipelineSettings(settings);
   registerCommandSettings(settings);
   registerAlertSettings(settings);
-  registerUpdateSettings(settings);
   registerLanguageSettings(settings);
   registerPersonaSettings(settings);
   registerConversationSettings(settings);

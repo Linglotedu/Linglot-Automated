@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { aiMigrations, registerAiSettings } from "@linglot/ai";
 import { existsSync } from "node:fs";
 import { createLogger, type AiClient, type Clock, type ClosableLogger, type LoadPackOptions, type MoveHost, type PlatformLog } from "@linglot/core";
-import { NotSupportedError, type Host } from "@linglot/host";
+import type { Host } from "@linglot/host";
 import type { CliEnv } from "./env.js";
 
 export type Flags = {
@@ -56,15 +56,8 @@ export function fileLog(dataDir: string, clock: Clock): ClosableLogger {
 /** `20261218-023000` in UTC, for file names. */
 export const stamp = (clock: Clock): string => clock.now().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 
-/** What backup and restore need from the host. Service control is skipped where the host has none (development). */
+/** What backup and restore need from the host. */
 export function moveHost(host: Host): MoveHost {
-  const optional = async (fn: () => Promise<void>): Promise<void> => {
-    try {
-      await fn();
-    } catch (err) {
-      if (!(err instanceof NotSupportedError)) throw err;
-    }
-  };
   return {
     async secretsExport() {
       const out: Record<string, string> = {};
@@ -77,7 +70,5 @@ export function moveHost(host: Host): MoveHost {
     async secretsImport(values) {
       for (const [k, v] of Object.entries(values)) await host.secrets.set(k, v);
     },
-    stopService: () => optional(() => host.service.stop()),
-    disableService: () => optional(() => host.service.disable()),
   };
 }

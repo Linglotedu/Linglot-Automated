@@ -47,30 +47,28 @@ function fakeHost(calls: string[], secrets: Record<string, string> = { A: "1" })
     imported,
     secretsExport: async () => { calls.push("export"); return secrets; },
     secretsImport: async (v) => { calls.push("import"); imported.push(v); },
-    disableService: async () => { calls.push(`disable:moved=${isMoved(src)}`); },
-    stopService: async () => { calls.push(`stop:moved=${isMoved(src)}`); },
   };
 }
 const leftovers = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).filter((n) => n.startsWith(".")) : []);
 
 describe("backup and restore", () => {
   it("keeps this computer's own values (admin port, host, backup copy folder) when it restores another computer's machine.yaml", async () => {
-    writeFileSync(join(src, "config", "machine.yaml"), "host: windows-service\nadmins: [u1]\ncontrolGroupId: g-ctl\nbackupCopyDir: E:\\old\n");
+    writeFileSync(join(src, "config", "machine.yaml"), "host: linux-docker\nadmins: [u1]\ncontrolGroupId: g-ctl\nbackupCopyDir: E:\\old\n");
     const out = join(root, "b.tar.gz");
     await createBackup({ dataDir: src, outFile: out, includeMedia: false, db, clock: testClock });
     mkdirSync(join(dest, "config"), { recursive: true });
-    writeFileSync(join(dest, "config", "machine.yaml"), "host: windows-service\nadminPort: 47801\nbackupCopyDir: F:\\here\ncontrolGroupId: g-old\n");
+    writeFileSync(join(dest, "config", "machine.yaml"), "host: linux-docker\nadminPort: 47801\nbackupCopyDir: F:\\here\ncontrolGroupId: g-old\n");
     await restoreBackup({ clock: realClock, file: out, dataDir: dest });
     const m = loadMachineConfig(dest);
     expect(m.adminPort).toBe(47801);
     expect(m.backupCopyDir).toBe("F:\\here");
-    expect(m.host).toBe("windows-service");
+    expect(m.host).toBe("linux-docker");
     expect(m.controlGroupId).toBe("g-ctl");
     expect(m.admins).toEqual(["u1"]);
     // The reverse: the source had its own port, this computer has none, so the default stays.
-    writeFileSync(join(src, "config", "machine.yaml"), "host: windows-service\nadminPort: 47801\n");
+    writeFileSync(join(src, "config", "machine.yaml"), "host: linux-docker\nadminPort: 47801\n");
     await createBackup({ dataDir: src, outFile: out, includeMedia: false, db, clock: testClock });
-    writeFileSync(join(dest, "config", "machine.yaml"), "host: windows-service\n");
+    writeFileSync(join(dest, "config", "machine.yaml"), "host: linux-docker\n");
     await restoreBackup({ clock: realClock, file: out, dataDir: dest, force: true });
     expect(loadMachineConfig(dest).adminPort).toBe(47800);
   });
@@ -174,7 +172,7 @@ describe("prepareMove", () => {
     const calls: string[] = [];
     const host = fakeHost(calls, { ZALO_KEY: "abc", BACKUP_PASSPHRASE: "p" });
     const file = await prepareMove({ clock: testClock, dataDir: src, db, host, passphrase: "mật khẩu chuyển máy" });
-    expect(calls).toEqual(["export", "disable:moved=true", "stop:moved=true"]);
+    expect(calls).toEqual(["export"]);
     expect(isMoved(src)).toBe(true);
     expect(leftovers(src)).toEqual([]);
 

@@ -33,7 +33,7 @@ When you are done, explain what changed, what I will see, and how to switch it o
 ## What happens next
 
 1. The assistant repeats your request. Confirm when it is right.
-2. It changes the bot, tests it without the real Zalo, writes a change note and publishes the new version.
+2. It changes the bot, tests it without the real Zalo and publishes the new version.
 3. The bot updates itself at 03:00 that night. To have it at once: ask Tri.
 4. A new feature that writes to families or teachers starts at **drafts**. Read the drafts on the **Features** page for a few days; when they are right, move it to **automatic**.
 

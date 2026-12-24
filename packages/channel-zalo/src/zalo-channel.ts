@@ -91,7 +91,7 @@ export type ZaloChannelOptions = {
   log: ChannelLog;
   zcaFactory?: ZcaFactory;
   productionAccountId?: string;
-  host: "windows-service" | "linux-docker" | "dev";
+  host: "linux-docker" | "dev";
   allowProductionInDev?: boolean;
   /** Called with every status change (sign-in, connect, drop, takeover stop). */
   onStatus?: (s: ChannelStatus) => void;

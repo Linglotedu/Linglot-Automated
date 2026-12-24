@@ -148,7 +148,7 @@ beforeAll(async () => {
   const form = (o: Record<string, string>): string => new URLSearchParams({ _csrf: csrf, ...o }).toString();
 
   // Every page in the states that show the most: a paused job, a support bundle, a stopped Zalo channel, confirmations.
-  tb.bot.services.settings.setOverride("updates", "autoAt", "04:00", "admin-page", "thử");
+  tb.bot.services.settings.setOverride("commands", "approvalHours", 12, "admin-page", "thử");
   // The setup page before any control group is chosen (its group form).
   delete tb.bot.services.machine.controlGroupId;
   await fetchBoth("/thiet-lap");
@@ -165,10 +165,7 @@ beforeAll(async () => {
   tb.bot.services.settings.setOverride("outbox", "paused", true, "admin-page", "thử");
   await fetchBoth("/");
   tb.bot.services.settings.setOverride("outbox", "paused", false, "admin-page", "thử");
-  await fetchPage("/bao-tri/tu-cap-nhat", cookie, "POST", form({ auto: "off" }));
   await fetchBoth("/bao-tri");
-  await fetchBoth("/bao-tri/cap-nhat", "POST", form({}));
-  await fetchBoth("/bao-tri/quay-lai", "POST", form({}));
   await fetchBoth("/tinh-nang/doi-che-do", "POST", form({ feature: tb.bot.services.modes.list()[0]?.feature ?? "", mode: "auto" }));
   // The answer after a restore (its own page, it needs no database).
   mkdirSync(join(tb.dir, "backups"), { recursive: true });

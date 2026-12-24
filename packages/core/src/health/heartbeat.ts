@@ -5,12 +5,12 @@ import type { LoadReport } from "../features/plugin-host.js";
 import type { Clock } from "../time/clock.js";
 
 /**
- * What the bot is doing. The launcher gives a bot that is `starting` or `needs-qr` 10 minutes before it restarts it.
+ * What the bot is doing.
  * `needs-attention`: running, but the channel could not start. `failed`: the bot could not start; `reasonVi` says why.
  */
 export type HealthPhase = "starting" | "running" | "needs-qr" | "needs-attention" | "stopping" | "failed";
 
-/** The heartbeat file `data/health.json`. The launcher, the updater's health watch and `doctor` read it. */
+/** The heartbeat file `data/health.json`. `doctor` and whoever looks after the server read it. */
 export type HealthStatus = {
   at: string;
   version: string;
@@ -25,13 +25,9 @@ export type HealthStatus = {
   /** Why the bot is not working normally (phase `failed` or `needs-attention`), for people; `reasonEn` in English. */
   reasonVi?: string;
   reasonEn?: string;
-  /** The daily automatic update as set on this machine (setting scope `updates`); the launcher schedules by it. */
-  updates?: { auto: boolean; at: string };
-  /** True while a broadcast is going out: the launcher's automatic update waits for the next day. */
-  broadcasting?: boolean;
 };
 
-/** Writes a `failed` heartbeat: the bot could not start and `reasonVi` says why (launcher, admin page, doctor read it). */
+/** Writes a `failed` heartbeat: the bot could not start and `reasonVi` says why (admin page, doctor read it). */
 export function writeFailedHeartbeat(file: string, o: { at: Date; reasonVi: string; reasonEn: string; version?: string; pid?: number }): void {
   writeHeartbeat(file, {
     at: o.at.toISOString(), version: o.version ?? "", pid: o.pid ?? process.pid, phase: "failed", reasonVi: o.reasonVi, reasonEn: o.reasonEn,
@@ -40,7 +36,7 @@ export function writeFailedHeartbeat(file: string, o: { at: Date; reasonVi: stri
 }
 
 const HEARTBEAT_INTERVAL_MS = 30_000;
-/** Older than this, the bot counts as hung (the launcher restarts it, `doctor` says so). */
+/** Older than this, the bot counts as hung (`doctor` says so). */
 export const HEARTBEAT_STALE_MS = 3 * 60_000;
 
 /** Writes the heartbeat through a temporary file and a rename, so a reader never sees half a file. */

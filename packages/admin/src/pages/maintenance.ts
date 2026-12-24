@@ -1,14 +1,12 @@
 import { join } from "node:path";
-import { foldVi, splitReleaseBody, UPDATES_SCOPE, type UpdateSettings } from "@linglot/core";
-import type { LauncherUpdateStatus } from "@linglot/runtime";
+import { foldVi } from "@linglot/core";
 import { msgOf, type Page, type PageCtx, type PageResult } from "../ctx.js";
 import { html, type Safe } from "../html.js";
-import { join as joinT, perLang, same, type T } from "../i18n.js";
+import { perLang, same, type T } from "../i18n.js";
 import { ago, formatVn, hiddenCsrf } from "../layout.js";
 import { MOVE_RE, newestFile, sizeVi, SUPPORT_RE } from "../files.js";
-import { auditSettingChange } from "../settings-audit.js";
 import { backupFiles } from "../status-model.js";
-import { BUSY, COMMON, CONTAINER, FINISH, LAYOUT, LEVEL, MAINT as M, ROLLBACK, SAFE, SETTINGS, TWIN } from "../strings.js";
+import { BUSY, FINISH, LAYOUT, LEVEL, MAINT as M, SAFE, TWIN, UPDATES } from "../strings.js";
 import { buildSupportZip } from "../support.js";
 
 type AlertRowDb = { at: string; level: string; key: string; title_vi: string; detail_vi: string; title_en: string; detail_en: string; repeat_count: number };
@@ -17,7 +15,6 @@ type AlertRowDb = { at: string; level: string; key: string; title_vi: string; de
 const RESTORE_WORDS = new Set(["khoi phuc", "restore"]);
 const MOVE_WORDS = new Set(["chuyen may", "move"]);
 const FINISH_WORDS = new Set(["da chep", "copied"]);
-const DAY = 86_400_000;
 const size = sizeVi;
 const supportDir = (ctx: PageCtx): string => join(ctx.deps.dataDir, "support");
 const backupsDir = (ctx: PageCtx): string => join(ctx.deps.dataDir, "backups");
@@ -37,78 +34,14 @@ function post(ctx: PageCtx, action: string, label: T, extra: Safe | string = "",
   return html`<form method="post" action="${action}">${hiddenCsrf(ctx.csrf)}${extra}<button type="submit" class="${cls}"${disabled ? " disabled" : ""}>${ctx.t(label)}</button></form>`;
 }
 
-/** The launcher is in the middle of an update or a rollback. */
-const UPDATE_RUNNING = new Set(["checking", "downloading", "verifying", "testing", "switching", "watching"]);
-
-/**
- * The launcher's "Already on the newest version" is only true at the moment it checked (it checks at most every
- * 10 minutes, and only when asked): the page never repeats it as a fact. It says when the check was and what it found.
- */
-function upToDateAtCheck(st: LauncherUpdateStatus | undefined): string | undefined {
-  if (!st || st.state !== "idle" || st.to) return undefined;
-  const said = (st.messageEn ?? "").startsWith("Already on the newest version") || st.messageVi.startsWith("Đang dùng bản mới nhất");
-  return said ? st.from ?? "" : undefined;
-}
-
-/** "Lần kiểm tra gần nhất: 14:05 19/12/2026 (25 phút trước). Lúc đó chưa có bản mới hơn bản X." */
-function checkedLine(ctx: PageCtx, st: LauncherUpdateStatus, version: string): T {
-  const now = ctx.clock.now();
-  return perLang((l) => joinT(M.lastCheck(formatVn(st.at, l), ago(new Date(st.at), now, l)), M.noNewerAt(version || ctx.deps.version)));
-}
-
-/** In a container the version is the image: the page says how to update it, and offers no button. */
-function containerUpdateSection(ctx: PageCtx): Safe {
-  const { t } = ctx;
-  return html`<section class="panel" id="cap-nhat"><h2>${t(M.updateHeading)}</h2>
-<p class="state"><span class="label">${t(M.runningVersion)}</span> <strong>${ctx.deps.version}</strong></p>
-<div class="light off"><span class="mark">–</span><div><strong>${t(CONTAINER.title)}</strong>${t(CONTAINER.detail)}</div></div>
-<pre><code>linglot-update</code></pre>
-<p class="note">${t(CONTAINER.rollback)}</p></section>`;
-}
-
+/** The version is the Docker image: the page says how to update it, and offers no button. */
 function updateSection(ctx: PageCtx): Safe {
   const { t } = ctx;
-  if (ctx.deps.container) return containerUpdateSection(ctx);
-  const link = ctx.deps.bot.services.launcher;
-  if (link.connected) link.requestStatus();
-  const st = link.lastStatus();
-  const now = ctx.clock.now();
-  // Once a rollback finished after the alert, the banner's advice is done: it goes.
-  const rolledBackAfter = (at: string): boolean => st?.state === "rolled_back" && new Date(st.at).getTime() > new Date(at).getTime();
-  const recent = recentAlerts(ctx).filter((a) => a.key.startsWith("update-watch") && now.getTime() - new Date(a.at).getTime() < DAY && !rolledBackAfter(a.at));
-  const first = recent[0];
-  const noRollback = st?.rollbackTo === "";
-  const upToDate = upToDateAtCheck(st);
-  const stateLine = !st
-    ? html`<p>${t(M.noUpdateInfo)}</p>`
-    : upToDate !== undefined
-      ? html`<p>${t(checkedLine(ctx, st, upToDate))}</p>`
-      : html`<p>${ctx.tw(
-          perLang((l) => M.updateStateLine(` (${formatVn(st.at, l)}, ${ago(new Date(st.at), now, l)}${st.from && st.to ? `, ${st.from} → ${st.to}` : ""})`)),
-          { vi: st.messageVi, en: st.messageEn ?? st.messageVi },
-        )}</p>`;
   return html`<section class="panel" id="cap-nhat"><h2>${t(M.updateHeading)}</h2>
-${first ? html`<div class="light bad"><span class="mark">✖</span><div><strong>${t(M.updateErrors)}</strong>${t(alertText(first).detail)}<div class="fix">${t(joinT(COMMON.todo, M.updateErrorsFix))}</div></div></div>` : ""}
-${link.connected ? "" : html`<div class="light off"><span class="mark">–</span><div>${t(M.noLauncher)}</div></div>`}
 <p class="state"><span class="label">${t(M.runningVersion)}</span> <strong>${ctx.deps.version}</strong></p>
-${stateLine}
-<div class="row">${post(ctx, "/bao-tri/cap-nhat", M.updateNow)}${post(ctx, "/bao-tri/quay-lai", M.rollback, "", "secondary", noRollback)}</div>
-${noRollback ? html`<p class="note">${t(ROLLBACK.none)}</p>` : ""}
-${autoUpdateBlock(ctx)}</section>`;
-}
-
-function autoUpdateBlock(ctx: PageCtx): Safe {
-  const { t } = ctx;
-  const u = ctx.deps.bot.services.settings.effective<UpdateSettings>(UPDATES_SCOPE);
-  // The state is one whole text of its own (never a word slotted into a sentence), so no reader can lose it.
-  return html`<h3>${t(M.autoHeading)}</h3>
-<p class="state"><span class="pill ${u.auto ? "ok" : "warn"}">${t(u.auto ? M.autoStateOn : M.autoStatePaused)}</span></p>
-${u.auto
-    ? html`<p>${t(M.autoOnDetail(u.autoAt))}</p>
-${post(ctx, "/bao-tri/tu-cap-nhat", M.autoPause, html`<input type="hidden" name="auto" value="off">`, "secondary")}`
-    : html`<p>${t(M.autoOffDetail)}</p>
-${post(ctx, "/bao-tri/tu-cap-nhat", M.autoResume, html`<input type="hidden" name="auto" value="on">`)}`}
-<p class="note">${t(M.autoAtNote)}</p>`;
+<div class="light off"><span class="mark">–</span><div><strong>${t(UPDATES.title)}</strong>${t(UPDATES.detail)}</div></div>
+<pre><code>linglot-update</code></pre>
+<p class="note">${t(UPDATES.rollback)}</p></section>`;
 }
 
 /** The copy a restore keeps of the data it replaces (apps/bot restore): offered last and never preselected. */
@@ -169,22 +102,6 @@ ${rows.map((r) => {
   })}</table></div>`}</section>`;
 }
 
-/**
- * An update note as the page shows it. A body written by scripts/release-notes.ts carries its Vietnamese part after a
- * `<!-- vi -->` line and its English part after a `<!-- en -->` line; the launcher puts "Bản <v>:" on the line after
- * `<!-- vi -->`, and the English side gets "Version <v>:" in its place. Text before the `<!-- vi -->` line (a preface
- * added to the release on GitHub) shows above both parts. A note without those markers (an older release) shows once,
- * as it is.
- */
-export function noteText(note: string): T {
-  const parts = splitReleaseBody(note);
-  if (!parts) return same(note);
-  const head = parts.head.trim();
-  const above = (text: string): string => (head ? `${head}\n${text}` : text);
-  const version = /^Bản (\S+):\n/u.exec(parts.vi);
-  return { vi: above(parts.vi), en: above(version ? `Version ${version[1]}:\n${parts.en}` : parts.en) };
-}
-
 /** Only the short reason: a raw error (older pauses stored it after a colon) stays in the log. The count is kept. */
 const pausedReason = (reason: string | null): T => M.pausedReason(/(\d+)/u.exec((reason ?? "").replace(/:[\s\S]*$/, ""))?.[1]);
 
@@ -223,110 +140,6 @@ const main: Page = {
 <nav class="subnav" aria-label="${ctx.p(M.partsLabel)}">${parts.map(([id, label]) => html`<a href="#${id}">${t(label)}</a>`)}</nav>
 ${updateSection(ctx)}${backupSection(ctx)}${supportSection(ctx)}${pausedJobsSection(ctx)}${errorsSection(ctx)}${moveSection(ctx)}`,
     };
-  },
-};
-
-const requestUpdate: Page = {
-  title: M.heading,
-  post(ctx) {
-    if (ctx.deps.container) {
-      ctx.flash(CONTAINER.refused, true);
-      return { redirect: "/bao-tri" };
-    }
-    const { t } = ctx;
-    const link = ctx.deps.bot.services.launcher;
-    if (ctx.form.get("confirm") !== "yes") {
-      const st = link.lastStatus();
-      // The launcher writes its state and the release notes in Vietnamese only (data, shown as they are).
-      return {
-        title: M.confirmUpdateTitle,
-        body: html`<h2>${t(M.confirmUpdateHeading)}</h2>
-<div class="light warn"><span class="mark">⚠</span><div><strong>${t(M.confirmUpdateWarn)}</strong>${t(M.confirmDowntime)}</div></div>
-<h3>${t(M.notesHeading)}</h3>
-${st?.notesVi && st.notesVi.length > 0 ? html`<ul>${st.notesVi.map((n) => html`<li>${t(noteText(n))}</li>`)}</ul>` : html`<p>${t(M.noNotes)}</p>`}
-${(() => {
-          if (!st) return html`<p>${t(M.noNewVersion)}</p>`;
-          const v = upToDateAtCheck(st);
-          if (v !== undefined) return html`<p>${t(checkedLine(ctx, st, v))}</p>`;
-          const now = ctx.clock.now();
-          const tail = st.from && st.to ? ` (${st.from} → ${st.to})` : "";
-          return html`<p>${ctx.tw(perLang((l) => M.updaterSaid(formatVn(st.at, l), ago(new Date(st.at), now, l))), { vi: st.messageVi + tail, en: (st.messageEn ?? st.messageVi) + tail })}</p>`;
-        })()}
-<p class="note">${t(M.recheckNote)}</p>
-<form method="post" action="/bao-tri/cap-nhat">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="confirm" value="yes">
-<div class="row"><button type="submit">${t(M.confirmUpdateYes)}</button> <a class="button secondary" href="/bao-tri">${t(COMMON.noGoBack)}</a></div></form>`,
-      };
-    }
-    ctx.flash(link.requestUpdate() ? M.updateRequested : M.launcherMissing, !link.connected);
-    return { redirect: "/bao-tri" };
-  },
-};
-
-const requestRollback: Page = {
-  title: M.heading,
-  post(ctx) {
-    if (ctx.deps.container) {
-      ctx.flash(CONTAINER.refused, true);
-      return { redirect: "/bao-tri" };
-    }
-    const { t } = ctx;
-    const link = ctx.deps.bot.services.launcher;
-    const st = link.lastStatus();
-    const from = ctx.deps.version;
-    if (ctx.form.get("confirm") !== "yes") {
-      const to = st?.rollbackTo;
-      if (to === "") {
-        ctx.flash(ROLLBACK.none, true);
-        return { redirect: "/bao-tri" };
-      }
-      return {
-        title: M.confirmRollbackTitle,
-        body: html`<h2>${t(M.confirmRollbackHeading)}</h2>
-<div class="light warn"><span class="mark">⚠</span><div><strong>${t(M.confirmRollbackWarn)}</strong>${t(M.confirmDowntime)}</div></div>
-${to ? html`<p>${t(ROLLBACK.fromTo(from, to))}</p>` : ""}
-<p>${t(ROLLBACK.holdNote)}</p>
-<form method="post" action="/bao-tri/quay-lai">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="confirm" value="yes"><input type="hidden" name="from" value="${from}">${to ? html`<input type="hidden" name="to" value="${to}">` : ""}
-<div class="row"><button type="submit" class="danger">${t(M.confirmRollbackYes)}</button> <a class="button secondary" href="/bao-tri">${t(COMMON.noGoBack)}</a></div></form>`,
-      };
-    }
-    // Pressed again after that rollback finished (the bot now runs another version), or while one runs: nothing is sent.
-    const shown = ctx.form.get("from");
-    if (shown && shown !== from) {
-      ctx.flash(ROLLBACK.already(from));
-      return { redirect: "/bao-tri" };
-    }
-    if (st && UPDATE_RUNNING.has(st.state)) {
-      ctx.flash(ROLLBACK.busy);
-      return { redirect: "/bao-tri" };
-    }
-    const to = ctx.form.get("to");
-    ctx.flash(link.requestRollback({ ...(shown ? { from: shown } : {}), ...(to ? { to } : {}) }) ? M.rollbackRequested : M.launcherMissing, !link.connected);
-    return { redirect: "/bao-tri" };
-  },
-};
-
-const autoUpdateToggle: Page = {
-  title: M.heading,
-  post(ctx) {
-    if (ctx.deps.container) {
-      ctx.flash(CONTAINER.refused, true);
-      return { redirect: "/bao-tri" };
-    }
-    const want = ctx.form.get("auto");
-    if (want !== "on" && want !== "off") {
-      ctx.flash(COMMON.badRequest, true);
-      return { redirect: "/bao-tri" };
-    }
-    const { settings } = ctx.deps.bot.services;
-    const old = settings.effective<UpdateSettings>(UPDATES_SCOPE).auto;
-    const next = want === "on";
-    if (old !== next) {
-      settings.setOverride(UPDATES_SCOPE, "auto", next, "admin-page", SETTINGS.byDashboard.vi);
-      auditSettingChange(ctx, UPDATES_SCOPE, "auto", old, next);
-      ctx.log.info({ auto: next }, "automatic update switched from the admin page");
-    }
-    ctx.flash(next ? M.autoResumed : M.autoPaused);
-    return { redirect: "/bao-tri" };
   },
 };
 
@@ -567,13 +380,10 @@ export const movedRoutes: Record<string, Page> = { "/bao-tri/tep-chuyen-may/tai-
 
 export const maintenanceRoutes: Record<string, Page> = {
   "/bao-tri": main,
-  "/bao-tri/cap-nhat": requestUpdate,
-  "/bao-tri/quay-lai": requestRollback,
   "/bao-tri/sao-luu": backupNow,
   "/bao-tri/khoi-phuc": restore,
   "/bao-tri/chuyen-may": move,
   "/bao-tri/bao-loi": supportBundle,
   "/bao-tri/bao-loi/tai-ve": supportDownload,
   "/bao-tri/chay-lai": resumeJob,
-  "/bao-tri/tu-cap-nhat": autoUpdateToggle,
 };
