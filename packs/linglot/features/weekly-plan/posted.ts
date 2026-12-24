@@ -129,7 +129,7 @@ export async function readPictures(ctx: Ctx, cls: ClassRecord): Promise<void> {
       if (f.mime.startsWith("image/")) images.push(f.path);
     }
     if (images.length === 0) return;
-    got = await ctx.ai.extract(pictureSchema, { images, system: `Tuần / week: ${weekSpan(row.monday)}` }, { tier: "vision", feature: FEATURE_ID, prompt: PICTURE_PROMPT });
+    got = await ctx.ai.extract(pictureSchema, { images, system: `Tuần / week: ${weekSpan(row.monday)}` }, { tier: "vision", feature: FEATURE_ID, prompt: PICTURE_PROMPT, background: true, effort: "none", maxTokens: 1024 });
   } catch (err) {
     ctx.log.warn({ classId: cls.id, err: msgOf(err) }, "a picture in the main group could not be read; it is not compared with the plan");
     return;

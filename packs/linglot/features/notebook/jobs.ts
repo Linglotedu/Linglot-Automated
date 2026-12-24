@@ -138,7 +138,7 @@ export async function summarize(ctx: Ctx): Promise<number> {
     const lines = rows.reverse().map((r) => `${dayMonth(new Date(r.at))} ${r.direction !== "in" ? "Vinh" : book.isManagement(r.sender_id) ? "management" : book.isStaff(r.sender_id) ? "teacher" : "family"}: ${r.text.replace(/\s+/gu, " ").slice(0, 300)}`);
     made++;
     try {
-      const out = await ctx.ai.write({ text: `${before ? `BEFORE:\n${before.text}\n\n` : ""}MESSAGES:\n${lines.join("\n")}` }, { tier: "fast", feature: FEATURE_ID, prompt: SUMMARY_PROMPT });
+      const out = await ctx.ai.write({ text: `${before ? `BEFORE:\n${before.text}\n\n` : ""}MESSAGES:\n${lines.join("\n")}` }, { tier: "fast", feature: FEATURE_ID, prompt: SUMMARY_PROMPT, background: true, effort: "none", maxTokens: 512 });
       // Whatever the model wrote, money, health and opinions are not kept.
       const kept = out.normalize("NFC").split("\n").map((l) => l.trim()).filter((l) => l !== "" && !isPrivate(l)).join(" ");
       book.summarize(t.id, kept === "" ? "Không có việc gì đang chờ." : kept);
@@ -202,7 +202,7 @@ async function readAnswer(ctx: Ctx, e: IncomingEvent): Promise<void> {
   const name = foldVi(ctx.pack.settings.effective<{ name: string }>("persona").name);
   if (voiced && ((me !== undefined && (e.mentions.includes(me) || e.quote?.senderId === me)) || foldVi(text).split(/[^\p{L}]+/u).includes(name))) return;
   const asked = [...open.map((q, i) => `${i + 1}. ${q.question}${q.options ? ` (${q.options.join(" / ")})` : ""}`), "", `MESSAGE:\n${text.slice(0, 500)}`].join("\n");
-  const pick = await ctx.ai.classify([...open.map((_, i) => String(i + 1)), "none"], { text: `QUESTIONS:\n${asked}` }, { tier: "fast", feature: FEATURE_ID, prompt: MATCH_PROMPT });
+  const pick = await ctx.ai.classify([...open.map((_, i) => String(i + 1)), "none"], { text: `QUESTIONS:\n${asked}` }, { tier: "fast", feature: FEATURE_ID, prompt: MATCH_PROMPT, background: true, effort: "none", maxTokens: 128 });
   const q = pick.choice === "none" || pick.confidence < SURE ? undefined : open[Number(pick.choice) - 1];
   if (!q) return;
   const got = await book.answer(q.id, { kind: "person", zaloId: e.senderId, threadId: e.threadId }, text);

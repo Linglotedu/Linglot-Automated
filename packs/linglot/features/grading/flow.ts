@@ -272,7 +272,7 @@ async function shownIn(ctx: Ctx, e: IncomingEvent, waiting: Grading[]): Promise<
       const pages = g.pages.flatMap((p) => p.page ?? []).join(", ");
       lines.push(`w${i + 1}: ${title}${pages !== "" ? `, trang sách / book pages ${pages}` : ""}${g.score !== undefined ? `, ${formatScore(g.score, "vi")} điểm / points` : ""}: ${paths.length === 0 ? "không còn ảnh / no picture left" : `ảnh / pictures ${from}-${images.length}`}`);
     });
-    const { works } = await ctx.ai.extract(z.object({ works: z.array(z.string()) }), { images, system: lines.join("\n") }, { tier: "vision", feature: FEATURE_ID, prompt: RETURNED_PROMPT });
+    const { works } = await ctx.ai.extract(z.object({ works: z.array(z.string()) }), { images, system: lines.join("\n") }, { tier: "vision", feature: FEATURE_ID, prompt: RETURNED_PROMPT, effort: "none", maxTokens: 256 });
     return waiting.filter((_, i) => works.includes(`w${i + 1}`));
   } catch (err) {
     ctx.log.warn({ err: msgOf(err), thread: e.threadId }, "a teacher's picture was not looked at; it counts as the marked work passed on");

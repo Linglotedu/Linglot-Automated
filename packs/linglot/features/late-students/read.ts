@@ -30,7 +30,7 @@ export async function readAttendance(ctx: Ctx, text: string, q: Question): Promi
   ].join("\n\n");
   let said: z.infer<typeof attendanceSchema>;
   try {
-    said = await ctx.ai.extract(attendanceSchema, { text: input }, { tier: "fast", feature: FEATURE_ID, prompt: "attendance-read" });
+    said = await ctx.ai.extract(attendanceSchema, { text: input }, { tier: "fast", feature: FEATURE_ID, prompt: "attendance-read", effort: "none", maxTokens: 512 });
   } catch (err) {
     ctx.log.warn({ err: msgOf(err) }, "late-students: a teacher's message could not be read");
     return undefined;
@@ -51,7 +51,7 @@ export async function readAttendance(ctx: Ctx, text: string, q: Question): Promi
 /** What a family's reply says; what cannot be read goes on to the teachers. */
 export async function readReply(ctx: Ctx, text: string): Promise<"coming" | "noted" | "tell"> {
   try {
-    return (await ctx.ai.classify(["coming", "noted", "tell"], { text: text.slice(0, MAX_LENGTH) }, { tier: "fast", feature: FEATURE_ID, prompt: "late-reply" })).choice;
+    return (await ctx.ai.classify(["coming", "noted", "tell"], { text: text.slice(0, MAX_LENGTH) }, { tier: "fast", feature: FEATURE_ID, prompt: "late-reply", effort: "none", maxTokens: 128 })).choice;
   } catch (err) {
     ctx.log.warn({ err: msgOf(err) }, "late-students: a family's reply could not be read");
     return "tell";

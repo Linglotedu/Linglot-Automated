@@ -302,7 +302,7 @@ async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: Impo
     }
     try {
       const system = `Ảnh danh sách kết quả của một lớp trên K12 hoặc web LINGLOT / a picture of one class's result list from K12 or the LINGLOT web page.${hint ? ` The sender says it is ${hint === "k12" ? "K12" : "the LINGLOT web page"}.` : ""}`;
-      const page = await ctx.ai.extract(pageSchema, { images: [path], system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
+      const page = await ctx.ai.extract(pageSchema, { images: [path], system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, effort: "none", maxTokens: 2048 });
       if (page.unreadable === true || page.rows.length === 0) out.notes.push(note(`${label}: {{me}} đọc không rõ nên chưa ghi gì; chụp lại rõ hơn giúp {{me}} nhé.`, `${labelEn}: {{me}} could not read it clearly, so I recorded nothing. Please send a clearer one.`));
       else if (page.rows.length > set.maxRows) out.notes.push(note(`${label}: dài quá ${set.maxRows} dòng nên {{me}} chưa đọc; chia nhỏ giúp {{me}} nhé.`, `${labelEn}: longer than ${set.maxRows} rows, so {{me}} did not read it. Please split it.`));
       else out.blocks.push({ kind: "page", page, label });

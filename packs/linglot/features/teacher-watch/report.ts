@@ -56,7 +56,7 @@ async function isReport(ctx: Ctx, text: string): Promise<boolean> {
   const score = looksLikeReport(text).score;
   if (score < 2) return false;
   try {
-    const a = await ctx.ai.classify(["report", "other"], { text }, { tier: "fast", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT });
+    const a = await ctx.ai.classify(["report", "other"], { text }, { tier: "fast", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT, effort: "none", maxTokens: 128 });
     return a.choice === "report" && a.confidence >= MIN_CONFIDENCE;
   } catch (err) {
     ctx.log.warn({ err: msgOf(err) }, "lesson report check by the AI failed; the message is not counted as a report");
@@ -141,7 +141,7 @@ async function fillWithAi(ctx: Ctx, text: string, parsed: ParsedReport): Promise
   if (!grouped && (parsed.unparsed.length === 0 || missing.length === 0)) return parsed;
   let a: z.infer<typeof aiReportSchema>;
   try {
-    a = await ctx.ai.extract(aiReportSchema, { text, system: `Thiếu / missing: ${[...missing, ...(grouped ? ["ratings"] : [])].join(", ")}` }, { tier: "fast", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
+    a = await ctx.ai.extract(aiReportSchema, { text, system: `Thiếu / missing: ${[...missing, ...(grouped ? ["ratings"] : [])].join(", ")}` }, { tier: "fast", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, effort: "none", maxTokens: 1024 });
   } catch (err) {
     ctx.log.warn({ err: msgOf(err) }, "lesson report lines not read by the AI; they stay unread");
     // What the rules made of a table of ratings names nobody for sure: only lines with stars of their own are kept.
@@ -202,7 +202,7 @@ async function readPictures(ctx: Ctx, cls: ClassRecord, photos: AttachmentRef[],
   try {
     const images: string[] = [];
     for (const p of photos.slice(0, MAX_PICTURES)) images.push((await ctx.media.get(p)).path);
-    const a = await ctx.ai.extract(pictureSchema, { images, ...(words.trim() === "" ? {} : { text: words }) }, { tier: "vision", feature: FEATURE_ID, prompt: PICTURE_PROMPT });
+    const a = await ctx.ai.extract(pictureSchema, { images, ...(words.trim() === "" ? {} : { text: words }) }, { tier: "vision", feature: FEATURE_ID, prompt: PICTURE_PROMPT, effort: "none", maxTokens: 2048 });
     if (!a.report || a.confidence < MIN_CONFIDENCE || !a.text) return undefined;
     return a.text.replace(/https?:\/\/\S+/gu, "").trim();
   } catch (err) {

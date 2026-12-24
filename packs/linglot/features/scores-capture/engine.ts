@@ -106,7 +106,7 @@ async function read(ctx: Ctx, row: ReadRow): Promise<Outcome> {
       : "Ảnh điểm Shadowing / a shadowing app's score screen: give score.";
   let reply: ScreenScore;
   try {
-    reply = await ctx.ai.extract(screenScoreSchema, { images, system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
+    reply = await ctx.ai.extract(screenScoreSchema, { images, system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, effort: "none", maxTokens: 512 });
   } catch (err) {
     ctx.log.warn({ err: msgOf(err), submission: row.submission_id }, "score screenshot not read by the vision tier; left for the GV");
     return { outcome: "ai-failed" };

@@ -29,10 +29,8 @@ export const JUST_LIKE = "just_like";
 export const THEY_AGREE = "they_agree";
 export const FIND_ACTION = "find_action";
 export const OPEN_SKILL = "open_skill";
-/** Actions shown beside the ones that are always there. */
+/** Actions shown beside the ones that are always there when no SkillSet is given. */
 const SHOWN = 12;
-/** The same with parts to open: a wrong guess costs him one more look, not the answer. */
-const SHOWN_BESIDE_SKILLS = 5;
 const FOUND = 6;
 /** The argument that carries his question before something is changed or sent. */
 const ASK = "ask";
@@ -69,13 +67,21 @@ export function searchTools(tools: readonly Tool[], queries: readonly string[], 
 /** Never searched for without a list of the pack: the sources he reads from (one `<source>.open` each), and what he keeps or passes on by himself. */
 const kept = (t: Tool): boolean => t.info.id.endsWith(".open") || t.info.bookkeeping === true || t.info.family === "notice";
 
-/** The fixed ones first and in the same order each time, so a provider that remembers the start of a request can use it. */
+/**
+ * The fixed ones first and in the same order each time so provider prefix caching hits across messages.
+ * With a `SkillSet`, only `set.always` is sent initially and the model opens specialized buckets via `open_skill`.
+ */
 export function toolsFor(tools: readonly Tool[], queries: readonly string[], set?: SkillSet): Tool[] {
   if (tools.length <= SHOWN) return [...tools];
-  const always = set === undefined ? kept : (t: Tool): boolean => set.always.includes(t.info.id);
-  const max = set === undefined ? SHOWN : SHOWN_BESIDE_SKILLS;
-  const rest = tools.filter((t) => !always(t));
-  return [...tools.filter(always), ...(rest.length <= max ? rest : searchTools(rest, queries, max))];
+  if (set !== undefined) {
+    const byId = new Map(tools.map((t) => [t.info.id, t]));
+    return set.always.flatMap((id) => {
+      const t = byId.get(id);
+      return t === undefined ? [] : [t];
+    });
+  }
+  const rest = tools.filter((t) => !kept(t));
+  return [...tools.filter(kept), ...(rest.length <= SHOWN ? rest : searchTools(rest, queries, SHOWN))];
 }
 
 /** The parts this person has something in that is not on the table yet. */

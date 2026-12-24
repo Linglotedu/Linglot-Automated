@@ -26,9 +26,9 @@ const PREPARE_MS = 45_000;
 const CONVERSATION_PROMPT = "conversation";
 const CONVERSATION_FEATURE = "core-conversation";
 /** He looks, sees what is still missing and looks elsewhere, this many times at most. */
-const TOOL_ROUNDS = 7;
+const TOOL_ROUNDS = 5;
 const TOOLS_PER_ROUND = 4;
-const RESULT_CHARS = 14_000;
+const RESULT_CHARS = 10_000;
 
 /** Headings of the text the model reads. The scripted AI of the tests finds the new message by them. */
 export const NEW_MESSAGE = "TIN MỚI";
@@ -437,8 +437,8 @@ export class Conversation {
     try {
       answer = await once();
     } catch (err) {
-      if (errorKind(err) !== "failed") throw err;
-      // The model is not answering: once more.
+      if (errorKind(err) !== "failed" || err instanceof TurnTimeoutError) throw err;
+      // Fast transient provider failure: try once more.
       answer = await once();
     }
     if (answer.text !== "" || answer.calls.length > 0) steps.push({ kind: "asked", ...answer });

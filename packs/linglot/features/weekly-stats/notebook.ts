@@ -66,7 +66,7 @@ export async function pickBest(ctx: Ctx, classId: string, week: string, set: Wee
     try {
       const f = await ctx.media.get(book.refs[0] as AttachmentRef);
       if (!f.mime.startsWith("image/")) continue;
-      const got = await ctx.ai.extract(lookSchema, { images: [f.path] }, { tier: "vision", feature: ctx.feature, prompt: NOTEBOOK_PROMPT });
+      const got = await ctx.ai.extract(lookSchema, { images: [f.path] }, { tier: "vision", feature: ctx.feature, prompt: NOTEBOOK_PROMPT, background: true, effort: "none", maxTokens: 256 });
       if (got.readable && !got.personal && got.complete >= LEAST && got.neat >= LEAST) looked.push({ book, path: f.path, complete: got.complete, neat: got.neat });
     } catch (err) {
       if (err instanceof MediaError) continue;

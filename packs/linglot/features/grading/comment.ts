@@ -140,7 +140,7 @@ export function commentProblem(text: string, f: CommentFacts): string | undefine
 // --- writing it ----------------------------------------------------------------------------------------------------------------
 
 export type CommentDeps = {
-  ai: { extract<T>(schema: z.ZodType<T>, input: { text: string; system?: string }, o: { tier: "writer"; feature: string; prompt: string }): Promise<T> };
+  ai: { extract<T>(schema: z.ZodType<T>, input: { text: string; system?: string }, o: { tier: "writer"; feature: string; prompt: string; effort?: "none" | "low" | "medium" | "high"; maxTokens?: number }): Promise<T> };
   /** False when the month's budget leaves no room for a call: the template is used, no call is made. */
   budgetLeft: () => boolean;
   both: (name: string, data: Record<string, unknown>) => Bi;
@@ -158,7 +158,7 @@ export async function writeComment(d: CommentDeps, f: CommentFacts): Promise<Bi>
   if (f.score === undefined || !d.budgetLeft()) return template;
   let out: Bi;
   try {
-    out = await d.ai.extract(commentSchema, { text: `FACTS:\n${JSON.stringify(f, null, 2)}` }, { tier: "writer", feature: d.feature, prompt: COMMENT_PROMPT });
+    out = await d.ai.extract(commentSchema, { text: `FACTS:\n${JSON.stringify(f, null, 2)}` }, { tier: "writer", feature: d.feature, prompt: COMMENT_PROMPT, effort: "none", maxTokens: 512 });
   } catch (err) {
     d.log?.warn({ err: err instanceof Error ? err.message : String(err) }, "grading comment: writer unavailable, template used");
     return template;

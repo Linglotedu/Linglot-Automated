@@ -18,11 +18,10 @@ describe("which tools he is handed", () => {
     expect(shown.length).toBeLessThanOrEqual(13);
   });
 
-  it("with parts: a short fixed list, a few that fit the talk, and the rest one part at a time", () => {
+  it("with parts: returns only the static fixed list in stable order (for prompt caching), and opens the rest one part at a time", () => {
     const set: SkillSet = { always: ["class.open"], skills: [{ id: "marking", what: "chấm bài", guide: "Chấm theo sách.", tools: ["pages.mark"] }, { id: "none", what: "không ai dùng được", tools: ["zz.zz"] }] };
     const shown = toolsFor(many, ["gửi tin nhắn vào nhóm", ""], set);
-    expect(shown[0]!.info.id).toBe("class.open");
-    expect(shown.length).toBeLessThanOrEqual(6);
+    expect(shown.map((t) => t.info.id)).toEqual(["class.open"]);
     const [open] = aiTools(shown, { all: many.length, maySilent: false, offered: false, skills: skillsOf(many, set) });
     expect(open!.name).toBe(OPEN_SKILL);
     expect(JSON.stringify(open!.parameters)).not.toContain("none");

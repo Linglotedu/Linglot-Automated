@@ -167,13 +167,18 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
     return { id: c.id as string, name: received(String(f.name)), args: argsFrom(f.arguments) };
   });
   const usage = (data.usage ?? {}) as Obj;
+  const promptTokens = num(usage.prompt_tokens);
+  const details = (usage.prompt_tokens_details ?? {}) as Obj;
+  const cachedTokens = Math.min(promptTokens ?? 0, num(details.cached_tokens) ?? 0);
+  // Cached prefix tokens are billed at ~10–25% of input price across Gemini/OpenAI/DeepSeek; count them at 25% conservatively.
+  const effectivePrompt = promptTokens !== undefined ? promptTokens - Math.round(cachedTokens * 0.75) : undefined;
   return {
     ...(calls.length > 0 ? { calls, message: { ...message, role: "assistant", tool_calls: asked } } : {}),
     ...(choice.finish_reason === "length" ? { cut: true } : {}),
     text: typeof content === "string" ? content : "",
-    ...(num(usage.prompt_tokens) !== undefined ? { inputTokens: num(usage.prompt_tokens)! } : {}),
+    ...(effectivePrompt !== undefined ? { inputTokens: effectivePrompt } : {}),
     // Gemini leaves what it thought out of the answer's tokens and bills it all the same: it is in the total.
-    ...(num(usage.completion_tokens) !== undefined ? { outputTokens: Math.max(num(usage.completion_tokens)!, (num(usage.total_tokens) ?? 0) - (num(usage.prompt_tokens) ?? 0)) } : {}),
+    ...(num(usage.completion_tokens) !== undefined ? { outputTokens: Math.max(num(usage.completion_tokens)!, (num(usage.total_tokens) ?? 0) - (promptTokens ?? 0)) } : {}),
   };
 }
 

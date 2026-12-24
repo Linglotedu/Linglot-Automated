@@ -126,7 +126,7 @@ export async function showsResults(ctx: Ctx, classId: string, refs: AttachmentRe
   }
   if (images.length === 0) return undefined;
   try {
-    const got = await ctx.ai.extract(pictureSchema, { images, system: `Lớp / class: ${classId}` }, { tier: "vision", feature: ctx.feature, prompt: PICTURE_PROMPT });
+    const got = await ctx.ai.extract(pictureSchema, { images, system: `Lớp / class: ${classId}` }, { tier: "vision", feature: ctx.feature, prompt: PICTURE_PROMPT, background: true, effort: "none", maxTokens: 512 });
     const roster = ctx.pack.students.list(classId);
     const known = new Set((got.names ?? []).flatMap((n) => {
       const r = resolveName(n, roster);

@@ -587,4 +587,11 @@ describe("converse: the model calls tools by itself", () => {
     expect(body.tools.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
     expect(rows()[0]?.input_tokens).toBe(200);
   });
+
+  it("discounts prompt_tokens_details.cached_tokens for OpenAI-compatible providers in the ledger", async () => {
+    useProviders([P("gemini")]);
+    routes.gemini = () => json({ choices: [{ message: { role: "assistant", content: "ok" } }], usage: { prompt_tokens: 1000, prompt_tokens_details: { cached_tokens: 800 }, completion_tokens: 20 } });
+    await gateway().converse({ text: "hi", tools, steps: [] }, OPTS);
+    expect(rows()[0]?.input_tokens).toBe(400);
+  });
 });
