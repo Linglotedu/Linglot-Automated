@@ -46,7 +46,7 @@ export const t4: PilotPart = {
       at: "Wed 20:00",
       async do(w) {
         const since = at(23, 19, 30);
-        w.check("19:30 thứ 4: một tin gồm bài còn thiếu và câu hỏi bài trên web", only(heard(w, CLAIMS, since), "vở ghi", "Shadowing") && only(heard(w, ONTIME, since), "Shadowing"));
+        w.check("19:30 thứ 4: một tin kể hết bài còn thiếu", only(heard(w, CLAIMS, since), "vở ghi", "Shadowing") && only(heard(w, ONTIME, since), "Shadowing"));
         await ask(w.t, CLAIMS.threadId, CLAIMS.parentZaloId, "con làm xong shadowing rồi ạ", "homework.claim", { kinds: ["shadowing"], text: "con làm xong shadowing rồi ạ" });
         await w.t.flush();
       },
@@ -55,16 +55,16 @@ export const t4: PilotPart = {
       at: "Wed 22:00",
       do(w) {
         const since = at(23, 21, 30);
-        w.check("21:30 thứ 4: chỉ hỏi lại bạn chưa báo", only(heard(w, ONTIME, since), "Shadowing") && heard(w, CLAIMS, since).length === 0);
+        w.check("21:30 thứ 4: không nhắc lần hai trong ngày", heard(w, ONTIME, since).length === 0 && heard(w, CLAIMS, since).length === 0);
       },
     },
     { at: "Thu 18:00", do: (w) => hand(w, ONTIME, "t4-workbook", "workbook ạ") },
     {
       at: "Fri 23:10",
       do(w) {
-        const since = at(25, 20, 0);
+        const since = at(25, 19, 0);
         const [a, b] = [heard(w, ONTIME, since), heard(w, CLAIMS, since)];
-        w.check("Tối thứ 6: danh sách bài còn thiếu của từng bạn, không hỏi lại lúc 21:30", only(a, "TAK12", "Shadowing") && only(b, "vở ghi", "Workbook", "TAK12"), [...a, ...b].join(" | "));
+        w.check("Tối thứ 6: mỗi bạn một tin kể hết bài còn thiếu, sau bảng không nhắc lại", only(a, "TAK12", "Shadowing") && only(b, "vở ghi", "Workbook", "TAK12"), [...a, ...b].join(" | "));
       },
     },
     {
