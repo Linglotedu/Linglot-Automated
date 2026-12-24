@@ -324,6 +324,9 @@ describe("writing down", () => {
     const decide = (x: number, tell: boolean) => t.bot.services.commands.run({ action: "notebook.decide", args: { id: x, status: "done", comment: "", tell }, requester: { kind: "admin-page" }, reason: "test" });
     await decide(a, true);
     await decide(b, false);
+    // A failed request holds the last person's words: nobody else is sent them, even when ticked.
+    const failed = book.keepSaid({ kind: "person", zaloId: GV, threadId: TEACHERS }, { action: "grading.regrade", words: "chấm lại bài làm được rồi mà", why: "chưa có bài" });
+    await decide(failed?.id ?? 0, true);
     await t.run(2 * HOUR);
     const told = sentTo(t, TEACHERS).filter((x) => x.includes("làm được rồi"));
     expect(told).toHaveLength(1);

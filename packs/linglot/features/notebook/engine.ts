@@ -720,10 +720,11 @@ export class Notebook {
     return this.live ? this.all<NoteRow>("SELECT * FROM f_notebook_notes WHERE status <> 'done' ORDER BY status = 'new' DESC, times DESC, last_at DESC").map(toNote) : [];
   }
 
-  /** The admin's decision on an entry. With `tell`, everyone who asked from a staff place hears once that it works now. */
+  /** The admin's decision on an entry. With `tell`, everyone who asked from a staff place hears once that it works now;
+   * not for a failed request, whose words are the last person's own. */
   decide(id: number, o: { status: "new" | "doing" | "done"; comment: string; tell: boolean }): boolean {
     if (!this.live || this.set("UPDATE f_notebook_notes SET status = ?, comment = ? WHERE id = ?", o.status, o.comment.trim().slice(0, 1000), id) === 0) return false;
-    if (o.status === "done" && o.tell) this.set("UPDATE f_notebook_note_people SET tell = 'due' WHERE note_id = ? AND tell = ''", id);
+    if (o.status === "done" && o.tell) this.set("UPDATE f_notebook_note_people SET tell = 'due' WHERE note_id = ? AND tell = '' AND note_id NOT IN (SELECT id FROM f_notebook_notes WHERE kind = 'tool')", id);
     return true;
   }
 

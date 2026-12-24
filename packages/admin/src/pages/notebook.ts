@@ -79,7 +79,7 @@ ${n.excerpt !== "" ? html`<details><summary>${t(S.excerpt)}</summary><pre style=
 ${n.status !== "done" && (n.kind === "rule" || n.kind === "wrong-answer") ? html`<details><summary>${t(S.apply)}</summary>${form(ctx, "lam-theo", n.id, html`<textarea name="text" rows="2" maxlength="500" aria-label="${p(S.apply)}">${n.what}</textarea><p class="note">${t(S.applyNote)}</p><div class="row"><button type="submit" class="small">${t(S.apply)}</button></div>`)}</details>` : ""}
 ${form(ctx, "viec", n.id, html`<div class="row"><select name="status" aria-label="${p(S.status)}">${(["new", "doing", "done"] as const).map((s) => html`<option value="${s}"${s === n.status ? " selected" : ""}>${p(S.statuses[s] as T)}</option>`)}</select>
 <input type="text" name="comment" maxlength="1000" value="${n.comment}" placeholder="${p(S.comment)}" aria-label="${p(S.comment)}"><button type="submit" class="small">${t(S.save)}</button></div>
-${n.status !== "done" && people.length > 0 ? html`<label><input type="checkbox" name="tell" value="yes"> ${t(S.tell)}</label>` : ""}`)}</section>`;
+${n.status !== "done" && n.kind !== "tool" && people.length > 0 ? html`<label><input type="checkbox" name="tell" value="yes"> ${t(S.tell)}</label>` : ""}`)}</section>`;
   })}`;
 }
 
