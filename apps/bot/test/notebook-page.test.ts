@@ -37,6 +37,7 @@ it("shows what he follows and what to fix, with undo, edit, status and a copy wi
   const run = (action: string, args: Record<string, unknown>) => s.commands.run({ action, args, requester: { kind: "person", zaloId: "bql-hoa", threadId: "control" }, reason: "test" });
   await run("notebook.adjust", { text: "Nhắc bài lúc 20h", setting: "homework-reminder-time", value: "20:00" });
   await run("notebook.adjust", { text: "Nhắn ngắn gọn thôi" });
+  expect(await get()).toContain("Cho Vinh làm theo");
   await post("lam-theo", { id: "1", nonce: "z", text: "Nhắn ngắn gọn thôi" });
   await run("notebook.note", { kind: "cannot-do", text: "Gửi file nghe cho bạn Hoài An" });
   let page = await get();
