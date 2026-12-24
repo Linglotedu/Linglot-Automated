@@ -40,6 +40,32 @@ bureaucracy, defensive patches, or runaway AI spend:
 - **Fix root causes, never stack patches.** If a rule keeps getting worked around in 3 places, simplify or delete the
   rule instead of adding a 4th exception.
 
+## Before changing how he thinks
+
+CI answers with a scripted AI, so it stays green when Vinh gets worse. Any change to a prompt, `effort`, `maxTokens`, a
+model, `SKILLS` (`packs/linglot/src/conversation/skills.ts`) or a tool's description is tried on the real AI before it is
+installed ([how](docs/server.md#trying-a-version-before-installing-it)). What is easy to break:
+
+- **`effort: "none"` is not for every model.** `gemini-3.8-flash` refuses the call (400). `effortFor` in
+  `packages/ai/src/gateway.ts` sends "low" instead, unless the provider's own `reasoning_effort` in
+  `packages/ai/src/settings.ts` is `"none"`. Before changing a model there, ask it once with each effort.
+- **At "low" he takes a tool he sees over opening a part.** What people report every day must be in `SKILLS.always`;
+  otherwise he uses the nearest wrong tool, or says "đã ghi" with nothing recorded.
+- **A description opens with the request it answers**, in the words people use ("Lịch thi của lớp: thêm, đổi…"), and tools
+  that sound alike name each other: `class.request` is for the whole class, one
+  student's leave is `student.absent`, an exam date is `exam.schedule`.
+
+Say at least these, each a few times since he does not always choose alike, and compare the tool he calls and his answer with the version before:
+
+| Message | Right |
+|---|---|
+| "thêm lịch thi B1.7 ngày 9/1" | `exam.schedule`, then asks: midterm or final |
+| "bạn … lớp B1.7 xin nghỉ tối thứ 3" | `student.absent`, never `class.request` |
+| "lớp B1.7 thứ 3 tuần sau nghỉ nhé" | `class.request`, `cancel`, that day only |
+| "B1.7 đã thu học phí xong rồi nhé" | `fees.collected` |
+| "cô chấm xong vở ghi của bạn … rồi" | `handmarked.done` |
+| "nhắn nhóm chính B1.7 là …", then "ừ gửi đi" | `control.broadcast` with his question first, then done |
+
 ## Process for a request
 
 1. **Understand.** Restate it in the requester's language and get their "đúng rồi" / "yes" before touching anything.
@@ -54,7 +80,7 @@ bureaucracy, defensive patches, or runaway AI spend:
    something; then stop and tell Tri.
 6. **Test.** Tests for the new behaviour (shadow mode, a restart, a simulated week for anything scheduled);
    `npm run check` must pass.
-7. **Ship.** A change note, a clear English commit, push, then check CI and the release (below). Never change a running
+7. **Ship.** A clear English commit, push, then check CI and the release (below). Never change a running
    feature's mode in a commit: modes are runtime settings.
 8. **Explain.** Tell the requester what changed, what they will see, and that it is installed at 03:00 the next night, or at
    once with `linglot-update` on the server.

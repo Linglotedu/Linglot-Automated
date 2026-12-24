@@ -13,6 +13,25 @@ itself every night, and its dashboard opens at a web address behind Cloudflare's
 | Restart | `docker restart linglot` |
 | New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |
 
+## Trying a version before installing it
+
+A released version can hold a conversation on the real AI without touching the live bot or Zalo. The script is a list
+of messages (`apps/bot/src/cli/talk.ts`), for example in `/tmp/talk/a.json`:
+
+```json
+{"messages": [{"from": "q", "role": "bql", "where": "test", "text": "thêm lịch thi B1.7 ngày 9/1", "tag": true}]}
+```
+
+```bash
+docker pull ghcr.io/linglotedu/linglot-automated:latest
+chown -R 1000:1000 /tmp/talk   # talk saves the raw AI replies beside the script; without that every call reads "network error"
+docker run --rm --memory 500m -v /srv/linglot/data:/data:ro -v /tmp/talk:/talk \
+  ghcr.io/linglotedu/linglot-automated:latest talk --file /talk/a.json --live --data /data
+```
+
+It works on a copy of the data, prints each tool he calls, his answer and the cost, and stops after 20 AI calls. Then
+delete `/tmp/talk`, and `linglot-update` installs the version. The 03:00 update takes whatever `latest` is, tried or not.
+
 ## Setting it up
 
 **The order matters.** The old bot must have stopped completely before the new one starts. Two computers signed in to one

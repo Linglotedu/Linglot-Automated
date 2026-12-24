@@ -10,7 +10,7 @@ export const SKILLS: SkillSet = {
     "class.open", "student.open", "sheet.open", "zalo.open",
     "homework.missing", "student.absent", "grading.here", "handoff.answer",
     "notebook.adjust", "notebook.learn", "notebook.note", "notebook.remind",
-    "class.request", "exam.schedule", "fees.collected", "handmarked.done", "control.broadcast",
+    "exam.schedule", "class.request", "fees.collected", "handmarked.done", "control.broadcast",
   ],
   skills: [
     {
