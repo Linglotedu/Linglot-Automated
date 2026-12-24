@@ -94,7 +94,7 @@ const page: Page = {
     const books = booksOf(db);
     const seen = books.find((b) => b.id === ctx.query.get("xem"));
     if (seen !== undefined) return viewer(ctx, seen);
-    const keys = rows<KeyRow>(db, "SELECT book_id, page, items_json FROM p_linglot_answer_keys WHERE state = 'approved' ORDER BY book_id, page");
+    const keys = rows<KeyRow>(db, "SELECT book_id, page, items_json FROM p_linglot_answer_keys WHERE state = 'approved' AND items_json <> '[]' ORDER BY book_id, page");
     const without = [...new Set(keys.map((k) => k.book_id))].filter((id) => !books.some((b) => same(b.book_id, id)));
     return {
       body: html`<h2>${t(S.heading)}</h2><p>${t(S.intro)}</p>

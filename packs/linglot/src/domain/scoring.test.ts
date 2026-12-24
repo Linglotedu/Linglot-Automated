@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatScore, matchesKey, normalizeAnswer, roundTenth, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "./scoring.js";
+import { formatScore, matchesKey, needsJudge, normalizeAnswer, roundTenth, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "./scoring.js";
 
 const keyOf = (n: number, extra: KeyItem[] = []): { items: KeyItem[] } => ({
   items: [...Array.from({ length: n }, (_, i) => ({ exercise: "1", item: String(i + 1), answers: [`word${i + 1}`] })), ...extra],
@@ -46,6 +46,22 @@ describe("matching answers", () => {
     expect(matchesKey("beautful", ["beautiful"], { strictSpelling: false })).toBe(true);
     expect(matchesKey("wnet", ["went"], { strictSpelling: false })).toBe(false);
     expect(matchesKey("", ["went"], { strictSpelling: false })).toBe(false);
+  });
+
+  it("takes any mark as the tick of a box, and a cross as the opposite where sentences are marked right or wrong", () => {
+    const verdicts = (answers: string[][], wrote: string[]): string[] =>
+      scoreItems({ items: answers.map((a, i) => ({ exercise: "1", item: String(i + 1), answers: a })) }, wrote.map((answer, i) => ({ exercise: "1", item: String(i + 1), answer, confidence: 1 })), strict).items.map((i) => i.verdict);
+    expect(verdicts([["✓"], ["empty"], ["✓"]], ["x", "", "v"])).toEqual(["right", "right", "right"]);
+    expect(verdicts([["✓", "right"], ["✗", "wrong"], ["✓", "right"], ["✗", "wrong"], ["✗", "wrong"]], ["v", "x", "x", "✓", "wrong"])).toEqual(["right", "right", "wrong", "wrong", "right"]);
+    expect(verdicts([["✓"], ["I have seen it."]], ["×", "I have seen it"])).toEqual(["wrong", "right"]);
+    // A right sentence among wrong ones: ticked, or left as it is.
+    expect(verdicts([["✓", "right", "empty"], ["✓", "right", "empty"], ["✓", "right", "empty"]], ["", "✓", "has gone"])).toEqual(["right", "right", "wrong"]);
+  });
+
+  it("asks a model only about words that are none of the samples, never about a blank or a mere mark", () => {
+    const open = { open: true, answers: ["has charged", "He has charged me."] };
+    expect(["has charged", "", "✗", "has"].map((x) => needsJudge(open, x))).toEqual([false, false, false, true]);
+    expect(needsJudge({ answers: ["has charged"] }, "has")).toBe(false);
   });
 });
 

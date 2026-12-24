@@ -145,6 +145,14 @@ export class Library {
     return hits.sort((x, y) => y.share - x.share).slice(0, 3).flatMap((h) => this.questionPages(bookId, [h.n]).filter((q) => q.libraryId === h.id));
   }
 
+  /** Every numbered page of the book's workbook, with the instructions of its exercises and its picture. */
+  workbookPages(bookId: string): { page: number; tasks: string; path: string }[] {
+    const pages = this.o.db.prepare("SELECT p.page, p.idx, a.tasks FROM p_linglot_library_pages p JOIN p_linglot_library_about a ON a.library_id = p.library_id AND a.idx = p.idx WHERE p.library_id = ? ORDER BY p.page");
+    return this.ready(bookId)
+      .filter((b) => isWorkbook(b.title))
+      .flatMap((b) => (pages.all(b.id) as { page: number; idx: number; tasks: string }[]).map((p) => ({ page: p.page, tasks: p.tasks, path: this.sheetPath(b.id, p.idx) })));
+  }
+
   /** The pictures the answers to this page may be printed on, in any volume of its book. */
   answerSheets(q: QuestionPage): { title: string; path: string }[] {
     const out: { title: string; path: string; idx: number }[] = [];

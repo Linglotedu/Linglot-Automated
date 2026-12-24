@@ -427,6 +427,21 @@ describe("grading: waiting for a key or the budget", () => {
     expect(reads(t)).toBe(1);
   });
 
+  it("says once that the class's book has no answers at all, and marks the work when they are there", async () => {
+    const w = await start({ noKey: true, title: "Workbook" });
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const told = (): number => (t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM alerts WHERE key = ?").get(`grading-no-book:${CLASS}:${BOOK}`) as { n: number }).n;
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    await handIn(t, w, { ref: "p2", seed: 2, at: vnDate(2026, 12, 22, 11, 30), studentId: w.an });
+    await minutes(t, 90);
+    expect([told(), reads(t)]).toEqual([1, 0]);
+    approveKey(t, 24, KEY_24, true);
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(id)).toMatchObject({ state: "draft", score: 9.5 });
+  });
+
   it("grades again with a fixed key from the stored reading, with no new AI call", async () => {
     const w = await start();
     const { t } = w;

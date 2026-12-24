@@ -178,6 +178,7 @@ async function showOrHow(ctx: Ctx, page: number | undefined, book: string | unde
   if (!pick.ok) return bookProblem(pick);
   const k = await keyOrBook(ctx, pick.bookId, page);
   if (!k) return notDone({ vi: `Chưa có đáp án trang ${page} sách ${pick.bookId} ạ.${canAdd ? " {{You}} gửi ảnh trang đáp án là {{me}} lưu." : ""}`, en: `There is no key for page ${page}, book ${pick.bookId}.${canAdd ? " Send a photo of the answer page and I will store it." : ""}` }, { why: "trang này chưa có đáp án", need, keep: false, facts: { book: pick.bookId, page } });
+  if (k.items.length === 0) return biMessage({ vi: `Trang ${page} sách ${pick.bookId} chỉ có bài đọc, không có câu nào phải làm ạ.`, en: `Page ${page} of ${pick.bookId} is only a text: there is nothing to fill in.` });
   return biMessage(storedKeyList(ctx, k));
 }
 

@@ -6,8 +6,8 @@ import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { STAT_KINDS, STAT_NAMES } from "../../src/domain/stats-table.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
-import { linkOf } from "../../src/sheets/client.js";
-import { spanOf } from "../../src/stats.js";
+import { vnDay } from "../../src/domain/calendar.js";
+import { ddmmOf, spanOf } from "../../src/stats.js";
 import { applyEdit } from "./edits.js";
 import { byPersonOf, FEATURE_ID, hhmm, markByPerson, POST_ACTION, postRound, roundOf, settingsOf, statsTimes, statsWeekAt, writeWeek, type Ctx } from "./engine.js";
 
@@ -173,11 +173,14 @@ async function fileNow(ctx: Ctx, cls: ClassRecord, which: "this" | "last"): Prom
   if (written === undefined || written.state === "queued") return no("chưa mở được file (Google không trả lời hoặc file chưa chia sẻ quyền chỉnh sửa cho em); khi mở được em tự ghi");
   if (written.state !== "done") return no("trong tab chưa có tuần đó mà đã có tuần sau, nên em không chèn vào giữa");
   const { from, to } = spanOf(week);
+  const tab = ctx.pack.sheets.ownTab(cls.id);
+  const loose = ctx.pack.submissions.forWeek(cls.id, week, { closed: true }).filter((s) => s.assignmentId === undefined);
   const count = (i: number, states: string[]): number => table.rows.filter((r) => states.includes(r.cells[i]?.state ?? "")).length;
   return {
-    classId: cls.id, ok: true, tab: ctx.pack.sheets.ownTab(cls.id), link: linkOf(cls.sheetId ?? ""), week: `${from} - ${to}`, students: table.rows.length,
+    classId: cls.id, ok: true, tab, link: await ctx.pack.sheets.linkTo(cls.id, tab), week: `${from} - ${to}`, students: table.rows.length,
     work: table.columns.map((k, i) => ({ name: STAT_NAMES[k].vi, marked: count(i, ["mark"]), handedIn: count(i, ["done", "handed", "partial"]), empty: count(i, ["waiting", "none", "missing"]) })),
     ...(written.unclear.length > 0 ? { sameName: table.rows.filter((r) => written.unclear.includes(r.studentId)).map((r) => r.name), sameNameNote: "các bạn này trùng tên ngắn trong tab nên em để trống, cần ghi đủ họ tên ở cột tên" } : {}),
+    ...(loose.length > 0 ? { notSorted: loose.map((s) => `${ctx.pack.students.get(s.studentId)?.name ?? ""} (${ddmmOf(vnDay(s.receivedAt))})`), notSortedNote: "bài các bạn này gửi mà em chưa rõ là bài nào nên chưa ghi vào bảng; ai biết là bài gì thì nói em xếp vào" } : {}),
   };
 }
 

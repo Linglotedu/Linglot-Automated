@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { foldVi, vnDate, vnParts, type AlertEvent, type Clock, type Db, type Mode } from "@linglot/core";
 import type { ClassStore } from "../domain/classes.js";
-import { a1Of, lastUsedRow, parseA1, type SheetCell, type SheetLook, type SheetsPort, type SheetStep } from "./client.js";
+import { a1Of, lastUsedRow, linkOf, parseA1, type SheetCell, type SheetLook, type SheetsPort, type SheetStep } from "./client.js";
 
 /** A block the bot owns in a class sheet, recognised by its header cell (its first column, A unless `col` says otherwise). */
 export type SheetBlock = {
@@ -218,6 +218,14 @@ export class ClassSheets {
     const sheetId = this.o.classes.get(classId)?.sheetId;
     if (sheetId === undefined || sheetId === "") return undefined;
     return this.o.port.tabs(sheetId);
+  }
+
+  /** The address that opens the class's file at this tab; the file's own when Google does not say where the tab is. */
+  async linkTo(classId: string, tab: string): Promise<string | undefined> {
+    const sheetId = this.o.classes.get(classId)?.sheetId;
+    if (sheetId === undefined || sheetId === "") return undefined;
+    const title = await this.tabTitle(classId, sheetId, tab).catch(() => undefined);
+    return linkOf(sheetId, title === undefined ? undefined : await this.o.port.tabId(sheetId, title).catch(() => undefined));
   }
 
   /** The title of Vinh's own tab in the class's file (setting `classes-timetable.ownTab`). */

@@ -461,6 +461,25 @@ export async function zoom(page: Pick<Page, "path">, part: { x: number; y: numbe
   return path;
 }
 
+/**
+ * The page alone, cut out of a photo that also shows the table or the page beside it, and enlarged: the same handwriting is read much
+ * better. `part`: where it lies (fractions of the photo); a little more is kept around it. The hash stays the sent picture's.
+ */
+export async function cutOut(page: Page, part: { x: number; y: number; w: number; h: number }, name: string): Promise<Page> {
+  const lib = await loadCanvas();
+  const img = await lib.loadImage(await readFile(page.path));
+  const [x0, y0] = [Math.max(0, part.x - 0.025) * img.width, Math.max(0, part.y - 0.025) * img.height];
+  const [x1, y1] = [Math.min(1, part.x + part.w + 0.025) * img.width, Math.min(1, part.y + part.h + 0.025) * img.height];
+  const k = Math.min(2, PAGE_DEFAULTS.maxSide / Math.max(x1 - x0, y1 - y0));
+  const c = lib.createCanvas(Math.max(1, Math.round((x1 - x0) * k)), Math.max(1, Math.round((y1 - y0) * k)));
+  const g = c.getContext("2d");
+  g.imageSmoothingQuality = "high";
+  g.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
+  const path = page.path.replace(/\.\w+$/u, `-${name}.jpg`);
+  await writeFile(path, await c.encode("jpeg", 90));
+  return { ...page, path, width: c.width, height: c.height };
+}
+
 /** Which side of a picture the top of its text is on, as the reader of the page says. */
 export type TopSide = "top" | "right" | "bottom" | "left";
 

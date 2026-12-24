@@ -414,7 +414,7 @@ describe("a teacher corrects", () => {
     const blank = Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`2/${i}`, { answer: "", confidence: 0.99 }]));
     w = await start(blank);
     const { t } = w;
-    expect(textsTo(t, TEACHERS)[0]).toContain("10 điểm. Bài 2 bạn để trống cả bài, em chưa tính vì không rõ có giao không");
+    expect(textsTo(t, TEACHERS)[0]).toContain("10 điểm. Bài 2 em không thấy bạn làm trong ảnh nên chưa tính");
     expect(textsTo(t, MINH.group)).toEqual([]);
     await reply(w, "bài 2 có giao nhé");
     await until(w, 22, 10, 34);

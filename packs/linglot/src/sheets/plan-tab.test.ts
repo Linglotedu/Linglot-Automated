@@ -126,6 +126,12 @@ describe("parsePlanTab", () => {
     expect(problems).toEqual([]);
   });
 
+  it("starts to count again where the header names a new stage, whatever the lesson", () => {
+    const { weeks, problems } = read(week("KẾ HOẠCH TUẦN 11 (14/12 - 20/12)", "HỌC BUỔI 11 lúc 20h"), week("ĐỢT 2: KẾ HOẠCH TUẦN 1 (21/12 - 27/12)", "HỌC BUỔI 12 lúc 20h"));
+    expect(weeks.map((w) => [w.monday, w.number])).toEqual([["2026-12-14", 11], ["2026-12-21", 1]]);
+    expect(problems).toEqual([]);
+  });
+
   it("follows the lower of two tables for one week", () => {
     const { weeks, problems } = read(week("KẾ HOẠCH TUẦN 12 (21/12 - 27/12)", "HỌC BUỔI 12 lúc 20h"), week("KẾ HOẠCH TUẦN 12 (21/12 - 27/12)", "HỌC BUỔI 12 lúc 19h"));
     expect(weeks).toHaveLength(1);
@@ -176,6 +182,8 @@ describe("nextWeekOf", () => {
 
   it("starts a new stage after the last lesson of the course", () => {
     expect(copy([week("KẾ HOẠCH TUẦN 26 (21/12 - 27/12)", "HỌC BUỔI 24 lúc 20h", { intro: ["Đợt học thứ 2", "Ngày"] })])).toEqual({ header: "KẾ HOẠCH TUẦN 1 (28/12 - 03/01)", tue: "HỌC BUỔI 1 lúc 20h", newStage: true, intro: "Đợt học thứ 3" });
+    expect(copy([week("ĐỢT 2: KẾ HOẠCH TUẦN 26 (21/12 - 27/12)", "HỌC BUỔI 24 lúc 20h")])?.header).toBe("ĐỢT 3: KẾ HOẠCH TUẦN 1 (28/12 - 03/01)");
+    expect(copy([week("ĐỢT 2: KẾ HOẠCH TUẦN 1 (21/12 - 27/12)", "HỌC BUỔI 1 lúc 20h")])?.header).toBe("ĐỢT 2: KẾ HOẠCH TUẦN 2 (28/12 - 03/01)");
   });
 
   it("has nothing to copy without a lesson week", () => {

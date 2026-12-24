@@ -27,3 +27,11 @@ export async function upright(ctx: Ctx, page: Page): Promise<Page> {
 
 /** The same for a page its reader calls upside down: turned over only when that really is better. */
 export const turnedOver = (ctx: Ctx, page: Page): Promise<Page> => better(ctx, page, "bottom", "top");
+
+/** What `read` finds on a picture that is put the right way up first; read again when it says the picture is upside down. */
+export async function standing<T extends { top: TopSide }>(ctx: Ctx, sent: Page, read: (path: string) => Promise<T>): Promise<{ page: Page; got: T }> {
+  const page = await upright(ctx, sent);
+  const got = await read(page.path);
+  const over = got.top === "bottom" ? await turnedOver(ctx, page) : page;
+  return over.path === page.path ? { page, got } : { page: over, got: await read(over.path) };
+}

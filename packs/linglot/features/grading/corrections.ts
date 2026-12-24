@@ -387,7 +387,7 @@ export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | 
   }
   const b: Bi = { vi: `Dạ, {{me}} đọc và chấm lại bài của ${name} ngay ạ.`, en: `I am reading and marking ${name}'s work again now.` };
   if (mode === "shadow") return trial(b);
-  ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL WHERE submission_id = ?").run(g.submissionId);
+  ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL, found_json = NULL WHERE submission_id = ?").run(g.submissionId);
   reopen(ctx, g.submissionId, { byTeacher: true });
   // Photos of this homework that came after it was marked are taken in now.
   const of = ctx.pack.submissions.get(g.submissionId)?.assignmentId;

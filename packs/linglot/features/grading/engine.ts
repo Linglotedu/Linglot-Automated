@@ -7,25 +7,27 @@ import { vnDay } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { GradedPage, Grading } from "../../src/domain/gradings.js";
 import { annotate } from "../../src/grading/annotate.js";
-import { distinctExercises, formatScore, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type KeyItem, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
+import { distinctExercises, formatScore, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type KeyItem, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import type { Submission } from "../../src/domain/submissions.js";
 import { isPage, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
 import { commentFactsOf, writeComment, type CommentFacts } from "./comment.js";
+import { findPages } from "./find-page.js";
+import { lookAgain, type Looker, type SeenAgain } from "./look-again.js";
 import { tellLatePhoto, tellUnread } from "./flow.js";
 import { judged, judgeNew, type OpenAnswer } from "./judge.js";
 import { askPhoto, askUnclear, moveQuestion, saidOf, type Said } from "./questions.js";
 import type { GradingSettings } from "./settings.js";
 import { solvePictures } from "./solve.js";
-import { turnedOver, upright } from "./upright.js";
+import { standing } from "./upright.js";
 import { assignmentOf, nameOf, setFor, type WorkSet } from "./work.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "grading";
-export const EXTRACT_PROMPT = "answers-extract";
+const EXTRACT_PROMPT = "answers-extract";
 
 const DAY_MS = 86_400_000;
 /**
@@ -108,11 +110,28 @@ export function answersOf(p: AnswersPage): ExtractedAnswer[] {
     ex.items.map((it): ExtractedAnswer => {
       const a: ExtractedAnswer = { exercise: ex.exercise.trim(), item: it.item.trim(), answer: it.answer.normalize("NFC"), confidence: it.confidence };
       if (it.other !== undefined && it.other.trim() !== "") a.other = it.other.normalize("NFC");
+      // "Nothing, or perhaps ran": the one thing that may stand there, in doubt.
+      if (a.answer.trim() === "" && a.other !== undefined) {
+        a.answer = a.other;
+        a.confidence = Math.min(a.confidence, 0.5);
+        delete a.other;
+      }
       const box = boxOf(it);
       if (box !== undefined) a.box = box;
       return a;
     }),
   );
+}
+
+/** The whole page at once: which one it is, where each answer stands and what it seems to say. */
+export const readWhole = (ai: Pick<Ctx["ai"], "extract">, path: string, system: string): Promise<AnswersPage> =>
+  ai.extract(answersPageSchema, { images: [path], system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, maxTokens: 8192, timeoutMs: 120_000 });
+
+/** That reading with what the closer look at each exercise says instead (`look-again.ts`). */
+export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, got: AnswersPage, unsureBelow: number): Promise<AnswersPage> {
+  const seen = await lookAgain(ctx, page, key, answersOf(got), unsureBelow);
+  const of = (exercise: string, item: string): SeenAgain | undefined => seen.get(labelKey({ exercise, item }));
+  return { ...got, exercises: got.exercises.map((e) => ({ ...e, items: e.items.map((i) => (of(e.exercise, i.item) === undefined ? i : { ...i, other: undefined, ...of(e.exercise, i.item) })) })) };
 }
 
 // --- which book pages the work may be ---------------------------------------------------------------------------------------
@@ -127,7 +146,8 @@ function exercisesLine(key: Pick<AnswerKey, "items">): string {
 /** The vision tier's instructions for one workbook page: the book pages it may be, each with its key's exercises and items. */
 export function extractSystem(options: readonly { page: number; key: Pick<AnswerKey, "items"> | undefined }[]): string {
   const lines = options.map((o) => `- trang / page ${o.page}: ${o.key ? exercisesLine(o.key) : ""}`);
-  return ["Bài làm của học sinh trong sách bài tập / a student's workbook page.", "Các trang có thể là / the pages it may be:", ...lines].join("\n");
+  const which = lines.length === 0 ? "Không phải trang nào của sách lớp / it is no page of the class's book." : "Các trang có thể là / the pages it may be:";
+  return ["Bài làm của học sinh trong sách bài tập / a student's workbook page.", which, ...lines].join("\n");
 }
 
 // --- the queue --------------------------------------------------------------------------------------------------------------
@@ -249,6 +269,19 @@ export function waitingOf(ctx: Ctx, classId: string): { studentId: string; submi
   ).map((r) => ({ studentId: r.student_id, submissionId: r.submission_id, reason: r.reason }));
 }
 
+/** The class's book has no answers at all: a teacher cannot help, the book has to be loaded. Said once, when the first work waits for it. */
+function alertNoBook(ctx: Ctx, classId: string, bookId: string, detail: string): void {
+  if (ctx.db.prepare("SELECT 1 FROM f_grading_queue WHERE class_id = ? AND state = 'waiting' AND detail_json = ? LIMIT 1").get(classId, detail) !== undefined) return;
+  ctx.pack.alert({
+    level: "warn",
+    key: `grading-no-book:${classId}:${bookId}`,
+    titleVi: `Workbook lớp ${classId} chưa chấm được: chưa có đáp án sách ${bookId}`,
+    detailVi: `Học sinh lớp ${classId} đã nộp Workbook nhưng chưa có trang nào của sách ${bookId} có đáp án. Bài vẫn được giữ, và được chấm ngay khi Workbook của sách này được nạp.`,
+    titleEn: `The Workbooks of ${classId} cannot be marked: no answers for ${bookId}`,
+    detailEn: `Students of ${classId} handed in their Workbook, but no page of ${bookId} has answers. The work is kept and is marked as soon as the Workbook of this book is loaded.`,
+  });
+}
+
 // --- what the work is and which keys it needs ---------------------------------------------------------------------------------
 
 type Plan =
@@ -281,6 +314,7 @@ function waitForKeys(ctx: Ctx, row: QueueRow, detail: { bookId?: string; pages: 
   const now = JSON.stringify(detail);
   if (before !== now) {
     if (detail.bookId === undefined) ctx.pack.emit("key.missing", { classId: row.class_id });
+    else if (detail.pages.length === 0) alertNoBook(ctx, row.class_id, detail.bookId, now);
     else for (const page of detail.pages) ctx.pack.emit("key.missing", { classId: row.class_id, bookId: detail.bookId, page });
   }
   setState(ctx, row.submission_id, "waiting", { reason: "key", detail });
@@ -301,6 +335,7 @@ type PageRow = {
   duplicate_of: string | null;
   extraction_json: string | null;
   read_page: number | null;
+  found_json: string | null;
 };
 
 const pageRows = (ctx: Ctx, submissionId: string): PageRow[] =>
@@ -313,6 +348,11 @@ const isOwn = (r: PageRow): boolean => isGood(r) && r.duplicate_of === null;
 /** The page is read again at the next pass. */
 function forgetReading(ctx: Ctx, r: PageRow): void {
   ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL WHERE submission_id = ? AND idx = ?").run(r.submission_id, r.idx);
+}
+/** The page of this book the picture was found to show, null for none of them; undefined when it was not looked for. */
+function foundOn(r: PageRow, bookId: string): number | null | undefined {
+  const f = r.found_json === null ? undefined : (JSON.parse(r.found_json) as { book: string; page: number | null });
+  return f?.book === bookId ? f.page : undefined;
 }
 /** The vision tier read the page and found nothing it could read on it (blurred or dark). */
 function unreadableRead(r: PageRow): boolean {
@@ -380,31 +420,73 @@ async function makePages(ctx: Ctx, sub: Submission, set: GradingSettings): Promi
   return pageRows(ctx, sub.id);
 }
 
-/** The page's reading by the vision tier, or why there is none. Never `essential`: grading waits for the budget instead. */
-async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[]): Promise<"ok" | "budget" | "failed"> {
+/**
+ * Finds which page of the class's workbook each photo not read yet shows (`find-page.ts`) and keeps the page alone in its place; an open
+ * book gives a second page, after the others. `likely`: the pages set for this work.
+ */
+async function findAll(ctx: Ctx, submissionId: string, bookId: string, likely: readonly number[]): Promise<"ok" | "budget"> {
+  for (const { idx } of pageRows(ctx, submissionId)) {
+    const rows = pageRows(ctx, submissionId);
+    const r = rows.find((x) => x.idx === idx) as PageRow;
+    if (!isOwn(r) || r.extraction_json !== null || foundOn(r, bookId) !== undefined) continue;
+    // Homework is mostly pages that follow one another.
+    const beside = rows.flatMap((x) => foundOn(x, bookId) ?? []).flatMap((p) => [p - 1, p + 1]);
+    if (!budgetLeft(ctx)) return "budget";
+    let found;
+    try {
+      found = await findPages(ctx, asPage(r), bookId, [...likely, ...beside]);
+    } catch (err) {
+      if (isBudgetError(err)) return "budget";
+      throw err;
+    }
+    if (found === undefined) return "ok";
+    ctx.db.transaction(() => {
+      for (const [i, { picture, page }] of found.entries()) {
+        const at = [picture.path, picture.width, picture.height, JSON.stringify({ book: bookId, page: page ?? null })];
+        if (i === 0) ctx.db.prepare("UPDATE f_grading_pages SET path = ?, width = ?, height = ?, found_json = ? WHERE submission_id = ? AND idx = ?").run(...at, r.submission_id, r.idx);
+        else {
+          ctx.db
+            .prepare("INSERT INTO f_grading_pages (path, width, height, found_json, submission_id, idx, hash, created_at) SELECT ?, ?, ?, ?, submission_id, MAX(0, MAX(idx) + 1), ?, ? FROM f_grading_pages WHERE submission_id = ?")
+            .run(...at, r.hash, nowIso(ctx), r.submission_id);
+        }
+      }
+    })();
+  }
+  return "ok";
+}
+
+/**
+ * The page's reading by the vision tier, or why there is none. Never `essential`: grading waits for the budget instead. A page that was
+ * found is read against its own exercises alone; `sure`: the pages this work is about were named.
+ */
+async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[], sure: boolean, unsureBelow: number): Promise<"ok" | "budget" | "failed"> {
   if (!budgetLeft(ctx)) return "budget";
-  const system = extractSystem(options.map((p) => ({ page: p, key: keyOf(ctx, bookId, p) })));
-  let read: AnswersPage;
-  const look = (path: string): Promise<AnswersPage> => ctx.ai.extract(answersPageSchema, { images: [path], system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
+  const found = foundOn(row, bookId);
+  const offered = found === undefined ? options : options.filter((p) => p === found);
+  const keep = (read: AnswersPage, page: number | null): void =>
+    void ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = ?, read_page = ? WHERE submission_id = ? AND idx = ?").run(JSON.stringify(read), page, row.submission_id, row.idx);
+  // Nothing to read on a page that is only a text. One without a key is read when its key is there: that is asked for first.
+  const own = found == null ? undefined : keyOf(ctx, bookId, found);
+  if (found != null && (own === undefined ? offered.length === 0 && !sure : own.items.length === 0)) {
+    keep({ top: "top", page: own === undefined ? null : found, printed: found, exercises: [] }, own === undefined ? null : found);
+    return "ok";
+  }
+  const system = extractSystem(offered.map((p) => ({ page: p, key: keyOf(ctx, bookId, p) })));
+  const look = (path: string): Promise<AnswersPage> => readWhole(ctx.ai, path, system);
   try {
     const sent = asPage(row);
-    let turned = await upright(ctx, sent);
-    read = await look(turned.path);
-    if (read.top === "bottom") {
-      const over = await turnedOver(ctx, turned);
-      if (over.path !== turned.path) read = await look((turned = over).path);
-    }
-    if (turned.path !== sent.path) {
-      ctx.db.prepare("UPDATE f_grading_pages SET path = ?, width = ?, height = ? WHERE submission_id = ? AND idx = ?").run(turned.path, turned.width, turned.height, row.submission_id, row.idx);
-    }
+    const { page, got } = found === undefined ? await standing(ctx, sent, look) : { page: sent, got: await look(sent.path) };
+    if (page.path !== sent.path) ctx.db.prepare("UPDATE f_grading_pages SET path = ?, width = ?, height = ? WHERE submission_id = ? AND idx = ?").run(page.path, page.width, page.height, row.submission_id, row.idx);
+    const is = found !== undefined ? (offered[0] ?? null) : got.page != null && options.includes(got.page) ? got.page : null;
+    const key = is === null ? undefined : keyOf(ctx, bookId, is);
+    const read = key === undefined ? got : await readClosely(ctx, page, key, got, unsureBelow);
+    keep(found === undefined ? read : { ...read, page: is, printed: found }, is);
+    return "ok";
   } catch (err) {
     if (isBudgetError(err)) return "budget";
     ctx.log.warn({ err: msgOf(err), submission: row.submission_id, page: row.idx }, "workbook page not read by the vision tier");
     return "failed";
   }
-  const page = read.page !== null && read.page !== undefined && options.includes(read.page) ? read.page : null;
-  ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = ?, read_page = ? WHERE submission_id = ? AND idx = ?").run(JSON.stringify(read), page, row.submission_id, row.idx);
-  return "ok";
 }
 
 /**
@@ -481,8 +563,16 @@ function itemsPerPhoto(pages: readonly ReadPage[]): Map<ReadPage, Set<string>> {
 }
 
 /** The answers to open questions on these pages that are none of the key's samples: a model reads them for meaning. */
-const openAnswers = (pages: readonly ReadPage[]): OpenAnswer[] =>
-  pages.flatMap((p) => p.key.items.flatMap((k) => (k.open !== true ? [] : p.answers.filter((a) => labelKey(a) === labelKey(k) && a.answer.trim() !== "").map((a) => ({ samples: k.answers, answer: a.answer })))));
+function openAnswers(ctx: Ctx, bookId: string, pages: readonly ReadPage[]): OpenAnswer[] {
+  const tasks = new Map(ctx.pack.library.workbookPages(bookId).map((p) => [p.page, p.tasks]));
+  return pages.flatMap((p) =>
+    p.key.items.flatMap((k) =>
+      p.answers
+        .filter((a) => labelKey(a) === labelKey(k) && needsJudge(k, a.answer))
+        .map((a) => ({ samples: k.answers, answer: a.answer, exercise: k.exercise, item: k.item, tasks: tasks.get(p.key.page) ?? "" })),
+    ),
+  );
+}
 
 /**
  * The graded pages, scored in code against the current approved keys. Only the exercises that were set count, when they were
@@ -515,16 +605,17 @@ function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, 
   return { pages, versions: [...versions], unreadable: read.unreadable };
 }
 
-const isBlank = (i: Graded): boolean => i.answer.trim() === "" && i.confidence !== undefined && i.unclear !== true;
+/** Nothing written there, or nothing seen of it: the photo may not show it. */
+const isBlank = (i: Graded): boolean => i.answer.trim() === "" && i.unclear !== true;
 
-/** Exercises left blank as a whole on a page where others were done: not counted until a teacher says they were set. */
+/** Exercises with no answer at all on a page where others were done: not counted until a teacher says they were set. */
 function leaveBlankExercises(items: Graded[]): Graded[] {
   if (items.every(isBlank)) return items;
   const blank = new Set([...new Set(items.map((i) => i.exercise))].filter((ex) => items.filter((i) => i.exercise === ex).every((i) => isBlank(i) || i.verdict === "excluded")));
   return items.map((i) => (blank.has(i.exercise) && i.verdict === "wrong" ? { ...i, verdict: "unsure" as const } : i));
 }
 
-/** The exercises `leaveBlankExercises` left out, for the line to the teachers. */
+/** The exercises with no answer at all that were left out, for the line to the teachers. */
 export const blankExercises = (g: Pick<Grading, "pages">): { page: number; exercise: string }[] =>
   g.pages.flatMap((p) => (p.page === undefined ? [] : [...new Set(p.items.filter((i) => i.verdict === "unsure" && isBlank(i)).map((i) => i.exercise))].map((exercise) => ({ page: p.page as number, exercise }))));
 
@@ -648,8 +739,8 @@ function takeEarlier(ctx: Ctx, sub: Submission): Grading | undefined {
     const rows = pageRows(ctx, id).filter((r) => isOwn(r) && !unreadableRead(r));
     const first = Math.min(0, ...pageRows(ctx, sub.id).map((r) => r.idx)) - rows.length;
     const put = ctx.db.prepare(
-      `INSERT OR IGNORE INTO f_grading_pages (submission_id, idx, path, width, height, hash, extraction_json, read_page, created_at)
-       SELECT ?, ?, path, width, height, hash, extraction_json, read_page, created_at FROM f_grading_pages WHERE submission_id = ? AND idx = ?`,
+      `INSERT OR IGNORE INTO f_grading_pages (submission_id, idx, path, width, height, hash, extraction_json, read_page, found_json, created_at)
+       SELECT ?, ?, path, width, height, hash, extraction_json, read_page, found_json, created_at FROM f_grading_pages WHERE submission_id = ? AND idx = ?`,
     );
     rows.forEach((r, i) => put.run(sub.id, first + i, id, r.idx));
     ctx.pack.gradings.discard(g.id);
@@ -711,12 +802,14 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
     if (!budgetLeft(ctx)) return noBudget();
     rows = await makePages(ctx, sub, set);
     if (rows.length === 0) return setState(ctx, sub.id, "skipped", { reason: "no-pages" });
+    if ((await findAll(ctx, sub.id, plan.bookId, sure ? plan.options : [])) === "budget") return noBudget();
+    rows = pageRows(ctx, sub.id);
     // Pages without a key are solved first, so that the answers are read against their exercises.
     const first = sure ? await solvePages(ctx, unread(rows), plan.bookId, plan.options) : await solvePages(ctx, printedBefore, plan.bookId, printedPages(printedBefore));
     if (first === "budget") return noBudget();
     for (let again = false; ; again = true) {
       for (const r of unread(rows)) {
-        const got = await readPage(ctx, r, plan.bookId, plan.options);
+        const got = await readPage(ctx, r, plan.bookId, plan.options, sure, set.unsureBelow);
         if (got === "budget") return noBudget();
         if (got === "failed") throw new Error(`page ${r.idx} of submission ${sub.id} was not read`);
       }
@@ -742,7 +835,7 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
   }
   rows = pageRows(ctx, sub.id);
   const said = saidOf(ctx, sub.id);
-  await judgeNew(ctx, openAnswers(readPages(ctx, rows, plan.bookId, said).keyed));
+  await judgeNew(ctx, openAnswers(ctx, plan.bookId, readPages(ctx, rows, plan.bookId, said).keyed));
   const built = build(ctx, rows, plan.bookId, set, { set: pagesSet.pages, said });
   const problems = problemsOf(rows, built.unreadable);
   const asked = askPhoto(ctx, sub, problems);
@@ -833,7 +926,7 @@ export async function tick(ctx: Ctx, then: () => Promise<void> = () => Promise.r
 
 /**
  * Once a day: page files made for grading are deleted when the media they came from is (after `MEDIA_KEEP_DAYS` days), and
- * so are annotated copies older than that.
+ * so are older files beside them: annotated copies, and pictures a page was turned or cut out of.
  */
 export async function sweepPages(ctx: Ctx): Promise<number> {
   const cutoff = new Date(ctx.clock.now().getTime() - MEDIA_KEEP_DAYS * DAY_MS).toISOString();
@@ -843,9 +936,8 @@ export async function sweepPages(ctx: Ctx): Promise<number> {
     path: string;
   }[];
   let removed = 0;
-  const folders = new Set(
-    (ctx.db.prepare("SELECT DISTINCT path FROM f_grading_pages WHERE path IS NOT NULL").all() as { path: string }[]).map((r) => join(dirname(r.path), ANNOTATED_DIR)),
-  );
+  const pages = (ctx.db.prepare("SELECT DISTINCT path FROM f_grading_pages WHERE path IS NOT NULL").all() as { path: string }[]).map((r) => dirname(r.path));
+  const folders = new Set(pages.flatMap((dir) => [dir, join(dir, ANNOTATED_DIR)]));
   for (const dir of folders) {
     let names: string[];
     try {
@@ -853,7 +945,7 @@ export async function sweepPages(ctx: Ctx): Promise<number> {
     } catch {
       continue; // nothing drawn there yet
     }
-    for (const name of names.filter((n) => n.endsWith(".png"))) {
+    for (const name of names.filter((n) => /\.(?:png|jpg)$/u.test(n))) {
       const file = join(dir, basename(name));
       try {
         if ((await stat(file)).mtime.toISOString() < cutoff) {
@@ -861,7 +953,7 @@ export async function sweepPages(ctx: Ctx): Promise<number> {
           removed++;
         }
       } catch (err) {
-        ctx.log.warn({ err: msgOf(err), path: file }, "annotated page not deleted; the next sweep tries again");
+        ctx.log.warn({ err: msgOf(err), path: file }, "old page file not deleted; the next sweep tries again");
       }
     }
   }

@@ -156,20 +156,35 @@ function editDistance(a: string, b: string): number {
   return at(a.length, b.length);
 }
 
+/** Two readings of one piece of writing that differ by a letter: one taken for another ("sang", "sung"), or one left out ("writen"). */
+export function oneLetterApart(a: string, b: string): "another" | "missing" | undefined {
+  const [x, y] = [normalizeAnswer(a), normalizeAnswer(b)];
+  if (editDistance(x, y) !== 1) return undefined;
+  return x.length === y.length ? "another" : "missing";
+}
+
 /** The answer of a box that is to be ticked, and of one that is not (`exercise-solve.v1.md`, `page-read.v1.md`). */
 export const TICK = "✓";
 const NOT_TICKED = "empty";
 const TICKED = /^(?:✓|✔|√|☑|☒|v|x|×|\/|tick|ticked|yes)$/iu;
+/** The answer of a sentence that is wrong, where each is marked right (✓) or wrong (✗). */
+const CROSS = "✗";
+const CROSSED = /^(?:✗|✘|☒|x|×)$/iu;
+/** Nothing but a mark: it says that a sentence is right or wrong, never how it should be. */
+const MARK = /^[✓✔√✗✘]$/u;
 
 /**
  * True when `answer` is one of the accepted answers. With `strictSpelling` (the default rule, Q-17) only an exact match
  * after `normalizeAnswer` counts; without it, one letter wrong, missing, extra or swapped is allowed in an accepted
- * answer of five letters or more.
+ * answer of five letters or more. A box is ticked with whatever the program or the pen gives, a cross too; where sentences are marked
+ * right or wrong (`boxes` false) a cross is no tick.
  */
-export function matchesKey(answer: string, accepted: readonly string[], o: { strictSpelling: boolean }): boolean {
-  // A box to tick: students tick with whatever the program or the pen gives.
-  if (accepted.includes(TICK)) return TICKED.test(answer.trim());
-  if (accepted.includes(NOT_TICKED)) return ["", NOT_TICKED].includes(answer.trim().toLowerCase());
+export function matchesKey(answer: string, accepted: readonly string[], o: { strictSpelling: boolean; boxes?: boolean }): boolean {
+  const sign = answer.trim();
+  if (accepted.includes(TICK) && TICKED.test(sign) && (o.boxes !== false || !CROSSED.test(sign))) return true;
+  if (accepted.includes(CROSS) && CROSSED.test(sign)) return true;
+  // A box left empty, or a right sentence among wrong ones left as it is.
+  if (accepted.includes(NOT_TICKED) && ["", NOT_TICKED].includes(sign.toLowerCase())) return true;
   const a = normalizeAnswer(answer);
   if (a === "") return false;
   return accepted.some((k) => {
@@ -178,6 +193,10 @@ export function matchesKey(answer: string, accepted: readonly string[], o: { str
     return !o.strictSpelling && n.length >= 5 && editDistance(a, n) <= 1;
   });
 }
+
+/** True when a model has to say whether this answer to an open question will do: it is none of the samples, and more than a mark. */
+export const needsJudge = (k: Pick<KeyItem, "open" | "answers">, answer: string): boolean =>
+  k.open === true && normalizeAnswer(answer) !== "" && !MARK.test(answer.trim()) && !matchesKey(answer, k.answers, { strictSpelling: true });
 
 /**
  * The score of graded items: 10 × right ÷ (right + wrong), rounded to 0.1. Unsure and excluded items are left out,
@@ -214,6 +233,7 @@ export function scoreItems(
   }
   // In an exercise of boxes to tick an empty box is an answer, not a gap left open.
   const ticking = new Set(answers.filter((a) => a.answer.trim() !== "" && TICKED.test(a.answer.trim()) && !/^(?:x|yes)$/iu.test(a.answer.trim())).map((a) => normalizeLabel(a.exercise)));
+  const notBoxes = new Set(key.items.filter((k) => !k.answers.some((x) => x === TICK || x === NOT_TICKED)).map((k) => normalizeLabel(k.exercise)));
   const items = key.items.map((ki): Graded => {
     const a = read.get(labelKey(ki.exercise, ki.item));
     const g: Graded = { exercise: ki.exercise, item: ki.item, answer: a?.answer ?? "", verdict: "unsure" };
@@ -221,7 +241,7 @@ export function scoreItems(
     if (a?.box !== undefined) g.box = a.box;
     if (a !== undefined) g.confidence = a.confidence;
     if (a?.said === true) g.said = true;
-    const match = a !== undefined && matchesKey(a.answer, ki.answers, o);
+    const match = a !== undefined && matchesKey(a.answer, ki.answers, { ...o, boxes: !notBoxes.has(normalizeLabel(ki.exercise)) });
     if (ki.excluded === true) g.verdict = "excluded";
     else if (a === undefined) g.verdict = "unsure";
     else if (ki.unsure === true && (normalizeAnswer(a.answer) !== "" || ticking.has(normalizeLabel(ki.exercise)))) g.verdict = "unsure";
@@ -230,7 +250,7 @@ export function scoreItems(
       g.unclear = true;
       if (a.other !== undefined && normalizeAnswer(a.other) !== normalizeAnswer(a.answer)) g.other = a.other;
       if (normalizeAnswer(a.answer) !== "" && ki.open !== true) g.guess = match ? "right" : "wrong";
-    } else if (ki.open === true && !match && normalizeAnswer(a.answer) !== "") g.verdict = o.judge?.({ exercise: ki.exercise, item: ki.item, answer: a.answer }) ?? "unsure";
+    } else if (!match && needsJudge(ki, a.answer)) g.verdict = o.judge?.({ exercise: ki.exercise, item: ki.item, answer: a.answer }) ?? "unsure";
     else g.verdict = match ? "right" : "wrong";
     return g;
   });

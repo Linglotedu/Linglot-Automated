@@ -17,9 +17,9 @@ The figures come from the live bot, 19 to 24/12/2026: one class, much of it test
 
 ## The last book answers
 
-**Now.** New books come [prepared by hand](server.md#adding-a-book). The two he already has came before that: the Workbook's
-answers are in it, but 110 Student's Book pages have theirs only as a picture in the Teacher's Book. When homework comes from
-such a page, the photo model reads them (prompt `book-key`).
+**Now.** Books come [prepared by hand](server.md#adding-a-book), and the Workbooks of Prepare 2, 4, 6 and 8 have their answers. The
+Student's Book does not: 110 pages of Prepare 4's have theirs only as a picture in the Teacher's Book. When homework comes from such a
+page, the photo model reads them (prompt `book-key`).
 
 **Change.** Those answers are copied out and checked by hand, and the book is loaded again. Then `book-key` goes, with the code
 that looks for the right picture (`packs/linglot/src/grading/printed-key.ts`).

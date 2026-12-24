@@ -77,6 +77,10 @@ describe("reading the statistics tab", () => {
 
   it("weeks side by side are found by their dates, students by name whatever stands beside it", async () => {
     expect(parseStatsTab(WIDE, TODAY).map((b) => [b.monday, b.number, b.col, b.nameCol])).toEqual([["2026-12-07", 13, 3, 1], ["2026-12-14", undefined, 6, 1]]);
+    // The stage may stand before the week; the plan's own header is none.
+    const heads = (...names: string[]) => parseStatsTab([["Họ và tên", ...names], ["", "Workbook", "Workbook"], ["Lê An", "8", "9"]], TODAY).map((b) => [b.monday, b.stage, b.number]);
+    expect(heads("Tuần 13 (7/12 - 13/12)", "ĐỢT 2: TUẦN 1 (14/12 - 20/12)")).toEqual([["2026-12-07", undefined, 13], ["2026-12-14", "ĐỢT 2", 1]]);
+    expect(heads("ĐỢT 2: KẾ HOẠCH TUẦN 1 LỚP B1.9 (14/12 - 20/12)", "Đợt 2 - Tuần 1 ( 14/12-  20/12)")).toEqual([["2026-12-14", "Đợt 2", 1]]);
     expect(await file({ "TRỢ GIẢNG": WIDE }).read()).toEqual({
       an: { workbook: "8,3", summary: "7", k12: "Rất tốt", notebook: "Đã nộp", writing_fix: "Đã nộp" },
       ha: { workbook: "9,38", summary: "–", notebook: "Thiếu" },
@@ -152,6 +156,39 @@ describe("writing the week's results", () => {
     expect(f.tab(OWN).map((r) => r[10])).toEqual(["Tuần 14 (14/12 - 20/12)", "Workbook", "9", undefined, "7", "6"]);
     expect(f.tab(OWN)[5]?.[1]).toBe("Bùi Gia Bảo");
     expect((await f.read()).an).toEqual({ workbook: "9" });
+  });
+
+  it("a week goes by the name the plan gives it where the plan counts by stages, his own header too; one somebody typed stays", async () => {
+    const plan = (header: string): string[][] => [[header], ["Thứ 2", "Nộp Shadowing"]];
+    const f = file({ [OWN]: COPY, "KẾ HOẠCH": plan("KẾ HOẠCH TUẦN 14 LỚP B1.9 (14/12 - 20/12)") });
+    await f.write(TABLE);
+    expect(f.tab(OWN)[0]?.[10]).toBe("Tuần 14 (14/12 - 20/12)");
+    (f.tab("KẾ HOẠCH")[0] as string[])[0] = "ĐỢT 2: KẾ HOẠCH TUẦN 1 LỚP B1.9 ( 14/12-  20/12)";
+    await f.write(TABLE);
+    expect(f.tab(OWN)[0]?.slice(10)).toEqual(["ĐỢT 2: TUẦN 1 (14/12 - 20/12)"]);
+    // The week after it is not in the plan yet: counted on inside the stage.
+    const next = (t: StatsTable, week = "2026-W52") => statsTab.write(f.deps, { id: CLASS }, week, t, { feature: "weekly-stats", mode: "auto", final: false });
+    await next(TABLE);
+    expect(f.tab(OWN)[0]?.[14]).toBe("ĐỢT 2: TUẦN 2 (21/12 - 27/12)");
+    (f.tab(OWN)[0] as string[])[14] = "Tuần thi (21/12 - 27/12)";
+    await next(TABLE);
+    expect(f.tab(OWN)[0]?.[14]).toBe("Tuần thi (21/12 - 27/12)");
+  });
+
+  it("the row of a student he adds looks like those above it, with the next number; one he added plainly before is made so too", async () => {
+    const f = file({ [OWN]: COPY });
+    const bao = { studentId: "bao", name: "Bùi Gia Bảo", cells: [{ state: "mark", text: "6", value: 6 }, { state: "none", text: "" }, { state: "none", text: "" }, { state: "none", text: "" }] } satisfies StatsTable["rows"][number];
+    roster.push({ id: "bao", name: "Bùi Gia Bảo" }, { id: "chi", name: "Mai Chi" });
+    await f.write({ ...TABLE, rows: [...TABLE.rows, bao] }, false);
+    expect(f.tab(OWN)[5]?.slice(0, 2)).toEqual(["4", "Bùi Gia Bảo"]);
+    expect(f.fake.looks).toEqual(expect.arrayContaining([["A5", "A6"], ["B5", "B6"], ["G3", "K6"], ["J4", "N6"]].map(([from, to]) => ({ tab: OWN, from, to }))));
+    // As he used to write it: the name alone.
+    (f.tab(OWN)[5] as string[])[0] = "";
+    f.fake.looks.length = 0;
+    await f.write({ ...TABLE, rows: [...TABLE.rows, bao, { ...bao, studentId: "chi", name: "Mai Chi" }] }, false);
+    roster.splice(-2);
+    expect(f.tab(OWN).slice(5).map((r) => r.slice(0, 2))).toEqual([["4", "Bùi Gia Bảo"], ["5", "Mai Chi"]]);
+    expect(f.fake.looks.map((l) => l.to)).toEqual(expect.arrayContaining(["A", "B", "K", "L", "M", "N"].flatMap((c) => [`${c}6`, `${c}7`])));
   });
 
   it("two students with one short name: the teachers' tab says who is in which row; else nobody is written or added", async () => {

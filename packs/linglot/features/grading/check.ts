@@ -11,7 +11,7 @@ const checkSchema = z.object({
 });
 type Checked = z.infer<typeof checkSchema>["items"][number];
 /** The part of the page an exercise's answers are in, with the print around them. */
-function around(items: readonly Graded[]): Box | undefined {
+export function around(items: readonly { box?: Box }[]): Box | undefined {
   const b = items.flatMap((i) => (i.box === undefined ? [] : [i.box]));
   if (b.length === 0) return undefined;
   const [x0, y0, x1, y1] = [Math.min(...b.map((r) => r.x)), Math.min(...b.map((r) => r.y)), Math.max(...b.map((r) => r.x + r.w)), Math.max(...b.map((r) => r.y + Math.min(r.h, 0.05)))];

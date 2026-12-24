@@ -58,7 +58,8 @@ describe("loadPreparedBook", () => {
     write([sheet([24], { key: [item(1, "goes")] }), sheet([25])], []);
     expect((await load()).teachers).toEqual([24]);
     expect(keys.forPage("Prepare 5", 24)?.items[0]?.answers).toEqual(["had gone"]);
-    expect(keys.forPage("Prepare 5", 25)).toBeUndefined();
+    expect(keys.forPage("Prepare 5", 25)?.items).toEqual([]); // nothing to fill in there: nobody is asked for its answers
+    expect(keys.count()).toBe(1);
   });
 
   it("names every mistake and writes nothing", async () => {

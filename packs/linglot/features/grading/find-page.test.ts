@@ -1,0 +1,114 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
+import type { AiInput } from "@linglot/core";
+import { addKey, BOOK, CLASS, isRead, KEY_24, markingBot, MINH, pagePhoto, read24, reads, sendPhoto, until, type Marking } from "../../test/fixtures/marking-bot.js";
+import type { KeyItem } from "../../src/domain/scoring.js";
+import { imageSize } from "../../src/media/pages.js";
+
+/**
+ * Homework set as "Workbook" with no page: the page is found on the photo by the instructions printed on it, cut out, and read against its
+ * own exercises alone; an open book is two pages; pages worded alike are told apart by the book's own pictures.
+ */
+
+let w: Marking | undefined;
+afterEach(async () => {
+  await w?.t.close();
+  w = undefined;
+});
+
+const isFind = (i: AiInput): boolean => (i.system ?? "").includes("photo of a student's homework in a workbook");
+const isSame = (i: AiInput): boolean => (i.system ?? "").includes("picture 1 is the homework");
+const KEY_25: KeyItem[] = [1, 2].map((n) => ({ exercise: "1", item: String(n), answers: [`c${n}`] }));
+const READ_25 = { page: null, exercises: [{ exercise: "1", items: [1, 2].map((n) => ({ item: String(n), answer: `c${n}`, confidence: 0.95 })) }] };
+const TASKS = {
+  23: ["Time for making friends"],
+  24: ["Write the past simple of these verbs.", "Complete the sentences with the correct verb.", "Match the postcards to the towns."],
+  25: ["Read the article quickly. Which title is best?", "Read the article again and choose the correct answer."],
+  26: ["Read the article quickly. Which title is best?", "Read the article again and choose the correct answer."],
+};
+
+/** The class's workbook is kept: page 23, only a text, and 24, 25 and 26, the last two worded alike, 26 without a key. */
+async function start(title = "Workbook"): Promise<Marking> {
+  const m = await markingBot({ title });
+  w = m;
+  addKey(m, 25, KEY_25);
+  m.ctx.pack.keys.fromBook(BOOK, new Map([[23, []]]));
+  const { library } = m.ctx.pack;
+  const id = library.idFor(BOOK, `Workbook ${BOOK}`);
+  library.put(id, { bookId: BOOK, title: `Workbook ${BOOK}`, by: "test", sheets: [23, 24, 25, 26].map((page) => ({ pages: [page], tasks: TASKS[page as 24].join("\n") })) });
+  mkdirSync(library.folderOf(id), { recursive: true });
+  for (const i of [0, 1, 2, 3]) writeFileSync(library.sheetPath(id, i), await pagePhoto(500 + i));
+  return m;
+}
+const marked = (m: Marking) => m.ctx.pack.gradings.ofStudent(CLASS, m.minh)[0];
+const inputs = (m: Marking, f: (i: AiInput) => boolean): AiInput[] => m.t.ai.calls.filter((c) => f(c.input)).map((c) => c.input);
+
+describe("which page of the workbook a photo shows", () => {
+  it("is told by its instructions; the page is cut out of the photo and read against its own exercises alone, once", async () => {
+    const m = await start();
+    m.t.ai.reply(isFind, { pages: [{ box_2d: [0, 300, 1000, 1000], printed: null, tasks: TASKS[24] }] }).reply(isRead, read24({ "1/1": { answer: "x" } }));
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    await until(m, 22, 10, 10);
+    const [read] = inputs(m, isRead);
+    expect(read?.system).toContain("page 24:");
+    expect(read?.system).not.toContain("page 25");
+    // Two thirds of the photo's width, enlarged.
+    const cut = imageSize(readFileSync(read?.images?.[0] ?? "")) as { width: number; height: number };
+    expect(cut.width / cut.height).toBeCloseTo((0.725 * 900) / 1200, 1);
+    expect(cut.height).toBeGreaterThan(1900);
+    expect(marked(m)?.pages.map((p) => p.page)).toEqual([24]);
+    expect(marked(m)?.score).toBe(9);
+    expect([inputs(m, isFind).length, inputs(m, isSame).length, reads(m.t)]).toEqual([1, 0, 1]);
+  }, 60_000);
+
+  it("reads both pages of an open book, each against its own key", async () => {
+    const m = await start();
+    m.t.ai
+      .reply(isFind, { pages: [{ box_2d: [0, 0, 1000, 500], printed: 24, tasks: TASKS[24] }, { box_2d: [0, 500, 1000, 1000], printed: 25, tasks: TASKS[25] }] })
+      .reply((i) => isRead(i) && (i.system ?? "").includes("page 24:"), read24())
+      .reply(isRead, READ_25);
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    await until(m, 22, 10, 10);
+    expect(marked(m)?.pages.map((p) => [p.page, p.items.length])).toEqual([[24, KEY_24.length], [25, 2]]);
+    expect(marked(m)?.score).toBe(10);
+    expect(reads(m.t)).toBe(2);
+  }, 60_000);
+
+  it.each(["Workbook", "Workbook trang 23, 24"])("a page that is only a text has nothing to mark and nobody is asked for its answers (%s)", async (title) => {
+    const m = await start(title);
+    m.t.ai
+      .reply(isFind, { pages: [{ box_2d: [0, 0, 1000, 500], printed: null, tasks: TASKS[23] }, { box_2d: [0, 500, 1000, 1000], printed: null, tasks: TASKS[24] }] })
+      .reply(isSame, "23").reply(isRead, read24());
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    await until(m, 22, 10, 10);
+    expect(marked(m)?.pages.map((p) => [p.page, p.items.length])).toEqual([[24, KEY_24.length]]);
+    expect([marked(m)?.score, reads(m.t), m.ctx.pack.teacherTasks.openTasks()]).toEqual([10, 1, []]);
+  }, 60_000);
+
+  it("compares pages worded alike with the book's pictures, and asks for the key of a page that has none before reading it", async () => {
+    const m = await start();
+    m.t.ai.reply(isFind, { pages: [{ printed: null, tasks: TASKS[26] }] }).reply(isSame, "26").reply(isRead, READ_25);
+    const missing: unknown[] = [];
+    (m.t.bot.services.events as unknown as { on(n: string, f: (e: unknown) => void): void }).on("key.missing", (e) => void missing.push(e));
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    await until(m, 22, 10, 10);
+    expect(inputs(m, isSame)[0]?.system).toMatch(/page 25; ảnh \/ picture \d: trang \/ page 26/u);
+    expect(inputs(m, isSame)).toHaveLength(1);
+    expect(missing).toEqual([{ classId: CLASS, bookId: BOOK, page: 26 }]);
+    expect(reads(m.t)).toBe(0);
+    addKey(m, 26, KEY_25);
+    await until(m, 22, 10, 15);
+    expect(marked(m)?.pages.map((p) => p.page)).toEqual([26]);
+    expect([inputs(m, isFind).length, reads(m.t)]).toEqual([1, 1]);
+  }, 60_000);
+
+  it("leaves a sheet that is none of the book's pages to the teachers, and asks nobody for a key", async () => {
+    const m = await start();
+    m.t.ai.reply(isFind, { pages: [{ printed: 57, tasks: ["Choose the correct answer about the ferry."] }] }).reply(isSame, "none").reply(isRead, { page: 24, printed: 57, exercises: READ_25.exercises });
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    await until(m, 22, 10, 10);
+    expect(inputs(m, isRead)[0]?.system).toContain("it is no page of the class's book");
+    expect(marked(m)?.pages.map((p) => [p.page, p.items.map((i) => i.verdict)])).toEqual([[undefined, ["unsure", "unsure"]]]);
+    expect(m.ctx.pack.teacherTasks.openTasks()).toEqual([]);
+  }, 60_000);
+});

@@ -55,6 +55,12 @@ export class FakeSheets implements SheetsPort {
     return Promise.resolve(Object.keys(s));
   }
 
+  /** The tabs are numbered 101, 102… in their order. */
+  tabId(sheetId: string, tab: string): Promise<number> {
+    this.check();
+    return Promise.resolve(101 + Object.keys(this.sheets[sheetId] ?? {}).indexOf(tab));
+  }
+
   read(sheetId: string, tab: string, range?: string): Promise<string[][]> {
     this.calls.push({ op: "read", sheetId, tab });
     this.check();

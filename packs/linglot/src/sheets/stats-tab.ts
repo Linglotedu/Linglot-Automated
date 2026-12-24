@@ -6,7 +6,7 @@ import { mondayOfIsoWeek } from "../domain/weeks.js";
 import { resolveName, type RosterName } from "../matching.js";
 import type { ClassSheets, WriteOutcome } from "./class-sheets.js";
 import { a1Of, type SheetCell, type SheetLook } from "./client.js";
-import { parsePlanTab, weekInHeader } from "./plan-tab.js";
+import { parsePlanTab, stageIn, weekInHeader, type PlanWeek } from "./plan-tab.js";
 
 /*
  * The statistics tab of a class's file. Every layout in use is read the same way: a week is known by the dates in its header, a
@@ -23,6 +23,8 @@ type ColumnKind = StatKind | "fix";
 type StatsBlock = {
   monday: string;
   number?: number;
+  /** The stage its number counts in, where the header names one: "ĐỢT 2". */
+  stage?: string;
   /** 0-based: the row and column of the week's header. The row below names the work. */
   row: number;
   col: number;
@@ -86,7 +88,7 @@ export function parseStatsTab(rows: string[][], today: string): StatsBlock[] {
         const kind = columnKind(name);
         if (name !== "") columns.push({ col, name, ...(kind === undefined ? {} : { kind }) });
       }
-      return { monday: w.monday, ...(w.number === undefined ? {} : { number: w.number }), row: i, col: w.col, nameCol, columns, rows: students };
+      return { monday: w.monday, ...(w.number === undefined ? {} : { number: w.number }), ...(w.stage === undefined ? {} : { stage: w.stage }), row: i, col: w.col, nameCol, columns, rows: students };
     });
   });
 }
@@ -128,13 +130,19 @@ function studentsIn(b: StatsBlock, roster: RosterName[], people?: Tab): { rows: 
 type Sheets = Pick<ClassSheets, "readTabs" | "ownTab" | "isOwn" | "writeBlock" | "writeCells">;
 export type StatsTabDeps = { sheets: Sheets; roster: RosterName[]; now: Date };
 type Tab = { title: string; rows: string[][]; blocks: StatsBlock[]; own: boolean };
+const PLAN_TAB = "ke hoach";
 
-async function tabsOf(d: StatsTabDeps, classId: string): Promise<Tab[] | undefined> {
+/** The teachers' tab and Vinh's own; `plan`: the weeks of the plan too, when they are asked for. */
+async function tabsOf(d: StatsTabDeps, classId: string, o: { plan?: boolean } = {}): Promise<{ tabs: Tab[]; plan: PlanWeek[] } | undefined> {
   const own = d.sheets.ownTab(classId);
-  const tabs = await d.sheets.readTabs(classId, [...STATS_TABS, own]);
-  if (!tabs) return undefined;
-  const people = STATS_TABS.map((t) => tabs.get(t)).find((t) => t !== undefined && t.title !== tabs.get(own)?.title);
-  return [people, tabs.get(own)].flatMap((t, i) => (t ? [{ ...t, blocks: parseStatsTab(t.rows, vnDay(d.now)), own: i === 1 }] : []));
+  const found = await d.sheets.readTabs(classId, [...STATS_TABS, own, ...(o.plan === true ? [PLAN_TAB] : [])]);
+  if (!found) return undefined;
+  const today = vnDay(d.now);
+  const people = STATS_TABS.map((t) => found.get(t)).find((t) => t !== undefined && t.title !== found.get(own)?.title);
+  return {
+    tabs: [people, found.get(own)].flatMap((t, i) => (t ? [{ ...t, blocks: parseStatsTab(t.rows, today), own: i === 1 }] : [])),
+    plan: parsePlanTab(found.get(PLAN_TAB)?.rows ?? [], today).weeks,
+  };
 }
 
 const blockOf = (blocks: StatsBlock[], monday: string): StatsBlock | undefined => blocks.filter((b) => b.monday === monday).at(-1);
@@ -146,7 +154,7 @@ const lastBefore = (blocks: StatsBlock[], monday: string): StatsBlock | undefine
  * himself are left out: the stores know better. `planned`: the kinds the plan set. Undefined when the class has no file.
  */
 async function read(d: StatsTabDeps, classId: string, isoWeek: string, planned: readonly StatKind[]): Promise<FileWeek | undefined> {
-  const tabs = await tabsOf(d, classId);
+  const tabs = (await tabsOf(d, classId))?.tabs;
   if (!tabs) return undefined;
   const monday = mondayOfIsoWeek(isoWeek);
   const people = tabs.find((t) => !t.own);
@@ -177,13 +185,23 @@ async function read(d: StatsTabDeps, classId: string, isoWeek: string, planned: 
 
 const dm = (date: string): string => `${Number(date.slice(8))}/${Number(date.slice(5, 7))}`;
 
-/** The week's number: counted on from the tab's last week; else the plan's number of that week; else from the class's first day. */
-function weekNumber(blocks: StatsBlock[], plan: number | undefined, cls: Pick<ClassRecord, "startDate">, monday: string): number {
+/**
+ * The header of a week: named as the teachers' tab names it, or as a plan that counts by stages does ("ĐỢT 2: TUẦN 1"). Otherwise it is counted
+ * on from the last week there is, in his own tab first; else by the plan's number of that week; else from the class's first day.
+ */
+function headerOf(own: StatsBlock[], people: StatsBlock[], plan: PlanWeek | undefined, cls: Pick<ClassRecord, "startDate">, monday: string): string {
   const weeksFrom = (a: string): number => Math.round((Date.parse(monday) - Date.parse(a)) / (7 * 86_400_000));
-  const last = lastBefore(blocks.filter((b) => b.number !== undefined), monday);
-  if (last?.number !== undefined) return last.number + weeksFrom(last.monday);
-  if (plan !== undefined) return plan;
-  return cls.startDate === undefined ? 1 : Math.max(1, weeksFrom(addDays(cls.startDate, 1 - weekdayOf(cls.startDate))) + 1);
+  const numbered = (blocks: StatsBlock[]): StatsBlock[] => blocks.filter((b) => b.number !== undefined);
+  const theirs = blockOf(numbered(people), monday);
+  const planned = plan === undefined ? undefined : stageIn(plan.header);
+  const last = lastBefore(numbered(own), monday) ?? lastBefore(numbered(people), monday);
+  const { stage, number }: { stage?: string | undefined; number?: number | undefined } =
+    theirs ??
+    (planned !== undefined && plan?.number !== undefined ? { stage: planned, number: plan.number } : undefined) ??
+    (last?.number !== undefined ? { stage: last.stage, number: last.number + weeksFrom(last.monday) } : undefined) ??
+    { number: plan?.number ?? (cls.startDate === undefined ? 1 : Math.max(1, weeksFrom(addDays(cls.startDate, 1 - weekdayOf(cls.startDate))) + 1)) };
+  const week = `Tuần ${number ?? 1} (${dm(monday)} - ${dm(addDays(monday, 6))})`;
+  return stage === undefined ? week : `${stage}: ${stage === stage.toUpperCase() ? week.toUpperCase() : week}`;
 }
 
 /** A cell people filled, as it reads and where it stands. */
@@ -248,25 +266,23 @@ export type StatsWritten = { state: WriteOutcome["state"]; unclear: string[] };
  * changed. A week that is not there yet is added in the tab's own way: beside the last one, or below it where the weeks are stacked.
  */
 async function write(d: StatsTabDeps, cls: Pick<ClassRecord, "id" | "startDate">, isoWeek: string, table: StatsTable, o: StatsWrite): Promise<StatsWritten> {
-  const tabs = await tabsOf(d, cls.id);
-  if (!tabs) return { state: "skipped", unclear: [] };
+  const file = await tabsOf(d, cls.id, { plan: true });
+  if (!file) return { state: "skipped", unclear: [] };
   const monday = mondayOfIsoWeek(isoWeek);
-  const people = tabs.find((t) => !t.own);
-  let own: Tab | undefined = tabs.find((t) => t.own) ?? { title: d.sheets.ownTab(cls.id), rows: [], blocks: [], own: true };
+  const people = file.tabs.find((t) => !t.own);
+  let own: Tab | undefined = file.tabs.find((t) => t.own) ?? { title: d.sheets.ownTab(cls.id), rows: [], blocks: [], own: true };
+  const header = headerOf(own.blocks, people?.blocks ?? [], file.plan.find((w) => w.monday === monday), cls, monday);
   let looks: ((b: StatsBlock) => SheetLook[]) | undefined;
   if (!blockOf(own.blocks, monday)) {
     // An older week is not squeezed in between or put behind the newer ones.
     if (own.blocks.some((b) => b.monday > monday)) return { state: "skipped", unclear: [] };
-    const plan = (await d.sheets.readTabs(cls.id, ["ke hoach"]))?.get("ke hoach")?.rows;
-    const planned = plan === undefined ? undefined : parsePlanTab(plan, vnDay(d.now)).weeks.find((w) => w.monday === monday)?.number;
-    const number = weekNumber(own.blocks.some((b) => b.number !== undefined) ? own.blocks : (people?.blocks ?? []), planned, cls, monday);
-    const added = await addWeek(d, cls.id, own, people, monday, number, table, o);
+    const added = await addWeek(d, cls.id, own, people, monday, header, table, o);
     if (added.state !== "done") return { state: added.state, unclear: [] };
     looks = added.looks;
-    own = (await tabsOf(d, cls.id))?.find((x) => x.own);
+    own = (await tabsOf(d, cls.id))?.tabs.find((x) => x.own);
   }
   const block = own && blockOf(own.blocks, monday);
-  return own && block ? fill(d, cls.id, own, people, block, table, isoWeek, o, looks?.(block) ?? []) : { state: "skipped", unclear: [] };
+  return own && block ? fill(d, cls.id, own, people, block, header, table, isoWeek, o, looks?.(block) ?? []) : { state: "skipped", unclear: [] };
 }
 
 /** The new week's columns: the teachers' for that week where they have made it, else those of the week before, and whatever the table has beyond them. */
@@ -280,6 +296,16 @@ function columnsFor(own: Tab, people: Tab | undefined, monday: string, table: St
     ...columns.map((c) => ({ kind: c.kind, name: (c.kind === undefined ? undefined : before?.columns.find((x) => x.kind === c.kind)?.name) ?? c.name })),
     ...table.columns.filter((k) => model === undefined || columnOf(model, k, table.columns) === undefined).map((k) => ({ kind: k, name: STAT_NAMES[k].vi })),
   ];
+}
+
+/**
+ * The cell whose look the empty cells for this kind of work take over: a mark or "handed in" looks as usual; a cell for something missing may
+ * be coloured by hand.
+ */
+function usualLook(samples: Samples, kind: ColumnKind | undefined): string | undefined {
+  const k = kind === "fix" ? "writing_fix" : kind;
+  const filled = (k === undefined ? undefined : samples[k]) ?? [];
+  return (filled.find(isFigure) ?? usual(filled.filter(isDone)) ?? usual(filled.filter((s) => s.w.state === "mark" && isPlain(s))))?.a1;
 }
 
 /** The look of a new week: its header, its work and its empty cells are those of the week before it. */
@@ -298,24 +324,19 @@ function looksOf(own: Tab, last: StatsBlock, at: { row: number; col: number; nam
     { from: cell(last.row, last.col), to: `${cell(at.row, at.col)}:${cell(at.row, end)}`, ...(columns.length > 1 ? { merge: true as const } : {}) },
     { from: cell(last.row + 1, last.columns[0]?.col ?? last.col), to: `${cell(at.row + 1, at.col)}:${cell(at.row + 1, end)}` },
     ...columns.map(({ kind }, i): SheetLook => {
-      const k = kind === "fix" ? "writing_fix" : kind;
-      const filled = (k === undefined ? undefined : samples[k]) ?? [];
-      // A mark or "handed in" looks as usual; a cell for something missing may be coloured by hand.
-      const model = filled.find(isFigure) ?? usual(filled.filter(isDone)) ?? usual(filled.filter((s) => s.w.state === "mark" && isPlain(s)));
       const before = last.columns.find((c) => c.kind === kind) ?? last.columns[0];
-      return { from: model?.a1 ?? cell(first, before?.col ?? last.col), to: `${cell(at.row + 2, at.col + i)}:${cell(bottom, at.col + i)}` };
+      return { from: usualLook(samples, kind) ?? cell(first, before?.col ?? last.col), to: `${cell(at.row + 2, at.col + i)}:${cell(bottom, at.col + i)}` };
     }),
   ];
 }
 
 /** Adds the week's header and its row of work. `looks`: what a week below the last still needs. */
-async function addWeek(d: StatsTabDeps, classId: string, t: Tab, people: Tab | undefined, monday: string, number: number, table: StatsTable, o: StatsWrite): Promise<{ state: WriteOutcome["state"]; looks?: (b: StatsBlock) => SheetLook[] }> {
+async function addWeek(d: StatsTabDeps, classId: string, t: Tab, people: Tab | undefined, monday: string, header: string, table: StatsTable, o: StatsWrite): Promise<{ state: WriteOutcome["state"]; looks?: (b: StatsBlock) => SheetLook[] }> {
   const last = lastBefore(t.blocks, monday) ?? t.blocks.at(-1);
   const columns = columnsFor(t, people, monday, table);
-  const header = `Tuần ${number} (${dm(monday)} - ${dm(addDays(monday, 6))})`;
   // Weeks stand side by side when any two of them do: the last one may be the first of a second row of weeks.
   if (last && t.blocks.some((a) => t.blocks.some((b) => a !== b && a.row === b.row))) {
-// To the right of everything in these rows, a note beside the last week included.
+    // To the right of everything in these rows, a note beside the last week included.
     const bottom = Math.max(last.row + 2, ...last.rows.map((r) => r.row));
     const col = Math.max(...t.rows.slice(last.row, bottom + 1).map((r) => r.length));
     const cells: SheetCell[] = [{ a1: a1Of(last.row + 1, col + 1), value: header }, ...columns.map((c, i) => ({ a1: a1Of(last.row + 2, col + 1 + i), value: c.name }))];
@@ -326,11 +347,40 @@ async function addWeek(d: StatsTabDeps, classId: string, t: Tab, people: Tab | u
   return { state: out.state, ...(last ? { looks: (b: StatsBlock) => looksOf(t, last, b, columns, b.row + 1 + table.rows.length) } : {}) };
 }
 
-async function fill(d: StatsTabDeps, classId: string, t: Tab, people: Tab | undefined, b: StatsBlock, table: StatsTable, isoWeek: string, o: StatsWrite, looks: SheetLook[]): Promise<StatsWritten> {
+/**
+ * The rows he added himself, now (`names`) or before without all this, made to look like the rows above them: the next number, the name and
+ * the week's cells. A number beside the names is counted on only where the row above has one.
+ */
+function dressed(d: StatsTabDeps, classId: string, t: Tab, b: StatsBlock, names: Map<number, string>, samples: Samples): { cells: SheetCell[]; looks: SheetLook[] } {
+  const at = (row: number, col: number): string => a1Of(row + 1, col + 1);
+  const text = (row: number, col: number): string => (t.rows[row]?.[col] ?? "").trim();
   const cells: SheetCell[] = [];
+  const looks: SheetLook[] = [];
+  let model = b.rows[0]?.row ?? 0;
+  let no: number | undefined;
+  for (const row of [...b.rows.map((r) => r.row), ...names.keys()]) {
+    const number = b.nameCol === 0 ? "" : text(row, b.nameCol - 1);
+    const added = names.get(row);
+    if (added === undefined && (number !== "" || no === undefined || !d.sheets.isOwn(classId, t.title, at(row, b.nameCol), t.rows[row]?.[b.nameCol] ?? ""))) {
+      model = row;
+      no = /^\d{1,3}$/u.test(number) ? Number(number) : undefined;
+      continue;
+    }
+    if (no !== undefined && number === "") cells.push({ a1: at(row, b.nameCol - 1), value: ++no, like: at(model, b.nameCol - 1) });
+    if (added !== undefined) cells.push({ a1: at(row, b.nameCol), value: added });
+    looks.push({ from: at(model, b.nameCol), to: at(row, b.nameCol) }, ...b.columns.map((c) => ({ from: usualLook(samples, c.kind) ?? at(model, c.col), to: at(row, c.col) })));
+  }
+  return { cells, looks };
+}
+
+async function fill(d: StatsTabDeps, classId: string, t: Tab, people: Tab | undefined, b: StatsBlock, header: string, table: StatsTable, isoWeek: string, o: StatsWrite, looks: SheetLook[]): Promise<StatsWritten> {
+  const cells: SheetCell[] = [];
+  const samples = samplesOf(t);
   const put = (row: number, col: number, c: Pick<SheetCell, "value" | "like">): void => {
     if (c.value !== "" && (t.rows[row]?.[col] ?? "") !== String(c.value)) cells.push({ a1: a1Of(row + 1, col + 1), ...c });
   };
+  // His own header follows the name people give the week; one that somebody typed stays.
+  if (d.sheets.isOwn(classId, t.title, a1Of(b.row + 1, b.col + 1), t.rows[b.row]?.[b.col] ?? "")) put(b.row, b.col, { value: header });
   const { rows: at, unclear } = studentsIn(b, d.roster, people);
   if (b.rows.length === 0) {
     // A week just added below the others: the names are still to come.
@@ -341,15 +391,17 @@ async function fill(d: StatsTabDeps, classId: string, t: Tab, people: Tab | unde
     });
   } else {
     let next = Math.max(...b.rows.map((r) => r.row)) + 1;
+    const names = new Map<number, string>();
     for (const r of table.rows) {
       // Somebody new goes under the last name, while a free row still keeps the next table apart.
       if (at.has(r.studentId) || unclear.has(r.studentId) || !blank(t.rows[next]) || !blank(t.rows[next + 1])) continue;
       at.set(r.studentId, next);
-      put(next, b.nameCol, { value: r.name });
-      next++;
+      names.set(next++, r.name);
     }
+    const rows = dressed(d, classId, t, b, names, samples);
+    cells.push(...rows.cells);
+    looks = [...looks, ...rows.looks];
   }
-  const samples = samplesOf(t);
   let free = Math.max(b.col, ...b.columns.map((c) => c.col + 1));
   table.columns.forEach((k, i) => {
     let col = columnOf(b, k, table.columns);

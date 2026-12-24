@@ -11,15 +11,18 @@ import { budgetLeft, FEATURE_ID, type Ctx } from "./engine.js";
  */
 const JUDGE_PROMPT = "open-judge";
 
-export type OpenAnswer = { samples: readonly string[]; answer: string };
+/** `tasks`: the instructions printed on its page; with `exercise` and `item` they say what was asked ("write the corrected word"). */
+export type OpenAnswer = { samples: readonly string[]; answer: string; exercise?: string; item?: string; tasks?: string };
 type OpenVerdict = "right" | "wrong" | "unsure";
 
 const judgeSchema = z.object({ items: z.array(z.object({ id: z.number().int(), verdict: z.enum(["right", "wrong", "unsure"]) })).max(100) });
 
 /** One call for all the answers; one the model leaves out is unsure. */
 export async function askJudge(ai: Pick<AiClient, "extract">, list: readonly OpenAnswer[]): Promise<OpenVerdict[]> {
-  const items = list.map((x, i) => ({ id: i + 1, samples: x.samples, answer: x.answer }));
-  const out = await ai.extract(judgeSchema, { text: `OPEN ANSWERS:\n${JSON.stringify(items, null, 2)}` }, { tier: "writer", feature: FEATURE_ID, prompt: JUDGE_PROMPT });
+  const pages = [...new Set(list.flatMap((x) => (x.tasks ? [x.tasks] : [])))];
+  const items = list.map((x, i) => ({ id: i + 1, ...(x.tasks ? { page: pages.indexOf(x.tasks) + 1, exercise: x.exercise, item: x.item } : {}), samples: x.samples, answer: x.answer }));
+  const printed = pages.map((tasks, i) => `\n\nINSTRUCTIONS PRINTED ON PAGE ${i + 1}:\n${tasks}`).join("");
+  const out = await ai.extract(judgeSchema, { text: `OPEN ANSWERS:\n${JSON.stringify(items, null, 2)}${printed}` }, { tier: "writer", feature: FEATURE_ID, prompt: JUDGE_PROMPT });
   return list.map((_, i) => out.items.find((x) => x.id === i + 1)?.verdict ?? "unsure");
 }
 

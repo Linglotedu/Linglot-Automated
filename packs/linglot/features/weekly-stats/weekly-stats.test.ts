@@ -390,14 +390,15 @@ describe("weekly-stats: the week closes on Sunday at 20:00, and marks enter the 
   }, 240_000);
 
   it("asked in the chat he writes now and says how the week stands; nothing where he does not take in the homework", async () => {
-    const { t, fake } = await start({ at: vnDate(2026, 12, 27, 19, 50), marked: false, mode: "shadow" });
+    const { t, fake, minh } = await start({ at: vnDate(2026, 12, 27, 19, 50), marked: false, mode: "shadow" });
+    new SubmissionStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).record({ studentId: minh, classId: CLASS, isoWeek: WEEK, mediaIds: ["m2"], receivedAt: vnDate(2026, 12, 26, 9, 0), sourceMsgId: "loose", classifiedBy: "rule", confidence: 0.4 });
     const ask = (args: object = { classId: CLASS }, zaloId = BQL) => t.bot.services.commands.run({ action: "stats.file", args, requester: { kind: "person", zaloId, threadId: zaloId === BQL ? CONTROL : zaloId }, reason: "test" });
     // A teacher of one class: not every class at once, and not somebody else's.
     const untouched = structuredClone(fake.sheets[SHEET]);
     expect((await ask({}, GV)).status).toBe("denied");
     expect((await ask({ classId: "B1.7" }, GV)).status).toBe("denied");
     expect(fake.sheets[SHEET]).toEqual(untouched);
-    expect((await ask()).result?.data).toMatchObject({ ok: true, tab: OWN, week: "21/12 - 27/12", students: 3, work: [{ name: "Workbook", marked: 2, handedIn: 1, empty: 0 }, { name: "TAK12", marked: 3 }, { name: "Vở ghi", handedIn: 2, empty: 1 }] });
+    expect((await ask()).result?.data).toMatchObject({ ok: true, tab: OWN, week: "21/12 - 27/12", students: 3, work: [{ name: "Workbook", marked: 2, handedIn: 1, empty: 0 }, { name: "TAK12", marked: 3 }, { name: "Vở ghi", handedIn: 2, empty: 1 }], link: expect.stringMatching(/#gid=\d+$/u) as string, notSorted: ["Đỗ Đức Minh (26/12)"] });
     expect(fake.sheets[SHEET]?.[OWN]?.[2]).toEqual(["Lê An", "9.5", "Rất tốt", "Đã nộp"]);
     expect((await ask({})).result?.data).toMatchObject({ classes: [{ classId: CLASS, ok: true }] }); // no class named: every class
     t.bot.services.modes.set("submissions", "shadow", { kind: "scheduler" }, "test");

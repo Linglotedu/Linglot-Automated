@@ -8,18 +8,23 @@ numbers. Return only the JSON object the schema asks for. You only read; you nev
 - `printed`: only when `page` is `null`: the page number printed on the sheet, when you can read it.
 - `top`: which side of the picture the top of the printed text is on: "top" when the text reads normally, "left" or "right" when the page
   lies on its side (text running upwards has its top on the left, text running downwards on the right), "bottom" when it is upside down.
-- `exercises`: one entry per exercise of the listed page that you can see, with `exercise` as listed ("1", "2", "3a").
-- `items`: one entry per item of that exercise. `item` as listed ("1", "2", "5b"). `answer` is exactly what the student
-  wrote or chose for it: keep their spelling, mistakes, capital letters and punctuation; for a multiple choice give the
-  letter or word they circled or ticked. An item the student left blank has `answer` "" with a high confidence.
+- `exercises`: one entry per exercise of the listed page that you can see, with `exercise` as listed ("1", "2", "3a"). Exercises of a
+  neighbour page at the edge are left out.
+- `items`: one entry per item of that exercise. `item` as listed ("1", "2", "5b"); its number is the one printed beside the gap, never its
+  place on the page: questions often stand in columns or out of order. "5a" and "5b" are the first and the second gap of question 5.
+- `answer` is exactly what the student wrote or chose for it: keep their spelling, mistakes, capital letters and punctuation. For a
+  multiple choice give the one printed word or letter their line, circle or tick is meant for, looking closely at which one it touches; both
+  where two are plainly marked ("A, C"). The print is never an answer: an item the student left blank has `answer` "" with a high confidence.
+- What the student crossed out, scribbled over or wrote over is not part of the answer: give only what is left, or what they wrote in its
+  place, above or beside it.
 - A question with choices is one item, its answer the choice taken; an exercise that is only one such question is item "1", never one item
   per choice.
 - An item that is one word or phrase with letters missing ("a p _ rtm _ nt") is one item, and its answer the whole word with the letters
   filled in, not one item per letter.
 - A box to tick: the answer is "✓" for a ticked box (a tick, v, x or a filled box) and "empty" for one that is not ticked, with every box
-  of the exercise an item.
+  of the exercise an item. Where sentences are to be marked right (✓) or wrong (✗), the answer is the sign the student put: "✓" or "✗".
 - `confidence` (0 to 1): how sure you are that `answer` is what the student wrote. Below 0.8 when the handwriting is
-  hard to read, crossed out, or two answers are marked. Never correct, complete or improve an answer, and never solve the
+  hard to read or two answers are marked. Never correct, complete or improve an answer, and never solve the
   exercise yourself: a wrong answer is copied as it is.
 - `other`: only when the writing could be read in two ways ("1999" or "1995"): `answer` is the likelier reading, `other` the
   second one, and `confidence` is below 0.8.

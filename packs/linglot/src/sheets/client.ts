@@ -12,13 +12,15 @@ export type SheetStep =
   | { op: "insert"; /** The first new row. */ row: number; count: number; /** With the look and the tick boxes of the row above, for one more line of a list. */ like?: boolean }
   | { op: "set"; a1: string; value: string | number };
 
-/** The address people open a spreadsheet with. */
-export const linkOf = (sheetId: string): string => `https://docs.google.com/spreadsheets/d/${sheetId}/edit`;
+/** The address people open a spreadsheet with; `gid`: at this tab. */
+export const linkOf = (sheetId: string, gid?: number): string => `https://docs.google.com/spreadsheets/d/${sheetId}/edit${gid === undefined ? "" : `#gid=${gid}`}`;
 
 /** What the pack needs from a spreadsheet store. `GoogleSheetsClient` is the real one; tests use `FakeSheets`. */
 export interface SheetsPort {
   /** The titles of the spreadsheet's tabs, in order. */
   tabs(sheetId: string): Promise<string[]>;
+  /** The number of a tab in the spreadsheet's address (`linkOf`). */
+  tabId(sheetId: string, tab: string): Promise<number>;
   /** The cells of a tab (or of an A1 range in it) as text; numbers come unformatted ("9.5", "46151"). */
   read(sheetId: string, tab: string, range?: string): Promise<string[][]>;
   /** Overwrites the given cells, everything together or nothing: text as typed (never parsed), numbers as numbers, with the format "0.0#" unless `like` gives one. `looks` come first. */
@@ -133,7 +135,7 @@ export class GoogleSheetsClient implements SheetsPort {
     return map;
   }
 
-  private async gid(sheetId: string, tab: string): Promise<number> {
+  async tabId(sheetId: string, tab: string): Promise<number> {
     const gid = (this.gids.get(sheetId) ?? (await this.meta(sheetId))).get(tab);
     if (gid === undefined) throw new Error(`Bảng tính không có tab "${tab}" / The spreadsheet has no tab "${tab}"`);
     return gid;
@@ -151,7 +153,7 @@ export class GoogleSheetsClient implements SheetsPort {
 
   async write(sheetId: string, tab: string, cells: SheetCell[], looks: SheetLook[] = []): Promise<void> {
     if (cells.length + looks.length === 0) return;
-    const gid = await this.gid(sheetId, tab);
+    const gid = await this.tabId(sheetId, tab);
     const at = (range: string): object => ({ sheetId: gid, ...areaOf(range) });
     const paste = (from: string, to: string): object[] =>
       ["PASTE_FORMAT", "PASTE_DATA_VALIDATION"].map((pasteType) => ({ copyPaste: { source: at(from), destination: at(to), pasteType } }));
@@ -203,7 +205,7 @@ export class GoogleSheetsClient implements SheetsPort {
   }
 
   async arrange(sheetId: string, tab: string, steps: SheetStep[]): Promise<void> {
-    const gid = await this.gid(sheetId, tab);
+    const gid = await this.tabId(sheetId, tab);
     const rows = (from: number, count: number): object => ({ sheetId: gid, dimension: "ROWS", startIndex: from - 1, endIndex: from - 1 + count });
     await this.call(`${SHEETS}/${encodeURIComponent(sheetId)}:batchUpdate`, {
       requests: steps.flatMap((s): object[] => {

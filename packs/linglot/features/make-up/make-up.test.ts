@@ -28,7 +28,7 @@ afterEach(async () => {
 
 const db = (t: TestBot) => t.bot.services.db;
 const sheets = (tabs: Record<string, string[][]>): SheetsPort => ({
-  tabs: () => Promise.resolve(Object.keys(tabs)),
+  tabs: () => Promise.resolve(Object.keys(tabs)), tabId: () => Promise.resolve(1),
   read: (_id, tab) => Promise.resolve(tabs[tab] ?? []),
   write: () => Promise.reject(new Error("not written here")),
   type: () => Promise.reject(new Error("not written here")), arrange: () => Promise.reject(new Error("not written here")),

@@ -236,4 +236,13 @@ CREATE TABLE f_grading_solved (
 );
 `,
   },
+  {
+    owner: "grading",
+    id: "007_found",
+    sql: `
+-- Which page of the class's workbook the picture was found to show, before its answers are read: {"book", "page"}, page null when it is
+-- none of them. NULL: not looked for (that workbook is not kept). path is then the page alone, cut out of the photo.
+ALTER TABLE f_grading_pages ADD COLUMN found_json TEXT;
+`,
+  },
 ];

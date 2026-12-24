@@ -30,9 +30,9 @@ const zSheet = z.strictObject({
   /** It prints answers: the workbook's (`answerUnits`: of which units) or those of the student's page beside it. */
   answers: z.enum(["workbook", "student"]).nullable(),
   answerUnits: z.array(text(60)).max(20),
-  /** The instructions of its exercises, word for word: work that shows no page number is found by them. */
+  /** The instructions of its exercises, word for word, or the title of a page that is only a text: work without a page number is found by them. */
   tasks: z.string().max(4000),
-  /** The answers of the exercises on this page; [] when no book prints them. `open`: they are samples. */
+  /** The answers of the exercises on this page. []: in a workbook nothing is to be filled in there, elsewhere no book prints them. `open`: they are samples. */
   key: z.array(z.strictObject({ exercise: text(40), item: text(20), answers: z.array(text(400)).min(1).max(12), open: z.literal(true).optional() })).max(300),
 });
 
@@ -82,7 +82,7 @@ export async function loadPreparedBook(folder: string, o: { db: Db; clock: Pick<
   const keys = new AnswerKeyStore({ db: o.db, clock: o.clock, emit: () => undefined });
   const teachers = o.db.transaction(() => {
     library.put(id, { ...book, by: BY_BOOK, sheets });
-    return isWorkbook(book.title) ? keys.fromBook(book.bookId, new Map(sheets.flatMap((s) => (s.key.length === 0 ? [] : s.pages.map((page) => [page, s.key] as const))))) : [];
+    return isWorkbook(book.title) ? keys.fromBook(book.bookId, new Map(sheets.flatMap((s) => s.pages.map((page) => [page, s.key] as const)))) : [];
   })();
   return { title: book.title, replaced, sheets: sheets.length, pages: library.pageCount(id), keys: sheets.filter((s) => s.key.length > 0).length, teachers };
 }

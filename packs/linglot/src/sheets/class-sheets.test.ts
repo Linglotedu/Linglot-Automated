@@ -108,6 +108,15 @@ describe("ClassSheets.readTab", () => {
     expect(fake.writes).toEqual([]);
   });
 
+  it("gives the address of a tab, of the file when the tab is not there or Google is silent, and none without a file", async () => {
+    const file = `https://docs.google.com/spreadsheets/d/${SHEET}/edit`;
+    expect(await sheets.linkTo("B2.2", "danh sach")).toBe(`${file}#gid=${101 + Object.keys(fake.sheets[SHEET] ?? {}).indexOf("DANH SÁCH B2.2")}`);
+    expect(await sheets.linkTo("B2.2", "khong co")).toBe(file);
+    expect(await sheets.linkTo("B1.7", "danh sach")).toBeUndefined();
+    fake.failing = new Error("no key");
+    expect(await sheets.linkTo("B2.2", "danh sach")).toBe(file);
+  });
+
   it("throws when Google cannot be reached", async () => {
     fake.failing = new Error("no key");
     await expect(sheets.readTab("B2.2", "gv chinh")).rejects.toThrow("no key");

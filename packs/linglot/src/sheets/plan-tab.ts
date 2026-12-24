@@ -190,6 +190,10 @@ const HEADER = /\bke\s*hoach?\s*tuan\b/u;
 const DAY = /^(?:thu\s*([2-7])|t([2-7])|(cn|chu\s*nhat))\b/u;
 const WEEK_NO = /\btuan\s*(?:so\s*|thu\s*)?(\d{1,2})\b(?!\s*\/)/u;
 const DATE = /(?<![\d/.])(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*(\d{4}|\d{2}))?(?![\d/])/gu;
+/** The stage a header may begin with: "ĐỢT 2: KẾ HOẠCH TUẦN 1 …". */
+const STAGE = /^\s*((?:đợt|giai\s*đoạn)\s*(?:học\s*)?(?:thứ\s*|số\s*)?\d{1,2})(?!\d)[\s:.,–—-]*/iu;
+/** The stage a week's header begins with, as it is written there. */
+export const stageIn = (header: string): string | undefined => STAGE.exec(nfc(header))?.[1];
 
 const dayOf = (cell: string): number | undefined => {
   const m = DAY.exec(foldVi(cell).trim());
@@ -236,14 +240,15 @@ function weekOf(w: Written, today: string, expected: string | undefined): { mond
 const written = (cell: string): Written => ({ text: nfc(cell).trim(), dates: [...foldVi(cell).matchAll(DATE)].map((m) => [m[1] as string, m[2] as string, ...(m[3] === undefined ? [] : [m[3]])]) });
 const rangeText = (w: Written): string => w.dates.slice(0, 2).map((d) => d.join("/")).join(" - ");
 
-/** The week a statistics header names ("Tuần 24 (14/12 - 20/12)"), by its dates; `expected`: the week the order of the tab suggests. */
-export function weekInHeader(cell: string, today: string, expected?: string): { monday: string; number?: number } | undefined {
-  const f = foldVi(cell).trim();
+/** The week a statistics header names ("Tuần 24 (14/12 - 20/12)", "ĐỢT 2: TUẦN 1 (21/12 - 27/12)"), by its dates; `expected`: the week the order of the tab suggests. */
+export function weekInHeader(cell: string, today: string, expected?: string): { monday: string; number?: number; stage?: string } | undefined {
+  const f = foldVi(nfc(cell).replace(STAGE, "")).trim();
   if (!/^tuan\b/u.test(f)) return undefined;
   const w = written(cell);
   const when = w.dates.length === 0 ? undefined : weekOf(w, today, expected);
   const no = WEEK_NO.exec(f.replace(DATE, " "))?.[1];
-  return when && { monday: when.monday, ...(no === undefined ? {} : { number: Number(no) }) };
+  const stage = stageIn(cell);
+  return when && { monday: when.monday, ...(no === undefined ? {} : { number: Number(no) }), ...(stage === undefined ? {} : { stage }) };
 }
 
 type Block = { col: number; header: string; intro: string[][]; days: { weekday: number; label: string; lines: string[]; at?: { row: number; col: number } | undefined }[] };
@@ -322,17 +327,18 @@ export function parsePlanTab(rows: string[][], today: string, o: ParseOptions = 
   }
   const weeks = [...byMonday.values()].sort((a, b) => a.monday.localeCompare(b.monday));
 
-  let prev: { monday: string; written: number; number: number } | undefined;
+  let prev: { monday: string; written: number; number: number; stage: string } | undefined;
   let last: { date: string; written: number; n: number } | undefined;
   for (const w of weeks) {
     const firstLesson = w.days.flatMap((d) => d.lessons).find((l) => l.n !== undefined);
     if (w.number !== undefined) {
+      const stage = foldVi(stageIn(w.header) ?? "");
       const wrote = w.number;
       let number = wrote;
       if (prev) {
         const gap = Math.round((Date.parse(w.monday) - Date.parse(prev.monday)) / (7 * 86_400_000));
         const follows = [prev.written + 1, prev.written + gap, prev.number + 1, prev.number + gap].includes(number);
-        const newStage = number === 1 && prev.written !== 1 && (firstLesson?.n === 1 || prev.written >= 12);
+        const newStage = (stage !== "" && stage !== prev.stage) || (number === 1 && prev.written !== 1 && (firstLesson?.n === 1 || prev.written >= 12));
         if (!follows && !newStage) {
           number = prev.number + gap;
           problems.push({
@@ -342,7 +348,7 @@ export function parsePlanTab(rows: string[][], today: string, o: ParseOptions = 
         }
       }
       w.number = number;
-      prev = { monday: w.monday, written: wrote, number };
+      prev = { monday: w.monday, written: wrote, number, stage };
     }
     for (const d of w.days) {
       for (const l of d.lessons) {
@@ -378,7 +384,7 @@ export function statsHeaderProblems(rows: string[][], plan: PlanWeek[], today: s
   const heads = new Map<string, { no: number; text: string }>();
   const problems: PlanProblem[] = [];
   let expected: string | undefined;
-  const cells = rows.flatMap((r) => r.filter((c) => /^\s*tuan\b/u.test(foldVi(c)) && written(c).dates.length >= 2));
+  const cells = rows.flatMap((r) => r.filter((c) => written(c).dates.length >= 2 && weekInHeader(c, today) !== undefined));
   // Stacked weeks may run downwards either way: without an order the neighbour says nothing.
   for (const c of cells) {
     const w = written(c);
@@ -474,7 +480,7 @@ export function nextWeekOf(weeks: PlanWeek[], monday: string, o: NextWeekOptions
 
   const latest = before.find((w) => w.number !== undefined);
   const weekNo = newStage ? 1 : latest?.number === undefined ? undefined : latest.number + Math.round((Date.parse(monday) - Date.parse(latest.monday)) / (7 * 86_400_000));
-  return { header: headerFor(from.header, monday, weekNo), rows: [...from.intro.map((r) => (newStage ? r.map(nextStage) : r)), ...from.days.map((d) => [d.label, cell(d)])], dates: [...from.intro.map(() => undefined), ...from.days.map((d) => addDays(d.date, shift))], newStage, from };
+  return { header: headerFor(newStage ? nextStage(from.header) : from.header, monday, weekNo), rows: [...from.intro.map((r) => (newStage ? r.map(nextStage) : r)), ...from.days.map((d) => [d.label, cell(d)])], dates: [...from.intro.map(() => undefined), ...from.days.map((d) => addDays(d.date, shift))], newStage, from };
 }
 
 /** "Đợt học thứ 2" becomes "Đợt học thứ 3" when a new stage starts. */

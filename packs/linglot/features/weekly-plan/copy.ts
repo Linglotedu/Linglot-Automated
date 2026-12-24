@@ -2,7 +2,6 @@ import type { Bi } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
-import { linkOf } from "../../src/sheets/client.js";
 import { dayName, nextWeekOf, parsePlanTab, weekSpan, type NextWeek, type PlanWeek } from "../../src/sheets/plan-tab.js";
 import { changedDays } from "../../src/sheets/plan-words.js";
 import { tellTeachers } from "../../src/teachers.js";
@@ -89,11 +88,12 @@ export async function copyNextWeek(ctx: Ctx, cls: ClassRecord, weeks: PlanWeek[]
     const vi = lessons.map((l) => `${l.n === undefined ? "có buổi học" : `buổi ${l.n}`} ${l.day.vi} lúc ${l.start}`).join(", ");
     const en = lessons.map((l) => `${l.n === undefined ? "a lesson" : `lesson ${l.n}`} on ${l.day.en} at ${l.start}`).join(", ");
     const done = place?.done ?? true;
+    const tab = place?.tab ?? "KẾ HOẠCH";
     tell(
       ctx, cls, "plan-ready",
       {
         span: weekSpan(w.monday), existing: written !== undefined, made: written === undefined, newStage, holidays: holidaysIn(set, w.monday).join(", "),
-        lessons: lessons.length === 0 ? "" : { vi, en }, tab: place?.tab ?? "KẾ HOẠCH", written: done, waiting: !done, link: linkOf(cls.sheetId ?? ""), postBefore: set.postBefore,
+        lessons: lessons.length === 0 ? "" : { vi, en }, tab, written: done, waiting: !done, link: await ctx.pack.sheets.linkTo(cls.id, tab), postBefore: set.postBefore,
       },
       postTaskKey(cls.id, w.week),
       { vi: `xem và đăng kế hoạch tuần ${weekSpan(w.monday)} của lớp ${cls.id} lên nhóm chính`, en: `look at the plan for ${weekSpan(w.monday)} of class ${cls.id} and post it in the main group` },

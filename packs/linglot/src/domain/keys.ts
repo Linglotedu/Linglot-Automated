@@ -111,9 +111,9 @@ export class AnswerKeyStore {
     this.emit = o.emit;
   }
 
-  /** How many book pages have an approved key. */
+  /** How many book pages have approved answers. */
   count(): number {
-    return (this.db.prepare("SELECT COUNT(*) AS n FROM p_linglot_answer_keys WHERE state = 'approved'").get() as { n: number }).n;
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM p_linglot_answer_keys WHERE state = 'approved' AND items_json <> '[]'").get() as { n: number }).n;
   }
 
   get(keyId: string): AnswerKey | undefined {
@@ -174,8 +174,9 @@ export class AnswerKeyStore {
   }
 
   /**
-   * The answers a workbook of the centre prints, by page: they take the place of what it gave before. A page a teacher gave or
-   * corrected the key of keeps it; those pages are returned.
+   * The answers a workbook of the centre prints, by page: they take the place of what it gave before. A page that is only a text has an
+   * empty key: nothing on it is marked, and nobody is asked for its answers. A page a teacher gave or corrected the key of keeps it; those
+   * pages are returned.
    */
   fromBook(bookId: string, printed: ReadonlyMap<number, KeyItem[]>): number[] {
     const kept: number[] = [];
@@ -187,7 +188,7 @@ export class AnswerKeyStore {
         had = this.forPage(bookId, page);
       }
       if (items === undefined) continue;
-      if (had === undefined) this.approve(this.draft({ bookId, page, items, by: BY_BOOK }).id, BY_BOOK);
+      if (had === undefined) this.emitApproved(this.insert({ bookId, page, items, state: "approved", by: BY_BOOK }), BY_BOOK);
       else if (had.approvedBy !== BY_BOOK) kept.push(page);
     }
     return kept.sort((a, b) => a - b);

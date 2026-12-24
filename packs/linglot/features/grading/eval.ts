@@ -3,9 +3,9 @@ import { extname, join } from "node:path";
 import { z } from "zod";
 import type { AiClient } from "@linglot/core";
 import type { EvalResult } from "../../src/domain/accuracy.js";
-import { matchesKey, scoreItems, type Graded, type KeyItem } from "../../src/domain/scoring.js";
+import { needsJudge, scoreItems, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { isPage, pagesOf } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, EXTRACT_PROMPT, extractSystem, FEATURE_ID, isBudgetError } from "./engine.js";
+import { answersOf, extractSystem, isBudgetError, readClosely, readWhole } from "./engine.js";
 import { askJudge } from "./judge.js";
 
 /**
@@ -93,7 +93,7 @@ async function evalPage(dir: string, index: number, d: EvalDeps): Promise<EvalPa
   };
   let read;
   try {
-    read = await d.ai.extract(answersPageSchema, { images: [page.path], system: extractSystem([{ page: truth.page, key }]) }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
+    read = await readClosely({ ai: d.ai, log: { warn: () => undefined } }, page, key, await readWhole(d.ai, page.path, extractSystem([{ page: truth.page, key }])), d.unsureBelow);
   } catch (err) {
     if (isBudgetError(err)) throw err;
     return fail(`AI không đọc được trang / the AI did not read the page (${err instanceof Error ? err.name : "error"})`, truth.level);
@@ -101,7 +101,7 @@ async function evalPage(dir: string, index: number, d: EvalDeps): Promise<EvalPa
   const answers = answersOf(read);
   // Open questions are read for meaning as in real marking: only a sure answer that is none of the samples.
   const open = key.items.flatMap((k) =>
-    k.open !== true ? [] : answers.filter((a) => a.exercise === k.exercise && a.item === k.item && a.confidence >= d.unsureBelow && a.answer.trim() !== "" && !matchesKey(a.answer, k.answers, d)).map((a) => ({ a, samples: k.answers })),
+    answers.filter((a) => a.exercise === k.exercise && a.item === k.item && a.confidence >= d.unsureBelow && needsJudge(k, a.answer)).map((a) => ({ a, samples: k.answers })),
   );
   let said: Awaited<ReturnType<typeof askJudge>> = [];
   if (open.length > 0) {
