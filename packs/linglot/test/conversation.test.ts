@@ -74,7 +74,7 @@ describe("the conversation loop", () => {
     expect(second!.text).toContain("Vinh: Dạ em đây.");
     expect(first!.text).not.toContain(BQL); // names as on Zalo, never ids
     const system = first!.system ?? "";
-    expect(system).toContain("- control.sentToday:");
+    expect(system).toContain("- open_skill:");
     expect(system).toContain("CHƯA CÓ DỮ LIỆU LỚP");
     expect(system).toMatch(/MỚI CHỈ SOẠN NHÁP[\s\S]*Chấm bài[\s\S]*KHÔNG LÀM ĐƯỢC:[\s\S]*tệp PDF/u);
     expect(system).toContain("Em CHƯA được cho bắt đầu");

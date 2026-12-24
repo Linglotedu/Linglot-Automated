@@ -14,14 +14,14 @@ Vinh đòi bài trong nhóm riêng của từng bạn, theo kế hoạch tuần 
 
 | Lúc | Nhắn gì | Cho ai |
 |---|---|---|
-| Thứ 2–6, 19:30 | Bài giấy đến hạn và còn thiếu; hỏi TAK12, bài web của hôm nay; một tin | Bạn còn thiếu |
-| Thứ 2–5, 21:30 | Hỏi lại TAK12, bài web | Bạn chưa báo xong |
-| Thứ 6, sau bảng tạm thời (muộn nhất 21:00) | Bài còn thiếu trong tuần | Bạn còn thiếu |
+| Thứ 2–6, 19:30 | Mọi bài còn thiếu tới hôm nay, một câu ngắn, mỗi ngày một lần | Bạn còn thiếu |
+| Thứ 6, sau bảng tạm thời (muộn nhất 21:00) | Bài còn thiếu trong tuần | Bạn còn thiếu mà 19:30 chưa được nhắc |
+| Thứ 7, 19:30 | Mọi bài còn thiếu | Bạn đã xin nộp muộn có lý do chính đáng (xem [chuyển lời](handoff.md)) |
 | Thứ 7, 08:00 | Một câu chung | Mọi bạn, khi tuần có bài |
 | Chủ nhật, 08:00 | Bài còn thiếu và giờ chốt | Bạn còn thiếu |
 | Tối thứ 7, khi báo cáo buổi học đã lên | Nộp Workbook trong chủ nhật | Bạn chưa nộp, lớp học tối thứ 7 |
 
-- TAK12 và bài web (Shadowing, tóm tắt) Vinh không thấy được nộp, nên hỏi và tin lời em (xem [nhận bài nộp](submissions.md)) cho
+- TAK12 và bài web (Shadowing, tóm tắt) Vinh không thấy được nộp, nên tin lời em (xem [nhận bài nộp](submissions.md)) cho
   đến khi có danh sách kết quả.
 - Mỗi lần chạy một lần; máy tắt quá giờ đóng thì bỏ, tin buổi sáng ghi lại. Nội dung tính lại lúc gửi theo kế hoạch mới nhất.
 - **Không nhắn**: nhóm riêng chưa xác nhận hoặc gia đình chưa bật; bạn đang ốm hay tạm dừng; bạn vừa gửi ảnh trong 24 giờ mà Vinh
@@ -45,8 +45,7 @@ Nói bằng lời thường; tên không rõ thì Vinh hỏi lại.
 ## Tin nhắn mẫu
 
 Mẫu trong `packs/linglot/templates/nudges/` (`daily`, `again`, `friday`, `saturday`, `sunday`, `saturday-class`, `nudge`), theo
-`language.family`. Ví dụ `daily`: "Hiền ơi, hôm nay em nộp Workbook nhé, vở ghi thầy cũng chưa thấy. … Còn TAK12 hôm nay em làm xong
-chưa? Xong thì em nhắn thầy một câu nhé." Câu `saturday` và `saturday-class` là câu của cô Hà, giữ nguyên chữ.
+`language.family`. Ví dụ `daily`: "Hiền ơi, em còn thiếu vở ghi, Workbook và TAK12. Em nộp vào nhóm này giúp thầy nhé." Câu `saturday` và `saturday-class` là câu của cô Hà, giữ nguyên chữ.
 
 ## Duyệt
 
@@ -75,7 +74,7 @@ Phạm vi `nudges`, đổi được cho từng lớp. `at` là giờ bắt đầ
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
 | `daily` | thứ 2–6, 19:30–21:00 | nhắc bài trong ngày |
-| `again` | thứ 2–5, 21:30–22:30 | hỏi lại TAK12, bài web |
+| `again` | không ngày nào, 21:30–22:30 | hỏi lại TAK12, bài web cùng tối (chỉ khi trung tâm bật lại) |
 | `friday` | 21:00–23:00 | `at`: muộn nhất khi chưa có bảng tạm thời |
 | `saturday` / `sunday` | 08:00–11:00 / 08:00–12:00 | tin chung / bài còn thiếu |
 | `saturdayClassFrom` | 17:00 | buổi thứ 7 từ giờ này là lớp tối |

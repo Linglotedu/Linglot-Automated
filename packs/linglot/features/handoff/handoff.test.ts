@@ -108,6 +108,20 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(textsTo(t, GV).at(-1)).toContain("đã được trả lời");
   });
 
+  it("lets late work with a good reason pass: nobody is asked, the teachers hear once, the child is left alone until Saturday evening", async () => {
+    const { t } = await start();
+    await run(t, "family.notice", PARENT, PG, { kind: "extension", text: "Tuần này em ôn thi, cuối tuần em nộp ạ", goodReason: true });
+    await run(t, "family.notice", PARENT, PG, { kind: "excuse", text: "Trường em đang thi cuối kỳ ạ", goodReason: true });
+    // Once excused, saying it again asks nobody; a mere promise never does.
+    await run(t, "family.notice", PARENT, PG, { kind: "extension", text: "Cuối tuần em nộp nhé thầy" });
+    await run(t, "family.notice", PARENT, PG, { kind: "promise", text: "Tối nay em nộp ạ" });
+    await t.flush();
+    const told = t.channel.sent.filter((m) => (m.text ?? "").includes("tối thứ 7 mới nhắc"));
+    expect(told).toHaveLength(1);
+    expect(t.bot.services.db.prepare("SELECT count(*) AS n FROM f_handoff_cases").get()).toEqual({ n: 0 });
+    expect(t.bot.services.db.prepare("SELECT reason FROM p_linglot_pauses").all()).toEqual([{ reason: "excused" }]);
+  });
+
   it("needs no code: the name in the message replied to says which question it is; the same words again reach nobody twice", async () => {
     const { t } = await start();
     const late = { kind: "extension", text: "Bài tóm tắt em xin cuối tuần nộp ạ" };
@@ -214,7 +228,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await t.run(15 * MIN);
     await t.flush();
     expect(textsTo(t, CONTROL)).toHaveLength(1);
-    expect(textsTo(t, CONTROL)[0]).toContain("tin này lớp chưa ai trả lời");
+    expect(textsTo(t, CONTROL)[0]).toContain("tin này chưa ai trả lời");
     await t.run(5 * HOUR);
     await t.flush();
     expect(textsTo(t, CONTROL)).toHaveLength(1);

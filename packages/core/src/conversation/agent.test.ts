@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { aiTools, askedOf, FIND_ACTION, foundTools, resultsStep, toolsFor } from "./agent.js";
+import { aiTools, askedOf, FIND_ACTION, foundTools, guidesFor, OPEN_SKILL, openSkill, resultsStep, skillsOf, toolsFor, type SkillSet } from "./agent.js";
 import type { Tool } from "./tools.js";
 
 const tool = (id: string, vi: string, over: Partial<Tool["info"]> = {}): Tool => ({ info: { id, args: z.object({ classId: z.string() }), description: { vi, en: id }, ...over }, summary: { id, feature: "f" }, where: "run" });
@@ -16,6 +16,21 @@ describe("which tools he is handed", () => {
     expect(shown[0]).toBe("class.open");
     expect(shown).toContain("pages.mark");
     expect(shown.length).toBeLessThanOrEqual(13);
+  });
+
+  it("with parts: a short fixed list, a few that fit the talk, and the rest one part at a time", () => {
+    const set: SkillSet = { always: ["class.open"], skills: [{ id: "marking", what: "chấm bài", guide: "Chấm theo sách.", tools: ["pages.mark"] }, { id: "none", what: "không ai dùng được", tools: ["zz.zz"] }] };
+    const shown = toolsFor(many, ["gửi tin nhắn vào nhóm", ""], set);
+    expect(shown[0]!.info.id).toBe("class.open");
+    expect(shown.length).toBeLessThanOrEqual(6);
+    const [open] = aiTools(shown, { all: many.length, maySilent: false, offered: false, skills: skillsOf(many, set) });
+    expect(open!.name).toBe(OPEN_SKILL);
+    expect(JSON.stringify(open!.parameters)).not.toContain("none");
+    const got = openSkill(many, set, "marking");
+    expect(got.found.map((t) => t.info.id)).toEqual(["pages.mark"]);
+    expect(got.text).toContain("Chấm theo sách.");
+    expect(guidesFor(got.found, set)).toEqual(["Chấm theo sách."]);
+    expect(openSkill(many, set, "nope").found).toEqual([]);
   });
 
   it("finds any other one by saying what is needed, typed without accents too", () => {

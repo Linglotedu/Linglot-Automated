@@ -66,6 +66,7 @@ const STEP_NAMES: Record<Step, Bi> = {
   saturday: { vi: "tin chung sáng thứ 7", en: "the Saturday morning message" },
   sunday: { vi: "bài còn thiếu sáng chủ nhật", en: "what is missing on Sunday morning" },
   "saturday-class": { vi: "Workbook của buổi học tối thứ 7", en: "the Workbook of Saturday evening's lesson" },
+  excused: { vi: "tối thứ 7, các bạn đã xin nộp muộn", en: "Saturday evening, for those excused until then" },
 };
 
 /** Written again from the plan and what has come in by now: whoever handed in or fell ill meanwhile gets nothing. */

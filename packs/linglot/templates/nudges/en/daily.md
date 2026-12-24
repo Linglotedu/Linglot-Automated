@@ -1,1 +1,1 @@
-{{name}}, {{#if hasDue}}please hand in {{due}} today{{/if}}{{#if alsoBefore}}; {{me}} have not seen {{before}} either{{/if}}{{#if onlyBefore}}{{me}} have not seen {{before}} yet{{/if}}{{#if hasPaper}}. Send a photo to this group.{{/if}}{{#if hasSite}}{{#if hasPaper}} And {{/if}}{{site}}: is it done for today? Tell {{me}} when it is.{{/if}}
+{{name}}, you still have {{missing}} to hand in. Please send it to this group.

@@ -269,10 +269,10 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       const before = { cost: spent(), calls };
       await tb.say(thread, who, m.text, { msgId, senderName: m.name ?? m.from, attachments, ...(m.where === "dm" ? { threadKind: "user" as const } : {}), ...(m.tag || m.to !== undefined ? { mentions: [...(m.tag ? [self] : []), ...(m.to !== undefined ? [`talk-${m.to}`] : [])] } : {}), ...quoteOf(m.quote) });
       const seconds = (Date.now() - began) / 1000;
-      const rows = s.db.prepare("SELECT thread_id, state, not_before, message_json FROM outbox WHERE correlation_id = ? ORDER BY seq").all(`msg:${msgId}`) as { thread_id: string; state: string; not_before: string | null; message_json: string }[];
+      const rows = s.db.prepare("SELECT thread_id, state, not_before, message_json, reaction_json FROM outbox WHERE correlation_id = ? ORDER BY seq").all(`msg:${msgId}`) as { thread_id: string; state: string; not_before: string | null; message_json: string; reaction_json: string | null }[];
       for (const r of rows) {
         const notes = [...(r.thread_id !== thread ? [r.thread_id === who ? "nhắn riêng" : "nhóm khác"] : []), ...(r.state === "draft" ? ["nháp"] : []), ...(r.not_before !== null ? ["gửi sau ít phút nếu chưa ai trả lời"] : [])];
-        env.out(`  Vinh${notes.length > 0 ? ` (${notes.join(", ")})` : ""}: ${(JSON.parse(r.message_json) as { text?: string }).text ?? ""}`);
+        env.out(`  Vinh${notes.length > 0 ? ` (${notes.join(", ")})` : ""}: ${r.reaction_json !== null ? (JSON.parse(r.reaction_json) as { emoji: string }).emoji : ((JSON.parse(r.message_json) as { text?: string }).text ?? "")}`);
       }
       // The pictures he would send, kept beside the script: the copy of the data is deleted afterwards.
       const drawn = rows.flatMap((r) => (JSON.parse(r.message_json) as { images?: string[] }).images ?? []).filter((p) => existsSync(p));

@@ -16,7 +16,7 @@ Vinh làm việc trong năm loại nhóm: **nhóm vận hành** (ban quản lý)
 | 5 phút trước giờ học | Chưa có link Zoom thì nhắc GV | Nhóm giáo viên |
 | 1 giờ sau giờ học | Chưa có báo cáo buổi học thì nhắc GV | Nhóm giáo viên |
 | Thầy cô báo bạn vắng, muộn | Nhắn ngay bạn đó vào học, kèm link | Nhóm riêng |
-| Thứ 2 đến thứ 6, 19h30 | Đòi bài của hôm đó, hỏi TAK12 và bài trên web (21h30 hỏi lại, tới thứ 5) | Nhóm riêng |
+| Thứ 2 đến thứ 6, 19h30 | Nhắc mọi bài còn thiếu tới hôm đó, mỗi ngày một lần (bạn xin nộp muộn có lý do chính đáng: 19h30 thứ 7) | Nhóm riêng |
 | Thứ 6, 19h30 | Nhắc cô Hiền lấy kết quả K12 và web LINGLOT | Nhóm vận hành |
 | Thứ 6, 20h30 | Đăng ảnh bảng thống kê tạm thời; rồi nêu từng bài bạn còn thiếu | Nhóm chính, rồi nhóm riêng |
 | Thứ 7, 8h | Một tin chung: hoàn thành toàn bộ bài trong tuần | Nhóm riêng |

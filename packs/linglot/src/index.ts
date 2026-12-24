@@ -38,6 +38,7 @@ import { recognizeGroup } from "./recognition.js";
 import { packMigrations } from "./migrations.js";
 import { checkFamilyReply } from "./conversation/grounding.js";
 import { chatPages } from "./conversation/chat-pages.js";
+import { SKILLS } from "./conversation/skills.js";
 import { conversationState } from "./conversation/state.js";
 import { buildServices, type LinglotPackOptions, type LinglotServices } from "./services.js";
 
@@ -127,7 +128,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     },
     convertMedia: openable,
     fileAccess: (s) => s.google.status(),
-    conversation: { familyFeature: "family-qa", state: conversationState, checkFamilyReply, pages: chatPages, notebook: (s) => s.notebook.port() },
+    conversation: { familyFeature: "family-qa", skills: SKILLS, state: conversationState, checkFamilyReply, pages: chatPages, notebook: (s) => s.notebook.port() },
     recognizeGroupKind: (name, settings) => {
       let names = REGISTRY_DEFAULTS.names;
       try {

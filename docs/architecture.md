@@ -91,8 +91,9 @@ with it, the person's tools (filtered by permission and the access table), a tru
 (`conversation/capabilities.ts`), and, with staff, the questions Vinh waits on and the notes people asked him to keep. The
 model judges what people mean, including whether a message answers his question or agrees to his read-back. The record of
 the class or child being talked about is open before he starts (`ActionDef.opens`). The tools go to the provider as its own
-(`AiClient.converse`): one reader per source is always there, other actions are searched with the words of the talk, and
-`find_action` searches again. He answers in plain text, or calls tools:
+(`AiClient.converse`): one reader per source and the everyday actions are always there, five
+more are searched with the words of the talk, and `open_skill` opens a whole part of the work with its guide
+(`packs/linglot/src/conversation/skills.ts`). He answers in plain text, or calls tools:
 
 - read-only tools run and their results go back to the model (at most 7 rounds);
 - `bookkeeping` tools (his notes, a timetable, a mark, who teaches) run at once and are undone by saying so;
@@ -102,7 +103,9 @@ the class or child being talked about is open before he starts (`ActionDef.opens
 - with families every fact must come from a tool's result (`packs/linglot/src/conversation/grounding.ts`); a reply that
   fails is written again once, then the tool's plain answer is sent, or nothing and an alert.
 
-A newer message from the same person replaces the turn being prepared. A failed call is tried twice; then staff get one
+A family that only tells him something gets a 👍 and no text (`just_like`); what the management taught him about writing to
+families is read in every family turn, without names. An answer still waiting is replaced by the next one, so several
+messages in a row get one answer. A newer message from the same person replaces the turn being prepared. A failed call is tried twice; then staff get one
 honest line and families silence plus an alert. Money, class changes and complaints in a family group go to a person
 (`pipeline/conduct.ts`).
 

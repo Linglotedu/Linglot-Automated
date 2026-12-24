@@ -93,24 +93,24 @@ describe("nudges: the week", () => {
     expect(t.channel.sent).toEqual([]);
     await until(t, 22, 19, 40);
     expect(textsTo(t, PG.hien)).toEqual([]);
-    expect(textsTo(t, PG.an)).toEqual(["An ơi, hôm nay em nộp vở ghi nhé. Em chụp bài gửi vào nhóm này giúp thầy."]);
-    // Paper is not asked about a second time the same evening.
+    expect(textsTo(t, PG.an)).toEqual(["An ơi, em còn thiếu vở ghi. Em nộp vào nhóm này giúp thầy nhé."]);
+    // Nothing is asked about a second time the same evening.
     await until(t, 22, 21, 50);
     expect(textsTo(t, PG.an)).toHaveLength(1);
 
-    // Wednesday: one message holds what is still missing and the question about web work.
+    // Wednesday: one message names all of it, yesterday's too.
     await until(t, 23, 19, 40);
-    expect(textsTo(t, PG.an).slice(1)).toEqual(["An ơi, thầy chưa thấy vở ghi của em. Em chụp bài gửi vào nhóm này giúp thầy. Còn Shadowing hôm nay em làm xong chưa? Xong thì em nhắn thầy một câu nhé."]);
-    expect(textsTo(t, PG.hien)).toEqual(["Hiền ơi, Shadowing hôm nay em làm xong chưa? Xong thì em nhắn thầy một câu nhé."]);
+    expect(textsTo(t, PG.an).slice(1)).toEqual(["An ơi, em còn thiếu vở ghi và Shadowing. Em nộp vào nhóm này giúp thầy nhé."]);
+    expect(textsTo(t, PG.hien)).toEqual(["Hiền ơi, em còn thiếu Shadowing. Em nộp vào nhóm này giúp thầy nhé."]);
     t.ai.reply(hears(/lam xong shadowing/), calls("homework.claim", { kinds: ["shadowing"], text: "em làm xong shadowing rồi ạ" }));
     await t.say(PG.an, CHILD, "em làm xong shadowing rồi ạ");
     await until(t, 23, 19, 50);
     expect(textsTo(t, PG.an).at(-1)).toBe("Thế là tốt rồi, thầy ghi nhận em đã xong Shadowing nhé.");
     await until(t, 23, 21, 40);
     expect(textsTo(t, PG.an)).toHaveLength(3);
-    expect(textsTo(t, PG.hien).slice(1)).toEqual(["Hiền ơi, thầy chưa thấy em báo Shadowing. Em làm đến đâu rồi, có chỗ nào khó cần thầy gợi ý không?"]);
+    expect(textsTo(t, PG.hien)).toHaveLength(1);
 
-    // Friday: the list, with nothing that is due on Saturday; no second question at 21:30.
+    // Friday: the day's message at 19:30, and nothing more after the table.
     await until(t, 25, 19, 0);
     got("hien", "workbook");
     const before = { hien: textsTo(t, PG.hien).length, an: textsTo(t, PG.an).length };
@@ -118,8 +118,8 @@ describe("nudges: the week", () => {
     await bus(t).emit("stats.friday", { classId: CLASS, isoWeek: WEEK, at: t.clock.now() });
     await t.flush();
     await until(t, 25, 22, 30);
-    expect(textsTo(t, PG.hien).slice(before.hien + 1)).toEqual(["Hiền ơi, tuần này em còn thiếu Shadowing và TAK12. Em cố gắng làm xong trong tối thứ 7 để thầy chấm và thống kê cho kịp nhé."]);
-    expect(textsTo(t, PG.an).slice(before.an + 1)).toEqual(["An ơi, tuần này em còn thiếu vở ghi, Workbook và TAK12. Em cố gắng làm xong trong tối thứ 7 để thầy chấm và thống kê cho kịp nhé."]);
+    expect(textsTo(t, PG.hien).slice(before.hien)).toEqual(["Hiền ơi, em còn thiếu Shadowing và TAK12. Em nộp vào nhóm này giúp thầy nhé."]);
+    expect(textsTo(t, PG.an).slice(before.an)).toEqual(["An ơi, em còn thiếu vở ghi, Workbook và TAK12. Em nộp vào nhóm này giúp thầy nhé."]);
 
     // Saturday: the same words to everyone, nothing at 19:30.
     await until(t, 26, 20, 0);
@@ -138,7 +138,23 @@ describe("nudges: the week", () => {
     expect(textsTo(t, MG)).toEqual([]);
   }, 240_000);
 
-  it("a restart on the minute sends once, and the list without a Friday table goes at 21:00", async () => {
+  it("a child excused for a good reason hears nothing until Saturday 19:30, then what is still missing", async () => {
+    const { t, ids } = await start({ at: vnDate(2026, 12, 26, 18, 0) });
+    const f = families(t);
+    const to = f.excusedUntil(t.clock.now());
+    expect(to).toEqual(vnDate(2026, 12, 26, 19, 30));
+    f.excuse(ids.an, to!, "handoff");
+    await until(t, 26, 19, 20);
+    expect(textsTo(t, PG.an)).toEqual([]);
+    const others = textsTo(t, PG.hien).length;
+    await until(t, 26, 19, 45);
+    expect(textsTo(t, PG.an)).toHaveLength(1);
+    expect(textsTo(t, PG.an)[0]).toMatch(/^An ơi, em còn thiếu vở ghi.*Em nộp vào nhóm này giúp thầy nhé\.$/u);
+    expect(textsTo(t, PG.hien)).toHaveLength(others);
+    expect(f.excusedUntil(t.clock.now())).toBeUndefined();
+  }, 60_000);
+
+  it("a restart on the minute sends once, and the list at 21:00 on Friday repeats nothing the day already named", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 25, 19, 25) });
     await until(t, 25, 19, 30);
     await t.restart();
@@ -147,11 +163,10 @@ describe("nudges: the week", () => {
     await until(t, 25, 20, 59);
     expect(textsTo(t, PG.hien)).toHaveLength(1);
     await until(t, 25, 21, 10);
-    expect(textsTo(t, PG.hien)).toHaveLength(2);
-    // The table came after the list: the list is not sent again.
+    expect(textsTo(t, PG.hien)).toHaveLength(1);
     await bus(t).emit("stats.friday", { classId: CLASS, isoWeek: WEEK, at: t.clock.now() });
     await t.flush();
-    expect(textsTo(t, PG.hien)).toHaveLength(2);
+    expect(textsTo(t, PG.hien)).toHaveLength(1);
   }, 240_000);
 
   it("in trial mode everything is a draft, also for a family not switched on yet", async () => {
@@ -208,7 +223,7 @@ describe("nudges: a teacher's requests", () => {
     await ok(t);
     await t.flush();
     expect(textsTo(t, MG)).toEqual([]);
-    expect(textsTo(t, PG.hien)).toEqual(["Hiền ơi, em còn thiếu Workbook (hạn thứ 5, 24/12) nhé. Bài giấy thì em chụp gửi vào nhóm này, bài trên web làm xong em nhắn thầy một câu nha."]);
+    expect(textsTo(t, PG.hien)).toEqual(["Hiền ơi, em còn thiếu Workbook (hạn thứ 5, 24/12). Em nộp vào nhóm này giúp thầy nhé."]);
     const again = await run(t, "homework.remindClass", GV, SG, { classId: CLASS });
     expect(again.result?.messageVi).toContain("nhắc lớp B2.2 lúc 10:00 rồi");
   }, 240_000);

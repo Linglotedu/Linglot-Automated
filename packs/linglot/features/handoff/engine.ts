@@ -27,6 +27,7 @@ export const WHAT = {
   watch: { vi: "Tin của gia đình chưa ai trả lời", en: "A family's message nobody answered" },
   question: { vi: "Câu hỏi của gia đình", en: "A family's question" },
   extension: { vi: "Gia đình xin gia hạn nộp bài", en: "The family asks for more time for homework" },
+  excused: { vi: "Gia đình xin nộp bài muộn, có lý do nên {{me}} để tối thứ 7 mới nhắc", en: "The family has a reason for late homework, so I remind them on Saturday evening" },
   dispute: {
     vi: "Gia đình không đồng ý với điều Vinh ghi nhận (nói đã nộp bài mà vẫn bị ghi thiếu, hoặc bài chấm có câu chấm sai)",
     en: "The family disagrees with what Vinh recorded (work handed in but marked missing, or an item they think was graded wrong)",
@@ -103,7 +104,7 @@ function replied(ctx: Ctx, r: WaitingRow): boolean {
     ctx.db
       .prepare(
         `SELECT 1 FROM outbox o
-         WHERE o.thread_id = ? AND o.purpose = 'message' AND o.state IN ('queued', 'sending', 'sent') AND NOT (o.feature = ? AND o.idempotency_key LIKE 'handoff:holding:%') AND o.created_at >= ?
+         WHERE o.thread_id = ? AND (o.purpose = 'message' OR o.idempotency_key LIKE 'like:%') AND o.state IN ('queued', 'sending', 'sent') AND NOT (o.feature = ? AND o.idempotency_key LIKE 'handoff:holding:%') AND o.created_at >= ?
            AND (json_extract(o.message_json, '$.quote.msgId') = ?
              OR o.correlation_id IN (SELECT 'msg:' || m.msg_id FROM messages m WHERE m.thread_id = ? AND m.sender_id = ? AND m.direction = 'in' AND m.at >= ?))
          LIMIT 1`,

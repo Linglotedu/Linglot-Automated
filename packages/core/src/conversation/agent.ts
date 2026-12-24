@@ -4,16 +4,35 @@ import { argsSchemaFor, runsAtOnce, type Tool } from "./tools.js";
 
 /**
  * What the model is handed as tools of its own (`AiClient.converse`), and which of them. A person of the management may
- * use about eighty actions; a model shown all of them picks the wrong one far more often than one shown the few that fit.
- * So the sources he reads from and his own notebook are always there, the rest is searched with the words of the
- * talk, and `find_action` searches again in his own words when what he needs is not among them.
+ * use about a hundred actions; a model shown all of them picks the wrong one far more often than one shown the few that fit,
+ * and every description is paid for again with each message. So a short fixed list is always there, the few others that fit the
+ * words of the talk stand beside it, and the rest is in parts (`SkillSet`, listed by the pack) that he opens with `open_skill`.
+ * Without parts, `find_action` searches in his own words.
  */
 
+export type SkillSet = {
+  /** Tools of nearly every talk, always there. */
+  always: readonly string[];
+  skills: readonly {
+    id: string;
+    /** What it is for, in Vietnamese: one line of the list he chooses from. */
+    what: string;
+    /** How to do this kind of work, read only when it is opened or one of its tools is on the table. */
+    guide?: string;
+    tools: readonly string[];
+  }[];
+};
+
 export const STAY_SILENT = "stay_silent";
+/** A family only told him something: a 👍 on their message is the whole answer. */
+export const JUST_LIKE = "just_like";
 export const THEY_AGREE = "they_agree";
 export const FIND_ACTION = "find_action";
+export const OPEN_SKILL = "open_skill";
 /** Actions shown beside the ones that are always there. */
 const SHOWN = 12;
+/** The same with parts to open: a wrong guess costs him one more look, not the answer. */
+const SHOWN_BESIDE_SKILLS = 5;
 const FOUND = 6;
 /** The argument that carries his question before something is changed or sent. */
 const ASK = "ask";
@@ -47,12 +66,32 @@ export function searchTools(tools: readonly Tool[], queries: readonly string[], 
   return scored.filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, max).map((x) => x.tool);
 }
 
-/** Never searched for: the sources he reads from (one `<source>.open` each), and what he keeps or passes on by himself. */
-const always = (t: Tool): boolean => t.info.id.endsWith(".open") || t.info.bookkeeping === true || t.info.family === "notice";
+/** Never searched for without a list of the pack: the sources he reads from (one `<source>.open` each), and what he keeps or passes on by himself. */
+const kept = (t: Tool): boolean => t.info.id.endsWith(".open") || t.info.bookkeeping === true || t.info.family === "notice";
 
-export function toolsFor(tools: readonly Tool[], queries: readonly string[]): Tool[] {
+/** The fixed ones first and in the same order each time, so a provider that remembers the start of a request can use it. */
+export function toolsFor(tools: readonly Tool[], queries: readonly string[], set?: SkillSet): Tool[] {
+  if (tools.length <= SHOWN) return [...tools];
+  const always = set === undefined ? kept : (t: Tool): boolean => set.always.includes(t.info.id);
+  const max = set === undefined ? SHOWN : SHOWN_BESIDE_SKILLS;
   const rest = tools.filter((t) => !always(t));
-  return [...tools.filter(always), ...(rest.length <= SHOWN ? rest : searchTools(rest, queries, SHOWN))];
+  return [...tools.filter(always), ...(rest.length <= max ? rest : searchTools(rest, queries, max))];
+}
+
+/** The parts this person has something in that is not on the table yet. */
+export const skillsOf = (tools: readonly Tool[], set: SkillSet | undefined): SkillSet["skills"] =>
+  (set?.skills ?? []).filter((s) => tools.some((t) => s.tools.includes(t.info.id)));
+
+/** How the work of the tools on the table is done. */
+export const guidesFor = (shown: readonly Tool[], set: SkillSet | undefined): string[] =>
+  skillsOf(shown, set).flatMap((s) => (s.guide !== undefined ? [s.guide] : []));
+
+/** `open_skill`: every tool of that part this person may use. */
+export function openSkill(tools: readonly Tool[], set: SkillSet | undefined, id: unknown): { found: Tool[]; text: string } {
+  const skill = skillsOf(tools, set).find((s) => s.id === id);
+  if (skill === undefined) return { found: [], text: "Không có phần này." };
+  const found = tools.filter((t) => skill.tools.includes(t.info.id));
+  return { found, text: [`Dùng được từ giờ: ${found.map((t) => t.info.id).join(", ")}.`, ...(skill.guide !== undefined ? [skill.guide] : [])].join(" ") };
 }
 
 function asAiTool(t: Tool): AiTool {
@@ -63,25 +102,32 @@ function asAiTool(t: Tool): AiTool {
     ...schema, type: "object",
     properties: {
       ...((schema.properties ?? {}) as Record<string, unknown>),
-      ...(changes ? { [ASK]: { type: "string", description: "Câu em hỏi lại người ta trước khi làm: tự nhiên, nêu đủ nơi nhận hay đối tượng và nguyên văn lời sẽ gửi." } } : {}),
+      ...(changes ? { [ASK]: { type: "string", description: "Câu em hỏi lại trước khi làm: tự nhiên, nêu nơi nhận hay đối tượng và nguyên văn lời sẽ gửi." } } : {}),
     },
     ...(changes ? { required: [...((schema.required ?? []) as string[]), ASK] } : {}),
   };
   return {
     name: t.info.id,
-    description: [t.info.description?.vi ?? t.intent?.label.vi ?? t.info.id, ...(example !== undefined ? [`Ví dụ: “${example}”.`] : []), ...(changes ? ["Có thay đổi: người ta đồng ý rồi mới làm."] : [])].join(" "),
+    description: [t.info.description?.vi ?? t.intent?.label.vi ?? t.info.id, ...(example !== undefined ? [`Ví dụ: “${example}”.`] : []), ...(changes ? ["Có thay đổi: người ta đồng ý rồi mới làm."] : [])].join(" ").replace(/\{\{me\}\}/giu, "em"),
     parameters,
   };
 }
 
 /** Everything the model may call in this step. */
-export function aiTools(shown: readonly Tool[], o: { all: number; maySilent: boolean; offered: boolean }): AiTool[] {
+export function aiTools(shown: readonly Tool[], o: { all: number; maySilent: boolean; mayLike?: boolean; offered: boolean; skills?: SkillSet["skills"] }): AiTool[] {
   const none = { type: "object", properties: {} };
+  const skills = o.skills ?? [];
   return [
+    // First, so it stands in the part of the request that stays the same.
+    ...(skills.length > 0 ? [{
+      name: OPEN_SKILL, description: `Mở thêm công cụ của một phần việc khi những cái đang có không làm được việc này:\n${skills.map((s) => `${s.id}: ${s.what}`).join("\n")}`,
+      parameters: { type: "object", properties: { skill: { type: "string", enum: skills.map((s) => s.id) } }, required: ["skill"] },
+    }] : []),
     ...shown.map(asAiTool),
-    ...(o.all > shown.length ? [{ name: FIND_ACTION, description: "Tìm thêm công cụ khi những cái đang có không làm được việc này.", parameters: { type: "object", properties: { what: { type: "string", description: "Việc cần làm, nói bằng lời." } }, required: ["what"] } }] : []),
+    ...(skills.length === 0 && o.all > shown.length ? [{ name: FIND_ACTION, description: "Tìm thêm công cụ khi những cái đang có không làm được việc này.", parameters: { type: "object", properties: { what: { type: "string", description: "Việc cần làm, nói bằng lời." } }, required: ["what"] } }] : []),
     ...(o.maySilent ? [{ name: STAY_SILENT, description: "Im lặng: tin này không nói với em, hay không cần ai trả lời.", parameters: none }] : []),
-    ...(o.offered ? [{ name: THEY_AGREE, description: "Người ta đồng ý với việc em vừa hỏi: việc đó được làm luôn.", parameters: none }] : []),
+    ...(o.mayLike === true ? [{ name: JUST_LIKE, description: "Thả 👍 vào tin này thay cho câu trả lời: khi họ chỉ báo một điều, không hỏi gì. Thả 👍 không ghi lại gì: họ nói lý do nộp muộn, xin nghỉ, hay đã làm xong thì PHẢI gọi công cụ ghi việc đó cùng lúc với cái này.", parameters: none }] : []),
+    ...(o.offered ? [{ name: THEY_AGREE, description: "CHỈ khi tin mới trả lời đúng câu em vừa hỏi, và ý là đồng ý: việc đó được làm luôn. Tin mới nhờ một việc khác hay hỏi chuyện khác thì không phải đồng ý: làm việc mới đó.", parameters: { type: "object", properties: { words: { type: "string", description: "Những chữ trong tin mới cho thấy họ đồng ý với đúng việc đó." } }, required: ["words"] } }] : []),
   ];
 }
 

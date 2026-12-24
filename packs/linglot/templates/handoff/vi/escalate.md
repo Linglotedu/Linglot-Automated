@@ -1,4 +1,4 @@
-{{You}} ơi, tin này lớp chưa ai trả lời nên {{me}} hỏi {{you}} ạ. {{where}}, lúc {{at}}:
+{{You}} ơi, tin này chưa ai trả lời nên {{me}} hỏi {{you}} ạ, ở {{where}}, lúc {{at}}:
 {{#if text}}“{{text}}”
 {{/if}}{{#if noText}}{{what}} ({{me}} không giữ nội dung tin; {{you}} xem trong nhóm giúp {{me}}.)
 {{/if}}{{#if context}}Trước đó:

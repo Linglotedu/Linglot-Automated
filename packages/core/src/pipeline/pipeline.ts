@@ -603,6 +603,8 @@ export class Pipeline {
       // that was already recorded for a family is still confirmed.
       if (!mine() && !recorded) return;
       if (familyPlace && this.humanActive(e.threadId)) return;
+      // The newer turn writes the one answer to all of it; that this was heard, a 👍 says.
+      if (!mine() && isFamily && out.kind === "reply") return this.like(o, out.tools);
       if (out.kind === "agreed") {
         const f = o.offered;
         if (f?.approval !== undefined) this.d.asks.settle?.(f.approval, e);
@@ -624,6 +626,9 @@ export class Pipeline {
     switch (out.kind) {
       case "silent":
         return;
+      case "like":
+        this.like(o, out.tools);
+        return;
       case "redirect":
         this.speak(o, this.core("access-shared", {}));
         return;
@@ -642,9 +647,7 @@ export class Pipeline {
           this.answerTo(o, to, out.text, "reply", undefined, out.images);
           return;
         }
-        const features = out.tools.map((t) => o.allowed.find((x) => x.id === t)?.feature).filter((f): f is string => f !== undefined);
-        // An answer made from a feature that only drafts is a draft too.
-        this.familyReply(o, features.find((f) => this.d.modeOf?.(f) === "shadow") ?? features.at(-1), out.text);
+        this.familyReply(o, this.featureOf(o, out.tools), out.text);
         return;
       }
       case "confirm": {
@@ -709,7 +712,7 @@ export class Pipeline {
       ...(isFamilyPlace(cls) && family ? [`Xưng hô ở nhóm này: em luôn tự xưng "${persona.studentSelf}", không bao giờ tự xưng "em", dù ai nhắn. Ai viết thì xem lời họ: tự xưng "em" hay "con", gọi "thầy", nói về bài của chính mình là học viên (hay dùng máy phụ huynh): gọi "${persona.studentAddress}", không gọi "con", "chị", "anh". Rõ là phụ huynh (nói "cháu", "con nhà tôi", "bé") mới gọi "anh/chị". Chưa rõ thì coi là học viên. Cả câu chỉ một cách gọi`] : []),
       ...(privately ? ["Nhóm này có phụ huynh đọc: câu trả lời của em sẽ gửi riêng cho người hỏi, không hiện trong nhóm"] : []),
       ...(mode === "family" ? ["Trong nhóm riêng này gia đình hỏi là hỏi trung tâm: em trả lời. Chỉ im lặng khi họ nói với người khác, hoặc tin không cần ai đáp"] : []),
-      ...(waiting.length > 0 ? [`Em đã viết, ít phút nữa tự gửi, nên không nói lại: ${waiting.map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}`] : []),
+      ...(waiting.length > 0 ? [`Em đã viết cho nhóm này mà CHƯA GỬI. Tin mới không cần gì thêm thì đừng viết nữa (im lặng hay just_like), câu cũ tự gửi. Cần viết thì viết MỘT câu gộp đủ ý cả hai: câu mới thay câu cũ. Câu cũ: ${waiting.map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}`] : []),
       ...(mode === "followup" ? ["Người này vừa nói chuyện với em, nên thường là họ nói tiếp với em"] : []),
       `Trả lời bằng: ${o.lang === "en" ? "tiếng Anh" : "tiếng Việt"}`,
     ];
@@ -738,6 +741,7 @@ export class Pipeline {
       text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > opened ? { lostPhotos: photos.length - opened } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
+      ...(family && o.stranger === undefined ? { familyRules: this.d.notebook?.familyRulesFor?.(o.group?.classId) ?? [] } : {}),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && (o.facts.ownClass === true || rank === "admin" || rank === "bql"),
       ...(o.taken !== undefined ? { taken: o.taken } : {}), ...(o.overheard === true ? { overheard: true } : {}),
@@ -1000,6 +1004,22 @@ export class Pipeline {
     if (n > 0) this.d.log.info({ threadId: e.threadId, cancelled: n }, `queued family answer withdrawn: ${why}`);
   }
 
+  /** The feature an answer to a family comes from: one made from a feature that only drafts is a draft too. */
+  private featureOf(o: Asked, tools: readonly string[]): string | undefined {
+    const features = tools.map((t) => o.allowed.find((x) => x.id === t)?.feature).filter((f): f is string => f !== undefined);
+    return features.find((f) => this.d.modeOf?.(f) === "shadow") ?? features.at(-1);
+  }
+
+  /** A 👍 on a family's message, where he may answer them. */
+  private like(o: Asked, tools: readonly string[]): void {
+    const { e } = o;
+    if (!o.voiced || !(FAMILY_REPLY_KINDS as readonly ThreadClass[]).includes(o.cls)) return;
+    this.d.outbox.enqueue(
+      { threadId: e.threadId, threadKind: e.threadKind },
+      { priority: 1, idempotencyKey: `like:${e.msgId}`, feature: this.featureOf(o, tools) ?? "core-pipeline", correlationId: `msg:${e.msgId}`, purpose: "reaction", reaction: { ref: e.ref, emoji: "👍" } },
+    );
+  }
+
   /**
    * An answer in a family place: only in a private or 1-1 group that is not switched off, under the feature it comes from (its mode decides: a draft in trial mode). An untagged
    * family question is answered after `qa.pgAnswerAfterMinutes`, withdrawn if staff write first; once they are talking
@@ -1010,6 +1030,8 @@ export class Pipeline {
     if (!o.voiced || !(FAMILY_REPLY_KINDS as readonly ThreadClass[]).includes(o.cls)) return;
     const delayed = o.mode === "family";
     const minutes = delayed ? this.d.settings.effective<QaSettings>("qa", o.group?.classId).pgAnswerAfterMinutes : 0;
+    // Several messages in a row get one answer: what was written for the earlier ones is part of this one (`turnInput`).
+    if (delayed) this.d.outbox.cancelWaiting?.(e.threadId, `${FAMILY_ANSWER}:`, `one answer to several messages (message ${e.msgId})`);
     // A family member reads their own answer; a staff member's quiet request is read by the family (the default).
     const reader = isFamilyRank(o.rank) ? { reader: { audience: (o.rank === "student" ? "student" : "parent") as ToneAudience, zaloId: e.senderId } } : {};
     this.d.outbox.enqueue(

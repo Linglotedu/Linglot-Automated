@@ -16,7 +16,7 @@ Vinh works in five kinds of group: the **operations group** (the management), ea
 | 5 minutes before a lesson | No Zoom link yet: reminds the teacher | Teacher group |
 | 1 hour after a lesson | No lesson report yet: reminds the teacher | Teacher group |
 | A teacher reports a student absent or late | Tells that student at once to join, with the link | Private group |
-| Monday to Friday 19:30 | Asks for the day's homework, asks about TAK12 and web work (again at 21:30, until Thursday) | Private groups |
+| Monday to Friday 19:30 | Names all the work still missing up to today, once a day (a student with a good reason for late work: Saturday 19:30) | Private groups |
 | Friday 19:30 | Asks cô Hiền for the K12 and LINGLOT web results | Operations group |
 | Friday 20:30 | Posts the provisional table's picture; then names each piece still missing | Main group, then private groups |
 | Saturday 08:00 | One message for all: finish the week's homework | Private groups |

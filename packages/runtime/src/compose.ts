@@ -546,6 +546,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       enabled: () => commandSettings().naturalLanguage,
       timeoutMs: () => commandSettings().naturalTimeoutMs,
       ...(o.pack.conversation?.checkFamilyReply ? { familyCheck: o.pack.conversation.checkFamilyReply } : {}),
+      ...(o.pack.conversation?.skills ? { skills: o.pack.conversation.skills } : {}),
       record: (r) => {
         try {
           intentLog.record(r);
@@ -618,7 +619,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       const where = start.classes.length > 0 ? ` (chỉ lớp ${start.classes.join(", ")})` : "";
       const off = directory.activeGroups().filter((g) => (g.kind === "private" || g.kind === "one_to_one") && g.confirmed && !directory.voiceOn(g.zaloId)).length;
       return capabilitySheet({
-        features: o.pack.features.filter((f) => loaded.has(f.id)).map((f) => ({ title: f.title.vi, ...(f.description ? { description: f.description.vi } : {}), mode: modes.get(f.id) })),
+        features: o.pack.features.filter((f) => loaded.has(f.id)).map((f) => ({ title: f.title.vi, mode: modes.get(f.id) })),
         ...(c.state ? { state: [
           ...(box.paused ? ["Đang DỪNG GỬI theo lệnh của quản lý: em chỉ nhắn được trong nhóm điều hành và tin riêng với nhân viên."] : []),
           ...(machine.testMode ? ["Đang chạy thử: em chỉ gửi được vào nhóm thử nghiệm."] : []),

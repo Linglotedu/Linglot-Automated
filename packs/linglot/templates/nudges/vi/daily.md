@@ -1,1 +1,1 @@
-{{name}} ơi, {{#if hasDue}}hôm nay em nộp {{due}} nhé{{/if}}{{#if alsoBefore}}, {{before}} {{me}} cũng chưa thấy{{/if}}{{#if onlyBefore}}{{me}} chưa thấy {{before}} của em{{/if}}{{#if hasPaper}}. Em chụp bài gửi vào nhóm này giúp {{me}}.{{/if}}{{#if hasSite}}{{#if hasPaper}} Còn {{/if}}{{site}} hôm nay em làm xong chưa? Xong thì em nhắn {{me}} một câu nhé.{{/if}}
+{{name}} ơi, em còn thiếu {{missing}}. Em nộp vào nhóm này giúp {{me}} nhé.

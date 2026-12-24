@@ -1,4 +1,5 @@
-import type { Clock, Db, Directory, GroupRecord } from "@linglot/core";
+import { vnDate, type Clock, type Db, type Directory, type GroupRecord } from "@linglot/core";
+import { addDays, vnDay, weekdayOf } from "./calendar.js";
 import type { LinglotEmit } from "./events.js";
 
 /** Kinds of group that belong to one student's family. */
@@ -13,6 +14,9 @@ function confirmedFamily(g: GroupRecord | null): { studentId: string; classId: s
 
 /** The end of a pause nobody gave an end. */
 export const NO_END = new Date("9999-12-31T00:00:00.000Z");
+
+/** The reason of a pause that ends with a reminder on Saturday evening. */
+const EXCUSED = "excused";
 
 /** When nudges to a student are paused, by whom and why. */
 export type Pause = { studentId: string; until: Date; by: string; reason: string; at: Date };
@@ -101,6 +105,29 @@ export class Families {
         "INSERT INTO p_linglot_pauses (student_id, until, paused_by, reason, paused_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (student_id) DO UPDATE SET until = excluded.until, paused_by = excluded.paused_by, reason = excluded.reason, paused_at = excluded.paused_at",
       )
       .run(studentId, until.toISOString(), by, reason, this.clock.now().toISOString());
+  }
+
+  /** Until when a child with a good reason for late work is left alone: Saturday 19:30 of this week; undefined once that has passed. */
+  excusedUntil(now: Date): Date | undefined {
+    const day = vnDay(now);
+    const [y, m, d] = addDays(day, 6 - weekdayOf(day)).split("-").map(Number) as [number, number, number];
+    const until = vnDate(y, m, d, 19, 30);
+    return until.getTime() > now.getTime() ? until : undefined;
+  }
+
+  /** Leaves a child alone until then for a good reason (exams…); a longer pause stays. */
+  excuse(studentId: string, until: Date, by: string): void {
+    this.pause(studentId, until, by, EXCUSED);
+  }
+
+  isExcused(studentId: string): boolean {
+    return this.pauseOf(studentId)?.reason === EXCUSED;
+  }
+
+  /** The children whose excuse ended at `at`: they are reminded then. */
+  excusedTo(at: Date): Set<string> {
+    const rows = this.db.prepare("SELECT student_id FROM p_linglot_pauses WHERE reason = ? AND until = ?").all(EXCUSED, at.toISOString()) as { student_id: string }[];
+    return new Set(rows.map((r) => r.student_id));
   }
 
   /** Ends the student's pause now; false when there was none running. */

@@ -21,6 +21,8 @@ const DAY = 24 * HOUR;
 const SKIP_LOOKBACK_MS = 36 * HOUR;
 const SATURDAY = 6;
 const SUNDAY = 7;
+/** When a child excused for a good reason is reminded, on Saturday (Families.excusedUntil). */
+const EXCUSED_AT = "19:30";
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 /** One ledger per database handle, so the steps this run of the bot claimed are known to it until they finish. */
@@ -35,7 +37,7 @@ export function ledgerOf(ctx: Ctx): StepLedger {
 }
 
 /** The messages Vinh starts himself. */
-export const STEPS = ["daily", "again", "friday", "saturday", "sunday", "saturday-class"] as const;
+export const STEPS = ["daily", "again", "friday", "saturday", "sunday", "saturday-class", "excused"] as const;
 export type Step = (typeof STEPS)[number];
 
 /** The ledger key of a class's step: `nudges:<classId>:<date>:<step>` (the second part is the class, for the morning message). */
@@ -145,6 +147,9 @@ export function messagesOf(ctx: Ctx, step: Step, classId: string, now: Date, sha
   const at = ctx.pack.submissions.weekTimes(classId).weekClosesAt;
   const closes: Bi = { vi: at.replace(/:00$/u, "h").replace(":", "h"), en: at };
   const out: Message[] = [];
+  /** One message a day: did that step of today go already? */
+  const ran = (other: Step): boolean => (ctx.db.prepare("SELECT state FROM f_nudges_steps WHERE \"key\" = ?").get(stepKey(classId, today, other)) as { state: string } | undefined)?.state === "done";
+  const excused = step === "excused" ? ctx.pack.families.excusedTo(atTime(today, EXCUSED_AT)) : new Set<string>();
   for (const st of ctx.pack.students.list(classId)) {
     const threadId = reachable(ctx, st.id, shadow);
     if (threadId === undefined) continue;
@@ -163,16 +168,13 @@ export function messagesOf(ctx: Ctx, step: Step, classId: string, now: Date, sha
     if (hasUnplaced(ctx, classId, week, st.id, now)) continue;
     const items = [...extendedFromLastWeek(ctx, classId, st.id, now).filter(chased(set)), ...(missing.get(st.id) ?? [])];
     const site = items.filter((i) => SITE_KINDS.includes(i.assignment.kind) && vnDay(i.dueAt) === today);
-    if (step === "daily") {
-      const paper = items.filter((i) => !SITE_KINDS.includes(i.assignment.kind));
-      const due = paper.filter((i) => vnDay(i.dueAt) === today);
-      const before = paper.filter((i) => vnDay(i.dueAt) < today);
-      if (due.length + before.length + site.length === 0) continue;
-      say("daily", {
-        hasDue: due.length > 0, due: namesOf(due), hasBefore: before.length > 0, before: namesOf(before),
-        alsoBefore: due.length > 0 && before.length > 0, onlyBefore: due.length === 0 && before.length > 0,
-        hasPaper: paper.length > 0, hasSite: site.length > 0, site: namesOf(site),
-      });
+    // All that is missing up to today, once: no questions, nothing else (the management, 23/12).
+    const owed = items.filter((i) => vnDay(i.dueAt) <= today);
+    if (step === "daily" || step === "excused") {
+      if (step === "daily" && ran("friday")) continue;
+      if (owed.length > 0 && (step === "daily" || excused.has(st.id))) say("daily", { missing: namesOf(owed) });
+    } else if (step === "friday" && owed.length > 0 && ran("daily")) {
+      // The day's message named it already.
     } else if (step === "again") {
       if (site.length > 0) say("again", { site: namesOf(site) });
     } else if (items.length > 0) say(step, { missing: namesOf(items), closes });
@@ -202,6 +204,7 @@ function windowsOf(set: NudgesSettings, week: string): Window[] {
     ...set.again.weekdays.flatMap((d) => on("again", d, set.again)),
     ...on("friday", 5, set.friday),
     ...on("saturday", SATURDAY, set.saturday),
+    ...on("excused", SATURDAY, { at: EXCUSED_AT, until: "21:00" }),
     ...on("sunday", SUNDAY, set.sunday),
   ];
 }

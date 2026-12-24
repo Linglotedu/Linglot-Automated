@@ -10,6 +10,7 @@ import type { ActionNames, RuleIntent } from "../commands/intent.js";
 import type { ModeRegistry } from "../commands/modes.js";
 import type { Mode, Requester } from "../commands/types.js";
 import type { Bi } from "../i18n/lang.js";
+import type { SkillSet } from "../conversation/agent.js";
 import type { NotebookPort } from "../conversation/notebook.js";
 import type { FamilyCheckInput } from "../conversation/turn.js";
 import type { Db } from "../db/database.js";
@@ -263,6 +264,8 @@ export type PackDef<S = unknown> = {
   conversation?: {
     /** Lines in plain Vietnamese about the live state, for the truthful sheet of what works now (which class data is entered…). */
     state?(services: S, now: Date): string[];
+    /** The tools of the staff in parts he opens when he needs them (conversation/agent.ts); without it they are searched. */
+    skills?: SkillSet;
     /** What Vinh keeps between conversations: open questions and standing notes (conversation/notebook.ts). */
     notebook?(services: S): NotebookPort;
     /**

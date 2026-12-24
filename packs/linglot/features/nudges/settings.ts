@@ -9,11 +9,11 @@ const window = { at: zTime, until: zTime };
  * closed before it went is dropped and named in the morning message, never sent late.
  */
 export const nudgesSettingsSchema = z.object({
-  /** The day's homework: what is due today or still missing, and the question about TAK12 and web work (Monday to Friday 19:30). */
+  /** One message a day naming all that is due today or still missing (Monday to Friday 19:30). */
   daily: z.object({ weekdays: z.array(zWeekday).max(7), ...window }),
-  /** Asked again about TAK12 and web work nobody has reported (Monday to Thursday 21:30). */
+  /** Asked again about TAK12 and web work nobody has reported, the same evening. On no day by default: the management wants one reminder a day (23/12). */
   again: z.object({ weekdays: z.array(zWeekday).max(7), ...window }),
-  /** Each child's list right after the Friday table; `at`: without a table by then, the list goes anyway. */
+  /** Each child's list right after the Friday table, only to those the day's message did not reach; `at`: without a table by then, the list goes anyway. */
   friday: z.object(window),
   /** The same message to every private group on Saturday morning. */
   saturday: z.object(window),
@@ -39,7 +39,7 @@ export type NudgesSettings = z.infer<typeof nudgesSettingsSchema>;
 
 export const NUDGES_DEFAULTS: NudgesSettings = {
   daily: { weekdays: [1, 2, 3, 4, 5], at: "19:30", until: "21:00" },
-  again: { weekdays: [1, 2, 3, 4], at: "21:30", until: "22:30" },
+  again: { weekdays: [], at: "21:30", until: "22:30" },
   friday: { at: "21:00", until: "23:00" },
   saturday: { at: "08:00", until: "11:00" },
   sunday: { at: "08:00", until: "12:00" },

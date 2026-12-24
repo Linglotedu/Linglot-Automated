@@ -670,12 +670,14 @@ export class Notebook {
    * and `notebook.adjust` take). A pack that gives it to the conversation lets that step recognise every answer, tagged or
    * not, so the feature's own observer then stays out of the threads the account speaks in (`pipeline.replyKinds`).
    */
-  port(): { openQuestionsFor(threadId: string, personId: string): string[]; standingNotesFor(who: { classId?: string; personId?: string; threadId: string; text?: string }): string[] } {
+  port(): { openQuestionsFor(threadId: string, personId: string): string[]; standingNotesFor(who: { classId?: string; personId?: string; threadId: string; text?: string }): string[]; familyRulesFor(classId: string | undefined): string[] } {
     this.conversationReads = true;
     return {
       openQuestionsFor: (threadId, personId) =>
         this.openQuestionsFor(threadId, personId).map((q) => `Câu số ${q.id}, hỏi ${dayMonth(q.askedAt)}: ${q.question}${q.why !== undefined ? ` (${q.why})` : ""}${q.options ? ` Chọn: ${q.options.join(" / ")}.` : ""}${q.meanwhile !== undefined ? ` Trong lúc chờ: ${q.meanwhile}` : ""}`),
       standingNotesFor: (who) => this.memoryFor(who).entries.map((e) => `Số ${e.id}: ${e.text}`),
+      // The corrections too: "the student only said yes, say nothing" is about nothing else.
+      familyRulesFor: (classId) => this.forFamilyText(["rule", "lesson"], classId),
     };
   }
 
@@ -686,7 +688,11 @@ export class Notebook {
 
   /** The staff's rules for a text a family will read: nobody's name, link or number goes with them, so none can be repeated. */
   rulesForFamilyText(classId?: string): string[] {
-    const rules = this.standingNotesFor({ audience: "staff", ...(classId === undefined ? {} : { classId }) });
+    return this.forFamilyText(["rule"], classId);
+  }
+
+  private forFamilyText(kinds: readonly MemoryKind[], classId: string | undefined): string[] {
+    const rules = this.memoryFor({ audience: "staff", ...(classId === undefined ? {} : { classId }) }).entries.filter((e) => kinds.includes(e.kind));
     const names = rules.length > 0 ? this.knownNames() : [];
     return rules.map((r) => scrub(r.text, names));
   }

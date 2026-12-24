@@ -67,7 +67,7 @@ export * from "./conversation/tools.js";
 export * from "./conversation/checks.js";
 export * from "./conversation/notebook.js";
 export * from "./conversation/turn.js";
-export { LATER } from "./conversation/agent.js";
+export { LATER, type SkillSet } from "./conversation/agent.js";
 export * from "./alerts/sinks.js";
 export * from "./alerts/alerts.js";
 export * from "./alerts/alert-template.js";

@@ -139,7 +139,7 @@ scores-capture:
 
 nudges:
   daily: { weekdays: [1, 2, 3, 4, 5], at: "19:30", until: "21:00" }
-  again: { weekdays: [1, 2, 3, 4], at: "21:30", until: "22:30" }
+  again: { weekdays: [], at: "21:30", until: "22:30" }
   friday: { at: "21:00", until: "23:00" }
   saturday: { at: "08:00", until: "11:00" }
   sunday: { at: "08:00", until: "12:00" }
@@ -147,7 +147,7 @@ nudges:
   kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true, supplementary: true, test: false }
   _source:
     daily: "BS-1 (§6, §7)"
-    again: "BS-1 (§6, §7)"
+    again: "Ban quản lý 23/12: mỗi ngày nhắc một lần, 19:30"
     friday: "BS-1 (§6, §7): ngay sau bảng tạm thời; không có bảng thì muộn nhất 21:00"
     saturday: "BS-1 (§6, §13)"
     sunday: "BS-1 (§6, §7)"

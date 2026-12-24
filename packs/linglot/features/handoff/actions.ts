@@ -23,14 +23,18 @@ const MANAGEMENT_ROLES = new Set(["admin", "bql", "chuyen_mon"]);
 
 const NOTICE_KINDS = ["absence", "excuse", "extension", "dispute", "question"] as const;
 type NoticeKindArg = (typeof NOTICE_KINDS)[number];
+/** "I will hand it in": no request, so nobody is told and nothing is written down. */
+const PROMISE = "promise";
 const TOPICS = ["homework", "grades", "teaching", "progress", "other"] as const;
 
 const noticeArgs = z.object({
-  kind: z.enum(NOTICE_KINDS),
+  kind: z.enum([...NOTICE_KINDS, PROMISE]),
   /** The family member's own words, unchanged. */
   text: z.string().min(1).max(1000),
   /** The child is ill (absence, excuse): left out, the words themselves are read. */
   sick: z.boolean().optional(),
+  /** Extension, excuse: homework will be late for a good reason. The management allows those beforehand. */
+  goodReason: z.boolean().optional(),
   /** Absence, excuse: the days it is for, when they name them; a day that cannot be read is as if none was named. */
   from: z.iso.date().optional().catch(undefined),
   to: z.iso.date().optional().catch(undefined),
@@ -67,11 +71,14 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
   const ctx = needCtx(actx);
   const r = actx.requester;
   if (r.kind !== "person") return {};
+  // "I have exams, you will have it at the weekend" asks for more time, whatever it was called.
+  const kind = a.kind === PROMISE && a.goodReason === true ? "extension" : a.kind;
+  if (kind === PROMISE) return { ...biMessage(ctx.templates.both("noticed-recorded", {})), data: { ok: true, luu_y: "chỉ là lời hứa nộp bài, không báo ai: just_like là đủ" } };
   // Only in the family's own confirmed group: the child comes from the group, never from the words.
   const child: { classId: string; studentId?: string } | undefined = ctx.pack.families.childOf(r.threadId) ?? ownClassOf(ctx, r);
   if (!child) {
-    const kind = ctx.directory.group(r.threadId)?.kind;
-    if (kind !== "private" && kind !== "one_to_one") return {}; // never in a class's main group
+    const place = ctx.directory.group(r.threadId)?.kind;
+    if (place !== "private" && place !== "one_to_one") return {}; // never in a class's main group
     return notDone(
       { vi: "{{Me}} chưa biết nhóm này của bạn nào nên chưa chuyển lời được ạ. Con tên gì, học lớp nào ạ?", en: "I do not know whose group this is yet, so I could not pass it on. What is the child's name and class?" },
       { why: "chưa biết nhóm này của học viên nào, chưa báo được cho ai", need: "tên và lớp của con" },
@@ -80,15 +87,19 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
   const now = ctx.clock.now();
   const s = ctx.settings.get<HandoffSettings>(child.classId);
   // The same words again (sent twice, or read again with the next message): it was passed on already, and nobody hears it twice.
-  const before = ctx.pack.notices.since(new Date(now.getTime() - 3 * 86_400_000)).find((x) => x.threadId === r.threadId && x.kind === a.kind && foldVi(x.text).trim() === foldVi(a.text).trim());
-  const notice = before ?? ctx.pack.notices.add({ kind: a.kind, threadId: r.threadId, ...(child.studentId !== undefined ? { studentId: child.studentId } : {}), classId: child.classId, senderId: r.zaloId, text: a.text, at: now, ...(a.from !== undefined ? { days: { from: a.from, to: a.to !== undefined && a.to >= a.from ? a.to : a.from } } : {}) });
-  if (a.kind === "absence" || a.kind === "excuse") {
+  const before = ctx.pack.notices.since(new Date(now.getTime() - 3 * 86_400_000)).find((x) => x.threadId === r.threadId && x.kind === kind && foldVi(x.text).trim() === foldVi(a.text).trim());
+  const notice = before ?? ctx.pack.notices.add({ kind, threadId: r.threadId, ...(child.studentId !== undefined ? { studentId: child.studentId } : {}), classId: child.classId, senderId: r.zaloId, text: a.text, at: now, ...(a.from !== undefined ? { days: { from: a.from, to: a.to !== undefined && a.to >= a.from ? a.to : a.from } } : {}) });
+  if ((kind === "extension" || kind === "excuse") && a.sick !== true && child.studentId !== undefined && (a.goodReason === true || ctx.pack.families.isExcused(child.studentId))) {
+    const until = ctx.pack.families.excusedUntil(now);
+    if (until !== undefined) return excuseLateWork(ctx, { ...child, studentId: child.studentId }, { threadId: r.threadId, noticeId: notice.id, text: a.text, until, shadow: actx.mode === "shadow" });
+  }
+  if (kind === "absence" || kind === "excuse") {
     const sick = a.sick ?? saysSick(a.text);
     const paused = sick && child.studentId !== undefined && actx.mode !== "shadow";
     if (paused && child.studentId !== undefined) ctx.pack.families.pauseUntilBack(child.studentId, "handoff", "sick");
     const name = child.studentId === undefined ? "" : (ctx.pack.students.get(child.studentId)?.name ?? "");
     const told = ctx.templates.both("notice", {
-      what: WHAT[a.kind],
+      what: WHAT[kind],
       where: whereOf(ctx, r.threadId, child.classId, child.studentId),
       at: whenOf(now),
       text: a.text,
@@ -105,34 +116,49 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
         level: "warn",
         key: `handoff:nobody:${child.classId}`,
         titleVi: `Lớp ${child.classId} chưa có GV hay TA để nhận tin báo của gia đình`,
-        detailVi: `Một gia đình lớp ${child.classId} gửi tin (${WHAT[a.kind].vi}), nhưng lớp chưa có GV hay TA trong danh sách vai trò${reached ? ", nên Vinh đã báo ban quản lý" : " và cũng chưa có ban quản lý, nên chưa ai được báo"}. Nhờ thêm người ở mục Cài đặt, "Người và vai trò".`,
+        detailVi: `Một gia đình lớp ${child.classId} gửi tin (${WHAT[kind].vi}), nhưng lớp chưa có GV hay TA trong danh sách vai trò${reached ? ", nên Vinh đã báo ban quản lý" : " và cũng chưa có ban quản lý, nên chưa ai được báo"}. Nhờ thêm người ở mục Cài đặt, "Người và vai trò".`,
         titleEn: `Class ${child.classId} has no GV or TA to receive a family's notice`,
-        detailEn: `A family in ${child.classId} sent a notice (${WHAT[a.kind].en}), but the class has no GV or TA in the role list${reached ? ", so Vinh told the management" : " and there is no management either, so nobody has been told"}. Please add people under Settings, "People and roles".`,
+        detailEn: `A family in ${child.classId} sent a notice (${WHAT[kind].en}), but the class has no GV or TA in the role list${reached ? ", so Vinh told the management" : " and there is no management either, so nobody has been told"}. Please add people under Settings, "People and roles".`,
       });
     }
     if (reached && before === undefined) tellPeople(ctx, { key: `handoff:notice:${child.classId}:${notice.id}`, classId: child.classId, to: recipients, text: told, place: routed.length > 0 ? "teachers" : "operations" });
     if (sick) return biMessage(ctx.templates.both("noticed-sick", { name: name.trim().split(/\s+/u).at(-1) ?? "", unnamed: name.trim() === "", teachers: routed.length > 0, centre: reached && routed.length === 0 }));
     if (!reached) return biMessage(ctx.templates.both("noticed-recorded", {}));
-    return biMessage(ctx.templates.both(routed.length > 0 ? REPLY[a.kind] : "noticed-centre", {}));
+    return biMessage(ctx.templates.both(routed.length > 0 ? REPLY[kind] : "noticed-centre", {}));
   }
-  if (a.kind === "question") {
+  if (kind === "question") {
     // A note the management saved for this class, its level or the centre answers first; no note: a person, as before.
     const fromNote = await familyAnswerFromNotes(ctx, { question: a.text, classId: child.classId, feature: FEATURE_ID });
     if (fromNote) return { ...biMessage(fromNote.reply), data: { classId: child.classId, centreNote: fromNote.note.text } };
   }
   const h = handOff(ctx, {
     threadId: r.threadId,
-    topic: a.kind === "question" ? (a.topic ?? "teaching") : "homework",
+    topic: kind === "question" ? (a.topic ?? "teaching") : "homework",
     classId: child.classId,
     text: a.text,
     lastMessages: lastMessagesOf(ctx, r.threadId, s.contextMessages, now),
     ...(child.studentId !== undefined ? { studentId: child.studentId } : {}),
-    what: WHAT[a.kind],
+    what: WHAT[kind],
     sourceKey: `notice:${notice.id}`,
   });
-  if (a.kind === "question") return h.holding ? biMessage(h.holding) : {};
+  if (kind === "question") return h.holding ? biMessage(h.holding) : {};
   // Nobody at all to pass it to (no GV, TA or management): handOff raised the alert; the reply claims no one was told.
-  return biMessage(ctx.templates.both(h.asked.length > 0 ? REPLY[a.kind] : "noticed-recorded", {}));
+  return biMessage(ctx.templates.both(h.asked.length > 0 ? REPLY[kind] : "noticed-recorded", {}));
+}
+
+/**
+ * Exams, a family matter: the management allows these beforehand (24/12), so nobody is asked. The child is left alone until
+ * Saturday evening, when the reminders name what is still missing; the class's teachers hear of it once.
+ */
+function excuseLateWork(ctx: Ctx, child: { classId: string; studentId: string }, o: { threadId: string; noticeId: string; text: string; until: Date; shadow: boolean }): ActionResult {
+  const already = ctx.pack.families.pausedUntil(child.studentId) !== undefined;
+  if (!o.shadow) ctx.pack.families.excuse(child.studentId, o.until, FEATURE_ID);
+  if (!already) {
+    const text = ctx.templates.both("notice", { what: WHAT.excused, where: whereOf(ctx, o.threadId, child.classId, child.studentId), at: whenOf(ctx.clock.now()), text: o.text, paused: false, name: "", classId: child.classId });
+    const to = ctx.pack.people.route("homework", child.classId);
+    tellPeople(ctx, { key: `${FEATURE_ID}:excused:${child.classId}:${o.noticeId}`, classId: child.classId, to, text, place: to.length > 0 ? "teachers" : "operations" });
+  }
+  return { ...biMessage(ctx.templates.both("noticed-recorded", {})), data: { ok: true, xin_nop_muon: "đã ghi, tối thứ 7 mới nhắc bài. Không hỏi gì thêm thì just_like là đủ" } };
 }
 
 const familyNoticeAction = defineAction({
@@ -143,8 +169,8 @@ const familyNoticeAction = defineAction({
   reach: "thread",
   permission: ["everyone"],
   description: {
-    vi: "Gia đình báo một việc cho thầy cô, trong nhóm của gia đình: kind = absence (con nghỉ buổi học), excuse (lý do nộp muộn hay vắng), extension (xin gia hạn nộp bài), dispute (nói con đã nộp mà vẫn bị ghi thiếu, hoặc bài đã chấm gửi về có câu chấm sai: “cô chấm sai câu 5”), question (câu hỏi mà công cụ khác không trả lời được: dạy bù, đổi lịch, nhận xét…). text: lời của người nói, nguyên văn. sick (chỉ cho absence, excuse): true khi con bị ốm. from, to (absence, excuse): ngày nghỉ họ nói, dạng yyyy-mm-dd (“thứ 7 cháu nghỉ” thì from là ngày thứ 7 đó; một ngày thì bỏ to). topic (chỉ cho question): homework, grades, teaching, progress hoặc other. Vinh ghi lại, báo GV/TA và trả lời một câu; không bao giờ tự cho phép, gia hạn hay hứa. Không dùng cho học phí, khiếu nại.",
-    en: "A family tells the teachers something, in the family's own group: kind = absence (the child misses a lesson), excuse (a reason for late work or an absence), extension (asks for more time), dispute (says the work was handed in but is marked missing, or that returned graded work has an item graded wrong: “cô chấm sai câu 5”), question (anything no other tool answers: a make-up lesson, a schedule change, feedback…). text: the person's words, word for word. sick (absence, excuse only): true when the child is ill. from, to (absence, excuse): the days they name, as yyyy-mm-dd (one day: leave out to). topic (question only): homework, grades, teaching, progress or other. Vinh records it, tells the GV/TA and replies one line; never grants, extends or promises anything. Not for fees or complaints.",
+    vi: "Gia đình báo một việc cho thầy cô, trong nhóm của gia đình: kind = absence (con nghỉ buổi học), excuse (lý do nộp muộn hay vắng), extension (xin nộp bài muộn), promise (chỉ báo sẽ nộp bài: “cuối tuần em nộp đủ ạ”, “tối em nộp”), dispute (nói con đã nộp mà vẫn bị ghi thiếu, hoặc bài đã chấm gửi về có câu chấm sai: “cô chấm sai câu 5”), question (câu hỏi mà công cụ khác không trả lời được: dạy bù, đổi lịch, nhận xét…). text: lời của người nói, nguyên văn. sick (chỉ cho absence, excuse): true khi con bị ốm. goodReason (extension, excuse): true khi bài nộp muộn vì lý do chính đáng (“tuần này trường em thi nên chưa làm được”, ôn thi, việc gia đình…): trung tâm cho phép sẵn, không cần hỏi ai, nhưng phải ghi để không đòi bài em nữa. from, to (absence, excuse): ngày nghỉ họ nói, dạng yyyy-mm-dd (“thứ 7 cháu nghỉ” thì from là ngày thứ 7 đó; một ngày thì bỏ to). topic (chỉ cho question): homework, grades, teaching, progress hoặc other. Vinh ghi lại và báo GV/TA; ngoài goodReason thì không tự cho phép, gia hạn hay hứa. Không dùng cho học phí, khiếu nại.",
+    en: "A family tells the teachers something, in the family's own group: kind = absence (the child misses a lesson), excuse (a reason for late work or an absence), extension (asks to hand in late), promise (only says the work will come: “I will hand it all in at the weekend”), dispute (says the work was handed in but is marked missing, or that returned graded work has an item graded wrong: “cô chấm sai câu 5”), question (anything no other tool answers: a make-up lesson, a schedule change, feedback…). text: the person's words, word for word. sick (absence, excuse only): true when the child is ill. goodReason (extension, excuse): true when homework is late for a good reason (exams, revision, a family matter): the centre allows it beforehand. from, to (absence, excuse): the days they name, as yyyy-mm-dd (one day: leave out to). topic (question only): homework, grades, teaching, progress or other. Vinh records it and tells the GV/TA; apart from goodReason it never grants, extends or promises anything. Not for fees or complaints.",
   },
   examples: [
     { vi: "Tối nay cháu ốm, xin nghỉ buổi học ạ.", en: "My child is ill tonight and will miss the lesson." },

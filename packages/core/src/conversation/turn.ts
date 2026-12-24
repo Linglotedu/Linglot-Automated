@@ -7,7 +7,7 @@ import type { Logger } from "../log/logger.js";
 import type { Clock } from "../time/clock.js";
 import { vnParts } from "../time/vn-time.js";
 import { TIMED_OUT, within } from "../time/within.js";
-import { aiTools, askedOf, FIND_ACTION, foundTools, resultsStep, STAY_SILENT, THEY_AGREE, toolsFor, type Asked } from "./agent.js";
+import { aiTools, askedOf, FIND_ACTION, foundTools, guidesFor, OPEN_SKILL, JUST_LIKE, openSkill, resultsStep, skillsOf, STAY_SILENT, THEY_AGREE, toolsFor, type Asked, type SkillSet } from "./agent.js";
 import { sentencesOf, tidy } from "./checks.js";
 import type { Line } from "./memory.js";
 import { foldVi } from "../time/normalize-vi.js";
@@ -35,7 +35,7 @@ export const NEW_MESSAGE = "TIN MỚI";
 export const TOOL_RESULT = "KẾT QUẢ";
 
 /** What one step of the model came to. */
-type Step = { reply: string; asked: Asked[]; calls: AiToolCall[]; silent: boolean; agreed: boolean };
+type Step = { reply: string; asked: Asked[]; calls: AiToolCall[]; silent: boolean; agreed: boolean; liked: boolean };
 
 export type FamilyCheckInput = {
   reply: string;
@@ -79,6 +79,8 @@ export type TurnInput = {
   /** Questions he asked this person here and still waits on, and what people told him to keep in mind (notebook.ts). */
   openQuestions?: string[];
   standingNotes?: string[];
+  /** What the management taught him about writing to families, for a turn with a family: he does it, and does not tell it. */
+  familyRules?: string[];
   /** Set when a person was already told about this message: he only says so. */
   note?: string;
   /** What he asked this person to agree to, when their answer is no plain yes or no: he judges it, and agreed it runs as it was asked. */
@@ -103,6 +105,8 @@ export type TurnOutcome =
   /** The access table wants this asked in the shared group. */
   | { kind: "redirect"; tool: Tool }
   | { kind: "silent" }
+  /** A 👍 on the message is the whole answer. */
+  | { kind: "like"; tools: string[] }
   /** The person agrees to what he had asked: that very command runs. */
   | { kind: "agreed" }
   /** `why`: "unavailable" (no key), "budget", "failed" (an error or no answer in time), "unchecked" (a family reply that did not pass). */
@@ -117,6 +121,8 @@ type ConversationDeps = {
   /** The pack's check of a family reply: why it states something the tools did not return, or undefined. */
   familyCheck?: (i: FamilyCheckInput) => string | undefined;
   record?: (r: IntentLogRow) => void;
+  /** The tools in parts he opens when he needs them. */
+  skills?: SkillSet;
 };
 
 class TurnTimeoutError extends Error {
@@ -134,7 +140,7 @@ const THINKING_ROOM = 8192;
 
 /** What he had asked, for him to judge the answer to. */
 const offeredNote = (o: NonNullable<TurnInput["offered"]>): string =>
-  `Em vừa hỏi: «${cut(o.asked, 700)}». Nếu ý họ là đồng ý thì gọi ${THEY_AGREE}, việc đó được làm luôn. Không thì cứ trả lời tự nhiên theo ý họ.`;
+  `Em vừa hỏi: «${cut(o.asked, 700)}». Nếu ý họ là đồng ý thì gọi ${THEY_AGREE}, việc đó được làm luôn. Tin mới là một việc khác thì đó không phải đồng ý: làm việc mới, việc cũ cứ để chờ. Còn lại thì trả lời tự nhiên theo ý họ.`;
 
 /** The same thing asked for again, spelling aside: nobody is asked twice about it. */
 function sameCall(a: { action: string; args?: unknown }, b: { action: string; args: unknown }): boolean {
@@ -170,6 +176,7 @@ function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes:
     `THÔNG TIN:\n${[`Bây giờ: ${nowLine(now)}`, ...i.situation, i.mustAnswer ? "Tin này nói với em: phải trả lời." : i.overheard === true ? "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng (stay_silent); chỉ lên tiếng khi rõ là có việc cho em." : "Chưa chắc tin này nói với em: không phải thì im lặng (stay_silent)."].map((x) => `- ${x}`).join("\n")}`,
     ...(i.openQuestions?.length ? [`EM ĐANG CHỜ NGƯỜI NÀY TRẢ LỜI:\n${i.openQuestions.map((x) => `- ${x}`).join("\n")}`] : []),
     ...(i.standingNotes?.length ? [`ĐIỀU NGƯỜI TA DẶN EM NHỚ:\n${i.standingNotes.map((x) => `- ${x}`).join("\n")}`] : []),
+    ...(i.familyRules?.length ? [`QUẢN LÝ DẶN EM KHI NHẮN VỚI GIA ĐÌNH (làm theo, đừng kể lại):\n${i.familyRules.map((x) => `- ${x}`).join("\n")}`] : []),
     ...results.filter((r) => r.open === true).map((r) => `HỒ SƠ ĐANG MỞ (${r.action}):\n${cut(JSON.stringify(r.data), RESULT_CHARS)}`),
     `ĐOẠN CHAT TRƯỚC ĐÓ:\n${history.length > 0 ? history.join("\n") : "(chưa có gì)"}`,
     ...(i.quoted !== undefined ? [`ĐANG TRẢ LỜI (QUOTE) TIN NÀY ${cut(i.quoted, 1700)}`] : []),
@@ -211,8 +218,8 @@ export class Conversation {
     const results: Result[] = await this.opened(i);
     const ran = new Set<string>();
     const steps: AiStep[] = [];
-    let shown: Tool[] = toolsFor(i.tools, [[i.text, i.quoted ?? ""].join(" "), i.history.slice(-4).map((l) => l.text).join(" ")]);
-    const first: string[] = [...(i.note !== undefined ? [i.note] : []), ...(i.offered !== undefined ? [offeredNote(i.offered)] : [])];
+    let shown: Tool[] = toolsFor(i.tools, [[i.text, i.quoted ?? ""].join(" "), i.history.slice(-4).map((l) => l.text).join(" ")], this.d.skills);
+    const first: string[] = [...guidesFor(shown, this.d.skills), ...(i.note !== undefined ? [i.note] : []), ...(i.offered !== undefined ? [offeredNote(i.offered)] : [])];
     let refused = false;
     let rephrased = false;
     for (let round = 0; ; round++) {
@@ -230,9 +237,9 @@ export class Conversation {
       const note = (text: string): void => void steps.push({ kind: "note", text: `LƯU Ý: ${text}` });
       if (answer.asked.length > 0) {
         if (round >= TOOL_ROUNDS + (refused ? 1 : 0)) return this.plain(i, results, used);
-        const find = answer.asked.filter((a) => a.action === FIND_ACTION);
+        const find = answer.asked.filter((a) => a.action === FIND_ACTION || a.action === OPEN_SKILL);
         for (const a of find) {
-          const { found, text } = foundTools(i.tools, a.args.what);
+          const { found, text } = a.action === OPEN_SKILL ? openSkill(i.tools, this.d.skills, a.args.skill) : foundTools(i.tools, a.args.what);
           shown = [...shown, ...found.filter((t) => !shown.includes(t))];
           results.push({ id: a.id, action: a.action, status: "đã tìm", text });
         }
@@ -251,10 +258,12 @@ export class Conversation {
           continue;
         }
         if (step) return step;
+        if (answer.liked && answer.asked.length <= TOOLS_PER_ROUND && results.filter((r) => r.open !== true).every((r) => r.status === "done")) return { kind: "like", tools: [...used] };
         back();
         if (round === TOOL_ROUNDS - 1) note("Đủ thông tin rồi, giờ trả lời, không gọi thêm công cụ.");
         continue;
       }
+      if (answer.liked) return { kind: "like", tools: [...used] };
       const said = (problem: string): void => {
         // His own words go back with it; an empty step is no message a provider takes.
         if (answer.calls.length > 0) steps.push(resultsStep(answer.calls, new Map()));
@@ -407,7 +416,7 @@ export class Conversation {
     const i = results.some((r) => r.images !== undefined) ? { ...turn, images: [] } : turn;
     const input = {
       text: situationOf(turn, this.d.clock.now(), results, first), system: `EM LÀM ĐƯỢC GÌ:\n${i.sheet}`, ...(i.images.length > 0 ? { images: i.images } : {}),
-      tools: aiTools(shown, { all: i.tools.length, maySilent: !i.mustAnswer, offered: i.offered !== undefined }), steps,
+      tools: aiTools(shown, { all: i.tools.length, maySilent: !i.mustAnswer, mayLike: i.audience !== "staff" && i.note === undefined, offered: i.offered !== undefined, skills: i.tools.length > shown.length ? skillsOf(i.tools, this.d.skills) : [] }), steps,
     };
     // One model from the first step to the last: another one does not take the calls this one made.
     const opts = { tier: turn.images.length > 0 ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "medium" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
@@ -427,6 +436,6 @@ export class Conversation {
     }
     if (answer.text !== "" || answer.calls.length > 0) steps.push({ kind: "asked", ...answer });
     const has = (name: string): boolean => answer.calls.some((c) => c.name === name);
-    return { reply: answer.text, calls: answer.calls, asked: answer.calls.filter((c) => c.name !== STAY_SILENT && c.name !== THEY_AGREE).map(askedOf), silent: has(STAY_SILENT), agreed: has(THEY_AGREE) };
+    return { reply: answer.text, calls: answer.calls, asked: answer.calls.filter((c) => c.name !== STAY_SILENT && c.name !== THEY_AGREE && c.name !== JUST_LIKE).map(askedOf), silent: has(STAY_SILENT), agreed: has(THEY_AGREE), liked: has(JUST_LIKE) };
   }
 }

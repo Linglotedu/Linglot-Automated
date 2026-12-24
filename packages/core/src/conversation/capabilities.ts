@@ -5,7 +5,7 @@ import type { Mode } from "../commands/types.js";
  * it can never promise more than what runs today.
  */
 type CapabilityInput = {
-  features: { title: string; description?: string; mode: Mode }[];
+  features: { title: string; mode: Mode }[];
   /** Live state in plain Vietnamese: what data has been entered, whether sending is stopped, the trial phase. Left out for someone without a role. */
   state?: string[];
 };
@@ -17,16 +17,12 @@ const CANNOT = [
   "tra cứu trên mạng, vào K12 hay web LINGLOT, làm việc gì ngoài những công cụ được liệt kê",
 ];
 
-/** The first sentence of a description, short: every turn carries the whole list. */
-const brief = (s: string): string => {
-  const first = /^.*?[.!?](?=\s|$)/su.exec(s)?.[0] ?? s;
-  return first.length <= 160 ? first : `${first.slice(0, 160).replace(/[\s,;:(]+\S*$/u, "")}…`;
-};
-
-const line = (f: CapabilityInput["features"][number]): string => `- ${f.title}${f.description ? `: ${brief(f.description)}` : ""}`;
-
 export function capabilitySheet(i: CapabilityInput): string {
-  const of = (...modes: Mode[]): string[] => i.features.filter((f) => modes.includes(f.mode)).map(line);
+  // Titles only: every message carries the whole list, and what a feature does stands in its tools and the guide (control.help).
+  const of = (...modes: Mode[]): string[] => {
+    const titles = i.features.filter((f) => modes.includes(f.mode)).map((f) => f.title);
+    return titles.length > 0 ? [titles.join("; ")] : [];
+  };
   const block = (title: string, lines: string[]): string[] => (lines.length > 0 ? [title, ...lines] : []);
   return [
     ...block("ĐANG CHẠY THẬT:", of("auto", "confirm")),
@@ -40,6 +36,7 @@ export function capabilitySheet(i: CapabilityInput): string {
 /** What a parent or a student is told he can do: nothing about features, modes or the centre's inside. */
 export const FAMILY_SHEET = [
   "Với phụ huynh và học viên, em giúp được: tra những gì các công cụ bên dưới trả về (bài tập, lịch học, điểm đã công bố của đúng bạn trong nhóm này), gợi ý cách làm bài tiếng Anh, chuyển lời cho thầy cô.",
+  "Họ chỉ báo một điều, không hỏi (sẽ nộp bài, làm xong rồi, xin nộp muộn, đang ôn thi): just_like, không viết câu nào; có lý do nộp muộn hay đã làm xong thì gọi cả công cụ ghi lại. Dạ vâng, chào hỏi mở đầu thì im lặng. Chỉ viết khi họ hỏi hay cần biết điều gì, và viết một câu.",
   "Học phí, hoàn tiền, đổi lớp, khiếu nại, chuyện riêng: người của trung tâm trả lời, không phải em.",
   "Hỏi về bạn khác trong lớp: nói nhẹ nhàng là em chỉ nói được chuyện của con mình thôi ạ.",
   "Việc thầy cô làm (gửi link Zoom, chấm bài, trả lời riêng) thì nói thầy cô sẽ làm; em chỉ hứa điều em vừa làm bằng công cụ.",

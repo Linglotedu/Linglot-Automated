@@ -91,6 +91,20 @@ describe("family tools in a family's private group", () => {
     expect(textsTo(t, PG)).toEqual(["Dạ tuần này cháu đã nộp Workbook ạ.", "Dạ tuần này cháu đã nộp Workbook ạ."]);
   });
 
+  it("give one answer to several messages in a row, and only a like to one that asks nothing", async () => {
+    const t = await start();
+    t.ai.reply(hears(/thieu bai/), { reply: "Con còn thiếu vở ghi thôi ạ." }).reply(hears(/con vo ghi/), { reply: "Con nộp vở ghi, thầy xem ngay ạ." }).reply(hears(/se nop bai/), calls("just_like"));
+    await t.say(PG, PARENT, "Con em còn thiếu bài gì không ạ?");
+    await t.run(40_000);
+    await t.say(PG, PARENT, "Còn vở ghi thì nộp ở đâu ạ?");
+    await t.run(40_000);
+    await t.say(PG, PARENT, "Cuối tuần em sẽ nộp bài đầy đủ ạ");
+    await t.run(15 * 60_000);
+    await t.flush();
+    expect(textsTo(t, PG).filter((x) => x !== "")).toEqual(["Con nộp vở ghi, thầy xem ngay ạ."]);
+    expect(t.bot.services.db.prepare("SELECT state FROM outbox WHERE idempotency_key LIKE 'like:%'").all()).toEqual([{ state: "sent" }]);
+  });
+
   it("withdraw the queued answer when a staff member writes in the thread first", async () => {
     const t = await start();
     t.ai.reply(hears(/thieu bai/), calls("fam.status"));
