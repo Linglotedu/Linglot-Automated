@@ -344,6 +344,21 @@ describe("late-students: what follows the message", () => {
     expect(textsTo(t, TEACHERS)).toHaveLength(1);
   });
 
+  it("an answer that comes after the teachers were told nobody answers still reaches them, once", async () => {
+    const { t, group } = await start();
+    await minutes(t, 5);
+    await t.say(STAFF, GV, "B2.11 vắng Khôi, Hân");
+    await minutes(t, 13);
+    expect(textsTo(t, TEACHERS)).toHaveLength(2);
+    for (let i = 0; i < 2; i++) await t.say(group("Trần Gia Hân"), "u-ph-han", "Dạ cháu bị đau bụng, xin cô cho cháu nghỉ buổi nay ạ");
+    await t.say(group("Phạm Gia Khôi"), "u-hs-khoi", "em vào ngay ạ");
+    await minutes(t, 3);
+    const later = textsTo(t, TEACHERS).slice(2);
+    expect(later).toHaveLength(2);
+    expect(later.join("\n")).toMatch(/Trần Gia Hân.*bị đau bụng/u);
+    expect(later.join("\n")).toMatch(/Phạm Gia Khôi.*em vào ngay ạ/u);
+  });
+
   it("nothing is said after the lesson is over", async () => {
     const { t } = await start();
     await minutes(t, 100);

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, type AiInput } from "@linglot/core";
 import { calls, hears, isTurn, resultsOf } from "@linglot/testkit/test-bot";
 import { addKey, AN, BOOK, CLASS, GV, isRead, KEY_24, lastPicture, markingBot, MINH, pagePhoto, photo, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
+import type { LibrarySheet } from "../../src/domain/library.js";
 import { imageSize, samplePdf } from "../../src/media/pages.js";
 import { gradingMigrations } from "./migrations.js";
 
@@ -195,6 +196,8 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(t.bot.services.db.prepare("SELECT (SELECT COUNT(*) FROM p_linglot_gradings) + (SELECT COUNT(*) FROM p_linglot_submissions) + (SELECT COUNT(*) FROM p_linglot_solved_keys) AS n").get()).toEqual({ n: 0 });
     // The answer is written without paying for the pictures again; the same piece is not solved twice.
     expect(t.ai.calls.at(-1)!.input.images ?? []).toEqual([]);
+    // What the student wrote is told by the model that reads handwriting, also when it goes by the tool's words.
+    expect(t.ai.calls.at(-1)!.tier).toBe("vision");
     await t.say(STAFF_GROUP, GV, "Vinh chấm bài này lại xem");
     await t.flush();
     expect(sentTo(t, STAFF_GROUP)).toHaveLength(2);
@@ -411,10 +414,8 @@ describe("a piece a colleague shows him in a chat", () => {
     w = m;
     const { t, ctx } = m;
     const lib = ctx.pack.library;
-    const { id } = lib.add({ bookId: BOOK, title: "Workbook Prepare 5", by: GV, threadId: GV, file: { kind: "file", refId: "sach" } });
-    lib.keepSheets(id, 1);
-    lib.readNumbers(id, 0, [36]);
-    lib.finish(id);
+    const id = lib.idFor(BOOK, "Workbook Prepare 5");
+    lib.put(id, { bookId: BOOK, title: "Workbook Prepare 5", by: GV, sheets: [{ pages: [36] }] });
     mkdirSync(lib.folderOf(id), { recursive: true });
     writeFileSync(lib.sheetPath(id, 0), await pagePhoto(300));
     const work = [{ exercise: "2", items: ["D", "B"].map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }];
@@ -436,25 +437,21 @@ describe("a piece a colleague shows him in a chat", () => {
     w = m;
     const { t, ctx } = m;
     const lib = ctx.pack.library;
-    const keep = async (title: string, numbers: number[]): Promise<string> => {
-      const { id } = lib.add({ bookId: BOOK, title, by: GV, threadId: GV, file: { kind: "file", refId: title } });
-      lib.keepSheets(id, numbers.length);
-      numbers.forEach((n, i) => lib.readNumbers(id, i, [n]));
-      lib.finish(id);
+    const keep = async (title: string, sheets: LibrarySheet[]): Promise<string> => {
+      const id = lib.idFor(BOOK, title);
+      lib.put(id, { bookId: BOOK, title, by: GV, sheets });
       mkdirSync(lib.folderOf(id), { recursive: true });
-      for (const i of numbers.keys()) writeFileSync(lib.sheetPath(id, i), await pagePhoto(400 + i));
+      for (const i of sheets.keys()) writeFileSync(lib.sheetPath(id, i), await pagePhoto(400 + i));
       return id;
     };
-    const none = { unit: null, shows: null, answers: null, answerUnits: [], tasks: "" };
-    const wb = await keep("Workbook Prepare 5", [8, 9]);
-    lib.say(wb, 0, { ...none, unit: "2" });
-    lib.say(wb, 1, { ...none, tasks: "Read the article about shoes. Are these sentences true or false?" });
+    const wb = await keep("Workbook Prepare 5", [{ pages: [8], unit: "2" }, { pages: [9], tasks: "Read the article about shoes. Are these sentences true or false?" }]);
     // The teacher's book shows the student's page 9 on its own page 20; the workbook's key is at its end, unit 2 going on over the page.
-    const tb = await keep("Teacher's Book Prepare 5", [20, 21, 22, 23]);
-    lib.say(tb, 0, { ...none, unit: "2", shows: 9 });
-    lib.say(tb, 1, { ...none, answers: "student" });
-    lib.say(tb, 2, { ...none, answers: "workbook", answerUnits: ["Unit 1", "Unit 2"] });
-    lib.say(tb, 3, { ...none, answers: "workbook", answerUnits: ["Unit 3"] });
+    const tb = await keep("Teacher's Book Prepare 5", [
+      { pages: [20], unit: "2", shows: 9 },
+      { pages: [21], answers: "student" },
+      { pages: [22], answers: "workbook", answerUnits: ["Unit 1", "Unit 2"] },
+      { pages: [23], answers: "workbook", answerUnits: ["Unit 3"] },
+    ]);
 
     const isMatch = (i: AiInput): boolean => (i.system ?? "").includes("Which book pages");
     const isCopy = (i: AiInput): boolean => (i.system ?? "").includes("copy the printed answers");

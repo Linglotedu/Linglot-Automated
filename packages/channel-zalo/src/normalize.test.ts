@@ -53,8 +53,23 @@ describe("normalizeZca: messages", () => {
     expect(norm("group-text-plain-selfname", { selfNames: ["Ai Khác"] })?.mentions).toEqual([]);
   });
 
+  it("reads the words typed with a photo as the message, a tag in them too, and those of a quoted photo", () => {
+    const raw = fixture<{ data: { content: Record<string, unknown> } }>("group-photo");
+    const sent = (title: string) => {
+      raw.data.content.title = title;
+      return normalizeZca(raw, OWN, opts);
+    };
+    const photo = { kind: "photo", refId: "70000005", url: "https://files.example.test/photo/abc.jpg" };
+    expect(sent("bài tập về nhà")).toMatchObject({ text: "bài tập về nhà", mentions: [], attachments: [photo] });
+    expect(sent("bài tập về nhà")?.attachments).toEqual([photo]);
+    expect(sent("@Linglot Bot chấm giúp cô nhé")?.mentions).toEqual([OWN]);
+    expect(sent("")?.text).toBeUndefined();
+    const answer = fixture<{ data: { quote: Record<string, unknown> } }>("group-text-mention-quote");
+    answer.data.quote = { ...answer.data.quote, cliMsgType: 32, msg: "", attach: JSON.stringify({ href: photo.url, title: "bài của em" }) };
+    expect(normalizeZca(answer, OWN, opts)?.quote).toMatchObject({ text: "bài của em", attachments: [{ kind: "photo", refId: "quote:5500100:70000000", url: photo.url }] });
+  });
+
   it.each([
-    ["group-photo", { kind: "photo", refId: "70000005", url: "https://files.example.test/photo/abc.jpg" }],
     ["group-file", { kind: "file", refId: "70000006", url: "https://files.example.test/file/bai-tap-tuan-3.pdf", name: "bai-tap-tuan-3.pdf", size: 20480 }],
     ["group-voice", { kind: "voice", refId: "70000008", url: "https://files.example.test/voice/v1.aac" }],
     ["group-video", { kind: "video", refId: "70000009", url: "https://files.example.test/video/v1.mp4" }],

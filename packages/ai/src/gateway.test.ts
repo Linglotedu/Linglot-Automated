@@ -566,11 +566,23 @@ describe("converse: the model calls tools by itself", () => {
     expect(sent.tools).toEqual([{ type: "function", function: { name: "class__open", description: "opens a class", parameters: { type: "object", properties: { classId: { type: "string" } }, required: ["classId"] } } }]);
   });
 
+  it("gives another model at the same address the first one's message unchanged, signature and all", async () => {
+    useProviders([P("seer", { baseUrl: "https://one.test/v1/", model: "big", tiers: ["vision"] }), P("quick", { baseUrl: "https://one.test/v1", model: "small", tiers: ["writer"] })]);
+    routes.one = (r) => (r.json.model === "big" ? json({ choices: [{ message: asked }] }) : chat("xong"));
+    writeFileSync(join(dir, "a.png"), "PNG");
+    const ai = gateway();
+    const first = await ai.converse({ text: "trong ảnh có gì", images: [join(dir, "a.png")], tools, steps: [] }, OPTS);
+    const steps = [{ kind: "asked" as const, ...first }, { kind: "results" as const, results: [{ id: "a1", name: "class.open", text: "20h" }] }];
+    expect((await ai.converse({ text: "trong ảnh có gì", tools, steps }, { ...OPTS, tier: "writer" })).text).toBe("xong");
+    expect(callsOf("one").map((c) => c.json.model)).toEqual(["big", "small"]);
+    expect(callsOf("one")[1]!.json.messages.at(-2)).toEqual(asked);
+  });
+
   it("goes on with another provider in that provider's own form when the first one fails halfway", async () => {
     useProviders([P("one"), P("two", { type: "anthropic" })]);
     routes.one = () => json({}, 503);
     routes.two = () => json({ content: [{ type: "tool_use", id: "b1", name: "class__open", input: { classId: "C1.4" } }] });
-    const steps = [{ kind: "asked" as const, text: "", calls: [{ id: "a1", name: "class.open", args: { classId: "C1.3" } }], raw: { provider: "one", message: asked } }, { kind: "results" as const, results: [{ id: "a1", name: "class.open", text: "20h" }] }];
+    const steps = [{ kind: "asked" as const, text: "", calls: [{ id: "a1", name: "class.open", args: { classId: "C1.3" } }], raw: { api: "openai https://one.test/v1", message: asked } }, { kind: "results" as const, results: [{ id: "a1", name: "class.open", text: "20h" }] }];
     expect((await gateway().converse({ text: "x", tools, steps }, OPTS)).calls).toEqual([{ id: "b1", name: "class.open", args: { classId: "C1.4" } }]);
     expect(callsOf("two")[0]!.json.messages.slice(-2)).toEqual([
       { role: "assistant", content: [{ type: "tool_use", id: "a1", name: "class__open", input: { classId: "C1.3" } }] },

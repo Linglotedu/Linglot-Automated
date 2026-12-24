@@ -270,9 +270,9 @@ export type PackDef<S = unknown> = {
     notebook?(services: S): NotebookPort;
     /**
      * The first pages of a file somebody sent (PDF, Word, a scan…), as picture files under the media folder, and how many pages it has;
-     * `problem`: why there are none, in Vietnamese.
+     * `problem`: why there are none, in Vietnamese; `book`: it has too many, so none was opened.
      */
-    pages?: (file: { path: string; mime: string }, now: Date) => Promise<{ images: string[]; pages: number; problem?: string }>;
+    pages?: (file: { path: string; mime: string }, now: Date) => Promise<{ images: string[]; pages: number; problem?: string; book?: boolean }>;
     /** The feature that answers families: while it only drafts, nothing he says in a family's group goes out. */
     familyFeature?: string;
     /** Why a reply to a family states something the tools did not return, or undefined when it may be sent. */

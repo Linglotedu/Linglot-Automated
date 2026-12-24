@@ -17,7 +17,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "late-notify.md")));
 
 /**
- * Understands (the model reads them) what teachers write about absent and late students in GV LINGLOT ONLINE (never writes there) and tells the absent or late child at once, in their
+ * Understands (the model reads them) what teachers write about absent and late students in GV LINGLOT ONLINE (and writes nothing there) and tells the absent or late child at once, in their
  * own private group, with today's room link. Stops when the child joins; a reason from the family, or 10 minutes of silence, goes to the
  * class's teacher group; a name it is not sure of is asked there, never guessed.
  */
@@ -26,8 +26,8 @@ export const lateStudents = defineFeature({
   version: "1.0.0",
   title: { vi: "Nhắc học sinh vắng, vào muộn", en: "Late and absent students" },
   description: {
-    vi: "Giáo viên báo em vắng hoặc vào muộn trong nhóm GV LINGLOT ONLINE hoặc nhóm giáo viên của lớp (ví dụ \"B2.11 vắng Minh ạ\") thì Linglot nhắn ngay vào nhóm riêng của em đó, kèm link học hôm nay. Linglot chỉ đọc nhóm GV LINGLOT ONLINE, không bao giờ viết vào đó. Em có phép hoặc đã vào rồi thì không nhắn. Em hoặc gia đình trả lời lý do, hoặc 10 phút không ai trả lời, thì Linglot báo nhóm giáo viên của lớp. Tên không chắc (hai bạn cùng tên, hoặc không thấy trong lớp) thì hỏi nhóm giáo viên, không đoán. Trước giờ học 15 phút, Linglot báo nhóm giáo viên những bạn đã xin nghỉ. Chỉ nhắn nhóm riêng đã bật.",
-    en: "When a teacher reports a student absent or late in GV LINGLOT ONLINE or in the class's teacher group (for example \"B2.11 vắng Minh ạ\"), Linglot writes at once in that student's private group with today's lesson link. It only reads GV LINGLOT ONLINE and never writes there. A student with leave, or one who has joined, is not written to. If the student or family answers with a reason, or nobody answers in 10 minutes, Linglot tells the class's teacher group. A name it is not sure of (two students with the same name, or none in the class) is asked in the teacher group, never guessed. 15 minutes before a lesson it tells the teacher group who asked to be away. It writes only to private groups that are switched on.",
+    vi: "Giáo viên báo em vắng hoặc vào muộn trong nhóm GV LINGLOT ONLINE hoặc nhóm giáo viên của lớp (ví dụ \"B2.11 vắng Minh ạ\") thì Linglot nhắn ngay vào nhóm riêng của em đó, kèm link học hôm nay. Linglot chỉ đọc nhóm GV LINGLOT ONLINE, không bao giờ viết vào đó. Em có phép hoặc đã vào rồi thì không nhắn. Em hoặc gia đình trả lời lý do, hoặc 10 phút không ai trả lời, thì Linglot báo nhóm giáo viên của lớp; trả lời sau đó vẫn được chuyển. Tên không chắc (hai bạn cùng tên, hoặc không thấy trong lớp) thì hỏi nhóm giáo viên, không đoán. Trước giờ học 15 phút, Linglot báo nhóm giáo viên những bạn đã xin nghỉ. Chỉ nhắn nhóm riêng đã bật.",
+    en: "When a teacher reports a student absent or late in GV LINGLOT ONLINE or in the class's teacher group (for example \"B2.11 vắng Minh ạ\"), Linglot writes at once in that student's private group with today's lesson link. It only reads GV LINGLOT ONLINE and never writes there. A student with leave, or one who has joined, is not written to. If the student or family answers with a reason, or nobody answers in 10 minutes, Linglot tells the class's teacher group; a later answer is passed on too. A name it is not sure of (two students with the same name, or none in the class) is asked in the teacher group, never guessed. 15 minutes before a lesson it tells the teacher group who asked to be away. It writes only to private groups that are switched on.",
   },
   source: ["BS-1"],
   defaultMode: "shadow",

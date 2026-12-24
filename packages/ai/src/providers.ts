@@ -46,6 +46,8 @@ async function request(fetchImpl: typeof fetch, name: string, url: string, init:
 }
 
 const base = (p: ProviderConfig): string => p.baseUrl.replace(/\/$/, "");
+/** The models behind one address take each other's messages: another one there can go on with a talk. */
+export const apiOf = (p: ProviderConfig): string => `${p.type} ${base(p)}`;
 
 function openAiContent(t: Turn): unknown {
   if (!t.images?.length) return t.text;
@@ -80,20 +82,20 @@ function argsFrom(v: unknown): Record<string, unknown> {
   return typeof x === "object" && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : {};
 }
 
-function openAiSteps(provider: string, steps: readonly AiStep[]): unknown[] {
+function openAiSteps(api: string, steps: readonly AiStep[]): unknown[] {
   return steps.flatMap((s): unknown[] => {
     if (s.kind === "note") return [{ role: "user", content: s.text }];
     if (s.kind === "results") return s.results.map((r) => ({ role: "tool", tool_call_id: r.id, content: r.text }));
-    if (s.raw?.provider === provider) return [s.raw.message];
+    if (s.raw?.api === api) return [s.raw.message];
     return [{ role: "assistant", content: s.text, ...(s.calls.length > 0 ? { tool_calls: s.calls.map((c) => ({ id: c.id, type: "function", function: { name: sent(c.name), arguments: JSON.stringify(c.args) } })) } : {}) }];
   });
 }
 
-function anthropicSteps(provider: string, steps: readonly AiStep[]): unknown[] {
+function anthropicSteps(api: string, steps: readonly AiStep[]): unknown[] {
   return steps.map((s): unknown => {
     if (s.kind === "note") return { role: "user", content: s.text };
     if (s.kind === "results") return { role: "user", content: s.results.map((r) => ({ type: "tool_result", tool_use_id: r.id, content: r.text })) };
-    if (s.raw?.provider === provider) return s.raw.message;
+    if (s.raw?.api === api) return s.raw.message;
     return { role: "assistant", content: [...(s.text !== "" ? [{ type: "text", text: s.text }] : []), ...s.calls.map((c) => ({ type: "tool_use", id: c.id, name: sent(c.name), input: c.args }))] };
   });
 }
@@ -116,7 +118,7 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
         max_tokens: s.maxTokens,
         temperature: s.temperature,
         ...(system ? { system: cacheable ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : system } : {}),
-        messages: [...turns.map((t) => ({ role: t.role, content: anthropicContent(t) })), ...anthropicSteps(p.name, s.steps ?? [])],
+        messages: [...turns.map((t) => ({ role: t.role, content: anthropicContent(t) })), ...anthropicSteps(apiOf(p), s.steps ?? [])],
         ...(tools?.length ? { tools } : {}),
         ...p.extra,
       },
@@ -141,7 +143,7 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
     headers: key ? { authorization: `Bearer ${key}` } : {},
     body: {
       model: p.model,
-      messages: [...(system ? [{ role: "system", content: system }] : []), ...turns.map((t) => ({ role: t.role, content: openAiContent(t) })), ...openAiSteps(p.name, s.steps ?? [])],
+      messages: [...(system ? [{ role: "system", content: system }] : []), ...turns.map((t) => ({ role: t.role, content: openAiContent(t) })), ...openAiSteps(apiOf(p), s.steps ?? [])],
       ...(s.tools?.length ? { tools: s.tools.map((t) => ({ type: "function", function: { name: sent(t.name), description: t.description, parameters: t.parameters } })) } : {}),
       max_tokens: s.maxTokens,
       temperature: s.temperature,

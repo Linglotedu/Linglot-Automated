@@ -89,7 +89,7 @@ export async function keyOrBook(ctx: Ctx, bookId: string, page: number): Promise
   return ctx.pack.keys.forPage(bookId, page);
 }
 
-/** A book that was just sent is still being looked through, or the AI did not answer: the teachers are not troubled before this long. */
+/** The AI did not answer: the teachers are not troubled before this long. */
 const WAIT_FOR_BOOK_MS = 30 * 60_000;
 
 /**
@@ -102,15 +102,13 @@ export async function fromBooks(ctx: Ctx): Promise<ReadonlySet<string>> {
   const { library } = ctx.pack;
   for (const r of ctx.db.prepare("SELECT book_id, page, class_id, first_at FROM f_answer_keys_missing WHERE asked_at IS NULL ORDER BY book_id, page").all() as (MissingRow & { first_at: string })[]) {
     if (settled(ctx, r.book_id, r.page) || library.ready(r.book_id).length === 0) continue;
-    const later = (): void => void (ctx.clock.now().getTime() - Date.parse(r.first_at) < WAIT_FOR_BOOK_MS && wait.add(pageKey(r)));
     const q = library.questionPages(r.book_id, [r.page]).find((p) => p.workbook);
     try {
-      if (q !== undefined && (await printedKeyOf(ctx, q, FEATURE_ID)) !== undefined) continue;
-      if (!library.looked(r.book_id)) later();
+      if (q !== undefined) await printedKeyOf(ctx, q, FEATURE_ID);
     } catch (err) {
       if (isBudgetError(err)) return wait;
       ctx.log.warn({ err: msgOf(err), page: r.page }, "the printed answers of a page were not copied");
-      later();
+      if (ctx.clock.now().getTime() - Date.parse(r.first_at) < WAIT_FOR_BOOK_MS) wait.add(pageKey(r));
     }
   }
   return wait;

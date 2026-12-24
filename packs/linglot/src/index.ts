@@ -145,3 +145,4 @@ export const pack = createLinglotPack();
 
 export default pack;
 export { samplePdf } from "./media/pages.js";
+export { BOOK_FILE, loadPreparedBook } from "./domain/prepared-book.js";

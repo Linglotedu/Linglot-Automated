@@ -25,11 +25,14 @@ function toDate(ts: unknown): Date {
   return Number.isFinite(n) && n > 0 ? new Date(n) : new Date(0);
 }
 
+/** The words typed with a photo: Zalo gives them as its title. A file's title is its name. */
+const captionOf = (content: unknown): string | undefined => (isRec(content) ? (str(content.title) ?? str(content.description)) : undefined);
+
 function attachmentOf(msgId: string, msgType: string, content: unknown): AttachmentRef[] {
   const kind = ATTACHMENT_KIND[msgType];
   if (kind === undefined || !isRec(content)) return [];
   const url = str(content.href);
-  const name = str(content.title);
+  const name = kind === "photo" ? undefined : str(content.title);
   let size: number | undefined;
   if (typeof content.params === "string") {
     try {
@@ -88,7 +91,8 @@ function quoteOf(q: Rec, threadId: string): IncomingEvent["quote"] {
       said = said === "" || card.includes(said) ? card || said : `${said} ${card}`;
     }
     const url = isRec(a) ? (str(a.href) ?? str(a.oriUrl) ?? str(a.normalUrl)) : undefined;
-    const title = isRec(a) ? str(a.title) : undefined;
+    if (kind === "photo" && said === "") said = captionOf(a) ?? "";
+    const title = isRec(a) && kind === "file" ? str(a.title) : undefined;
     if (kind !== undefined) attachments = [{ kind, refId: `quote:${threadId}:${msgId}`, ...(url ? { url } : {}), ...(title ? { name: title } : {}) }];
   }
   return {
@@ -123,7 +127,8 @@ function normalizeMessage(msg: Rec, data: Rec, ownId: string, opts: NormalizeOpt
   if (typeof data.content !== "string" && !isRec(data.content)) return null;
   const threadKind: ThreadKind = msg.type === 1 ? "group" : "user";
   const fromSelf = msg.isSelf === true || str(data.uidFrom) === ownId;
-  const text = typeof data.content === "string" ? data.content : ATTACHMENT_KIND[msgType] === "link" ? linkText(data.content) : undefined;
+  const kind = ATTACHMENT_KIND[msgType];
+  const text = typeof data.content === "string" ? data.content : kind === "link" ? linkText(data.content) : kind === "photo" ? captionOf(data.content) : undefined;
   const quote = isRec(data.quote) ? quoteOf(data.quote, threadId) : undefined;
   return {
     kind: "message",

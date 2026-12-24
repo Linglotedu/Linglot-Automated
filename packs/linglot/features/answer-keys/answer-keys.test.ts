@@ -5,6 +5,7 @@ import { calls, createTestBot, isTurn, messageOf, type TestBot } from "@linglot/
 import { AnswerKeyStore, ClassBooks } from "../../src/domain/keys.js";
 import { ClassStore, createLinglotPack, type LinglotEvents } from "../../src/index.js";
 import { TeacherTasks } from "../../src/domain/teacher-tasks.js";
+import { samplePdf } from "../../src/media/pages.js";
 import { itemsOfPage, type Ctx } from "./engine.js";
 import { answerKeysMigrations } from "./migrations.js";
 import { NO_KEY } from "./no-key.js";
@@ -450,5 +451,18 @@ describe("answer-keys: photos and files", () => {
     await t.say("bql-1", "bql-1", "xem đáp án trang 6 sách B2", dm);
     await t.flush();
     expect(textsTo(t, "bql-1").at(-1)).toContain("Đáp án trang 6 (Unit 2), sách book-b2-sb:");
+  }, 60_000);
+
+  it("does not read a file of more than ten pages: a whole answer book goes to Trí", async () => {
+    const t = await start();
+    t.bot.services.directory.grantRole("bql-1", "bql");
+    t.channel.addMedia("long", samplePdf(11), "application/pdf");
+    asks(t, "đáp án cả sách B2", "key.add", { book: "B2" });
+    await t.say("bql-1", "bql-1", "đáp án cả sách B2", { ...dm, msgId: "long-1", attachments: [{ kind: "file", refId: "long", url: "https://file.example.test/long.pdf", name: "answers.pdf" }] });
+    await t.flush();
+    await minutes(t, 2);
+    expect(textsTo(t, "bql-1").at(-1)).toMatch(/có 11 trang.*gửi cho Trí/u);
+    expect(t.ai.calls.filter((c) => isKeyRead(c.input))).toEqual([]);
+    expect(openAsks(t)).toBe(0);
   }, 60_000);
 });

@@ -48,6 +48,7 @@ h3 .en { font-size: 0.8em; }
 p { margin: 8px 0; }
 a { color: #0a4f9c; }
 small { font-size: 0.85em; color: var(--muted); }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .flash { padding: 12px 16px; border-left: 5px solid var(--ok); background: var(--ok-bg); border-radius: var(--radius); margin: 0 0 16px; font-weight: 600; }
 .flash.error { border-left-color: var(--bad); background: var(--bad-bg); }
 .panel, .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; margin: 12px 0; }
@@ -238,10 +239,8 @@ export const APP_JS = `(function () {
     if (!file) { say.textContent = f.getAttribute("data-no-file"); return; }
     button.disabled = true;
     say.textContent = f.getAttribute("data-uploading");
-    var said = new URLSearchParams();
-    f.querySelectorAll("input[name]").forEach(function (i) { if (i.name !== "_csrf" && i.type !== "file" && (i.type !== "checkbox" || i.checked)) { said.append(i.name, i.value); } });
-    fetch(f.getAttribute("action") + (said.toString() ? "?" + said.toString() : ""), { method: "POST", headers: { "content-type": "application/octet-stream", "x-csrf": f.querySelector("input[name=_csrf]").value }, body: file })
-      .then(function (r) { return r.text().then(function (t) { if (!r.ok) { throw new Error(t); } location.href = f.getAttribute("data-done") || "/bao-tri#khoi-phuc"; }); })
+    fetch(f.getAttribute("action"), { method: "POST", headers: { "content-type": "application/octet-stream", "x-csrf": f.querySelector("input[name=_csrf]").value }, body: file })
+      .then(function (r) { return r.text().then(function (t) { if (!r.ok) { throw new Error(t); } location.href = "/bao-tri#khoi-phuc"; }); })
       .catch(function (err) { button.disabled = false; say.textContent = (err && err.message) || f.getAttribute("data-failed"); });
   });
 })();

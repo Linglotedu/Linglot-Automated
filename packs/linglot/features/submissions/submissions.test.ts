@@ -257,17 +257,33 @@ describe("submissions: what the work is", () => {
     expect(textsTo(t, PG)).toEqual(["Ảnh bài vừa gửi thầy chưa xem rõ được. Gia đình chụp lại rõ hơn (đủ sáng, thẳng trang) rồi gửi vào đây giúp thầy nhé."]);
   });
 
-  it("keeps the rules' reading when the vision tier fails, never crashing", async () => {
+  it("looks once more when the vision tier fails, then keeps the rules' reading, never crashing", async () => {
     const { t } = await start();
     t.channel.addMedia("p1", "ảnh", "image/png");
     t.ai.failWith(new Error("AI off"));
     await send(t, PG, STUDENT, 1, "", "Screenshot_2.png");
-    await minutes(t, 3);
-    await vi.waitFor(() => expect(t.ai.calls).toHaveLength(1));
+    for (const looks of [1, 2]) {
+      await minutes(t, 3);
+      await vi.waitFor(() => expect(t.ai.calls).toHaveLength(looks));
+    }
+    await minutes(t, 5);
     await t.flush();
+    expect(t.ai.calls).toHaveLength(2);
     expect(subs(t).forWeek(CLASS, WEEK)[0]).toMatchObject({ classifiedBy: "rule" });
     expect(subs(t).forWeek(CLASS, WEEK)[0]?.assignmentId).toBeUndefined();
     expect(textsTo(t, PG)).toEqual([]);
+  });
+
+  it("files the work where the second look sees it when the first one failed", async () => {
+    const { t, k12 } = await start();
+    t.channel.addMedia("p1", "ảnh kết quả", "image/jpeg");
+    t.ai.failWith(new Error("503"));
+    await send(t, PG, STUDENT, 1);
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(t.ai.calls).toHaveLength(1));
+    t.ai.recover().reply(isVision, sorted(["a1", [1], 0.9]));
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(subs(t).forWeek(CLASS, WEEK)[0]).toMatchObject({ assignmentId: k12, classifiedBy: "ai" }));
   });
 
   it("moves the burst when a later photo's caption names the kind", async () => {

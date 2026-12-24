@@ -6,7 +6,7 @@
     "actionId": "5", "msgId": "70000005", "cliMsgId": "80000005", "msgType": "chat.photo",
     "uidFrom": "9003003", "idTo": "5500100", "dName": "Bé Minh Khôi", "ts": "1766019840000",
     "status": 1,
-    "content": { "title": "", "description": "bài tập về nhà", "href": "https://files.example.test/photo/abc.jpg", "thumb": "https://files.example.test/thumb/abc.jpg", "childnumber": 0, "action": "recommened.link", "params": "{\"width\":800,\"height\":600}", "type": "photo" },
+    "content": { "title": "bài tập về nhà", "description": "", "href": "https://files.example.test/photo/abc.jpg", "thumb": "https://files.example.test/thumb/abc.jpg", "childnumber": 0, "action": "recommened.link", "params": "{\"width\":800,\"height\":600}", "type": "photo" },
     "notify": "1", "ttl": 0, "userId": "5500100", "uin": "0", "topOut": "0", "topOutTimeOut": "0", "topOutImprTimeOut": "0",
     "propertyExt": null, "paramsExt": { "countUnread": 1, "containType": 0, "platformType": 1 }, "cmd": 521, "st": 3, "at": 0,
     "realMsgId": "0", "mentions": [], "quote": null

@@ -11,12 +11,12 @@ import type { AdminDeps, AdminLog } from "./deps.js";
 import { html } from "./html.js";
 import { LANG_COOKIE, LANG_PATH, plain, say, sayRich, sayWith, uiLangOf, UI_LANGS, type T, type UiLang } from "./i18n.js";
 import { APP_JS, CSS, formatVn, menuPathOf, renderPage } from "./layout.js";
-import { BOOKS, BUSY, LOGIN, SERVER } from "./strings.js";
+import { BUSY, LOGIN, SERVER } from "./strings.js";
 import { forgotBody, FORGOT_PATH, LOGIN_PATH, loginBody, LOGOUT_PATH, onlyHereBody, PASSWORD_PROBLEM, safeNext } from "./pages/login.js";
 import { LoginLimit, makeSession, passwordProblem, PasswordStore, SESSION_COOKIE, SESSION_MS, sessionKey, sessionValid } from "./password.js";
 import { featuresRoutes } from "./pages/features.js";
 import { maintenanceRoutes, movedPage, movedRoutes } from "./pages/maintenance.js";
-import { BOOK_UPLOAD_PATH, booksRoutes, receiveBook } from "./pages/books.js";
+import { booksRoutes } from "./pages/books.js";
 import { notebookRoutes } from "./pages/notebook.js";
 import { settingsRoutes } from "./pages/settings.js";
 import { needsSetup, SETUP_PATH, setupRoutes } from "./pages/setup.js";
@@ -350,13 +350,6 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
 
     // A fresh install (no control group yet) opens on the setup page instead of the status page.
     if (!moved && method === "GET" && url.pathname === "/" && needsSetup({ deps })) return void (res.writeHead(303, { location: SETUP_PATH }), res.end());
-    if (method === "POST" && url.pathname === BOOK_UPLOAD_PATH && !moved) {
-      if (!safeEqual(firstHeader(req.headers["x-csrf"]), csrf) || !safeEqual(cookies[CSRF_COOKIE], csrf)) return text(res, 403, say1(SERVER.noCsrf));
-      const up = await receiveBook(req, url.searchParams, deps);
-      if (!up.ok) return text(res, up.status, say1(up.message));
-      flashes.push({ text: BOOKS.received });
-      return text(res, 200, "ok\n");
-    }
     let page = moved ? movedRoutes[url.pathname] : ROUTES[url.pathname];
     if (moved && !page) {
       if (method === "POST") return text(res, 409, say1(SERVER.moved));

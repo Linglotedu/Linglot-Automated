@@ -26,4 +26,21 @@ describe("the piece of work a message is about", () => {
     m.hear(photo(3, 65));
     expect(piece(m, photo(3, 65))).toEqual(["p2", "p3"]);
   });
+
+  it("a colleague's question is about what somebody else showed for an hour; a piece to mark is found for longer", () => {
+    const m = new ThreadMemory();
+    m.hear(photo(1, 0));
+    const asks = (s: number): IncomingEvent => ({ ...photo(9, s), senderId: "khac", attachments: [] });
+    const seen = (s: number): string[] => m.photosFor(asks(s), true).map((r) => r.refId);
+    expect(seen(50 * 60)).toEqual(["p1"]);
+    expect(seen(70 * 60)).toEqual([]);
+    expect(piece(m, asks(70 * 60))).toEqual(["p1"]);
+  });
+
+  it("words sent with a photo are read with it, also where the archive kept the words alone", () => {
+    const m = new ThreadMemory();
+    m.hear(photo(1, 0, "bài của An đây"));
+    const stored = { msgId: "m1", threadId: "g", kind: "message", direction: "in", senderId: "co", senderName: "Cô", text: "bài của An đây", at: at(0) } as unknown as Parameters<ThreadMemory["history"]>[1][number];
+    expect(m.history("g", [stored], "x").map((l) => l.text)).toEqual(["bài của An đây [1 ảnh]"]);
+  });
 });

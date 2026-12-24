@@ -170,8 +170,8 @@ export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }
     if ("said" in one) return one.said;
     const only = one.group;
     const rec = recognizeGroup(only.name, namesOf(ctx));
-    // The centre-wide staff group (GV LINGLOT ONLINE) belongs to no class. Its name is enough for Vinh to read it. The send gate
-    // never lets anything be written there, confirmed or not.
+    // The centre-wide staff group (GV LINGLOT ONLINE) belongs to no class. Its name is enough for Vinh to read it. By himself
+    // he writes nothing there (`STAFF_GROUP_WRITERS`, the send gate).
     if (rec.kind === "staff" || (only.kind === "staff" && only.classId === undefined)) {
       if (!(byPerson(only) && only.kind === "staff")) {
         settleAs(ctx, only.zaloId, { kind: "staff" }, `xác nhận nhóm giáo viên chung, theo ${by}`, by);
@@ -179,8 +179,8 @@ export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }
         recheckDoubtful(ctx);
       }
       return {
-        vi: `Dạ {{me}} ghi nhận nhóm “${only.name}” là nhóm giáo viên chung của trung tâm ạ. {{Me}} chỉ đọc tin báo học sinh vắng, vào muộn trong đó, không bao giờ nhắn vào nhóm.`,
-        en: `Done: “${only.name}” is the centre-wide staff group. I only read the absence and lateness lines in it and never write there.`,
+        vi: `Dạ {{me}} ghi nhận nhóm “${only.name}” là nhóm giáo viên chung của trung tâm ạ. {{Me}} chỉ đọc tin báo học sinh vắng, vào muộn trong đó, không tự nhắn gì vào nhóm.`,
+        en: `Done: “${only.name}” is the centre-wide staff group. I only read the absence and lateness lines in it and write nothing there by myself.`,
       };
     }
     classId = rec.classId ?? only.classId;

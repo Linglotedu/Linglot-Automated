@@ -6,7 +6,7 @@ import {
   Alerts, Archive, Asks, Broadcasts, CatchUp, CommandBus, ConnectionLog, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, MediaStore, migrate, MigrationError, ModeRegistry, Limiter, classOpen, startReach, startState,
   openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, ActionNames, IntentLog, Conversation, capabilitySheet, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
-  TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, ZOOM_ATTENDANCE, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
+  TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, FROM_DASHBOARD, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type SignInState, type MachineConfig, type MaintenanceSettings, type Mode, type OutgoingMessage, type PackDef, type Platform, type SentRef
@@ -197,7 +197,7 @@ function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Chann
 }
 
 /** Outbox senders that belong to the core, not to a feature (pipeline replies, asks). */
-const CORE_SENDERS = new Set(["core-pipeline", "core-ask", "core-admin"]);
+const CORE_SENDERS = new Set(["core-pipeline", "core-ask", FROM_DASHBOARD]);
 const TAKEOVER_TITLE_VI = "Zalo của bot đã dừng: tài khoản đang được dùng ở nơi khác";
 const TAKEOVER_DETAIL_VI =
   "Tài khoản Zalo của bot bị một phiên khác (máy hoặc trình duyệt khác) chiếm hai lần trong 10 phút, nên bot ngừng kết nối để tài khoản không bị khoá. " +
@@ -440,8 +440,8 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const dispatcher = new Dispatcher({
       outbox, limiter, channel, directory, archive, bus: events, settings, clock, random, pinned, logger, link,
       allowedThreads: () => allowList,
-      // The approval of a main-group post was checked when it was queued.
-      refusalOf: (m) => refusalOf(m, m.feature === ZOOM_ATTENDANCE ? ZOOM_ATTENDANCE : "queued", { directory, pinned }),
+      // The approval of a main-group post was checked when it was queued; the staff group goes by the feature again.
+      refusalOf: (m) => refusalOf(m, m.feature, { directory, pinned }),
     });
     dispatcherRef = dispatcher;
     const broadcasts = new Broadcasts(db, { outbox, clock, settings, random, logger });
@@ -587,7 +587,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
             ? `Em ĐÃ được cho bắt đầu làm thật${where}: ${reach.main} nhóm chính, ${reach.teachers} nhóm giáo viên, ${reach.families} nhóm riêng.${start.drafting.length > 0 ? " Vài việc vẫn mới soạn nháp." : ""}`
             : `Em CHƯA được cho bắt đầu: việc tự nhắn cho lớp, thầy cô và gia đình mới soạn nháp. Quản lý nhắn “Vinh bắt đầu đi” (hoặc “bắt đầu với lớp … trước”) là em làm thật; ngoài câu đó không cần duyệt hay báo từng nhà, từng nhóm.`,
           ...(off > 0 ? [`${off} nhóm riêng em không nhắn vì quản lý bảo ngừng; “nhắn lại nhà … lớp …” là em nhắn lại.`] : []),
-          "Nhóm chính của lớp: em tự nhắc lịch học trước 30 phút và đăng bảng thống kê thứ Sáu, thứ Hai; tin khác thì người nhờ gửi duyệt một lần. Nhóm GV LINGLOT ONLINE: em chỉ đọc.",
+          "Nhóm chính của lớp: em tự nhắc lịch học trước 30 phút và đăng bảng thống kê thứ Sáu, thứ Hai; tin khác thì người nhờ gửi duyệt một lần. Nhóm GV LINGLOT ONLINE: em chỉ đọc; ban quản lý muốn đăng gì vào đó thì gửi từ Bảng điều khiển, trang Zalo.",
           ...packState(),
         ] } : {}),
       });

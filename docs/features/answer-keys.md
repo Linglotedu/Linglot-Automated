@@ -1,7 +1,7 @@
 # Đáp án để chấm bài / Answer keys (answer-keys)
 
-Lưu đáp án Workbook để [grading](grading.md) chấm, và giữ sách của trung tâm. Đáp án theo sách, Unit, trang, bài; các lớp cùng sách
-dùng chung; không bao giờ gửi cho học sinh hay phụ huynh.
+Lưu đáp án Workbook để [grading](grading.md) chấm, và biết lớp nào dùng sách nào. Đáp án theo sách, Unit, trang, bài; các lớp cùng
+sách dùng chung; không bao giờ gửi cho học sinh hay phụ huynh.
 
 Quy định: BS-1 (Workbook, Đáp án), Điều 11.3, 14.3.
 
@@ -20,8 +20,8 @@ Quy định: BS-1 (Workbook, Đáp án), Điều 11.3, 14.3.
 
 - Đáp án gõ tay, sửa câu ghi ngay; đọc từ ảnh, tệp thì chờ người gửi đồng ý (24 giờ).
 - "Không có đáp án" thì Vinh tự giải; "chưa có" thì chờ. Đáp án thật gửi sau thay bản tự giải.
-- **Sách mới và cả quyển đáp án thì gửi cho Tri**, không gửi cho Vinh: Tri chuẩn bị, kiểm tra rồi nạp. Bản đang chạy vẫn nhận nếu có
-  người gửi; phần đó sẽ bỏ ([cải tiến, mục 1](../improvements.md#1-books-are-prepared-by-hand)).
+- **Sách mới và cả quyển đáp án thì gửi cho Tri**, không gửi cho Vinh: Tri chuẩn bị, kiểm tra rồi [nạp](../server.md#adding-a-book).
+  Gửi cho Vinh thì Vinh chỉ nói vậy, không mở: tệp đáp án quá 10 trang, tệp khác quá 40 trang.
 - Trang có đáp án trong sách đã nạp thì dùng luôn, không hỏi.
 - Trang **Sách** (`/sach`) trên Bảng điều khiển: chọn sách cho lớp, xem đáp án.
 - Ảnh mờ, lệch số trang: hỏi lại, không lưu.
@@ -32,4 +32,4 @@ Quy định: BS-1 (Workbook, Đáp án), Điều 11.3, 14.3.
 |---|---|---|
 | `books` | trống | Sách theo lớp hoặc trình độ (chỉ xem); đã ghi ở đây thì không đổi được bằng lời |
 | `photoMinutes` | 10 | Ảnh gửi trước câu "đáp án …" bao lâu vẫn đọc |
-| `maxFilePages` | 200 | Số trang tối đa đọc của một tệp |
+| `maxFilePages` | 10 | Số trang tối đa của một tệp đáp án |

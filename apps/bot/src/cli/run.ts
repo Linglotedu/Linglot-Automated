@@ -8,6 +8,7 @@ import { doctor } from "./doctor.js";
 import type { CliEnv } from "./env.js";
 import { features } from "./features.js";
 import { gradingEval } from "./grading-eval.js";
+import { loadBook } from "./load-book.js";
 import { migrateCommand } from "./migrate.js";
 import { selfTestCommand } from "./self-test.js";
 import { settings } from "./settings.js";
@@ -16,7 +17,7 @@ import { start } from "./start.js";
 import { talk } from "./talk.js";
 
 const COMMANDS: Record<string, Command> = {
-  start, admin: adminCommand, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate, settings, "grading-eval": gradingEval, talk,
+  start, admin: adminCommand, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate, settings, "grading-eval": gradingEval, "load-book": loadBook, talk,
 };
 
 export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
@@ -31,6 +32,7 @@ export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
   simulate                                                        mô phỏng một ngày của cả bot trên kênh giả
   simulate --pilot                                                mô phỏng tuần thử của một lớp trên kênh giả
   grading-eval --folder <thư mục>                                 chạy bộ chấm thử, ghi kết quả từng trình độ (tốn phí AI)
+  load-book <thư mục>                                             nạp một quyển sách đã chuẩn bị sẵn (book.json và ảnh các trang), không dùng AI
   talk --file <kịch bản.json> [--live | --print-prompt]           nói chuyện thử với Vinh theo kịch bản, không gửi gì (--live: AI thật, tối đa 20 lượt; --print-prompt: ghi nguyên văn lời nhắc ra tệp, không gọi AI)
   settings reset <phạm vi.đường dẫn> [--class <lớp>]              bỏ giá trị riêng của một cài đặt (cho Tri)
   admin set-password                                              đặt mật khẩu Bảng điều khiển (gõ trên máy này)

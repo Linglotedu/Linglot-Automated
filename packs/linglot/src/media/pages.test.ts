@@ -235,6 +235,12 @@ describe("pagesOf: PDFs", () => {
     expect(last.error.vi).toContain("11 trang");
   });
 
+  it("counts a book and opens none of it, however many pages were asked for", async () => {
+    const path = await save("book.pdf", samplePdf(41));
+    const got = await pagesOf([{ path, mime: "application/pdf" }], { outDir: join(dir, "out"), maxPdfPages: 3 });
+    expect(got).toEqual([{ error: expect.objectContaining({ code: "book", index: 1, pages: 41 }) as unknown, from: { mediaPath: path } }]);
+  });
+
   it("names a corrupt PDF", async () => {
     const path = await save("broken.pdf", Buffer.from("%PDF-1.4\nnothing here"));
     const got = await pagesOf([{ path, mime: "application/pdf" }], { outDir: join(dir, "out") });

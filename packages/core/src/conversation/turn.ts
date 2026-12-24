@@ -55,7 +55,9 @@ export type TurnInput = {
   attached?: string;
   /** Local files of the photos the message is about. */
   images: string[];
-  /** Photos that could not be fetched. */
+  /** What there is to say about the files the message is about: how much of each he sees, or why he does not open it. */
+  files?: string[];
+  /** Photos that could not be fetched or looked at. */
   lostPhotos?: number;
   quoted?: string;
   /** He may not stay silent: a tag, a reply to him, a direct message, a follow-up from staff. */
@@ -172,7 +174,7 @@ const resultText = (r: Result): string =>
   `(${r.status}):\n«${r.text}»${r.images !== undefined ? `\n(${r.images.length} ảnh kết quả được gửi kèm ngay câu trả lời này.)` : ""}${r.data !== undefined ? `\nDữ liệu: ${cut(JSON.stringify(r.data), RESULT_CHARS)}` : ""}`;
 
 /** What he starts from: stable context first (rules, notes, open records, history) and volatile timestamp/message last for prefix caching. */
-function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes: readonly string[]): string {
+function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes: readonly string[], sent: boolean): string {
   const history = i.history.map((l) => `[${clockOf(l.at)}] ${l.mine ? i.self : i.nameOf(l)}: ${cut(l.text.replace(/\s*\n\s*/gu, " / "), 600)}`);
   return [
     ...(i.familyRules?.length ? [`QUẢN LÝ DẶN EM KHI NHẮN VỚI GIA ĐÌNH (làm theo, đừng kể lại):\n${i.familyRules.map((x) => `- ${x}`).join("\n")}`] : []),
@@ -184,8 +186,10 @@ function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes:
     ...(i.quoted !== undefined ? [`ĐANG TRẢ LỜI (QUOTE) TIN NÀY ${cut(i.quoted, 1700)}`] : []),
     ...(i.taken !== undefined ? [`VIỆC NÀY ĐÃ CÓ PHẦN KHÁC CỦA HỆ THỐNG LO${i.taken.length > 0 ? `, vừa nhắn: ${cut(i.taken.join(" / "), 800)}` : ", sẽ tự trả lời ở đây sau ít phút"}. Đừng làm lại hay nói lại. Chỉ trả lời nếu tin mới còn ý khác chưa ai trả lời; không thì im lặng (stay_silent).`] : []),
     `${NEW_MESSAGE}:\n${[i.text, i.attached ?? ""].filter((x) => x !== "").join(" ")}`,
-    ...(i.images.length > 0 ? [`(Kèm ${i.images.length} ảnh để em xem.)`] : []),
-    ...((i.lostPhotos ?? 0) > 0 ? [`(Có ${i.lostPhotos} ảnh em không tải về được: nói thật và nhờ gửi lại.)`] : []),
+    ...(i.images.length === 0 ? [] : [sent
+      ? `(Kèm ${i.images.length} ảnh để em xem. Chỗ gạch xóa, không đọc rõ thì nói là không đọc được, đừng đoán.)`
+      : `(Kèm ${i.images.length} ảnh, em đã xem.)`]),
+    ...((i.lostPhotos ?? 0) > 0 ? [`(Có ${i.lostPhotos} ảnh em không mở được: nói thật và nhờ gửi lại.)`] : []),
     ...notes.map((n) => `LƯU Ý: ${n}`),
   ].join("\n\n");
 }
@@ -223,7 +227,7 @@ export class Conversation {
     const ran = new Set<string>();
     const steps: AiStep[] = [];
     let shown: Tool[] = toolsFor(i.tools, [[i.text, i.quoted ?? ""].join(" "), i.history.slice(-4).map((l) => l.text).join(" ")], this.d.skills);
-    const first: string[] = [...guidesFor(shown, this.d.skills), ...(i.note !== undefined ? [i.note] : []), ...(i.offered !== undefined ? [offeredNote(i.offered)] : [])];
+    const first: string[] = [...guidesFor(shown, this.d.skills), ...(i.files ?? []), ...(i.note !== undefined ? [i.note] : []), ...(i.offered !== undefined ? [offeredNote(i.offered)] : [])];
     let refused = false;
     let rephrased = false;
     for (let round = 0; ; round++) {
@@ -234,7 +238,11 @@ export class Conversation {
         const why = errorKind(err);
         this.d.log[why === "failed" ? "warn" : "info"]({ err: err instanceof Error ? err.name : "Error" }, "conversation: the AI gave no answer");
         // What a tool already found is still worth saying in its own plain words.
-        return results.some((r) => r.status === "done" && r.open !== true) ? this.plain(i, results, used) : { kind: "failed", why };
+        if (results.some((r) => r.status === "done" && r.open !== true)) return this.plain(i, results, used);
+        if (why !== "failed" || i.images.length === 0) return { kind: "failed", why };
+        // Nobody could look at the pictures: he goes on without them and says so.
+        i = { ...i, images: [], lostPhotos: (i.lostPhotos ?? 0) + i.images.length };
+        continue;
       }
       const offered = i.offered;
       if (offered !== undefined && (answer.agreed || answer.asked.some((a) => sameCall(a, offered)))) return { kind: "agreed" };
@@ -421,11 +429,13 @@ export class Conversation {
   private async ask(turn: TurnInput, shown: readonly Tool[], results: readonly Result[], first: readonly string[], steps: AiStep[]): Promise<Step> {
     // A tool looked at the pages and says what is on them: they are not sent (and paid for) again.
     const i = results.some((r) => r.images !== undefined) ? { ...turn, images: [] } : turn;
+    const sent = i.images.length > 0;
     const input = {
-      text: situationOf(turn, this.d.clock.now(), results, first), system: `EM LÀM ĐƯỢC GÌ:\n${i.sheet}`, ...(i.images.length > 0 ? { images: i.images } : {}),
+      text: situationOf(turn, this.d.clock.now(), results, first, sent), system: `EM LÀM ĐƯỢC GÌ:\n${i.sheet}`, ...(sent ? { images: i.images } : {}),
       tools: aiTools(shown, { all: i.tools.length, maySilent: !i.mustAnswer, mayLike: i.audience !== "staff" && i.note === undefined, offered: i.offered !== undefined, skills: i.tools.length > shown.length ? skillsOf(i.tools, this.d.skills) : [] }), steps,
     };
-    // One model from the first step to the last; low reasoning keeps chat fast and cheap while picking tools reliably.
+    // One model from the first step to the last, also when a tool looked at the pages: given what the good one saw in words, the
+    // cheap one answered wrongly. Low reasoning keeps chat fast and cheap while picking tools reliably.
     const opts = { tier: turn.images.length > 0 ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "low" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
     const once = async (): Promise<AiAnswer> => {
       const ms = this.d.timeoutMs();

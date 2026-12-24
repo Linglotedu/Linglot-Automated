@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { FeatureCtx } from "@linglot/core";
 import type { PrintedKey, QuestionPage } from "../domain/library.js";
+import { BY_BOOK } from "../domain/keys.js";
 import { distinctExercises, normalizeLabel, type ExtractedAnswer, type KeyItem } from "../domain/scoring.js";
 import type { LinglotServices } from "../services.js";
 
@@ -11,8 +12,6 @@ import type { LinglotServices } from "../services.js";
 type Ctx = FeatureCtx<LinglotServices>;
 
 const PROMPT = "book-key";
-/** Who made such a key: nobody approved it, the book did. */
-const BY_BOOK = "library";
 
 const keySchema = z.object({
   exercises: z
@@ -42,7 +41,6 @@ export async function printedKeyOf(ctx: Ctx, q: QuestionPage, feature: string): 
   if (key === undefined) {
     const sheets = library.answerSheets(q);
     const [first] = sheets;
-    // Not kept as "none" while the books are still being looked through.
     if (first === undefined) return undefined;
     const list = sheets.map((s, i) => `${i + 2}: ${s.title}`).join("; ");
     const got = await ctx.ai.extract(

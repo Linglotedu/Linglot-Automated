@@ -10,9 +10,10 @@ import { askedPages, onMissing } from "./ask.js";
 import { FEATURE_ID, isBudgetError, isPhotoOrFile, keyList, labelKey, mayAddKeys, mayKeyBook, modeOf, readSheet, sectionsOf, setUnit, settingsOf, staffGroup, sweepPhotos, yesWord, type Ctx, type KeyPage, type Photo } from "./engine.js";
 
 /**
- * Keys sent as a file (a whole key book) or as photos in a teacher group that was asked for them. Every sheet is read once by the
- * vision tier; each answer goes to the workbook page printed beside it, with its unit. The sender says yes once, for the whole
- * file. A page that already has a key keeps it, and an answer whose page cannot be told is named, never guessed.
+ * Keys sent as a short file (`maxFilePages`; a whole answer book is prepared by hand, `src/domain/prepared-book.ts`) or as photos in a
+ * teacher group that was asked for them. Every sheet is read once by the vision tier; each answer goes to the workbook page printed
+ * beside it, with its unit. The sender says yes once, for the whole file. A page that already has a key keeps it, and an answer whose
+ * page cannot be told is named, never guessed.
  */
 
 export const FILE_ACTION = "key.file.save";
@@ -23,7 +24,6 @@ const SHEETS_PER_TICK = 10;
 const MAX_TRIES = 3;
 /** A class whose book nobody names in this time: its photos are let go. */
 const WAIT_FOR_BOOK_MS = 3 * 86_400_000;
-const PDF_TIMEOUT_MS = 10 * 60_000;
 
 type FileRow = {
   id: string;
@@ -115,7 +115,7 @@ function say(ctx: Ctx, f: FileRow, b: Bi, what: string): void {
   ctx.send({ threadId: f.thread_id, threadKind: group ? "group" : "user", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:file:${what}:${f.id}`, priority: 1 });
 }
 
-/** Makes the sheets of the file: each photo one, a PDF one per page. The file waits while the class's book is not known. */
+/** Makes the sheets of the file: each photo one, a PDF one per page, a PDF that is too long none. The file waits while the class's book is not known. */
 async function open(ctx: Ctx, f: FileRow): Promise<void> {
   const ids = JSON.parse(f.msg_ids_json) as string[];
   const used = ctx.db.prepare("SELECT 1 FROM f_answer_keys_photos WHERE msg_id = ? AND used_at IS NOT NULL");
@@ -131,6 +131,7 @@ async function open(ctx: Ctx, f: FileRow): Promise<void> {
   const now = ctx.clock.now().toISOString();
   for (const id of ids) ctx.db.prepare("UPDATE f_answer_keys_photos SET used_at = ? WHERE msg_id = ? AND used_at IS NULL").run(now, id);
   const put = ctx.db.prepare("INSERT OR IGNORE INTO f_answer_keys_sheets (file_id, idx, path, state) VALUES (?, ?, ?, ?)");
+  const most = settingsOf(ctx).maxFilePages;
   let idx = 0;
   for (const att of JSON.parse(f.attachments_json) as AttachmentRef[]) {
     let file;
@@ -141,10 +142,10 @@ async function open(ctx: Ctx, f: FileRow): Promise<void> {
       put.run(f.id, idx++, null, "unread");
       continue;
     }
-    const made = await pagesOf([{ path: file.path, mime: file.mime }], { outDir: join(dirname(file.path), "key-pages", f.id), maxPdfPages: settingsOf(ctx).maxFilePages, pdfTimeoutMs: PDF_TIMEOUT_MS });
+    const made = await pagesOf([{ path: file.path, mime: file.mime }], { outDir: join(dirname(file.path), "key-pages", f.id), maxPdfPages: most, bookFrom: most });
     for (const r of made) {
       if (isPage(r)) put.run(f.id, idx++, r.path, "new");
-      else if (r.error.code === "pdf-too-long") ctx.db.prepare("UPDATE f_answer_keys_files SET too_long = ? WHERE id = ?").run(r.error.pages ?? 0, f.id);
+      else if (r.error.code === "book" || r.error.code === "pdf-too-long") ctx.db.prepare("UPDATE f_answer_keys_files SET too_long = ? WHERE id = ?").run(r.error.pages ?? 0, f.id);
       else put.run(f.id, idx++, null, "unread");
     }
   }
@@ -230,7 +231,7 @@ function placeAnswers(ctx: Ctx, f: FileRow): Placed {
 const span = (xs: readonly number[]): string => (xs.length <= 12 ? xs.join(", ") : `${xs[0]}–${xs.at(-1)}`);
 
 /** What the sender approves: a short key is shown whole, a book by its count, its pages and one example. */
-function summary(bookId: string, p: Placed, tooLong: number, max: number, group: string | undefined): Bi {
+function summary(bookId: string, p: Placed, tooLong: number, group: string | undefined): Bi {
   const vi: string[] = [];
   const en: string[] = [];
   const first = p.pages[0];
@@ -265,8 +266,8 @@ function summary(bookId: string, p: Placed, tooLong: number, max: number, group:
     en.push(`Items I could not read: ${list}${more > 0 ? ` and ${more} more` : ""}.`);
   }
   if (tooLong > 0) {
-    vi.push(`Tệp có ${tooLong} trang, {{me}} mới đọc ${max} trang đầu.`);
-    en.push(`The file has ${tooLong} pages; I read the first ${max}.`);
+    vi.push(`Có tệp dài ${tooLong} trang {{me}} không đọc hết: cả quyển đáp án thì {{you}} gửi cho Trí giúp {{me}} nhé.`);
+    en.push(`One file has ${tooLong} pages, which I did not read through: a whole answer book goes to Trí.`);
   }
   const yes = yesWord(group);
   vi.push(`{{You}} trả lời “${yes.vi}” thì {{me}} lưu. Lưu rồi vẫn sửa được từng câu, ví dụ “trang ${first?.page ?? 24} bài 1 câu 2 là has gone”.`);
@@ -281,7 +282,13 @@ async function removeSheets(ctx: Ctx, f: FileRow): Promise<void> {
 /** Nothing to store: what the sender is told (nothing when the photo was no key and nobody said it was). */
 function nothing(ctx: Ctx, f: FileRow, p: Placed): void {
   const read = sheetsOf(ctx, f.id).some((s) => s.state === "read");
-  if (p.known.length > 0) say(ctx, f, { vi: `Đáp án trang ${span(p.known)} {{me}} có rồi ạ, {{me}} giữ bản đã lưu.`, en: `I already have the key of page ${span(p.known)} and keep it.` }, "known");
+  if (f.too_long > 0) {
+    const most = settingsOf(ctx).maxFilePages;
+    say(ctx, f, {
+      vi: `Tệp này có ${f.too_long} trang, dài quá nên {{me}} không đọc ạ. {{Me}} đọc được tệp đáp án tới ${most} trang; sách hay cả quyển đáp án thì {{you}} gửi cho Trí, Trí chuẩn bị xong là {{me}} có.`,
+      en: `This file has ${f.too_long} pages, too many for me to read. I read files of answers up to ${most} pages; a book or a whole answer book goes to Trí, and I have it once it is prepared.`,
+    }, "too-long");
+  } else if (p.known.length > 0) say(ctx, f, { vi: `Đáp án trang ${span(p.known)} {{me}} có rồi ạ, {{me}} giữ bản đã lưu.`, en: `I already have the key of page ${span(p.known)} and keep it.` }, "known");
   else if (read) {
     say(ctx, f, { vi: "{{Me}} đọc được đáp án nhưng không thấy ghi trang mấy ạ. {{You}} gửi lại ảnh kèm câu “đáp án trang …” giúp {{me}} nhé.", en: "I can read the answers but see no page number. Please send the photo again with “answer key page …”." }, "page");
   } else if (f.asked === 1) {
@@ -301,7 +308,7 @@ async function propose(ctx: Ctx, f: FileRow): Promise<void> {
   setState(ctx, f.id, "asked");
   const out = await ctx.pack.run({
     action: FILE_ACTION,
-    args: { fileId: f.id, by: f.by, ...(group !== undefined ? { group } : {}), summary: summary(f.book_id ?? "", p, f.too_long, settingsOf(ctx).maxFilePages, group) },
+    args: { fileId: f.id, by: f.by, ...(group !== undefined ? { group } : {}), summary: summary(f.book_id ?? "", p, f.too_long, group) },
     requester: { kind: "person", zaloId: f.by, threadId: f.thread_id },
     reason: "answer key file read",
   });

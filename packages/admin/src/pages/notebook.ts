@@ -75,7 +75,7 @@ ${list.map((n) => {
 <p>${n.what}</p>
 ${n.instead !== "" ? html`<p class="note">${t(S.instead)} ${n.instead}</p>` : ""}
 <p class="note">${formatVn(n.last_at, ctx.lang)}${people.length > 0 ? html` · ${people.map((x) => nameOf(ctx, x.person_id)).join(", ")}` : ""}${told > 0 ? html` · ${t(S.told(told))}` : ""}</p>
-${n.excerpt !== "" ? html`<details><summary>${t(S.excerpt)}</summary><pre style="white-space:pre-wrap">${n.excerpt}</pre></details>` : ""}
+${n.excerpt !== "" ? html`<details><summary>${t(S.excerpt)}</summary><pre>${n.excerpt}</pre></details>` : ""}
 ${n.status !== "done" && (n.kind === "rule" || n.kind === "wrong-answer") ? html`<details><summary>${t(S.apply)}</summary>${form(ctx, "lam-theo", n.id, html`<textarea name="text" rows="2" maxlength="500" aria-label="${p(S.apply)}">${n.what}</textarea><p class="note">${t(S.applyNote)}</p><div class="row"><button type="submit" class="small">${t(S.apply)}</button></div>`)}</details>` : ""}
 ${form(ctx, "viec", n.id, html`<div class="row"><select name="status" aria-label="${p(S.status)}">${(["new", "doing", "done"] as const).map((s) => html`<option value="${s}"${s === n.status ? " selected" : ""}>${p(S.statuses[s] as T)}</option>`)}</select>
 <input type="text" name="comment" maxlength="1000" value="${n.comment}" placeholder="${p(S.comment)}" aria-label="${p(S.comment)}"><button type="submit" class="small">${t(S.save)}</button></div>

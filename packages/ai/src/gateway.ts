@@ -6,7 +6,7 @@ import { Breaker } from "./breaker.js";
 import { AiBudgetError, AiSchemaError, AiUnavailableError } from "./errors.js";
 import { Ledger } from "./ledger.js";
 import { createPrompts, type Prompts } from "./prompts.js";
-import { complete, listModels, type Completion, ProviderError, type Image, type Turn } from "./providers.js";
+import { apiOf, complete, listModels, type Completion, ProviderError, type Image, type Turn } from "./providers.js";
 import type { AiSettings, ProviderConfig } from "./settings.js";
 import { providersForTier, providerState, type ProviderState } from "./tiers.js";
 
@@ -194,7 +194,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   };
 
   /** Tries the providers of the tier in order. Returns the first non-empty answer. */
-  async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }, json?: { room: number; schema?: object; onCut: () => void }, agent?: Pick<Parameters<AiClient["converse"]>[0], "tools" | "steps">): Promise<Completion & { provider: string }> {
+  async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }, json?: { room: number; schema?: object; onCut: () => void }, agent?: Pick<Parameters<AiClient["converse"]>[0], "tools" | "steps">): Promise<Completion & { api: string }> {
     const s = cfg();
     assertBudget(s, o);
     const candidates = providersForTier(s.providers, tier);
@@ -230,7 +230,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         ledger.record({ ...row, inputTokens, outputTokens, costUsd, ok: true, ...(correlationId ? { correlationId } : {}) });
         await warnSafely(s, o.feature);
         if (r.cut === true) json?.onCut();
-        return { ...r, text, provider: p.name };
+        return { ...r, text, api: apiOf(p) };
       } catch (e) {
         const msg = describe(e);
         errors.push(msg);
@@ -358,7 +358,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     async converse(input, o): Promise<AiAnswer> {
       const { prompt, system, turns, tier } = await prepare(input, o, []);
       const r = await run(system, turns, o, tier, prompt, undefined, { tools: input.tools.map((t) => ({ ...t, parameters: withoutLimits(t.parameters) as Record<string, unknown> })), steps: input.steps });
-      return { text: r.text, calls: r.calls ?? [], ...(r.message !== undefined ? { raw: { provider: r.provider, message: r.message } } : {}) };
+      return { text: r.text, calls: r.calls ?? [], ...(r.message !== undefined ? { raw: { api: r.api, message: r.message } } : {}) };
     },
 
     async classify<K extends string>(options: K[], input: AiInput, o: AiCallOpts) {

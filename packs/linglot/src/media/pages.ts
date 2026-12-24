@@ -12,7 +12,8 @@
  * read from its header and one over `maxPixels` is refused before it is decoded (a decompression bomb never reaches
  * Skia); a format whose header is not known is never decoded. A PDF is drawn in a worker thread with pdfjs's eval and
  * font loading off, a heap limit (`pdfMemoryMb`) and a time limit (`pdfTimeoutMs`): past either the worker is stopped
- * and the file is abandoned.
+ * and the file is abandoned. A file of more than `bookFrom` pages is a book: it is counted, and no page of it is opened,
+ * whoever asks (chat, marking, homework, answer keys). Books are prepared by hand (`src/domain/prepared-book.ts`).
  */
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -31,7 +32,7 @@ type PageFrom = { mediaPath: string; pdfPage?: number };
 export type Page = { path: string; width: number; height: number; hash: string; from: PageFrom };
 
 /** Why a piece of media gave no page. `index` is the media's place in the input, from 1 ("Ảnh 2"). */
-type PageErrorCode = "unreadable" | "unsupported" | "too-small" | "too-large" | "too-heavy" | "pdf-too-long" | Exclude<Refused, "unknown" | "too-large">;
+type PageErrorCode = "unreadable" | "unsupported" | "too-small" | "too-large" | "too-heavy" | "pdf-too-long" | "book" | Exclude<Refused, "unknown" | "too-large">;
 export type PageError = {
   error: {
     code: PageErrorCode;
@@ -39,7 +40,7 @@ export type PageError = {
     /** A fragment the grading feature puts in its one line to the student, e.g. "Ảnh 2: <vi>, em chụp lại giúp anh nhé". */
     vi: string;
     en: string;
-    /** For "pdf-too-long": how many pages the file has and how many were read. */
+    /** For "pdf-too-long" and "book": how many pages the file has; `limit`: how many of them were read ("pdf-too-long"). */
     pages?: number;
     limit?: number;
   };
@@ -52,6 +53,8 @@ type PagesOptions = {
   outDir?: string;
   /** Setting `grading.maxPdfPages`. */
   maxPdfPages?: number;
+  /** A file with more pages than this is a book: none of its pages is opened. */
+  bookFrom?: number;
   /** Longest side of a page, in pixels. */
   maxSide?: number;
   /** A photo whose short side is below this cannot be read reliably. */
@@ -68,6 +71,7 @@ type PagesOptions = {
 
 const PAGE_DEFAULTS = {
   maxPdfPages: 10,
+  bookFrom: 40,
   maxSide: 2000,
   minSide: 480,
   maxBytes: 15 * 1024 * 1024,
@@ -91,7 +95,7 @@ function pdfDataUrls(): { standardFontDataUrl: string; cMapUrl: string; wasmUrl:
   return { standardFontDataUrl: `${root}/standard_fonts/`, cMapUrl: `${root}/cmaps/`, wasmUrl: `${root}/wasm/`, iccUrl: `${root}/iccs/` };
 }
 
-const REASONS: Record<Exclude<PageErrorCode, "pdf-too-long">, { vi: string; en: string }> = {
+const REASONS: Record<Exclude<PageErrorCode, "pdf-too-long" | "book">, { vi: string; en: string }> = {
   unreadable: { vi: "tệp không mở được", en: "the file could not be opened" },
   unsupported: { vi: "loại tệp này chưa mở được (mở được ảnh, PDF, Word, Excel, PowerPoint)", en: "this kind of file cannot be opened (photos, PDF, Word, Excel and PowerPoint can)" },
   password: { vi: "tệp có mật khẩu, bỏ mật khẩu rồi gửi lại", en: "the file has a password; please send it without one" },
@@ -105,7 +109,7 @@ const REASONS: Record<Exclude<PageErrorCode, "pdf-too-long">, { vi: string; en: 
   "too-heavy": { vi: "tệp nặng quá, mở lâu quá nên phải bỏ", en: "the file took too long or too much memory to open, so it was dropped" },
 };
 
-function failure(code: Exclude<PageErrorCode, "pdf-too-long">, index: number, mediaPath: string): PageError {
+function failure(code: Exclude<PageErrorCode, "pdf-too-long" | "book">, index: number, mediaPath: string): PageError {
   return { error: { code, index, ...REASONS[code] }, from: { mediaPath } };
 }
 
@@ -119,6 +123,12 @@ function tooLong(index: number, mediaPath: string, pages: number, limit: number)
     from: { mediaPath },
   };
 }
+
+/** What a file with too many pages gives instead of them. */
+const wholeBook = (index: number, mediaPath: string, pages: number): PageError => ({
+  error: { code: "book", index, pages, vi: `tệp có ${pages} trang, dài quá nên không mở`, en: `the file has ${pages} pages, too many to open` },
+  from: { mediaPath },
+});
 
 const isPdf = (m: MediaIn, head: Buffer): boolean => m.mime === "application/pdf" || head.subarray(0, 5).toString("latin1") === "%PDF-";
 
@@ -154,6 +164,7 @@ async function pagesOfFile(bytes: Buffer, m: MediaIn, index: number, dir: string
   try {
     if (kind === "tiff") {
       const { pages, total } = await tiffPages(bytes, o.maxPdfPages);
+      if (total > o.bookFrom) return [wholeBook(index, m.path, total)];
       const out: PageResult[] = [];
       for (const [i, p] of pages.entries()) {
         const page = await photoPage(Buffer.from(p), m.path, index, dir, `${stem}-p${i + 1}`, o);
@@ -181,19 +192,23 @@ async function pagesOfFile(bytes: Buffer, m: MediaIn, index: number, dir: string
     const out: PageResult[] = [];
     let left = o.maxPdfPages;
     let more = 0;
+    let book: PageResult | undefined;
     for (const [i, f] of doc.files.entries()) {
       if (left <= 0) {
         more++;
         continue;
       }
-      const got = (await pagesOfFile(Buffer.from(f.bytes), { path: m.path, mime: "application/octet-stream" }, index, dir, `${stem}-f${i + 1}`, { ...o, maxPdfPages: left }, depth + 1)).filter(isPage);
+      const all = await pagesOfFile(Buffer.from(f.bytes), { path: m.path, mime: "application/octet-stream" }, index, dir, `${stem}-f${i + 1}`, { ...o, maxPdfPages: left }, depth + 1);
+      book ??= all.find((r) => !isPage(r) && r.error.code === "book");
+      const got = all.filter(isPage);
       left -= got.length;
       out.push(...got);
     }
-    if (out.length === 0) return [failure("empty", index, m.path)];
+    if (out.length === 0) return [book ?? failure("empty", index, m.path)];
     return more > 0 ? [...out, tooLong(index, m.path, out.length + more, o.maxPdfPages)] : out;
   }
   const drawn = await drawDocument(doc.blocks, o.maxPdfPages, openPhoto);
+  if (drawn.total > o.bookFrom) return [wholeBook(index, m.path, drawn.total)];
   const lib = await loadCanvas();
   const out: PageResult[] = [];
   for (const [i, p] of drawn.pages.entries()) {
@@ -243,7 +258,7 @@ async function photoPage(bytes: Buffer, mediaPath: string, index: number, dir: s
 /**
  * The code of the worker that draws a PDF (plain JavaScript, run from a `data:` URL so the single-file bundle needs no
  * second file). It loads the two libraries from the paths the bot resolved, opens the PDF with eval and font loading
- * off, draws each page up to the limit to a PNG and reports each one; the bot keeps the time and memory limits.
+ * off, draws each page up to the limit to a PNG (none of a book) and reports each one; the bot keeps the time and memory limits.
  */
 const PDF_WORKER = `
 import { parentPort, workerData } from "node:worker_threads";
@@ -262,7 +277,7 @@ async function main() {
       parentPort.postMessage({ type: "unreadable" });
       return;
     }
-    const count = Math.min(doc.numPages, d.maxPdfPages);
+    const count = doc.numPages > d.bookFrom ? 0 : Math.min(doc.numPages, d.maxPdfPages);
     for (let n = 1; n <= count; n++) {
       try {
         const page = await doc.getPage(n);
@@ -316,6 +331,7 @@ function drawPdf(bytes: Buffer, dir: string, stem: string, o: Settled): Promise<
     open: pdfOpenOptions(o.maxPixels),
     data: new Uint8Array(bytes),
     maxPdfPages: o.maxPdfPages,
+    bookFrom: o.bookFrom,
     maxSide: o.maxSide,
     dir,
     stem,
@@ -350,6 +366,7 @@ async function pdfPages(bytes: Buffer, mediaPath: string, index: number, dir: st
   await mkdir(dir, { recursive: true });
   const drawn = await drawPdf(bytes, dir, stem, o);
   if (!drawn.ok) return [failure(drawn.code, index, mediaPath)];
+  if (drawn.numPages > o.bookFrom) return [wholeBook(index, mediaPath, drawn.numPages)];
   const lib = await loadCanvas();
   const out: PageResult[] = [];
   for (const note of drawn.pages) {
@@ -426,15 +443,6 @@ export function imageSize(b: Buffer): { width: number; height: number } | undefi
     if (chunk === "VP8X") return { width: 1 + b.readUIntLE(24, 3), height: 1 + b.readUIntLE(27, 3) };
   }
   return undefined;
-}
-
-/** A page picture kept for good, as a JPEG: a tenth of the size of what the PDF was drawn into. */
-export async function keepAsJpeg(from: string, to: string): Promise<void> {
-  const lib = await loadCanvas();
-  const img = await lib.loadImage(await readFile(from));
-  const c = lib.createCanvas(img.width, img.height);
-  c.getContext("2d").drawImage(img, 0, 0);
-  await writeFile(to, await c.encode("jpeg", 85));
 }
 
 /** A part of a page (fractions of it), drawn larger into a file of its own: small print and thin underlining are lost in a whole page. */

@@ -1,25 +1,30 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { compactVi, type AttachmentRef, type Bi, type Clock, type Db } from "@linglot/core";
+import { compactVi, type Clock, type Db } from "@linglot/core";
 import type { KeyItem } from "./scoring.js";
 
 /**
- * The centre's books, kept for good: each was sent once as a file, and every page of it is a picture in `dir`, found by the page number printed on it. `bookId` is the name the classes' books go by ("Prepare 5"), `title` the
- * one the file was given ("Workbook Prepare 5"): a workbook and a student's book are two entries of one book.
+ * The centre's books, kept for good: each was prepared by hand and loaded whole (`prepared-book.ts`), and every page of it is a picture
+ * in `dir`, found by the page number printed on it. `bookId` is the name the classes' books go by ("Prepare 5"), `title` the
+ * one of this volume ("Workbook Prepare 5"): a workbook and a student's book are two entries of one book.
  */
-export type LibraryBook = { id: string; bookId: string; title: string; by: string; threadId: string; file: AttachmentRef; state: "new" | "reading" | "ready" | "failed"; sheets: number };
+export type LibraryBook = { id: string; bookId: string; title: string; sheets: number };
 export type LibraryPage = { title: string; page: number; path: string };
-/** What one picture of a book is (`book-index.v1.md`). */
+/** What one picture of a book is. */
 export type SheetAbout = { unit: string | null; shows: number | null; answers: "workbook" | "student" | null; answerUnits: string[]; tasks: string };
+/** One picture of a book as it is loaded: the numbers printed on it, what it is, and the answers of its exercises (none: `[]`; left out: not looked for yet). */
+export type LibrarySheet = Partial<SheetAbout> & { pages: readonly number[]; key?: readonly KeyItem[] };
 /** A page with questions: of a workbook or a student's book, or a student's book page a teacher's book shows (`shown`). */
 export type QuestionPage = LibraryPage & { libraryId: string; bookId: string; idx: number; workbook: boolean; shown: boolean };
 export type PrintedKey = { items: KeyItem[]; title: string };
 type AboutRow = { idx: number; unit: string | null; shows: number | null; answers: SheetAbout["answers"]; answer_units_json: string; tasks: string };
 /** "Unit 2", "2." and "2" are the same unit. */
 const unitKey = (u: string): string => compactVi(u).replace(/^unit/u, "").replace(/[^\p{L}\p{N}]/gu, "");
+/** Its exercises are the homework the keys are kept for, by page. */
+export const isWorkbook = (title: string): boolean => /work ?book/iu.test(title);
 /** A workbook's page needs at most the key pages its unit is spread over; a student's page is answered right beside it. */
 const MAX_ANSWER_SHEETS = 4;
-type Row = { id: string; book_id: string; title: string; by_id: string; thread_id: string; file_json: string; state: LibraryBook["state"]; sheets: number };
+type Row = { id: string; book_id: string; title: string; sheets: number };
 
 export class Library {
   constructor(private readonly o: { db: Db; clock: Pick<Clock, "now">; dir: string }) {}
@@ -28,33 +33,9 @@ export class Library {
     return join(this.o.dir, id);
   }
 
-  /** A file put on the dashboard's page, until it is read. */
-  uploadPath(refId: string): string | undefined {
-    const id = /^upload:([0-9a-f-]{36})$/u.exec(refId)?.[1];
-    return id === undefined ? undefined : join(this.o.dir, "uploads", `${id}.pdf`);
-  }
-
-  add(b: { bookId: string; title: string; by: string; threadId: string; file: AttachmentRef }): LibraryBook {
-    const id = randomUUID();
-    this.o.db
-      .prepare("INSERT INTO p_linglot_library (id, book_id, title, by_id, thread_id, file_json, state, at) VALUES (?, ?, ?, ?, ?, ?, 'new', ?)")
-      .run(id, b.bookId, b.title, b.by, b.threadId, JSON.stringify(b.file), this.o.clock.now().toISOString());
-    return this.get(id) as LibraryBook;
-  }
-
   get(id: string): LibraryBook | undefined {
     const r = this.o.db.prepare("SELECT * FROM p_linglot_library WHERE id = ?").get(id) as Row | undefined;
     return r && bookOf(r);
-  }
-
-  /** Books still to be read, oldest first. */
-  waiting(): LibraryBook[] {
-    return (this.o.db.prepare("SELECT * FROM p_linglot_library WHERE state IN ('new', 'reading') ORDER BY at, rowid").all() as Row[]).map(bookOf);
-  }
-
-  /** The book made from this very file, when it is being read or kept. */
-  ofFile(refId: string): LibraryBook | undefined {
-    return [...this.waiting(), ...this.ready()].find((b) => b.file.refId === refId);
   }
 
   /** How many printed pages of the book can be opened. */
@@ -68,12 +49,28 @@ export class Library {
     return bookId === undefined ? all : all.filter((b) => compactVi(b.bookId) === compactVi(bookId));
   }
 
-  setState(id: string, state: LibraryBook["state"]): void {
-    this.o.db.prepare("UPDATE p_linglot_library SET state = ? WHERE id = ?").run(state, id);
+  /** The id this volume is kept under, or a new one: loading it again takes the place of the copy that is there. */
+  idFor(bookId: string, title: string): string {
+    return this.ready(bookId).find((b) => compactVi(b.title) === compactVi(title))?.id ?? randomUUID();
   }
 
-  fail(id: string, why: Bi): void {
-    this.o.db.prepare("UPDATE p_linglot_library SET state = 'failed', note_json = ? WHERE id = ?").run(JSON.stringify(why), id);
+  /** The whole volume in one go, in place of what was kept under this id. `answersFrom`: the book its answers were copied from. */
+  put(id: string, b: { bookId: string; title: string; by: string; answersFrom?: string; sheets: readonly LibrarySheet[] }): void {
+    const { db } = this.o;
+    const at = this.o.clock.now().toISOString();
+    db.transaction(() => {
+      this.remove(id);
+      db.prepare("INSERT INTO p_linglot_library (id, book_id, title, by_id, thread_id, file_json, state, sheets, at) VALUES (?, ?, ?, ?, '', '{}', 'ready', ?, ?)").run(id, b.bookId, b.title, b.by, b.sheets.length, at);
+      const sheet = db.prepare("INSERT INTO p_linglot_library_sheets (library_id, idx, numbers_json) VALUES (?, ?, ?)");
+      const page = db.prepare("INSERT INTO p_linglot_library_pages (library_id, page, idx) VALUES (?, ?, ?)");
+      const about = db.prepare("INSERT INTO p_linglot_library_about (library_id, idx, unit, shows, answers, tasks, answer_units_json) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      for (const [idx, s] of b.sheets.entries()) {
+        sheet.run(id, idx, JSON.stringify(s.pages));
+        for (const n of s.pages) page.run(id, n, idx);
+        about.run(id, idx, s.unit ?? null, s.shows ?? null, s.answers ?? null, s.tasks ?? "", JSON.stringify(s.answerUnits ?? []));
+        if (s.key !== undefined) this.keepPrintedKey({ libraryId: id, idx }, { items: [...s.key], title: b.answersFrom ?? b.title });
+      }
+    })();
   }
 
   rename(id: string, title: string): void {
@@ -88,63 +85,11 @@ export class Library {
     })();
   }
 
-  /** The pictures of the file, in order; their page numbers are read afterwards. */
-  keepSheets(id: string, count: number): void {
-    this.o.db.transaction(() => {
-      this.o.db.prepare("DELETE FROM p_linglot_library_sheets WHERE library_id = ?").run(id);
-      const put = this.o.db.prepare("INSERT INTO p_linglot_library_sheets (library_id, idx) VALUES (?, ?)");
-      for (let i = 0; i < count; i++) put.run(id, i);
-      this.o.db.prepare("UPDATE p_linglot_library SET sheets = ?, state = 'reading' WHERE id = ?").run(count, id);
-    })();
-  }
-
   sheetPath(id: string, idx: number): string {
     return join(this.folderOf(id), `${String(idx + 1).padStart(4, "0")}.jpg`);
   }
 
-  unread(id: string): number[] {
-    return (this.o.db.prepare("SELECT idx FROM p_linglot_library_sheets WHERE library_id = ? AND numbers_json IS NULL ORDER BY idx").all(id) as { idx: number }[]).map((r) => r.idx);
-  }
-
-  readNumbers(id: string, idx: number, numbers: readonly number[]): void {
-    this.o.db.prepare("UPDATE p_linglot_library_sheets SET numbers_json = ? WHERE library_id = ? AND idx = ?").run(JSON.stringify(numbers), id, idx);
-  }
-
-  /** Every number is read: the pages are settled and the book can be used, in place of an earlier copy with the same title (`replaced`, whose folders are to go). */
-  finish(id: string): { pages: number[]; replaced: string[] } {
-    const b = this.get(id);
-    if (b === undefined) return { pages: [], replaced: [] };
-    const replaced = this.ready(b.bookId).filter((old) => old.id !== id && compactVi(old.title) === compactVi(b.title)).map((old) => old.id);
-    const read = (this.o.db.prepare("SELECT numbers_json AS n FROM p_linglot_library_sheets WHERE library_id = ? ORDER BY idx").all(id) as { n: string | null }[]).map((r) => JSON.parse(r.n ?? "[]") as number[]);
-    const pages = numberPages(read);
-    if (pages.size === 0) {
-      this.setState(id, "failed");
-      return { pages: [], replaced: [] };
-    }
-    this.o.db.transaction(() => {
-      const put = this.o.db.prepare("INSERT OR REPLACE INTO p_linglot_library_pages (library_id, page, idx) VALUES (?, ?, ?)");
-      for (const [page, idx] of pages) put.run(id, page, idx);
-      for (const old of replaced) this.remove(old);
-      this.setState(id, "ready");
-    })();
-    return { pages: [...pages.keys()].sort((x, y) => x - y), replaced };
-  }
-
   // --- the answers a book prints ---------------------------------------------------------------------------------------------------
-
-  /** The pictures of the book nobody looked at yet to say what they are. */
-  unlooked(id: string): number[] {
-    return (this.o.db.prepare("SELECT s.idx FROM p_linglot_library_sheets s LEFT JOIN p_linglot_library_about a ON a.library_id = s.library_id AND a.idx = s.idx WHERE s.library_id = ? AND a.idx IS NULL ORDER BY s.idx").all(id) as { idx: number }[]).map((r) => r.idx);
-  }
-
-  /** Every kept picture of this book (all its volumes) is known for what it is. */
-  looked(bookId: string): boolean {
-    return this.ready(bookId).every((b) => this.unlooked(b.id).length === 0);
-  }
-
-  say(id: string, idx: number, a: SheetAbout): void {
-    this.o.db.prepare("INSERT OR REPLACE INTO p_linglot_library_about (library_id, idx, unit, shows, answers, tasks, answer_units_json) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, idx, a.unit, a.shows, a.answers, a.tasks, JSON.stringify(a.answerUnits));
-  }
 
   /** In the order of the file. A page that names no unit is of the unit before it, and a key goes on over the page. */
   private about(id: string): (SheetAbout & { idx: number })[] {
@@ -173,7 +118,7 @@ export class Library {
       books.flatMap(({ b, about, teacher }): QuestionPage[] => {
         const idx = teacher ? about.find((a) => a.shows === page)?.idx : (find.get(b.id, page) as { idx: number } | undefined)?.idx;
         if (idx === undefined || (!teacher && about.some((a) => a.idx === idx && a.answers !== null))) return [];
-        return [{ libraryId: b.id, bookId: b.bookId, title: b.title, page, path: this.sheetPath(b.id, idx), idx, workbook: !teacher && /work ?book/iu.test(b.title), shown: teacher }];
+        return [{ libraryId: b.id, bookId: b.bookId, title: b.title, page, path: this.sheetPath(b.id, idx), idx, workbook: !teacher && isWorkbook(b.title), shown: teacher }];
       }),
     );
   }
@@ -225,26 +170,9 @@ export class Library {
   keepPrintedKey(q: Pick<QuestionPage, "libraryId" | "idx">, k: PrintedKey): void {
     this.o.db.prepare("INSERT OR REPLACE INTO p_linglot_library_keys (library_id, idx, items_json, title, at) VALUES (?, ?, ?, ?, ?)").run(q.libraryId, q.idx, JSON.stringify(k.items), k.title, this.o.clock.now().toISOString());
   }
-
-  /** Another volume is known now: a page whose answers were not found is looked for again. */
-  forgetNotFound(bookId: string): void {
-    for (const b of this.ready(bookId)) this.o.db.prepare("DELETE FROM p_linglot_library_keys WHERE library_id = ? AND items_json = '[]'").run(b.id);
-  }
-
-  /** These pages in the book (in every book kept, when it is not known which), in the order asked for. */
-  pages(bookId: string | undefined, wanted: readonly number[]): LibraryPage[] {
-    const find = this.o.db.prepare("SELECT idx FROM p_linglot_library_pages WHERE library_id = ? AND page = ?");
-    const books = this.ready(bookId);
-    return [...new Set(wanted)].flatMap((page) =>
-      books.flatMap((b) => {
-        const r = find.get(b.id, page) as { idx: number } | undefined;
-        return r === undefined ? [] : [{ title: b.title, page, path: this.sheetPath(b.id, r.idx) }];
-      }),
-    );
-  }
 }
 
-const bookOf = (r: Row): LibraryBook => ({ id: r.id, bookId: r.book_id, title: r.title, by: r.by_id, threadId: r.thread_id, file: JSON.parse(r.file_json) as AttachmentRef, state: r.state, sheets: r.sheets });
+const bookOf = (r: Row): LibraryBook => ({ id: r.id, bookId: r.book_id, title: r.title, sheets: r.sheets });
 
 /**
  * The student's page each picture of a teacher's book shows, put right by their order. `shows`: as read, now and then the book's `own`
@@ -270,34 +198,6 @@ export function shownPages(sheets: readonly { shows: number | null; own: number 
       if (gap.length > 0 && gap.length === n - from - 1) gap.forEach((k, g) => (out[k] = from + 1 + g));
     }
     last = i;
-  }
-  return out;
-}
-
-/**
- * Which picture each page is on, from the numbers read off the pictures (`read[i]`, two for an open book). Numbers go up by the
- * same step from picture to picture, so one that its neighbours do not bear out is a slip and is dropped, and a picture without a
- * number gets the one that fits between its neighbours. Pages may be missing or blank anywhere in the file.
- */
-export function numberPages(read: readonly (readonly number[])[]): Map<number, number> {
-  const withNumbers = read.filter((n) => n.length > 0);
-  const step = withNumbers.length > 0 && withNumbers.filter((n) => n.length >= 2).length * 2 > withNumbers.length ? 2 : 1;
-  // How far the number is ahead of the picture: the same all through, until a page is missing.
-  const ahead = read.map((n, i) => {
-    const first = n[0];
-    return first === undefined ? undefined : first - step * i;
-  });
-  const sure = ahead.map((a, i) => (a !== undefined && (withNumbers.length === 1 || [1, 2, 3].some((d) => ahead[i - d] === a || ahead[i + d] === a)) ? a : undefined));
-  const out = new Map<number, number>();
-  for (const [i] of read.entries()) {
-    const before = sure.slice(0, i).findLast((a) => a !== undefined);
-    const after = sure.slice(i + 1).find((a) => a !== undefined);
-    const a = sure[i] ?? (before === undefined || after === undefined ? (before ?? after) : before === after ? before : undefined);
-    if (a === undefined) continue;
-    for (let k = 0; k < step; k++) {
-      const page = a + step * i + k;
-      if (page >= 1 && (!out.has(page) || sure[i] !== undefined)) out.set(page, i);
-    }
   }
   return out;
 }

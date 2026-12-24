@@ -603,8 +603,8 @@ function praiseNeat(ctx: Ctx, row: BurstRow, kind: AssignmentKind, week: string)
 /**
  * Finishes the quiet photos of one student in one thread, together. They are marked as being read first, so a crash in the
  * middle never repeats the vision call, the line to the family or the hand-off (prefer loss over a duplicate). The vision tier
- * looks once, unless each photo's caption, or the week's list, settles it and nobody wrote anything else. A TAK12 or shadowing
- * result goes to scores-capture through `screenshot.received`.
+ * looks once (again at the next tick when it did not answer), unless each photo's caption, or the week's list, settles it and
+ * nobody wrote anything else. A TAK12 or shadowing result goes to scores-capture through `screenshot.received`.
  */
 async function finish(ctx: Ctx, rows: BurstRow[]): Promise<void> {
   const setState = ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'reading' WHERE submission_id = ?");
@@ -615,6 +615,10 @@ async function finish(ctx: Ctx, rows: BurstRow[]): Promise<void> {
   const praise = settingsOf(ctx, rows[0]?.class_id ?? "").praiseNeat;
   const needed = words.length > 0 || rows.some((r) => r.needs_vision === 1 || (praise && book(r.kind)));
   const seen: Look = needed ? await look(ctx, rows, pieces, words) : { outcome: "rule", read: new Map() };
+  if (seen.outcome === "ai-failed" && rows.every((r) => r.outcome !== "ai-failed")) {
+    for (const r of rows) ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'open', outcome = 'ai-failed' WHERE submission_id = ?").run(r.submission_id);
+    return;
+  }
   const filed = ctx.db.transaction(() => {
     const all = seen.read.size > 0 ? file(ctx, rows, pieces, seen) : rows.map((row): Filed => ({ row, kind: row.kind as AssignmentKind | null, outcome: seen.outcome, neat: false }));
     for (const f of all) ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'done', kind = ?, outcome = ? WHERE submission_id = ?").run(f.kind, f.outcome, f.row.submission_id);

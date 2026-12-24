@@ -86,6 +86,22 @@ describe("send one message as Vinh", () => {
     expect(tb.bot.services.db.prepare("SELECT actor FROM audit WHERE action = 'admin.sendMessage'").all()).toEqual([{ actor: "admin-page" }]);
   });
 
+  it("reaches the teachers' shared group once it is confirmed, and really sends there", async () => {
+    const { directory, db } = tb.bot.services;
+    for (const [id, source] of [["gv-online", "person"], ["gv-la", "rule"]] as const) {
+      directory.upsertGroup({ zaloId: id, name: id.toUpperCase(), memberCount: 9 });
+      directory.classifyGroup(id, { kind: "staff", confidence: 1, evidence: { source, detail: "test", at: tb.clock.now() } });
+    }
+    const page = (await send(srv, { path: "/zalo", headers: { cookie } })).body;
+    expect(page).toContain("Nhóm chung của giáo viên: GV-ONLINE");
+    expect(page).not.toContain("GV-LA");
+    await post({ nonce: "n4", to: "staff:gv-la", text: "x", step: "send" });
+    await post({ nonce: "n5", to: "staff:gv-online", text: "Thầy cô ơi", step: "send" });
+    await tb.run(120_000);
+    expect(tb.channel.sent.map((m) => [m.threadId, m.text])).toEqual([["gv-online", "Thầy cô ơi"]]);
+    expect(db.prepare("SELECT state FROM outbox WHERE idempotency_key LIKE 'admin-send:%'").all()).toEqual([{ state: "sent" }]);
+  });
+
   it("sends only to the control group, the test group or the management", async () => {
     await post({ nonce: "n2", to: "user:someone-else", text: "x", step: "send" });
     await post({ nonce: "n3", to: "user:bql-1", text: "Chào cô", step: "send" });

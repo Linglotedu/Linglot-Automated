@@ -38,7 +38,7 @@ Việc nào còn ở mức **nháp** thì Vinh chỉ soạn, không ai nhận.
 
 Trong **nhóm chính**, Vinh chỉ tự gửi nhắc lịch và hai bảng thống kê, không nêu tên bạn thiếu bài, không trả lời ai.
 
-Trong **GV LINGLOT ONLINE**, Vinh đọc tin báo vắng, muộn. Tài khoản Linglot chỉ gửi vào đây tin điểm danh của công cụ Zoom, khi bật “Chuyển tin điểm danh Zoom” ở mục Tính năng.
+Trong **GV LINGLOT ONLINE**, Vinh đọc tin báo vắng, muộn. Vinh không tự nhắn gì vào đây. Tài khoản Linglot chỉ gửi tin điểm danh của công cụ Zoom (khi bật “Chuyển tin điểm danh Zoom” ở mục Tính năng) và tin ban quản lý gửi từ Bảng điều khiển.
 
 ## Nói chuyện với Vinh
 
@@ -55,6 +55,8 @@ Ban quản lý đổi được mọi lớp; giáo viên đổi được việc c
 ## Nhóm vận hành
 
 Đây là nhóm Zalo của ban quản lý; Bảng điều khiển gọi là **Nhóm điều khiển**. Chỉ người được đánh dấu là ban quản lý mới ra lệnh và duyệt được.
+
+**Ảnh.** Mỗi lần xem ảnh tốn gấp mấy lần đọc một tin, nên việc gì nhắn chữ được thì nhắn chữ. Ảnh bài làm của học sinh vẫn gửi trong nhóm của các bạn như cũ.
 
 **Duyệt tin.** Tin khác vào nhóm chính, thông báo cho nhiều nhóm, hay việc giáo viên xin mà ban quản lý quyết: Vinh đưa lên đây trước. Cô đồng ý thì Vinh làm, bảo sửa thì Vinh đưa bản mới, chưa trả lời thì không gửi.
 
@@ -100,9 +102,9 @@ Nhóm riêng bật sẵn khi Vinh bắt đầu. Trong mỗi nhóm, Vinh chỉ n�
 Mở địa chỉ web Tri gửi, đăng nhập bằng e-mail, rồi nhập mật khẩu Bảng điều khiển (giữ 30 ngày). Chọn ngôn ngữ ở góc trên bên phải.
 
 - **Trạng thái**: việc cần xử lý, việc đang chờ duyệt, nút **Dừng gửi**.
-- **Zalo**: kết nối và đăng nhập lại; ô gửi một tin với tên Vinh cho ban quản lý hoặc nhóm thử nghiệm.
+- **Zalo**: kết nối và đăng nhập lại; ô gửi một tin với tên Vinh cho ban quản lý, GV LINGLOT ONLINE hoặc nhóm thử nghiệm.
 - **Tính năng**: mỗi việc có bốn mức: **tắt**, **nháp** (chỉ soạn để xem), **cần duyệt**, **tự động**. Bot không tự đổi mức.
-- **Sách**: chọn lớp dùng sách nào, xem sách và đáp án đã có. Sách mới thì gửi cho Tri, đừng tải lên đây.
+- **Sách**: chọn lớp dùng sách nào, xem sách và đáp án đã có. Sách mới thì gửi cho Tri.
 - **Sổ tay**: vấn đề và đề nghị (bấm “Cho Vinh làm theo” để duyệt), câu Vinh đang chờ trả lời, điều Vinh nhớ.
 - **Cài đặt**: khoá, nhóm, người và vai trò, ngôn ngữ tin nhắn. Đổi giờ hay con số: **Nâng cao**, **Sửa cài đặt**, sửa ô rồi bấm **Lưu** ở dòng đó. Giới hạn gửi tin cần gõ thêm `THAY DOI`. Dòng "Chỉ xem" thì nhờ Tri.
 - **Bảo trì**: bản đang chạy, sao lưu, báo lỗi cho Tri, công việc bị tạm dừng. **Khôi phục** thay toàn bộ dữ liệu bằng bản cũ: chỉ làm khi Tri bảo.

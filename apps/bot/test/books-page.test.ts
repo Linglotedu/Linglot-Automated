@@ -1,11 +1,13 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { createQrHolder, startAdmin, type AdminDeps, type AdminServer } from "@linglot/admin";
-import { createLinglotPack, samplePdf } from "@linglot/pack-linglot";
+import { createLinglotPack } from "@linglot/pack-linglot";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import type { CliEnv } from "../src/cli/env.js";
+import { loadBook } from "../src/cli/load-book.js";
 
-/** The dashboard page "Sách" on the real feature: a PDF is uploaded, read, looked at, changed and deleted. */
+/** The dashboard page "Sách" on the real feature: a prepared book is loaded, looked at, changed and deleted. */
 
 let tb: TestBot;
 let srv: AdminServer;
@@ -29,7 +31,6 @@ afterAll(async () => {
 
 const at = (path: string): string => `http://127.0.0.1:${srv.port}${path}`;
 const get = async (path = "/sach"): Promise<string> => (await fetch(at(path), { headers: { cookie } })).text();
-const upload = (query: string, body: Buffer, token = csrf): Promise<Response> => fetch(at(`/sach/tai-len?${query}`), { method: "POST", headers: { cookie, "x-csrf": token }, body: new Uint8Array(body) });
 const post = (path: string, fields: Record<string, string>): Promise<Response> =>
   fetch(at(`/sach/${path}`), { method: "POST", redirect: "manual", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: csrf, nonce: path, ...fields }) });
 
@@ -37,17 +38,21 @@ it("takes a book in, shows its pages and classes, and changes and deletes it", a
   const { db } = tb.bot.services;
   const bookOf = (c: string): unknown => (db.prepare("SELECT book_id AS b FROM p_linglot_class_books WHERE class_id = ?").get(c) as { b: string } | undefined)?.b;
   for (const c of ["B2.2", "B2.3"]) db.prepare("INSERT INTO p_linglot_classes (id, level, updated_at) VALUES (?, 'B2', '2026-12-01')").run(c);
-  const uploads = join(tb.dir, "media", "kept", "books", "uploads");
-  tb.ai.reply((i) => (i.system ?? "").includes("page numbers printed on"), { pages: [{ image: 1, numbers: [36] }, { image: 2, numbers: [37] }] });
+  const folder = join(tb.dir, "prepared");
+  mkdirSync(folder);
+  const sheet = (page: number, key: unknown[] = []): unknown => ({ pages: [page], unit: null, shows: null, answers: null, answerUnits: [], tasks: "", key });
+  writeFileSync(join(folder, "book.json"), JSON.stringify({ bookId: "Prepare 5", title: "Workbook Prepare 5", answersFrom: "Teacher's Book Prepare 5", sheets: [sheet(36, [{ exercise: "1", item: "1", answers: ["went"] }]), sheet(37)] }));
+  for (const n of [1, 2]) writeFileSync(join(folder, `000${n}.jpg`), "ảnh");
+  const said: string[] = [];
+  const load = (at: string): Promise<number> => loadBook({ clock: tb.clock, out: (l: string) => said.push(l), err: (l: string) => said.push(l) } as unknown as CliEnv, { flags: {}, positionals: [at], dataDir: tb.dir });
 
-  expect((await upload("ten=X", samplePdf(2), "wrong")).status).toBe(403);
-  expect((await upload("ten=X", Buffer.from("not a pdf"))).status).toBe(400);
-  expect((await upload("", samplePdf(2))).status).toBe(400);
-  expect((await upload("ten=Workbook%20Prepare%205&lop=B2.2", samplePdf(2))).status).toBe(200);
-  expect(await get()).toContain("Đang chờ đọc");
-  await tb.run(60_000);
-  await vi.waitFor(async () => expect(await get()).toContain("2 trang (36–37)"), { timeout: 20_000, interval: 100 });
-  expect(readdirSync(uploads)).toEqual([]);
+  // The command line works beside the running bot; the dashboard shows the book at once.
+  expect(await load(tb.dir)).toBe(64);
+  expect(await load(folder)).toBe(0);
+  expect(said.at(-1)).toBe("✓ Đã thêm Workbook Prepare 5: 2 ảnh, 2 trang có số, 1 trang có đáp án.");
+  expect(await get()).toContain("2 trang (36–37)");
+  expect(await get()).toContain("1.1 went");
+  await post("lop", { lop: "B2.2", sach: "Prepare 5", nonce: "c0" });
   expect([bookOf("B2.2"), bookOf("B2.3")]).toEqual(["Prepare 5", undefined]);
 
   const { id } = db.prepare("SELECT id FROM p_linglot_library").get() as { id: string };
@@ -67,5 +72,5 @@ it("takes a book in, shows its pages and classes, and changes and deletes it", a
   expect(await get()).toContain("Prepare 5 Workbook");
   await post("xoa", { id, chac: "yes", nonce: "again" });
   expect(await get()).toContain("Chưa có sách nào");
-  expect(existsSync(join(uploads, "..", id))).toBe(false);
+  expect(existsSync(join(tb.dir, "media", "kept", "books", id))).toBe(false);
 }, 60_000);

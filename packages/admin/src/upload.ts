@@ -76,7 +76,7 @@ export async function receiveMoveUpload(req: IncomingMessage, o: { dataDir: stri
 }
 
 /** Writes the request's body to the new file `part`; one over `maxBytes` is cut there and said to be too large. */
-export async function writeBody(req: IncomingMessage, part: string, maxBytes: number): Promise<{ bytes: number; tooLarge: boolean }> {
+async function writeBody(req: IncomingMessage, part: string, maxBytes: number): Promise<{ bytes: number; tooLarge: boolean }> {
   let bytes = 0;
   let tooLarge = false;
   const out = createWriteStream(part, { flags: "wx" });

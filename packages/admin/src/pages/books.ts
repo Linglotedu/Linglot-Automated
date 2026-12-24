@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, rename, rm } from "node:fs/promises";
-import type { IncomingMessage } from "node:http";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { KEPT_MEDIA } from "@linglot/core";
@@ -9,18 +7,15 @@ import type { AdminDeps } from "../deps.js";
 import { html, type Safe } from "../html.js";
 import type { T } from "../i18n.js";
 import { formatVn, hiddenCsrf } from "../layout.js";
-import { BOOKS as S, COMMON, LAYOUT, UPLOAD } from "../strings.js";
-import { writeBody } from "../upload.js";
+import { BOOKS as S, COMMON } from "../strings.js";
 
 /**
- * "Sách": the centre's books Vinh keeps, page by page. The page reads the library's tables and pictures, and changes them only
- * through the feature's own actions on the command bus (audited). A PDF sent here goes straight to the disk.
+ * "Sách": the centre's books Vinh has, page by page. The page reads the library's tables and pictures, and changes them only
+ * through the feature's own actions on the command bus (audited). A book comes in with `bot.mjs load-book`, never here.
  */
 const PATH = "/sach";
-export const BOOK_UPLOAD_PATH = `${PATH}/tai-len`;
-const MAX_BOOK_BYTES = 300 * 1024 * 1024;
 
-type BookRow = { id: string; book_id: string; title: string; state: string; sheets: number; at: string; note_json: string | null; unread: number; pages: number; first: number | null; last: number | null };
+type BookRow = { id: string; book_id: string; title: string; at: string; pages: number; first: number | null; last: number | null };
 type KeyRow = { book_id: string; page: number; items_json: string };
 
 type Db = AdminDeps["bot"]["services"]["db"];
@@ -30,11 +25,11 @@ const loaded = (db: Db): boolean => rows(db, "SELECT 1 FROM sqlite_master WHERE 
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const booksOf = (db: Db): BookRow[] =>
-  rows(db, `SELECT l.*, (SELECT COUNT(*) FROM p_linglot_library_sheets s WHERE s.library_id = l.id AND s.numbers_json IS NULL) AS unread,
+  rows(db, `SELECT l.id, l.book_id, l.title, l.at,
     (SELECT COUNT(*) FROM p_linglot_library_pages p WHERE p.library_id = l.id) AS pages,
     (SELECT MIN(page) FROM p_linglot_library_pages p WHERE p.library_id = l.id) AS first,
     (SELECT MAX(page) FROM p_linglot_library_pages p WHERE p.library_id = l.id) AS last
-    FROM p_linglot_library l ORDER BY l.title, l.at`);
+    FROM p_linglot_library l WHERE l.state = 'ready' ORDER BY l.title, l.at`);
 
 const classesOf = (ctx: PageCtx): { id: string; book: string | null }[] =>
   rows(ctx.deps.bot.services.db, "SELECT c.id, b.book_id AS book FROM p_linglot_classes c LEFT JOIN p_linglot_class_books b ON b.class_id = c.id WHERE c.status = 'active' ORDER BY c.id");
@@ -44,11 +39,6 @@ const classBoxes = (ctx: PageCtx, checked: (c: { id: string; book: string | null
   if (classes.length === 0) return html`<p class="muted">${ctx.t(S.noClasses)}</p>`;
   return html`<fieldset><legend>${ctx.t(S.classes)}</legend><div class="row">${classes.map((c) => html`<label><input type="checkbox" name="lop" value="${c.id}"${checked(c) ? " checked" : ""}> ${c.id}</label>`)}</div></fieldset>`;
 };
-
-const stateOf = (b: BookRow): T =>
-  b.state === "ready" ? S.ready(b.pages, b.first ?? 0, b.last ?? 0)
-    : b.state === "failed" ? (b.note_json === null ? S.failed : { vi: `${S.failed.vi}: ${(JSON.parse(b.note_json) as T).vi}`, en: `${S.failed.en}: ${(JSON.parse(b.note_json) as T).en}` })
-      : b.sheets === 0 ? S.waiting : S.reading(b.sheets - b.unread, b.sheets);
 
 function keysPart(ctx: PageCtx, bookId: string, all: readonly KeyRow[]): Safe | string {
   const keys = all.filter((k) => same(k.book_id, bookId));
@@ -62,9 +52,9 @@ function keysPart(ctx: PageCtx, bookId: string, all: readonly KeyRow[]): Safe | 
 function bookCard(ctx: PageCtx, b: BookRow, keys: readonly KeyRow[]): Safe {
   const { t, p } = ctx;
   const form = (path: string, body: Safe): Safe => html`<form method="post" action="${PATH}/${path}">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="id" value="${b.id}"><input type="hidden" name="nonce" value="${randomUUID()}">${body}</form>`;
-  return html`<section class="card"><p><strong>${b.title}</strong> · <span class="pill${b.state === "ready" ? " ok" : b.state === "failed" ? " bad" : ""}">${t(stateOf(b))}</span></p>
+  return html`<section class="card"><p><strong>${b.title}</strong> · <span class="pill ok">${t(S.pages(b.pages, b.first ?? 0, b.last ?? 0))}</span></p>
 <p class="note">${formatVn(b.at, ctx.lang)}</p>
-${b.state === "ready" ? html`<p><a href="${PATH}?xem=${b.id}&amp;trang=${b.first ?? 1}">${t(S.look)}</a></p>` : ""}
+<p><a href="${PATH}?xem=${b.id}&amp;trang=${b.first ?? 1}">${t(S.look)}</a></p>
 ${keysPart(ctx, b.book_id, keys)}
 <details><summary>${t(S.change)}</summary>${form("sua", html`<label>${t(S.title)} <input type="text" name="ten" maxlength="120" required value="${b.title}"></label>
 ${classBoxes(ctx, (c) => c.book !== null && same(c.book, b.book_id))}<div class="row"><button type="submit" class="small">${t(S.save)}</button></div>`)}
@@ -98,7 +88,7 @@ ${page === undefined ? html`<p class="muted">${t(S.noPage)}</p>` : html`<p><img 
 const page: Page = {
   title: S.heading,
   get(ctx) {
-    const { t, p } = ctx;
+    const { t } = ctx;
     const { db } = ctx.deps.bot.services;
     if (!loaded(db)) return { body: html`<h2>${t(S.heading)}</h2><p class="muted">${t(S.notLoaded)}</p>` };
     const books = booksOf(db);
@@ -108,12 +98,6 @@ const page: Page = {
     const without = [...new Set(keys.map((k) => k.book_id))].filter((id) => !books.some((b) => same(b.book_id, id)));
     return {
       body: html`<h2>${t(S.heading)}</h2><p>${t(S.intro)}</p>
-<section class="part"><h3>${t(S.add)}</h3>
-<form method="post" action="${BOOK_UPLOAD_PATH}" data-upload data-done="${PATH}" data-no-file="${p(LAYOUT.noFile)}" data-uploading="${p(LAYOUT.uploading)}" data-failed="${p(LAYOUT.uploadFailed)}">${hiddenCsrf(ctx.csrf)}
-<label>${t(S.title)} <input type="text" name="ten" maxlength="120" required placeholder="Workbook Prepare 5"></label>
-<label>${t(S.file)} <input type="file" accept=".pdf,application/pdf"></label>
-${classBoxes(ctx, () => false)}
-<div class="row"><button type="submit">${t(S.upload)}</button></div><p class="muted" data-status role="status"></p></form></section>
 <section class="part"><h3>${t(S.kept)}</h3>${books.length === 0 ? html`<p class="muted">${t(S.none)}</p>` : books.map((b) => bookCard(ctx, b, keys))}</section>
 <section class="part" id="lop"><h3>${t(S.byClass)}</h3>${classesPart(ctx, books, keys)}</section>
 ${without.length === 0 ? "" : html`<section class="part"><h3>${t(S.keysOnly)}</h3>${without.map((id) => html`<section class="card"><p><strong>${id}</strong></p>${keysPart(ctx, id, keys)}</section>`)}</section>`}`,
@@ -149,32 +133,6 @@ const button = (action: string, args: (ctx: PageCtx) => Record<string, unknown> 
     return { redirect: PATH };
   },
 });
-
-/** A book's PDF as the raw body, with its name and classes in the address. Kept until it is read page by page. */
-export async function receiveBook(req: IncomingMessage, query: URLSearchParams, deps: AdminDeps): Promise<{ ok: true } | { ok: false; status: number; message: T }> {
-  const no = (status: number, message: T): { ok: false; status: number; message: T } => (req.resume(), { ok: false, status, message });
-  const title = (query.get("ten") ?? "").trim().slice(0, 120);
-  if (title === "") return no(400, S.needTitle);
-  if (Number(req.headers["content-length"] ?? 0) > MAX_BOOK_BYTES) return no(413, UPLOAD.tooBig(MAX_BOOK_BYTES / 1024 ** 2));
-  const dir = kept(deps, "uploads");
-  await mkdir(dir, { recursive: true });
-  const id = randomUUID();
-  const [part, path] = [join(dir, `${id}.part`), join(dir, `${id}.pdf`)];
-  try {
-    const got = await writeBody(req, part, MAX_BOOK_BYTES);
-    if (got.tooLarge) return { ok: false, status: 413, message: UPLOAD.tooBig(MAX_BOOK_BYTES / 1024 ** 2) };
-    const f = await open(part);
-    const head = Buffer.alloc(1024);
-    await f.read(head, 0, head.length, 0).finally(() => f.close());
-    if (!head.includes("%PDF-")) return { ok: false, status: 400, message: S.notPdf };
-    await rename(part, path);
-    if (await act(deps, "book.receive", { upload: id, title, classIds: query.getAll("lop"), nonce: id })) return { ok: true };
-    await rm(path, { force: true });
-    return { ok: false, status: 409, message: S.notTaken };
-  } finally {
-    await rm(part, { force: true });
-  }
-}
 
 export const booksRoutes: Record<string, Page> = {
   [PATH]: page,

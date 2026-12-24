@@ -16,6 +16,9 @@ export type KeyItemChange =
   | { kind: "exclude"; exercise: string; item: string }
   | { kind: "open"; exercise: string; item: string };
 
+/** Who approved a key copied from a book of the centre: nobody did, the book prints it. A teacher's word comes before it. */
+export const BY_BOOK = "library";
+
 type KeyRow = {
   id: string;
   book_id: string;
@@ -168,6 +171,26 @@ export class AnswerKeyStore {
     })();
     this.emitApproved(next, by);
     return next;
+  }
+
+  /**
+   * The answers a workbook of the centre prints, by page: they take the place of what it gave before. A page a teacher gave or
+   * corrected the key of keeps it; those pages are returned.
+   */
+  fromBook(bookId: string, printed: ReadonlyMap<number, KeyItem[]>): number[] {
+    const kept: number[] = [];
+    for (const page of new Set([...this.approvedPages(bookId), ...printed.keys()])) {
+      const items = printed.get(page);
+      let had = this.forPage(bookId, page);
+      while (had?.approvedBy === BY_BOOK && JSON.stringify(had.items) !== JSON.stringify(items)) {
+        this.db.prepare("UPDATE p_linglot_answer_keys SET state = 'replaced' WHERE id = ?").run(had.id);
+        had = this.forPage(bookId, page);
+      }
+      if (items === undefined) continue;
+      if (had === undefined) this.approve(this.draft({ bookId, page, items, by: BY_BOOK }).id, BY_BOOK);
+      else if (had.approvedBy !== BY_BOOK) kept.push(page);
+    }
+    return kept.sort((a, b) => a - b);
   }
 
   /** The latest approved key of a book page. */

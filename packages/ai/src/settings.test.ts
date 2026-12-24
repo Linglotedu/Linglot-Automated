@@ -11,7 +11,8 @@ describe("default AI providers", () => {
     expect(first("writer")).toMatchObject({ name: "gemini", model: "gemini-3.5-flash-lite" });
     expect(first("vision")).toMatchObject({ name: "gemini-vision", model: "gemini-3.8-flash", keyName: "AI_GEMINI_KEY", type: "openai" });
     expect(first("vision")?.baseUrl).toBe(AI_SETTINGS_DEFAULTS.providers.find((p) => p.name === "gemini")?.baseUrl);
-    expect(providersForTier(AI_SETTINGS_DEFAULTS.providers, "vision").map((p) => p.name)).toEqual(["gemini-vision", "gemini", "claude"]);
+    // The cheap model never reads a picture, not even when the good one is down.
+    expect(providersForTier(AI_SETTINGS_DEFAULTS.providers, "vision").map((p) => p.name)).toEqual(["gemini-vision", "claude"]);
     expect(new Set(AI_SETTINGS_DEFAULTS.providers.map((p) => p.name)).size).toBe(AI_SETTINGS_DEFAULTS.providers.length);
   });
 });

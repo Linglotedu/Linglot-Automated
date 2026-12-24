@@ -17,7 +17,7 @@ Quy định: BS-1 §6, §12.
 - Tên trùng hoặc không thấy: hỏi nhóm giáo viên; trả lời họ tên đầy đủ trong 30 phút.
 - Người báo trong GV LINGLOT ONLINE chưa có vai trò nhân viên: hỏi nhóm giáo viên trước, không nhắn em.
 - Link lấy từ giáo viên gửi hôm nay, không có thì link cố định của lớp. Chưa có link: hỏi giáo viên, không nhắn em, kể cả khi link đến sau.
-- Giáo viên báo em đã vào, hoặc em nói sẽ vào thì dừng. Lý do của gia đình được báo giáo viên.
+- Giáo viên báo em đã vào, hoặc em nói sẽ vào thì dừng. Lý do của gia đình được báo giáo viên, kể cả khi trả lời sau lúc Vinh đã báo là chưa ai trả lời.
 - Ở "cần duyệt", ban quản lý được hỏi trước mỗi tin.
 
 ## Cài đặt

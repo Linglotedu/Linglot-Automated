@@ -23,10 +23,10 @@ export type AiTool = { name: string; description: string; parameters: Record<str
 export type AiToolCall = { id: string; name: string; args: Record<string, unknown> };
 /**
  * What happened since the first message: what the model asked for, then what came back. `raw` is the provider's own message,
- * given back to it unchanged (Gemini refuses a call whose signature is missing).
+ * given back unchanged to any model of the same `api` (Gemini refuses a call whose signature is missing).
  */
-export type AiStep = { kind: "asked"; text: string; calls: AiToolCall[]; raw?: { provider: string; message: unknown } } | { kind: "results"; results: { id: string; name: string; text: string }[] } | { kind: "note"; text: string };
-export type AiAnswer = { text: string; calls: AiToolCall[]; raw?: { provider: string; message: unknown } };
+export type AiStep = { kind: "asked"; text: string; calls: AiToolCall[]; raw?: { api: string; message: unknown } } | { kind: "results"; results: { id: string; name: string; text: string }[] } | { kind: "note"; text: string };
+export type AiAnswer = { text: string; calls: AiToolCall[]; raw?: { api: string; message: unknown } };
 
 /** What AI cost this Vietnam month and day (USD), from the cost ledger. */
 export type AiSpend = {

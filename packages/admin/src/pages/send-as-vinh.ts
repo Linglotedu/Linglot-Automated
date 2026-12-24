@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { AuditLog } from "@linglot/core";
+import { AuditLog, FROM_DASHBOARD } from "@linglot/core";
 import type { Page, PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import type { T } from "../i18n.js";
@@ -10,8 +10,8 @@ const t = (vi: string, en: string): T => ({ vi, en });
 const S = {
   heading: t("Gửi một tin với tên Vinh", "Send one message as Vinh"),
   note: t(
-    "Tin đi qua hàng gửi như mọi tin khác: tôn trọng “dừng gửi” và danh sách nhóm thử. Chỉ gửi được vào nhóm điều hành, nhóm thử hoặc tin riêng cho người trong ban quản lý.",
-    "The message goes through the normal outbox: it respects “stop sending” and the trial allow-list. It can only go to the control group, the test group or a direct message to someone in the management.",
+    "Tin đi qua hàng gửi như mọi tin khác: tôn trọng “dừng gửi” và danh sách nhóm thử. Gửi được vào nhóm điều hành, nhóm chung của giáo viên, nhóm thử hoặc tin riêng cho người trong ban quản lý.",
+    "The message goes through the normal outbox: it respects “stop sending” and the trial allow-list. It can go to the control group, the centre-wide teachers' group, the test group or a direct message to someone in the management.",
   ),
   to: t("Gửi tới", "Send to"),
   text: t("Nội dung (gửi đúng như đã gõ)", "Text (sent exactly as typed)"),
@@ -21,6 +21,7 @@ const S = {
   back: t("Sửa lại", "Edit"),
   control: t("Nhóm điều hành", "Control group"),
   test: t("Nhóm thử", "Test group"),
+  staff: (name: string): T => t(`Nhóm chung của giáo viên: ${name}`, `The centre-wide teachers' group: ${name}`),
   dm: (name: string): T => t(`Tin riêng: ${name}`, `Direct message: ${name}`),
   mentions: (n: string): T => t(`Nhắc tên trong nhóm: ${n}`, `Mentions in the group: ${n}`),
   nobody: t("Chưa có nơi nào để gửi: chưa đặt nhóm điều hành hay nhóm thử, và chưa có ai trong ban quản lý.", "Nowhere to send yet: no control or test group is set and nobody is in the management."),
@@ -38,6 +39,7 @@ function targets(ctx: PageCtx): Target[] {
   const { machine, directory, db } = ctx.deps.bot.services;
   const out: Target[] = [];
   if (machine.controlGroupId) out.push({ value: "control", label: S.control, threadId: machine.controlGroupId, threadKind: "group" });
+  for (const g of directory.activeGroups()) if (g.kind === "staff" && g.confirmed && g.zaloId !== machine.controlGroupId) out.push({ value: `staff:${g.zaloId}`, label: S.staff(g.name), threadId: g.zaloId, threadKind: "group" });
   if (machine.testGroupId) out.push({ value: "test", label: S.test, threadId: machine.testGroupId, threadKind: "group" });
   const ids = db.prepare("SELECT DISTINCT person_zalo_id AS id FROM dir_roles WHERE role IN ('admin', 'bql') ORDER BY person_zalo_id").all() as { id: string }[];
   for (const { id } of ids) {
@@ -97,7 +99,7 @@ const page: Page = {
         title: S.reviewHeading,
         body: html`<h2>${ctx.t(S.reviewHeading)}</h2>
 <p><strong>${ctx.t(S.to)}:</strong> ${ctx.t(to.label)}</p>
-<pre style="white-space:pre-wrap">${text}</pre>
+<pre>${text}</pre>
 ${mentions.length > 0 ? html`<p class="muted">${ctx.t(S.mentions(mentions.map((m) => m.name).join(", ")))}</p>` : ""}
 <form method="post" action="/zalo/gui-tin">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="nonce" value="${nonce}"><input type="hidden" name="to" value="${to.value}"><input type="hidden" name="text" value="${text}">
 <div class="row"><button type="submit" name="step" value="send">${ctx.t(S.send)}</button> <a href="/zalo">${ctx.t(S.back)}</a></div></form>`,
@@ -107,7 +109,7 @@ ${mentions.length > 0 ? html`<p class="muted">${ctx.t(S.mentions(mentions.map((m
     const key = `admin-send:${nonce}`;
     const res = outbox.enqueue(
       { threadId: to.threadId, threadKind: to.threadKind, text, ...(mentions.length > 0 ? { mentionIds: mentions.map((m) => m.id) } : {}) },
-      { priority: 1, idempotencyKey: key, feature: "core-admin", correlationId: randomUUID(), reader: { audience: "staff" } },
+      { priority: 1, idempotencyKey: key, feature: FROM_DASHBOARD, cleared: FROM_DASHBOARD, correlationId: randomUUID(), reader: { audience: "staff" } },
     );
     if (res.dropped) {
       ctx.flash(S.dropped, true);

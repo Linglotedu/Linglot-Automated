@@ -32,7 +32,7 @@ Import boundaries are enforced by `test/repo/boundaries.test.ts`.
 |---|---|---|
 | `packages/core` | Pipeline, command bus, access table, outbox, approvals, scheduler, settings, directory, archive, alerts, backups | Imports no pack; time only through `Clock`; only the outbox calls `channel.send` |
 | `packages/channel-zalo` | Zalo through `zca-js`: session, sign-in, events | The only place that imports `zca-js` |
-| `packages/ai` | AI gateway: tiers `fast`, `writer`, `vision`; circuit breaker, cost ledger, prompts | The core uses it by interface |
+| `packages/ai` | AI gateway: tiers `fast` and `writer` (the cheap model) and `vision` (the only one that sees pictures); circuit breaker, cost ledger, prompts | The core uses it by interface |
 | `packages/host` | The machine: secrets store, disk check (server or development) | No Zalo, no features |
 | `packages/runtime` | `compose`: wires everything into a running bot; the bot lock | Wiring only |
 | `packages/admin` | The dashboard; its texts in `strings.ts` | Through core services only |
@@ -88,6 +88,11 @@ judges. He stays out for a while after a person typed on the account in that thr
   tools are chosen better than many narrow ones, and keep a message cheap.
 - Read-only and `bookkeeping` tools run at once. A tool that changes or sends something ends the turn with a read-back that
   names every target and holds the exact words; it runs on that person's yes.
+- **Photos** are those sent with the message or replied to, the writer's own from the last 10 minutes, or the last ones a colleague
+  showed within the hour. A file over 40 pages is not opened.
+- **Only `vision` sees a photo, and it stays with the talk to the answer.** Given its notes in words, the cheap model answered
+  wrongly: "crossed out, looks like «saw»" became "the student wrote «saw»", and a notice "matched" a timetable it was not in. When
+  `vision` does not answer, marking tries again later, sorting homework once more, and in chat he says that he could not open the photo.
 - With families every fact must come from a tool's result (`packs/linglot/src/conversation/grounding.ts`). A reply that fails
   is written again once; then the tool's plain answer goes, or nothing and an alert.
 - A newer message from the same person replaces the turn being prepared and is told what is still unanswered; a waiting
@@ -119,7 +124,7 @@ message stays in the outbox with its reason, and an alert says so.
 | `teachers` | "GV B2.11", "GV Minh Anh 1-1" | freely; no such group: the main teacher alone |
 | `main` | "<lớp> NHÓM CHÍNH" | the lesson reminder and the Friday and Monday tables; anything else after "duyệt" in the operations group |
 | `private`, `one_to_one` | "<lớp>. <tên>", "… 1-1" | unless that family was switched off |
-| `staff` | "GV LINGLOT ONLINE" | only the relayed messages of `zoom-attendance` |
+| `staff` | "GV LINGLOT ONLINE" | nothing by himself; only `zoom-attendance` and what a person sends from the dashboard's Zalo page |
 
 A plain name settles a group when no other group claims the place; a person's word always wins. Staff roles come from the
 management; members of a private group are taken as student or parent only.

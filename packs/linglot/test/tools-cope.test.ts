@@ -20,7 +20,6 @@ const teacher: Requester = { kind: "person", zaloId: TEACHER, threadId: TEACHER 
 /** One plain call of each tool the management is offered, about a class nobody has set up. */
 const CALLS: Record<string, Record<string, unknown>> = {
   "ai.spend": {},
-  "book.keep": { book: "Workbook Mindset" },
   "book.list": {},
   "class.read": { classId: "IE8" },
   "class.request": { op: "slots", classId: "IE8", text: "IE8 học tối thứ 3 với thứ 5 lúc 8 rưỡi nhé", days: ["thứ 3 8 rưỡi tối", "thứ 5 8 rưỡi tối"] },

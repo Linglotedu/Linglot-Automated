@@ -13,6 +13,8 @@ const KEEP_PHOTOS = 30;
 const BURST_MS = 2 * 60_000;
 /** "Chấm bài này nhé" of a colleague is about the last piece somebody showed there, when it is no older than this. */
 const LAST_PIECE_MS = 12 * 3_600_000;
+/** What else a colleague asks is about it only this long: a picture costs many times what a message does. */
+const LAST_SHOWN_MS = 3_600_000;
 
 /** One earlier message as Vinh reads it. `senderId` is undefined for his own. */
 export type Line = { at: Date; msgId?: string; senderId?: string; senderName: string; text: string; mine: boolean };
@@ -86,14 +88,14 @@ export class ThreadMemory {
   }
 
   /** The last piece anybody showed in the thread, for a colleague who sent none himself and quotes none. */
-  private lastPiece(e: IncomingEvent, all: readonly Photo[]): Photo[] {
-    const last = all.filter((p) => p.at <= e.at.getTime() && e.at.getTime() - p.at <= LAST_PIECE_MS).sort((a, b) => a.at - b.at).at(-1);
+  private lastPiece(e: IncomingEvent, all: readonly Photo[], within: number): Photo[] {
+    const last = all.filter((p) => p.at <= e.at.getTime() && e.at.getTime() - p.at <= within).sort((a, b) => a.at - b.at).at(-1);
     return last === undefined ? [] : this.burstOf(e.threadId, last, all);
   }
 
   /**
    * The photos this message is about: its own, the ones it quotes, and the same person's of the last 10 minutes (newest kept).
-   * `others`: with none of these, the last piece somebody else showed.
+   * `others`: with none of these, the last piece somebody else showed within the hour.
    */
   photosFor(e: IncomingEvent, others = false): AttachmentRef[] {
     const all = this.photos.get(e.threadId) ?? [];
@@ -101,7 +103,7 @@ export class ThreadMemory {
     const own = all.filter((p) => p.senderId === e.senderId && Math.abs(e.at.getTime() - p.at) <= PHOTO_WINDOW_MS);
     const old = quoted.length === 0 ? quotedPhotos(e) : [];
     const mine = quoted.length > 0 ? quoted : own;
-    return old.length > 0 ? old : (mine.length === 0 && others ? this.lastPiece(e, all) : mine).flatMap((p) => p.refs).slice(-MAX_PHOTOS);
+    return old.length > 0 ? old : (mine.length === 0 && others ? this.lastPiece(e, all, LAST_SHOWN_MS) : mine).flatMap((p) => p.refs).slice(-MAX_PHOTOS);
   }
 
   /**
@@ -116,18 +118,19 @@ export class ThreadMemory {
     if (old.length > 0) return old.slice(0, max);
     const own = all.filter((p) => p.senderId === e.senderId && Math.abs(e.at.getTime() - p.at) <= PHOTO_WINDOW_MS).sort((a, b) => a.at - b.at);
     const last = own.at(-1);
-    return (last === undefined ? this.lastPiece(e, all) : this.burstOf(e.threadId, last, own)).flatMap((p) => p.refs).slice(0, max);
+    return (last === undefined ? this.lastPiece(e, all, LAST_PIECE_MS) : this.burstOf(e.threadId, last, own)).flatMap((p) => p.refs).slice(0, max);
   }
 
   /**
    * The thread's last messages, oldest first: the archive's rows (where the text was stored) and what memory holds
-   * besides. `except`: the message being answered.
+   * besides, which also knows of the photos sent with the words. `except`: the message being answered.
    */
   history(threadId: string, archived: ArchivedMessage[], except: string): Line[] {
     const remembered = this.lines.get(threadId) ?? [];
+    const heard = new Map(remembered.filter((l) => !l.mine).map((l) => [l.msgId, l.text]));
     const stored: Line[] = archived.filter((m) => m.kind === "message" && m.text !== null && m.text !== "").map((m) => ({
       at: m.at, msgId: m.msgId, ...(m.direction === "in" ? { senderId: m.senderId } : {}),
-      senderName: m.direction === "self" ? "tài khoản Linglot, người của trung tâm gõ tay" : m.senderName, text: m.text ?? "", mine: m.direction === "out",
+      senderName: m.direction === "self" ? "tài khoản Linglot, người của trung tâm gõ tay" : m.senderName, text: heard.get(m.msgId) ?? m.text ?? "", mine: m.direction === "out",
     }));
     const ids = new Set(stored.map((l) => l.msgId));
     const said = new Set(stored.filter((l) => l.mine).map((l) => l.text.trim()));

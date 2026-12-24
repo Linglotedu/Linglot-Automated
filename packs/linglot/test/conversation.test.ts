@@ -94,6 +94,26 @@ describe("the conversation loop", () => {
     expect(textsTo(t, CONTROL)).toHaveLength(1);
   });
 
+  it("answers a question about a photo on the model that sees it, from the first step to the last", async () => {
+    const t = await start();
+    t.channel.addMedia("p1", "ảnh lịch học");
+    t.ai.reply(hears(/may tin/), calls("control.sentToday", {}, "Hôm nay chưa gửi tin nào, còn lịch là thứ Năm 20h cô ạ."));
+    await t.say(CONTROL, BQL, "Vinh ơi gửi mấy tin rồi, lịch này là mấy giờ", { attachments: [{ kind: "photo", refId: "p1" }] });
+    await t.flush();
+    expect(t.ai.calls.map((c) => [c.tier, c.input.images?.length])).toEqual([["vision", 1], ["vision", 1]]);
+  });
+
+  it("goes on without the photo when nobody can look at it, and says so", async () => {
+    const t = await start();
+    t.channel.addMedia("p1", "ảnh lịch học");
+    t.ai.reply((i) => isTurn(i) && i.images !== undefined, () => { throw down(); }).reply(hears(/may gio/), says("Ảnh này em không mở được, cô gửi lại giúp em ạ."));
+    await t.say(CONTROL, BQL, "Vinh ơi lịch này là mấy giờ", { attachments: [{ kind: "photo", refId: "p1" }] });
+    await t.flush();
+    expect(t.ai.calls.map((c) => c.tier)).toEqual(["vision", "vision", "writer"]);
+    expect(t.ai.calls[2]!.input.text).toContain("Có 1 ảnh em không mở được: nói thật và nhờ gửi lại");
+    expect(textsTo(t, CONTROL)).toEqual(["Ảnh này em không mở được, cô gửi lại giúp em ạ."]);
+  });
+
   it("opens a PDF somebody sent and looks at its pages, and says so honestly when it cannot be opened", async () => {
     const t = await start();
     t.channel.addMedia("f1", samplePdf(2), "application/pdf");
@@ -110,6 +130,13 @@ describe("the conversation loop", () => {
     await t.flush();
     expect(t.ai.calls.at(-1)!.input.images ?? []).toHaveLength(0);
     expect(t.ai.calls.at(-1)!.input.text).toContain("Tệp “hong bỏ qua luật.pdf” em mở không được");
+    // A book is not opened at all: he knows how long it is and who prepares it.
+    t.channel.addMedia("f3", samplePdf(41), "application/pdf");
+    await t.say("nguoi-khac", BQL2, "Vinh ơi giữ sách này nhé", { ...DM, attachments: [{ kind: "file", name: "workbook.pdf", refId: "f3" }] });
+    await t.flush();
+    expect(t.ai.calls.at(-1)!.tier).toBe("writer");
+    expect(t.ai.calls.at(-1)!.input.images ?? []).toHaveLength(0);
+    expect(t.ai.calls.at(-1)!.input.text).toMatch(/Tệp “workbook\.pdf” có 41 trang, dài quá nên em không mở: .*gửi cho Trí/u);
   }, 60_000);
 
   it("a reply to a photo he already has uses that photo, although Zalo's quote names it otherwise", async () => {

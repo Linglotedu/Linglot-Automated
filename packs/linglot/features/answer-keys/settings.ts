@@ -9,10 +9,10 @@ export const answerKeysSettingsSchema = z.object({
   books: z.record(z.string().min(1), z.string().min(1).max(80)),
   /** How many minutes after a photo or file "đáp án trang 24" or "đáp án sách …" still reads it. */
   photoMinutes: z.number().int().min(1).max(60),
-  /** At most this many pages of one key file are read. */
-  maxFilePages: z.number().int().min(1).max(400),
+  /** A key file with more pages than this is not read: a whole answer book is prepared by hand. */
+  maxFilePages: z.number().int().min(1).max(40),
 });
 
 export type AnswerKeysSettings = z.infer<typeof answerKeysSettingsSchema>;
 
-export const ANSWER_KEYS_DEFAULTS: AnswerKeysSettings = { books: {}, photoMinutes: 10, maxFilePages: 200 };
+export const ANSWER_KEYS_DEFAULTS: AnswerKeysSettings = { books: {}, photoMinutes: 10, maxFilePages: 10 };

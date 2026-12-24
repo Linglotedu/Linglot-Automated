@@ -51,7 +51,8 @@ export type ProviderConfig = AiSettings["providers"][number];
 export const AI_SETTINGS_DEFAULTS: AiSettings = {
   providers: [
     {
-      // Reading photos (homework, timetables) uses low reasoning by default; hard tasks (solving) opt into medium.
+      // The only one that looks at pictures: a child's handwriting is never left to a weaker reader. When it does not answer, the
+      // reading waits. Low reasoning by default; hard tasks (solving) opt into medium.
       name: "gemini-vision", enabled: true, type: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
       model: "gemini-3.8-flash", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "low" }, tiers: ["vision"],
       // The price from 01/01/2027 (half of it until then), so the budget never counts too little.
@@ -60,7 +61,7 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
     {
       // Fast/writer default: no thinking tokens unless a caller explicitly requests effort.
       name: "gemini", enabled: true, type: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-      model: "gemini-3.5-flash-lite", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "none" }, tiers: ["fast", "writer", "vision"],
+      model: "gemini-3.5-flash-lite", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "none" }, tiers: ["fast", "writer"],
       // The provider's price list, read on 21/12/2026.
       price: { inputPerM: 0.3, outputPerM: 2.5 },
     },

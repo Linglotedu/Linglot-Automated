@@ -8,7 +8,7 @@ export type Role = string;
 /** `owner`: the owner of the centre. Holds `bql` too; when two approvers disagree, the owner's answer counts. */
 export const CORE_ROLES = ["admin", "bql", "owner", "staff"] as const;
 
-/** `teachers`: the group of one class's teachers. `staff`: the centre-wide staff group, which the account only reads. */
+/** `teachers`: the group of one class's teachers. `staff`: the centre-wide staff group; who may write there: outbox/gate.ts. */
 export type GroupKind = "main" | "private" | "control" | "staff" | "teachers" | "one_to_one" | "test" | "unknown";
 
 /**

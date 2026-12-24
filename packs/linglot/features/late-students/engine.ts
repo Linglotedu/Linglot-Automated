@@ -125,7 +125,7 @@ async function notifyChild(ctx: Ctx, s: StudentRef, at: Date): Promise<void> {
 }
 
 function closeWatch(ctx: Ctx, key: string, state: string, note: string): boolean {
-  return ctx.db.prepare("UPDATE f_late_students_watch SET state = ?, note = ?, at = ? WHERE \"key\" = ? AND state = 'open'").run(state, note, ctx.clock.now().toISOString(), key).changes > 0;
+  return ctx.db.prepare("UPDATE f_late_students_watch SET state = ?, note = ?, at = ? WHERE \"key\" = ? AND state IN ('open', 'escalated')").run(state, note, ctx.clock.now().toISOString(), key).changes > 0;
 }
 
 const openWatches = (ctx: Ctx): WatchRow[] => ctx.db.prepare("SELECT * FROM f_late_students_watch WHERE state = 'open'").all() as WatchRow[];
@@ -215,17 +215,20 @@ async function handleAttendance(ctx: Ctx, e: IncomingEvent, hint?: string): Prom
 
 // --- the other groups ------------------------------------------------------------------------------------------------------
 
-/** The child or the family answered the message in the private group: the wait ends, and a reason goes on to the teachers. */
+/**
+ * The child or the family answered the message in the private group: the wait ends, and a reason goes on to the teachers. Once these
+ * were told that nobody answers, any answer goes on to them.
+ */
 async function handleFamilyReply(ctx: Ctx, e: IncomingEvent, studentId: string, classId: string): Promise<void> {
-  const w = ctx.db.prepare("SELECT * FROM f_late_students_watch WHERE state = 'open' AND student_id = ? AND group_id = ? ORDER BY notified_at DESC LIMIT 1").get(studentId, e.threadId) as WatchRow | undefined;
+  const find = (): WatchRow | undefined =>
+    ctx.db.prepare("SELECT * FROM f_late_students_watch WHERE state IN ('open', 'escalated') AND student_id = ? AND group_id = ? ORDER BY notified_at DESC LIMIT 1").get(studentId, e.threadId) as WatchRow | undefined;
+  const w = find();
   if (!w || e.at.getTime() < Date.parse(w.notified_at) || e.at.getTime() > Date.parse(w.ends_at)) return;
   const kind = await readReply(ctx, e.text ?? "");
   if (kind === "noted") return;
-  if (kind === "coming") {
-    closeWatch(ctx, w.key, "joined", "the family said the child is coming in");
-    return;
-  }
-  if (!closeWatch(ctx, w.key, "reason", "the family gave a reason")) return;
+  const told = find()?.state === "escalated";
+  const closed = kind === "coming" ? closeWatch(ctx, w.key, "joined", "the family said the child is coming in") : closeWatch(ctx, w.key, "reason", "the family gave a reason");
+  if (!closed || (kind === "coming" && !told)) return;
   toTeachers(ctx, `reason:${w.key}`, classId, ctx.templates.both("late-reason", { name: w.name, classId, said: (e.text ?? "").trim() }));
 }
 

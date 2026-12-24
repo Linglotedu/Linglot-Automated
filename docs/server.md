@@ -43,6 +43,18 @@ docker run --rm --memory 500m -v /srv/linglot/data:/data:ro -v /tmp/talk:/talk \
 It works on a copy of the data, prints each tool he calls, his answer and the cost, and stops after 20 AI calls. Then
 delete `/tmp/talk`, and `linglot-update` installs the version. The 03:00 update takes whatever `latest` is, tried or not.
 
+## Adding a book
+
+A new book is prepared by hand: a folder with `book.json` and a picture of every page, `0001.jpg`, `0002.jpg`… (what goes in it:
+`packs/linglot/src/domain/prepared-book.ts`). Loading replaces the copy kept before, uses no AI and keeps what teachers corrected. A mistake in the
+folder is named and nothing is changed. Vinh may keep running:
+
+```bash
+scp -r prepare-5-workbook root@SERVER:/srv/linglot/data/
+ssh root@SERVER "docker exec linglot node /app/bot.mjs backup && docker exec linglot node /app/bot.mjs load-book /data/prepare-5-workbook"
+ssh root@SERVER "rm -r /srv/linglot/data/prepare-5-workbook"
+```
+
 ## Setting it up
 
 **The order matters.** The old bot must have stopped completely before the new one starts. Two computers signed in to one

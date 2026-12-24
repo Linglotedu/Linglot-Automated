@@ -3,7 +3,6 @@ import { askMissing, fromBooks } from "./ask.js";
 import { answerNoKey } from "./no-key.js";
 import type { Ctx } from "./engine.js";
 import { filesTick } from "./files.js";
-import { libraryTick } from "./library.js";
 
 export const answerKeysJobs: JobDef[] = [
   {
@@ -24,15 +23,6 @@ export const answerKeysJobs: JobDef[] = [
     catchUpMinutes: 2,
     run(c: FeatureCtx<unknown>) {
       return filesTick(c as Ctx);
-    },
-  },
-  {
-    // Every minute: a book sent to be kept is drawn page by page and its page numbers are read, then its sender is told.
-    id: "library",
-    schedule: () => ({ cron: "* * * * *" }),
-    catchUpMinutes: 2,
-    run(c: FeatureCtx<unknown>) {
-      return libraryTick(c as Ctx);
     },
   },
 ];

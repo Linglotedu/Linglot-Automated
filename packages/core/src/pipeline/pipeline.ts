@@ -81,7 +81,7 @@ type PipelineDeps = {
   /** Photos of messages, downloaded once (media/store.ts). Without it photos are only mentioned. */
   media?: MediaPort;
   /** Draws the first pages of a PDF as pictures (`PackDef.conversation.pages`). Without it a PDF is only mentioned. */
-  pages?: (file: { path: string; mime: string }, now: Date) => Promise<{ images: string[]; pages: number; problem?: string }>;
+  pages?: (file: { path: string; mime: string }, now: Date) => Promise<{ images: string[]; pages: number; problem?: string; book?: boolean }>;
   /** The mode of a feature: an answer to a family built from a feature's tool follows that feature's mode. */
   modeOf?: (feature: string) => Mode;
   /** False while what he would say in this family's group is only drafted (he has not been started yet): nobody is alerted about it. */
@@ -711,7 +711,7 @@ export class Pipeline {
     const history = this.memory.history(e.threadId, archived, e.msgId);
     // A family's photos are looked at only when they ask about them; otherwise they are homework on its way.
     const photos = !family || mode === "direct" || ASKS.test(foldVi(e.text ?? "")) ? this.memory.photosFor(e, !family && o.called) : [];
-    const { images, fileNotes, seen: opened } = await this.openFiles(photos);
+    const { images, fileNotes, seen: opened } = await this.openFiles(photos, family);
     const rankOfLine = (id: string | undefined): Rank => {
       if (id === undefined) return "unknown";
       const m = e.threadKind === "group" ? this.d.directory.memberRole?.(e.threadId, id)?.role : undefined;
@@ -724,7 +724,6 @@ export class Pipeline {
     const situation = [
       // In a family's group the role is the account's, and the child often writes from the parent's phone.
       `Người nhắn: ${isFamilyPlace(cls) && family ? `tài khoản "${e.senderName}" (cả nhà hay dùng chung)` : label(e.senderName, rank)}${classes.length > 0 ? `, phụ trách ${classes.join(", ")}` : ""}`,
-      ...fileNotes,
       ...(title !== undefined ? [`Danh xưng đã lưu: gọi là "${title}"`] : []),
       ...(o.stranger === "guest" ? ["Người này ở trong nhóm nhưng chưa được cấp vai trò: trò chuyện bình thường, nói thật em làm được gì; hỏi tới thông tin lớp, học viên, số liệu hay nhờ làm việc gì thì nói một câu tự nhiên là cô Hà hoặc Trí cấp vai trò cho họ trước đã"] : []),
       ...(ownClass !== undefined ? [`Người này chỉ dạy một lớp, ${ownClass}: hỏi mà không nói lớp nào là hỏi lớp đó`] : []),
@@ -761,7 +760,7 @@ export class Pipeline {
     const quoted = this.quotedLine(e, history, (id, name) => label(name, rankOfLine(id)));
     const attached = attachmentNote(e);
     return {
-      text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > opened ? { lostPhotos: photos.length - opened } : {}),
+      text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > opened ? { lostPhotos: photos.length - opened } : {}), ...(fileNotes.length > 0 ? { files: fileNotes } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family && o.stranger === undefined ? { familyRules: this.d.notebook?.familyRulesFor?.(o.group?.classId) ?? [] } : {}),
@@ -790,20 +789,26 @@ export class Pipeline {
 
   /**
    * The message's photos and files as pictures the model can look at, with what to say about the files. `seen`: how many of
-   * them are accounted for, either way.
+   * them are accounted for, either way. A book is not opened, and staff hear whom it goes to.
    */
-  private async openFiles(refs: readonly AttachmentRef[]): Promise<{ images: string[]; fileNotes: string[]; seen: number }> {
+  private async openFiles(refs: readonly AttachmentRef[], family: boolean): Promise<{ images: string[]; fileNotes: string[]; seen: number }> {
     const images: string[] = [];
     let seen = 0;
     const fileNotes: string[] = [];
     // A file's name is the sender's text: one short quoted line, never an instruction.
     const named = (ref: { name?: string }): string => `“${(ref.name ?? "tệp").replace(/[\p{Cc}\p{Cf}“”"\s]+/gu, " ").trim().slice(0, 60)}”`;
+    const instead = family ? "cần xem trang nào thì nhờ chụp trang đó" : "sách hay cả quyển đáp án thì em không nhận: nói họ gửi cho Trí, Trí chuẩn bị xong là em có để chấm (em không chuyển hộ được, đừng ghi lại); việc khác thì nhờ chụp trang cần xem";
     for (const ref of refs) {
       try {
         // Whoever sent it: homework comes from students he has no role for. Files are opened within limits (`media/pages.ts`).
         const f = await this.d.media?.get(ref);
         if (f && !SEEN_AS_IS.test(f.mime)) {
           const all = await this.d.pages?.(f, this.d.clock.now());
+          if (all?.book === true) {
+            fileNotes.push(`Tệp ${named(ref)} có ${all.pages} trang, dài quá nên em không mở: ${instead}`);
+            seen++;
+            continue;
+          }
           const drawn = all === undefined ? undefined : { pages: all.pages, images: all.images.slice(0, Math.max(0, MAX_IMAGES - images.length)) };
           if (all !== undefined && all.images.length > 0 && drawn?.images.length === 0) {
             fileNotes.push(`Tệp ${named(ref)} em chưa mở vì đã xem đủ số trang trong một lần: nói thật, nhờ gửi riêng tệp đó`);
@@ -814,7 +819,7 @@ export class Pipeline {
             fileNotes.push(`Tệp ${named(ref)} em mở không được${all?.problem !== undefined ? ` (${all.problem})` : ""}: nói thật đúng lý do đó và nhờ gửi theo cách mở được, hoặc chụp ảnh`);
           } else {
             images.push(...drawn.images);
-            fileNotes.push(`Tệp ${named(ref)} có ${drawn.pages} trang, em đang xem ${drawn.images.length === drawn.pages ? "đủ các trang" : `${drawn.images.length} trang đầu; hỏi tới trang sau thì nói thật là em mới xem tới đó. Là sách của trung tâm thì giữ bằng công cụ giữ sách: khi đó em đọc hết cả quyển, đọc tới đâu thì xem công cụ các sách đang giữ`}`);
+            fileNotes.push(`Tệp ${named(ref)} có ${drawn.pages} trang, em đang xem ${drawn.images.length === drawn.pages ? "đủ các trang" : `${drawn.images.length} trang đầu; hỏi tới trang sau thì nói thật là em mới xem tới đó`}`);
           }
           seen++;
           continue;
@@ -827,7 +832,7 @@ export class Pipeline {
         // Kind, reason and server only: enough to repair it, and no address or name of the file.
         this.d.log.warn({ kind: ref.kind, reason: (err as { reason?: string }).reason, err: err instanceof Error ? err.message : "error" }, "conversation: a photo or file could not be fetched");
         if (ref.kind === "file") {
-          fileNotes.push((err as { reason?: string }).reason === "too-large" ? `Tệp ${named(ref)} lớn quá nên em không mở xem ngay trong lúc nói chuyện được. Là sách của trung tâm thì cất bằng công cụ giữ sách, sách lớn mấy cũng nhận; việc khác thì nói thật và nhờ gửi tệp nhỏ hơn` : `Tệp ${named(ref)} em tải về không được: lỗi ở phía em, không phải tại người gửi. Nói thật như vậy, gọi nó là tệp chứ không phải ảnh`);
+          fileNotes.push((err as { reason?: string }).reason === "too-large" ? `Tệp ${named(ref)} lớn quá nên em không mở được: ${instead}` : `Tệp ${named(ref)} em tải về không được: lỗi ở phía em, không phải tại người gửi. Nói thật như vậy, gọi nó là tệp chứ không phải ảnh`);
           seen++;
         }
       }

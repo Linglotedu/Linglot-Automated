@@ -38,7 +38,7 @@ While something is at **drafts**, Vinh only writes it; nobody receives it.
 
 In the **main group** Vinh posts by himself only the lesson reminder and the two tables, names nobody with missing work, and answers nobody.
 
-In **GV LINGLOT ONLINE** Vinh reads who is absent or late. Only the Zoom tool's attendance messages are posted there, when “Zoom attendance relay” is switched on under Features.
+In **GV LINGLOT ONLINE** Vinh reads who is absent or late. He posts nothing there by himself. The Linglot account posts the Zoom tool's attendance messages (when “Zoom attendance relay” is switched on under Features) and what the management sends from the dashboard.
 
 ## Talking with Vinh
 
@@ -55,6 +55,8 @@ The management may change any class; a teacher, their own class. Money, rights a
 ## The operations group
 
 This is the management's Zalo group; the dashboard calls it the **Control group**. Only people marked as management may give orders and approve.
+
+**Photos.** Looking at one costs several times what reading a message does: write instead when you can. Students' homework photos go in their own groups as always.
 
 **Approving messages.** Any other message to a main group, an announcement to many groups, or a teacher's request that the management decides comes here first. Agree and Vinh does it; ask for a change and he shows a new version; without an answer nothing is sent.
 
@@ -100,9 +102,9 @@ Private groups are on from the moment Vinh starts. In each one he talks only abo
 Open the web address Tri gives you, sign in with your e-mail, then type the dashboard password (kept for 30 days). Choose the language at the top right.
 
 - **Status**: what needs someone, what waits for approval, the **Stop sending** button.
-- **Zalo**: the connection and signing in again; a box to send one message as Vinh to the management or the test group.
+- **Zalo**: the connection and signing in again; a box to send one message as Vinh to the management, GV LINGLOT ONLINE or the test group.
 - **Features**: each has four levels: **off**, **drafts** (only written for you to look at), **needs approval**, **automatic**. The bot never changes a level by itself.
-- **Books**: choose which class uses which book, see the books and answers there are. A new book goes to Tri; do not upload it here.
+- **Books**: choose which class uses which book, see the books and answers there are. A new book goes to Tri.
 - **Notebook**: problems and wishes (press “Let Vinh follow it” to approve one), Vinh's open questions, what he remembers.
 - **Settings**: keys, groups, people and roles, message languages. To change a time or a number: **Advanced**, **Change settings**, edit the box, then press **Save** on that row. Sending limits also need the word `CHANGE`. Rows marked "View only" are Tri's.
 - **Maintenance**: the running version, backups, reporting a problem to Tri, paused jobs. **Restore** replaces all data with an older copy: only when Tri says so.
