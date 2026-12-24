@@ -16,7 +16,7 @@ When the bot runs on a server, Tri looks after the machine, the disk and restart
 | "The bot needs checking", "The Linglot bot keeps crashing" | Report a problem to Tri |
 | Forgotten dashboard password | Server: ask Tri to set a new one. Windows PC: on that computer press **Forgot the password?** and ask Tri for a one-time code |
 | "The update failed; the old version is back" | The bot runs the old version and no data is lost. Message Tri; do not update again |
-| "Errors after the recent update" | Message Tri. Windows PC: if the bot does not work as before, [go back to the previous version](windows-pc.md#updating) |
+| "Errors after the recent update" | Message Tri. |
 | "No good version is running", "The old bot could not be stopped" | Message Tri **at once** |
 
 ## Zalo

@@ -10,7 +10,6 @@
 | start with a class | [Bắt đầu chạy thật](huong-dan/bat-dau-chay-that.md) | [Going live](guides/going-live.md) |
 | fix something that looks wrong | [Sự cố](huong-dan/su-co.md) | [Troubleshooting](guides/troubleshooting.md) |
 | ask for a change | [Nhờ sửa, thêm tính năng](huong-dan/yeu-cau-tinh-nang.md) | [Feature requests](guides/feature-requests.md) |
-| run him on a Windows PC | [Máy Windows](huong-dan/may-windows.md) | [Windows PC](guides/windows-pc.md) |
 | run him on a server | | [Server](server.md) |
 
 ## Building Vinh

@@ -34,7 +34,7 @@ When you are done, explain what changed, what I will see, and how to switch it o
 
 1. The assistant repeats your request. Confirm when it is right.
 2. It changes the bot, tests it without the real Zalo, writes a change note and publishes the new version.
-3. The bot updates itself at 03:00 that night. To have it at once: ask Tri, or [press the button on the Windows PC](windows-pc.md#updating).
+3. The bot updates itself at 03:00 that night. To have it at once: ask Tri.
 4. A new feature that writes to families or teachers starts at **drafts**. Read the drafts on the **Features** page for a few days; when they are right, move it to **automatic**.
 
 The assistant never signs in to the centre's Zalo, never changes the level of a running feature by itself, and never puts real names, phone numbers or passwords in the code, because anyone can read the bot's code. A new message to a main group, or a change to what families receive, needs the centre owner's agreement.

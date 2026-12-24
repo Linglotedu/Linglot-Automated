@@ -22,7 +22,7 @@ plan in its Google Sheets file: reminders, homework, marking, tables, results, e
 | Teachers, assistants, curriculum staff | `gv`, `ta`, `chuyen_mon`, `staff` | their class's teacher group, direct message |
 | Parents, students | `ph`, `hs` | their own private group |
 
-One bot runs per Zalo account, never two: on a server in Docker ([server](server.md)), or on a Windows PC as a service.
+One bot runs per Zalo account, never two: on a server in Docker ([server](server.md)).
 
 ## 2. Parts
 
@@ -141,7 +141,7 @@ management; members of a private group are taken as student or parent only.
 
 ## 8. Data
 
-Under `/srv/linglot/data` on the server, `C:\Linglot\data` on a Windows PC:
+Under `/srv/linglot/data` on the server:
 
 - **SQLite** `db/linglot.sqlite`: core tables, pack tables `p_linglot_*`, feature tables `f_<id>_*`. Migrations are additive
   and never edited once released (CI checks).

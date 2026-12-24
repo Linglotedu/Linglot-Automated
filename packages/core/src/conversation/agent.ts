@@ -126,7 +126,7 @@ export function aiTools(shown: readonly Tool[], o: { all: number; maySilent: boo
   return [
     // First, so it stands in the part of the request that stays the same.
     ...(skills.length > 0 ? [{
-      name: OPEN_SKILL, description: `Mở thêm công cụ của một phần việc khi những cái đang có không làm được việc này:\n${skills.map((s) => `${s.id}: ${s.what}`).join("\n")}`,
+      name: OPEN_SKILL, description: `Mở thêm công cụ của một phần việc khi những cái đang có không làm đúng việc này, cả khi họ chỉ báo một điều cần ghi lại:\n${skills.map((s) => `${s.id}: ${s.what}`).join("\n")}`,
       parameters: { type: "object", properties: { skill: { type: "string", enum: skills.map((s) => s.id) } }, required: ["skill"] },
     }] : []),
     ...shown.map(asAiTool),

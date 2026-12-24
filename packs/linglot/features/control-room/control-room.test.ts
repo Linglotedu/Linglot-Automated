@@ -229,6 +229,13 @@ describe("control-room: broadcast", () => {
     expect(progress[1]).toContain("Gửi xong: 4/4 nhóm đã nhận tin.");
   });
 
+  it("knows the main group of a class whichever way round it is said", async () => {
+    const t = await start({ groups: 2, settings: { "control-room.broadcastTargets": "main-groups" } });
+    await broadcast(t, "B1.1 NHÓM CHÍNH", BODY);
+    await t.flush();
+    expect(textsTo(t, CONTROL).find((x) => x.includes("Xem trước"))).toContain(BODY);
+  });
+
   it("previews 'tất cả nhóm chính' for 15 groups and needs the approval before anything is queued", async () => {
     const t = await start({ groups: 15, settings: { "control-room.broadcastTargets": "main-groups" } });
     await broadcast(t, "tất cả nhóm chính", BODY);

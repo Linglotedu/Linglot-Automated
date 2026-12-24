@@ -294,8 +294,8 @@ export function aiSpendText(ctx: Ctx): Bi {
 
 export type Resolved = { ok: true; threadIds: string[]; labels: string[] } | { ok: false; reason: Bi };
 
-/** "lop b1.7", "nhom chinh lop b1.7", "nhom b1 7" → "B1.7". */
-const classOfToken = (token: string): string => normalClassId(token.replace(/^(?:nhom chinh|nhom|main group|group)\s+(?:cua\s+|of\s+)?/u, ""));
+/** "lop b1.7", "nhom chinh lop b1.7", "b1.7 nhom chinh", "nhom b1 7" → "B1.7". */
+const classOfToken = (token: string): string => normalClassId(token.replace(/^(?:nhom chinh|nhom|main group|group)\s+(?:cua\s+|of\s+)?|\s+(?:nhom chinh|main group)$/gu, ""));
 
 /** A group's name for a message, or "unknown group". */
 const groupName = (ctx: { directory: { group(id: string): { name: string } | null } }, id: string): Bi => {

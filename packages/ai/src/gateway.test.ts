@@ -594,4 +594,15 @@ describe("converse: the model calls tools by itself", () => {
     await gateway().converse({ text: "hi", tools, steps: [] }, OPTS);
     expect(rows()[0]?.input_tokens).toBe(400);
   });
+
+  it("asks for no thinking only where the model allows it; another one gets its least, with room for it", async () => {
+    routes.good = () => chat("ok");
+    for (const [own, sent, room] of [["none", "none", 128], ["low", "low", 128 + 1024]] as const) {
+      useProviders([P("good", { extra: { reasoning_effort: own } })]);
+      await gateway().write({ text: "x" }, { ...OPTS, effort: "none", maxTokens: 128 });
+      const body = callsOf("good").at(-1)!.json as unknown as { reasoning_effort: string; max_tokens?: number; max_completion_tokens?: number };
+      expect(body.reasoning_effort).toBe(sent);
+      expect(body.max_tokens ?? body.max_completion_tokens).toBe(room);
+    }
+  });
 });

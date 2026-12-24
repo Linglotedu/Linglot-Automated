@@ -74,6 +74,9 @@ function parseJson(text: string): unknown {
 
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** Tokens a model that cannot answer without thinking may spend on it. */
+const THINKS_ANYWAY = 1024;
+
 export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const breaker = new Breaker(deps.clock);
@@ -179,7 +182,11 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   }
 
   /** The provider asked to think as hard as this call needs, when it is one that can be told. */
-  const thinking = (p: ProviderConfig, effort: AiCallOpts["effort"]): ProviderConfig => (effort === undefined || p.extra.reasoning_effort === undefined ? p : { ...p, extra: { ...p.extra, reasoning_effort: effort } });
+  /** "none" goes only to a model set up with it: the others refuse the whole call, so they get their own least ("low"). */
+  const effortFor = (p: ProviderConfig, effort: AiCallOpts["effort"]): AiCallOpts["effort"] => (effort === "none" && p.extra.reasoning_effort !== "none" ? "low" : effort);
+  const thinking = (p: ProviderConfig, effort: AiCallOpts["effort"]): ProviderConfig => (effort === undefined || p.extra.reasoning_effort === undefined ? p : { ...p, extra: { ...p.extra, reasoning_effort: effortFor(p, effort) } });
+  /** A small answer asked for without thinking needs room for the little a model thinks all the same. */
+  const roomFor = (p: ProviderConfig, o: AiCallOpts, max: number): number => (o.effort !== effortFor(p, o.effort) ? max + THINKS_ANYWAY : max);
 
   const cost = (s: AiSettings, p: ProviderConfig, i: number, o: number): number => {
     const price = p.price ?? s.defaultPrice;
@@ -206,7 +213,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       const row = { at: deps.clock.now(), feature: o.feature, tier, provider: p.name, model: p.model, promptId: prompt.id, promptVersion: prompt.version };
       const correlationId = currentCorrelationId();
       try {
-        const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: (o.maxTokens ?? s.maxTokens) * (json?.room ?? 1), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl);
+        const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: roomFor(p, o, (o.maxTokens ?? s.maxTokens) * (json?.room ?? 1)), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl);
         const text = r.text.trim();
         const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4) + imageCount * 1000;
         const outputTokens = r.outputTokens ?? Math.ceil((text.length + JSON.stringify(r.calls ?? "").length) / 4);

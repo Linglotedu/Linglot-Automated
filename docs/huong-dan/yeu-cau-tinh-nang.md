@@ -34,7 +34,7 @@ Làm xong em giải thích: đã đổi gì, cô sẽ thấy gì, và cách bậ
 
 1. Trợ lý nhắc lại yêu cầu. Đúng ý thì cô xác nhận.
 2. Trợ lý sửa bot, chạy thử không dùng Zalo thật, viết ghi chú thay đổi rồi đưa bản mới lên.
-3. Bot tự cập nhật lúc 03:00 đêm đó. Muốn ngay: nhờ Tri, hoặc [bấm nút trên máy Windows](may-windows.md#cập-nhật).
+3. Bot tự cập nhật lúc 03:00 đêm đó. Muốn ngay: nhờ Tri.
 4. Tính năng mới gửi cho gia đình hay thầy cô bắt đầu ở mức **nháp**. Đọc các bản nháp ở trang **Tính năng** vài ngày; đúng thì chuyển lên **tự động**.
 
 Trợ lý không bao giờ đăng nhập Zalo của trung tâm, không tự đổi mức tính năng đang chạy, và không ghi tên thật, số điện thoại hay mật khẩu vào mã, vì mã của bot ai cũng xem được. Tin mới vào nhóm chính, hay thay đổi điều gia đình nhận được, cần chủ trung tâm đồng ý.

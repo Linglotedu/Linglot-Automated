@@ -10,7 +10,7 @@
 - [The dashboard](#the-dashboard): check on things, change settings
 - [Stopping and switching off](#stopping-and-switching-off): one message, one family or everything
 
-Other guides: [going live](going-live.md), [troubleshooting](troubleshooting.md), [asking for a change](feature-requests.md), [the Windows PC](windows-pc.md).
+Other guides: [going live](going-live.md), [troubleshooting](troubleshooting.md), [asking for a change](feature-requests.md).
 
 The Zalo account "Linglot" speaks as **Vinh**, the centre's teaching assistant: he calls himself "em" with teachers and "thầy" in families' groups. Class and people's names in the examples are invented.
 

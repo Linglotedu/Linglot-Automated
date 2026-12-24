@@ -10,7 +10,7 @@
 - [Bảng điều khiển](#bảng-điều-khiển): xem tình hình, đổi cài đặt
 - [Dừng và tắt](#dừng-và-tắt): một tin, một nhà hay tất cả
 
-Việc khác: [cho Vinh chạy thật](bat-dau-chay-that.md), [khi có sự cố](su-co.md), [nhờ sửa bot](yeu-cau-tinh-nang.md), [máy Windows](may-windows.md).
+Việc khác: [cho Vinh chạy thật](bat-dau-chay-that.md), [khi có sự cố](su-co.md), [nhờ sửa bot](yeu-cau-tinh-nang.md).
 
 Tài khoản Zalo "Linglot" nói với tên **Vinh**, trợ giảng của trung tâm: xưng "em" với thầy cô, xưng "thầy" trong nhóm của gia đình. Tên lớp và tên người trong ví dụ là tên bịa.
 

@@ -2,7 +2,7 @@
 
 *Tiếng Việt: [Cho Vinh chạy thật](../huong-dan/bat-dau-chay-that.md)*
 
-For the management. Needed first: the bot runs, Zalo is connected and the operations group is chosen ([Windows PC](windows-pc.md) or [server](../server.md)). Tri has switched test mode off; otherwise Vinh can write only to the test group.
+For the management. Needed first: the bot runs, Zalo is connected and the operations group is chosen ([server](../server.md)). Tri has switched test mode off; otherwise Vinh can write only to the test group.
 
 The lines in grey boxes are only examples with invented names. Write in the **operations group** in your own words.
 

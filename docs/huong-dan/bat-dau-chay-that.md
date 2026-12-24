@@ -2,7 +2,7 @@
 
 *English: [Going live](../guides/going-live.md)*
 
-Dành cho ban quản lý. Cần sẵn: bot đang chạy, Zalo đã kết nối, đã chọn nhóm vận hành ([máy Windows](may-windows.md) hoặc [máy chủ](../server.md)). Tri đã tắt chế độ thử nghiệm, nếu không Vinh chỉ nhắn được nhóm thử.
+Dành cho ban quản lý. Cần sẵn: bot đang chạy, Zalo đã kết nối, đã chọn nhóm vận hành ([máy chủ](../server.md)). Tri đã tắt chế độ thử nghiệm, nếu không Vinh chỉ nhắn được nhóm thử.
 
 Các câu trong khung xám chỉ là ví dụ với tên bịa. Cô nhắn trong **nhóm vận hành** bằng lời của mình.
 

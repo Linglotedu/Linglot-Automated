@@ -10,7 +10,7 @@ export const SKILLS: SkillSet = {
     "class.open", "student.open", "sheet.open", "zalo.open",
     "homework.missing", "student.absent", "grading.here", "handoff.answer",
     "notebook.adjust", "notebook.learn", "notebook.note", "notebook.remind",
-    "class.request", "control.broadcast",
+    "class.request", "exam.schedule", "fees.collected", "handmarked.done", "control.broadcast",
   ],
   skills: [
     {
@@ -19,10 +19,10 @@ export const SKILLS: SkillSet = {
     },
     {
       id: "marking", what: "chấm bài: xem lại, sửa, gửi bài đã chấm, bài thầy cô chấm tay",
-      tools: ["grading.show", "grading.correct", "grading.comment", "grading.hold", "grading.regrade", "grading.sendMarked", "grading.status", "grading.accuracy", "handmarked.who", "handmarked.set", "handmarked.done"],
+      tools: ["grading.show", "grading.correct", "grading.comment", "grading.hold", "grading.regrade", "grading.sendMarked", "grading.status", "grading.accuracy", "handmarked.who", "handmarked.set"],
     },
     { id: "books", what: "sách và đáp án: xem, thêm, sửa đáp án, cất sách", tools: ["key.show", "key.add", "key.fix", "key.none", "key.book", "book.keep", "book.list"] },
-    { id: "scores", what: "điểm, bài thi, lịch thi, thu học phí, báo cáo tháng", tools: ["scores.enter", "tests.status", "exam.schedule", "fees.collected", "report.monthly"] },
+    { id: "scores", what: "điểm, lịch và kết quả thi của các lớp, báo cáo tháng", tools: ["scores.enter", "tests.status", "report.monthly"] },
     {
       id: "follow-up", what: "theo dõi học viên và giáo viên: học bù, bạn cần chú ý, lỗi của giáo viên",
       tools: ["makeup.order", "makeup.done", "makeup.list", "flags.list", "flag.reminded", "flag.close", "lapses.list", "lapses.week", "lapse.confirm", "lapse.dismiss"],

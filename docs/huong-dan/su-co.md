@@ -16,7 +16,7 @@ Bot chạy trên máy chủ thì Tri lo phần máy, ổ đĩa và khởi độn
 | "Bot cần được xem", "Bot Linglot liên tục bị lỗi" | Báo lỗi cho Tri |
 | Quên mật khẩu Bảng điều khiển | Máy chủ: nhờ Tri đặt lại. Máy Windows: trên chính máy đó, bấm **Quên mật khẩu?** và xin Tri mã dùng một lần |
 | "Cập nhật không thành công, đã quay lại bản cũ" | Bot vẫn chạy bản cũ, dữ liệu còn nguyên. Nhắn Tri, đừng cập nhật lại |
-| "Sau lần cập nhật gần đây có lỗi" | Nhắn Tri. Máy Windows: bot chạy không như trước thì [quay lại bản trước](may-windows.md#cập-nhật) |
+| "Sau lần cập nhật gần đây có lỗi" | Nhắn Tri. |
 | "Không có bản tốt nào đang chạy", "Không dừng được bot cũ" | Nhắn Tri **ngay** |
 
 ## Zalo
