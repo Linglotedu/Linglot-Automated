@@ -114,12 +114,12 @@ export const toQuestion = (r: QuestionRow): Question => ({
 
 // --- memories ----------------------------------------------------------------------------------------------------------------
 
-export type MemoryKind = "rule" | "person" | "lesson" | "thread";
+export type MemoryKind = "rule" | "person";
 export const FACETS = ["nickname", "address", "parent", "answers", "dialect", "away", "other"] as const;
 /** What is known of a person. `other`: anything else that helps recognise or talk to them (never shown in a family thread). */
 export type Facet = (typeof FACETS)[number];
 export type Stored = { change: Change; before?: unknown; had: boolean };
-type MemoryValue = { setting?: string; changes?: Stored[]; facet?: Facet; pausedStudent?: { classId: string; name: string }; /** What someone said that a tool could not act on yet: which tool. */ waits?: { action: string } };
+type MemoryValue = { setting?: string; changes?: Stored[]; facet?: Facet; pausedStudent?: { classId: string; name: string }; };
 /** Who said it: the higher one wins. */
 export type Authority = "management" | "gv" | "ta" | "self";
 export const RANK: Record<Authority, number> = { management: 3, gv: 2, ta: 1, self: 0 };
@@ -172,11 +172,14 @@ export const no = (vi: string, en: string, o: Pick<Outcome, "why" | "need" | "ke
 
 // --- notes -------------------------------------------------------------------------------------------------------------------
 
+/** What he writes down himself. */
 export const NOTE_KINDS = ["cannot-do", "wrong-answer", "missing-data", "idea", "problem"] as const;
-export type NoteKind = (typeof NOTE_KINDS)[number];
+/** `rule`: how somebody wants him to work, waiting for approval. `tool`: a request one of his tools could not carry out. */
+export type NoteKind = (typeof NOTE_KINDS)[number] | "rule" | "tool";
 export const NOTE_NAMES: Record<NoteKind, Bi> = {
   "cannot-do": { vi: "chưa làm được", en: "cannot do yet" }, "wrong-answer": { vi: "trả lời sai", en: "wrong answer" }, "missing-data": { vi: "thiếu dữ liệu", en: "missing data" },
   idea: { vi: "góp ý", en: "idea" }, problem: { vi: "vấn đề", en: "problem" },
+  rule: { vi: "đề nghị đổi cách làm", en: "wants him to work differently" }, tool: { vi: "nhờ mà chưa làm được", en: "a request not carried out" },
 };
 export type NoteInput = {
   kind: NoteKind;
@@ -187,9 +190,11 @@ export type NoteInput = {
   classId?: string;
   by?: string;
   threadId?: string;
+  /** The same ref is the same problem, whatever the words. */
+  ref?: string;
 };
 export type Note = { id: number; kind: NoteKind; what: string; instead: string; classId?: string; times: number; status: string; comment: string; createdAt: Date };
-export type NoteRow = { id: number; kind: string; what: string; instead: string; class_id: string | null; times: number; status: string; comment: string; created_at: string };
+export type NoteRow = { id: number; kind: string; what: string; instead: string; class_id: string | null; times: number; status: string; comment: string; created_at: string; ref: string };
 
 export const toNote = (r: NoteRow): Note => ({
   id: r.id, kind: r.kind as NoteKind, what: r.what, instead: r.instead, times: r.times, status: r.status, comment: r.comment, createdAt: new Date(r.created_at),

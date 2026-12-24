@@ -79,7 +79,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "notebook.tell": { classId: "IE8", text: "Mai mình họp lúc 19h ạ." },
   "notebook.ask": { who: "giáo viên lớp IE8", text: "Tuần sau lớp có thi không?" },
   "notebook.forget": { about: "chuyện nhắc bài" },
-  "notebook.learn": { misunderstood: "bài tuần này", meant: "bài tuần trước", scope: "centre" },
+  "notebook.learn": { misunderstood: "bài tuần này", meant: "bài tuần trước" },
   "notebook.list": {},
   "notebook.note": { text: "Chưa làm được slide" },
   "notebook.recall": { about: "class", classId: "IE8" },
@@ -167,8 +167,8 @@ describe("every staff tool copes with a centre nobody has set up", () => {
       if (d.keep !== undefined) wrong.push(`${id}: an inner mark reached the conversation`);
     }
     expect(wrong).toEqual([]);
-    // A mark for a class with no list is not lost: it is at hand when the class is spoken of again.
-    const waits = rows(t, "SELECT text FROM f_notebook_memories WHERE class_id = 'IE8' AND value_json LIKE '%waits%' AND ended_at IS NULL").map((r) => String(r.text));
+    // A mark for a class with no list is not lost: it stands on the problem list.
+    const waits = rows(t, "SELECT what FROM f_notebook_notes WHERE class_id = 'IE8' AND kind = 'tool' AND status = 'new'").map((r) => String(r.what));
     expect(waits.some((x) => x.includes("danh sách học viên"))).toBe(true);
     expect(rows(t, "SELECT id FROM p_linglot_classes")).toEqual([{ id: "IE8" }]);
   });
@@ -247,7 +247,7 @@ describe("what the management says about a class nobody has set up", () => {
 
   it("no longer waits for what was done after all", async () => {
     const t = await emptyCentre();
-    const waiting = (): number => rows(t, "SELECT id FROM f_notebook_memories WHERE value_json LIKE '%waits%' AND ended_at IS NULL").length;
+    const waiting = (): number => rows(t, "SELECT id FROM f_notebook_notes WHERE kind = 'tool' AND status = 'new'").length;
     await run(t, "class.request", { op: "slots", classId: "IE8", text: "IE8 đổi lịch" });
     expect(waiting()).toBe(1);
     await run(t, "class.request", { op: "slots", classId: "IE8", text: "IE8 học thứ 3 lúc 20h", days: ["thứ 3 20h"] });

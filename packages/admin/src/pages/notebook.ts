@@ -12,7 +12,7 @@ import { COMMON, NOTEBOOK as S } from "../strings.js";
 const PATH = "/so-tay";
 
 type QuestionRow = { id: number; text_json: string; thread_id: string; person_id: string | null; class_id: string | null; state: string; asked_at: string | null; created_at: string; follow_ups: number; escalated_at: string | null };
-type MemoryRow = { id: number; kind: string; class_id: string | null; person_id: string | null; student_id: string | null; thread_id: string | null; text: string; value_json: string | null; by_id: string; by_role: string; at: string; until_at: string | null };
+type MemoryRow = { id: number; kind: string; class_id: string | null; person_id: string | null; student_id: string | null; text: string; value_json: string | null; by_id: string; by_role: string; at: string; until_at: string | null };
 type NoteRow = { id: number; kind: string; what: string; instead: string; excerpt: string; class_id: string | null; times: number; status: string; comment: string; created_at: string; last_at: string };
 
 function rows<R>(ctx: PageCtx, sql: string, ...p: unknown[]): R[] {
@@ -45,7 +45,7 @@ const form = (ctx: PageCtx, path: string, id: number, body: Safe): Safe =>
 
 function scopeOf(ctx: PageCtx, m: MemoryRow): Safe {
   const student = m.student_id === null ? undefined : rows<{ name: string }>(ctx, "SELECT name FROM p_linglot_students WHERE id = ?", m.student_id)[0]?.name;
-  const parts = [student, m.class_id ?? undefined, m.person_id !== null ? nameOf(ctx, m.person_id) : undefined, m.thread_id !== null ? threadName(ctx, m.thread_id) : undefined].filter((x) => x !== undefined);
+  const parts = [student, m.class_id ?? undefined, m.person_id !== null ? nameOf(ctx, m.person_id) : undefined].filter((x) => x !== undefined);
   return parts.length === 0 ? ctx.t(S.everyClass) : html`${parts.join(", ")}`;
 }
 
@@ -65,7 +65,7 @@ function memoriesPart(ctx: PageCtx): Safe {
 
 function notesPart(ctx: PageCtx): Safe {
   const { t, p } = ctx;
-  const list = rows<NoteRow>(ctx, "SELECT * FROM f_notebook_notes ORDER BY status = 'done', status = 'new' DESC, times DESC, last_at DESC LIMIT 200");
+  const list = rows<NoteRow>(ctx, "SELECT * FROM f_notebook_notes ORDER BY status = 'done', status = 'new' DESC, kind = 'tool', times DESC, last_at DESC LIMIT 200");
   if (list.length === 0) return html`<p class="muted">${t(S.noNotes)}</p>`;
   return html`<form method="post" action="${PATH}/chep">${hiddenCsrf(ctx.csrf)}<div class="row"><button type="submit" class="secondary">${t(S.copy)}</button></div></form>
 ${list.map((n) => {
@@ -76,6 +76,7 @@ ${list.map((n) => {
 ${n.instead !== "" ? html`<p class="note">${t(S.instead)} ${n.instead}</p>` : ""}
 <p class="note">${formatVn(n.last_at, ctx.lang)}${people.length > 0 ? html` · ${people.map((x) => nameOf(ctx, x.person_id)).join(", ")}` : ""}${told > 0 ? html` · ${t(S.told(told))}` : ""}</p>
 ${n.excerpt !== "" ? html`<details><summary>${t(S.excerpt)}</summary><pre style="white-space:pre-wrap">${n.excerpt}</pre></details>` : ""}
+${n.status !== "done" && (n.kind === "rule" || n.kind === "wrong-answer") ? html`<details><summary>${t(S.apply)}</summary>${form(ctx, "lam-theo", n.id, html`<textarea name="text" rows="2" maxlength="500" aria-label="${p(S.apply)}">${n.what}</textarea><p class="note">${t(S.applyNote)}</p><div class="row"><button type="submit" class="small">${t(S.apply)}</button></div>`)}</details>` : ""}
 ${form(ctx, "viec", n.id, html`<div class="row"><select name="status" aria-label="${p(S.status)}">${(["new", "doing", "done"] as const).map((s) => html`<option value="${s}"${s === n.status ? " selected" : ""}>${p(S.statuses[s] as T)}</option>`)}</select>
 <input type="text" name="comment" maxlength="1000" value="${n.comment}" placeholder="${p(S.comment)}" aria-label="${p(S.comment)}"><button type="submit" class="small">${t(S.save)}</button></div>
 ${n.status !== "done" && people.length > 0 ? html`<label><input type="checkbox" name="tell" value="yes"> ${t(S.tell)}</label>` : ""}`)}</section>`;
@@ -89,9 +90,9 @@ const page: Page = {
     if (!loaded(ctx)) return { body: html`<h2>${t(S.heading)}</h2><p class="muted">${t(S.notLoaded)}</p>` };
     return {
       body: html`<h2>${t(S.heading)}</h2><p>${t(S.intro)}</p>
+<section class="part" id="can-sua"><h3>${t(S.toFix)}</h3><p class="note">${t(S.toFixNote)}</p>${notesPart(ctx)}</section>
 <section class="part" id="cho-tra-loi"><h3>${t(S.waiting)}</h3>${questionsPart(ctx)}</section>
-<section class="part" id="dang-nho"><h3>${t(S.remembered)}</h3>${memoriesPart(ctx)}</section>
-<section class="part" id="can-sua"><h3>${t(S.toFix)}</h3>${notesPart(ctx)}</section>`,
+<section class="part" id="dang-nho"><h3>${t(S.remembered)}</h3>${memoriesPart(ctx)}</section>`,
     };
   },
 };
@@ -133,6 +134,7 @@ export const notebookRoutes: Record<string, Page> = {
   [PATH]: page,
   [`${PATH}/bo`]: button("notebook.drop", () => ({}), S.dropped),
   [`${PATH}/sua`]: button("notebook.reword", (ctx) => ({ text: ctx.form.get("text") ?? "" }), S.saved),
+  [`${PATH}/lam-theo`]: button("notebook.apply", (ctx) => ({ text: ctx.form.get("text") ?? "" }), S.applied),
   [`${PATH}/viec`]: button("notebook.decide", (ctx) => ({ status: ctx.form.get("status") ?? "", comment: ctx.form.get("comment") ?? "", tell: ctx.form.get("tell") === "yes" }), S.saved),
   [`${PATH}/chep`]: copy,
 };

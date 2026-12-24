@@ -99,4 +99,19 @@ CREATE TABLE f_notebook_reminders (
 CREATE INDEX f_notebook_reminders_due ON f_notebook_reminders (ended_at, next_at);
 `,
   },
+  {
+    owner: "notebook",
+    id: "003_problem_list",
+    sql: `
+-- Which tool, class and reason a request failed for: the same ref is the same problem.
+ALTER TABLE f_notebook_notes ADD COLUMN ref TEXT NOT NULL DEFAULT '';
+-- Instructions and corrections he had made rules of by himself go to the list; a person decides which he follows.
+INSERT INTO f_notebook_notes (kind, what, class_id, created_at, last_at)
+  SELECT CASE kind WHEN 'lesson' THEN 'wrong-answer' ELSE 'rule' END, text, class_id, at, at FROM f_notebook_memories
+  WHERE ended_at IS NULL AND (kind = 'lesson' OR (kind = 'rule' AND value_json IS NULL));
+-- With them end the thread summaries and the requests that failed, which he read back as if they were facts.
+UPDATE f_notebook_memories SET ended_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ended_by = 'problem-list'
+  WHERE ended_at IS NULL AND (kind IN ('lesson', 'thread') OR (kind = 'rule' AND value_json IS NULL) OR value_json LIKE '%"waits"%');
+`,
+  },
 ];

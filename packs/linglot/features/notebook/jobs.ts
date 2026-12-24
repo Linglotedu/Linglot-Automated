@@ -5,7 +5,6 @@ import { passOn } from "./actions.js";
 import { remindDue } from "./reminders.js";
 import { dayMonth, FEATURE_ID, MIN, render, startOfDay, type Ctx, type Question } from "./model.js";
 import type { NotebookSettings } from "./settings.js";
-import { isPrivate } from "./text.js";
 
 const set = (ctx: Ctx): NotebookSettings => ctx.settings.get<NotebookSettings>();
 const nightOf = (s: NotebookSettings): { from: string; to: string } => ({ from: s.nightFrom, to: s.nightTo });
@@ -104,52 +103,6 @@ function tellDone(ctx: Ctx, s: NotebookSettings, now: Date): void {
   }
 }
 
-// --- thread summaries ---------------------------------------------------------------------------------------------------------------
-
-const SUMMARY_PROMPT = "thread-summary";
-const HOUR = 60 * MIN;
-/** A thread with fewer new messages than this since its last summary is quiet. */
-const ENOUGH = 8;
-/** So many new messages that the visible history no longer reaches back to the last summary. */
-const OVERFLOW = 40;
-const PER_RUN = 10;
-
-/** Refreshes the summary of threads that were active: at most once a day each, sooner only when a lot was said. One cheap call each. */
-export async function summarize(ctx: Ctx): Promise<number> {
-  const mode = ctx.pack.modeOf(FEATURE_ID);
-  if (!set(ctx).summaries || mode === "off" || mode === "shadow") return 0;
-  const book = ctx.pack.notebook;
-  const now = ctx.clock.now();
-  const last = new Map(book.memories("thread").map((m) => [m.threadId, m]));
-  const threads = ctx.db
-    .prepare("SELECT thread_id AS id, thread_kind AS kind, MAX(at) AS at FROM messages WHERE kind = 'message' AND text IS NOT NULL AND at > ? GROUP BY thread_id ORDER BY at DESC")
-    .all(new Date(now.getTime() - 48 * HOUR).toISOString()) as { id: string; kind: string }[];
-  let made = 0;
-  for (const t of threads) {
-    if (made >= PER_RUN) break;
-    const before = last.get(t.id);
-    const age = before === undefined ? Infinity : now.getTime() - before.at.getTime();
-    const since = before?.at.toISOString() ?? "";
-    const fresh = (ctx.db.prepare("SELECT COUNT(*) AS n FROM messages WHERE thread_id = ? AND kind = 'message' AND text IS NOT NULL AND at > ?").get(t.id, since) as { n: number }).n;
-    if (!(fresh >= ENOUGH && age >= 24 * HOUR) && !(fresh >= OVERFLOW && age >= 2 * HOUR)) continue;
-    const rows = ctx.db
-      .prepare("SELECT direction, sender_id, text, at FROM messages WHERE thread_id = ? AND kind = 'message' AND text IS NOT NULL AND at > ? ORDER BY at DESC, id DESC LIMIT 60")
-      .all(t.id, since) as { direction: string; sender_id: string; text: string; at: string }[];
-    const lines = rows.reverse().map((r) => `${dayMonth(new Date(r.at))} ${r.direction !== "in" ? "Vinh" : book.isManagement(r.sender_id) ? "management" : book.isStaff(r.sender_id) ? "teacher" : "family"}: ${r.text.replace(/\s+/gu, " ").slice(0, 300)}`);
-    made++;
-    try {
-      const out = await ctx.ai.write({ text: `${before ? `BEFORE:\n${before.text}\n\n` : ""}MESSAGES:\n${lines.join("\n")}` }, { tier: "fast", feature: FEATURE_ID, prompt: SUMMARY_PROMPT, background: true, effort: "none", maxTokens: 512 });
-      // Whatever the model wrote, money, health and opinions are not kept.
-      const kept = out.normalize("NFC").split("\n").map((l) => l.trim()).filter((l) => l !== "" && !isPrivate(l)).join(" ");
-      book.summarize(t.id, kept === "" ? "Không có việc gì đang chờ." : kept);
-    } catch (err) {
-      ctx.log.warn({ err: err instanceof Error ? err.name : "Error" }, "thread summaries: AI unavailable, the older summary stays");
-      break;
-    }
-  }
-  return made;
-}
-
 export const notebookJobs: JobDef[] = [
   {
     // Every minute: questions waiting to go out, follow-ups, "it works now", reminders people asked for, and instructions that ran out.
@@ -166,14 +119,6 @@ export const notebookJobs: JobDef[] = [
       tellDone(ctx, s, now);
       remindDue(ctx, (id) => callOf(ctx, id));
       return Promise.resolve();
-    },
-  },
-  {
-    id: "summaries",
-    schedule: () => ({ cron: "40 * * * *" }),
-    catchUpMinutes: 30,
-    async run(c: FeatureCtx<unknown>) {
-      await summarize(c as Ctx);
     },
   },
 ];

@@ -37,6 +37,7 @@ it("shows what he follows and what to fix, with undo, edit, status and a copy wi
   const run = (action: string, args: Record<string, unknown>) => s.commands.run({ action, args, requester: { kind: "person", zaloId: "bql-hoa", threadId: "control" }, reason: "test" });
   await run("notebook.adjust", { text: "Nhắc bài lúc 20h", setting: "homework-reminder-time", value: "20:00" });
   await run("notebook.adjust", { text: "Nhắn ngắn gọn thôi" });
+  await post("lam-theo", { id: "1", nonce: "z", text: "Nhắn ngắn gọn thôi" });
   await run("notebook.note", { kind: "cannot-do", text: "Gửi file nghe cho bạn Hoài An" });
   let page = await get();
   for (const x of ["Nhắc bài lúc 20h", "Trả về như trước", "Nhắn ngắn gọn thôi", "Gửi file nghe"]) expect(page).toContain(x);
@@ -47,10 +48,10 @@ it("shows what he follows and what to fix, with undo, edit, status and a copy wi
   const copied = await post("chep", {});
   expect(copied).toContain("Gửi file nghe cho bạn [tên]");
   expect(copied).not.toContain("Hoài An");
-  await post("viec", { id: "1", nonce: "c", status: "done", comment: "đã thêm", tell: "yes" });
+  await post("viec", { id: "2", nonce: "c", status: "done", comment: "đã thêm", tell: "yes" });
   page = await get();
   expect(page).not.toContain("Nhắc bài lúc 20h");
   expect(page).toContain("Nhắn ngắn, không biểu tượng");
   expect(page).toContain("đã thêm");
-  expect(s.db.prepare("SELECT tell FROM f_notebook_note_people").get()).toEqual({ tell: "due" });
+  expect(s.db.prepare("SELECT tell FROM f_notebook_note_people WHERE note_id = 2").get()).toEqual({ tell: "due" });
 });

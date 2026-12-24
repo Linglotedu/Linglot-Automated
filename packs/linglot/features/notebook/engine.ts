@@ -14,8 +14,11 @@ export * from "./model.js";
 
 /** The most characters `memoryFor` gives. */
 const MEMORY_BUDGET = 1500;
-const SUMMARY_MAX = 500;
 const HOUR = 60 * MIN;
+const NOT_BY_HIMSELF: Bi = {
+  vi: "{{Me}} ghi lại cho Trí xem rồi ạ. {{Me}} không tự đổi cách làm của mình được, khi nào Trí duyệt thì {{me}} mới làm theo.",
+  en: "I have written it down for Tri. I cannot change how I work by myself; I follow it once Tri has approved it.",
+};
 const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
 /** "Gv - Lan", "Me Hien - Thao": what people put before their name. */
 const PREFIX = /^\s*(?:gv|ta|me|mẹ)\s*[-–.:]\s*/iu;
@@ -23,8 +26,8 @@ const PREFIX = /^\s*(?:gv|ta|me|mẹ)\s*[-–.:]\s*/iu;
 const tidy = (t: string): string => t.normalize("NFC").replace(/\s+/gu, " ").trim();
 
 /**
- * Vinh's notebook: the questions he asked and waits on, what he remembers (how to work, people, corrections, thread
- * summaries) and what he could not do. One store over the feature's own tables; only the feature's jobs and actions send.
+ * Vinh's notebook: the questions he asked and waits on, what he remembers (approved rules, settings changed on request,
+ * people) and the problem list: what he could not do or got wrong and how people want him to work, for a person to decide. One store over the feature's own tables; only the feature's jobs and actions send.
  * Every method answers with nothing, and changes nothing, while the feature is off or not loaded.
  */
 export class Notebook {
@@ -355,8 +358,8 @@ export class Notebook {
   // --- how to work --------------------------------------------------------------------------------------------------------------
 
   /**
-   * "Từ giờ làm thế này nhé": a setting of the allow-list changes when the words name one, anything else is kept as a
-   * standing rule Vinh reads before he speaks. The management speaks for every class, a GV then a TA for their class,
+   * "Từ giờ làm thế này nhé": a setting of the allow-list changes when the words name one, anything else goes to the problem
+   * list and changes nothing until a person approves it (`apply`). The management speaks for every class, a GV then a TA for their class,
    * anyone for how Vinh treats them. A newer rule replaces an older one of the same or a lower authority; against a higher
    * one nothing changes and the reply says who set it. What is never changed this way becomes a note.
    */
@@ -364,7 +367,7 @@ export class Notebook {
     r: Requester,
     a: {
       text: string; classId?: string | undefined; aboutMe?: boolean | undefined; setting?: string | undefined; value?: string | undefined; student?: string | undefined;
-      until?: string | undefined; replaces?: number | undefined; forFamilies?: boolean | undefined; nonce: string;
+      until?: string | undefined; replaces?: number | undefined; nonce: string;
     },
   ): Promise<Outcome> {
     const now = this.now();
@@ -412,11 +415,9 @@ export class Notebook {
     const when: Bi = until === undefined ? { vi: "Từ giờ", en: "From now on" } : { vi: `Từ giờ đến hết ${lastDay(until)}`, en: `From now to the end of ${lastDay(until)}` };
 
     if (!item) {
-      const twin = replaced.find((m) => m.text === a.text && m.until?.getTime() === until?.getTime());
-      if (twin) return { ok: true, id: twin.id, reply: { vi: "{{Me}} đang làm đúng như vậy rồi ạ.", en: "I am already doing that." } };
-      // Only the management and the class's GV may say that families can be told of a rule.
-      const id = this.keep({ ...base, familyOk: a.forFamilies === true && !me && RANK[role] >= RANK.gv }, replaced);
-      return { ok: true, id, reply: { vi: `${when.vi}, ${scope.vi}, {{me}} theo lời dặn này: “${a.text}”.`, en: `${when.en}, ${scope.en}, I will follow this: “${a.text}”.` } };
+      // His own way of working is not his to change: a person reads it on the notebook page and lets him follow it there.
+      const kept = this.note({ kind: "rule", what: a.text, by, ...(r.kind === "person" ? { threadId: r.threadId } : {}), ...(classId !== undefined ? { classId } : {}) });
+      return { ok: true, noted: true, ...(kept ? { facts: { reportId: kept.id, applied: false, state: "đã ghi vào danh sách cho Trí xem, CHƯA đổi cách làm" } } : {}), reply: NOT_BY_HIMSELF };
     }
 
     const built = item.build(a.value ?? "", (s) => this.d.settings.effective<Record<string, unknown>>(s, classId));
@@ -513,55 +514,43 @@ export class Notebook {
     return { ok: true, id, silent: a.facet === "nickname" || family, reply: { vi: "{{Me}} nhớ rồi ạ.", en: "Noted." } };
   }
 
-  /** A correction: what was misunderstood and what was meant. For the person, for the class by its teachers, for everyone by the management. */
-  learn(r: Requester, a: { misunderstood: string; meant: string; scope: "me" | "class" | "centre"; classId?: string | undefined }): Outcome {
+  /** A correction: written down for a person to fix. He heeds it in the talk he is in (it is in front of him), and nowhere else. */
+  learn(r: Requester, a: { misunderstood: string; meant: string; classId?: string | undefined }): Outcome {
     if (r.kind !== "person" || !this.isStaff(r.zaloId)) return no("{{Me}} chuyển ý này cho trung tâm ạ.", "I will pass this on to the centre.", { why: "không phải nhân viên", keep: false });
-    const wanted = a.scope === "class" ? this.classFor(r, a.classId) : undefined;
-    // Asked for more people than this person speaks for: it holds with them alone, and the answer says so.
-    const only = a.scope !== "me" && this.authority(r, wanted) === "self";
-    const classId = only ? undefined : wanted;
-    const role = this.authority(r, classId);
-    const personId = a.scope === "me" || only ? r.zaloId : undefined;
-    const text = `Đã hiểu nhầm: ${a.misunderstood.trim()}. Ý đúng: ${a.meant.trim()}`;
-    const old = this.memories("lesson").filter((m) => m.classId === classId && m.personId === personId && likeness(m.text, text) >= SAME && RANK[m.byRole] <= RANK[role]);
-    const id = this.keep(
-      { kind: "lesson", ...(classId !== undefined ? { classId } : {}), ...(personId !== undefined ? { personId } : {}), text, by: r.zaloId, byRole: role, until: new Date(this.now().getTime() + 180 * DAY), sourceThread: r.threadId }, old);
-    const withYou: Bi = only ? { vi: "với {{you}} ", en: "with you: " } : { vi: "", en: "" };
-    return { ok: true, id, ...(only ? { facts: { onlyWithSpeaker: true } } : {}), reply: { vi: `{{Me}} hiểu rồi, từ giờ ${withYou.vi}{{me}} theo ý này: ${a.meant.trim()}.`, en: `Understood. From now on${only ? ", " : ": "}${withYou.en}${a.meant.trim()}.` } };
+    const classId = a.classId ?? this.d.directory.group(r.threadId)?.classId;
+    const kept = this.note({ kind: "wrong-answer", what: `${a.misunderstood.trim()} → Ý đúng: ${a.meant.trim()}`, by: r.zaloId, threadId: r.threadId, ...(classId !== undefined ? { classId } : {}) });
+    return { ok: true, noted: true, ...(kept ? { facts: { reportId: kept.id, state: "đã ghi vào danh sách cho Trí sửa; chỉ làm đúng ý này trong cuộc nói chuyện đang diễn ra" } } : {}), reply: { vi: "{{Me}} hiểu rồi ạ, {{me}} ghi lại để Trí sửa cho {{me}}.", en: "Understood. I have written it down for Tri to fix." } };
+  }
+
+  /** A person lets him follow an instruction from the list, in their words: from now on it is a rule he reads. */
+  apply(r: Requester, id: number, text: string): boolean {
+    const words = tidy(text).slice(0, 500);
+    const n = this.live && words !== "" ? this.one<NoteRow>("SELECT * FROM f_notebook_notes WHERE id = ? AND status <> 'done'", id) : undefined;
+    if (!n) return false;
+    this.keep({ kind: "rule", text: words, by: r.kind === "person" ? r.zaloId : r.kind, byRole: "management", ...(n.class_id !== null ? { classId: n.class_id } : {}) });
+    return this.set("UPDATE f_notebook_notes SET status = 'done' WHERE id = ?", id) > 0;
   }
 
   /**
-   * What a colleague said that a tool could not act on yet ("bài của An cô nhận rồi" while the class has no list): kept in
-   * their own words for the class, or for them when no class is known, and read again whenever the class is spoken of. Never
-   * shown to a family. The same thing said again replaces the older line.
+   * What a colleague asked for that a tool could not do ("chấm lại bài của An" with nothing marked): one entry of the problem
+   * list per tool, class and reason, with the last words said. Said again it counts; done within the hour it no longer does.
    */
   keepSaid(r: Requester, a: { action: string; words: string; classId?: string | undefined; why?: string | undefined }): { id: number; text: string } | undefined {
-    const words = tidy(a.words).slice(0, 500);
+    const words = tidy(a.words).slice(0, 400);
     if (!this.live || r.kind !== "person" || !this.isStaff(r.zaloId) || words === "") return undefined;
-    const role = this.authority(r, a.classId);
-    const at = this.now();
-    const text = `${this.called(r.zaloId, role).vi} nói ngày ${dayMonth(at)}: “${words}”${a.why ? ` (chưa làm được: ${a.why})` : ""}`;
-    const old = this.waiting(r.zaloId).filter((m) => m.classId === a.classId && m.value?.waits?.action === a.action && (m.text.includes(`“${words}”`) || at.getTime() - m.at.getTime() < HOUR));
-    const id = this.keep(
-      { kind: "person", ...(a.classId !== undefined ? { classId: a.classId } : { personId: r.zaloId }), text, value: { waits: { action: a.action } }, by: r.zaloId, byRole: role, until: new Date(at.getTime() + 60 * DAY), sourceThread: r.threadId }, old);
-    return { id, text };
+    const text = `“${words}”${a.why ? ` (chưa làm được: ${a.why})` : ""}`;
+    const kept = this.note({ kind: "tool", what: text, by: r.zaloId, threadId: r.threadId, ref: [a.action, a.classId ?? "", a.why ?? ""].join("|"), ...(a.classId !== undefined ? { classId: a.classId } : {}) });
+    return kept && { id: kept.id, text };
   }
 
-  /** The tool did it after all: what the same person said for it in the last hour no longer waits. */
+  /** The tool did it after all: what the same person said for it in the last hour is no problem. */
   settleSaid(r: Requester, action: string): void {
     if (!this.live || r.kind !== "person") return;
-    const since = this.now().getTime() - HOUR;
-    for (const m of this.waiting(r.zaloId)) if (m.value?.waits?.action === action && m.at.getTime() >= since) this.set("UPDATE f_notebook_memories SET ended_at = ?, ended_by = 'done' WHERE id = ?", this.now().toISOString(), m.id);
-  }
-
-  private waiting(by: string): Memory[] {
-    return this.memories("person").filter((m) => m.by === by && m.value?.waits !== undefined);
-  }
-
-  /** Stores a thread's summary in place of the one before (an old summary is of no use to anyone). */
-  summarize(threadId: string, text: string): void {
-    this.set("DELETE FROM f_notebook_memories WHERE kind = 'thread' AND thread_id = ?", threadId);
-    this.keep({ kind: "thread", threadId, text: text.slice(0, SUMMARY_MAX), by: "bot", byRole: "self", familyOk: true });
+    const since = new Date(this.now().getTime() - HOUR).toISOString();
+    this.set(
+      `UPDATE f_notebook_notes SET times = MAX(times - 1, 1), status = CASE WHEN times > 1 THEN status ELSE 'done' END, comment = CASE WHEN times > 1 THEN comment ELSE 'Sau đó làm được.' END
+       WHERE kind = 'tool' AND status = 'new' AND substr(ref, 1, ?) = ? AND last_at >= ? AND id IN (SELECT note_id FROM f_notebook_note_people WHERE person_id = ?)`,
+      action.length + 1, `${action}|`, since, r.zaloId);
   }
 
   // --- reading back and dropping -------------------------------------------------------------------------------------------------
@@ -577,7 +566,7 @@ export class Notebook {
   /** Drops a memory (its settings go back). For the speaker, the person it is about, or someone with at least the speaker's authority. */
   forget(r: Requester, a: { id?: number | undefined; about?: string | undefined }): Outcome {
     const by = r.kind === "person" ? r.zaloId : r.kind;
-    let hits = this.memories().filter((m) => this.concerns(r, m) && (a.id !== undefined ? m.id === a.id : m.kind !== "thread"));
+    let hits = this.memories().filter((m) => this.concerns(r, m) && (a.id === undefined || m.id === a.id));
     if (a.id === undefined) {
       const about = (a.about ?? "").normalize("NFC").toLowerCase();
       const words = contentWords(about).filter((w) => !["bo", "quen", "dan", "hom", "qua", "sang", "moi", "vua", "forget", "that", "yesterday", "today", "drop"].includes(w));
@@ -624,7 +613,7 @@ export class Notebook {
   /**
    * The few memories that matter now, most specific and newest first, within `MEMORY_BUDGET` characters: context for the
    * conversation step and for composed messages (how to behave; never facts to state, never to be quoted). A family thread
-   * gets only its own summary, what is known of that child (and of that parent, from that thread) that a family may hear,
+   * gets only what is known of that child (and of that parent, from that thread) that a family may hear,
    * and the rules marked for families; a staff remark never.
    */
   memoryFor(q: MemoryQuery): { entries: { id: number; kind: MemoryKind; text: string }[]; text: string } {
@@ -637,7 +626,6 @@ export class Notebook {
     const named = new Set((q.text ?? "").toUpperCase().match(/(?<![\p{L}\p{N}.])(?:[ABC][12]\.\d{1,2}|IE\d{1,2})(?![\p{L}\p{N}])/gu) ?? []);
     const manages = q.personId !== undefined && this.d.directory.rolesOf(q.personId).some((r) => ["bql", "admin", "owner"].includes(r.role) && r.classId === undefined);
     const weight = (m: Memory): number => {
-      if (m.kind === "thread") return m.threadId === q.threadId ? 5 : 0;
       if (family) {
         if (!m.familyOk) return 0;
         if (m.kind === "person") return m.studentId !== undefined && m.studentId === child && (m.personId === undefined || (m.personId === q.personId && m.sourceThread === q.threadId)) ? 4 : 0;
@@ -676,8 +664,7 @@ export class Notebook {
       openQuestionsFor: (threadId, personId) =>
         this.openQuestionsFor(threadId, personId).map((q) => `Câu số ${q.id}, hỏi ${dayMonth(q.askedAt)}: ${q.question}${q.why !== undefined ? ` (${q.why})` : ""}${q.options ? ` Chọn: ${q.options.join(" / ")}.` : ""}${q.meanwhile !== undefined ? ` Trong lúc chờ: ${q.meanwhile}` : ""}`),
       standingNotesFor: (who) => this.memoryFor(who).entries.map((e) => `Số ${e.id}: ${e.text}`),
-      // The corrections too: "the student only said yes, say nothing" is about nothing else.
-      familyRulesFor: (classId) => this.forFamilyText(["rule", "lesson"], classId),
+      familyRulesFor: (classId) => this.rulesForFamilyText(classId),
     };
   }
 
@@ -688,11 +675,7 @@ export class Notebook {
 
   /** The staff's rules for a text a family will read: nobody's name, link or number goes with them, so none can be repeated. */
   rulesForFamilyText(classId?: string): string[] {
-    return this.forFamilyText(["rule"], classId);
-  }
-
-  private forFamilyText(kinds: readonly MemoryKind[], classId: string | undefined): string[] {
-    const rules = this.memoryFor({ audience: "staff", ...(classId === undefined ? {} : { classId }) }).entries.filter((e) => kinds.includes(e.kind));
+    const rules = this.memoryFor({ audience: "staff", ...(classId === undefined ? {} : { classId }) }).entries.filter((e) => e.kind === "rule");
     const names = rules.length > 0 ? this.knownNames() : [];
     return rules.map((r) => scrub(r.text, names));
   }
@@ -711,17 +694,17 @@ export class Notebook {
     const clean = (t: string): string => (family ? scrub(t, names) : t.normalize("NFC")).replace(/\s+/gu, " ").trim().slice(0, 600);
     const what = clean(n.what);
     if (what === "") return undefined;
-    const twin = this.all<NoteRow>("SELECT * FROM f_notebook_notes WHERE status <> 'done'").find((r) => likeness(r.what, what) >= SAME);
-    if (twin) this.set("UPDATE f_notebook_notes SET times = times + 1, last_at = ? WHERE id = ?", now, twin.id);
+    const twin = this.all<NoteRow>("SELECT * FROM f_notebook_notes WHERE status <> 'done'").find((r) => (n.ref !== undefined ? r.ref === n.ref : r.kind !== "tool" && likeness(r.what, what) >= SAME));
+    if (twin) this.set("UPDATE f_notebook_notes SET times = times + 1, last_at = ?, what = ? WHERE id = ?", now, n.ref !== undefined ? what : twin.what, twin.id);
     const id =
       twin?.id ??
       Number(
         this.d.db
-          .prepare("INSERT INTO f_notebook_notes (kind, what, instead, excerpt, class_id, created_at, last_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .run(n.kind, what, clean(n.instead ?? ""), family || n.threadId === undefined ? "" : this.lastLines(n.threadId), n.classId ?? null, now, now).lastInsertRowid,
+          .prepare("INSERT INTO f_notebook_notes (kind, what, instead, excerpt, class_id, ref, created_at, last_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(n.kind, what, clean(n.instead ?? ""), family || n.threadId === undefined ? "" : this.lastLines(n.threadId), n.classId ?? null, n.ref ?? "", now, now).lastInsertRowid,
       );
     if (n.by !== undefined && n.threadId !== undefined && !family) {
-      this.set("INSERT INTO f_notebook_note_people (note_id, person_id, thread_id, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", id, n.by, n.threadId, now);
+      this.set("INSERT INTO f_notebook_note_people (note_id, person_id, thread_id, at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET at = excluded.at", id, n.by, n.threadId, now);
     }
     return { id, times: (twin?.times ?? 0) + 1 };
   }
@@ -773,7 +756,7 @@ export class Notebook {
   digestLine(): Bi | undefined {
     const waiting = this.questions("open").length;
     const since = new Date(this.now().getTime() - DAY).toISOString();
-    const fresh = this.live ? (this.one<{ n: number }>("SELECT COUNT(*) AS n FROM f_notebook_notes WHERE status = 'new' AND created_at >= ?", since)?.n ?? 0) : 0;
+    const fresh = this.live ? (this.one<{ n: number }>("SELECT COUNT(*) AS n FROM f_notebook_notes WHERE status = 'new' AND kind <> 'tool' AND created_at >= ?", since)?.n ?? 0) : 0;
     if (waiting === 0 && fresh === 0) return undefined;
     const parts: Bi[] = [
       ...(waiting > 0 ? [{ vi: `${waiting} câu {{me}} hỏi đang chờ trả lời`, en: `${waiting} question(s) waiting for an answer` }] : []),

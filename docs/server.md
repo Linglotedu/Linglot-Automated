@@ -13,6 +13,17 @@ itself every night, and its dashboard opens at a web address behind Cloudflare's
 | Restart | `docker restart linglot` |
 | New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |
 
+## Before changing Vinh: read his problem list
+
+He writes down corrections, wishes and requests he could not carry out, and follows none of them by himself
+([notebook](features/notebook.md)). Work through the open ones, then set each to done on the Notebook page
+(`app.linglot.vn/so-tay`; "Copy for the developer" there gives the list without names), or read it on the server:
+
+```bash
+python3 -c "import sqlite3
+for r in sqlite3.connect('file:/srv/linglot/data/db/linglot.sqlite?mode=ro', uri=True).execute(\"SELECT id, kind, times, class_id, what FROM f_notebook_notes WHERE status <> 'done' ORDER BY kind = 'tool', times DESC\"): print(r)"
+```
+
 ## Trying a version before installing it
 
 A released version can hold a conversation on the real AI without touching the live bot or Zalo. The script is a list

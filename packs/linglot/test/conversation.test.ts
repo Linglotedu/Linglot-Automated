@@ -542,14 +542,14 @@ describe("a message that quotes another one", () => {
 describe("when he speaks", () => {
   it("keeps what is said about a class nobody has set up yet, and has it at hand when that class is named again", async () => {
     const t = await start();
-    t.ai.reply(hears(/14 buoi/), calls("notebook.adjust", { text: "Lớp IE8 có 28 buổi: 14 ngữ pháp, 14 luyện nói.", classId: "IE8" }, "Em nhận rồi cô, IE8 có 28 buổi."));
+    t.ai.reply(hears(/14 buoi/), calls("class.request", { op: "length", classId: "IE8", sessions: 28, text: "Lớp IE8 có 28 buổi: 14 ngữ pháp, 14 luyện nói." }, "Em nhận rồi cô, IE8 có 28 buổi."));
     t.ai.reply(() => true, says("28 buổi anh ạ."));
     await t.say(CONTROL, BQL, "Vinh ơi lớp IE8 đang 14 buổi ngữ pháp, 14 buổi luyện nói");
     await t.flush();
     expect(textsTo(t, CONTROL)).toEqual(["Em nhận rồi cô, IE8 có 28 buổi."]);
     await t.run(14 * 3_600_000); // the talk itself is out of sight by now
     await t.say(CONTROL, BQL2, "Vinh ơi ie8 mấy buổi");
-    expect(t.ai.calls.at(-1)!.input.text).toContain("Lớp IE8 có 28 buổi");
+    expect(t.ai.calls.at(-1)!.input.text).toMatch(/IE8[\s\S]*28/u);
   }, 90_000);
 
   it("hears the untagged answer to a question sent as him from the dashboard, hours later", async () => {

@@ -33,16 +33,16 @@ const intents: RuleIntent[] = [
 ];
 
 /**
- * Vinh's notebook: he asks and follows up, follows what staff tell him about his work, remembers what helps him with
- * people, and writes down what he could not do. The store is `pack.notebook` (engine.ts), open to every feature.
+ * Vinh's notebook: he asks and follows up, remembers what helps him with people, and keeps the list of
+ * problems and wishes a person decides on. The store is `pack.notebook` (engine.ts), open to every feature.
  */
 export const notebook = defineFeature({
   id: FEATURE_ID,
   version: "1.0.0",
   title: { vi: "Sổ tay của Vinh", en: "Vinh's notebook" },
   description: {
-    vi: "Vinh hỏi thầy cô và ban quản lý khi chưa rõ, nhắc lại trong giờ làm việc rồi mới báo nhóm vận hành; nghe lời dặn về cách làm việc (của từng lớp, từng người) và làm theo, bỏ đi được; nhớ biệt danh, cách xưng hô và những lần bị sửa; việc chưa làm được thì ghi lại để Trí xem. Xem và sửa tất cả ở trang Sổ tay.",
-    en: "Vinh asks the teachers and the management when something is unclear, follows up in working hours and only then tells the operations group; takes instructions about how he works (per class, per person), follows them and can drop them; remembers nicknames, forms of address and corrections; and writes down what he cannot do yet for Tri. See and change it all on the Notebook page.",
+    vi: "Vinh hỏi thầy cô và ban quản lý khi chưa rõ, nhắc lại trong giờ làm việc rồi mới báo nhóm vận hành; đổi vài cài đặt theo lời dặn, bỏ đi được; nhớ biệt danh, cách xưng hô; lời dặn khác, lần bị sửa và việc chưa làm được thì ghi vào danh sách để Trí xem, duyệt rồi mới làm theo. Xem và sửa tất cả ở trang Sổ tay.",
+    en: "Vinh asks the teachers and the management when something is unclear, follows up in working hours and only then tells the operations group; changes a few settings on request and can undo them; remembers nicknames and forms of address; and puts other instructions, corrections and what he cannot do on a list for Tri, following them only once approved. See and change it all on the Notebook page.",
   },
   source: ["Điều 9.3", "Điều 12.4"],
   // It writes only to colleagues, and only because one of them asked him to ask or to remind; groups nobody confirmed stay
@@ -58,7 +58,6 @@ export const notebook = defineFeature({
       escalateAfterMinutes: { labelVi: "Sau lần nhắc thứ hai bao nhiêu phút thì báo nhóm vận hành", labelEn: "Minutes after the second reminder before the operations group is told", edit: "page" },
       nightFrom: { labelVi: "Không hỏi ai từ lúc", labelEn: "Ask nobody from", edit: "confirm" },
       nightTo: { labelVi: "Không hỏi ai đến lúc", labelEn: "Ask nobody until", edit: "confirm" },
-      summaries: { labelVi: "Tóm tắt ngắn mỗi nhóm đang nói chuyện (mỗi nhóm nhiều nhất một lần AI một ngày)", labelEn: "Keep a short summary of each active group (at most one AI call per group a day)", edit: "page" },
     },
   },
   actions: notebookActions,

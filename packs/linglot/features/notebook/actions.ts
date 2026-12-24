@@ -163,7 +163,6 @@ const adjustArgs = z.object({
   student: z.string().min(1).max(100).optional(),
   until: z.string().max(20).optional(),
   replaces: z.number().int().positive().optional(),
-  forFamilies: z.boolean().optional(),
   nonce,
 });
 const SETTINGS_LIST = Object.entries(ADJUSTABLE).map(([id, s]) => `${id} (${s.label.en}; ${s.takes})`).join("; ");
@@ -172,8 +171,8 @@ const adjustAction = staffTool(defineAction({
   id: "notebook.adjust",
   feature: FEATURE_ID,
   description: {
-    vi: "Đổi cách {{me}} làm việc từ giờ trở đi: nhắc giờ nào, nhắc ai, viết thế nào, có làm hay không. Chỉ dùng khi lời dặn nói về việc của {{me}}; điều về lớp (lịch, số buổi, người dạy) thì class.request, điều cần nhớ để trả lời người khác thì knowledge.remember. text: lời dặn viết gọn thành một câu; classId: khi nói về một lớp; aboutMe: khi chỉ là cách làm với chính người nói; setting kèm value: chỉ khi lời dặn đúng là một cài đặt trong args: tên có -time thì value là giờ HH:mm; có -minutes, -days thì là số, hoặc +10, -10 so với hiện tại; remind-…, homework-second-ask thì on hoặc off; pause-student-reminders thì tên bạn ở student; còn lại thì bỏ trống setting, {{me}} giữ làm lời dặn; until: ngày cuối, bằng lời của họ (27/12, chủ nhật, tuần này) hoặc next-lesson; replaces: số của lời dặn cũ được thay; forFamilies: chỉ khi được nói rõ là nói với phụ huynh được.",
-    en: `Changes how I work from then on: when I remind, whom, how I write, whether I do something. Only for instructions about my own work; something about a class (timetable, sessions, teachers) is class.request, something to remember for answering others is knowledge.remember. text: the instruction as one short sentence; classId: when it is about one class; aboutMe: only about how I deal with the speaker; setting with value: only when the instruction is exactly one of these: ${SETTINGS_LIST}; ${PAUSE_STUDENT} (no homework reminders for one student, name in student). Anything else: leave setting out, it is kept as a rule I read. until: the last day in their words (27/12, chủ nhật, tuần này) or next-lesson; replaces: number of the older rule it changes; forFamilies: only when told that families may hear it.`,
+    vi: "Khi nhân viên dặn {{me}} đổi cách làm việc: nhắc giờ nào, nhắc ai, viết thế nào, có làm hay không. Chỉ những cài đặt trong args là đổi được ngay; lời dặn khác được ghi vào danh sách cho Trí duyệt và CHƯA có hiệu lực, nói thật như vậy, đừng hứa “từ giờ”. Chỉ dùng khi lời dặn nói về việc của {{me}}; điều về lớp (lịch, số buổi, người dạy) thì class.request, điều cần nhớ để trả lời người khác thì knowledge.remember. text: lời dặn viết gọn thành một câu; classId: khi nói về một lớp; aboutMe: khi chỉ là cách làm với chính người nói; setting kèm value: chỉ khi lời dặn đúng là một cài đặt trong args: tên có -time thì value là giờ HH:mm; có -minutes, -days thì là số, hoặc +10, -10 so với hiện tại; remind-…, homework-second-ask thì on hoặc off; pause-student-reminders thì tên bạn ở student; còn lại thì bỏ trống setting; until: ngày cuối, bằng lời của họ (27/12, chủ nhật, tuần này) hoặc next-lesson; replaces: số của lời dặn cũ được thay.",
+    en: `When a colleague wants me to work differently: when I remind, whom, how I write, whether I do something. Only the settings below change at once; anything else is written down for Tri to approve and is NOT in force yet: say so, never promise “from now on”. Only for instructions about my own work; something about a class (timetable, sessions, teachers) is class.request, something to remember for answering others is knowledge.remember. text: the instruction as one short sentence; classId: when it is about one class; aboutMe: only about how I deal with the speaker; setting with value: only when the instruction is exactly one of these: ${SETTINGS_LIST}; ${PAUSE_STUDENT} (no homework reminders for one student, name in student). Anything else: leave setting out. until: the last day in their words (27/12, chủ nhật, tuần này) or next-lesson; replaces: number of the older rule it changes.`,
   },
   examples: [
     { vi: "lớp B1.9 nhắc bài lúc 20h thôi nhé", en: "for B1.9 send the homework reminders at 8 pm" },
@@ -229,14 +228,14 @@ const familyRememberAction = defineAction({
   run: (actx, a) => said(bookOf(actx).remember(actx.requester, a)),
 });
 
-const learnArgs = z.object({ misunderstood: z.string().min(1).max(200), meant: z.string().min(1).max(200), scope: z.enum(["me", "class", "centre"]).default("me"), classId: zSaidClass.optional(), nonce });
+const learnArgs = z.object({ misunderstood: z.string().min(1).max(200), meant: z.string().min(1).max(200), classId: zSaidClass.optional(), nonce });
 
 const learnAction = staffTool(defineAction({
   id: "notebook.learn",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi lại khi nhân viên sửa {{me}} (“không phải, ý chị là…”, “đừng trả lời kiểu đó”). misunderstood: đã hiểu hoặc làm sai thế nào; meant: ý đúng, hay sẽ làm khác đi thế nào, một câu; scope: me (chỉ với người này, mặc định), class (cả lớp classId), centre (chỉ khi ban quản lý nói là áp dụng chung). Góp ý không tự sửa được thì dùng notebook.note.",
-    en: "Records a staff member's correction of me (“no, I meant…”, “don't answer like that”). misunderstood: what I took it for or did; meant: what was meant, or what I do differently, one line; scope: me (only with this person, the default), class (everyone in classId), centre (only when the management says it holds everywhere). Criticism I cannot act on goes to notebook.note.",
+    vi: "Ghi vào danh sách cho Trí sửa khi nhân viên sửa {{me}} (“không phải, ý chị là…”, “đừng trả lời kiểu đó”). Nói {{me}} hiểu rồi và đã ghi lại, đừng hứa là từ giờ sẽ khác. misunderstood: đã hiểu hoặc làm sai thế nào; meant: ý đúng, hay sẽ làm khác đi thế nào, một câu; classId: khi nói về một lớp. Chỉ hỏi lại hay nói rõ thêm việc đang nhờ thì không phải là sửa: cứ làm việc đó.",
+    en: "Writes a staff member's correction of me (“no, I meant…”, “don't answer like that”) on Tri's list. Say that I understood and have written it down, never that I will be different from now on. misunderstood: what I took it for or did; meant: what was meant, or what I do differently, one line; classId: when it is about a class. Someone adding detail to a request is not correcting me: just do it.",
   },
   examples: [
     { vi: "không phải, ý chị là bài của tuần trước cơ", en: "no, I meant last week's homework" },
@@ -277,7 +276,7 @@ const recallAction = staffTool(defineAction({
     const only = group && r.kind === "person" && ![pin.controlGroupId, pin.testGroupId].includes(r.threadId) ? (group.classId ?? "") : undefined;
     const me = r.kind === "person" ? r.zaloId : "";
     const list = book.memories().filter((m) =>
-      m.kind !== "thread" && book.concerns(r, m) && (only === undefined || m.classId === only || m.personId === me) &&
+      book.concerns(r, m) && (only === undefined || m.classId === only || m.personId === me) &&
       (a.about === "me" ? m.personId === me : classId === undefined || m.classId === classId));
     if (list.length === 0) return done({ ...biMessage({ vi: "Phần này {{me}} chưa ghi nhớ gì ạ.", en: "I have nothing kept about this." }), data: { memories: [] } });
     const shown = list.slice(0, 15).map((m) => `${m.id}. ${book.line(m)}`);
@@ -385,7 +384,7 @@ export const listAction = staffTool(defineAction({
     // Other people's complaints are for the management's ears: in a teachers' group only the counts are given.
     const open = r.kind !== "person" || r.threadId === r.zaloId || r.threadId === pin.controlGroupId || r.threadId === pin.testGroupId;
     const waiting = a.about === "all" || a.about === "questions" ? book.questions("open") : [];
-    const notes = a.about === "questions" ? [] : book.openNotes().filter((n) => a.about === "all" || (n.kind === "idea") === (a.about === "ideas"));
+    const notes = a.about === "questions" ? [] : book.openNotes().filter((n) => n.kind !== "tool" && (a.about === "all" || (n.kind === "idea" || n.kind === "rule") === (a.about === "ideas")));
     if (waiting.length === 0 && notes.length === 0) return done(biMessage({ vi: "Hiện không vướng gì ạ.", en: "Nothing at the moment." }));
     if (!open) return done(biMessage({ vi: `Có ${waiting.length} câu hỏi đang chờ và ${notes.length} việc ghi lại, {{you}} nhắn riêng {{me}} kể chi tiết nhé.`, en: `${waiting.length} question(s) waiting and ${notes.length} thing(s) written down; message me directly for the details.` }));
     const lines = (lang: "vi" | "en"): string => {
@@ -409,6 +408,18 @@ const decideAction = defineAction({
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   run: (actx, a) => done({ data: { ok: bookOf(actx).decide(a.id, a) } }),
+});
+
+/** The one way an instruction becomes a rule he follows: somebody presses it on the notebook page. */
+const applyAction = defineAction({
+  id: "notebook.apply",
+  feature: FEATURE_ID,
+  internal: true,
+  args: z.object({ id: z.number().int().positive(), text: z.string().min(1).max(500), nonce }),
+  permission: MANAGEMENT,
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  run: (actx, a) => done({ data: { ok: bookOf(actx).apply(actx.requester, a.id, a.text) } }),
 });
 
 const rewordAction = defineAction({
@@ -445,4 +456,4 @@ const copyAction = defineAction({
   run: (actx) => done({ data: { text: bookOf(actx).copyText() } }),
 });
 
-export const notebookActions: AnyActionDef[] = [askAction, tellAction, answerAction, adjustAction, rememberAction, familyRememberAction, learnAction, recallAction, forgetAction, noteAction, familyNoteAction, listAction, ...reminderActions, decideAction, rewordAction, dropAction, copyAction];
+export const notebookActions: AnyActionDef[] = [askAction, tellAction, answerAction, adjustAction, rememberAction, familyRememberAction, learnAction, recallAction, forgetAction, noteAction, familyNoteAction, listAction, ...reminderActions, decideAction, applyAction, rewordAction, dropAction, copyAction];

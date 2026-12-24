@@ -348,7 +348,6 @@ notebook:
   escalateAfterMinutes: 180
   nightFrom: "22:30"
   nightTo: "07:00"
-  summaries: true
   _source:
     batchMinutes: "Gộp các câu hỏi cho cùng một người thành một tin"
     followUpAfterMinutes: "Điều 9.3: vài giờ trong giờ làm việc chưa trả lời thì nhắc lại"
@@ -356,7 +355,6 @@ notebook:
     escalateAfterMinutes: "Điều 12.4: vẫn không ai trả lời thì báo nhóm vận hành một lần"
     nightFrom: "Không hỏi lại giáo viên từ 22h30 đến 7h"
     nightTo: "Không hỏi lại giáo viên từ 22h30 đến 7h"
-    summaries: "Một lần gọi AI loại rẻ cho mỗi nhóm đang hoạt động, nhiều nhất mỗi ngày một lần"
 
 monthly-report:
   day: 1

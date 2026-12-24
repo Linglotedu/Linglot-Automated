@@ -13,8 +13,6 @@ export const notebookSettingsSchema = z.object({
   /** Nobody is asked or reminded between these times. */
   nightFrom: zTime,
   nightTo: zTime,
-  /** Keeps a short summary of each active thread (at most one cheap AI call per thread a day). */
-  summaries: z.boolean(),
 });
 
 export type NotebookSettings = z.infer<typeof notebookSettingsSchema>;
@@ -26,5 +24,4 @@ export const NOTEBOOK_DEFAULTS: NotebookSettings = {
   escalateAfterMinutes: 180,
   nightFrom: "22:30",
   nightTo: "07:00",
-  summaries: true,
 };

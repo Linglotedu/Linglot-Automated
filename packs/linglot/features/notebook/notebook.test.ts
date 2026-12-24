@@ -63,6 +63,12 @@ const run = (t: TestBot, who: string, action: string, args: Record<string, unkno
   t.bot.services.commands.run({ action, args: { nonce: `n${n++}`, ...args }, requester: { kind: "person", zaloId: who, threadId }, reason: "test" });
 const evening = (t: TestBot, classId: string): string => t.bot.services.settings.effective<{ daily: { at: string } }>("nudges", classId).daily.at;
 
+/** A colleague's wish for how he works, approved on the notebook page. */
+const approved = async (t: TestBot, who: string, text: string, classId?: string): Promise<void> => {
+  const out = await run(t, who, "notebook.adjust", { text, ...(classId === undefined ? {} : { classId }) });
+  await t.bot.services.commands.run({ action: "notebook.apply", args: { id: (out.result?.data as { reportId: number }).reportId, text, nonce: `n${n++}` }, requester: { kind: "admin-page" }, reason: "test" });
+};
+
 describe("asking", () => {
   it("sends one tagged message for several questions and never the same question twice", async () => {
     const t = await start();
@@ -164,21 +170,32 @@ describe("how to work", () => {
 
   it("gives a text for a family the staff's rules without anybody's name", async () => {
     const t = await start();
-    await run(t, GV, "notebook.adjust", { text: "Dưới 6 điểm thì nhắc xem lại video, bạn Gia Bảo hay chép bài nên nhắc kỹ", classId: CLASS });
+    await approved(t, GV, "Dưới 6 điểm thì nhắc xem lại video, bạn Gia Bảo hay chép bài nên nhắc kỹ", CLASS);
     const rules = book.rulesForFamilyText(CLASS).join();
     expect(rules).toContain("xem lại video");
     expect(rules).not.toContain("Bảo");
   });
 
-  it("an instruction with an end runs out by itself; one with no setting is kept as a rule", async () => {
+  it("a setting changed for a time goes back by itself", async () => {
     const t = await start({ at: vnDate(2026, 12, 21, 23, 0) });
     await run(t, GV, "notebook.adjust", { text: "hôm nay nhắc bài lúc 20h", classId: CLASS, setting: "homework-reminder-time", value: "20:00", until: "today" });
-    await run(t, GV, "notebook.adjust", { text: "Buổi sau thầy Nam dạy thay", classId: CLASS, until: "khi nào xong" });
-    await run(t, GV, "notebook.adjust", { text: "Buổi sau thầy Nam dạy thay", classId: CLASS, until: "21/12" });
-    expect(book.standingNotesFor({ threadId: TEACHERS }).map((r) => r.text).join()).toContain("thầy Nam dạy thay");
+    expect(evening(t, CLASS)).toBe("20:00");
     await t.run(1.1 * HOUR);
     expect(evening(t, CLASS)).toBe("19:30");
-    expect(book.standingNotesFor({ threadId: TEACHERS })).toEqual([]);
+  });
+
+  it("never rewrites his own rules: an instruction or a correction, even the management's, waits on the list until somebody approves it", async () => {
+    const t = await start();
+    const wish = await run(t, BQL, "notebook.adjust", { text: "Khen học viên bằng tiếng Anh" }, CONTROL);
+    expect(wish.messageVi).toContain("không tự đổi");
+    expect(wish.result?.data).toMatchObject({ ok: true, applied: false });
+    await run(t, BQL, "notebook.learn", { misunderstood: "nhắn dài dòng", meant: "nhắn một câu ngắn" }, CONTROL);
+    expect(book.memories()).toEqual([]);
+    expect(book.rulesForFamilyText()).toEqual([]);
+    expect(book.openNotes().map((x) => x.kind).sort()).toEqual(["rule", "wrong-answer"]);
+    await t.bot.services.commands.run({ action: "notebook.apply", args: { id: (wish.result?.data as { reportId: number }).reportId, text: "Khen học viên bằng tiếng Anh, một câu", nonce: "apply" }, requester: { kind: "admin-page" }, reason: "test" });
+    expect(book.rulesForFamilyText()).toEqual(["Khen học viên bằng tiếng Anh, một câu"]);
+    expect(book.openNotes().map((x) => x.kind)).toEqual(["wrong-answer"]);
   });
 
   it("a forbidden change is not made, whoever asks, and becomes a note", async () => {
@@ -234,7 +251,7 @@ describe("memory", () => {
   it("another class's people stay with its teachers and the management when a colleague names that class", async () => {
     const t = await start();
     await run(t, GV, "notebook.remember", { facet: "other", value: "hay quên tai nghe", student: "Hoài An", classId: CLASS });
-    await run(t, GV, "notebook.adjust", { text: "Lớp này nhắc bài ngắn thôi", classId: CLASS });
+    await approved(t, GV, "Lớp này nhắc bài ngắn thôi", CLASS);
     t.bot.services.directory.grantRole("gv-khac", "gv", { classId: OTHER });
     t.bot.services.directory.grantRole("quan-ly", "bql");
     const seen = (personId: string): string => book.memoryFor({ threadId: personId, personId, classId: OTHER, audience: "staff", text: `lớp ${CLASS} sao rồi` }).text;
@@ -243,24 +260,20 @@ describe("memory", () => {
     expect(seen("quan-ly")).toContain("tai nghe");
   });
 
-  it("a family's thread gets only its own child, its own summary and rules meant for families", async () => {
+  it("a family's thread gets only its own child, never what colleagues say", async () => {
     const t = await start();
     await run(t, GV, "notebook.remember", { facet: "nickname", value: "Bin", student: "Gia Bảo", classId: CLASS });
     await run(t, GV, "notebook.remember", { facet: "nickname", value: "Sóc", student: "Hoài An", classId: CLASS });
     await run(t, GV, "notebook.remember", { facet: "other", value: "mẹ hay nhắn lúc nửa đêm", student: "Bin", classId: CLASS });
     await run(t, PARENT, "notebook.familyRemember", { facet: "address", value: "chị Thảo" }, PRIVATE);
-    await run(t, GV, "notebook.adjust", { text: "Đừng hứa chấm bài trong ngày", classId: CLASS });
-    await run(t, GV, "notebook.adjust", { text: "Bài tóm tắt viết tay cũng được", classId: CLASS, forFamilies: true });
-    book.summarize(PRIVATE, "Mẹ hẹn gửi bài tối thứ 4.");
-    book.summarize(TEACHERS, "Cô đang xem lại đề thi.");
+    await approved(t, GV, "Đừng hứa chấm bài trong ngày", CLASS);
     const family = book.memoryFor({ threadId: PRIVATE, personId: PARENT, classId: OTHER }).text;
-    for (const s of ["Bin", "chị Thảo", "viết tay", "tối thứ 4"]) expect(family).toContain(s);
-    for (const s of ["Sóc", "nửa đêm", "Đừng hứa", "đề thi"]) expect(family).not.toContain(s);
+    for (const s of ["Bin", "chị Thảo"]) expect(family).toContain(s);
+    for (const s of ["Sóc", "nửa đêm", "Đừng hứa"]) expect(family).not.toContain(s);
     const main = book.memoryFor({ threadId: MAIN, personId: PARENT }).text;
     for (const s of ["Bin", "Sóc", "Thảo", "Đừng hứa"]) expect(main).not.toContain(s);
     const staff = book.memoryFor({ threadId: TEACHERS, personId: GV }).text;
-    for (const s of ["Bin", "nửa đêm", "Đừng hứa", "đề thi"]) expect(staff).toContain(s);
-    expect(staff).not.toContain("tối thứ 4");
+    for (const s of ["Bin", "nửa đêm", "Đừng hứa"]) expect(staff).toContain(s);
   });
 
   it("refuses money, health and opinions; a parent cannot change how he works; an absence ends by itself", async () => {
@@ -275,7 +288,7 @@ describe("memory", () => {
 
   it("stays within the budget, the most specific first, and forgets on request", async () => {
     const t = await start();
-    for (let i = 0; i < 30; i++) await run(t, BQL, "notebook.adjust", { text: `Quy tắc chung số ${i} về mục${i} việc${i} khác${i} nhau${i} hoàn${i} toàn${i}` });
+    for (let i = 0; i < 30; i++) await approved(t, BQL, `Quy tắc chung số ${i} về mục${i} việc${i} khác${i} nhau${i} hoàn${i} toàn${i}`);
     await run(t, GV, "notebook.remember", { facet: "address", value: "cô Lan" });
     const all = book.memoryFor({ threadId: TEACHERS, personId: GV });
     expect(all.text.length).toBeLessThanOrEqual(1500);
@@ -285,15 +298,6 @@ describe("memory", () => {
     expect(t.bot.services.settings.effective<{ titles: Record<string, string> }>("persona").titles).toEqual({});
   });
 
-  it("summarizes an active thread once a day", async () => {
-    const t = await start();
-    t.ai.reply((i) => (i.text ?? "").startsWith("MESSAGES:") || (i.text ?? "").startsWith("BEFORE:"), "Cô Lan hẹn gửi đề thi thứ 5.\nBạn ấy lười quá.");
-    for (let i = 0; i < 9; i++) await t.say(TEACHERS, GV, `tin số ${i}`);
-    await t.run(5 * HOUR);
-    expect(t.ai.calls.filter((c) => c.method === "write")).toHaveLength(1);
-    expect(book.memoryFor({ threadId: TEACHERS }).text).toContain("hẹn gửi đề thi");
-    expect(book.memoryFor({ threadId: TEACHERS }).text).not.toContain("lười");
-  });
 });
 
 describe("writing down", () => {
