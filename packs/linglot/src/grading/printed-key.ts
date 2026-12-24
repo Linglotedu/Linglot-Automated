@@ -13,28 +13,31 @@ export function printedKeyOf({ library, keys }: Pick<LinglotServices, "library" 
 /** The key was copied from a kept book and no teacher has touched it. */
 export const isPrinted = (k: { approvedBy?: string }): boolean => k.approvedBy === BY_BOOK;
 
+const tight = (s: string): string => normalizeLabel(s).replace(/\s+/gu, "");
+
 /**
- * The key's items for the answers read on a piece of work, under the labels of the work. One side may have less of the heading ("1" or
- * "Grammar 8" for "Unit 1 Grammar 8"): that is enough when it fits one exercise alone, of those no other label names in full (beside
- * "Vocabulary 1", a bare "1" is the other one).
+ * The exercises of a key that each exercise of a piece of work (`labels`) may be. One side may have less of the heading ("1" or
+ * "Grammar 8" for "Unit 1 Grammar 8"), and what another label names in full is out: beside "Vocabulary 1", a bare "1" is the other one.
  */
-export function alignKey(items: readonly KeyItem[], answers: readonly Pick<ExtractedAnswer, "exercise" | "item">[]): KeyItem[] {
-  const tight = (s: string): string => normalizeLabel(s).replace(/\s+/gu, "");
+export function exercisesLike(items: readonly KeyItem[], labels: readonly string[]): (said: string) => string[] {
   const last = (s: string): string => normalizeLabel(s).split(/\s+/u).at(-1) ?? "";
   const heads = (s: string): string => normalizeLabel(s).split(/\s+/u).slice(0, -1).join(" ");
   const exercises = [...new Set(items.map((i) => i.exercise))];
-  const exact = (said: string): string | undefined => exercises.find((e) => tight(e) === tight(said));
-  const named = new Set(answers.map((a) => exact(a.exercise)));
-  const exerciseOf = (said: string): string | undefined => {
+  const exact = (said: string): string[] => exercises.filter((e) => tight(e) === tight(said));
+  const named = new Set(labels.flatMap(exact));
+  return (said) => {
     const same = exact(said);
-    if (same !== undefined) return same;
-    const near = exercises.filter((e) => !named.has(e) && last(e) === last(said) && (heads(e).endsWith(heads(said)) || heads(said).endsWith(heads(e))));
-    return near.length === 1 ? near[0] : undefined;
+    return same.length > 0 ? same : exercises.filter((e) => !named.has(e) && last(e) === last(said) && (heads(e).endsWith(heads(said)) || heads(said).endsWith(heads(e))));
   };
+}
+
+/** The key's items for the answers read on a piece of work, under the labels of the work; none for an exercise that may be two of the key's. */
+export function alignKey(items: readonly KeyItem[], answers: readonly Pick<ExtractedAnswer, "exercise" | "item">[]): KeyItem[] {
+  const like = exercisesLike(items, answers.map((a) => a.exercise));
   const out = new Map<string, KeyItem>();
   for (const a of answers) {
-    const exercise = exerciseOf(a.exercise);
-    const hit = exercise === undefined ? undefined : items.find((i) => i.exercise === exercise && tight(i.item) === tight(a.item));
+    const [exercise, ...others] = like(a.exercise);
+    const hit = others.length > 0 ? undefined : items.find((i) => i.exercise === exercise && tight(i.item) === tight(a.item));
     if (hit !== undefined) out.set(`${normalizeLabel(a.exercise)}\u0000${normalizeLabel(a.item)}`, { ...hit, exercise: a.exercise, item: a.item });
   }
   return [...out.values()];

@@ -16,7 +16,9 @@ solve or correct anything.
   under another heading, put the heading before the number: "Vocabulary 1", "Listening 1".
   A picture with only a text to read has none. Leave out free writing (an essay, a summary, a letter), and set
   `writing` to true when the picture has some.
-- `items`: one entry per gap or question, `item` as printed; number them from "1" when nothing is printed. Leave out the worked example.
+- `items`: one entry per gap or question. `item` is the number printed beside it, never its place on the page: "5a" and "5b" are the first
+  and the second gap of question 5. Number them from "1" when nothing is printed. Leave out the worked example, which is printed, mostly
+  with the number 0; what is written by hand or typed over the print is an answer, the first one of an exercise too.
   `answer` is exactly what the student wrote or chose: keep their spelling, mistakes and capital letters; for a multiple choice give the
   letter or word they circled or ticked. An item with nothing written by a student has `answer` "" with a high confidence: printed text,
   dotted lines and printed choices are not an answer.

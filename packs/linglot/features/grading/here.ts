@@ -8,18 +8,18 @@ import { notDone, staffTool } from "../../src/coping.js";
 import { clearOld } from "../../src/conversation/chat-pages.js";
 import { formatScore, normalizeLabel, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { annotate } from "../../src/grading/annotate.js";
-import { alignKey, isPrinted, printedKeyOf } from "../../src/grading/printed-key.js";
+import { alignKey, exercisesLike, isPrinted, printedKeyOf } from "../../src/grading/printed-key.js";
 import { workSetIn } from "../../src/grading/work-set.js";
 import type { QuestionPage } from "../../src/domain/library.js";
 import { recognizeGroup } from "../../src/recognition.js";
 import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, budgetLeft, commentOf, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, VIEWERS, type Ctx } from "./engine.js";
+import { answersOf, answersPageSchema, budgetLeft, commentOf, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, readClosely, readWhole, VIEWERS, type Ctx } from "./engine.js";
 import { judged, judgeNew } from "./judge.js";
 import { checkWrong } from "./check.js";
 import type { GradingSettings } from "./settings.js";
 import { lacksLine, solvePictures, type SolvedPage } from "./solve.js";
 import { turnedOver, upright } from "./upright.js";
-import { itemsLine, labelOf } from "./work.js";
+import { exerciseName, itemsLine, labelOf } from "./work.js";
 
 /**
  * `grading.here`: a colleague shows a piece of work in a chat and asks to have it marked. It is read, marked with the teachers' key
@@ -183,6 +183,46 @@ async function matchBooks(ctx: Ctx, pages: readonly Page[], read: readonly ReadP
     .slice(0, PER_CALL);
 }
 
+type KnownPage = { page: number; items: KeyItem[] };
+/** The book page a photo shows, when the book has its answers: not for a photo of two pages, nor for a page that lies on two photos. */
+function pageShown(ctx: Ctx, matches: readonly BookMatch[], i: number): KnownPage | undefined {
+  const [m, ...others] = matches.filter((x) => x.work.includes(i));
+  const items = m === undefined || others.length > 0 || m.work.length > 1 ? [] : (printedKeyOf(ctx.pack, m.q)?.items ?? []);
+  return m === undefined || items.length === 0 ? undefined : { page: m.q.page, items };
+}
+
+/**
+ * A photo of a page whose answers are known is read as homework is: with the book's exercises and questions beside it, then each exercise
+ * from close up. The `first` reading, made before the page was known, now and then misses a question or numbers the gaps another way. It
+ * stays for a sheet that is not the page itself, and for what the book has no answer for.
+ */
+async function readAsHomework(ctx: Ctx, photo: Page, first: ExtractedAnswer[], known: KnownPage, unsureBelow: number): Promise<ExtractedAnswer[]> {
+  try {
+    const key = { items: known.items.map((k) => ({ ...k, exercise: normalizeLabel(k.exercise) })) };
+    const got = await readWhole(ctx.ai, photo.path, extractSystem([{ page: known.page, key }]));
+    // The page is found already: only a reading that calls it another one, or none of the book's (null), is not of this page.
+    if ((got.page !== undefined && got.page !== known.page) || got.exercises.length === 0) return first;
+    const again = answersOf(await readClosely(ctx, photo, key, got, unsureBelow)).map((a) => ({ ...a, exercise: normalizeLabel(a.exercise) }));
+    const [read, shown] = [new Set(again.map(labelKey)), new Set(again.map((a) => a.exercise))];
+    const listed = key.items.filter((k) => shown.has(k.exercise));
+    // Listed and not read: it is told as unread, never left out in silence.
+    const unread = listed.filter((k) => !read.has(labelKey(k))).map((k): ExtractedAnswer => ({ exercise: k.exercise, item: k.item, answer: "", confidence: 0 }));
+    const [like, hits] = [exercisesLike(key.items, first.map((a) => a.exercise)), new Set(alignKey(key.items, first).map(labelKey))];
+    const rest = first.flatMap((a) => {
+      const exercise = like(a.exercise).find((e) => shown.has(e));
+      if (exercise === undefined) return shown.has(normalizeLabel(a.exercise)) ? [] : [a];
+      // A question beside all those of the list, read under the same numbers.
+      const same = first.filter((x) => x.exercise === a.exercise && hits.has(labelKey(x))).length === listed.filter((k) => k.exercise === exercise).length;
+      return same && !hits.has(labelKey(a)) && !read.has(labelKey({ exercise, item: a.item })) ? [{ ...a, exercise }] : [];
+    });
+    return [...again, ...unread, ...rest];
+  } catch (err) {
+    if (isBudgetError(err)) throw err;
+    ctx.log.warn({ err: msgOf(err) }, "a page was not read again with its key; the first reading is kept");
+    return first;
+  }
+}
+
 /** What the books print for each page of the work, under its own labels; nothing for a page they do not answer. */
 function printedFor(ctx: Ctx, matches: readonly BookMatch[], answers: readonly (readonly ExtractedAnswer[])[]): { items: KeyItem[]; title: string }[] {
   const out = answers.map(() => ({ items: [] as KeyItem[], title: "" }));
@@ -246,26 +286,39 @@ function inBookOrder(x: { pages: Page[]; read: ReadPage[] }): { pages: Page[]; r
 
 type Marked = { page: Page; n: number; printed?: number; items: Graded[]; key: { own: boolean; page?: number; book?: string; printed?: string } };
 
-async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: string | undefined, to?: { id: string; name: string }, shown: readonly Page[] = [], sentAt = "", said = ""): Promise<ActionResult> {
-  const { pages, read } = inBookOrder(await readUpright(ctx, sent));
-  const seen = read.map((r) => answersOf(r));
-  // An exercise with no answer at all may not have been set: it is not counted and that is said, as with homework.
+/** The answers without the exercises that have none at all: one may not have been set, so it is not counted and that is said, as with homework. */
+function begunIn(seen: readonly ExtractedAnswer[][]): { begun: (i: number) => (x: { exercise: string }) => boolean; answers: ExtractedAnswer[][] } {
   const empty = seen.map((a) => new Set(a.map((x) => normalizeLabel(x.exercise)).filter((ex) => a.every((x) => normalizeLabel(x.exercise) !== ex || x.answer.trim() === ""))));
   const begun = (i: number) => (x: { exercise: string }): boolean => empty[i]?.has(normalizeLabel(x.exercise)) !== true;
-  const answers = seen.map((a, i) => a.filter(begun(i)));
+  return { begun, answers: seen.map((a, i) => a.filter(begun(i))) };
+}
+
+async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: string | undefined, to?: { id: string; name: string }, shown: readonly Page[] = [], sentAt = "", said = ""): Promise<ActionResult> {
+  const { pages, read } = inBookOrder(await readUpright(ctx, sent));
+  const first = read.map((r) => answersOf(r));
   read.forEach((r, i) => {
     if (r.unreadable === true && r.exercises.length === 0) problems.push({ vi: `trang ${i + 1} mờ hoặc tối quá, {{me}} không đọc được`, en: `page ${i + 1} is too blurred or dark to read` });
   });
-  if (seen.every((a) => a.length === 0) && read.some((r) => r.writing === true)) {
+  if (first.every((a) => a.length === 0) && read.some((r) => r.writing === true)) {
     return no(
       { vi: "Đây là bài viết ạ. Bài viết và tóm tắt thầy cô chấm trên web, {{me}} chỉ chấm phần bài tập có đáp án đúng sai.", en: "This is a piece of writing. Teachers mark writing and summaries on the web; I only mark exercises with right and wrong answers." },
       "bài viết và tóm tắt do thầy cô chấm trên web, theo quy định của cô Hà",
     );
   }
-  if (seen.every((a) => a.length === 0)) {
+  if (first.every((a) => a.length === 0)) {
     const why = problems.length > 0 ? ending(joined(problems)) : { vi: "", en: "" };
     return no({ vi: `{{Me}} không thấy câu nào để chấm trong bài này ạ. ${why.vi}`.trim(), en: `I found no question to mark on these pages. ${why.en}`.trim() }, "không thấy câu nào để chấm", "ảnh rõ bài đã làm");
   }
+  const written = begunIn(first).answers.map((a) => a.length > 0);
+  const stored = read.map((r, i) => (written[i] === true ? storedKey(ctx, r, first[i] ?? [], classId) : undefined));
+  // The pages go together: the text of one page may be needed for the questions of another.
+  const matches = written.some((w, i) => w && stored[i] === undefined) ? await matchBooks(ctx, pages, read, classId, said) : [];
+  const set = ctx.settings.get<GradingSettings>(classId);
+  const seen = await Promise.all(first.map(async (a, i) => {
+    const [photo, known] = [pages[i], written[i] === true ? (stored[i] ?? pageShown(ctx, matches, i)) : undefined];
+    return photo === undefined || known === undefined ? a : readAsHomework(ctx, photo, a, known, set.unsureBelow);
+  }));
+  const { begun, answers } = begunIn(seen);
   if (answers.every((a) => a.length === 0)) {
     return {
       ...biMessage({ vi: "Bài này còn trống ạ, {{me}} chưa thấy câu trả lời nào của học sinh nên chưa chấm được. {{You}} cần thì {{me}} giải luôn cho.", en: "This exercise is still blank: I see no student's answer, so there is nothing to mark. I can solve it if you like." }),
@@ -273,14 +326,11 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: st
     };
   }
   seen.forEach((a, i) => {
-    const names = [...new Set(a.filter((x) => !begun(i)(x)).map((x) => x.exercise))].join(", ");
+    const names = [...new Set(a.filter((x) => !begun(i)(x)).map((x) => exerciseName(x.exercise)))].join(", ");
     const page = read[i]?.printed;
     const at = pages.length < 2 ? { vi: "", en: "" } : page == null ? { vi: `ảnh ${i + 1} `, en: `photo ${i + 1} ` } : { vi: `trang ${page} `, en: `page ${page} ` };
     if (names !== "") problems.push({ vi: `${at.vi}bài ${names} {{me}} không thấy làm nên không tính`, en: `${at.en}exercise ${names}: I see no answers, so it is not counted` });
   });
-  const stored = read.map((r, i) => (answers[i]?.length ? storedKey(ctx, r, seen[i] ?? [], classId) : undefined));
-  // The pages go together: the text of one page may be needed for the questions of another.
-  const matches = answers.some((a, i) => a.length > 0 && stored[i] === undefined) ? await matchBooks(ctx, pages, read, classId, said) : [];
   const printed = printedFor(ctx, matches, seen).map((p, i) => ({ ...p, items: p.items.filter(begun(i)) }));
   const byBook = printed.some((p) => p.items.length > 0);
   // What no key and no book answers is his to solve.
@@ -319,7 +369,6 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: st
     return [{ page, n: i + 1, answers: a, items: [...items, ...rest], key, inPrint }];
   });
   await judgeNew(ctx, keyed.flatMap((k) => k.items.flatMap((i) => (i.open !== true ? [] : k.answers.filter((a) => labelKey(a) === labelKey(i) && a.answer.trim() !== "").map((a) => ({ samples: i.answers, answer: a.answer }))))));
-  const set = ctx.settings.get<GradingSettings>(classId);
   const marked = await Promise.all(keyed.map(async (k): Promise<Marked> => {
     const samples = new Map(k.items.map((i) => [labelKey(i), i.answers]));
     const { items } = scoreItems({ items: k.items }, k.answers, { strictSpelling: set.strictSpelling, unsureBelow: set.unsureBelow, judge: (i) => judged(ctx, { samples: samples.get(labelKey(i)) ?? [], answer: i.answer }) });

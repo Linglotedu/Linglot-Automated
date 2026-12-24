@@ -45,6 +45,12 @@ describe("MediaStore", () => {
     expect([f.mime, f.path.endsWith(".jpg"), seen]).toEqual(["image/jpeg", true, ["image/jxl"]]);
   });
 
+  it("keeps the same picture sent twice at the same moment", async () => {
+    const s = store();
+    const [a, b] = await Promise.all([s.get(photo("one")), s.get(photo("two"))]);
+    expect(b.path).toBe(a.path);
+  });
+
   it("tries again when the network hiccups, not when the file is gone", async () => {
     let tries = 0;
     serve = () => (++tries < 3 ? Promise.reject(new MediaError("failed", "network")) : Promise.resolve({ bytes: new Uint8Array([1]), mime: "image/jpeg" }));

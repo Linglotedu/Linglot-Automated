@@ -30,7 +30,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 - Đáp án sửa thì chấm lại; bài thầy cô đã sửa tay hoặc đã chuyển giữ nguyên.
 - Không có đáp án (thầy cô xác nhận): tự giải từ phần in và nói rõ.
 - Gia đình chỉ nghe điểm sau khi thầy cô đã chuyển bài.
-- **Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 10 trang): không ghi điểm, chạy cả khi ở nháp. Thiếu đề hay đáp án thì dùng Workbook, Student's Book đang giữ; không có thì tự giải và nói rõ, hoặc hỏi. Bài nào để trống cả thì không tính và nói rõ.
+- **Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 10 trang): không ghi điểm, chạy cả khi ở nháp. Thiếu đề hay đáp án thì dùng Workbook, Student's Book đang giữ, và khi biết là trang nào thì đọc lại ảnh kỹ như bài nộp; không có thì tự giải và nói rõ, hoặc hỏi. Bài nào để trống cả thì không tính và nói rõ.
 - Hết ngân sách AI chấm bài: bài chờ, báo ban quản lý.
 - AI lỗi khi thầy cô gửi ảnh vào nhóm riêng: coi mọi bài đang chờ của em là đã chuyển.
 - Bài gửi lúc tính năng tắt không được chấm bù.

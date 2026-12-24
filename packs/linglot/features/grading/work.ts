@@ -99,9 +99,11 @@ export function itemsAt(g: Pick<Grading, "pages">, exercise: string | undefined,
   );
 }
 
+/** An exercise as a message names it: a key keeps its labels in small letters ("vocabulary 1"). */
+export const exerciseName = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 /** "bài 2 câu 9" / "exercise 2 item 9". */
 export const labelOf = (x: { exercise: string; item: string }): Bi =>
-  x.exercise === "" ? { vi: `câu ${x.item}`, en: `item ${x.item}` } : { vi: `bài ${x.exercise} câu ${x.item}`, en: `exercise ${x.exercise} item ${x.item}` };
+  x.exercise === "" ? { vi: `câu ${x.item}`, en: `item ${x.item}` } : { vi: `bài ${exerciseName(x.exercise)} câu ${x.item}`, en: `exercise ${exerciseName(x.exercise)} item ${x.item}` };
 
 /** "bài 1 câu 2, 5; bài 3 câu 1", at most `max` items, then how many more. */
 export function itemsLine(items: readonly { exercise: string; item: string }[], max = 8): Bi {

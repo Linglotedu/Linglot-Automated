@@ -455,8 +455,9 @@ describe("a piece a colleague shows him in a chat", () => {
     const work = [read("2", ["T", "F", "shoes"]), read("3", ["", ""])]; // exercise 3 was not begun
     t.ai.reply(isMatch, { matches: [{ book: 3, work: [1] }] })
       .reply(isCheck, () => { throw new Error("the book is not questioned"); })
-      .reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "2", items: [{ item: "1", answers: ["F"], sure: true }, { item: "3", answers: ["shoes"], sure: true }] }] }] })
+      .reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "reading 2", items: [{ item: "1", answers: ["F"], sure: true }, { item: "3", answers: ["shoes"], sure: true }] }] }] })
       .reply(isHereRead, { pages: [{ image: 1, printed: null, tasks: ["Read the article about shoes. Are these sentences true"], exercises: work }] })
+      .reply(isRead, { page: 9, exercises: [read("reading 2", ["T", "F"]), read("reading 3", ["", ""])] })
       .reply(hears(/cham bai nay/), calls("grading.here", { classId: CLASS, which: "trang 9" }));
     t.channel.addMedia("wb-9", await pagePhoto(410), "image/jpeg");
     await t.say(STAFF_GROUP, GV, "", { attachments: [photo("wb-9")] });
@@ -467,13 +468,38 @@ describe("a piece a colleague shows him in a chat", () => {
     // Where the number and the instructions agree comes first.
     expect(input(isMatch)?.images?.slice(1)).toEqual([lib.sheetPath(wb, 0), lib.sheetPath(sb, 1), lib.sheetPath(sb, 0)]);
     expect(input(isMatch)?.system).toContain("3: Student's Book Prepare 5, trang / page 9");
-    expect(input(isSolve)?.system).toContain("bài / exercise 2: 3.");
+    expect(input(isSolve)?.system).toContain("bài / exercise reading 2: 3.");
     const text = sentTo(t, STAFF_GROUP).at(-1)?.text ?? "";
     expect(text).toContain("đúng 2/3 câu");
-    expect(text).toContain("bài 3 em không thấy làm nên không tính");
+    expect(text).toContain("bài Reading 3 em không thấy làm nên không tính");
     expect(text).toContain("theo đáp án in trong sách Student's Book Prepare 5");
     expect(text).toContain("Câu nào sách không có đáp án thì em tự giải");
     expect(ctx.pack.keys.forPage(BOOK, 9)).toBeUndefined(); // the workbook's page 9 is another page
+  }, 60_000);
+
+  it("reads a page again with the book's questions beside it once it is found, and says which one it could not read", async () => {
+    const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const { t, ctx } = m;
+    const lib = ctx.pack.library;
+    const id = lib.idFor(BOOK, "Student's Book Prepare 5");
+    const right = [["1a", "has injured"], ["1b", "fell over"], ["1c", "was running"], ["2", "I've cut"]] as const;
+    lib.put(id, { bookId: BOOK, title: "Student's Book Prepare 5", by: GV, sheets: [{ pages: [44], key: right.map(([item, a]) => ({ exercise: "1", item, answers: [a] })) }] });
+    mkdirSync(lib.folderOf(id), { recursive: true });
+    writeFileSync(lib.sheetPath(id, 0), await pagePhoto(420));
+    const read = (said: Record<string, string>) => [{ exercise: "1", items: Object.entries(said).map(([item, answer], i) => ({ item, answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }];
+    // At first the underlined choice was missed, and the next ones took its place.
+    t.ai.reply((i) => (i.system ?? "").includes("Which book pages"), { matches: [{ book: 2, work: [1] }] })
+      .reply(isHereRead, { pages: [{ image: 1, printed: 44, exercises: read({ "1a": "fell over", "1b": "ran" }) }] })
+      .reply(isRead, { exercises: read({ "1a": "has injured", "1b": "fell over", "1c": "ran" }) })
+      .reply(hears(/cham bai nay/), calls("grading.here", { classId: CLASS }));
+    t.channel.addMedia("sb-44", await pagePhoto(421), "image/jpeg");
+    await t.say(STAFF_GROUP, GV, "Vinh chấm bài này nhé", { attachments: [photo("sb-44")] });
+    await t.flush();
+    expect(t.ai.calls.find((c) => isRead(c.input))?.input.system).toContain("page 44: bài / exercise 1: câu / items 1a, 1b, 1c, 2");
+    const text = sentTo(t, STAFF_GROUP).at(-1)?.text ?? "";
+    expect(text).toContain("đúng 2/3 câu. Câu sai: bài 1 câu 1c “ran”, đúng là “was running”.");
+    expect(text).toContain("Chỗ dấu ? (bài 1 câu 2)");
   }, 60_000);
 
   it("takes the request from anybody in the teacher group, who need not say the class", async () => {

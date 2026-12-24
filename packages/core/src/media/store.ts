@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -135,7 +135,8 @@ export class MediaStore implements MediaPort {
       await mkdir(dir, { recursive: true });
       const path = join(dir, file);
       // Written beside the target and renamed: a stop half-way leaves a temp file, never a cut-off photo.
-      if (!existsSync(path)) await this.writeAtomic(path, got.bytes);
+      // Named after its content: where the same picture comes twice at one moment, the one that is there already will do.
+      if (!existsSync(path)) await this.writeAtomic(path, got.bytes).catch((err: unknown) => { if (!existsSync(path)) throw err; });
       const meta: Meta = { file, sha256, mime, bytes: got.bytes.byteLength, at: this.deps.clock.now().toISOString() };
       await this.writeAtomic(metaPath, JSON.stringify(meta));
       return { path, sha256, mime, bytes: meta.bytes };
@@ -178,7 +179,7 @@ export class MediaStore implements MediaPort {
   }
 
   private async writeAtomic(path: string, data: Uint8Array | string): Promise<void> {
-    const tmp = `${path}.${process.pid}.tmp`;
+    const tmp = `${path}.${randomUUID()}.tmp`;
     await writeFile(tmp, data);
     await rename(tmp, path);
   }
