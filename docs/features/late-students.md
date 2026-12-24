@@ -12,7 +12,7 @@ Quy định: BS-1 §6, §12.
 
 ## Lưu ý
 
-- Vinh đọc tin này bằng từ khóa (vắng, nghỉ, muộn, trễ, chưa vào), không hiểu câu viết lạ: nên viết ngắn, có tên và mã lớp ("B2.11 vắng Minh ạ").
+- Chỉ đọc khi đang có giờ học. AI hiểu câu nói (không cần từ khóa, không cần mã lớp), còn em nào thì đối chiếu với danh sách lớp. AI lỗi thì không nhắn em nào; tin của gia đình thì chuyển thầy cô.
 - Em vắng có phép, gia đình đã báo nghỉ, hoặc đang tạm dừng thì không nhắn. Cần nhóm riêng đã xác nhận, gia đình đang bật.
 - Tên trùng hoặc không thấy: hỏi nhóm giáo viên; trả lời họ tên đầy đủ trong 30 phút.
 - Người báo trong GV LINGLOT ONLINE chưa có vai trò nhân viên: hỏi nhóm giáo viên trước, không nhắn em.

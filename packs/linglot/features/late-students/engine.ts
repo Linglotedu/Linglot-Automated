@@ -6,7 +6,7 @@ import { resolveName } from "../../src/matching.js";
 import { roomUrlIn } from "../../src/domain/text.js";
 import type { LinglotServices } from "../../src/services.js";
 import { tellTeachers } from "../../src/teachers.js";
-import { bareName, parseAttendance, replyKind } from "./parse.js";
+import { readAttendance, readReply } from "./read.js";
 import type { LateStudentsSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -19,7 +19,7 @@ const MIN = 60_000;
 const ANSWER_WINDOW_MS = 30 * MIN;
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
-const given = (name: string): string => name.trim().split(/\s+/u).at(-1) ?? name;
+export const given = (name: string): string => name.trim().split(/\s+/u).at(-1) ?? name;
 const hhmm = (d: Date): string => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
 
 type StudentRef = { id: string; name: string; classId: string };
@@ -51,19 +51,9 @@ function activeClass(ctx: Ctx, classId: string): ClassRecord | undefined {
   return c?.status === "active" ? c : undefined;
 }
 
-/**
- * The classes a teacher's line is about when it names none: those being taught now, narrowed to the writer's own when the writer
- * is staff of some of them; else the writer's classes that have a lesson today.
- */
-function classesNamedByTime(ctx: Ctx, writerId: string, at: Date): string[] {
-  const day = ctx.pack.calendar.today(at).filter((s) => activeClass(ctx, s.classId) !== undefined);
-  const now = [...new Set(day.filter((s) => lessonNow(ctx, s.classId, at)?.id === s.id).map((s) => s.classId))];
-  if (now.length > 0) {
-    const mine = now.filter((c) => ctx.pack.people.isStaffOf(writerId, c));
-    return mine.length > 0 ? mine : now;
-  }
-  return [...new Set(day.map((s) => s.classId))].filter((c) => ctx.pack.people.isStaffOf(writerId, c));
-}
+/** The classes with a lesson on now. */
+const classesNow = (ctx: Ctx, at: Date): string[] =>
+  [...new Set(ctx.pack.calendar.today(at).filter((s) => activeClass(ctx, s.classId) !== undefined && lessonNow(ctx, s.classId, at)?.id === s.id).map((s) => s.classId))];
 
 const rosterOf = (ctx: Ctx, classIds: string[]): StudentRef[] =>
   classIds.flatMap((c) => ctx.pack.students.list(c).map((s) => ({ id: s.id, name: s.name, classId: s.classId })));
@@ -140,18 +130,10 @@ function closeWatch(ctx: Ctx, key: string, state: string, note: string): boolean
 
 const openWatches = (ctx: Ctx): WatchRow[] => ctx.db.prepare("SELECT * FROM f_late_students_watch WHERE state = 'open'").all() as WatchRow[];
 
-/** "Minh vào rồi": the named child's wait is over. Without a name, the only child still waited for in the class. */
-function handleJoined(ctx: Ctx, names: string[], classIds: string[]): void {
-  const open = openWatches(ctx).filter((w) => classIds.length === 0 || classIds.includes(w.class_id));
-  if (names.length === 0) {
-    if (classIds.length > 0 && open.length === 1) closeWatch(ctx, (open[0] as WatchRow).key, "joined", "a teacher said so");
-    return;
-  }
-  const roster = open.map((w) => ({ id: w.key, name: w.name }));
-  for (const n of names) {
-    const r = resolveName(n, roster);
-    if (r.ok) closeWatch(ctx, r.student.id, "joined", "a teacher said so");
-  }
+/** "Minh vào rồi": that child's wait is over. */
+function handleJoined(ctx: Ctx, name: string, classIds: string[]): void {
+  const r = resolveName(name, openWatches(ctx).filter((w) => classIds.includes(w.class_id)).map((w) => ({ id: w.key, name: w.name })));
+  if (r.ok) closeWatch(ctx, r.student.id, "joined", "a teacher said so");
 }
 
 function askWhich(ctx: Ctx, e: IncomingEvent, classId: string, typed: string, options: StudentRef[]): void {
@@ -160,86 +142,86 @@ function askWhich(ctx: Ctx, e: IncomingEvent, classId: string, typed: string, op
   ask(ctx, `which:${e.msgId}:${foldVi(typed)}`, classId, "which", text, options.map((o) => o.id), e.at);
 }
 
-/** One line of attendance from a teacher, in GV LINGLOT ONLINE or in a class's teacher group (`hint`). */
 const STAFF_ROLES = new Set(["gv", "ta", "bql", "admin", "owner", "staff", "chuyen_mon"]);
 /** Teachers cover for each other, so any staff role (of any class) is enough; a writer with none yet is not trusted to message a child. */
 const holdsStaffRole = (ctx: Ctx, id: string): boolean => ctx.directory.rolesOf(id).some((r) => STAFF_ROLES.has(r.role));
 
+type OpenAsk = { key: string; options: string };
+
+/** The last question about a name still open in the class's teacher group. */
+const openAsk = (ctx: Ctx, classId: string, at: Date): OpenAsk | undefined =>
+  ctx.db
+    .prepare("SELECT \"key\", options FROM f_late_students_asks WHERE class_id = ? AND kind IN ('which', 'unknown') AND answered = 0 AND at >= ? ORDER BY at DESC, rowid DESC LIMIT 1")
+    .get(classId, new Date(at.getTime() - ANSWER_WINDOW_MS).toISOString()) as OpenAsk | undefined;
+
+/** A teacher's message in GV LINGLOT ONLINE or in a class's teacher group (`hint`). Read only while a lesson is on: at any other time no child is called. */
 async function handleAttendance(ctx: Ctx, e: IncomingEvent, hint?: string): Promise<void> {
   const text = e.text ?? "";
-  const entries = parseAttendance(text);
   const at = e.at;
-  for (const entry of entries) {
-    if (entry.status === "excused") continue;
-    const named = hint ?? entry.classCode;
-    if (named !== undefined && activeClass(ctx, named) === undefined) continue;
-    const classIds = named !== undefined ? [named] : classesNamedByTime(ctx, e.senderId, at);
-    if (entry.status === "joined") {
-      handleJoined(ctx, entry.names, classIds);
-      continue;
-    }
-    if (classIds.length === 0) {
-      if (modeOf(ctx) !== "shadow") {
-        ctx.pack.alert({
-          level: "warn",
-          key: `late-students-class:${e.msgId}`,
-          titleVi: "Có tin điểm danh nhưng Linglot không biết lớp nào",
-          detailVi: `Tin của giáo viên trong nhóm GV LINGLOT ONLINE không nêu lớp và lúc này không có lớp nào đang học của người viết, nên Linglot không nhắn học sinh nào.`,
-          titleEn: "An attendance message names no class Linglot can tell",
-          detailEn: "A teacher's message in GV LINGLOT ONLINE names no class and none of the writer's classes is being taught now, so Linglot wrote to no student.",
-        });
-      }
-      continue;
-    }
-    const roster = rosterOf(ctx, classIds);
-    for (const name of entry.names) {
-      const r = resolveName(name, roster);
-      if (r.ok) {
-        if (hint === undefined && !holdsStaffRole(ctx, e.senderId)) {
-          // Nobody confirmed this writer as staff: the teacher group decides, nothing is written to the child.
-          const text = ctx.templates.both("late-ask-writer", { classId: r.student.classId, name: r.student.name });
-          ask(ctx, `writer:${e.msgId}:${r.student.id}`, r.student.classId, "which", text, [r.student.id], at);
-          continue;
-        }
-        await notifyChild(ctx, r.student, at);
-        continue;
-      }
-      const classes = [...new Set(r.options.map((o) => o.classId))];
-      if (classes.length === 1) askWhich(ctx, e, classes[0] as string, name, r.options);
-      else if (classes.length === 0 && classIds.length === 1) {
-        const classId = classIds[0] as string;
-        ask(ctx, `unknown:${e.msgId}:${foldVi(name)}`, classId, "unknown", ctx.templates.both("late-ask-unknown", { classId, typed: name }), [], at);
-      } else ctx.log.info({ classIds, name }, "late-students: a name that more than one class could own was left alone");
+  const now = classesNow(ctx, at).filter((c) => hint === undefined || c === hint);
+  if (now.length === 0) return;
+  const row = hint === undefined ? undefined : openAsk(ctx, hint, at);
+  const optionIds = row ? (JSON.parse(row.options) as string[]) : [];
+  const mayAnswer = hint === undefined ? [] : rosterOf(ctx, [hint]).filter((s) => optionIds.length === 0 || optionIds.includes(s.id));
+  const read = await readAttendance(ctx, text, {
+    classes: now.map((id) => ({ id, students: rosterOf(ctx, [id]).map((s) => s.name) })),
+    waiting: openWatches(ctx).filter((w) => now.includes(w.class_id)).map((w) => w.name),
+    asked: row && hint !== undefined ? { classId: hint, options: optionIds.length > 0 ? mayAnswer.map((s) => s.name) : [] } : undefined,
+  });
+  if (!read) return;
+  let answered: string | undefined;
+  if (row && read.answer !== undefined) {
+    const r = resolveName(read.answer, mayAnswer);
+    // A message that says the child is ill or has arrived calls nobody.
+    const settled = r.ok && read.entries.some((x) => x.status !== "missing" && resolveName(x.name, [r.student]).ok);
+    if (r.ok && !settled) {
+      answered = read.answer;
+      ctx.db.prepare('UPDATE f_late_students_asks SET answered = 1 WHERE "key" = ?').run(row.key);
+      await notifyChild(ctx, r.student, at);
     }
   }
-  if (entries.length === 0 && hint !== undefined) await answerQuestion(ctx, e, hint, text);
-}
-
-/** A teacher's bare name in the teacher group, answering "which Minh?" of the last open question: that child is told. */
-async function answerQuestion(ctx: Ctx, e: IncomingEvent, classId: string, text: string): Promise<void> {
-  const name = bareName(text);
-  if (name === undefined) return;
-  const row = ctx.db
-    .prepare("SELECT \"key\", options FROM f_late_students_asks WHERE class_id = ? AND kind IN ('which', 'unknown') AND answered = 0 AND at >= ? ORDER BY at DESC, rowid DESC LIMIT 1")
-    .get(classId, new Date(e.at.getTime() - ANSWER_WINDOW_MS).toISOString()) as { key: string; options: string } | undefined;
-  if (!row) return;
-  const ids = JSON.parse(row.options) as string[];
-  const roster = rosterOf(ctx, [classId]).filter((s) => ids.length === 0 || ids.includes(s.id));
-  const r = resolveName(name, roster);
-  if (!r.ok) return;
-  ctx.db.prepare('UPDATE f_late_students_asks SET answered = 1 WHERE "key" = ?').run(row.key);
-  await notifyChild(ctx, r.student, e.at);
+  // With no class named: the writer's own lesson, else any that is on.
+  const mine = now.filter((c) => ctx.pack.people.isStaffOf(e.senderId, c));
+  for (const entry of read.entries) {
+    if (entry.status === "excused") continue;
+    const named = hint ?? entry.classId;
+    const classIds = named === undefined ? (mine.length > 0 ? mine : now) : now.filter((c) => c === named);
+    if (classIds.length === 0) continue;
+    if (entry.status === "joined") {
+      handleJoined(ctx, entry.name, classIds);
+      continue;
+    }
+    const r = resolveName(entry.name, rosterOf(ctx, classIds));
+    if (r.ok) {
+      if (hint === undefined && !holdsStaffRole(ctx, e.senderId)) {
+        // Nobody confirmed this writer as staff: the teacher group decides, nothing is written to the child.
+        const question = ctx.templates.both("late-ask-writer", { classId: r.student.classId, name: r.student.name });
+        ask(ctx, `writer:${e.msgId}:${r.student.id}`, r.student.classId, "which", question, [r.student.id], at);
+        continue;
+      }
+      await notifyChild(ctx, r.student, at);
+      continue;
+    }
+    // The answer to the question just asked is no new question.
+    if (answered !== undefined && foldVi(answered).includes(foldVi(entry.name))) continue;
+    const classes = [...new Set(r.options.map((o) => o.classId))];
+    if (classes.length === 1) askWhich(ctx, e, classes[0] as string, entry.name, r.options);
+    else if (classes.length === 0 && classIds.length === 1) {
+      const classId = classIds[0] as string;
+      ask(ctx, `unknown:${e.msgId}:${foldVi(entry.name)}`, classId, "unknown", ctx.templates.both("late-ask-unknown", { classId, typed: entry.name }), [], at);
+    } else ctx.log.info({ classIds, name: entry.name }, "late-students: a name that more than one class could own was left alone");
+  }
 }
 
 // --- the other groups ------------------------------------------------------------------------------------------------------
 
 /** The child or the family answered the message in the private group: the wait ends, and a reason goes on to the teachers. */
-function handleFamilyReply(ctx: Ctx, e: IncomingEvent, studentId: string, classId: string): void {
+async function handleFamilyReply(ctx: Ctx, e: IncomingEvent, studentId: string, classId: string): Promise<void> {
   const w = ctx.db.prepare("SELECT * FROM f_late_students_watch WHERE state = 'open' AND student_id = ? AND group_id = ? ORDER BY notified_at DESC LIMIT 1").get(studentId, e.threadId) as WatchRow | undefined;
   if (!w || e.at.getTime() < Date.parse(w.notified_at) || e.at.getTime() > Date.parse(w.ends_at)) return;
-  const kind = replyKind(e.text ?? "");
-  if (kind === "ack") return;
-  if (kind === "joined") {
+  const kind = await readReply(ctx, e.text ?? "");
+  if (kind === "noted") return;
+  if (kind === "coming") {
     closeWatch(ctx, w.key, "joined", "the family said the child is coming in");
     return;
   }
@@ -264,7 +246,7 @@ export async function onMessage(ctx: Ctx, e: IncomingEvent): Promise<void> {
   }
   if (g.kind === "private" || g.kind === "one_to_one") {
     const child = ctx.pack.families.childOf(e.threadId);
-    if (child && !ctx.pack.people.isStaffOf(e.senderId, child.classId)) handleFamilyReply(ctx, e, child.studentId, child.classId);
+    if (child && !ctx.pack.people.isStaffOf(e.senderId, child.classId)) await handleFamilyReply(ctx, e, child.studentId, child.classId);
     return;
   }
   if (g.kind !== "staff" && g.kind !== "teachers") return;
@@ -297,8 +279,6 @@ export function tick(ctx: Ctx): void {
     toTeachers(ctx, `silence:${w.key}`, w.class_id, ctx.templates.both("late-silence", { name: w.name, classId: w.class_id, time: hhmm(notified), minutes: set.silenceMin }));
   }
 }
-
-export { given };
 
 /** Shortly before a lesson: who asked to be away, once, in the class's teacher group. Nobody away: nothing is said. */
 export function tellExcused(ctx: Ctx): void {

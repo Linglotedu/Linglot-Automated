@@ -3,7 +3,6 @@ import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type Mode } 
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, Families, NoticeStore, SessionCalendar, StudentStore, type Slot } from "../../src/index.js";
 import { lateStudentsMigrations } from "./migrations.js";
-import { parseAttendance, replyKind } from "./parse.js";
 import { LATE_STUDENTS_DEFAULTS } from "./settings.js";
 import { fileURLToPath } from "node:url";
 
@@ -21,6 +20,38 @@ afterEach(async () => {
   tb = undefined;
 });
 
+type Said = { name: string; class?: string | null; status: "missing" | "excused" | "joined" };
+const missing = (...names: string[]): Said[] => names.map((name) => ({ name, status: "missing" }));
+const inB211 = (...names: string[]): Said[] => names.map((name) => ({ name, class: "B2.11", status: "missing" }));
+/** What the model makes of each message used here; any other message reports on nobody. */
+const READ: Record<string, { students?: Said[]; answer?: string }> = {
+  "B2.11 vắng Khôi ạ": { students: inB211("Khôi") },
+  "B2.11 vắng Khôi": { students: inB211("Khôi") },
+  "B2.11 vắng An": { students: inB211("An") },
+  "B2.11 vắng Hân": { students: inB211("Hân") },
+  "B2.11 vắng Quân": { students: inB211("Quân") },
+  "Quân vắng": { students: missing("Quân") },
+  "B2.11 vắng Minh ạ": { students: inB211("Minh") },
+  "B2.11 vắng Minh": { students: inB211("Lê Đức Minh") }, // the model made the name longer than it was written
+  "B2.11 vắng Khôi, Hân": { students: inB211("Khôi", "Hân") },
+  "B2.11: Khôi, An và Hân vào muộn": { students: inB211("Khôi", "An", "Hân") },
+  "An chưa vào ạ": { students: missing("An") },
+  "vắng An": { students: missing("An") },
+  "An vắng": { students: missing("An") },
+  "Hân vắng": { students: missing("Hân") },
+  "Hân vào muộn ạ": { students: missing("Hân") },
+  "Vy vắng": { students: missing("Vy") },
+  "B1.9 vắng An": { students: [{ name: "An", class: "B1.9", status: "missing" }] },
+  "Khôi vắng có phép": { students: [{ name: "Khôi", status: "excused" }] },
+  "B2.11 Lê Đức Minh nghỉ vì ốm": { students: [{ name: "Lê Đức Minh", class: "B2.11", status: "excused" }] },
+  "Khôi vào rồi ạ": { students: [{ name: "Khôi", status: "joined" }] },
+  "vào rồi nhé": { students: [{ name: "Phạm Gia Khôi", status: "joined" }] },
+  "Đức Minh ạ": { answer: "Lê Đức Minh" },
+  "Hân ốm ạ": { answer: "Trần Gia Hân", students: [{ name: "Hân", status: "excused" }] },
+  "Bảo An": { answer: "Nguyễn Bảo An", students: missing("Bảo An") },
+};
+const REPLIES: Record<string, string> = { "em vào ngay ạ": "coming", dạ: "noted", "Dạ cháu bị đau bụng, xin cô cho cháu nghỉ buổi nay ạ": "tell" };
+
 type World = { t: TestBot; ids: Record<string, string>; group: (name: string) => string };
 
 const NAMES_B211 = ["Phạm Gia Khôi", "Lê Đức Minh", "Vũ Văn Minh", "Nguyễn Bảo An", "Trần Gia Hân"];
@@ -29,6 +60,8 @@ const NAMES_B211 = ["Phạm Gia Khôi", "Lê Đức Minh", "Vũ Văn Minh", "Ngu
 async function start(o: { mode?: Mode; familiesOff?: string[]; link?: boolean } = {}): Promise<World> {
   tb = await createTestBot({ pack: createLinglotPack(), start: vnDate(2026, 12, 22, 19, 55), modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000 });
   const t = tb;
+  t.ai.reply(/\n\nMESSAGE:\n/u, (i: { text?: string }) => ({ students: [], ...READ[(i.text ?? "").split("\n\nMESSAGE:\n")[1] ?? ""] }));
+  for (const [text, choice] of Object.entries(REPLIES)) t.ai.reply((i) => i.text === text, choice);
   const db = t.bot.services.db;
   const d = t.bot.services.directory;
   const classes = new ClassStore({ db, clock: t.clock, directory: d, emit: () => {} });
@@ -160,6 +193,8 @@ describe("late-students: a teacher's line becomes one message to that child", ()
     await t.say(STAFF, GV, "B2.11 vắng Quân");
     await t.flush();
     expect(textsTo(t, TEACHERS)[0]).toContain("Quân");
+    await t.say(TEACHERS, GV, "Hân ốm ạ"); // no answer to that question: a child who is ill is not called
+    await t.flush();
     for (const n of NAMES_B211) expect(textsTo(t, group(n))).toEqual([]);
   });
 
@@ -355,25 +390,54 @@ describe("late-students: modes", () => {
   });
 });
 
-describe("late-students: reading a line", () => {
-  const names = (text: string): string[] => parseAttendance(text).flatMap((e) => (e.status === "notify" ? e.names : []));
-  it("finds the names and the class", () => {
-    expect(parseAttendance("B2.11 vắng Minh ạ")).toEqual([{ status: "notify", names: ["Minh"], classCode: "B2.11" }]);
-    expect(names("Lớp b1.7: Lan, Hùng muộn")).toEqual(["Lan", "Hùng"]);
-    expect(names("vang minh khoi")).toEqual(["minh khoi"]);
-    expect(names("Hùng chưa vào ạ")).toEqual(["Hùng"]);
-    expect(names("bạn An vào muộn nhé")).toEqual(["An"]);
-    expect(parseAttendance("B2.11 Khôi vắng\nB1.7 Vy muộn").map((e) => [e.classCode, e.names.join()])).toEqual([["B2.11", "Khôi"], ["B1.7", "Vy"]]);
+describe("late-students: what the model is given and what is made of its answer", () => {
+  it("gives the lesson's students, those waited for and the open question; a wait ends without a name written", async () => {
+    const { t, ids } = await start();
+    await minutes(t, 7);
+    await t.say(STAFF, GV, "B2.11 vắng Khôi");
+    await t.say(TEACHERS, GV, "vào rồi nhé");
+    await t.flush();
+    const last = t.ai.calls.filter((c) => c.input.text?.includes("MESSAGE:")).at(-1)?.input.text ?? "";
+    expect(last).toContain("CLASS B2.11, being taught now. Students: Phạm Gia Khôi");
+    expect(last).toContain("STILL WAITED FOR: Phạm Gia Khôi");
+    expect(last).not.toContain("Hồ Thảo Vy");
+    expect(watchState(t, ids["Phạm Gia Khôi"] as string)).toBe("joined");
   });
-  it("leaves out excused, full classes and talk about anything else", () => {
-    for (const line of ["Khôi vắng có phép", "An nghỉ vì ốm", "đủ ạ", "không ai vắng", "Cô vào muộn 5 phút", "Nhớ gửi báo cáo nhé", "Thầy Hùng nghỉ buổi sau", ""]) expect(names(line), line).toEqual([]);
-    expect(parseAttendance("Khôi vào rồi ạ")).toEqual([{ status: "joined", names: ["Khôi"] }]);
+
+  it("a name the model made longer than it was written is still asked when two students share it", async () => {
+    const { t, group } = await start();
+    await minutes(t, 7);
+    await t.say(STAFF, GV, "B2.11 vắng Minh");
+    await t.flush();
+    expect(textsTo(t, group("Lê Đức Minh"))).toEqual([]);
+    expect(textsTo(t, TEACHERS)[0]).toContain("Vũ Văn Minh");
   });
-  it("tells a reply from the family apart", () => {
-    expect(replyKind("em vào ngay ạ")).toBe("joined");
-    expect(replyKind("Dạ")).toBe("ack");
-    expect(replyKind("con bị sốt ạ")).toBe("other");
-    expect(replyKind("em chưa vào được")).toBe("other");
+
+  it("talk about nobody, and a class with no lesson now, ask nothing and write to nobody", async () => {
+    const { t } = await start();
+    await minutes(t, 7);
+    await t.say(TEACHERS, GV, "Lớp mình đang hơn hiện ạ, vắng hơn mọi hôm");
+    await t.say(STAFF, GV, "B1.9 vắng An");
+    await t.flush();
+    expect(t.channel.sent).toEqual([]);
+  });
+
+  it("is not asked when no lesson is on; when it cannot answer nobody is written to, and a family's reply still reaches the teachers", async () => {
+    const { t, group } = await start();
+    await minutes(t, 7);
+    await t.say(STAFF, GV, "B2.11 vắng Hân");
+    await t.flush();
+    t.ai.failWith(new Error("down"));
+    await t.say(STAFF, GV, "B2.11 vắng An");
+    await t.say(group("Trần Gia Hân"), "u-ph-han", "dạ");
+    await t.flush();
+    expect(textsTo(t, group("Nguyễn Bảo An"))).toEqual([]);
+    expect(textsTo(t, TEACHERS)).toHaveLength(1);
+    t.ai.recover();
+    await minutes(t, 100);
+    const before = t.ai.calls.length;
+    await t.say(STAFF, GV, "B2.11 vắng Khôi");
+    expect(t.ai.calls).toHaveLength(before);
   });
 });
 

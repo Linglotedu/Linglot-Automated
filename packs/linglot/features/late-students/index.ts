@@ -10,7 +10,6 @@ import { lateStudentsObservers } from "./observers.js";
 import { LATE_STUDENTS_DEFAULTS, lateStudentsSettingsSchema } from "./settings.js";
 
 export { FEATURE_ID } from "./engine.js";
-export { parseAttendance, replyKind } from "./parse.js";
 export { LATE_STUDENTS_DEFAULTS, lateStudentsSettingsSchema, type LateStudentsSettings } from "./settings.js";
 
 /** Templates sit in the pack's `templates/` folder, found beside the sources; a release bundle reaches them through the assets root. */
@@ -18,7 +17,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "late-notify.md")));
 
 /**
- * Reads the attendance lines teachers write in GV LINGLOT ONLINE (never writes there) and tells the absent or late child at once, in their
+ * Understands (the model reads them) what teachers write about absent and late students in GV LINGLOT ONLINE (never writes there) and tells the absent or late child at once, in their
  * own private group, with today's room link. Stops when the child joins; a reason from the family, or 10 minutes of silence, goes to the
  * class's teacher group; a name it is not sure of is asked there, never guessed.
  */

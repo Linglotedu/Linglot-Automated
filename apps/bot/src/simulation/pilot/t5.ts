@@ -23,6 +23,11 @@ export const t5: PilotPart = {
         // The class's timetable is T2's business; this part only needs lessons on Tuesday and Friday at 20:00 to exist.
         // The centre staff group is known by its name since Monday (T1).
         const db = t.bot.services.db;
+        const reads = (text: string, students: unknown[]): unknown => t.ai.reply((i) => (i.text ?? "").endsWith(`\n\nMESSAGE:\n${text}`), { students });
+        reads(`${CLASS} vắng ${given(an.name)} ạ`, [{ name: given(an.name), class: CLASS, status: "missing" }]);
+        reads(`${given(huy.name)} vào muộn ạ`, [{ name: given(huy.name), status: "missing" }]);
+        reads(`${CLASS}: ${given(khoi.name)} vắng có phép, ${given(an.name)} vào muộn`, [{ name: given(khoi.name), class: CLASS, status: "excused" }, { name: given(an.name), class: CLASS, status: "missing" }]);
+        t.ai.reply((i) => i.text === "em vào ngay ạ", "coming");
         const classes = new ClassStore({ db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
         const calendar = new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} });
         if (calendar.list(CLASS, vnDate(2026, 12, 22), vnDate(2026, 12, 23)).length === 0) {
