@@ -294,7 +294,7 @@ async function readNumbers(ctx: Ctx, b: LibraryBook): Promise<boolean> {
   for (let left = lib.unread(b.id); left.length > 0; left = lib.unread(b.id)) {
     const part = left.slice(0, PER_READ);
     try {
-      const got = await ctx.ai.extract(numbersSchema, { images: part.map((i) => lib.sheetPath(b.id, i)), system: `Số trang in trên ${part.length} ảnh / the page numbers printed on ${part.length} picture(s) of a book.` }, { tier: "vision", feature: FEATURE_ID, prompt: "book-pages" });
+      const got = await ctx.ai.extract(numbersSchema, { images: part.map((i) => lib.sheetPath(b.id, i)), system: `Số trang in trên ${part.length} ảnh / the page numbers printed on ${part.length} picture(s) of a book.` }, { tier: "vision", feature: FEATURE_ID, prompt: "book-pages", background: true, effort: "none", maxTokens: 1024 });
       part.forEach((idx, n) => lib.readNumbers(b.id, idx, got.pages.find((p) => p.image === n + 1)?.numbers ?? []));
     } catch (err) {
       if (isBudgetError(err)) return false;
@@ -325,7 +325,7 @@ async function lookThrough(ctx: Ctx, b: LibraryBook): Promise<void> {
   const parts = Array.from({ length: Math.min(PARTS_PER_TICK, Math.ceil(all.length / PER_READ)) }, (_, n) => all.slice(n * PER_READ, (n + 1) * PER_READ));
   const look = async (part: number[]): Promise<void> => {
     try {
-      const got = await ctx.ai.extract(aboutSchema, { images: part.map((i) => lib.sheetPath(b.id, i)), system: `Mỗi trang trong ${part.length} ảnh này là trang gì / what each of these ${part.length} page(s) of “${b.title}” is.` }, { tier: "vision", feature: FEATURE_ID, prompt: "book-index", background: true, effort: "low", timeoutMs: 120_000 });
+      const got = await ctx.ai.extract(aboutSchema, { images: part.map((i) => lib.sheetPath(b.id, i)), system: `Mỗi trang trong ${part.length} ảnh này là trang gì / what each of these ${part.length} page(s) of “${b.title}” is.` }, { tier: "vision", feature: FEATURE_ID, prompt: "book-index", background: true, effort: "none", maxTokens: 2048, timeoutMs: 120_000 });
       if (lib.get(b.id) === undefined) return;
       part.forEach((idx, n) => {
         const p = got.pages.find((x) => x.image === n + 1);

@@ -1,1 +1,0 @@
-{{Me}} saw an attendance message saying {{name}} (class {{classId}}) is absent or late, but the writer is not yet confirmed as staff, so {{me}} have not written to the student. Reply with the name ("{{name}}") if that is right and {{me}} will write.

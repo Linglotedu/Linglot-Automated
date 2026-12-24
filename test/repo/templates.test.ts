@@ -77,27 +77,27 @@ function allNames(source: string): string[] {
 
 const mdNames = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)).sort() : []);
 
-describe("templates in both languages", () => {
+describe("templates (Vietnamese-first, optional English)", () => {
   const roots = templateRoots();
 
   it("finds the core's and every feature's templates", () => {
     expect(roots.length).toBeGreaterThanOrEqual(3);
   });
 
-  it.each(roots.map((r) => [relative(repo, r).replaceAll("\\", "/"), r]))("%s has every template in vi and en, reading the same data", (_, root) => {
+  it.each(roots.map((r) => [relative(repo, r).replaceAll("\\", "/"), r]))("%s has valid vi templates (and any optional en template reads the same data)", (_, root) => {
     const vi = mdNames(join(root, "vi"));
     const en = mdNames(join(root, "en"));
     expect(vi.length, "no Vietnamese templates").toBeGreaterThan(0);
-    expect(en, "a template exists in one language only").toEqual(vi);
-    for (const name of vi) {
+    for (const name of en) {
+      expect(vi, `en/${name}.md has no vi/${name}.md`).toContain(name);
       const a = allNames(readFileSync(join(root, "vi", `${name}.md`), "utf8"));
       const b = allNames(readFileSync(join(root, "en", `${name}.md`), "utf8"));
-      // The top-level names too.
       expect(topLevelNames(readFileSync(join(root, "en", `${name}.md`), "utf8"))).toEqual(topLevelNames(readFileSync(join(root, "vi", `${name}.md`), "utf8")));
       expect(b, `vi/${name}.md and en/${name}.md read different data`).toEqual(a);
     }
-    // One sample serves both languages: it lives beside the Vietnamese file only.
-    expect(readdirSync(join(root, "en")).filter((f) => f.endsWith(".sample.json")), "samples are shared and live in vi/").toEqual([]);
+    if (existsSync(join(root, "en"))) {
+      expect(readdirSync(join(root, "en")).filter((f) => f.endsWith(".sample.json")), "samples are shared and live in vi/").toEqual([]);
+    }
     for (const name of vi) expect(existsSync(join(root, "vi", `${name}.sample.json`)), `vi/${name}.sample.json is missing`).toBe(true);
   });
 

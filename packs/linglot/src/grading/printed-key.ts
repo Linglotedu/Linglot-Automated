@@ -48,7 +48,7 @@ export async function printedKeyOf(ctx: Ctx, q: QuestionPage, feature: string): 
     const got = await ctx.ai.extract(
       keySchema,
       { images: [q.path, ...sheets.map((s) => s.path)], system: `Chép đáp án in trong sách cho trang này / copy the printed answers of this page. Ảnh / picture 1: ${q.shown ? "Student's Book" : q.title}, trang / page ${q.page}. Trang đáp án / answer pages: ${list}.` },
-      { tier: "vision", feature, prompt: PROMPT, maxTokens: 24_000, timeoutMs: 180_000, effort: "medium" },
+      { tier: "vision", feature, prompt: PROMPT, maxTokens: 8192, timeoutMs: 120_000, effort: "low" },
     );
     key = { items: itemsOf(got.exercises), title: first.title };
     library.keepPrintedKey(q, key);

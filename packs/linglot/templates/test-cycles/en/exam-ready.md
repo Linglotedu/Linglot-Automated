@@ -1,1 +1,0 @@
-{{teacher}}, {{classId}} sits its {{kind}} {{when}}. Have {{addr}} finished the paper?

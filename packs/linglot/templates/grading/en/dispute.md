@@ -1,1 +1,0 @@
-{{name}}'s family ({{classId}}) wrote about the marked {{kind}}{{#if hasItem}} ({{item}}){{/if}}: “{{text}}”. Please check it; to change something, reply to this picture, e.g. “{{example}}”.

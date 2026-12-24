@@ -1,1 +1,0 @@
-{{#if teachers}}I have told the class's teachers. {{/if}}{{#if centre}}I have told the centre's management. {{/if}}Get well soon, {{#if name}}{{name}}{{/if}}{{#if unnamed}}little one{{/if}}. The homework can wait until you feel better.

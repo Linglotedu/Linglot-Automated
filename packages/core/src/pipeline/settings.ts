@@ -10,9 +10,11 @@ const pipelineSettingsSchema = z.object({
   names: z.array(z.string().min(1)),
   /** A queued stage (archive, bookkeeping, asks, observers) that takes longer than this is abandoned so later events still flow. */
   stageTimeoutMs: z.number().int().min(1),
+  /** Wait this long (ms) before calling the AI so consecutive Zalo messages from the same person merge into one turn. */
+  burstWaitMs: z.number().int().min(0).max(15_000),
 });
 export type PipelineSettings = z.infer<typeof pipelineSettingsSchema>;
-export const PIPELINE_SETTINGS_DEFAULTS: PipelineSettings = { replyKinds: ["control", "test", "dm", "teachers"], names: ["linglot"], stageTimeoutMs: 30_000 };
+export const PIPELINE_SETTINGS_DEFAULTS: PipelineSettings = { replyKinds: ["control", "test", "dm", "teachers"], names: ["linglot"], stageTimeoutMs: 30_000, burstWaitMs: 2500 };
 
 /** The thread classes of one family: the account answers there unless a person switched the family off (`Directory.voiceOn`). */
 export const FAMILY_REPLY_KINDS = ["private", "one_to_one"] as const;
@@ -51,6 +53,7 @@ export function registerPipelineSettings(registry: SettingsRegistry): void {
       replyKinds: { labelVi: "Loại nhóm bot được trả lời", labelEn: "Kinds of group the bot answers in", edit: "readonly" },
       names: { labelVi: "Tên gọi tài khoản (một tin có tên này thì được xem là có thể gọi tài khoản)", labelEn: "Names the account answers to (a message containing one may be meant for it)", edit: "readonly" },
       stageTimeoutMs: { labelVi: "Thời gian tối đa cho mỗi bước xử lý tin (mili giây)", labelEn: "Longest time for each step of handling a message (milliseconds)", edit: "readonly" },
+      burstWaitMs: { labelVi: "Chờ gộp tin nhắn liên tiếp từ cùng một người trước khi gọi AI (mili giây)", labelEn: "Wait to merge rapid messages from the same sender before calling AI (ms)", edit: "readonly" },
     },
   });
   registry.register("qa", qaSettingsSchema, QA_SETTINGS_DEFAULTS, {

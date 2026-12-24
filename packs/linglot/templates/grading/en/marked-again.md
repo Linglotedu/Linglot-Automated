@@ -1,1 +1,0 @@
-{{name}}'s work is changed: {{changed}}. Please pass the new picture on to {{short}}'s private group.{{#if learned}} I corrected my own answers too, and will mark the others with this page again.{{/if}}{{#if hasOffer}} To count that answer as right for the others too, reply to this message with {{offer}}.{{/if}}

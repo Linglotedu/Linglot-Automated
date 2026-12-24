@@ -1,1 +1,0 @@
-{{teacher}}, {{me}} do not see a recording link in the report of the lesson {{day}} of class {{classId}}. Could {{Addr}} add it, so that absent students can catch up?

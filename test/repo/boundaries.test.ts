@@ -9,7 +9,6 @@ const RULES = [
   "feature-isolation",
   "no-raw-clock",
   "send-only-in-outbox",
-  "launcher-no-deps",
   "no-ai-names",
 ] as const;
 

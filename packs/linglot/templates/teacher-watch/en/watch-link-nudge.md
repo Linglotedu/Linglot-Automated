@@ -1,1 +1,0 @@
-{{teacher}}, class {{classId}} has its lesson at {{time}} today and {{me}} have not seen the lesson link in the main group yet. Could {{Addr}} post it, please?

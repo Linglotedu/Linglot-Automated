@@ -1,1 +1,0 @@
-{{teacher}}, {{me}} have not seen the report of the lesson {{day}} of class {{classId}} in the main group. Could {{Addr}} post it, so that the parents know what was covered?

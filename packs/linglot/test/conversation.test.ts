@@ -844,4 +844,22 @@ describe("the typing bubble", () => {
     await t.say(CONTROL, BQL2, "đi ăn thôi");
     expect(t.channel.typings.map((x) => x.threadId)).toEqual([CONTROL]);
   });
+
+  it("merges rapid messages within burstWaitMs into a single AI call", async () => {
+    const t = await start({ "pipeline.burstWaitMs": 2500 });
+    t.ai.reply(() => true, says("Dạ em xem cả ba ý rồi cô ạ."));
+    t.channel.deliver({ threadId: CONTROL, senderId: BQL, text: "Vinh ơi" });
+    await t.clock.advance(800);
+    t.channel.deliver({ threadId: CONTROL, senderId: BQL, text: "xem giúp cô lớp B2.2" });
+    await t.clock.advance(800);
+    t.channel.deliver({ threadId: CONTROL, senderId: BQL, text: "ai chưa nộp workbook" });
+    expect(t.ai.calls).toHaveLength(0);
+    await t.clock.advance(2500);
+    await t.flush();
+    expect(t.ai.calls).toHaveLength(1);
+    expect(t.ai.calls[0]!.input.text).toContain("Vinh ơi");
+    expect(t.ai.calls[0]!.input.text).toContain("xem giúp cô lớp B2.2");
+    expect(t.ai.calls[0]!.input.text).toContain("ai chưa nộp workbook");
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ em xem cả ba ý rồi cô ạ."]);
+  });
 });

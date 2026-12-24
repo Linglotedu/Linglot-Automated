@@ -1,1 +1,0 @@
-I could not read the photos of the Workbook {{name}} ({{classId}}) just sent. Please have a look, or ask for new photos.

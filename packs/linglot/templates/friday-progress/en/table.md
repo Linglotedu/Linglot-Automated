@@ -1,1 +1,0 @@
-Provisional homework table of class {{classId}}, week {{from}} - {{to}}. A blank means no result yet.

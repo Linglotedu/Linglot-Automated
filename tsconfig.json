@@ -13,8 +13,6 @@
     { "path": "packages/runtime" },
     { "path": "apps/bot" },
     { "path": "apps/bot/test" },
-    { "path": "apps/launcher" },
-    { "path": "installer" },
     { "path": "packs/linglot" }
   ]
 }

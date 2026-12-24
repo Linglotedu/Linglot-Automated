@@ -1,1 +1,0 @@
-{{name}}'s {{kind}} work{{#if hasWhen}} {{when}}{{/if}} has no {{label}}.

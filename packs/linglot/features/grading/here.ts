@@ -17,7 +17,7 @@ import { answersOf, answersPageSchema, budgetLeft, commentOf, FEATURE_ID, isBudg
 import { judged, judgeNew } from "./judge.js";
 import { checkWrong } from "./check.js";
 import type { GradingSettings } from "./settings.js";
-import { lacksLine, LONG_CALL, solvePictures, type SolvedPage } from "./solve.js";
+import { lacksLine, solvePictures, type SolvedPage } from "./solve.js";
 import { turnedOver, upright } from "./upright.js";
 import { itemsLine, labelOf } from "./work.js";
 
@@ -110,7 +110,7 @@ async function readAll(ctx: Ctx, pages: readonly Page[]): Promise<ReadPage[]> {
     const got = await ctx.ai.extract(
       readSchema,
       { images: part.map((p) => p.path), system: `Đọc bài đồng nghiệp gửi, ${part.length} ảnh / read the homework a colleague sent, ${part.length} picture(s).` },
-      { tier: "vision", feature: FEATURE_ID, prompt: READ_PROMPT, ...LONG_CALL },
+      { tier: "vision", feature: FEATURE_ID, prompt: READ_PROMPT, effort: "low", maxTokens: 8192, timeoutMs: 120_000 },
     );
     part.forEach((_, i) => out.push(got.pages.find((p) => p.image === i + 1) ?? { top: "top", image: i + 1, unreadable: true, exercises: [], printed: null, tasks: [] }));
   }
@@ -176,7 +176,7 @@ async function matchBooks(ctx: Ctx, pages: readonly Page[], read: readonly ReadP
   if (found.length === 0) return [];
   const work = pages.slice(0, PER_CALL);
   const list = found.map((f, i) => `${work.length + i + 1}: ${f.shown ? "Student's Book" : f.title}, trang / page ${f.page}`).join("; ");
-  const got = await ctx.ai.extract(matchSchema, { images: [...work.map((p) => p.path), ...found.map((f) => f.path)], system: `Trang sách nào có đề của bài này? / Which book pages hold the questions of this homework? Ảnh / pictures 1–${work.length}: bài làm / the homework. Trang sách / book pages: ${list}.` }, { tier: "vision", feature: FEATURE_ID, prompt: "book-match" });
+  const got = await ctx.ai.extract(matchSchema, { images: [...work.map((p) => p.path), ...found.map((f) => f.path)], system: `Trang sách nào có đề của bài này? / Which book pages hold the questions of this homework? Ảnh / pictures 1–${work.length}: bài làm / the homework. Trang sách / book pages: ${list}.` }, { tier: "vision", feature: FEATURE_ID, prompt: "book-match", effort: "low", maxTokens: 1024 });
   return found
     .flatMap((q, i): BookMatch[] => {
       const m = got.matches.find((x) => x.book === work.length + i + 1);
@@ -542,7 +542,7 @@ async function meantPiece(ctx: Ctx, pieces: readonly Piece[], asked: string): Pr
   }
   if (seen.length < 2) return seen[0]?.piece ?? newest;
   const list = seen.map((s, i) => `${i + 1}: gửi lúc / sent at ${dayOf(s.piece.at)}${s.piece.words === "" ? "" : `, kèm lời / with the words “${short(s.piece.words)}”`}`).join("; ");
-  const got = await ctx.ai.classify(seen.map((_, i) => String(i + 1)), { images: seen.map((s) => s.path), system: `Đồng nghiệp nhờ chấm bài nào? / Which piece does the colleague want marked? Lời nhờ / the request: “${asked}”. Các bài / the pieces: ${list}.` }, { tier: "vision", feature: FEATURE_ID, prompt: PICK_PROMPT });
+  const got = await ctx.ai.classify(seen.map((_, i) => String(i + 1)), { images: seen.map((s) => s.path), system: `Đồng nghiệp nhờ chấm bài nào? / Which piece does the colleague want marked? Lời nhờ / the request: “${asked}”. Các bài / the pieces: ${list}.` }, { tier: "vision", feature: FEATURE_ID, prompt: PICK_PROMPT, effort: "none", maxTokens: 128 });
   return seen[Number(got.choice) - 1]?.piece ?? newest;
 }
 

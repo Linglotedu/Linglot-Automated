@@ -4,7 +4,6 @@
 // manifest.json. A plain .mjs on purpose: it runs with the repo's Node and esbuild, with no compile step of its own.
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -187,36 +186,6 @@ async function writeDefaults(assets, tmpDir) {
   rmSync(tmpDir, { recursive: true, force: true });
 }
 
-function zip(stage, zipFile) {
-  rmSync(zipFile, { force: true });
-  if (process.platform === "win32") {
-    const tar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
-    run(tar, ["-a", "-c", "-f", zipFile, "-C", stage, "."]);
-  } else {
-    run("zip", ["-q", "-r", zipFile, "."], { cwd: stage });
-  }
-}
-
-/**
- * The launcher version a release requires. An installed launcher is swapped only when this is above its own version,
- * so it follows the launcher's content by itself: the same launcher as the previous release keeps the previous
- * `minLauncher` (no needless swap); a changed launcher, or a previous release that is unknown or carries no hash,
- * takes this release's version, so a launcher fix always reaches the installed machine. Nobody bumps it by hand.
- */
-export function minLauncherFor(version, launcherSha256, previous) {
-  const same = previous !== undefined && previous.launcherSha256 === launcherSha256 && typeof previous.minLauncher === "string" && /^\d+(?:[.-]\d+)*$/.test(previous.minLauncher);
-  return same ? previous.minLauncher : version;
-}
-
-function readPrevious(file) {
-  if (file === undefined || !existsSync(file)) return undefined;
-  try {
-    return json(file);
-  } catch {
-    return undefined; // unreadable: treated as unknown, so the launcher is swapped (the safe direction)
-  }
-}
-
 async function buildRelease(o = {}) {
   const outDir = resolve(o.outDir ?? join(repo, "release"));
   const buildNumber = o.build ?? Number(process.env.GITHUB_RUN_NUMBER ?? 0);
@@ -235,34 +204,22 @@ async function buildRelease(o = {}) {
 
   const common = { bundle: true, platform: "node", format: "esm", target: "node24", banner: { js: BANNER }, legalComments: "none", logLevel: "warning" };
   await build({ ...common, entryPoints: [join(repo, "apps", "bot", "src", "main.ts")], outfile: join(stage, "bot.mjs"), external: EXTERNALS });
-  await build({ ...common, entryPoints: [join(repo, "apps", "launcher", "src", "main.ts")], outfile: join(stage, "launcher.mjs") });
-  await build({ ...common, entryPoints: [join(repo, "apps", "launcher", "src", "boot.ts")], outfile: join(stage, "boot.mjs") });
 
   installExternals(stage);
   const assets = copyAssets(stage);
   await writeDefaults(assets, join(repo, "release", `.defaults-${process.pid}`)); // inside the repo so better-sqlite3 resolves
 
-  const launcherSha256 = createHash("sha256").update(readFileSync(join(stage, "launcher.mjs"))).digest("hex");
   const manifest = {
     version,
     build: buildNumber,
     commit: o.commit ?? process.env.GITHUB_SHA ?? gitCommit(),
     node: NODE_VERSION,
-    minLauncher: minLauncherFor(version, launcherSha256, readPrevious(o.previousManifest)),
-    launcherSha256,
     createdAt: now.toISOString(),
   };
   const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
   writeFileSync(join(stage, "manifest.json"), manifestText);
-
-  if (o.noZip) return { version, build: buildNumber, stage, zipFile: undefined, sha256: undefined, manifest };
-  const zipName = `linglot-${version}-win-x64.zip`;
-  const zipFile = join(outDir, zipName);
-  zip(stage, zipFile);
-  const digest = createHash("sha256").update(readFileSync(zipFile)).digest("hex");
-  writeFileSync(`${zipFile}.sha256`, `${digest}  ${zipName}\n`);
   writeFileSync(join(outDir, "manifest.json"), manifestText);
-  return { version, build: buildNumber, stage, zipFile, sha256: digest, manifest };
+  return { version, build: buildNumber, stage, manifest };
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -272,10 +229,8 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     ...(flag("out") !== undefined ? { outDir: flag("out") } : {}),
     ...(flag("build") !== undefined ? { build: Number(flag("build")) } : {}),
     ...(flag("commit") !== undefined ? { commit: flag("commit") } : {}),
-    ...(flag("previous-manifest") !== undefined ? { previousManifest: flag("previous-manifest") } : {}),
     skipTsc: args.includes("--skip-tsc"),
-    noZip: args.includes("--no-zip"),
   });
   console.log(`version=${result.version}`);
-  console.log(result.zipFile ? `zip=${result.zipFile}` : `stage=${result.stage}`);
+  console.log(`stage=${result.stage}`);
 }

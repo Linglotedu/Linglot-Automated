@@ -100,6 +100,7 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
       dataDir: dir, root: dir, host: hostOf(), channel, ai, clock, dryRun: false, pack,
       ...(o.enabled ? { enabled: o.enabled } : {}), assetsRoot, fetchImpl: o.fetchImpl ?? fakeFetch, launcher: new FakeLauncherLink(false), random: () => 0.5,
       ...(o.heartbeatMs !== undefined ? { heartbeatMs: o.heartbeatMs } : {}),
+      ...(o.settings?.["pipeline.burstWaitMs"] === undefined ? { burstWaitMs: 0 } : {}),
     });
     const { outbox, db } = bot.services;
     // A test's database need not survive a power cut: without waiting for the disk a simulated day runs several times faster.

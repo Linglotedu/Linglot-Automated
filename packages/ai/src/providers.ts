@@ -103,6 +103,11 @@ const num = (v: unknown): number | undefined => (typeof v === "number" && Number
 /** One chat completion against `p`. `key` is undefined for a keyless provider. */
 export async function complete(p: ProviderConfig, key: string | undefined, system: string, turns: Turn[], s: CallSettings, fetchImpl: typeof fetch): Promise<Completion> {
   if (p.type === "anthropic") {
+    const cacheable = (s.tools?.length ?? 0) > 0;
+    const tools = s.tools?.map((t, i) => ({
+      name: sent(t.name), description: t.description, input_schema: t.parameters,
+      ...(i === (s.tools?.length ?? 0) - 1 ? { cache_control: { type: "ephemeral" } } : {}),
+    }));
     const data = await request(fetchImpl, p.name, `${base(p)}/v1/messages`, {
       method: "POST",
       headers: { "x-api-key": key ?? "", "anthropic-version": "2023-06-01" },
@@ -110,20 +115,23 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
         model: p.model,
         max_tokens: s.maxTokens,
         temperature: s.temperature,
-        ...(system ? { system } : {}),
+        ...(system ? { system: cacheable ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : system } : {}),
         messages: [...turns.map((t) => ({ role: t.role, content: anthropicContent(t) })), ...anthropicSteps(p.name, s.steps ?? [])],
-        ...(s.tools?.length ? { tools: s.tools.map((t) => ({ name: sent(t.name), description: t.description, input_schema: t.parameters })) } : {}),
+        ...(tools?.length ? { tools } : {}),
         ...p.extra,
       },
     }, s.timeoutMs);
     const blocks = Array.isArray(data.content) ? (data.content as Obj[]) : [];
     const usage = (data.usage ?? {}) as Obj;
     const calls = blocks.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: received(String(b.name)), args: argsFrom(b.input) }));
+    const rawIn = num(usage.input_tokens);
+    const cachedIn = num(usage.cache_read_input_tokens) ?? 0;
+    const effectiveIn = rawIn !== undefined ? rawIn + Math.round(cachedIn * 0.1) : undefined;
     return {
       ...(calls.length > 0 ? { calls, message: { role: "assistant", content: blocks } } : {}),
       ...(data.stop_reason === "max_tokens" ? { cut: true } : {}),
       text: blocks.filter((b) => b.type === "text").map((b) => typeof b.text === "string" ? b.text : "").join(""),
-      ...(num(usage.input_tokens) !== undefined ? { inputTokens: num(usage.input_tokens)! } : {}),
+      ...(effectiveIn !== undefined ? { inputTokens: effectiveIn } : {}),
       ...(num(usage.output_tokens) !== undefined ? { outputTokens: num(usage.output_tokens)! } : {}),
     };
   }

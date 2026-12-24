@@ -14,8 +14,8 @@ export type AiCallOpts = {
   /** For a call that needs a longer answer or more time than the settings `ai.maxTokens` and `ai.timeoutMs` give (reading or solving whole pages). */
   maxTokens?: number;
   timeoutMs?: number;
-  /** How hard the model thinks before it answers, where the default ("low") is too hasty: solving an exercise, judging an answer. */
-  effort?: "low" | "medium" | "high";
+  /** How hard the model thinks before it answers ("none" skips reasoning; "medium" for hard tasks like solving exercises). */
+  effort?: "none" | "low" | "medium" | "high";
 };
 
 /** A tool the model may call by itself; `parameters` is a JSON schema of its arguments. */

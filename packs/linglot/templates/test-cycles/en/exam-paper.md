@@ -1,1 +1,0 @@
-Thank {{addr}}. I have noted that the {{kind}} paper of {{classId}} is ready.

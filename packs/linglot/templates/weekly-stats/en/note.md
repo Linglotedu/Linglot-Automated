@@ -1,1 +1,0 @@
-{{name}}, {{#if hasGood}}you did very well in {{good}} last week, well done. {{missing}} is still missing; please try to hand in everything this week.{{/if}}{{#if plain}}{{missing}} is missing from last week. Please try to hand in everything this week, and ask me if something is hard.{{/if}}

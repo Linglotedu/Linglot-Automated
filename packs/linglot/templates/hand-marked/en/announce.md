@@ -1,1 +1,0 @@
-{{teacher}}, this week ({{week}}) in {{classId}} could {{addr}} mark the Workbook of {{names}} by hand? One student a week in turn (Điều 7.4). I will not mark {{them}}. When done, send the marked pages to the private group of {{each}}, or enter the score and I will note it.

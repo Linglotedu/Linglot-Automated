@@ -101,21 +101,22 @@ type PipelineDeps = {
   waitMinutes?: () => number;
   /** The core's templates folder (the bundle's `assets/templates`); default: this package's folder. */
   templatesDir?: string;
+  /** Overrides `pipeline.burstWaitMs` without storing a settings override (used by tests on FakeClock). */
+  burstWaitMs?: number;
   clock: Pick<Clock, "now" | "setTimer">;
   log: Pick<Logger, "info" | "warn" | "error">;
 };
 
 const HELP_DIR = fileURLToPath(new URL("../../templates/", import.meta.url));
 
-/** One of the core's own templates (`packages/core/templates/<lang>/<name>.md`) in both languages, trimmed. */
+/** One of the core's own templates (`packages/core/templates/<lang>/<name>.md`), Vietnamese-first with optional English. */
 export function renderCore(name: string, data: Record<string, unknown>, templatesDir: string = HELP_DIR): Bi {
   const all = loadTemplates(templatesDir);
-  const one = (lang: "vi" | "en"): string => {
-    const t = all.find((x) => x.name === name && x.lang === lang);
-    if (!t) throw new Error(`Template ${lang}/${name} is missing`);
-    return renderTemplate(t.source, data, lang).trim();
-  };
-  return { vi: one("vi"), en: one("en") };
+  const viTpl = all.find((x) => x.name === name && x.lang === "vi");
+  if (!viTpl) throw new Error(`Template vi/${name} is missing`);
+  const vi = renderTemplate(viTpl.source, data, "vi").trim();
+  const enTpl = all.find((x) => x.name === name && x.lang === "en");
+  return { vi, en: enTpl ? renderTemplate(enTpl.source, data, "en").trim() : vi };
 }
 
 /** A message from the person he last answered here, this soon after, continues the conversation without a tag. */
@@ -248,7 +249,7 @@ export class Pipeline {
   private readonly addressees = new Addressees();
   private readonly lastAnswer = new Map<string, { to: string; at: number; asked: boolean; wants: boolean }>();
   /** The turn now being prepared for a person in a thread: a newer message of theirs replaces it, so a burst gets one answer. */
-  private readonly turns = new Map<string, { id: number; mode: AddressMode; recorded: boolean; texts: string[] }>();
+  private readonly turns = new Map<string, { id: number; mode: AddressMode; recorded: boolean; texts: string[]; cancelWait?: () => void }>();
   private turnId = 0;
 
   /**
@@ -594,15 +595,28 @@ export class Pipeline {
 
     // A newer message of the same person while this one is being answered takes over, with its claim on an answer.
     const before = this.turns.get(key);
+    before?.cancelWait?.();
     const effective: AddressMode = before !== undefined && before.mode !== "family" && mode !== "direct" ? before.mode : mode;
     const id = ++this.turnId;
     const carried = before === undefined || before.recorded ? [] : before.texts;
-    const turn = { id, mode: effective, recorded: false, texts: [...carried, e.text ?? ""] };
+    const turn: { id: number; mode: AddressMode; recorded: boolean; texts: string[]; cancelWait?: () => void } = { id, mode: effective, recorded: false, texts: [...carried, e.text ?? ""] };
     this.turns.set(key, turn);
     const mine = (): boolean => this.turns.get(key)?.id === id;
-    if (o.called) o.startTyping();
     let recorded = false;
     try {
+      const waitMs = this.d.burstWaitMs ?? this.d.settings.effective<PipelineSettings>("pipeline").burstWaitMs ?? 0;
+      if (waitMs > 0) {
+        await new Promise<void>((resolve) => {
+          const stop = this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + waitMs), resolve);
+          turn.cancelWait = () => {
+            stop();
+            resolve();
+          };
+        });
+        delete turn.cancelWait;
+        if (!mine()) return;
+      }
+      if (o.called) o.startTyping();
       const base = await this.turnInput(o, effective, privately, () => void (recorded = turn.recorded = true), carried);
       const input: TurnInput = isFamily ? base : { ...base, replaced: () => !mine() };
       const out = await this.d.conversation.turn(o.offered === undefined ? input : { ...input, offered: { action: o.offered.action, args: o.offered.args, asked: o.offered.asked ?? o.offered.action } });

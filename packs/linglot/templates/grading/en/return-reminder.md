@@ -1,1 +1,0 @@
-{{teacher}}, some marked work of {{classId}} has not been passed on to the students yet: {{names}}. Could {{Addr}} check it and send it to each student's private group?

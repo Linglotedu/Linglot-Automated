@@ -1,1 +1,0 @@
-I have no graded {{kind}} work of {{name}}{{#if hasWhen}} {{when}}{{/if}} yet.

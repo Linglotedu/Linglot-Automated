@@ -72,16 +72,14 @@ run on `main`.
 
 ## Change notes
 
-Any change under `packages/`, `apps/`, `packs/` or `installer/` adds `changes/YYYY-MM-DD-<slug>.md`, format and kinds
-in [changes/README.md](changes/README.md). CI fails without it. One note per change; a change spanning kinds takes the
-highest of `core` > `feature` > `fix` > `content` > `internal`.
+Release notes are generated automatically from commits on `main`. Optional notes in `changes/` are no longer required by CI.
 
 ## Adding a feature
 
 Copy `packs/linglot/features/reminders/` (the smallest feature on a timetable) or `control-room/`. A feature is a
 folder with `index.ts` (`defineFeature`), `settings.ts`, `actions.ts`, `intents.ts`, `jobs.ts`, `observers.ts`,
-`migrations.ts`, its logic and tests, plus `packs/linglot/templates/<id>/vi|en/`, a scope in `defaults.yaml`,
-`docs/features/<id>.md` and a change note. Register it in `packs/linglot/src/index.ts`. What each `ActionDef` field
+`migrations.ts`, its logic and tests, plus `packs/linglot/templates/<id>/vi/`, a scope in `defaults.yaml`,
+and `docs/features/<id>.md`. Register it in `packs/linglot/src/index.ts`. What each `ActionDef` field
 means: [architecture](docs/architecture.md#10-actions). What the code enforces:
 
 - **Mode.** `defaultMode: "shadow"`. Only a feature that writes to the management alone sets `managementOnly: true` and
@@ -91,10 +89,10 @@ means: [architecture](docs/architecture.md#10-actions). What the code enforces:
 - **Sends** go through `ctx.send` only (a lint rule refuses any other). Audience is derived by the outbox, never passed.
   Main groups through `ctx.pack.classes.mainGroupOf`, teachers through `tellTeachers`, the management through
   `ctx.pack.askOperations`, a family only while `ctx.pack.families.isOn(studentId)`.
-- **Both languages.** Every template in `vi/` and `en/`, reading the same variables, with one `<name>.sample.json` in
-  `vi/` (invented values; self-test renders it). Render with `ctx.templates.both`; alerts carry `titleEn`/`detailEn`;
-  approvals `describeVi` + `describeEn`. A person's own words are passed once and never translated. Write `{{Me}}`,
-  `{{me}}`, `{{myName}}` for the persona, never "mình", "bot" or "Linglot".
+- **Vietnamese-first templates.** Every template lives in `vi/` with `<name>.sample.json` (invented values; self-test
+  renders it). `en/` is optional — when omitted, `ctx.templates.both` and `render` fall back to `vi/`. If an `en/` twin
+  is added, it must read the same variables. Write `{{Me}}`, `{{me}}`, `{{myName}}` for the persona, never "mình",
+  "bot" or "Linglot".
 - **Conversation.** Every declared action is one of Vinh's tools. Give it `description: { vi, en }`; `readOnly: true`
   only when it changes and sends nothing; `bookkeeping: true` for what stays inside and is undone by saying so;
   `verbatim` for words that will be sent; a nonce with a schema default. The model judges what people mean: do not add

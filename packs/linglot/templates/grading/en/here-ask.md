@@ -1,1 +1,0 @@
-I cannot mark the work {{student}} in {{classId}} sent at {{sentAt}} yet: I need {{what}}. Please send it here and write “Vinh, mark {{student}}’s work again”.

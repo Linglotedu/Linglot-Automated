@@ -230,14 +230,14 @@ describe("extract and classify", () => {
     expect(rows()).toHaveLength(2);
   });
 
-  it("throws AiSchemaError after both retries also fail, without quoting the reply", async () => {
+  it("throws AiSchemaError after the retry also fails, without quoting the reply", async () => {
     routes.good = () => chat("not json at all");
     useProviders([P("good")]);
     const err = await gateway().extract(schema, { text: "x" }, OPTS).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AiSchemaError);
     expect((err as AiSchemaError).detail).toBe("reply was not valid JSON");
     expect((err as AiSchemaError).message).not.toContain("not json at all");
-    expect(callsOf("good")).toHaveLength(3);
+    expect(callsOf("good")).toHaveLength(2);
   });
 
   it("asks a cut-off answer again from the start with more room, and wants strict JSON from the provider that can promise it", async () => {
@@ -576,5 +576,15 @@ describe("converse: the model calls tools by itself", () => {
       { role: "assistant", content: [{ type: "tool_use", id: "a1", name: "class__open", input: { classId: "C1.3" } }] },
       { role: "user", content: [{ type: "tool_result", tool_use_id: "a1", content: "20h" }] },
     ]);
+  });
+
+  it("marks Anthropic system prompt and last tool cacheable for multi-turn agent calls and discounts cached reads", async () => {
+    useProviders([P("claude", { type: "anthropic", baseUrl: "https://claude.test" })]);
+    routes.claude = () => json({ content: [{ type: "text", text: "ok" }], usage: { input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 } });
+    await gateway().converse({ text: "hi", tools, steps: [] }, OPTS);
+    const body = callsOf("claude")[0]!.json as unknown as { system: unknown; tools: { cache_control?: unknown }[] };
+    expect(body.system).toEqual([{ type: "text", text: "SYS PROMPT", cache_control: { type: "ephemeral" } }]);
+    expect(body.tools.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
+    expect(rows()[0]?.input_tokens).toBe(200);
   });
 });

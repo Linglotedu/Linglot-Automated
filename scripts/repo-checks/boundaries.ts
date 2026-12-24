@@ -67,10 +67,6 @@ export function findBoundaryViolations(files: SourceFile[]): Violation[] {
           add("feature-isolation", `feature "${feature}" imports feature "${other}" (${specifier})`);
         }
       }
-
-      if (path.startsWith("apps/launcher/src/") && !isTest(path) && !specifier.startsWith("node:") && !specifier.startsWith(".")) {
-        add("launcher-no-deps", `imports ${specifier}`);
-      }
     }
 
     const clockScope = path.startsWith("packs/") || path.startsWith("packages/core/src/");

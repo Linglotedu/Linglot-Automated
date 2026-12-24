@@ -1,1 +1,0 @@
-{{teacher}}, {{#if hasPages}}I have no key to mark Workbook page {{pages}}{{#if hasUnit}} (Unit {{unit}}){{/if}} of {{classId}}. Could {{Addr}} please send a photo of the answer page here?{{/if}}{{#if askBook}}{{#if hasPages}} {{/if}}I do not know which Workbook {{classId}} uses; could {{addr}} reply to this message with “lớp {{classId}} dùng sách …”?{{/if}}

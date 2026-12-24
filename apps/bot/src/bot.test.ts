@@ -78,7 +78,7 @@ function writeMachine(yaml: string): void {
 async function makeBot(over: Partial<Parameters<typeof compose>[0]> = {}): Promise<Bot> {
   const bot = await compose({
     dataDir: dir, root: dir, host: over.host ?? createHost(loadMachineConfig(dir), dir, { warn: () => {} }), channel, ai: thinking(), clock, dryRun: false,
-    pack: fixturePack, assetsRoot, fetchImpl: fakeFetch, launcher: new FakeLauncherLink(false), random: () => 0.5, ...over,
+    pack: fixturePack, assetsRoot, fetchImpl: fakeFetch, launcher: new FakeLauncherLink(false), random: () => 0.5, burstWaitMs: 0, ...over,
   });
   bots.push(bot);
   return bot;

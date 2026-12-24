@@ -112,7 +112,7 @@ describe("monthly-report: the numbers", () => {
     expect(text.vi).toContain("Báo cáo tháng 11/2026 (01/11 đến 30/11)");
     expect(text.vi).toContain("37.5%");
     expect(text.vi).toContain("Đạt đầu ra: chưa tính");
-    expect(text.en).toContain("not counted yet");
+    expect(text.en).toBe(text.vi);
     expect(`${text.vi}\n${text.en}`).not.toMatch(/USD|VND|\$|đồng|dollar/iu);
   }, 120_000);
 });

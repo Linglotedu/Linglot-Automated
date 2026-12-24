@@ -494,7 +494,8 @@ describe("grading: the comment and the marks", () => {
     t.ai.reply(isComment, { vi: "Em xem lại bài 1 câu 4 nhé.", en: "Look again at exercise 1, item 4." });
     const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
     await minutes(t, 2);
-    expect(gradings(t).forSubmission(id)?.comment).toEqual({ vi: "Điểm: 9,5. Em làm tốt lắm! Em lấy bút đỏ sửa lại lỗi sai vào bài đã làm nhé, để nhớ và rút kinh nghiệm.", en: "Score: 9.5. Very well done! Please correct your mistakes in red pen on the page you did, so that you remember them." });
+    const fallback = "Điểm: 9,5. Em làm tốt lắm! Em lấy bút đỏ sửa lại lỗi sai vào bài đã làm nhé, để nhớ và rút kinh nghiệm.";
+    expect(gradings(t).forSubmission(id)?.comment).toEqual({ vi: fallback, en: fallback });
   });
 
   it("draws the marked page from the stored one", async () => {

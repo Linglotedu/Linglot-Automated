@@ -1,1 +1,0 @@
-From note no. {{id}} ({{scope}}; {{audience}}): “{{text}}”

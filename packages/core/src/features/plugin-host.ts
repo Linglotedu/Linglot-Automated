@@ -490,12 +490,14 @@ export class PluginHost {
       clock: p.clock,
       templates: {
         render(name, data, lang = "vi") {
-          const source = byName.get(`${lang}/${name}`);
+          const source = byName.get(`${lang}/${name}`) ?? (lang === "en" ? byName.get(`vi/${name}`) : undefined);
           if (source === undefined) throw new TemplateError(`Template "${lang}/${name}" of feature "${id}" does not exist`);
-          return renderTemplate(source, data, lang);
+          return renderTemplate(source, data, byName.has(`${lang}/${name}`) ? lang : "vi");
         },
         both(name, data) {
-          return { vi: this.render(name, data, "vi"), en: this.render(name, data, "en") };
+          const vi = this.render(name, data, "vi");
+          const enSource = byName.get(`en/${name}`);
+          return { vi, en: enSource !== undefined ? renderTemplate(enSource, data, "en") : vi };
         },
       },
       pack: services,

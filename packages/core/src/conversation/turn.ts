@@ -137,8 +137,8 @@ class TurnTimeoutError extends Error {
 /** A tool that ran but changed nothing (`data.ok` false), unless it wrote that down (`data.noted`). */
 const refused = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { ok?: unknown }).ok === false && (d as { noted?: unknown }).noted !== true;
 
-/** Room for an answer and the thinking before it: with less the answer was cut off, and everything done twice. */
-const THINKING_ROOM = 8192;
+/** Room for an answer and light reasoning without paying for giant thinking traces on routine replies. */
+const THINKING_ROOM = 2048;
 
 /** What he had asked, for him to judge the answer to. */
 const offeredNote = (o: NonNullable<TurnInput["offered"]>): string =>
@@ -171,16 +171,16 @@ const cut = (s: string, max: number): string => (s.length <= max ? s : `${s.slic
 const resultText = (r: Result): string =>
   `(${r.status}):\n«${r.text}»${r.images !== undefined ? `\n(${r.images.length} ảnh kết quả được gửi kèm ngay câu trả lời này.)` : ""}${r.data !== undefined ? `\nDữ liệu: ${cut(JSON.stringify(r.data), RESULT_CHARS)}` : ""}`;
 
-/** What he starts from: who, where, the conversation so far, the records opened for him, the message. It stays the same through the turn. */
+/** What he starts from: stable context first (rules, notes, open records, history) and volatile timestamp/message last for prefix caching. */
 function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes: readonly string[]): string {
   const history = i.history.map((l) => `[${clockOf(l.at)}] ${l.mine ? i.self : i.nameOf(l)}: ${cut(l.text.replace(/\s*\n\s*/gu, " / "), 600)}`);
   return [
-    `THÔNG TIN:\n${[`Bây giờ: ${nowLine(now)}`, ...i.situation, i.mustAnswer ? "Tin này nói với em: phải trả lời." : i.overheard === true ? "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng (stay_silent); chỉ lên tiếng khi rõ là có việc cho em." : "Chưa chắc tin này nói với em: không phải thì im lặng (stay_silent)."].map((x) => `- ${x}`).join("\n")}`,
-    ...(i.openQuestions?.length ? [`EM ĐANG CHỜ NGƯỜI NÀY TRẢ LỜI:\n${i.openQuestions.map((x) => `- ${x}`).join("\n")}`] : []),
-    ...(i.standingNotes?.length ? [`ĐIỀU NGƯỜI TA DẶN EM NHỚ:\n${i.standingNotes.map((x) => `- ${x}`).join("\n")}`] : []),
     ...(i.familyRules?.length ? [`QUẢN LÝ DẶN EM KHI NHẮN VỚI GIA ĐÌNH (làm theo, đừng kể lại):\n${i.familyRules.map((x) => `- ${x}`).join("\n")}`] : []),
+    ...(i.standingNotes?.length ? [`ĐIỀU NGƯỜI TA DẶN EM NHỚ:\n${i.standingNotes.map((x) => `- ${x}`).join("\n")}`] : []),
+    ...(i.openQuestions?.length ? [`EM ĐANG CHỜ NGƯỜI NÀY TRẢ LỜI:\n${i.openQuestions.map((x) => `- ${x}`).join("\n")}`] : []),
     ...results.filter((r) => r.open === true).map((r) => `HỒ SƠ ĐANG MỞ (${r.action}):\n${cut(JSON.stringify(r.data), RESULT_CHARS)}`),
     `ĐOẠN CHAT TRƯỚC ĐÓ:\n${history.length > 0 ? history.join("\n") : "(chưa có gì)"}`,
+    `THÔNG TIN:\n${[`Bây giờ: ${nowLine(now)}`, ...i.situation, i.mustAnswer ? "Tin này nói với em: phải trả lời." : i.overheard === true ? "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng (stay_silent); chỉ lên tiếng khi rõ là có việc cho em." : "Chưa chắc tin này nói với em: không phải thì im lặng (stay_silent)."].map((x) => `- ${x}`).join("\n")}`,
     ...(i.quoted !== undefined ? [`ĐANG TRẢ LỜI (QUOTE) TIN NÀY ${cut(i.quoted, 1700)}`] : []),
     ...(i.taken !== undefined ? [`VIỆC NÀY ĐÃ CÓ PHẦN KHÁC CỦA HỆ THỐNG LO${i.taken.length > 0 ? `, vừa nhắn: ${cut(i.taken.join(" / "), 800)}` : ", sẽ tự trả lời ở đây sau ít phút"}. Đừng làm lại hay nói lại. Chỉ trả lời nếu tin mới còn ý khác chưa ai trả lời; không thì im lặng (stay_silent).`] : []),
     `${NEW_MESSAGE}:\n${[i.text, i.attached ?? ""].filter((x) => x !== "").join(" ")}`,
@@ -425,8 +425,8 @@ export class Conversation {
       text: situationOf(turn, this.d.clock.now(), results, first), system: `EM LÀM ĐƯỢC GÌ:\n${i.sheet}`, ...(i.images.length > 0 ? { images: i.images } : {}),
       tools: aiTools(shown, { all: i.tools.length, maySilent: !i.mustAnswer, mayLike: i.audience !== "staff" && i.note === undefined, offered: i.offered !== undefined, skills: i.tools.length > shown.length ? skillsOf(i.tools, this.d.skills) : [] }), steps,
     };
-    // One model from the first step to the last: another one does not take the calls this one made.
-    const opts = { tier: turn.images.length > 0 ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "medium" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
+    // One model from the first step to the last; low reasoning keeps chat fast and cheap while picking tools reliably.
+    const opts = { tier: turn.images.length > 0 ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "low" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
     const once = async (): Promise<AiAnswer> => {
       const ms = this.d.timeoutMs();
       const answer = await within(this.d.clock, ms, this.d.ai.converse(input, opts));

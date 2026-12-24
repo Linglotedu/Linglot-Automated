@@ -1,1 +1,0 @@
-{{name}}'s {{kind}} work{{#if hasWhen}} {{when}}{{/if}} is still with {{title}}, who will send it to this group when it is checked.

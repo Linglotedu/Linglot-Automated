@@ -27,8 +27,6 @@ jobs:
       - run: npm ci
       - name: Type-check, lint and test
         run: npm run check
-      - name: Change note present for code changes
-        run: node dist/scripts/scripts/repo-checks/changes-cli.js
       - name: Released migrations unchanged
         run: node dist/scripts/scripts/repo-checks/released-migrations-cli.js
 

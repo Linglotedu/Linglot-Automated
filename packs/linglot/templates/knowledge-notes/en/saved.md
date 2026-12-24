@@ -1,1 +1,0 @@
-Got it: “{{text}}”. It holds for {{scope}}, {{audience}}; {{until}}. Tell me when to change or drop it (note {{id}}).

@@ -1,1 +1,0 @@
-{{who}}, I wanted to make the plan for {{span}} of class {{classId}}, but the file has no earlier lesson week to copy. Please write this week in the KẾ HOẠCH tab and post it in the main group before {{postBefore}}; I will go on from it next week.

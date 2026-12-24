@@ -46,6 +46,8 @@ type ComposeOptions = {
    * Asks the process to end with `code` (the bot's own restart: a Zalo login hung beyond recovery). The launcher
    * restarts a bot that exits 1 with its usual crash backoff.
    */
+  /** Overrides `pipeline.burstWaitMs` in memory (tests on FakeClock pass 0 without touching stored settings). */
+  burstWaitMs?: number;
   requestExit?: (code: number) => void;
 };
 
@@ -645,6 +647,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       // The templates live in the bundle's assets (not beside the code, which is one file in a release).
       templatesDir: join(o.assetsRoot, "templates"),
       waitMinutes: () => commandSettings().suggestionMinutes,
+      ...(o.burstWaitMs !== undefined ? { burstWaitMs: o.burstWaitMs } : {}),
     });
     const catchUp = new CatchUp({ link, clock, channel, groups: () => directory.activeGroups(), deliver: (events) => pipeline.catchUp(events), log: logger });
     launcher.setOverridesProvider(() => settings.overrideDefaults());

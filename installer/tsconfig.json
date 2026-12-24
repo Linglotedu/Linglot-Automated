@@ -1,6 +1,0 @@
-{
-  "extends": "../tsconfig.base.json",
-  "compilerOptions": { "rootDir": "windows", "outDir": "dist" },
-  "include": ["windows"],
-  "references": [{ "path": "../packages/core" }, { "path": "../packages/host" }, { "path": "../packages/admin" }, { "path": "../apps/launcher" }]
-}

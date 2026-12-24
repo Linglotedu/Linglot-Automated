@@ -1,1 +1,0 @@
-I have noted it and let the centre's management know.

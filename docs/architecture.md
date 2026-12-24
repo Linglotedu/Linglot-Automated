@@ -38,9 +38,8 @@ Import boundaries are enforced by `test/repo/boundaries.test.ts`.
 | `packages/admin` | The dashboard; its texts in `strings.ts` | Through core services only |
 | `packages/testkit` | `createTestBot`, fake channel, fake clock | Tests only |
 | `apps/bot` | The command line | Entry of the bundle |
-| `apps/launcher` | Windows only: supervises, updates at night, rolls back | Node built-ins only |
 | `packs/linglot` | The centre's services, group recognition, `config/defaults.yaml`, the features | A feature never imports another |
-| `installer/windows`, `deploy/server` | Set-up on a PC, on a server | |
+| `deploy/server` | Set-up and nightly Docker updates on the server | |
 
 ## 3. What every feature shares
 
@@ -55,7 +54,7 @@ The pages in [features/](README.md#features) do not repeat this.
   them (`outbox.classes`); the others' groups get drafts. A pause sets all back to `shadow` and **clears that limit**, so
   name the classes again when starting again. `ownSwitch` features (`zoom-attendance`) are not started by it, but are paused by it.
 - **Drafts are never sent** later.
-- **Texts** are templates in `packs/linglot/templates/<feature>/vi` and `en`; times and limits are settings, defaults in
+- **Texts** are Vietnamese-first templates in `packs/linglot/templates/<feature>/vi` (optional `en/` falls back to `vi/`); times and limits are settings, defaults in
   `packs/linglot/config/defaults.yaml`, where `_source` names the rule behind a value.
 - **Once only.** Restarts repeat nothing; a step whose time passed while the bot was down is skipped, not sent late.
 
@@ -161,14 +160,12 @@ Cloudflare Tunnel behind Access. While no control group is chosen, `/` opens the
 environment variables win over `machine.yaml`, and `/healthz` answers the health check.
 
 ```
-push to main -> CI: npm run check, change note, released migrations unchanged
-             -> Release: bundle, self-test, check against the previous release's database, publish the version
+push to main -> CI: npm run check, released migrations unchanged, Docker build + self-test
+             -> Release: build + self-test Linux Docker image, push ghcr.io/...:latest, tag release
                 -> server image: taken at 03:00 or with linglot-update
-                -> Windows package: taken by the launcher at 03:00, or "Cập nhật bây giờ"
 ```
 
-Both go back to the version before when the new one does not run. A red CI publishes nothing; undo a bad commit with
-`git revert`, which becomes a new release.
+The server update script rolls back to the previous image automatically if the new one fails `/healthz`. A red CI publishes nothing; undo a bad commit with `git revert`, which becomes a new release.
 
 ## 10. Actions
 

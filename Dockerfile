@@ -9,7 +9,6 @@ COPY packages ./packages
 COPY apps ./apps
 COPY packs ./packs
 COPY scripts ./scripts
-COPY installer ./installer
 COPY test ./test
 COPY tsconfig.json tsconfig.base.json ./
 RUN npm ci --no-audit --no-fund

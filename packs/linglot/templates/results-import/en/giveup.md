@@ -1,1 +1,0 @@
-{{Me}} asked for {{minutes}} minutes and the {{what}} results of the week {{from}}–{{to}} have not come, so I stop reminding. The statistics will say there is no data. Whenever they are ready, {{who}} can send them here and I will read them at once.

@@ -1,1 +1,0 @@
-{{name}}, you have not told {{me}} about {{site}} yet. How far are you? Is anything hard?

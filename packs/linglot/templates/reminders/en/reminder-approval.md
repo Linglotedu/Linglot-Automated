@@ -1,1 +1,0 @@
-{{Me}} am about to remind class {{classId}} of its {{time}} lesson on {{date}} in the main group: “{{text}}” Reply "ok" and {{me}} will post it; without a reply nothing is posted.

@@ -1,1 +1,0 @@
-{{who}}, it is time to collect the {{what}} results of the week {{from}}–{{to}}. Please open {{where}} and send the list of results of each class to this group: a screenshot, a table pasted into the message, or an Excel or CSV file. {{Me}} will read it and tell you how many children I took for each class.

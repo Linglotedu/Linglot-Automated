@@ -1,1 +1,0 @@
-{{Me}} read the attendance message for class {{classId}}: "{{typed}}" could be: {{options}}. Please reply with the full name of that student; {{me}} have not written to anyone, to avoid the wrong child.

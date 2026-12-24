@@ -10,7 +10,7 @@ async function better(ctx: Ctx, page: Page, ...ways: [TopSide, ...TopSide[]]): P
   for (const way of ways) all.push(await turnPage(page, way));
   const first = all[0] as Page;
   try {
-    const got = await ctx.ai.classify(all.map((_, i) => String(i + 1)), { images: all.map((p) => p.path), system: "Ảnh nào đúng chiều? / Which picture is the right way up?" }, { tier: "vision", feature: FEATURE_ID, prompt: TURN_PROMPT });
+    const got = await ctx.ai.classify(all.map((_, i) => String(i + 1)), { images: all.map((p) => p.path), system: "Ảnh nào đúng chiều? / Which picture is the right way up?" }, { tier: "vision", feature: FEATURE_ID, prompt: TURN_PROMPT, effort: "none", maxTokens: 128 });
     return all[Number(got.choice) - 1] ?? first;
   } catch (err) {
     if (isBudgetError(err)) throw err;

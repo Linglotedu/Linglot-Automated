@@ -13,8 +13,11 @@ import { commentFactsOf, commentProblem, gvTitleOf, templateComment, writeCommen
  */
 
 const here = dirname(fileURLToPath(import.meta.url));
-const tpl = (lang: "vi" | "en", name: string): string => readFileSync(join(here, "..", "..", "templates", "grading", lang, `${name}.md`), "utf8");
-const both = (name: string, data: Record<string, unknown>): Bi => ({ vi: renderTemplate(tpl("vi", name), data, "vi"), en: renderTemplate(tpl("en", name), data, "en") });
+const tpl = (name: string): string => readFileSync(join(here, "..", "..", "templates", "grading", "vi", `${name}.md`), "utf8");
+const both = (name: string, data: Record<string, unknown>): Bi => {
+  const vi = renderTemplate(tpl(name), data, "vi");
+  return { vi, en: vi };
+};
 
 const g = (exercise: string, item: string, verdict: Graded["verdict"], answer = "x", key = "y"): Graded => ({ exercise, item, answer, verdict, key });
 /** Exercise 1 all right but item 3 ("goed", key "went"); exercise 2 item 9 wrong ("b8", key "b9"), item 10 unsure. */
@@ -108,7 +111,8 @@ describe("comment: the check", () => {
 
   it("uses the perfect template when the writer gives advice on a perfect page", async () => {
     const d = deps({ vi: "Em làm tốt lắm, lần sau nhớ kiểm tra chính tả nhé.", en: "Great work! Remember to check your spelling next time." });
-    expect(await writeComment(d, PERFECT)).toEqual({ vi: "Điểm: 10. Em làm đúng hết cả bài rồi, cô khen em nhé!", en: "Score: 10. Every answer is right, and your teacher says well done!" });
+    const perfect = "Điểm: 10. Em làm đúng hết cả bài rồi, cô khen em nhé!";
+    expect(await writeComment(d, PERFECT)).toEqual({ vi: perfect, en: perfect });
   });
 });
 
@@ -132,12 +136,12 @@ function deps(out: Bi | Error, o: { budget?: boolean } = {}): CommentDeps & { ca
 }
 
 describe("comment: writing it", () => {
-  const RED = { vi: "Em lấy bút đỏ sửa lại lỗi sai vào bài đã làm nhé, để nhớ và rút kinh nghiệm.", en: "Please correct your mistakes in red pen on the page you did, so that you remember them." };
-  const PLAIN = { vi: `Điểm: 6. ${RED.vi}`, en: `Score: 6. ${RED.en}` };
+  const RED_VI = "Em lấy bút đỏ sửa lại lỗi sai vào bài đã làm nhé, để nhớ và rút kinh nghiệm.";
+  const PLAIN = { vi: `Điểm: 6. ${RED_VI}`, en: `Điểm: 6. ${RED_VI}` };
 
   it("without the writer: under 6 points also the lesson video; the score is not said twice when it stands above", () => {
-    expect(templateComment(both, { ...FACTS, score: 5 }).vi).toBe(`Điểm: 5. Em xem lại video bài học để nắm chắc phần này nhé. ${RED.vi}`);
-    expect(templateComment(both, { ...FACTS, listed: true }).vi).toBe(RED.vi);
+    expect(templateComment(both, { ...FACTS, score: 5 }).vi).toBe(`Điểm: 5. Em xem lại video bài học để nắm chắc phần này nhé. ${RED_VI}`);
+    expect(templateComment(both, { ...FACTS, listed: true }).vi).toBe(RED_VI);
   });
 
 
@@ -165,14 +169,16 @@ describe("comment: writing it", () => {
     const none = deps({ vi: "x", en: "x" });
     const ungraded: CommentFacts = { ...FACTS, wrong: [] };
     delete ungraded.score;
-    expect(await writeComment(none, ungraded)).toEqual({ vi: "Em xem lại các câu cô đánh dấu nhé.", en: "Please look again at the items your teacher marked." });
+    const marked = "Em xem lại các câu cô đánh dấu nhé.";
+    expect(await writeComment(none, ungraded)).toEqual({ vi: marked, en: marked });
     expect(none.calls).toBe(0);
     expect(await writeComment(deps(new Error("down")), FACTS)).toEqual(PLAIN);
   });
 
   it("praises a perfect page from the template, in the GV's own title", () => {
     const f = commentFactsOf([{ page: 24, hash: "h", path: "p", items: [g("1", "1", "right")] }], 10, "teacher", "thầy");
-    expect(templateComment(both, f)).toEqual({ vi: "Điểm: 10. Em làm đúng hết cả bài rồi, thầy khen em nhé!", en: "Score: 10. Every answer is right, and your teacher says well done!" });
+    const praise = "Điểm: 10. Em làm đúng hết cả bài rồi, thầy khen em nhé!";
+    expect(templateComment(both, f)).toEqual({ vi: praise, en: praise });
     expect(templateComment(both, { ...FACTS, score: 8.5 }).vi).toBe("Điểm: 8,5. Em lấy bút đỏ sửa lại lỗi sai vào bài đã làm nhé, để nhớ và rút kinh nghiệm.");
   });
 });

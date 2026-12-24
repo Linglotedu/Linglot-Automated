@@ -1,1 +1,0 @@
-{{teacher}}, class {{classId}} still has {{kinds}} not marked. Could {{Addr}} please mark it now and enter the marks in the class’s file before {{postAt}}, so the stats can be posted in time. Please note: work not marked in time is deducted from pay.

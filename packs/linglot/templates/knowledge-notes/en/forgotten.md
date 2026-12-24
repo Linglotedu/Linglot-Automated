@@ -1,1 +1,0 @@
-I have dropped note no. {{id}}: “{{text}}”. I will no longer answer from it.

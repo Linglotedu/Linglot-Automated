@@ -1,1 +1,0 @@
-{{teacher}}, this week's homework of {{name}} ({{classId}}) looks different from usual: {{evidence}}. Could {{Addr}} check whether they did it on their own? I only point out what I see; I conclude nothing, and neither the student nor the family is told.
