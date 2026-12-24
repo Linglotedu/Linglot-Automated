@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { foldVi, type Bi, type PersonaSettings } from "@linglot/core";
+import { foldVi, type Bi } from "@linglot/core";
 import type { GradedPage } from "../../src/domain/gradings.js";
 import { formatScore, normalizeAnswer, normalizeLabel } from "../../src/domain/scoring.js";
 import type { GradingSettings } from "./settings.js";
@@ -170,10 +170,4 @@ export async function writeComment(d: CommentDeps, f: CommentFacts): Promise<Bi>
     return template;
   }
   return c;
-}
-
-/** The GV's Vietnamese title for the class's comment: their own from `persona.titles`, else "cô". */
-export function gvTitleOf(persona: Pick<PersonaSettings, "titles"> | undefined, gvId: string | undefined): string {
-  const own = gvId !== undefined ? persona?.titles[gvId] : undefined;
-  return own !== undefined && own.trim() !== "" ? own.trim() : "cô";
 }

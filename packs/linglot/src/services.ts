@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { classesAfter, classOpen, isAsked, KEPT_MEDIA, pauseAll, startAll, startReach, startState, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform, type Requester, type StartReach, type StartState } from "@linglot/core";
+import { classesAfter, classOpen, isAsked, KEPT_MEDIA, pauseAll, startAll, startReach, startState, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform, type Requester, type StartReach, type StartState, personaOf } from "@linglot/core";
 import { GradingAccuracy } from "./domain/accuracy.js";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
@@ -303,7 +303,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const scores = new ScoreStore({ db: platform.db, clock: platform.clock, emit });
   const notices = new NoticeStore({ db: platform.db, emit });
   const gradings = new GradingStore({ db: platform.db, clock: platform.clock, emit });
-  const people = new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform) });
+  const people = new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform), titles: () => personaOf(platform.settings).titles });
   platform.directory.implyRoles((id, granted) => people.impliedRoles(id, granted));
   const google = new GoogleKey({ auth: sheetsAuth, now: () => platform.clock.now().getTime() });
   google.email();

@@ -13,7 +13,7 @@ import { isPage, pagesOf, samePage, type Page, type PageError } from "../../src/
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
-import { commentFactsOf, gvTitleOf, writeComment, type CommentFacts } from "./comment.js";
+import { commentFactsOf, writeComment, type CommentFacts } from "./comment.js";
 import { tellLatePhoto, tellUnread } from "./flow.js";
 import { judged, judgeNew, type OpenAnswer } from "./judge.js";
 import { askPhoto, askUnclear, moveQuestion, saidOf, type Said } from "./questions.js";
@@ -562,7 +562,7 @@ export async function commentOf(ctx: Ctx, classId: string | undefined, pages: re
   const persona = personaOf(ctx.pack.settings);
   const voice = ctx.settings.get<GradingSettings>(classId).commentVoice;
   // In Vinh's own voice he calls himself as he does with students ("thầy").
-  const title = voice === "persona" ? persona.studentSelf : gvTitleOf(persona, classId === undefined ? undefined : ctx.pack.classes.get(classId)?.gvId);
+  const title = voice === "persona" ? persona.studentSelf : (ctx.pack.people.titleOf(ctx.pack.people.gvOf(classId ?? "") ?? "") ?? "cô");
   const rules = ctx.pack.notebook.rulesForFamilyText(classId);
   const facts: CommentFacts = { ...commentFactsOf(pages, score, voice, title), ...(rules.length > 0 ? { rules } : {}), ...(o.listed === true ? { listed: true } : {}) };
   return writeComment({ ai: ctx.ai, budgetLeft: () => budgetLeft(ctx), both: (n, d) => ctx.templates.both(n, d), feature: FEATURE_ID, log: ctx.log }, facts);

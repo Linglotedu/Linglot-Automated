@@ -722,7 +722,8 @@ export class Pipeline {
     const title = persona.titles[e.senderId];
     const classes = [...new Set(roles.map((r) => r.classId).filter((c): c is string => c !== undefined))];
     const situation = [
-      `Người nhắn: ${label(e.senderName, rank)}${classes.length > 0 ? `, phụ trách ${classes.join(", ")}` : ""}`,
+      // In a family's group the role is the account's, and the child often writes from the parent's phone.
+      `Người nhắn: ${isFamilyPlace(cls) && family ? `tài khoản "${e.senderName}" (cả nhà hay dùng chung)` : label(e.senderName, rank)}${classes.length > 0 ? `, phụ trách ${classes.join(", ")}` : ""}`,
       ...fileNotes,
       ...(title !== undefined ? [`Danh xưng đã lưu: gọi là "${title}"`] : []),
       ...(o.stranger === "guest" ? ["Người này ở trong nhóm nhưng chưa được cấp vai trò: trò chuyện bình thường, nói thật em làm được gì; hỏi tới thông tin lớp, học viên, số liệu hay nhờ làm việc gì thì nói một câu tự nhiên là cô Hà hoặc Trí cấp vai trò cho họ trước đã"] : []),

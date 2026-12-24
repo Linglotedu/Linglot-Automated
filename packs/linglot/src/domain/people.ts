@@ -33,10 +33,13 @@ export class People {
   private readonly directory: Pick<Directory, "hasRole" | "rolesOf" | "groupsOfClass" | "group">;
   private readonly classes: Pick<ClassStore, "get">;
   private readonly defaultHours: () => WorkingHours;
+  /** What people said they, or a colleague, are called, by Zalo id (`persona.titles`). */
+  private readonly titles: () => Record<string, string>;
 
   /** `defaultHours`: the hours of a person nobody set them for (the setting `staff.defaultHours`); 06:00–23:30 when absent. */
-  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "hasRole" | "rolesOf" | "groupsOfClass" | "group">; classes: Pick<ClassStore, "get">; defaultHours?: () => WorkingHours }) {
+  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "hasRole" | "rolesOf" | "groupsOfClass" | "group">; classes: Pick<ClassStore, "get">; defaultHours?: () => WorkingHours; titles?: () => Record<string, string> }) {
     this.db = o.db;
+    this.titles = o.titles ?? (() => ({}));
     this.clock = o.clock;
     this.directory = o.directory;
     this.classes = o.classes;
@@ -103,6 +106,13 @@ export class People {
       .run(zaloId, name, title ?? null, by, this.clock.now().toISOString());
   }
 
+  /** "thầy" or "cô": as they or a colleague said, else as the management called them when giving them a class; undefined while nobody said. */
+  titleOf(zaloId: string): string | undefined {
+    const own = this.titles()[zaloId];
+    const kept = (this.db.prepare("SELECT title FROM p_linglot_staff_names WHERE person_id = ?").get(zaloId) as { title: string | null } | undefined)?.title;
+    return /^(?:thầy|cô)(?=\s|$)/iu.exec((own ?? kept ?? "").normalize("NFC").trim())?.[0].toLocaleLowerCase("vi");
+  }
+
   /**
    * How to address a teacher at the start of a message: "Cô Lan", or "Cô (Thầy) Lan" while nobody said which. The name is the
    * one the management used, else the Zalo name without "Gv -", else nothing.
@@ -115,7 +125,7 @@ export class People {
       const g = this.db.prepare("SELECT name AS n FROM p_linglot_group_members WHERE person_id = ? AND name <> '' LIMIT 1").get(zaloId) as { n: string } | undefined;
       return g === undefined ? "" : staffNameOf(g.n);
     };
-    const title = r?.title ?? "Cô (Thầy)";
+    const title = this.titleOf(zaloId) ?? r?.title ?? "Cô (Thầy)";
     const given = (r?.name ?? shown()).trim().split(/\s+/u).at(-1) ?? "";
     return `${title.charAt(0).toLocaleUpperCase("vi")}${title.slice(1)} ${given}`.trim();
   }

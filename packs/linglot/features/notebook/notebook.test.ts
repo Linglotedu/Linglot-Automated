@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type CommandOutcome } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, StudentStore, type LinglotServices } from "../../src/index.js";
+import { ClassStore, createLinglotPack, People, StudentStore, type LinglotServices } from "../../src/index.js";
 import type { FeatureDef, PackDef, Platform } from "@linglot/core";
 import { notebookMigrations } from "./migrations.js";
 import { likeness, SAME, scrub } from "./text.js";
@@ -298,6 +298,23 @@ describe("memory", () => {
     expect(t.bot.services.settings.effective<{ titles: Record<string, string> }>("persona").titles).toEqual({});
   });
 
+});
+
+describe("how colleagues are called", () => {
+  it("takes thầy or cô for a colleague from another, and every message to them and to families uses it", async () => {
+    const t = await start();
+    t.channel.members.set(TEACHERS, [{ id: GV, displayName: "Gv - Phương Lan", isSelf: false }, { id: TA, displayName: "Vy", isSelf: false }]);
+    const people = new People({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory, classes: { get: () => undefined }, titles: () => t.bot.services.settings.effective<{ titles: Record<string, string> }>("persona").titles });
+    expect(people.titleOf(GV)).toBeUndefined();
+    const out = await run(t, BQL, "notebook.remember", { facet: "other", person: "Lan", value: "thầy", classId: CLASS });
+    expect(out.result?.data).toMatchObject({ ok: true });
+    expect(people.titleOf(GV)).toBe("thầy");
+    expect(people.titleOf(BQL)).toBeUndefined();
+    // "chị Lan" between colleagues says nothing a family could be told.
+    await run(t, GV, "notebook.remember", { facet: "address", value: "chị Lan" });
+    expect(people.titleOf(GV)).toBeUndefined();
+    expect((await run(t, BQL, "notebook.remember", { facet: "address", person: "Tuấn", value: "thầy" })).result?.data).toMatchObject({ ok: false });
+  });
 });
 
 describe("writing down", () => {

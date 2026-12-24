@@ -97,7 +97,7 @@ describe("marked pages go to the teacher group", () => {
     // The newer piece still waits: the mark of the other one is told all the same.
     const said = await ask(w, MINH.group, MINH.zaloId, "Em được mấy điểm ạ?");
     expect(said).toContain("Workbook tuần này của Minh được 10/10");
-    expect(said).toContain("bổ trợ tuần này của Minh cô đang xem");
+    expect(said).toContain("bổ trợ tuần này của Minh thầy cô đang xem");
   }, 60_000);
 
   it("starts the 30 minutes again on a new photo, and sends the work once, whole", async () => {

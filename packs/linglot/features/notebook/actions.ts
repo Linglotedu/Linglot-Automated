@@ -189,23 +189,30 @@ const adjustAction = staffTool(defineAction({
   },
 }));
 
-const rememberArgs = z.object({ facet: z.enum(FACETS), value: z.string().min(1).max(200), student: z.string().min(1).max(100).optional(), classId: zSaidClass.optional(), until: z.string().max(20).optional(), nonce });
+const rememberArgs = z.object({ facet: z.enum(FACETS), value: z.string().min(1).max(200), person: z.string().min(1).max(100).optional(), student: z.string().min(1).max(100).optional(), classId: zSaidClass.optional(), until: z.string().max(20).optional(), nonce });
 
 export const rememberAction = staffTool(defineAction({
   id: "notebook.remember",
   feature: FEATURE_ID,
   description: {
-    vi: "Nhớ một điều về một người: gọi họ thế nào, tên ở nhà của học viên, ai là phụ huynh, bạn nào đang nghỉ. Chỉ khi người ta nói rõ. facet: nickname (tên ở nhà của học viên), address (người đang nói muốn được gọi thế nào, value như “chị Hoa”), parent (ai là phụ huynh), answers (ai hay trả lời), dialect (từ địa phương người đó dùng), away (học viên nghỉ đến ngày until, không ghi lý do), other. value: nội dung ngắn; student, classId: khi nói về một học viên; bỏ trống khi nói về chính người nói. Không ghi chuyện tiền, sức khỏe, gia đình hay nhận xét về học viên, và không chép lại tên, lớp, giáo viên, điểm. Điều về trung tâm hay lớp thì knowledge.remember.",
-    en: "Remembers something about one person: how to call them, a student's name at home, who the parent is, who is away. Only from a clear statement. facet: nickname (a student's), address (how the speaker wants to be called, value such as “chị Hoa”), parent (who the parent is), answers (who usually replies), dialect (words they use), away (a student is away until the day in until, never why), other. value: short; student, classId: when it is about a student; leave them out when it is about the speaker. Never money, health, family matters or opinions of a student; never names, classes, teachers or scores the centre already keeps. Something about the centre or a class is knowledge.remember.",
+    vi: "Nhớ một điều về một người: gọi họ thế nào, tên ở nhà của học viên, ai là phụ huynh, bạn nào đang nghỉ. Chỉ khi người ta nói rõ. facet: nickname (tên ở nhà của học viên), address (gọi nhân viên thế nào, value như “chị Hoa”, “thầy Nam”; person: tên đồng nghiệp khi nói về người khác, như “Nam là thầy nhé”; bỏ trống là chính người nói), parent (ai là phụ huynh), answers (ai hay trả lời), dialect (từ địa phương người đó dùng), away (học viên nghỉ đến ngày until, không ghi lý do), other. value: nội dung ngắn; student, classId: khi nói về một học viên; bỏ trống khi nói về chính người nói. Không ghi chuyện tiền, sức khỏe, gia đình hay nhận xét về học viên, và không chép lại tên, lớp, giáo viên, điểm. Điều về trung tâm hay lớp thì knowledge.remember.",
+    en: "Remembers something about one person: how to call them, a student's name at home, who the parent is, who is away. Only from a clear statement. facet: nickname (a student's), address (how a staff member is called, value such as “chị Hoa”, “thầy Nam”; person: the colleague's name when it is about somebody else, empty for the speaker), parent (who the parent is), answers (who usually replies), dialect (words they use), away (a student is away until the day in until, never why), other. value: short; student, classId: when it is about a student; leave them out when it is about the speaker. Never money, health, family matters or opinions of a student; never names, classes, teachers or scores the centre already keeps. Something about the centre or a class is knowledge.remember.",
   },
   examples: [
     { vi: "gọi chị là chị Hoa nhé", en: "call me chị Hoa" },
+    { vi: "Nam dạy B2.2 là thầy chứ không phải cô", en: "Nam who teaches B2.2 is thầy, not cô" },
     { vi: "Bin là Nguyễn Gia Bảo lớp B1.9 đấy", en: "Bin is Nguyễn Gia Bảo in B1.9" },
   ],
   reach: "thread",
   args: rememberArgs,
   ...OWN,
-  run: (actx, a) => said(bookOf(actx).remember(actx.requester, a)),
+  async run(actx, { person, ...a }) {
+    // A colleague named means how they are called, whatever facet came with it: nothing else is kept about colleagues.
+    if (person === undefined || a.student !== undefined) return said(bookOf(actx).remember(actx.requester, a));
+    const ctx = ctxOf(actx);
+    const who = pickStaff(await staffCandidates(ctx, a.classId), person, { vi: "các nhóm nhân viên", en: "the staff groups" });
+    return who.ok ? said(bookOf(actx).remember(actx.requester, { ...a, facet: "address", about: who.id })) : { ...biMessage(who.reply), data: { ok: false, why: "chưa rõ là đồng nghiệp nào" } };
+  },
 }));
 
 /**

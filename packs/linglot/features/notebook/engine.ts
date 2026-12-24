@@ -87,6 +87,11 @@ export class Notebook {
     return (r?.n ?? "").replace(PREFIX, "").trim();
   }
 
+  /** The management named this person with a title ("cô Lan dạy B1.9"): he calls them so, unless somebody said how they want to be called. */
+  titled(id: string, title: string, by: string): void {
+    if (this.live && personaOf(this.d.settings).titles[id] === undefined) this.d.settings.setOverride(PERSONA_SCOPE, `titles.${id}`, title, by, "notebook.titled");
+  }
+
   /** How Vinh names a person to a third one: their own title ("cô Hoa"), their name, or their job. */
   called(id: string, role: Authority): Bi {
     const title = personaOf(this.d.settings).titles[id];
@@ -458,10 +463,10 @@ export class Notebook {
 
   /**
    * One thing about a person that helps Vinh recognise or address them. Names, classes, teachers, scores and attendance stay
-   * in their own tables and are never copied. Nothing about money, health, family matters or opinions of a child. From a
+   * in their own tables and are never copied. Nothing about money, health, family matters or opinions of a child. `about`: the colleague a form of address is for. From a
    * family only: how to address them, whose parent they are and their own child's nickname.
    */
-  remember(r: Requester, a: { facet: Facet; value: string; student?: string | undefined; classId?: string | undefined; until?: string | undefined }): Outcome {
+  remember(r: Requester, a: { about?: string | undefined; facet: Facet; value: string; student?: string | undefined; classId?: string | undefined; until?: string | undefined }): Outcome {
     if (r.kind !== "person") return no("Việc này chỉ làm qua Zalo.", "This can only be done on Zalo.");
     const value = tidy(a.value);
     const child = this.d.families.childOf(r.threadId);
@@ -471,12 +476,13 @@ export class Notebook {
     const from = { by: r.zaloId, sourceThread: r.threadId };
 
     if (a.facet === "address" || (a.student === undefined && a.facet !== "nickname" && a.facet !== "away")) {
-      // About the speaker themselves.
+      // About the speaker themselves, or how a colleague (`about`) is called.
+      const whom = a.facet === "address" && !family ? (a.about ?? r.zaloId) : r.zaloId;
       if (a.facet === "address" && (value.length > 20 || !/^\p{L}+(?: \p{L}+){0,3}$/u.test(value))) return no("{{You}} muốn {{me}} gọi ngắn là gì ạ?", "What short form of address would you like?", { why: "cách gọi này dài quá hoặc có ký tự lạ", need: "cách gọi ngắn như “chị Hoa”" });
-      const old = this.memories("person").filter((m) => m.personId === r.zaloId && m.value?.facet === a.facet && (!family || m.sourceThread === r.threadId) && (a.facet !== "other" || likeness(m.text, value) >= SAME));
+      const old = this.memories("person").filter((m) => m.personId === whom && m.value?.facet === a.facet && (!family || m.sourceThread === r.threadId) && (a.facet !== "other" || likeness(m.text, value) >= SAME));
       let changes: Stored[] = [];
       if (a.facet === "address" && !family) {
-        const change: Change = { scope: PERSONA_SCOPE, path: `titles.${r.zaloId}`, value };
+        const change: Change = { scope: PERSONA_SCOPE, path: `titles.${whom}`, value };
         changes = [{ change, ...this.overrideOf(change, undefined) }];
         try {
           this.d.settings.setOverride(change.scope, change.path, value, r.zaloId, "notebook.remember");
@@ -486,7 +492,7 @@ export class Notebook {
       }
       const text = a.facet === "address" ? `Gọi là: ${value}` : value;
       const id = this.keep(
-        { kind: "person", personId: r.zaloId, ...(family && child ? { studentId: child.studentId } : {}), text, value: { facet: a.facet, ...(changes.length > 0 ? { changes } : {}) }, byRole: "self", familyOk: family, ...from }, old);
+        { kind: "person", personId: whom, ...(family && child ? { studentId: child.studentId } : {}), text, value: { facet: a.facet, ...(changes.length > 0 ? { changes } : {}) }, byRole: "self", familyOk: family, ...from }, old);
       return { ok: true, silent: true, id, reply: { vi: "{{Me}} nhớ rồi ạ.", en: "Noted." } };
     }
 

@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { GradedPage } from "../../src/domain/gradings.js";
 import type { Graded } from "../../src/domain/scoring.js";
-import { commentFactsOf, commentProblem, gvTitleOf, templateComment, writeComment, type CommentDeps, type CommentFacts } from "./comment.js";
+import { commentFactsOf, commentProblem, templateComment, writeComment, type CommentDeps, type CommentFacts } from "./comment.js";
 
 /**
  * The comment on graded work (Phase 3 plan, Task 6): written from the grading facts only, checked in code, else the
@@ -47,12 +47,6 @@ describe("comment: the facts", () => {
     });
     expect(PERFECT.perfect).toBe(true);
     expect(commentFactsOf(PAGES.map((p) => ({ ...p, items: p.items.filter((i) => i.verdict !== "wrong") })), 10, "teacher", "cô").perfect).toBe(false); // still unsure
-  });
-
-  it("takes the GV's own title, else cô", () => {
-    expect(gvTitleOf({ titles: { "gv-thay-nam": "thầy" } }, "gv-thay-nam")).toBe("thầy");
-    expect(gvTitleOf({ titles: {} }, "gv-co-lan")).toBe("cô");
-    expect(gvTitleOf(undefined, undefined)).toBe("cô");
   });
 });
 

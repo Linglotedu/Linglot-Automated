@@ -1,11 +1,10 @@
-import { foldVi, isoWeekVn, personaOf, type Bi } from "@linglot/core";
+import { foldVi, isoWeekVn, type Bi } from "@linglot/core";
 import { givenName } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { Grading } from "../../src/domain/gradings.js";
 import { formatScore } from "../../src/domain/scoring.js";
 import { ddmmOf } from "../../src/stats.js";
-import { gvTitleOf } from "./comment.js";
 import { FEATURE_ID, modeOf, settingsOf, type Ctx } from "./engine.js";
 import { sendMarked } from "./flow.js";
 import { assignmentOf, itemsAt, kindName, labelOf, nameOf, weekWords, workOf } from "./work.js";
@@ -131,8 +130,8 @@ export function mineAnswer(ctx: Ctx, child: { studentId: string; classId: string
   const pieces = piecesOf(ctx, child.classId, child.studentId, week);
   const full = ctx.pack.students.get(child.studentId)?.name ?? "";
   const name = full === "" ? "" : givenName(full);
-  // The class teacher's title as families hear it ("cô", "thầy").
-  const title: Bi = { vi: gvTitleOf(personaOf(ctx.pack.settings), ctx.pack.classes.get(child.classId)?.gvId), en: "your teacher" };
+  // The class teacher's title as families hear it ("cô", "thầy"); "thầy cô" while nobody said which.
+  const title: Bi = { vi: ctx.pack.people.titleOf(ctx.pack.people.gvOf(child.classId) ?? "") ?? "thầy cô", en: "your teacher" };
   const dataOf = (p?: Piece): Record<string, unknown> => {
     const w = p?.week ?? week;
     const when: Bi = w === undefined || w === "" ? { vi: "", en: "" } : weekWords(ctx, w);

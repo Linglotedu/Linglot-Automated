@@ -158,7 +158,7 @@ function excuseLateWork(ctx: Ctx, child: { classId: string; studentId: string },
     const to = ctx.pack.people.route("homework", child.classId);
     tellPeople(ctx, { key: `${FEATURE_ID}:excused:${child.classId}:${o.noticeId}`, classId: child.classId, to, text, place: to.length > 0 ? "teachers" : "operations" });
   }
-  return { ...biMessage(ctx.templates.both("noticed-recorded", {})), data: { ok: true, xin_nop_muon: "đã ghi, tối thứ 7 mới nhắc bài. Không hỏi gì thêm thì just_like là đủ" } };
+  return { ...biMessage(ctx.templates.both("noticed-recorded", {})), data: { ok: true, xin_nop_muon: "đã ghi, cho nộp muộn, tối thứ 7 mới nhắc bài. Họ hỏi có được không thì trả lời đúng một câu ngắn là được; chỉ báo thôi thì just_like là đủ" } };
 }
 
 const familyNoticeAction = defineAction({

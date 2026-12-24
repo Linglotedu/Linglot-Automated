@@ -9,7 +9,7 @@ export const SKILLS: SkillSet = {
   always: [
     "class.open", "student.open", "sheet.open", "zalo.open",
     "homework.missing", "student.absent", "grading.here", "handoff.answer",
-    "notebook.adjust", "notebook.learn", "notebook.note", "notebook.remind",
+    "notebook.adjust", "notebook.learn", "notebook.note", "notebook.remember", "notebook.remind",
     "exam.schedule", "class.request", "fees.collected", "handmarked.done", "control.broadcast",
   ],
   skills: [
@@ -38,7 +38,7 @@ export const SKILLS: SkillSet = {
     },
     {
       id: "memory", what: "điều em được dặn: nhớ, xem lại, quên, câu em đang hỏi ai, hẹn nhắc, kiến thức chung của trung tâm",
-      tools: ["notebook.remember", "notebook.recall", "notebook.list", "notebook.forget", "notebook.ask", "notebook.tell", "notebook.answer", "notebook.reminders", "notebook.unremind", "knowledge.remember", "knowledge.list", "knowledge.forget", "knowledge.ask"],
+      tools: ["notebook.recall", "notebook.list", "notebook.forget", "notebook.ask", "notebook.tell", "notebook.answer", "notebook.reminders", "notebook.unremind", "knowledge.remember", "knowledge.list", "knowledge.forget", "knowledge.ask"],
     },
     {
       id: "running", what: "chính em: cách dùng, tình trạng, chi phí AI, bắt đầu, tạm nghỉ, dừng gửi, vai trò của nhân viên",

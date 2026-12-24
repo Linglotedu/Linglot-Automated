@@ -468,7 +468,9 @@ export function setTeacher(ctx: Ctx, classId: string, role: RoleOfClass, zaloId:
   }
   upsertClass(ctx, classId, role === "gv" ? { gvId: zaloId } : { ta: zaloId }, by);
   const t = TITLE.exec(typed.normalize("NFC"));
-  ctx.pack.people.setName(zaloId, t?.[2] ?? typed, t?.[1]?.toLocaleLowerCase("vi"), by);
+  const title = t?.[1]?.toLocaleLowerCase("vi");
+  ctx.pack.people.setName(zaloId, t?.[2] ?? typed, title, by);
+  if (title !== undefined) ctx.pack.notebook.titled(zaloId, title, by);
   dropName(ctx, classId, role);
 }
 
