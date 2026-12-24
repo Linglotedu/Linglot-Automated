@@ -38,11 +38,15 @@ it("takes a book in, shows its pages and classes, and changes and deletes it", a
   const { db } = tb.bot.services;
   const bookOf = (c: string): unknown => (db.prepare("SELECT book_id AS b FROM p_linglot_class_books WHERE class_id = ?").get(c) as { b: string } | undefined)?.b;
   for (const c of ["B2.2", "B2.3"]) db.prepare("INSERT INTO p_linglot_classes (id, level, updated_at) VALUES (?, 'B2', '2026-12-01')").run(c);
-  const folder = join(tb.dir, "prepared");
-  mkdirSync(folder);
-  const sheet = (page: number, key: unknown[] = []): unknown => ({ pages: [page], tasks: "", key });
-  writeFileSync(join(folder, "book.json"), JSON.stringify({ bookId: "Prepare 5", title: "Workbook Prepare 5", answersFrom: "Teacher's Book Prepare 5", sheets: [sheet(36, [{ exercise: "1", item: "1", answers: ["went"] }]), sheet(37)] }));
-  for (const n of [1, 2]) writeFileSync(join(folder, `000${n}.jpg`), "ảnh");
+  const sheet = (page: number, answer?: string): unknown => ({ pages: [page], tasks: "", key: answer === undefined ? [] : [{ exercise: "1", item: "1", answers: [answer] }] });
+  const prepared = (title: string, sheets: unknown[]): string => {
+    const folder = join(tb.dir, title);
+    mkdirSync(folder);
+    writeFileSync(join(folder, "book.json"), JSON.stringify({ bookId: "Prepare 5", title, answersFrom: "Teacher's Book Prepare 5", sheets }));
+    for (const i of sheets.keys()) writeFileSync(join(folder, `000${i + 1}.jpg`), "ảnh");
+    return folder;
+  };
+  const folder = prepared("Workbook Prepare 5", [sheet(36, "went"), sheet(37)]);
   const said: string[] = [];
   const load = (at: string): Promise<number> => loadBook({ clock: tb.clock, out: (l: string) => said.push(l), err: (l: string) => said.push(l) } as unknown as CliEnv, { flags: {}, positionals: [at], dataDir: tb.dir });
 
@@ -52,6 +56,10 @@ it("takes a book in, shows its pages and classes, and changes and deletes it", a
   expect(said.at(-1)).toBe("✓ Đã thêm Workbook Prepare 5: 2 ảnh, 2 trang có số, 1 trang có đáp án.");
   expect(await get()).toContain("2 trang (36–37)");
   expect(await get()).toContain("1.1 went");
+  // Each volume shows its own answers, though a class has them all as one book.
+  const { id } = db.prepare("SELECT id FROM p_linglot_library").get() as { id: string };
+  expect(await load(prepared("Student's Book Prepare 5", [sheet(36, "gone"), sheet(37, "seen")]))).toBe(0);
+  expect((await get()).match(/Có đáp án: \d trang|1\.1 \w+/gu)).toEqual(["Có đáp án: 2 trang", "1.1 gone", "1.1 seen", "Có đáp án: 1 trang", "1.1 went"]);
   // A class is on its level's book until one is chosen for it, and again when the choice is taken back.
   const usual = (page: string): number => page.split('<option value="">Theo trình độ: Prepare 6</option>').length - 1;
   expect(usual(await get())).toBe(2);
@@ -61,7 +69,6 @@ it("takes a book in, shows its pages and classes, and changes and deletes it", a
   expect([bookOf("B2.2"), bookOf("B2.3")]).toEqual(["Prepare 5", undefined]);
   expect((await get()).split('<option value="Prepare 5" selected>')).toHaveLength(2);
 
-  const { id } = db.prepare("SELECT id FROM p_linglot_library").get() as { id: string };
   expect(await get(`/sach?xem=${id}&trang=36`)).toContain(`trang?id=${id}&amp;trang=36`);
   const picture = await fetch(at(`/sach/trang?id=${id}&trang=37`), { headers: { cookie } });
   expect([picture.status, picture.headers.get("content-type")]).toEqual([200, "image/jpeg"]);
@@ -72,6 +79,6 @@ it("takes a book in, shows its pages and classes, and changes and deletes it", a
   await post("xoa", { id });
   expect(await get()).toContain("Prepare 5 Workbook");
   await post("xoa", { id, chac: "yes", nonce: "again" });
-  expect(await get()).toContain("Chưa có sách nào");
+  expect(await get()).not.toContain("Prepare 5 Workbook");
   expect(existsSync(join(tb.dir, "media", "kept", "books", id))).toBe(false);
 }, 60_000);

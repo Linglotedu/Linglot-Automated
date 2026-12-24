@@ -869,7 +869,7 @@ export const BOOKS = {
   none: t("Chưa có sách nào.", "No book yet."),
   pages: (n: number, from: number, to: number): T => t(`${n} trang (${from}–${to})`, `${n} pages (${from}–${to})`),
   look: t("Xem sách", "Look inside"),
-  keys: (n: number): T => t(`Đáp án thầy cô đã gửi: ${n} trang`, `Teachers' answer keys: ${n} page(s)`),
+  keys: (n: number): T => t(`Có đáp án: ${n} trang`, `Answers: ${n} page(s)`),
   byClass: t("Lớp nào dùng sách nào", "Which class uses which book"),
   byClassNote: t("Vinh chấm bài của lớp theo sách này; lớp không chọn riêng thì theo sách của trình độ. Sách bài tập và sách học sinh cùng tên bộ thì tính là một.", "Vinh marks a class's work with this book; a class without its own choice is on the book of its level. A workbook and a student's book of the same series count as one."),
   colClass: t("Lớp", "Class"),

@@ -35,8 +35,13 @@ const booksOf = (db: Db): BookRow[] =>
 const classesOf = (ctx: PageCtx): { id: string; level: string; book: string | null }[] =>
   rows(ctx.deps.bot.services.db, "SELECT c.id, c.level, b.book_id AS book FROM p_linglot_classes c LEFT JOIN p_linglot_class_books b ON b.class_id = c.id WHERE c.status = 'active' ORDER BY c.id");
 
-function keysPart(ctx: PageCtx, bookId: string, all: readonly KeyRow[]): Safe | string {
-  const keys = all.filter((k) => same(k.book_id, bookId));
+/** A volume's answers as they were loaded with it; a workbook's are the class keys, which teachers correct. */
+const keysOf = (db: Db, b: BookRow, classKeys: readonly KeyRow[]): readonly KeyRow[] =>
+  /work ?book/iu.test(b.title)
+    ? classKeys.filter((k) => same(k.book_id, b.book_id))
+    : rows(db, "SELECT p.page, k.items_json FROM p_linglot_library_keys k JOIN p_linglot_library_pages p ON p.library_id = k.library_id AND p.idx = k.idx WHERE k.library_id = ? AND k.items_json <> '[]' ORDER BY p.page", b.id);
+
+function keysPart(ctx: PageCtx, keys: readonly KeyRow[]): Safe | string {
   if (keys.length === 0) return "";
   return html`<details><summary>${ctx.t(S.keys(keys.length))}</summary>${keys.map((k) => {
     const items = JSON.parse(k.items_json) as { exercise: string; item: string; answers: string[] }[];
@@ -50,7 +55,7 @@ function bookCard(ctx: PageCtx, b: BookRow, keys: readonly KeyRow[]): Safe {
   return html`<section class="card"><p><strong>${b.title}</strong> · <span class="pill ok">${t(S.pages(b.pages, b.first ?? 0, b.last ?? 0))}</span></p>
 <p class="note">${formatVn(b.at, ctx.lang)}</p>
 <p><a href="${PATH}?xem=${b.id}&amp;trang=${b.first ?? 1}">${t(S.look)}</a></p>
-${keysPart(ctx, b.book_id, keys)}
+${keysPart(ctx, keysOf(ctx.deps.bot.services.db, b, keys))}
 <details><summary>${t(S.change)}</summary>${form("sua", html`<label>${t(S.title)} <input type="text" name="ten" maxlength="120" required value="${b.title}"></label><div class="row"><button type="submit" class="small">${t(S.save)}</button></div>`)}
 ${form("xoa", html`<label><input type="checkbox" name="chac" value="yes" required> ${t(S.sure)}</label><div class="row"><button type="submit" class="small secondary" aria-label="${p(S.remove)}">${t(S.remove)}</button></div>`)}</details></section>`;
 }
@@ -96,7 +101,7 @@ const page: Page = {
       body: html`<h2>${t(S.heading)}</h2><p>${t(S.intro)}</p>
 <section class="part"><h3>${t(S.kept)}</h3>${books.length === 0 ? html`<p class="muted">${t(S.none)}</p>` : books.map((b) => bookCard(ctx, b, keys))}</section>
 <section class="part" id="lop"><h3>${t(S.byClass)}</h3>${classesPart(ctx, books, keys)}</section>
-${without.length === 0 ? "" : html`<section class="part"><h3>${t(S.keysOnly)}</h3>${without.map((id) => html`<section class="card"><p><strong>${id}</strong></p>${keysPart(ctx, id, keys)}</section>`)}</section>`}`,
+${without.length === 0 ? "" : html`<section class="part"><h3>${t(S.keysOnly)}</h3>${without.map((id) => html`<section class="card"><p><strong>${id}</strong></p>${keysPart(ctx, keys.filter((k) => same(k.book_id, id)))}</section>`)}</section>`}`,
     };
   },
 };
