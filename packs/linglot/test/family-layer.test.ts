@@ -5,7 +5,7 @@ import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test
 import { createLinglotPack } from "../src/index.js";
 
 /**
- * The family layer of the access table (docs/design/2026-12-20-vinh-scenarios.md §1, §11.1–11.4): family tools run for
+ * The family layer of the access table (docs/conduct.md): family tools run for
  * parents in their own confirmed groups, untagged questions there are answered after `qa.pgAnswerAfterMinutes` unless
  * staff answer first, the holding line, and a teacher's quiet request in their own class's thread.
  */

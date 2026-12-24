@@ -81,7 +81,7 @@ function prevIsoWeek(week: string): string {
   return isoWeekVn(vnDate(y, m, d, 12));
 }
 
-/** When the class's week closes (Sunday 21:00 by default). */
+/** When the class's week closes (Sunday 20:00 by default). */
 const closeOf = (ctx: Ctx, classId: string, week: string): Date => weekClosesAt(week, ctx.pack.submissions.weekTimes(classId));
 
 /** The last `n` weeks of the class that closed by `now`, oldest first. */
@@ -435,7 +435,7 @@ export function onReport(ctx: Ctx, e: { classId: string }): void {
   each(ctx, e.classId, "absent", (id) => checkAbsent(ctx, e.classId, id, now, w.shadow));
 }
 
-/** The week closed (Sunday 21:00): missing work, falls, nothing handed in, own work, and flags that may close by themselves. */
+/** The week closed (Sunday 20:00): missing work, falls, nothing handed in, own work, and flags that may close by themselves. */
 export function onWeekClosed(ctx: Ctx, e: { classId: string; isoWeek: string; at: Date }): void {
   const w = watching(ctx, e.classId);
   if (!w) return;

@@ -4,7 +4,7 @@ import type { PermissionRule } from "./types.js";
 
 /**
  * The access layers: who may ask the account (Vinh) for which kind of action, and where. ONE table, here; the same
- * table is in docs/design/2026-12-19-vinh-conduct.md. The pipeline asks `placeVerdict` which actions a person is
+ * table is in docs/conduct.md. The pipeline asks `placeVerdict` which actions a person is
  * offered where they write; the command bus still checks each action's own `permission` (this table never lets anyone do
  * more than their roles allow, it only decides where and how a permitted action is handled).
  *

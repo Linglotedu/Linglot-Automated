@@ -1,108 +1,65 @@
-# When something goes wrong
+# Troubleshooting
 
-*Tiếng Việt: [Khi có sự cố](../huong-dan/su-co.md) (the Vietnamese guide is the main one)*
+*Tiếng Việt: [Khi có sự cố](../huong-dan/su-co.md)*
 
-Six problems the bot knows how to handle. For each: what you see, what it means, what to do, when to message Tri.
+Find what you see on the left and do what it says on the right. Problems show on the **Status** page (yellow ⚠, red ✖) and are sent to Tri on Telegram.
 
-Problems are reported in two places: the dashboard (the **Status** page, yellow ⚠ or red ✖ boxes; the **Maintenance** page, "Recent errors and alerts") and Telegram messages to Tri (🔴 critical, 🟠 needs attention).
+**Report a problem to Tri**: **Maintenance** page, press **Report a problem to Tri**. If the page does not say it was sent by e-mail, press **Download the problem report** and send the file to Tri over Zalo. It holds no messages, keys or passwords.
 
-**Report a problem to Tri.** For any problem, double-click the **Báo lỗi cho Tri** (Report a problem to Tri) icon on the desktop, then press **Report a problem to Tri**. The bot bundles 3 days of logs and the computer's state (no messages, keys or passwords). If the page says it was sent by e-mail, you are done; otherwise press **Download the problem report** and send the file `linglot-bao-loi-….zip` (in Downloads) to Tri over Zalo, with a screenshot of the Status page.
+When the bot runs on a server, Tri looks after the machine, the disk and restarts. Steps marked "Windows PC" are only for a bot on a Windows PC.
 
-## 1. The bot is not running, the dashboard does not open
+## The bot and the dashboard
 
-**What you see.** The browser cannot reach the page; or a red box **"The bot needs checking"**, a yellow box **"The bot is starting"**; perhaps a 🔴 message **"The Linglot bot keeps failing"**.
+| You see | Do this |
+|---|---|
+| The dashboard does not open, or "The bot is starting" | Wait 5 minutes and open it again; the bot restarts by itself. After 10 minutes: message Tri. Windows PC: check that it is on, then restart it **once** |
+| "The bot needs checking", "The Linglot bot keeps crashing" | Report a problem to Tri |
+| Forgotten dashboard password | Server: ask Tri to set a new one. Windows PC: on that computer press **Forgot the password?** and ask Tri for a one-time code |
+| "The update failed; the old version is back" | The bot runs the old version and no data is lost. Message Tri; do not update again |
+| "Errors after the recent update" | Message Tri. Windows PC: if the bot does not work as before, [go back to the previous version](windows-pc.md#updating) |
+| "No good version is running", "The old bot could not be stopped" | Message Tri **at once** |
 
-**What it means.** The bot is stopped, restarting or updating. When it stops, the computer starts it again after a few seconds to a few minutes. "Keeps failing" means it stopped several times in 30 minutes; right after an update the bot goes back to the previous version by itself.
+## Zalo
 
-**What to do.**
+| You see | Do this |
+|---|---|
+| "Zalo: disconnected" | Wait 10 minutes; the bot reconnects by itself. Still red: do as in the next row |
+| "Zalo: needs signing in again" | **Zalo** page, press **Sign in again**. If a QR code appears, scan it **once** with the Linglot account's phone. Still not working: press **Scan a new QR code** |
+| "The account is in use somewhere else" | Sign the Linglot account out of Zalo PC or Zalo Web elsewhere, then press **Sign in again**. A second time in one day: message Tri |
+| "Sending: everything stopped" | Zalo is blocking sending. The bot tries again after 30 minutes. Do not send many messages by hand; message Tri |
 
-1. Check that the computer is on and not asleep.
-2. Wait 5 minutes and open it again from the icon (do not type the address). Still "starting" after 10 minutes: message Tri.
-3. Still not opening: restart the computer **once**. The bot starts with it.
-4. A red box "The bot needs checking": press **Report a problem to Tri**.
+Do not press or scan again and again: the bot makes one QR code every 2 minutes, at most 5 an hour, and Zalo may lock an account that scans too often. Waiting messages go out when Zalo is connected again.
 
-**When to message Tri.** It still does not open after a restart; a "keeps failing" message; a red "The bot needs checking" box.
+## AI
 
-## 2. Zalo signed out or taken over
+When AI fails, scheduled messages still go out, but Vinh cannot chat, read photos or mark work.
 
-**What you see.** A red box **"Zalo: needs signing in again"** or **"Zalo: disconnected"**; or a 🔴 message **"The bot's Zalo stopped: the account is in use somewhere else"** or **"Cannot connect to Zalo"**.
+| You see | Do this |
+|---|---|
+| "AI: no key yet", "The AI key is refused" | **Settings** page, paste the key Tri sends, press **Save key** |
+| "The AI account needs a payment", "AI spending is close to its limit" | Message Tri |
+| "AI cannot be reached", "AI: refused or failing" | Wait a few hours. After a day: message Tri |
 
-**What it means.**
+## Backups and data
 
-- "In use somewhere else": someone signed in to the Linglot account in Zalo for PC or Zalo Web elsewhere. The bot steps back instead of fighting for it, because Zalo may lock an account that goes back and forth. Waiting messages stay queued.
-- "Needs signing in again": the session expired; a QR code must be scanned.
-- "Disconnected" alone: usually a shaky network; the bot reconnects by itself (every 20 minutes with the saved session). After 20 minutes Tri gets an alert.
+| You see | Do this |
+|---|---|
+| "Backup: old" or "none yet" | **Maintenance** page, press **Back up now**. If it fails: message Tri. Windows PC: free the C: drive to more than 2 GB, delete nothing in `C:\Linglot`, and leave the computer on overnight (the bot backs up at 02:30) |
+| The job **nightly-backup** is paused | Once a backup works, press **Run again** on that row. For any other paused job, ask Tri first |
+| "The database has errors" | Message Tri **at once**; do not restore anything yourself |
 
-**What to do.**
+## Vinh does not send a message you expect
 
-1. If it is in use elsewhere: sign the Linglot account out there (Zalo PC, Zalo Web on another computer).
-2. Open the **dashboard**, press **Zalo**. If there is a **Sign in again** button, press it. The bot tries the saved session first and shows a QR code only if that fails.
-3. Scan the QR code **once** with Zalo on the Linglot account's phone and confirm. When the page says "Signed in", you are done.
-4. Pressed and still not working: use **Scan a new QR code**.
+Check in this order:
 
-No **Sign in again** button means the bot is reconnecting or a QR code is already shown: wait, or scan that one. If the page says "No network", check the Internet. **Do not** press, scan or restart many times in a row: QR codes are limited to 1 every 2 minutes and 5 a day, and Zalo may block too many.
+1. **Has Vinh started for that class?** If not, messages are only drafts: [going live](going-live.md).
+2. **Which level is the feature at?** **Features** page: "off" and "drafts" send nothing; "needs approval" waits up to 24 hours for the management to answer the #A code.
+3. **Did somebody stop sending?** **Status** page, press **Let Vinh send again**.
+4. **Does Vinh know whose group it is?** **Status** page, "Unclear groups": tell Vinh which student and class the group belongs to.
+5. **Was he told to stop writing to that family?** Tell him to start again.
+6. **Are quiet hours or test mode set?** There are no quiet hours by default; for test mode, ask Tri to switch it off.
+7. **Is the computer's clock wrong?** The bot holds messages to families. Windows PC: Windows Settings, **Time & language**, **Sync now**.
 
-**When to message Tri.** Taken over a second time in a day; Zalo still red after these steps; a "Cannot connect to Zalo" message.
+If the bot stops in the middle of sending, it does not send that message again, to avoid sending twice: look in the group, and ask Vinh again if it is not there.
 
-## 3. An update failed and the bot went back to the old version
-
-**What you see.** A 🔴 message **"The update failed; the old version is back"**, or a red box **"Errors after the recent update"** on the Maintenance page.
-
-**What it means.** The new version did not run well, so the bot went back by itself; no data is lost and the faulty version will not be installed again. The red box means the new version runs but a scheduled job failed.
-
-**What to do.**
-
-1. The bot went back by itself: nothing to do; do not update again, wait for the fix.
-2. A red box and the bot does not work as before: press **Go back to the previous version** (see [Updates](updates.md)).
-
-**When to message Tri.** Always. **At once** for "No good version is running" or "Could not stop the old bot".
-
-## 4. AI does not answer
-
-**What you see.** A 🟠 message **"Cannot reach the AI"**, a yellow box **"AI: no key yet"**, or a 🟠 message **"AI costs are close to the limit"** (80 % of Tri's limit used; ask Vinh in the control group how much was spent).
-
-**What it means.** The bot cannot reach the AI service: a wrong or expired key, an outage, or the month's money is used up. Exact commands and scheduled messages still run; Vinh cannot chat or mark work.
-
-**What to do.**
-
-1. Open **Settings** and look at the AI key line.
-2. "none" or "cannot be read — enter it again": paste the key Tri sent and press **Save key**.
-3. "saved": wait a few hours; outages usually pass.
-
-**When to message Tri.** A cost message; AI down for more than a day; a new key is needed.
-
-## 5. The disk is full or the backup does not run
-
-**What you see.** A yellow box **"Backup: old"** or **"Backup: none yet"**; an alert that the scheduled job **nightly-backup** was paused; or a 🔴 message **"The database has an error"**.
-
-**What it means.** The bot backs up every night at 02:30. An old backup usually means the computer was off or asleep then, or drive C: has less than 2 GB free. "The database has an error" means the daily check found damaged data; the backups are still there.
-
-**What to do.**
-
-1. Open **Maintenance** and press **Back up now**. "Backed up" means it is fine.
-2. If it fails: open **File Explorer** → **This PC** and look at the free space on **C:**. Under 2 GB: empty the Recycle Bin and delete large personal files you do not need. **Never** delete anything in `C:\Linglot`.
-3. Press **Back up now** again, then under **Paused jobs** press **Run again** on the **nightly-backup** line. For any other paused job, ask Tri before pressing.
-4. Keep the computer on overnight.
-
-**When to message Tri.** Backup still fails after freeing space; "The database has an error" (do not restore by yourself); a job pauses again after **Run again**.
-
-## 6. The bot does not send a message you are waiting for
-
-**What you see.** You wait for the bot to answer or send something, and nothing appears in Zalo.
-
-**What it means.** Usually the bot holds it on purpose:
-
-- **Vinh has not started**, or not for that class: messages are only drafts. Tell Vinh in the control group to start, or press **Start** on the **Features** page.
-- **The feature is in "draft" or "needs approval"**: see the **Features** page; an approval waits for the management to answer the #A code and expires after 24 hours.
-- **Trial phase**: the bot sends only to the test group.
-- **Quiet hours**: there are none unless someone set them under Settings; then messages to groups with parents or students are kept until they end.
-- **A group nobody has placed** (see the bottom of the **Status** page): add one of the centre's teachers to it, or tell Vinh whose group it is and which class.
-- **That family was told to stop**: ask Vinh to message that family again.
-- **Zalo is disconnected**: messages wait and go once it reconnects (section 2).
-- **Zalo blocks sends**: a red light "Sending: everything stopped". The bot stops everything to keep the account from being locked and tries again after 30 minutes. Do not send to many groups by hand; tell Tri.
-- **The computer clock is wrong**: the bot holds family messages. Windows **Settings** → **Time & language** → **Sync now**.
-- **The bot stopped mid-send**: it **never** resends a message it is unsure about, because one missing message is better than a duplicate. Check the group; if it is not there, ask Vinh again.
-
-**What to do.** Open the **Status** page (or ask Vinh for the status in the control group) and the **Features** page, and compare with the list above.
-
-**When to message Tri.** Nothing above explains it, or a message that should have gone is more than an hour late. Press **Report a problem to Tri** and say which message you expected and when.
+Still unclear: report a problem to Tri and say which message you expected, and when.

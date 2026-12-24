@@ -18,7 +18,7 @@ const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here
  * Results from K12 and the LINGLOT web page. Vinh cannot open either site and keeps no password. Friday 19:30 (both), Sunday 20:00
  * (K12) and Monday 05:30 (the web page) he asks cô Hiền in the operations group, again every 10 minutes for two hours at most, and tells
  * cô Hà at the first 10. What the management or staff send there is read: screenshots of each class's list (vision tier), a table pasted
- * into the message, or a CSV file. Excel files are not read, and Vinh says so. Names are matched to the class lists; a line he is not
+ * into the message, a CSV file or an .xlsx file; an old .xls is not read, and Vinh says so. Names are matched to the class lists; a line he is not
  * sure of, a name that fits two children and a hand-in after Sunday 20:00 are never stored.
  */
 export const resultsImport = defineFeature({

@@ -3,10 +3,22 @@
 For Tri or whoever looks after the server. The bot runs in Docker on a small Ubuntu 24.04 server (2 GB of memory), updates
 itself every night, and its dashboard opens at a web address behind Cloudflare's sign-in. No port is open except SSH.
 
+## Day to day
+
+| | |
+|---|---|
+| Version, connection | `/srv/linglot/data/health.json` |
+| Update now | `linglot-update` (it goes back by itself when the new version does not run) |
+| What it says | `docker logs --tail 50 linglot`, or `/srv/linglot/data/logs` |
+| Restart | `docker restart linglot` |
+| New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |
+
+## Setting it up
+
 **The order matters.** The old bot must have stopped completely before the new one starts. Two computers signed in to one
 Zalo account can get it locked.
 
-## 1. Prepare the server
+### 1. Prepare the server
 
 ```
 scp -r deploy/server root@SERVER:/root/linglot-setup
@@ -19,7 +31,7 @@ port SSH really uses open.
 This installs Docker, a firewall, 2 GB of swap and the nightly update (03:00), and gets the newest version. The bot does
 not start yet. Everything lives in `/srv/linglot`; the data is in `/srv/linglot/data`.
 
-## 2. The dashboard's address
+### 2. The dashboard's address
 
 In Cloudflare One, first make a self-hosted Access application for `app.linglot.vn` with a policy of named e-mails, so
 the address is never open to strangers. Then, on the server (`login` prints a link to approve in a browser):
@@ -39,7 +51,7 @@ The last line matters: the approval file can change the whole domain, and the tu
 For the Zoom attendance relay, add a second self-hosted application for exactly `app.linglot.vn/relay/staff-message` with one
 policy: action Bypass, include Everyone. The Zoom tool cannot sign in; its key (dashboard, Settings, Keys) guards that path.
 
-## 3. Move the bot
+### 3. Move the bot
 
 1. On the old computer: **Maintenance**, **Move the bot to another computer**. The bot there stops for good. Download the
    file, then press **Switch the bot off for good on this computer**.
@@ -59,15 +71,6 @@ ssh root@SERVER "cd /srv/linglot && docker compose --profile web up -d"
 
 The keys, the settings, the photos and the Zalo sign-in all come along. Delete the move file on both sides once the new
 one has run well for a few days.
-
-## Day to day
-
-| | |
-|---|---|
-| Update now | `linglot-update` (it goes back by itself when the new version does not run) |
-| What it says | `docker logs --tail 50 linglot`, or `/srv/linglot/data/logs` |
-| Restart | `docker restart linglot` |
-| New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |
 
 ## A second copy of the backups
 

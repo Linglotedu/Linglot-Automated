@@ -1,7 +1,7 @@
 # AGENTS.md: how any agent works in this repo
 
-The single entry point for agents. Read it before you change anything; for how the system is built, read
-[docs/architecture.md](docs/architecture.md).
+Read this before you change anything. All documents: [docs/README.md](docs/README.md). How the system is built:
+[architecture](docs/architecture.md). How Vinh behaves: [conduct](docs/conduct.md).
 
 ## Who asks
 
@@ -29,20 +29,19 @@ The single entry point for agents. Read it before you change anything; for how t
 3. **Trace to the rules.** Find the article in [docs/reference/](docs/reference/quy-che-chuyen-mon-linglot.md). A new
    rule goes under `## QUY ĐỊNH BỔ SUNG` at the end as `**BS-<n>. <title>** (thêm ngày dd/mm/yyyy, theo yêu cầu của <ai>)`
    in the requester's words; never reword the centre's own text.
-4. **Document.** Create or update `docs/features/<id>.md` from [the template](docs/features/_template.md), and the
-   matching guide in `docs/huong-dan/` and its twin in `docs/guides/` when behaviour people rely on changes.
+4. **Document** (see [Documents](#documents)).
 5. **Stay in the lane.** Content = defaults and templates. Code = inside `packs/linglot/` unless the core truly lacks
    something; then stop and tell Tri.
 6. **Test.** Tests for the new behaviour (shadow mode, a restart, a simulated week for anything scheduled);
    `npm run check` must pass.
 7. **Ship.** A change note, a clear English commit, push, then check CI and the release (below). Never change a running
    feature's mode in a commit: modes are runtime settings.
-8. **Explain.** Tell the requester what changed, that the machine installs it the next night at 03:00 (or at once with
-   "Cập nhật bây giờ" under Bảo trì → Cập nhật), and what they will see.
+8. **Explain.** Tell the requester what changed, what they will see, and that it is installed at 03:00 the next night, or at
+   once with `linglot-update` on the server.
 
 | | Who changes it, where | Examples |
 |---|---|---|
-| **Setting** (no commit) | the person, on the admin page | a feature's mode; a new BQL member; the morning message at 07:00 on this machine |
+| **Setting** (no commit) | the person, on the admin page | a feature's mode; a new BQL member; the morning message at 07:00 |
 | **Content** (`kind: content`) | an agent: `packs/linglot/config/defaults.yaml`, templates; feature doc and tests | a default time for every machine; a message's wording |
 | **Code** (`kind: feature`/`fix`; `core` to Tri first) | an agent | a new command; a new style of group name; anything under `packages/` |
 
@@ -69,7 +68,7 @@ Agents do not run the commands that work on a real machine's data and Zalo (`sta
 
 After every push: `gh run list --branch main --limit 5`, and `gh run view <id> --log-failed` for a red run. A red CI
 means no release: fix it before anything else. A release appears under `gh release list` a few minutes after a green
-run on `main`; the machine installs it at night (see [architecture](docs/architecture.md)).
+run on `main`.
 
 ## Change notes
 
@@ -82,8 +81,8 @@ highest of `core` > `feature` > `fix` > `content` > `internal`.
 Copy `packs/linglot/features/reminders/` (the smallest feature on a timetable) or `control-room/`. A feature is a
 folder with `index.ts` (`defineFeature`), `settings.ts`, `actions.ts`, `intents.ts`, `jobs.ts`, `observers.ts`,
 `migrations.ts`, its logic and tests, plus `packs/linglot/templates/<id>/vi|en/`, a scope in `defaults.yaml`,
-`docs/features/<id>.md` and a change note. Register it in `packs/linglot/src/index.ts`. The architecture page lists
-what each `ActionDef` field means; what the code enforces:
+`docs/features/<id>.md` and a change note. Register it in `packs/linglot/src/index.ts`. What each `ActionDef` field
+means: [architecture](docs/architecture.md#10-actions). What the code enforces:
 
 - **Mode.** `defaultMode: "shadow"`. Only a feature that writes to the management alone sets `managementOnly: true` and
   `defaultMode: "auto"`; the host refuses `auto` on any other.
@@ -132,25 +131,21 @@ what each `ActionDef` field means; what the code enforces:
   step. Twice is harmless; a person's change can be undone; every refusal says what next, in both languages; one name
   for each thing everywhere; a test for each guarantee.
 - **Prefer loss over a duplicate.** Never add a retry that could post twice.
-- **Where Vinh writes is checked in one place** (`packages/core/src/outbox/gate.ts`). Never go around it, and do not
-  add approvals: the start switch is the one yes for routine messages.
+- **Where Vinh writes is checked in one place** ([architecture](docs/architecture.md#6-where-vinh-writes)). Never go around it, and do not
+  add approvals: the start switch is the one yes for routine messages. Starting again after a pause names the classes.
 - **Never sign in to Zalo** from a development clone, and never repeatedly. Use `--fake-channel` and `simulate`. Send
   real messages only to the pinned test group.
 - **Never** read the live bot's chats, secrets or Zalo session, on the server or a PC, unless Tri asks for it; push on a red `main`, force-push or
   rewrite history; disable tests or lint rules; add a dependency without saying why in the change note.
 
-## Where things are
+## Documents
 
-- [docs/architecture.md](docs/architecture.md): the parts, how a message and a timed step flow, safety rails, data,
-  releases.
-- [docs/design/](docs/design/2026-12-19-vinh-conduct.md): how Vinh behaves ([conduct](docs/design/2026-12-19-vinh-conduct.md),
-  [scenarios](docs/design/2026-12-20-vinh-scenarios.md)); the planned
-  [Zoom attendance contract](docs/design/2026-12-18-zoom-attendance-integration.md). Each line people say in the
-  scenarios is labelled in `packs/linglot/test/conversation-evals.json` and checked in CI.
-- [docs/features/](docs/features/_template.md): one page per feature. Rules of the centre: `docs/reference/`.
-- [docs/needs-from-tri.md](docs/needs-from-tri.md): open questions and what the live pilot still needs.
-- Guides for cô Hà (Vietnamese, primary) in `docs/huong-dan/`, English twins in `docs/guides/`: same sections, each
-  links to the other (`test/repo/docs-links.test.ts`). [Cài đặt](docs/huong-dan/cai-dat.md),
-  [dùng hằng ngày](docs/huong-dan/su-dung.md), [chạy thật](docs/huong-dan/bat-dau-chay-that.md),
-  [cập nhật](docs/huong-dan/cap-nhat.md), [sự cố](docs/huong-dan/su-co.md), [nhờ sửa bot](docs/huong-dan/yeu-cau-tinh-nang.md),
-  [chuyển máy](docs/huong-dan/chuyen-may.md).
+- **Each fact stands once.** What every feature shares is in [architecture](docs/architecture.md#3-what-every-feature-shares); a
+  feature's own facts are on its page; anything else links there. Write what is true today, not how it came about.
+- **A feature page** (`docs/features/<id>.md`) follows [the template](docs/features/_template.md), in Vietnamese, within about 350
+  words. Before writing a new behaviour, look whether another feature already does it.
+- **Guides** for cô Hà and staff: Vietnamese in `docs/huong-dan/` first, an English twin in `docs/guides/` with the same sections;
+  each links to the other (`test/repo/docs-links.test.ts`).
+- A new or removed page goes into [docs/README.md](docs/README.md). An answered question leaves
+  [open questions](docs/open-questions.md).
+- Lines people say to Vinh are labelled in `packs/linglot/test/conversation-evals.json` and checked in CI.

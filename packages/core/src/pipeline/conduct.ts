@@ -3,7 +3,7 @@ import { foldVi } from "../time/normalize-vi.js";
 /**
  * Messages in a family group that a person must answer, never the account: money (fees, refunds), policy (changing
  * class, deferring, withdrawing), complaints, and heated or rude words. The account raises an alert so a person takes
- * it; in a private or 1-1 group it may say one holding line (see docs/design/2026-12-19-vinh-conduct.md). Narrow on
+ * it; in a private or 1-1 group it may say one holding line (see docs/conduct.md). Narrow on
  * purpose: a missed one is answered by people as today; a false one only costs an alert.
  */
 export type HumanTopic = "fees" | "policy" | "complaint" | "heat";

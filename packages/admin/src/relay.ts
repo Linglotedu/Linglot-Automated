@@ -10,7 +10,7 @@ export const RELAY_KEY = "STAFF_RELAY_KEY";
 
 const MAX_LIFE_MS = 2 * 3600_000;
 
-/** Contract `linglot.staff-message/1` (docs/design/2026-12-18-zoom-attendance-integration.md). */
+/** Contract `linglot.staff-message/1` (docs/features/zoom-attendance.md). */
 const messageSchema = z.object({
   schema: z.literal("linglot.staff-message/1"),
   id: z.string().regex(/^[A-Za-z0-9.:_-]{1,120}$/),

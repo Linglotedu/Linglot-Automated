@@ -1,52 +1,54 @@
-# Chuyển tin điểm danh Zoom / Zoom attendance relay (zoom-attendance)
+# Điểm danh Zoom / Zoom attendance (zoom-attendance)
 
-## Mục đích
+Công cụ Zoom của trung tâm (phần mềm riêng, không chung mã) soạn danh sách ai vào lớp, ai vắng, và gửi cho bot. Bot đăng nguyên văn vào nhóm nhân viên chung. Không model nào đọc hay sửa câu chữ.
 
-Công cụ Zoom của trung tâm biết ai đã vào lớp và viết sẵn tin điểm danh. Linglot chỉ đăng nguyên văn tin đó vào nhóm GV LINGLOT ONLINE:
-không viết lại, không hỏi AI. Đây là tính năng duy nhất được viết vào nhóm này.
-
-## Ai dùng
-
-Giáo viên đọc tin. Tri bật, tắt và giữ khoá.
+Quy định: BS-1 §12.
 
 ## Khi nào chạy
 
-Khi công cụ Zoom gửi tin đến `POST /relay/staff-message` của Bảng điều khiển. Quy ước tin và câu trả lời:
-[hợp đồng chuyển tin](../design/2026-12-18-zoom-attendance-integration.md).
+Mỗi khi công cụ gửi tin.
 
-## Theo quy định nào
+## Lưu ý
 
-BS-1 §12.
+- Có công tắc riêng: nút "bắt đầu" chung không bật tính năng này; "tạm dừng" chung đưa nó về "nháp".
+- Chỉ "tự động" mới gửi thật. Tin nháp không được gửi lại khi bật.
+- Chỉ tính năng này được viết vào nhóm nhân viên chung; cần đúng một nhóm đang hoạt động và đã xác nhận.
+- Tin quá `expiresAt` thì bỏ.
+- Khóa: tạo trên bảng điều khiển (Cài đặt, Keys), chỉ hiện một lần; khóa mới làm khóa cũ hết hiệu lực.
+- Đường này không qua đăng nhập; máy chủ cần một ngoại lệ, xem [cài máy chủ](../server.md).
+- Không có cài đặt hay lệnh.
 
-## Lệnh
+## Hợp đồng gửi tin
 
-Không có.
+`POST /relay/staff-message` on the dashboard, with `Authorization: Bearer <STAFF_RELAY_KEY>` and a JSON body of at most 64 KiB. Unknown fields are rejected.
 
-## Tin nhắn mẫu
+| Field | Type | Rule |
+|---|---|---|
+| `schema` | string | exactly `linglot.staff-message/1` |
+| `id` | string | required, `^[A-Za-z0-9.:_-]{1,120}$`; one id per message, reused on retries |
+| `kind` | string | `attendance` or `joined` |
+| `classId` | string | optional, at most 40 characters; used in the log only |
+| `createdAt`, `expiresAt` | string | ISO-8601 with offset; `expiresAt` is after `createdAt` by at most 2 hours |
+| `text` | string | not blank, at most 1500 characters |
 
-Không có mẫu: lời do công cụ Zoom viết, ví dụ "B2.11 vắng Minh Anh ạ", "Minh Anh vào rồi ạ".
+The sender must put no links, meeting ids or phone numbers in `text`; the bot does not check this.
 
-## Duyệt
+Answers are always JSON. Success is `200 {"ok":true,"status":…}`:
 
-Không có.
+| `status` | Meaning |
+|---|---|
+| `queued` | will be sent; dropped if still queued at `expiresAt` |
+| `duplicate` | this `id` is already queued or sent (answered even if expired or switched off since) |
+| `shadow` | the feature is not on "auto"; kept as a draft. The same `id` may be sent again later |
+| `expired` | past `expiresAt`; nothing sent |
 
-## Chế độ
+| Code | Cause | What the sender does |
+|---|---|---|
+| 200 | see above | done |
+| 400, 405, 413 | bad JSON or field, not POST, too large | do not retry |
+| 401 | wrong key | do not retry; tell a person |
+| 503 | no key set, bot not running or moved, relay off, staff group unknown, Zalo not connected, message not taken | retry the same `id` |
+| 429, other 5xx | from the way to the server | retry the same `id` |
+| redirect or non-JSON | the setup in front of the dashboard is wrong | fix the setup |
 
-Bắt đầu ở "nháp": tin chỉ được lưu, và không gửi bù khi bật lên. Bật riêng ở mục Tính năng của Bảng điều khiển; câu "Vinh bắt đầu đi"
-không bật tính năng này, còn câu bảo Vinh tạm dừng thì đưa nó về nháp.
-
-## Có thể sai ở đâu
-
-- Zalo mất kết nối, tính năng đang tắt hoặc chưa rõ nhóm giáo viên chung: báo công cụ Zoom gửi lại sau.
-- Tin đến hoặc còn chờ quá giờ hết hạn: bỏ, không đăng muộn.
-- Cùng một tin gửi hai lần: chỉ đăng một lần.
-- Khoá sai: từ chối, không đọc nội dung.
-
-## Tắt
-
-Đặt chế độ của "zoom-attendance" về "tắt" ở mục Tính năng của Bảng điều khiển.
-
-## Cài đặt
-
-Không có cài đặt. Khoá tạo ở mục Cài đặt, phần Khoá, "Khoá nhận tin điểm danh từ công cụ Zoom": khoá chỉ hiện một lần; tạo khoá mới thì
-khoá cũ hết dùng.
+Checks run in this order: method, key, size, body, lifetime, duplicate, expiry, running, switched off, staff group, Zalo connection.

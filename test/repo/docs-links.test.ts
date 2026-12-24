@@ -11,17 +11,17 @@ import { describe, expect, it } from "vitest";
  *   `npm run x` must be a root package.json script; `node <path>` must be a file in the repo, or for a `dist/` output
  *   its TypeScript source; for the bot entry (apps/bot/dist/main.js) the command and every `--option` must appear in
  *   the bot's usage text (apps/bot/src/cli/run.ts). Other commands (npx, gh, .cmd files) are not checked.
- * - Links: every relative markdown link in AGENTS.md, docs/huong-dan, docs/features and changes/README.md must resolve
+ * - Links: every relative markdown link in README.md, AGENTS.md, docs/ and changes/README.md must resolve
  *   to an existing file or folder (anchors are ignored, not checked). Web and mail links are not checked.
  */
 const repo = resolve(import.meta.dirname, "..", "..");
 
 /** The guides people follow step by step: every command and every relative link in them is checked. */
-const GUIDES = ["cai-dat", "su-dung", "bat-dau-chay-that", "cap-nhat", "su-co", "yeu-cau-tinh-nang", "chuyen-may"].map((n) => `docs/huong-dan/${n}.md`);
+const GUIDES = ["su-dung", "bat-dau-chay-that", "su-co", "yeu-cau-tinh-nang", "may-windows"].map((n) => `docs/huong-dan/${n}.md`);
 /** Each Vietnamese guide (primary) and its English twin in docs/guides/. */
 const TWINS: [string, string][] = [
-  ["cai-dat", "installation"], ["su-dung", "daily-use"], ["bat-dau-chay-that", "going-live"], ["cap-nhat", "updates"], ["su-co", "troubleshooting"],
-  ["yeu-cau-tinh-nang", "feature-requests"], ["chuyen-may", "moving-computers"],
+  ["su-dung", "daily-use"], ["bat-dau-chay-that", "going-live"], ["su-co", "troubleshooting"], ["yeu-cau-tinh-nang", "feature-requests"],
+  ["may-windows", "windows-pc"],
 ].map(([vi, en]) => [`docs/huong-dan/${vi}.md`, `docs/guides/${en}.md`]);
 
 function markdownFiles(dir: string): string[] {
@@ -34,7 +34,7 @@ function markdownFiles(dir: string): string[] {
 
 /** Files whose commands are checked (AGENTS.md and the guides) and whose links are checked (also the feature docs). */
 const commandFiles = (): string[] => ["AGENTS.md", ...markdownFiles("docs/huong-dan"), ...markdownFiles("docs/guides")];
-const linkFiles = (): string[] => [...commandFiles(), ...markdownFiles("docs/features"), "changes/README.md"];
+const linkFiles = (): string[] => [...commandFiles(), "README.md", ...markdownFiles("docs"), ...markdownFiles("docs/features"), "changes/README.md"];
 
 /** Every `node …` and `npm run …` command in inline code spans and fenced code blocks, one per line. */
 function extractCommands(markdown: string): string[] {
@@ -152,10 +152,10 @@ describe("the checker itself", () => {
       "$ node apps/bot/dist/main.js self-test",
       "echo hi",
       "```",
-      "See [the guide](cai-dat.md#buoc-1), [space](<docs/a b.md>), [enc](docs/a%20b.md), [web](https://example.com) and [here](#top).",
+      "See [the guide](may-windows.md#buoc-1), [space](<docs/a b.md>), [enc](docs/a%20b.md), [web](https://example.com) and [here](#top).",
     ].join("\n");
     expect(extractCommands(md).sort()).toEqual(["node apps/bot/dist/main.js self-test", "node apps/bot/dist/main.js simulate --days 2", "npm run check"]);
-    expect(extractLinks(md)).toEqual(["cai-dat.md", "docs/a b.md", "docs/a b.md"]);
+    expect(extractLinks(md)).toEqual(["may-windows.md", "docs/a b.md", "docs/a b.md"]);
   });
 
   it("refuses scripts, files, bot commands and options that do not exist", () => {
@@ -171,7 +171,7 @@ describe("the checker itself", () => {
 
   it("catches a link that does not resolve, relative to the file, with spaces and ..", () => {
     const md = "[ok](su-co.md), [up](../features/_template.md), [gone](khong-co.md), [space](<thu muc/la.md>), [out](../../../x.md)";
-    expect(brokenLinks("docs/huong-dan/cai-dat.md", md, linkTargetExists)).toEqual(["khong-co.md", "thu muc/la.md", "../../../x.md"]);
+    expect(brokenLinks("docs/huong-dan/may-windows.md", md, linkTargetExists)).toEqual(["khong-co.md", "thu muc/la.md", "../../../x.md"]);
     expect(brokenLinks("AGENTS.md", "[g](docs/huong-dan/su-co.md#muc-2)", linkTargetExists)).toEqual([]);
   });
 
@@ -218,5 +218,11 @@ describe("AGENTS.md and the guides in both languages", () => {
 
   it.each(linkFiles())("%s only links to files that exist", (file) => {
     expect(brokenLinks(file, readFileSync(join(repo, file), "utf8"), linkTargetExists)).toEqual([]);
+  });
+
+  it("the index docs/README.md lists every document", () => {
+    const linked = extractLinks(readFileSync(join(repo, "docs", "README.md"), "utf8")).map((l) => join("docs", l).replaceAll("\\", "/"));
+    const pages = ["docs", "docs/features", "docs/guides", "docs/huong-dan", "docs/reference"].flatMap(markdownFiles).filter((p) => p !== "docs/README.md");
+    expect(pages.filter((p) => !linked.includes(p))).toEqual([]);
   });
 });

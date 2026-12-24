@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ownClassOf, placeVerdict, rankOf, reachOf, type Place, type Rank, type Reach, type Verdict } from "./access.js";
 
-/** rank × place × reach → verdict: the access table of docs/design/2026-12-19-vinh-conduct.md, row by row. */
+/** rank × place × reach → verdict: the access table of docs/conduct.md, row by row. */
 const ROWS: [Rank, Place, Reach, Verdict][] = [
   // management commands anywhere; in front of families only the details move to a DM
   ["bql", "dm", "system", "run"],

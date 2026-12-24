@@ -280,16 +280,16 @@ async function remindRun(actx: ActionCtx, a: RemindArgs): Promise<ActionResult> 
   return saidBy(out);
 }
 
-/** "Nhắc cô lớp C1.2 duyệt kế hoạch": the management nudges a GV about what waits; read back before it goes. */
+/** "Nhắc cô lớp C1.2 trả lời phụ huynh": the management nudges a GV about what waits; read back before it goes. */
 export const remindAction = staffTool(defineAction({
   id: "staff.remind",
   feature: FEATURE_ID,
   description: {
-    vi: "Nhắn riêng giáo viên của một lớp nhắc những việc {{me}} thấy đang chờ họ (duyệt kế hoạch tuần, duyệt thống kê, trả lời phụ huynh). Muốn hỏi hay nhắn cô một chuyện khác thì notebook.ask; nhắc học viên nộp bài thì homework.remindClass. {{Me}} đọc lại việc sẽ nhắc và chờ “đúng” rồi mới gửi; mỗi việc một lần một ngày. Chỉ ban quản lý. classId: mã lớp như B2.2.",
-    en: "Messages a class's GV privately about what I see waiting on them (approving the weekly plan or the stats, answering parents). To ask or tell a teacher anything else use notebook.ask; to remind students of homework homework.remindClass. I read back what I will remind them of and wait for “ok”; once a day for the same steps. The management only. classId: a class code such as B2.2.",
+    vi: "Nhắn riêng giáo viên của một lớp nhắc những việc {{me}} thấy đang chờ họ (duyệt thống kê, trả lời phụ huynh). Muốn hỏi hay nhắn cô một chuyện khác thì notebook.ask; nhắc học viên nộp bài thì homework.remindClass. {{Me}} đọc lại việc sẽ nhắc và chờ “đúng” rồi mới gửi; mỗi việc một lần một ngày. Chỉ ban quản lý. classId: mã lớp như B2.2.",
+    en: "Messages a class's GV privately about what I see waiting on them (approving the stats, answering parents). To ask or tell a teacher anything else use notebook.ask; to remind students of homework homework.remindClass. I read back what I will remind them of and wait for “ok”; once a day for the same steps. The management only. classId: a class code such as B2.2.",
   },
   examples: [
-    { vi: "Nhắc cô lớp C1.2 duyệt kế hoạch giúp chị", en: "remind the C1.2 teacher to approve the plan" },
+    { vi: "Nhắc cô lớp C1.2 trả lời phụ huynh giúp chị", en: "remind the C1.2 teacher to answer the parents" },
     { vi: "nhắc giáo viên lớp B2.2", en: "remind the teacher of B2.2" },
   ],
   reach: "class",

@@ -5,7 +5,7 @@ import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test
 import { ClassStore, createLinglotPack } from "../src/index.js";
 
 /**
- * The access layers and place etiquette on the whole bot (docs/design/2026-12-19-vinh-conduct.md): management commands
+ * The access layers and place etiquette on the whole bot (docs/conduct.md): management commands
  * anywhere, details by DM in front of families; staff are sent to the shared group; impostors and families get nothing.
  */
 

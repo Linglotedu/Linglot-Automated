@@ -1,60 +1,23 @@
 # Nhắc lịch học / Lesson reminders (reminders)
 
-## Mục đích
+Trước mỗi buổi học, Vinh nhắc nhóm chính của lớp một câu: "Các em nhớ lịch học hôm nay nhé!" (Remember your lesson today!).
 
-Trước mỗi buổi học 30 phút, Vinh nhắc nhóm chính của lớp một câu. Mọi lớp, mọi buổi.
-
-## Ai dùng
-
-- Học sinh và phụ huynh trong nhóm chính: nhận câu nhắc.
-- Ban quản lý: nhận cảnh báo khi lớp không có đúng một nhóm chính đã xác nhận.
+Quy định: BS-1 §4, §6, §13.
 
 ## Khi nào chạy
 
-- Mỗi phút bot xem các buổi học sắp tới trong lịch của lớp. Đến **30 phút trước giờ học** (`soonBeforeMin`) thì nhắc một lần,
-  kể cả khi bot khởi động lại giữa chừng.
-- Bot tắt lúc đó thì còn nhắc bù tới giờ học; đã vào giờ học thì bỏ, và tin buổi sáng nêu việc bị bỏ.
-- Buổi đã hủy, đã đổi giờ hoặc nằm trong đợt nghỉ không được nhắc; buổi đổi giờ được nhắc theo giờ mới.
+- 30 phút trước giờ học (`soonBeforeMin`), một lần cho mỗi buổi.
+- Bot tắt lúc đó thì nhắc bù, nhưng chỉ tới giờ học; quá giờ thì bỏ và tin buổi sáng nêu tên.
 
-## Theo quy định nào
+## Lưu ý
 
-BS-1 (§4: tin này không phải xin duyệt; §6: 30 phút trước giờ học; §13: nguyên văn).
-
-## Lệnh
-
-Không có. Tính năng tự chạy.
-
-## Tin nhắn mẫu
-
-Mẫu nằm trong `packs/linglot/templates/reminders/`. Câu trong nhóm chính (`reminder-session-soon`), dùng đúng nguyên văn:
-
-```
-Các em nhớ lịch học hôm nay nhé!
-```
-```
-Remember your lesson today!
-```
-
-## Duyệt
-
-Không cần. Riêng ở chế độ "cần duyệt", bot hỏi trong nhóm điều hành trước (`reminder-approval`); không trả lời thì không đăng.
-
-## Chế độ
-
-Bắt đầu ở "nháp": câu nhắc là bản nháp. "Cần duyệt": hỏi ban quản lý từng lần. "Tự động": tự đăng.
-
-## Có thể sai ở đâu
-
-- **Lớp không có đúng một nhóm chính đã xác nhận:** không đăng gì, cảnh báo ban quản lý một lần mỗi ngày cho mỗi lớp.
-- **Giờ học đổi mà lịch chưa đổi:** bot nhắc theo giờ trong lịch. Sửa giờ ở kế hoạch của lớp hoặc nhắn lệnh đổi lịch.
-- **Giáo viên cũng tự nhắc:** Vinh vẫn gửi câu của mình.
-
-## Tắt
-
-Đặt chế độ của "reminders" về "tắt" ở mục Tính năng.
+- Buổi đã hủy, đang nghỉ, hoặc thêm vào sau giờ bắt đầu thì không nhắc. Buổi đổi giờ được nhắc theo giờ mới.
+- Lớp không có đúng một nhóm chính đã xác nhận: không đăng, báo ban quản lý một lần mỗi ngày.
+- Vinh theo giờ trong lịch; giờ học đổi thì phải đổi lịch.
+- Ở "cần duyệt", ban quản lý được hỏi từng lần; không trả lời thì không đăng.
 
 ## Cài đặt
 
-| Cài đặt | Mặc định | Ý nghĩa |
+| Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
-| `soonBeforeMin` | 30 | Số phút trước giờ học thì nhắc lớp; đặt riêng được cho từng lớp |
+| `soonBeforeMin` | 30 | Số phút trước giờ học; đặt riêng được cho từng lớp, đổi được bằng lời (10–180) |
