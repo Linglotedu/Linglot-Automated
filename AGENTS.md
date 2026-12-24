@@ -20,6 +20,26 @@ Read this before you change anything. All documents: [docs/README.md](docs/READM
 - **No AI attribution.** Never name or credit an AI or model in a commit, branch, tag, file or doc (the one-line
   `CLAUDE.md` is the only exception).
 
+## Behave: stop over-engineering
+
+This is **one English centre's Zalo assistant**, not a multi-tenant enterprise SaaS platform. Do not bury it in
+bureaucracy, defensive patches, or runaway AI spend:
+
+- **Respect the AI bill.** Never turn on `reasoning_effort: "medium"` or `"high"` globally or on routine
+  classification/extraction/chat calls (`effort: "none"` for background/observers, `"low"` for chat/reading, `"medium"`
+  only for solving unkeyed exercises). Always pass a tight `maxTokens` (`128`–`2048`). Never fan out parallel vision
+  calls per exercise or retry a 60s timeout into a second hang.
+- **Keep prompt prefixes cacheable.** Never shuffle the static tool prefix per message or put volatile timestamps ahead
+  of static context. Prefer widening an existing record (`records.ts`) or tool over inventing yet another micro-tool.
+- **Let Vinh act like a human, not a courtroom.** Put hard code rails ONLY on irreversible harm (privacy isolation,
+  outbox safety, no duplicates, confirmation before external sends). Never add another approval layer, `AsyncLocalStorage`
+  escape hatch, or regex word-policing filter when clear context + prompt instructions solve it cleanly.
+- **Vietnamese first, zero ceremony.** Do not create `en/` template duplicates unless explicitly asked (`vi/` is the
+  source of truth). Do not add mandatory change-note gates, Windows-only launcher/installer code, or meta-tests that
+  police docs/file-trees instead of real runtime invariants.
+- **Fix root causes, never stack patches.** If a rule keeps getting worked around in 3 places, simplify or delete the
+  rule instead of adding a 4th exception.
+
 ## Process for a request
 
 1. **Understand.** Restate it in the requester's language and get their "đúng rồi" / "yes" before touching anything.
@@ -123,18 +143,19 @@ means: [architecture](docs/architecture.md#10-actions). What the code enforces:
 - **Never start Vinh anywhere else.** The copy under `C:\Linglot\` is retired and locked (`data\MOVED.txt`, service off):
   never remove that file, start the service, restore a backup or install there. Two bots on one Zalo account can get it
   locked. A move goes only by `docs/server.md`, with the old bot confirmed stopped before the new one starts.
-- **Bilingual.** Everything cô Hà, staff and the control room read is Vietnamese with diacritics (NFC) first, English
-  second; families get `language.family` (Vietnamese by default). Code, logs, commits and developer docs are English.
+- **Vietnamese-first.** Everything cô Hà, staff, and families read is Vietnamese with diacritics (NFC) by default;
+  English is optional (used in chat when written to in English, and on the admin UI). Code, logs, commits and developer
+  docs are English.
 - **Foolproof.** A normal mistake by cô Hà or staff cannot happen, does no harm, or is caught at once with a clear next
-  step. Twice is harmless; a person's change can be undone; every refusal says what next, in both languages; one name
-  for each thing everywhere; a test for each guarantee.
+  step. Twice is harmless; a person's change can be undone; every refusal says what next; one name for each thing
+  everywhere; a focused test for each real invariant.
 - **Prefer loss over a duplicate.** Never add a retry that could post twice.
 - **Where Vinh writes is checked in one place** ([architecture](docs/architecture.md#6-where-vinh-writes)). Never go around it, and do not
   add approvals: the start switch is the one yes for routine messages. Starting again after a pause names the classes.
 - **Never sign in to Zalo** from a development clone, and never repeatedly. Use `--fake-channel` and `simulate`. Send
   real messages only to the pinned test group.
 - **Never** read the live bot's chats, secrets or Zalo session, on the server or a PC, unless Tri asks for it; push on a red `main`, force-push or
-  rewrite history; disable tests or lint rules; add a dependency without saying why in the change note.
+  rewrite history; disable tests or lint rules; add a dependency without saying why in the commit message.
 
 ## Documents
 
@@ -142,8 +163,7 @@ means: [architecture](docs/architecture.md#10-actions). What the code enforces:
   feature's own facts are on its page; anything else links there. Write what is true today, not how it came about.
 - **A feature page** (`docs/features/<id>.md`) follows [the template](docs/features/_template.md), in Vietnamese, within about 350
   words. Before writing a new behaviour, look whether another feature already does it.
-- **Guides** for cô Hà and staff: Vietnamese in `docs/huong-dan/` first, an English twin in `docs/guides/` with the same sections;
-  each links to the other (`test/repo/docs-links.test.ts`).
+- **Guides** for cô Hà and staff: Vietnamese in `docs/huong-dan/` first; English twins in `docs/guides/` only when needed.
 - A new or removed page goes into [docs/README.md](docs/README.md). An answered question leaves
   [open questions](docs/open-questions.md).
 - Lines people say to Vinh are labelled in `packs/linglot/test/conversation-evals.json` and checked in CI.
