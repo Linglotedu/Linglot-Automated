@@ -9,27 +9,19 @@ import { normalizeLabel, type KeyItem } from "./scoring.js";
 
 /**
  * A book prepared by hand: a folder with `book.json` (the schema below) and one picture per page of the file, in order (`0001.jpg`,
- * `0002.jpg`…, about 2000 px on the long side; a book already kept needs only those that change). A person fills in and checks
- * everything Vinh would otherwise have to read: the printed page numbers, what each page is and the answers of its exercises.
- * `bot.mjs load-book <folder>` puts it in the library, in one go and without the AI.
+ * `0002.jpg`…, about 2000 px on the long side; a book already kept needs only those that change). The page numbers, the instructions
+ * and the answers of the exercises are filled in and checked by a person: Vinh reads none of it. `bot.mjs load-book <folder>` puts it
+ * in the library, in one go and without the AI.
  */
 export const BOOK_FILE = "book.json";
 
 const text = (max: number): z.ZodString => z.string().trim().min(1).max(max);
 const pageNumber = z.number().int().min(1).max(2000);
-const volume = /work ?book|(?:student|teacher)(?:['’]?s)? ?book/iu;
-const isTeachers = (title: string): boolean => /teacher/iu.test(title);
+const volume = /work ?book|student(?:['’]?s)? ?book/iu;
 
 const zSheet = z.strictObject({
   /** The page number printed on the picture; two for an open book, none for a cover. */
   pages: z.array(pageNumber).max(2),
-  /** The unit it belongs to; null: that of the page before. */
-  unit: text(60).nullable(),
-  /** In a teacher's book: the student's page this picture shows. */
-  shows: pageNumber.nullable(),
-  /** It prints answers: the workbook's (`answerUnits`: of which units) or those of the student's page beside it. */
-  answers: z.enum(["workbook", "student"]).nullable(),
-  answerUnits: z.array(text(60)).max(20),
   /** The instructions of its exercises, word for word, or the title of a page that is only a text: work without a page number is found by them. */
   tasks: z.string().max(4000),
   /** The answers of the exercises on this page. []: in a workbook nothing is to be filled in there, elsewhere no book prints them. `open`: they are samples. */
@@ -40,7 +32,7 @@ const preparedBookSchema = z
   .strictObject({
     /** The name the classes' books go by ("Prepare 5"), the same for every volume of it. */
     bookId: text(80),
-    title: text(120).regex(volume, "the title must say Workbook, Student's Book or Teacher's Book"),
+    title: text(120).regex(volume, "the title must say Workbook or Student's Book"),
     /** The title of the book the answers were copied from; teachers are told it with every marked page. */
     answersFrom: text(120),
     sheets: z.array(zSheet).min(1).max(600),
@@ -50,11 +42,7 @@ const preparedBookSchema = z
       for (const v of new Set(values.filter((x, i) => values.indexOf(x) !== i))) c.addIssue({ code: "custom", path, message: `${what} ${v} is there twice` });
     };
     once(b.sheets.flatMap((s) => s.pages), "printed page", ["sheets"]);
-    once(b.sheets.flatMap((s) => (s.shows === null ? [] : [s.shows])), "student's page", ["sheets"]);
-    b.sheets.forEach((s, i) => {
-      if (s.shows !== null && !isTeachers(b.title)) c.addIssue({ code: "custom", path: ["sheets", i, "shows"], message: "only a teacher's book shows student's pages" });
-      once(s.key.map((k) => `${normalizeLabel(k.exercise)}/${normalizeLabel(k.item)}`), "item", ["sheets", i, "key"]);
-    });
+    b.sheets.forEach((s, i) => once(s.key.map((k) => `${normalizeLabel(k.exercise)}/${normalizeLabel(k.item)}`), "item", ["sheets", i, "key"]));
   });
 
 /** `teachers`: pages whose key a teacher gave or corrected, which stays. */

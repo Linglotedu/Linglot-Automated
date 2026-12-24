@@ -289,7 +289,9 @@ describe("answer-keys: fixing a stored key", () => {
 
 describe("answer-keys: only the books of one's own classes", () => {
   it("a GV cannot add or change the key of a book only another class uses; the BQL can", async () => {
-    const t = await start("auto", { "answer-keys.books": { "B2.2": "Prepare 7", "B2.3": "Prepare 8" } });
+    const t = await start();
+    books(t).set("B2.2", "Prepare 7", GV);
+    books(t).set("B2.3", "Prepare 8", GV2);
     asks(t, "đáp án trang 24 sách Prepare 7 bài 1: 1 went, 2 saw", "key.add", { page: 24, book: "Prepare 7", exercise: "1", items: "1 went, 2 saw" });
     asks(t, "trang 24 sách Prepare 7 bài 1 câu 1 là gone", "key.fix", { page: 24, book: "Prepare 7", exercise: "1", item: "1", change: "answers", answer: "gone" });
     asks(t, "đáp án trang 24 sách Prepare 7 bài 1: 1 gone, 2 seen", "key.add", { page: 24, book: "Prepare 7", exercise: "1", items: "1 gone, 2 seen" });
@@ -320,15 +322,15 @@ describe("answer-keys: only the books of one's own classes", () => {
 
 const TEACHERS = "g-gv-b2-2";
 /** B2.2's confirmed teacher group and main group. */
-function groups(t: TestBot): void {
+function groups(t: TestBot, classId = "B2.2"): void {
   const d = t.bot.services.directory;
   const evidence = { source: "person" as const, detail: "test", at: t.clock.now() };
   for (const [id, kind] of [[TEACHERS, "teachers"], ["g-chinh-b2-2", "main"]] as const) {
     d.upsertGroup({ zaloId: id, name: id, memberCount: 5 });
-    d.classifyGroup(id, { kind, classId: "B2.2", confidence: 1, evidence });
+    d.classifyGroup(id, { kind, classId, confidence: 1, evidence });
   }
 }
-const tasks = (t: TestBot): string[] => new TeacherTasks({ db: t.bot.services.db, clock: t.clock }).openTasks("B2.2").map((x) => x.text.vi);
+const tasks = (t: TestBot, classId = "B2.2"): string[] => new TeacherTasks({ db: t.bot.services.db, clock: t.clock }).openTasks(classId).map((x) => x.text.vi);
 /** Minutes on the test clock, each with real time for the job that reads sheets. */
 async function minutes(t: TestBot, n: number): Promise<void> {
   const busy = (t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx).pack.busy;
@@ -373,20 +375,23 @@ describe("answer-keys: asking for what is missing", () => {
     expect(tasks(t)).toEqual([]);
   });
 
-  it("asks which book a class uses, and stores the answer at once", async () => {
+  it("asks which book a class uses when its level has none, and stores the answer at once", async () => {
     const t = await start("auto", {});
-    groups(t);
-    asks(t, "lớp B2.2 dùng sách Prepare 6", "key.book", { classId: "B2.2", book: "Prepare 6" });
-    await bus(t).emit("key.missing", { classId: "B2.2" });
+    (t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx).pack.classes.upsert("IE8", { gvId: GV }, "test");
+    t.bot.services.directory.grantRole(GV, "gv", { classId: "IE8" });
+    groups(t, "IE8");
+    asks(t, "lớp IE8 dùng sách Mindset", "key.book", { classId: "IE8", book: "Mindset" });
+    for (const classId of ["B2.2", "IE8"]) await bus(t).emit("key.missing", { classId });
     await t.run(60_000);
     await t.flush();
-    expect(textsTo(t, TEACHERS).join("\n")).toContain("Em chưa biết lớp B2.2 đang dùng sách Workbook nào");
-    await t.say(TEACHERS, GV, "lớp B2.2 dùng sách Prepare 6", { mentions: ["fake-account"] });
+    expect(textsTo(t, TEACHERS)).toEqual([expect.stringContaining("Em chưa biết lớp IE8 đang dùng sách Workbook nào")]);
+    expect(tasks(t, "IE8")).toHaveLength(1);
+    await t.say(TEACHERS, GV, "lớp IE8 dùng sách Mindset", { mentions: ["fake-account"] });
     await t.flush();
-    expect(textsTo(t, TEACHERS).join("\n")).toContain("Đã ghi: lớp B2.2 dùng sách Prepare 6");
-    expect(new ClassBooks({ db: t.bot.services.db, clock: t.clock, configured: () => ({}) }).of("B2.2")).toBe("Prepare 6");
+    expect(textsTo(t, TEACHERS).join("\n")).toContain("Đã ghi: lớp IE8 dùng sách Mindset");
+    expect(books(t).of("IE8")).toBe("Mindset");
     await t.run(60_000);
-    expect(tasks(t)).toEqual([]);
+    expect(tasks(t, "IE8")).toEqual([]);
   });
 });
 

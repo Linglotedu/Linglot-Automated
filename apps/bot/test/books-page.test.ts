@@ -40,7 +40,7 @@ it("takes a book in, shows its pages and classes, and changes and deletes it", a
   for (const c of ["B2.2", "B2.3"]) db.prepare("INSERT INTO p_linglot_classes (id, level, updated_at) VALUES (?, 'B2', '2026-12-01')").run(c);
   const folder = join(tb.dir, "prepared");
   mkdirSync(folder);
-  const sheet = (page: number, key: unknown[] = []): unknown => ({ pages: [page], unit: null, shows: null, answers: null, answerUnits: [], tasks: "", key });
+  const sheet = (page: number, key: unknown[] = []): unknown => ({ pages: [page], tasks: "", key });
   writeFileSync(join(folder, "book.json"), JSON.stringify({ bookId: "Prepare 5", title: "Workbook Prepare 5", answersFrom: "Teacher's Book Prepare 5", sheets: [sheet(36, [{ exercise: "1", item: "1", answers: ["went"] }]), sheet(37)] }));
   for (const n of [1, 2]) writeFileSync(join(folder, `000${n}.jpg`), "ảnh");
   const said: string[] = [];
@@ -52,8 +52,14 @@ it("takes a book in, shows its pages and classes, and changes and deletes it", a
   expect(said.at(-1)).toBe("✓ Đã thêm Workbook Prepare 5: 2 ảnh, 2 trang có số, 1 trang có đáp án.");
   expect(await get()).toContain("2 trang (36–37)");
   expect(await get()).toContain("1.1 went");
+  // A class is on its level's book until one is chosen for it, and again when the choice is taken back.
+  const usual = (page: string): number => page.split('<option value="">Theo trình độ: Prepare 6</option>').length - 1;
+  expect(usual(await get())).toBe(2);
   await post("lop", { lop: "B2.2", sach: "Prepare 5", nonce: "c0" });
+  await post("lop", { lop: "B2.3", sach: "Prepare 5", nonce: "c1" });
+  await post("lop", { lop: "B2.3", sach: "", nonce: "c2" });
   expect([bookOf("B2.2"), bookOf("B2.3")]).toEqual(["Prepare 5", undefined]);
+  expect((await get()).split('<option value="Prepare 5" selected>')).toHaveLength(2);
 
   const { id } = db.prepare("SELECT id FROM p_linglot_library").get() as { id: string };
   expect(await get(`/sach?xem=${id}&trang=36`)).toContain(`trang?id=${id}&amp;trang=36`);
@@ -61,13 +67,8 @@ it("takes a book in, shows its pages and classes, and changes and deletes it", a
   expect([picture.status, picture.headers.get("content-type")]).toEqual([200, "image/jpeg"]);
   expect((await fetch(at(`/sach/trang?id=../..&trang=37`), { headers: { cookie } })).status).toBe(404);
 
-  await post("sua", { id, ten: "Prepare 5 Workbook", lop: "B2.3" });
+  await post("sua", { id, ten: "Prepare 5 Workbook" });
   expect(await get()).toContain("Prepare 5 Workbook");
-  expect([bookOf("B2.2"), bookOf("B2.3")]).toEqual([undefined, "Prepare 5"]);
-  await post("lop", { lop: "B2.2", sach: "Prepare 5", nonce: "c1" });
-  await post("lop", { lop: "B2.3", sach: "", nonce: "c2" });
-  expect([bookOf("B2.2"), bookOf("B2.3")]).toEqual(["Prepare 5", undefined]);
-  expect(await get()).toContain('<option value="Prepare 5" selected>');
   await post("xoa", { id });
   expect(await get()).toContain("Prepare 5 Workbook");
   await post("xoa", { id, chac: "yes", nonce: "again" });

@@ -104,7 +104,7 @@ Mở địa chỉ web Tri gửi, đăng nhập bằng e-mail, rồi nhập mật
 - **Trạng thái**: việc cần xử lý, việc đang chờ duyệt, nút **Dừng gửi**.
 - **Zalo**: kết nối và đăng nhập lại; ô gửi một tin với tên Vinh cho ban quản lý, GV LINGLOT ONLINE hoặc nhóm thử nghiệm.
 - **Tính năng**: mỗi việc có bốn mức: **tắt**, **nháp** (chỉ soạn để xem), **cần duyệt**, **tự động**. Bot không tự đổi mức.
-- **Sách**: chọn lớp dùng sách nào, xem sách và đáp án đã có. Sách mới thì gửi cho Tri.
+- **Sách**: lớp dùng sách thường của trình độ; lớp dùng sách khác thì chọn ở đây. Xem sách và đáp án đã có. Sách mới thì gửi cho Tri.
 - **Sổ tay**: vấn đề và đề nghị (bấm “Cho Vinh làm theo” để duyệt), câu Vinh đang chờ trả lời, điều Vinh nhớ.
 - **Cài đặt**: khoá, nhóm, người và vai trò, ngôn ngữ tin nhắn. Đổi giờ hay con số: **Nâng cao**, **Sửa cài đặt**, sửa ô rồi bấm **Lưu** ở dòng đó. Giới hạn gửi tin cần gõ thêm `THAY DOI`. Dòng "Chỉ xem" thì nhờ Tri.
 - **Bảo trì**: bản đang chạy, sao lưu, báo lỗi cho Tri, công việc bị tạm dừng. **Khôi phục** thay toàn bộ dữ liệu bằng bản cũ: chỉ làm khi Tri bảo.

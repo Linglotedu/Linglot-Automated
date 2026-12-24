@@ -213,9 +213,9 @@ type BookPick = { ok: true; bookId: string } | { ok: false; why: "unknown"; name
 
 /**
  * The book a command means. A named book is matched (accents, case and spaces ignored) to a book the centre already uses
- * (the setting `answer-keys.books`, the books GVs named for their classes, the books with a key); a class or level code
- * ("B2.2", "B2") stands for that class's book. Never a new book from a typo: an unknown name beside known books is asked about;
- * the very first book of a centre is taken as named. Without a name: the book of the person's classes, when they share one.
+ * (the levels' books, those chosen for a class, those with a key); a class or level code ("B2.2", "B2") stands for that class's
+ * book. Never a new book from a typo: an unknown name is asked about. Without a name: the book of the person's classes, when they
+ * share one.
  */
 export function pickBook(ctx: Ctx, named: string | undefined, by: string): BookPick {
   const known = [...new Set([...ctx.pack.books.known(), ...ctx.pack.keys.bookIds()])].sort();
@@ -227,7 +227,6 @@ export function pickBook(ctx: Ctx, named: string | undefined, by: string): BookP
     if (byCode) return { ok: true, bookId: byCode };
     const code = normalClassId(named);
     if (isPossibleClass(code) || (LEVELS as readonly string[]).includes(code)) return { ok: false, why: "class", classId: code };
-    if (known.length === 0) return { ok: true, bookId: named.trim() };
     return { ok: false, why: "unknown", named: named.trim(), known };
   }
   const mine = [...new Set(classesOf(ctx, by).map((c) => ctx.pack.books.of(c)).filter((b): b is string => b !== undefined))].sort();
@@ -243,7 +242,7 @@ export function bookProblem(p: Exclude<BookPick, { ok: true }>): ActionResult {
   if (p.why === "class") return notDone({ vi: `Lớp ${p.classId} dùng sách nào ạ?`, en: `Which book does ${p.classId} use?` }, { why: "chưa ai nói lớp này dùng sách nào", need: "tên sách của lớp (key.book)", facts: { classId: p.classId } });
   if (p.why === "unknown") {
     return notDone(
-      { vi: `Sách “${p.named}” {{me}} chưa gặp, các lớp đang dùng ${p.known.join(", ")}. Đây là sách mới của lớp nào ạ?`, en: `I have not seen the book “${p.named}”; the classes use ${p.known.join(", ")}. Which class has it as a new book?` },
+      { vi: `Sách “${p.named}” {{me}} chưa gặp, {{me}} mới biết ${p.known.join(", ")}. Đây là sách mới của lớp nào ạ?`, en: `I have not seen the book “${p.named}”; I know ${p.known.join(", ")}. Which class has it as a new book?` },
       { why: "chưa lớp nào dùng sách này", need: "tên sách đúng, hoặc lớp nào dùng sách mới này (key.book)", facts: { known: p.known } },
     );
   }

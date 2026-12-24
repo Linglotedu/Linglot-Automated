@@ -5,7 +5,7 @@ import { biMessage, defineAction, type ActionResult } from "@linglot/core";
 import { byOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { staffTool } from "../../src/coping.js";
-import { FEATURE_ID, type Ctx } from "./engine.js";
+import { FEATURE_ID } from "./engine.js";
 
 /**
  * The centre's books as people see them: which ones there are, and which class works from which. A book comes in only by hand
@@ -17,8 +17,8 @@ const listAction = staffTool(defineAction({
   id: "book.list",
   feature: FEATURE_ID,
   description: {
-    vi: "Xem {{me}} đang có những quyển sách nào của trung tâm để chấm bài. Sách mới hay cả quyển đáp án thì {{me}} không nhận: họ gửi cho Trí, Trí chuẩn bị xong là {{me}} có.",
-    en: "Which of the centre's books I have for marking. I do not take a new book or a whole answer book: they go to Trí, and I have them once Trí has prepared them.",
+    vi: "Xem {{me}} đang có những quyển sách nào của trung tâm để chấm bài, và lớp nào dùng sách nào. Sách mới hay cả quyển đáp án thì {{me}} không nhận: họ gửi cho Trí, Trí chuẩn bị xong là {{me}} có.",
+    en: "Which of the centre's books I have for marking, and which class uses which. I do not take a new book or a whole answer book: they go to Trí, and I have them once Trí has prepared them.",
   },
   examples: [{ vi: "em đang có sách nào rồi", en: "which books do you have" }, { vi: "sách mới của lớp B1.7 thì gửi cho ai", en: "who do I send the new book of B1.7 to" }],
   readOnly: true,
@@ -27,12 +27,12 @@ const listAction = staffTool(defineAction({
   permission: [...PEOPLE],
   idempotencyKey: () => randomUUID(),
   run(actx): Promise<ActionResult> {
-    const lib = needCtx(actx).pack.library;
+    const { library: lib, books, classes } = needCtx(actx).pack;
     const ready = lib.ready().map((b) => `${b.title} (${lib.pageCount(b.id)} trang)`);
     const have = ready.length === 0 ? { vi: "{{Me}} chưa có quyển nào ạ.", en: "I have no book yet." } : { vi: `{{Me}} đang có: ${ready.join(", ")}.`, en: `I have: ${ready.join(", ")}.` };
     return Promise.resolve({
       ...biMessage({ vi: `${have.vi} Sách mới thì {{you}} gửi cho Trí, chuẩn bị xong là {{me}} có.`, en: `${have.en} A new book goes to Trí; I have it once it is prepared.` }),
-      data: { ok: true, ready, newBooks: "gửi cho Trí, em không nhận" },
+      data: { ok: true, ready, classes: Object.fromEntries(classes.list({ status: "active" }).map((c) => [c.id, books.of(c.id) ?? "chưa biết"])), newBooks: "gửi cho Trí, em không nhận" },
     });
   },
 }));
@@ -41,38 +41,24 @@ const listAction = staffTool(defineAction({
 
 const MANAGEMENT = ["role:bql", "role:admin"] as const;
 const nonce = z.string().min(1).max(64);
-const title = z.string().trim().min(1).max(120);
-const classIds = z.array(zSaidClass).max(100);
 
-/** The ticked classes work from this book; one that did and is not ticked any more has none. */
-function setClasses(ctx: Ctx, bookId: string, wanted: readonly string[], by: string): void {
-  const { books } = ctx.pack;
-  for (const { id } of ctx.db.prepare("SELECT id FROM p_linglot_classes").all() as { id: string }[]) {
-    if (wanted.includes(id)) {
-      if (books.of(id) !== bookId) books.set(id, bookId, by);
-    } else if (books.of(id) === bookId) books.clear(id);
-  }
-}
-
-const changeAction = defineAction({
-  id: "book.change",
+const renameAction = defineAction({
+  id: "book.rename",
   feature: FEATURE_ID,
   internal: true,
-  args: z.object({ id: z.uuid(), title, classIds, nonce }),
+  args: z.object({ id: z.uuid(), title: z.string().trim().min(1).max(120), nonce }),
   permission: [...MANAGEMENT],
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   run(actx, a): Promise<ActionResult> {
-    const ctx = needCtx(actx);
-    const book = ctx.pack.library.get(a.id);
-    if (book === undefined) return Promise.resolve({ data: { ok: false } });
-    ctx.pack.library.rename(a.id, a.title);
-    setClasses(ctx, book.bookId, a.classIds, byOf(actx.requester));
+    const { library } = needCtx(actx).pack;
+    if (library.get(a.id) === undefined) return Promise.resolve({ data: { ok: false } });
+    library.rename(a.id, a.title);
     return Promise.resolve({ data: { ok: true } });
   },
 });
 
-/** One class's book, picked on the page; empty: none. False when a setting names another book for the class, which wins. */
+/** One class's book, picked on the page; empty: that of its level. */
 const assignAction = defineAction({
   id: "book.assign",
   feature: FEATURE_ID,
@@ -85,7 +71,7 @@ const assignAction = defineAction({
     const { books } = needCtx(actx).pack;
     if (a.bookId === "") books.clear(a.classId);
     else books.set(a.classId, a.bookId, byOf(actx.requester));
-    return Promise.resolve({ data: { ok: (books.of(a.classId) ?? "") === a.bookId } });
+    return Promise.resolve({ data: { ok: true } });
   },
 });
 
@@ -106,4 +92,4 @@ const removeAction = defineAction({
   },
 });
 
-export const libraryActions = [listAction, changeAction, assignAction, removeAction];
+export const libraryActions = [listAction, renameAction, assignAction, removeAction];

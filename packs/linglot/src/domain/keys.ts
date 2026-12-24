@@ -253,10 +253,7 @@ export class AnswerKeyStore {
   }
 }
 
-/**
- * The book each class works from. The setting `answer-keys.books` (keys: a class id or a level such as "B2") names it;
- * a class's own entry in the setting comes first, then the book a GV named for the class (`set`), then its level's entry.
- */
+/** The book each class works from: the one chosen for it (in chat, or on the dashboard's page "Sách"), else its level's (the setting `answer-keys.books`). */
 export class ClassBooks {
   private readonly db: Db;
   private readonly clock: Pick<Clock, "now">;
@@ -268,26 +265,19 @@ export class ClassBooks {
     this.configured = o.configured;
   }
 
-  /** The class's book id; undefined when nobody said (then the GV is asked once). */
-  of(classId: string): string | undefined {
-    const conf = this.configured();
-    const own = conf[classId]?.trim();
-    if (own) return own;
-    const r = this.db.prepare("SELECT book_id FROM p_linglot_class_books WHERE class_id = ?").get(classId) as { book_id: string } | undefined;
-    if (r) return r.book_id;
-    const level = levelOf(classId);
-    const byLevel = level === undefined ? undefined : conf[level]?.trim();
-    return byLevel === "" ? undefined : byLevel;
+  /** The book of a class, or of a level by its own code ("B2"). Undefined for a level without one (IELTS) until somebody names it: the teachers are asked once. */
+  of(code: string): string | undefined {
+    const own = this.db.prepare("SELECT book_id FROM p_linglot_class_books WHERE class_id = ?").get(code) as { book_id: string } | undefined;
+    return own?.book_id ?? this.configured()[levelOf(code) ?? code];
   }
 
-  /** Every book id named anywhere: the setting's values and the books GVs named for their classes. */
+  /** Every book a class may be on: the levels' and those chosen for a class. */
   known(): string[] {
-    const named = (this.db.prepare("SELECT DISTINCT book_id FROM p_linglot_class_books").all() as { book_id: string }[]).map((r) => r.book_id);
-    const conf = Object.values(this.configured()).map((b) => b.trim()).filter((b) => b !== "");
-    return [...new Set([...conf, ...named])].sort();
+    const own = this.db.prepare("SELECT DISTINCT book_id FROM p_linglot_class_books").all() as { book_id: string }[];
+    return [...new Set([...Object.values(this.configured()), ...own.map((r) => r.book_id)])].sort();
   }
 
-  /** The class works from no named book any more. */
+  /** The class is on its level's book again. */
   clear(classId: string): void {
     this.db.prepare("DELETE FROM p_linglot_class_books WHERE class_id = ?").run(classId);
   }

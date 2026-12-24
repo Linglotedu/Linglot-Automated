@@ -224,11 +224,11 @@ results-import:
     maxPasteChars: "Giới hạn an toàn: tối đa 30000 ký tự bảng dán"
 
 answer-keys:
-  books: {}
+  books: { A2: Prepare 2, B1: Prepare 4, B2: Prepare 6, C1: Prepare 8 }
   photoMinutes: 10
   maxFilePages: 10
   _source:
-    books: "Thiết kế §5.1: đáp án lưu theo sách và trang, dùng chung cho mọi lớp học cùng sách; trống cho đến khi BQL ghi sách của lớp"
+    books: "Tri, 25/12/2026: B1 thường dùng Prepare 4, B2 Prepare 6, C1 Prepare 8; A2 theo bộ sách của trung tâm. IELTS không có sách chung"
     photoMinutes: "Kế hoạch Giai đoạn 3, Task 4: ảnh trong tin hoặc tin ngay trước câu “đáp án trang …”"
     maxFilePages: "tệp đáp án dài hơn thì không đọc: sách và cả quyển đáp án do Tri chuẩn bị"
 

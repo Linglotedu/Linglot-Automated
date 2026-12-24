@@ -2,12 +2,13 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
+import { printedKeyOf } from "../grading/printed-key.js";
 import { AnswerKeyStore } from "./keys.js";
 import { Library } from "./library.js";
 import { loadPreparedBook } from "./prepared-book.js";
 
 type Sheet = Record<string, unknown>;
-const sheet = (pages: number[], more: Sheet = {}): Sheet => ({ pages, unit: null, shows: null, answers: null, answerUnits: [], tasks: "", key: [], ...more });
+const sheet = (pages: number[], more: Sheet = {}): Sheet => ({ pages, tasks: "", key: [], ...more });
 const item = (n: number, ...answers: string[]) => ({ exercise: "1", item: String(n), answers });
 
 describe("loadPreparedBook", () => {
@@ -34,7 +35,7 @@ describe("loadPreparedBook", () => {
   const load = () => loadPreparedBook(dir, { db: t.db, clock: t.clock, dataDir: root });
 
   it("puts a book in with its pages and answers, and again in place of the copy before", async () => {
-    write([sheet([]), sheet([24], { unit: "4", tasks: "Complete the sentences.", key: [item(1, "went"), item(2, "saw", "seen")] }), sheet([25])], [1, 2, 3]);
+    write([sheet([]), sheet([24], { tasks: "Complete the sentences.", key: [item(1, "went"), item(2, "saw", "seen")] }), sheet([25])], [1, 2, 3]);
     expect(await load()).toEqual({ title: "Workbook Prepare 5", replaced: false, sheets: 3, pages: 2, keys: 1, teachers: [] });
     const [q] = library.questionPages("prepare 5", [24]);
     expect(q && [readFileSync(q.path, "utf8"), q.workbook, library.printedKey(q)?.title]).toEqual(["ảnh 2", true, "Teacher's Book Prepare 5"]);
@@ -62,9 +63,24 @@ describe("loadPreparedBook", () => {
     expect(keys.count()).toBe(1);
   });
 
+  it("keeps a student's book beside the workbook: a page of the same number with its own answers, which are no homework keys", async () => {
+    const tasks = "Match the sentences to the rules about time.";
+    write([sheet([24], { tasks, key: [item(1, "went")] })], [1]);
+    await load();
+    keys.fix(keys.forPage("Prepare 5", 24)?.id ?? "", { kind: "answers", exercise: "1", item: "1", answers: ["had gone"] }, "gv-lan");
+    write([sheet([24], { tasks, key: [item(1, "c")] }), sheet([25])], [1, 2], { title: "Student's Book Prepare 5" });
+    expect((await load()).teachers).toEqual([]);
+    const answers = (list: ReturnType<Library["questionPages"]>) => list.map((q) => [q.title, printedKeyOf({ library, keys }, q)?.items[0]?.answers]);
+    const both = [["Student's Book Prepare 5", ["c"]], ["Workbook Prepare 5", ["had gone"]]];
+    expect(answers(library.questionPages("Prepare 5", [24]))).toEqual(both);
+    expect(answers(library.pagesWithTasks("Prepare 5", tasks))).toEqual(both);
+    expect(answers(library.questionPages("Prepare 5", [25]))).toEqual([["Student's Book Prepare 5", undefined]]);
+    expect(keys.approvedPages("Prepare 5")).toEqual([24]);
+  });
+
   it("names every mistake and writes nothing", async () => {
-    write([sheet([24], { shows: 9 }), sheet([24]), sheet([25], { key: [item(1, "a"), item(1, "b")] })], [1, 2, 3]);
-    await expect(load()).rejects.toThrow(/page 24 is there twice[\s\S]*student's pages[\s\S]*item 1\/1 is there twice/u);
+    write([sheet([24]), sheet([24]), sheet([25], { key: [item(1, "a"), item(1, "b")] })], [1, 2, 3]);
+    await expect(load()).rejects.toThrow(/page 24 is there twice[\s\S]*item 1\/1 is there twice/u);
     write([sheet([24]), sheet([25])], [1]);
     await expect(load()).rejects.toThrow("0002.jpg");
     write([sheet([24])], [1], { title: "Prepare 5" });

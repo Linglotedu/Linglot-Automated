@@ -1,28 +1,18 @@
 # Improvements
 
 What to change next, in this order, and why. Nothing here is built yet. Once an item is built, its facts move to the page it
-concerns and it leaves this list. The first is decided, the rest are proposals.
+concerns and it leaves this list. All of them are proposals.
 
 The figures come from the live bot, 19 to 24/12/2026: one class, much of it testing. They show a direction, no more.
 
 | Change | What people notice |
 |---|---|
-| [The last book answers](#the-last-book-answers) (decided 24/12/2026) | Nothing; no page of a book is read by the AI any more |
 | [A record of every turn](#a-record-of-every-turn) | A wrong answer can be explained |
 | [Real conversations decide what is installed](#real-conversations-decide-what-is-installed) | He does not get worse overnight |
 | [He says only what he did](#he-says-only-what-he-did) | "Em ghi rồi" is true |
 | [One place for what he is told](#one-place-for-what-he-is-told) | What he is told is kept, and in the right place |
 | [An alarm from outside](#an-alarm-from-outside) | Tri hears when Vinh is down |
 | [Fewer features](#fewer-features) | Less that can go wrong |
-
-## The last book answers
-
-**Now.** Books come [prepared by hand](server.md#adding-a-book), and the Workbooks of Prepare 2, 4, 6 and 8 have their answers. The
-Student's Book does not: 110 pages of Prepare 4's have theirs only as a picture in the Teacher's Book. When homework comes from such a
-page, the photo model reads them (prompt `book-key`).
-
-**Change.** Those answers are copied out and checked by hand, and the book is loaded again. Then `book-key` goes, with the code
-that looks for the right picture (`packs/linglot/src/grading/printed-key.ts`).
 
 ## A record of every turn
 

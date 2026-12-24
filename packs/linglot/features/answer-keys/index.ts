@@ -39,7 +39,7 @@ export const answerKeys = defineFeature({
     fields: {
       photoMinutes: { labelVi: "Sau khi gửi ảnh bao nhiêu phút thì câu “đáp án trang …” vẫn đọc ảnh đó", labelEn: "Minutes after a photo that “answer key page …” still reads it", edit: "page" },
       maxFilePages: { labelVi: "Tệp đáp án dài tới bao nhiêu trang thì Vinh đọc (dài hơn thì không đọc)", labelEn: "Longest key file Vinh reads, in pages (a longer one is not read)", edit: "page" },
-      books: { labelVi: "Sách của từng lớp hoặc trình độ (mã lớp hoặc trình độ → tên sách)", labelEn: "Book of each class or level (class or level code → book name)", edit: "readonly" },
+      books: { labelVi: "Sách của từng trình độ (lớp dùng sách khác thì chọn ở trang “Sách”)", labelEn: "Book of each level (choose the book of a class on another one on the page “Books”)", edit: "readonly" },
     },
   },
   actions: answerKeysActions,

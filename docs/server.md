@@ -45,9 +45,10 @@ delete `/tmp/talk`, and `linglot-update` installs the version. The 03:00 update 
 
 ## Adding a book
 
-A new book is prepared by hand: a folder with `book.json` and a picture of every page, `0001.jpg`, `0002.jpg`… (what goes in it:
-`packs/linglot/src/domain/prepared-book.ts`). Loading replaces the copy kept before, uses no AI and keeps what teachers corrected. A mistake in the
-folder is named and nothing is changed. Vinh may keep running:
+A Workbook or Student's Book is prepared by hand: a folder with `book.json` and a picture of every page, `0001.jpg`, `0002.jpg`… (what
+goes in it: `packs/linglot/src/domain/prepared-book.ts`). The answers are copied into it, whichever book prints them. Loading replaces
+the copy kept before, uses no AI and keeps what teachers corrected. A mistake in the folder is named and nothing is changed. Vinh may
+keep running:
 
 ```bash
 scp -r prepare-5-workbook root@SERVER:/srv/linglot/data/

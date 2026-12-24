@@ -104,7 +104,7 @@ Open the web address Tri gives you, sign in with your e-mail, then type the dash
 - **Status**: what needs someone, what waits for approval, the **Stop sending** button.
 - **Zalo**: the connection and signing in again; a box to send one message as Vinh to the management, GV LINGLOT ONLINE or the test group.
 - **Features**: each has four levels: **off**, **drafts** (only written for you to look at), **needs approval**, **automatic**. The bot never changes a level by itself.
-- **Books**: choose which class uses which book, see the books and answers there are. A new book goes to Tri.
+- **Books**: a class is on the usual book of its level; choose another one for it here. See the books and answers there are. A new book goes to Tri.
 - **Notebook**: problems and wishes (press “Let Vinh follow it” to approve one), Vinh's open questions, what he remembers.
 - **Settings**: keys, groups, people and roles, message languages. To change a time or a number: **Advanced**, **Change settings**, edit the box, then press **Save** on that row. Sending limits also need the word `CHANGE`. Rows marked "View only" are Tri's.
 - **Maintenance**: the running version, backups, reporting a problem to Tri, paused jobs. **Restore** replaces all data with an older copy: only when Tri says so.

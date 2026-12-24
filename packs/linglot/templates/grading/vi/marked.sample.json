@@ -27,6 +27,10 @@
   },
   "hasUnknown": false,
   "unknown": 0,
+  "book": {
+    "vi": "Prepare 4",
+    "en": "Prepare 4"
+  },
   "hasLost": true,
   "lost": 1,
   "hasSolved": true,

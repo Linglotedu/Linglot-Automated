@@ -247,7 +247,6 @@ function sheetPolicyOf(platform: Platform, classId: string): SheetPolicy {
   }
 }
 
-/** The setting `answer-keys.books` (class id or level → book id); empty while the answer-keys feature is not loaded. */
 /** False while the hand-marked feature is off (or not loaded): grading then marks every student's work. */
 function handMarkedOn(platform: Platform): boolean {
   try {
@@ -257,11 +256,10 @@ function handMarkedOn(platform: Platform): boolean {
   }
 }
 
-function configuredBooks(platform: Platform): Record<string, string> {
+/** The book of each level (the setting `answer-keys.books`); none while the answer-keys feature is not loaded. */
+function levelBooks(platform: Platform): Record<string, string> {
   try {
-    const v = platform.settings.effective<{ books?: unknown }>("answer-keys").books;
-    if (v === null || typeof v !== "object") return {};
-    return Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string"));
+    return platform.settings.effective<{ books: Record<string, string> }>("answer-keys").books;
   } catch {
     return {};
   }
@@ -344,7 +342,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     tests: new TestCycles({ db: platform.db, clock: platform.clock, classes, calendar, scores, students }),
     keys: new AnswerKeyStore({ db: platform.db, clock: platform.clock, emit }),
     solved: new SolvedKeys({ db: platform.db, clock: platform.clock, emit }),
-    books: new ClassBooks({ db: platform.db, clock: platform.clock, configured: () => configuredBooks(platform) }),
+    books: new ClassBooks({ db: platform.db, clock: platform.clock, configured: () => levelBooks(platform) }),
     gradings,
     accuracy: new GradingAccuracy({ db: platform.db, clock: platform.clock, gradings }),
     teacherTasks: new TeacherTasks({ db: platform.db, clock: platform.clock }),

@@ -23,13 +23,14 @@ Quy định: BS-1 (Workbook, Đáp án), Điều 11.3, 14.3.
 - **Sách mới và cả quyển đáp án thì gửi cho Tri**, không gửi cho Vinh: Tri chuẩn bị, kiểm tra rồi [nạp](../server.md#adding-a-book).
   Gửi cho Vinh thì Vinh chỉ nói vậy, không mở: tệp đáp án quá 10 trang, tệp khác quá 40 trang.
 - Trang có đáp án trong sách đã nạp thì dùng luôn, không hỏi.
-- Trang **Sách** (`/sach`) trên Bảng điều khiển: chọn sách cho lớp, xem đáp án.
+- Lớp mới dùng sách của trình độ (`books`). Lớp dùng sách khác: nói như trên, hoặc chọn ở trang **Sách** (`/sach`) trên Bảng điều
+  khiển. Trình độ không có sách chung (IELTS): hỏi nhóm giáo viên một lần.
 - Ảnh mờ, lệch số trang: hỏi lại, không lưu.
 
 ## Cài đặt
 
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
-| `books` | trống | Sách theo lớp hoặc trình độ (chỉ xem); đã ghi ở đây thì không đổi được bằng lời |
+| `books` | A2: Prepare 2, B1: Prepare 4, B2: Prepare 6, C1: Prepare 8 | Sách của từng trình độ (chỉ xem) |
 | `photoMinutes` | 10 | Ảnh gửi trước câu "đáp án …" bao lâu vẫn đọc |
 | `maxFilePages` | 10 | Số trang tối đa của một tệp đáp án |

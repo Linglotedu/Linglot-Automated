@@ -8,7 +8,7 @@ Quy định: BS-1 (Workbook), Điều 11.3, 14.3.
 ## Khi nào chạy
 
 - 30 phút sau việc cuối (ảnh, đáp án, câu em trả lời): gửi nhóm giáo viên, ghi điểm.
-- Chữ không đọc được: hỏi em (tối đa 3 câu) hoặc nhờ chụp lại; 12 giờ không trả lời thì để dấu **?**, không tính.
+- Chữ không đọc được: hỏi em (tối đa 3 câu, chỉ câu mà em trả lời là biết đúng hay sai) hoặc nhờ chụp lại; 12 giờ không trả lời thì để dấu **?**, không tính.
 - Sau 2 giờ chưa thấy thầy cô gửi vào nhóm riêng: nhắc một lần (không nhắc 22:30–07:00).
 
 ## Lệnh
@@ -23,14 +23,14 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 ## Lưu ý
 
 - Chỉ chấm bài được giao; nộp sau khi tuần chốt thì không, trừ khi thầy cô tính.
-- Kế hoạch không ghi trang vẫn chấm được: Vinh tìm xem ảnh là trang nào trong Workbook của lớp, nhờ số trang, đề bài in trên trang và so với ảnh trang sách.
+- Kế hoạch không ghi trang vẫn chấm được: Vinh tìm xem ảnh là trang nào trong Workbook của lớp, nhờ số trang, đề bài in trên trang và so với ảnh trang sách. Không thấy thì hỏi thầy cô lớp có dùng sách khác không.
 - AI chỉ đọc chữ, máy tính điểm thang 10. Bài nào bạn có làm cũng được cắt riêng, phóng to đọc lần hai rồi mới chấm; chữ bạn đã gạch bỏ không tính. Không chấm bài viết, bài tóm tắt.
 - Bài không thấy bạn làm trong ảnh thì không tính điểm và hỏi thầy cô có giao không. Trang chỉ có bài đọc thì bỏ qua.
 - Sách của lớp chưa có đáp án nào: bài được giữ lại, báo cho Tri, [nạp sách](../server.md#adding-a-book) xong là chấm.
 - Đáp án sửa thì chấm lại; bài thầy cô đã sửa tay hoặc đã chuyển giữ nguyên.
 - Không có đáp án (thầy cô xác nhận): tự giải từ phần in và nói rõ.
 - Gia đình chỉ nghe điểm sau khi thầy cô đã chuyển bài.
-- **Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 10 trang): không ghi điểm, chạy cả khi ở nháp. Thiếu đề thì dùng sách đang giữ, không được thì hỏi.
+- **Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 10 trang): không ghi điểm, chạy cả khi ở nháp. Thiếu đề hay đáp án thì dùng Workbook, Student's Book đang giữ; không có thì tự giải và nói rõ, hoặc hỏi. Bài nào để trống cả thì không tính và nói rõ.
 - Hết ngân sách AI chấm bài: bài chờ, báo ban quản lý.
 - AI lỗi khi thầy cô gửi ảnh vào nhóm riêng: coi mọi bài đang chờ của em là đã chuyển.
 - Bài gửi lúc tính năng tắt không được chấm bù.

@@ -1,80 +1,34 @@
-import { z } from "zod";
-import type { FeatureCtx } from "@linglot/core";
 import type { PrintedKey, QuestionPage } from "../domain/library.js";
 import { BY_BOOK } from "../domain/keys.js";
-import { distinctExercises, normalizeLabel, type ExtractedAnswer, type KeyItem } from "../domain/scoring.js";
+import { normalizeLabel, type ExtractedAnswer, type KeyItem } from "../domain/scoring.js";
 import type { LinglotServices } from "../services.js";
 
-/**
- * The answers the centre's own books print for a page: a teacher's book with the workbook's key at the back and the student's book
- * answers beside its pages. Copied once per page (`book-key.v1.md`) and kept; for a workbook page they become its answer key.
- */
-type Ctx = FeatureCtx<LinglotServices>;
-
-const PROMPT = "book-key";
-
-const keySchema = z.object({
-  exercises: z
-    .array(z.object({ exercise: z.string().min(1).max(40), items: z.array(z.object({ item: z.string().min(1).max(20), answers: z.array(z.string().max(400)).max(12).default([]), open: z.boolean().optional() })).max(80) }))
-    .max(40)
-    .default([]),
-});
-
-function itemsOf(exercises: z.infer<typeof keySchema>["exercises"]): KeyItem[] {
-  const out = new Map<string, KeyItem>();
-  for (const ex of distinctExercises(exercises)) {
-    for (const it of ex.items) {
-      const [exercise, item] = [normalizeLabel(ex.exercise), normalizeLabel(it.item)];
-      const answers = [...new Set(it.answers.map((a) => a.normalize("NFC").trim()).filter((a) => a !== ""))];
-      const label = `${exercise}\u0000${item}`;
-      if (exercise === "" || item === "" || answers.length === 0 || out.has(label)) continue;
-      out.set(label, { exercise, item, answers, ...(it.open === true ? { open: true } : {}) });
-    }
-  }
-  return [...out.values()];
-}
-
-/** The printed answers of this page; undefined when the books have none for it. A teacher's correction of it comes first. Throws what the AI client throws. */
-export async function printedKeyOf(ctx: Ctx, q: QuestionPage, feature: string): Promise<PrintedKey | undefined> {
-  const { library, keys } = ctx.pack;
-  let key = library.printedKey(q);
-  if (key === undefined) {
-    const sheets = library.answerSheets(q);
-    const [first] = sheets;
-    if (first === undefined) return undefined;
-    const list = sheets.map((s, i) => `${i + 2}: ${s.title}`).join("; ");
-    const got = await ctx.ai.extract(
-      keySchema,
-      { images: [q.path, ...sheets.map((s) => s.path)], system: `Chép đáp án in trong sách cho trang này / copy the printed answers of this page. Ảnh / picture 1: ${q.shown ? "Student's Book" : q.title}, trang / page ${q.page}. Trang đáp án / answer pages: ${list}.` },
-      { tier: "vision", feature, prompt: PROMPT, maxTokens: 8192, timeoutMs: 120_000, effort: "low" },
-    );
-    key = { items: itemsOf(got.exercises), title: first.title };
-    library.keepPrintedKey(q, key);
-  }
-  if (!q.workbook) return key.items.length > 0 ? key : undefined;
-  const had = keys.forPage(q.bookId, q.page);
-  if (had !== undefined) return { items: had.items, title: key.title };
-  if (key.items.length === 0) return undefined;
-  keys.approve(keys.draft({ bookId: q.bookId, page: q.page, items: key.items, by: BY_BOOK }).id, BY_BOOK);
-  return key;
+/** The answers of a page of the centre's books, loaded with the book (`domain/prepared-book.ts`): for a workbook page as its teachers corrected them. */
+export function printedKeyOf({ library, keys }: Pick<LinglotServices, "library" | "keys">, q: QuestionPage): PrintedKey | undefined {
+  const printed = library.printedKey(q);
+  const own = q.workbook ? keys.forPage(q.bookId, q.page) : undefined;
+  return own === undefined ? printed : { items: own.items, title: printed?.title ?? q.title };
 }
 
 /** The key was copied from a kept book and no teacher has touched it. */
 export const isPrinted = (k: { approvedBy?: string }): boolean => k.approvedBy === BY_BOOK;
 
 /**
- * The key's items for the answers read on a piece of work, under the labels of the work. The heading may be written on one side only
- * ("Vocabulary 1" and "1"): the number is enough when one exercise alone has it.
+ * The key's items for the answers read on a piece of work, under the labels of the work. One side may have less of the heading ("1" or
+ * "Grammar 8" for "Unit 1 Grammar 8"): that is enough when it fits one exercise alone, of those no other label names in full (beside
+ * "Vocabulary 1", a bare "1" is the other one).
  */
 export function alignKey(items: readonly KeyItem[], answers: readonly Pick<ExtractedAnswer, "exercise" | "item">[]): KeyItem[] {
   const tight = (s: string): string => normalizeLabel(s).replace(/\s+/gu, "");
   const last = (s: string): string => normalizeLabel(s).split(/\s+/u).at(-1) ?? "";
   const heads = (s: string): string => normalizeLabel(s).split(/\s+/u).slice(0, -1).join(" ");
   const exercises = [...new Set(items.map((i) => i.exercise))];
+  const exact = (said: string): string | undefined => exercises.find((e) => tight(e) === tight(said));
+  const named = new Set(answers.map((a) => exact(a.exercise)));
   const exerciseOf = (said: string): string | undefined => {
-    const exact = exercises.find((e) => tight(e) === tight(said));
-    if (exact !== undefined) return exact;
-    const near = exercises.filter((e) => last(e) === last(said) && (heads(e) === "" || heads(said) === ""));
+    const same = exact(said);
+    if (same !== undefined) return same;
+    const near = exercises.filter((e) => !named.has(e) && last(e) === last(said) && (heads(e).endsWith(heads(said)) || heads(said).endsWith(heads(e))));
     return near.length === 1 ? near[0] : undefined;
   };
   const out = new Map<string, KeyItem>();

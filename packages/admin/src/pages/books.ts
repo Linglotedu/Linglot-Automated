@@ -31,14 +31,9 @@ const booksOf = (db: Db): BookRow[] =>
     (SELECT MAX(page) FROM p_linglot_library_pages p WHERE p.library_id = l.id) AS last
     FROM p_linglot_library l WHERE l.state = 'ready' ORDER BY l.title, l.at`);
 
-const classesOf = (ctx: PageCtx): { id: string; book: string | null }[] =>
-  rows(ctx.deps.bot.services.db, "SELECT c.id, b.book_id AS book FROM p_linglot_classes c LEFT JOIN p_linglot_class_books b ON b.class_id = c.id WHERE c.status = 'active' ORDER BY c.id");
-
-const classBoxes = (ctx: PageCtx, checked: (c: { id: string; book: string | null }) => boolean): Safe => {
-  const classes = classesOf(ctx);
-  if (classes.length === 0) return html`<p class="muted">${ctx.t(S.noClasses)}</p>`;
-  return html`<fieldset><legend>${ctx.t(S.classes)}</legend><div class="row">${classes.map((c) => html`<label><input type="checkbox" name="lop" value="${c.id}"${checked(c) ? " checked" : ""}> ${c.id}</label>`)}</div></fieldset>`;
-};
+/** `book`: its own; null: it is on that of its level. */
+const classesOf = (ctx: PageCtx): { id: string; level: string; book: string | null }[] =>
+  rows(ctx.deps.bot.services.db, "SELECT c.id, c.level, b.book_id AS book FROM p_linglot_classes c LEFT JOIN p_linglot_class_books b ON b.class_id = c.id WHERE c.status = 'active' ORDER BY c.id");
 
 function keysPart(ctx: PageCtx, bookId: string, all: readonly KeyRow[]): Safe | string {
   const keys = all.filter((k) => same(k.book_id, bookId));
@@ -56,8 +51,7 @@ function bookCard(ctx: PageCtx, b: BookRow, keys: readonly KeyRow[]): Safe {
 <p class="note">${formatVn(b.at, ctx.lang)}</p>
 <p><a href="${PATH}?xem=${b.id}&amp;trang=${b.first ?? 1}">${t(S.look)}</a></p>
 ${keysPart(ctx, b.book_id, keys)}
-<details><summary>${t(S.change)}</summary>${form("sua", html`<label>${t(S.title)} <input type="text" name="ten" maxlength="120" required value="${b.title}"></label>
-${classBoxes(ctx, (c) => c.book !== null && same(c.book, b.book_id))}<div class="row"><button type="submit" class="small">${t(S.save)}</button></div>`)}
+<details><summary>${t(S.change)}</summary>${form("sua", html`<label>${t(S.title)} <input type="text" name="ten" maxlength="120" required value="${b.title}"></label><div class="row"><button type="submit" class="small">${t(S.save)}</button></div>`)}
 ${form("xoa", html`<label><input type="checkbox" name="chac" value="yes" required> ${t(S.sure)}</label><div class="row"><button type="submit" class="small secondary" aria-label="${p(S.remove)}">${t(S.remove)}</button></div>`)}</details></section>`;
 }
 
@@ -66,8 +60,10 @@ function classesPart(ctx: PageCtx, books: readonly BookRow[], keys: readonly Key
   const { t, p } = ctx;
   const classes = classesOf(ctx);
   if (classes.length === 0) return html`<p class="muted">${t(S.noClasses)}</p>`;
+  const usual = ctx.deps.bot.services.settings.effective<{ books: Record<string, string> }>("answer-keys").books;
+  const byLevel = (level: string): T => (usual[level] === undefined ? S.noBook : S.byLevel(usual[level]));
   const names = [...new Map([...books.map((b) => b.book_id), ...keys.map((k) => k.book_id), ...classes.flatMap((c) => (c.book === null ? [] : [c.book]))].map((b) => [b.trim().toLowerCase(), b])).values()].sort();
-  return html`<p class="note">${t(S.byClassNote)}</p><table><tr><th>${t(S.colClass)}</th><th>${t(S.colBook)}</th></tr>${classes.map((c) => html`<tr><td>${c.id}</td><td><form method="post" action="${PATH}/lop">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="lop" value="${c.id}"><input type="hidden" name="nonce" value="${randomUUID()}"><div class="row"><select name="sach" aria-label="${p(S.colBook)} ${c.id}"><option value="">${p(S.noBook)}</option>${names.map((b) => html`<option value="${b}"${c.book !== null && same(c.book, b) ? " selected" : ""}>${b}</option>`)}</select><button type="submit" class="small">${t(S.save)}</button></div></form></td></tr>`)}</table>`;
+  return html`<p class="note">${t(S.byClassNote)}</p><table><tr><th>${t(S.colClass)}</th><th>${t(S.colBook)}</th></tr>${classes.map((c) => html`<tr><td>${c.id}</td><td><form method="post" action="${PATH}/lop">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="lop" value="${c.id}"><input type="hidden" name="nonce" value="${randomUUID()}"><div class="row"><select name="sach" aria-label="${p(S.colBook)} ${c.id}"><option value="">${p(byLevel(c.level))}</option>${names.map((b) => html`<option value="${b}"${c.book !== null && same(c.book, b) ? " selected" : ""}>${b}</option>`)}</select><button type="submit" class="small">${t(S.save)}</button></div></form></td></tr>`)}</table>`;
 }
 
 /** One page of a book, large, with the pages before and after it. */
@@ -137,7 +133,7 @@ const button = (action: string, args: (ctx: PageCtx) => Record<string, unknown> 
 export const booksRoutes: Record<string, Page> = {
   [PATH]: page,
   [`${PATH}/trang`]: picture,
-  [`${PATH}/sua`]: button("book.change", (ctx) => ({ id: ctx.form.get("id") ?? "", title: ctx.form.get("ten") ?? "", classIds: ctx.form.getAll("lop") }), S.saved),
+  [`${PATH}/sua`]: button("book.rename", (ctx) => ({ id: ctx.form.get("id") ?? "", title: ctx.form.get("ten") ?? "" }), S.saved),
   [`${PATH}/lop`]: button("book.assign", (ctx) => ({ classId: ctx.form.get("lop") ?? "", bookId: ctx.form.get("sach") ?? "" }), S.saved),
   [`${PATH}/xoa`]: button("book.remove", (ctx) => (ctx.form.get("chac") === "yes" ? { id: ctx.form.get("id") ?? "" } : undefined), S.removed),
 };

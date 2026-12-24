@@ -40,6 +40,7 @@ export function markedData(ctx: Ctx, g: Grading): Record<string, unknown> {
   const blank = [...new Set(blankExercises(g).map((b) => b.exercise))].join(", ");
   const said = g.pages.flatMap((p) => p.items).filter((i) => i.said === true);
   const unknown = g.pages.filter((p) => p.page === undefined).length;
+  const book = ctx.pack.books.of(g.classId);
   const lost = unreadPages(ctx, g.submissionId);
   return {
     name: full,
@@ -65,6 +66,7 @@ export function markedData(ctx: Ctx, g: Grading): Record<string, unknown> {
     },
     hasUnknown: unknown > 0,
     unknown,
+    book: { vi: book ?? "sách của lớp", en: book ?? "the class's book" },
     hasLost: lost > 0,
     lost,
   };

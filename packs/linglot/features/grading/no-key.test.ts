@@ -432,7 +432,7 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(pictures(m, MINH.group)[0]?.text ?? "").toContain("10 điểm");
   }, 60_000);
 
-  it("marks with the answers the teacher's book prints, for the book the work is from, and solves only the rest", async () => {
+  it("marks with the answers of the book the work is from, and solves only the rest", async () => {
     const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
     w = m;
     const { t, ctx } = m;
@@ -444,20 +444,16 @@ describe("a piece a colleague shows him in a chat", () => {
       for (const i of sheets.keys()) writeFileSync(lib.sheetPath(id, i), await pagePhoto(400 + i));
       return id;
     };
-    const wb = await keep("Workbook Prepare 5", [{ pages: [8], unit: "2" }, { pages: [9], tasks: "Read the article about shoes. Are these sentences true or false?" }]);
-    // The teacher's book shows the student's page 9 on its own page 20; the workbook's key is at its end, unit 2 going on over the page.
-    const tb = await keep("Teacher's Book Prepare 5", [
-      { pages: [20], unit: "2", shows: 9 },
-      { pages: [21], answers: "student" },
-      { pages: [22], answers: "workbook", answerUnits: ["Unit 1", "Unit 2"] },
-      { pages: [23], answers: "workbook", answerUnits: ["Unit 3"] },
-    ]);
+    const tasks = "Read the article about shoes. Are these sentences true or false?";
+    const wb = await keep("Workbook Prepare 5", [{ pages: [9], tasks }]);
+    const sb = await keep("Student's Book Prepare 5", [{ pages: [8] }, { pages: [9], tasks: "Talk about your clothes.", key: ["reading 2", "reading 3"].flatMap((exercise) => ["1", "2"].map((item) => ({ exercise, item, answers: ["T", "True"] }))) }]);
+    // A teacher's book from before: its pages are no homework.
+    await keep("Teacher's Book Prepare 5", [{ pages: [9], tasks }]);
 
     const isMatch = (i: AiInput): boolean => (i.system ?? "").includes("Which book pages");
-    const isCopy = (i: AiInput): boolean => (i.system ?? "").includes("copy the printed answers");
-    const work = [{ exercise: "2", items: ["T", "F", "shoes"].map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }];
-    t.ai.reply(isMatch, { matches: [{ book: 3, work: [1] }] })
-      .reply(isCopy, { exercises: [{ exercise: "Reading 2", items: [{ item: "1", answers: ["T", "True"] }, { item: "2", answers: ["T", "True"] }] }] })
+    const read = (exercise: string, answers: string[]) => ({ exercise, items: answers.map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) });
+    const work = [read("2", ["T", "F", "shoes"]), read("3", ["", ""])]; // exercise 3 was not begun
+    t.ai.reply(isMatch, { matches: [{ book: 2, work: [1] }] })
       .reply(isCheck, () => { throw new Error("the book is not questioned"); })
       .reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "2", items: [{ item: "1", answers: ["F"], sure: true }, { item: "3", answers: ["shoes"], sure: true }] }] }] })
       .reply(isHereRead, { pages: [{ image: 1, printed: null, tasks: ["Read the article about shoes. Are these sentences true"], exercises: work }] })
@@ -468,18 +464,15 @@ describe("a piece a colleague shows him in a chat", () => {
     await t.flush();
 
     const input = (f: (i: AiInput) => boolean) => t.ai.calls.find((c) => f(c.input))?.input;
-    expect(input(isMatch)?.images?.slice(1, 3)).toEqual([lib.sheetPath(tb, 0), lib.sheetPath(wb, 1)]);
-    // Page 9 of the workbook is of unit 2, by the page before it: its key is on both pages the unit is spread over.
-    expect(input(isCopy)?.images).toEqual([lib.sheetPath(wb, 1), lib.sheetPath(tb, 2), lib.sheetPath(tb, 3)]);
+    expect(input(isMatch)?.images?.slice(1)).toEqual([lib.sheetPath(sb, 1), lib.sheetPath(wb, 0), lib.sheetPath(sb, 0)]);
+    expect(input(isMatch)?.system).toContain("2: Student's Book Prepare 5, trang / page 9");
     expect(input(isSolve)?.system).toContain("bài / exercise 2: 3.");
     const text = sentTo(t, STAFF_GROUP).at(-1)?.text ?? "";
     expect(text).toContain("đúng 2/3 câu");
-    expect(text).toContain("theo đáp án in trong sách Teacher's Book Prepare 5");
+    expect(text).toContain("bài 3 em không thấy làm nên không tính");
+    expect(text).toContain("theo đáp án in trong sách Student's Book Prepare 5");
     expect(text).toContain("Câu nào sách không có đáp án thì em tự giải");
-    expect(ctx.pack.keys.forPage(BOOK, 9)?.items).toHaveLength(2);
-    // The student's page 9 is another page: its answers are beside it, and never become the workbook's key.
-    const [shown] = lib.questionPages(BOOK, [9]).filter((q) => q.shown);
-    expect(shown && lib.answerSheets(shown).map((s) => s.path)).toEqual([lib.sheetPath(tb, 1)]);
+    expect(ctx.pack.keys.forPage(BOOK, 9)).toBeUndefined(); // the workbook's page 9 is another page
   }, 60_000);
 
   it("takes the request from anybody in the teacher group, who need not say the class", async () => {

@@ -75,15 +75,15 @@ describe("ClassBooks", () => {
   });
   afterEach(() => t.close());
 
-  it("reads the class's setting, then the GV's answer, then the level's setting", () => {
+  it("gives a class its own book, else that of its level, and none to a level without one", () => {
     expect(books.of("B2.2")).toBeUndefined();
-    conf = { B2: "book-b2-wb" };
-    expect(books.of("B2.2")).toBe("book-b2-wb");
-    books.set("B2.2", "book-b2-new", "gv-lan");
-    expect(books.of("B2.2")).toBe("book-b2-new");
-    conf = { B2: "book-b2-wb", "B2.2": "book-b2-other" };
-    expect(books.of("B2.2")).toBe("book-b2-other");
-    expect(books.of("B2.3")).toBe("book-b2-wb");
+    conf = { B2: "Prepare 6" };
+    expect([books.of("B2.2"), books.of("B2"), books.of("IE8"), books.of("IELTS")]).toEqual(["Prepare 6", "Prepare 6", undefined, undefined]);
+    books.set("B2.2", "Mindset", "gv-lan");
+    expect([books.of("B2.2"), books.of("B2.3")]).toEqual(["Mindset", "Prepare 6"]);
+    expect(books.known()).toEqual(["Mindset", "Prepare 6"]);
+    books.clear("B2.2");
+    expect(books.of("B2.2")).toBe("Prepare 6");
     expect(() => books.set("B2.3", " ", "gv-lan")).toThrow(RangeError);
   });
 });
