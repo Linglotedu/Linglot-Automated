@@ -608,11 +608,11 @@ function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, 
 /** Nothing written there, or nothing seen of it: the photo may not show it. */
 const isBlank = (i: Graded): boolean => i.answer.trim() === "" && i.unclear !== true;
 
-/** Exercises with no answer at all on a page where others were done: not counted until a teacher says they were set. */
+/** Exercises with no answer at all on a page where others were done: not counted until a teacher says they were set, nor asked about. */
 function leaveBlankExercises(items: Graded[]): Graded[] {
   if (items.every(isBlank)) return items;
-  const blank = new Set([...new Set(items.map((i) => i.exercise))].filter((ex) => items.filter((i) => i.exercise === ex).every((i) => isBlank(i) || i.verdict === "excluded")));
-  return items.map((i) => (blank.has(i.exercise) && i.verdict === "wrong" ? { ...i, verdict: "unsure" as const } : i));
+  const blank = new Set([...new Set(items.map((i) => i.exercise))].filter((ex) => items.filter((i) => i.exercise === ex).every((i) => i.answer.trim() === "" || i.verdict === "excluded")));
+  return items.map((i) => (blank.has(i.exercise) && (i.verdict === "wrong" || i.unclear === true) ? { ...i, verdict: "unsure" as const, unclear: false } : i));
 }
 
 /** The exercises with no answer at all that were left out, for the line to the teachers. */

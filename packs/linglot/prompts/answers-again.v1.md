@@ -7,11 +7,11 @@ per item listed for it that is on the picture:
 
 - `item` as listed. It is the number printed beside that very question or gap, which you look for each time: questions and gaps often stand in
   columns or out of order. "5a" and "5b" are the first and the second gap of question 5.
-- `struck`: every word or letter there with a line through it, scribbled over or written over ("saw" in "s̶a̶w̶ seen"); null when nothing is.
+- `struck`: every word there with a line through it or scribbled over ("saw" in "s̶a̶w̶ seen"); null when nothing is.
 - `answer`: what counts of what the student put there, by hand or typed over the page: nothing of `struck` is part of it. The print is never
   an answer: a word printed after the number is the question, and an empty line beside it means the item was left blank.
   - Letter by letter, spelling mistakes too, where the letters are plain ("writen", "lettter"). Where letters are unclear or written over, the
-    reading that makes a word ("sung", never "sdng"). Words written close together are still separate words ("never shopped").
+    word still counts, in the reading that makes a word ("sung", never "sdng"). Words written close together are still separate words ("never shopped").
   - What stands above or beside a struck word takes its place. Words added above or below the line go where their mark (/ or ^) points.
   - Where one of several printed words is to be chosen: the one choice the circle, line or tick is meant for, as printed. The choices stand on
     either side of a slash: in "I haven't been / gone" they are "been" and "gone", and a line under "haven't been" means "been". Both

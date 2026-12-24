@@ -109,9 +109,11 @@ describe("scoreItems", () => {
     expect(r.score).toBe(6.7);
   });
 
-  it("keeps the second reading of unclear writing, for the question to the student", () => {
-    const r = scoreItems(keyOf(1), [{ ...read(1, "1999", 0.5), other: "1995" }], strict);
-    expect(r.items[0]).toMatchObject({ verdict: "unsure", unclear: true, answer: "1999", other: "1995" });
+  it("keeps the second reading of unclear writing, and asks the student only when one of the two is right", () => {
+    const [ask, no] = scoreItems(keyOf(2), [{ ...read(1, "ward1", 0.5), other: "word1" }, { ...read(2, "nenxpaper", 0.5), other: "nenspaper" }], strict).items;
+    expect(ask).toMatchObject({ verdict: "unsure", unclear: true, answer: "ward1", other: "word1" });
+    expect(no).toMatchObject({ verdict: "unsure", answer: "nenxpaper", other: "nenspaper" });
+    expect(no?.unclear).toBeUndefined();
   });
 
   it("matches labels written differently and keeps the box and the key's first answer", () => {

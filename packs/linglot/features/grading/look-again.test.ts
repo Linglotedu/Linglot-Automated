@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { AiInput } from "@linglot/core";
-import { CLASS, isRead, markingBot, MINH, read24, sendPhoto, until, type Marking } from "../../test/fixtures/marking-bot.js";
+import { addKey, CLASS, isRead, KEY_24, markingBot, MINH, read24, sendPhoto, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
 
 /** Every exercise that was done is read once more, enlarged, before it is marked. */
 
@@ -34,8 +34,27 @@ describe("the closer look", () => {
     expect(look?.input.system).toMatch(/exercise 1, câu \/ items 1, 2, 3, 4, 5\n.*exercise 2, câu \/ items 1, 2, 3, 4, 5$/u);
     const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
     expect(items.slice(0, 5).map((i) => [i.answer, i.verdict])).toEqual([["a1", "right"], ["a2", "right"], ["a3", "right"], ["a4", "right"], ["been", "unsure"]]);
-    expect(items[4]).toMatchObject({ unclear: true, other: "gone" });
+    // Neither "been" nor "gone" is the answer there: the student is not asked, the teacher sees "?".
+    expect(items[4]).toMatchObject({ other: "gone" });
+    expect(items.filter((i) => i.unclear === true).map((i) => i.other)).toEqual(["b3"]);
     expect(items.slice(5).map((i) => [i.answer, i.verdict, i.other])).toEqual([["b1", "right", undefined], ["gone", "wrong", undefined], ["gone", "unsure", "b3"], ["b", "wrong", undefined], ["b5", "right", undefined]]);
+  }, 60_000);
+
+  it("knows the choice a line is meant for that runs under the word beside it, and asks where a word more would make the answer right", async () => {
+    w = await markingBot({ noKey: true });
+    const [been, gone, whole] = ["been", "gone", "have you ever been"];
+    addKey(w, 24, KEY_24.map((k, i) => (i < 5 ? { ...k, answers: [i % 2 === 0 ? been : gone] } : i === 5 ? { ...k, answers: [whole] } : k)));
+    w.t.ai
+      .reply(isRead, read24({ "1/1": { answer: been }, "1/2": { answer: gone }, "1/3": { answer: gone }, "1/4": { answer: been }, "1/5": { answer: been }, "2/1": { answer: whole } }))
+      .reply(isAgain, closer(
+        [{ item: "1", answer: "haven't been" }, { item: "2", answer: gone }, { item: "3", answer: "has been" }, { item: "4", answer: "been, gone" }, { item: "5", answer: gone }],
+        [{ item: "1", answer: "have you been" }, ...[2, 3, 4, 5].map((n) => ({ item: String(n), answer: `b${n}` }))],
+      ));
+    await sendPhoto(w.t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 10);
+    const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
+    expect(items.map((i) => i.verdict)).toEqual(["right", "right", "right", "wrong", "wrong", "unsure", "right", "right", "right", "right"]);
+    expect(textsTo(w.t, MINH.group)).toEqual([expect.stringContaining("bài 2 câu 1 em viết “have you been” hay “have you ever been”?")]);
   }, 60_000);
 
   it("takes an exercise whose only answer was the print as not done, and never drops an answer it no longer finds", async () => {

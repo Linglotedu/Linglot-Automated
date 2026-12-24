@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { msgOf } from "../../src/common.js";
-import { matchesKey, normalizeLabel, oneLetterApart, type AnswerKey, type ExtractedAnswer } from "../../src/domain/scoring.js";
+import { matchesKey, normalizeAnswer, normalizeLabel, oneLetterApart, type AnswerKey, type ExtractedAnswer } from "../../src/domain/scoring.js";
 import { zoom, type Page } from "../../src/media/pages.js";
 import { around } from "./check.js";
 import { FEATURE_ID, isBudgetError, labelKey, type Ctx } from "./engine.js";
@@ -32,15 +32,38 @@ const againSchema = z.object({
     .max(MAX_EXERCISES + 2),
 });
 
+/** Where the same answers come again and again in an exercise ("been", "gone"), they are what there is to choose from. */
+function choicesOf(key: Pick<AnswerKey, "items">, exercise: string): string[] {
+  const all = key.items.filter((k) => k.exercise === exercise && k.excluded !== true && k.open !== true).map((k) => normalizeAnswer(k.answers[0] ?? ""));
+  const each = [...new Set(all)];
+  return each.length > 1 && each.length <= all.length / 2 ? each : [];
+}
+
+/** The one choice meant by a line that also runs under the word beside it ("haven't been"). Two marked choices ("A, C") stay two. */
+function meant(answer: string, choices: readonly string[]): string {
+  const held = choices.filter((c) => normalizeAnswer(answer).split(" ").includes(c));
+  return held.length === 1 && !choices.includes(normalizeAnswer(answer)) && !/[,;/]/u.test(answer) ? (held[0] as string) : answer;
+}
+
+/** One of the two readings has whole words the other has not ("have you ever bought", "have you bought"). */
+function wordsMore(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((s) => normalizeAnswer(s).split(" ")).sort((p, q) => p.length - q.length) as [string[], string[]];
+  let at = 0;
+  for (const w of y) if (w === x[at]) at++;
+  return x.length < y.length && at === x.length;
+}
+
 /**
- * What the closer look at one item says. Unless it is plain, another reading (its own, or the right answer read at `first`) is a doubt. Not
- * where only one letter tells it from the right answer: "sang" for "sung" is a letter hard to read, and the right one counts (asked, the
- * child would name it); "writen" is a letter left out, which nobody reads into a word that has it.
+ * What the closer look at one item says. Another reading (the right answer read at `first`, or its own second one) is a doubt unless this
+ * one is plain; it stays a doubt when whole words tell it from the right answer, since a word crossed out and one put right look alike. No
+ * doubt where one letter does: "sang" for "sung" is a letter hard to read, and the right one counts (asked, the child would name it);
+ * "writen" is a letter left out, which nobody reads into a word that has it.
  */
 function readingOf(i: { answer: string; confidence: number; other?: string | null | undefined }, first: string, accepted: readonly string[], unsureBelow: number): SeenAgain {
   const right = (s: string): boolean => matchesKey(s, accepted, { strictSpelling: true });
-  const [answer, other] = [i.answer.normalize("NFC"), i.other?.normalize("NFC") || (right(first) ? first : undefined)];
-  if (!other || right(answer) || i.confidence >= PLAIN) return { answer, confidence: i.confidence };
+  const [answer, other] = [i.answer.normalize("NFC"), right(first) ? first : i.other?.normalize("NFC")];
+  const plain = i.confidence >= PLAIN && !(right(first) && wordsMore(answer, first));
+  if (!other || right(answer) || plain) return { answer, confidence: i.confidence };
   const apart = right(other) ? oneLetterApart(answer, other) : undefined;
   if (apart === "another") return { answer: other, confidence: PLAIN };
   if (apart === "missing" && i.confidence >= unsureBelow) return { answer, confidence: i.confidence };
@@ -78,7 +101,9 @@ export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "i
       if (exercise === undefined) continue;
       // One answer in the whole exercise, and none from close up: that one was the print.
       const undone = e.items.every((i) => i.answer.trim() === "") && read.filter((a) => normalizeLabel(a.exercise) === normalizeLabel(exercise) && a.answer.trim() !== "").length < 2;
-      for (const i of e.items) {
+      const choices = choicesOf(key, exercise);
+      for (const one of e.items) {
+        const i = { ...one, answer: meant(one.answer, choices) };
         const at = labelKey({ exercise, item: i.item });
         const before = first.get(at)?.answer ?? "";
         if (undone) seen.set(at, { answer: "", confidence: 1 });

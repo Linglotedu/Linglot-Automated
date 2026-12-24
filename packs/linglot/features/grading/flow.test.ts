@@ -411,7 +411,8 @@ describe("a teacher corrects", () => {
   }, 60_000);
 
   it("says whether a blank exercise was set: left out, or counted as wrong", async () => {
-    const blank = Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`2/${i}`, { answer: "", confidence: 0.99 }]));
+    // At one gap there might be something: with nothing else in the exercise that is no doubt, and nobody is asked.
+    const blank = Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`2/${i}`, { answer: "", confidence: i === 3 ? 0.7 : 0.99 }]));
     w = await start(blank);
     const { t } = w;
     expect(textsTo(t, TEACHERS)[0]).toContain("10 điểm. Bài 2 em không thấy bạn làm trong ảnh nên chưa tính");

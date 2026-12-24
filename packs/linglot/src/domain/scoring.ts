@@ -57,8 +57,8 @@ export type Verdict = "right" | "wrong" | "unsure" | "excluded";
 /**
  * One graded item. `key` is the answer shown beside a wrong item (the key's first answer, or the GV's). For an unsure item
  * with a reading, `guess` is what that reading would score. `by` names the teacher who decided the item and `bot` keeps the
- * bot's own verdict; both absent while the verdict is the bot's. `unclear`: the writing could not be read surely, with the
- * second reading in `other`; `said`: the answer is what the student told Vinh when asked.
+ * bot's own verdict; both absent while the verdict is the bot's. `unclear`: the writing could not be read surely and the student can
+ * tell, `other`: the second reading; `said`: the answer is what the student told Vinh when asked.
  */
 export type Graded = {
   exercise: string;
@@ -241,14 +241,16 @@ export function scoreItems(
     if (a?.box !== undefined) g.box = a.box;
     if (a !== undefined) g.confidence = a.confidence;
     if (a?.said === true) g.said = true;
-    const match = a !== undefined && matchesKey(a.answer, ki.answers, { ...o, boxes: !notBoxes.has(normalizeLabel(ki.exercise)) });
+    const right = (s: string): boolean => matchesKey(s, ki.answers, { ...o, boxes: !notBoxes.has(normalizeLabel(ki.exercise)) });
+    const match = a !== undefined && right(a.answer);
     if (ki.excluded === true) g.verdict = "excluded";
     else if (a === undefined) g.verdict = "unsure";
     else if (ki.unsure === true && (normalizeAnswer(a.answer) !== "" || ticking.has(normalizeLabel(ki.exercise)))) g.verdict = "unsure";
     else if (a.confidence < unsureBelow) {
       g.verdict = "unsure";
-      g.unclear = true;
       if (a.other !== undefined && normalizeAnswer(a.other) !== normalizeAnswer(a.answer)) g.other = a.other;
+      // Of two readings one has to be the right answer: asked which of two mistakes they made, a student cannot settle anything.
+      if (g.other === undefined || match || right(g.other)) g.unclear = true;
       if (normalizeAnswer(a.answer) !== "" && ki.open !== true) g.guess = match ? "right" : "wrong";
     } else if (!match && needsJudge(ki, a.answer)) g.verdict = o.judge?.({ exercise: ki.exercise, item: ki.item, answer: a.answer }) ?? "unsure";
     else g.verdict = match ? "right" : "wrong";
