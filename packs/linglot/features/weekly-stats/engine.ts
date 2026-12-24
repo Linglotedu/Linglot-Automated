@@ -576,12 +576,17 @@ export const writeSoon = (ctx: Ctx, classId: string, week: string): void =>
 /** He writes this class's statistics into its file: it has one, and he takes in the class's homework. */
 const keepsFile = (ctx: Ctx, cls: ClassRecord): boolean => (cls.sheetId ?? "") !== "" && !["off", "shadow"].includes(ctx.pack.sheets.mode(FEATURE_ID, cls.id));
 
-/** From Monday morning the new week stands in the file, ready to be filled: once per class and week. */
+/**
+ * From Monday morning the new week stands in the file, ready to be filled: once per class and week. Last week's work goes in
+ * before it where it is not there yet (a class he has just begun with): an older week is never put behind a newer one.
+ */
 function newWeekStep(ctx: Ctx, cls: ClassRecord, set: WeeklyStatsSettings, now: Date): void {
   const week = isoWeekVn(now);
   const window = { dueAt: atTime(mondayOfIsoWeek(week), set.draftAt), until: closesAt(set, week), now };
   const key = `file-week:${cls.id}:${week}`;
   if (now.getTime() >= window.until.getTime() || !keepsFile(ctx, cls) || ledgerOf(ctx).claim(key, window) !== "run") return;
+  const last = statsWeekAt(now);
+  if (ctx.pack.weeks.assignments(cls.id, last).length > 0) writeSoon(ctx, cls.id, last);
   writeSoon(ctx, cls.id, week);
   ledgerOf(ctx).finish(key, "done");
 }
@@ -601,7 +606,7 @@ export async function writeWeek(ctx: Ctx, cls: ClassRecord, week: string): Promi
 
 /** What came in since: each class's week is written into its file again, a few classes a minute. */
 async function writeFiles(ctx: Ctx): Promise<void> {
-  const rows = ctx.db.prepare("SELECT class_id, iso_week FROM f_weekly_stats_dirty ORDER BY at LIMIT 4").all() as { class_id: string; iso_week: string }[];
+  const rows = ctx.db.prepare("SELECT class_id, iso_week FROM f_weekly_stats_dirty ORDER BY iso_week, at LIMIT 4").all() as { class_id: string; iso_week: string }[];
   const now = ctx.clock.now();
   for (const r of rows) {
     ctx.db.prepare("DELETE FROM f_weekly_stats_dirty WHERE class_id = ? AND iso_week = ?").run(r.class_id, r.iso_week);

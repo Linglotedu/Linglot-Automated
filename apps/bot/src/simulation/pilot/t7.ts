@@ -65,8 +65,8 @@ export const t7: PilotPart = {
         const note = w.sentTo(NO_BOOK.threadId, MONDAY).filter((x) => x.includes("còn thiếu vở ghi"));
         w.check("Cùng giờ, bạn còn thiếu bài nhận một tin nhắn riêng nhẹ nhàng", note.length === 1, note.join(" | "));
         w.check("Bạn đủ bài không nhận tin nhắc", !w.sentTo(GOOD.threadId, MONDAY).some((x) => x.includes("còn thiếu") && x.includes("tuần vừa rồi")));
-        const own = (w.file["VINH"] ?? []).map((r) => r.join("|")).join("\n");
-        w.check("Kết quả tuần trước ghi vào tab VINH của file lớp, đúng mẫu xếp chồng", own.includes("Họ và tên|Tuần 5 (14/12 - 20/12/2026)") && own.includes(`${GOOD.name}|9.5|Rất tốt|Đã nộp`), own.split("\n").find((l) => l.includes("Tuần")) ?? "");
+        const own = (w.file["THỬ NGHIỆM TRỢ GIẢNG"] ?? []).map((r) => r.join("|")).join("\n");
+        w.check("Kết quả tuần trước ghi vào tab riêng của Vinh trong file lớp, rồi mới đến tuần này", /^Họ và tên\|Tuần 5 \(14\/12 - 20\/12\)$.*^Họ và tên\|Tuần 6 \(21\/12 - 27\/12\)$/msu.test(own) && own.includes(`${GOOD.name}|9.5|Rất tốt|Đã nộp`), own.split("\n").filter((l) => l.includes("Tuần")).join(" / "));
       },
     },
     {

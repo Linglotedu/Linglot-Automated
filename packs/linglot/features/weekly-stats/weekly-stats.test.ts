@@ -361,6 +361,17 @@ describe("weekly-stats: the week closes on Sunday at 20:00, and marks enter the 
     expect(fake.sheets[SHEET]?.[OWN]?.[3]).toEqual(["Trần Thu Hà", "8", "Rất tốt"]);
   }, 240_000);
 
+  it("a class he begins with on a Monday: last week's work goes in first, then the new week", async () => {
+    const { t, fake } = await start({ mode: "shadow", submissions: "shadow" });
+    new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: "2026-W53", kind: "workbook", title: "workbook", dueAt: vnDate(2026, 12, 31, 23, 59) });
+    await until(t, 28, 10, 0);
+    expect(fake.sheets[SHEET]?.[OWN]).toBeUndefined();
+    t.bot.services.modes.set("submissions", "auto", { kind: "admin-page" }, "test");
+    await until(t, 28, 10, 3);
+    expect(fake.sheets[SHEET]?.[OWN]?.filter((r) => r[1]?.startsWith("Tuần"))).toEqual([["Họ và tên", "Tuần 16 (21/12 - 27/12)"], ["Họ và tên", "Tuần 17 (28/12 - 3/1)"]]);
+    expect(fake.sheets[SHEET]?.[OWN]?.[2]).toEqual(["Lê An", "9.5", "Rất tốt", "Đã nộp"]);
+  }, 240_000);
+
   it("while the posts are drafts: the new week stands there, work and marks go in as they come, what is missing only after the close", async () => {
     const { t, fake, minh, ha, wb } = await start({ at: vnDate(2026, 12, 27, 19, 50), marked: false, mode: "shadow" });
     // He took in homework of this class before this week.
