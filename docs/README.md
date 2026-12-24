@@ -19,6 +19,7 @@
 - [Conduct](conduct.md): who may ask what where, and how he talks.
 - [The centre's rules](reference/quy-che-chuyen-mon-linglot.md): what the features follow (BS-1 and the articles).
 - [Open questions](open-questions.md): what still needs an answer, with the default until then.
+- [Improvements](improvements.md): what to change next and why, and ideas that were dropped.
 - [Change notes](../changes/README.md): optional, for a change worth explaining.
 
 ## Features

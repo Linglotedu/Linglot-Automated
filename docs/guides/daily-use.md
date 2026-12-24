@@ -78,7 +78,8 @@ Teachers just answer in the "GV <class>" group, no codes. A heart or a reply tel
 **Workbook.** Thirty minutes after a student's last photo, Vinh sends the marked work to the teacher group. The teacher checks it and passes it on, or tells Vinh to send it; he does not send it by himself.
 
 - **Wrong mark**: reply to the picture and say which items are right or wrong. Vinh sends a new picture.
-- **No key yet**: send a photo of the key page and confirm the list Vinh read, or send the teacher's book PDF once. If there is no key, tell Vinh to solve it himself; items he is unsure of get a ?.
+- **New book**: send it to Tri, not to Vinh. Vinh can mark with it once Tri has prepared it.
+- **No key yet**: send a photo of the key page and confirm the list Vinh read. If there is no key, tell Vinh to solve it himself; items he is unsure of get a ?.
 - **Marking one piece right away**: send a photo or PDF (up to 10 pages) and ask Vinh. He returns it in the same chat and records no score.
 
 **The Monday table.** If a cell is wrong, tell Vinh before 11:00, or tell him to hold the table. It needs no approval. When the marks are complete only after 11:00, Vinh posts it half an hour later, 22:00 at the latest.
@@ -101,7 +102,7 @@ Open the web address Tri gives you, sign in with your e-mail, then type the dash
 - **Status**: what needs someone, what waits for approval, the **Stop sending** button.
 - **Zalo**: the connection and signing in again; a box to send one message as Vinh to the management or the test group.
 - **Features**: each has four levels: **off**, **drafts** (only written for you to look at), **needs approval**, **automatic**. The bot never changes a level by itself.
-- **Books**: upload book PDFs (up to 300 MB), choose which class uses which book, see the stored answers.
+- **Books**: choose which class uses which book, see the books and answers there are. A new book goes to Tri; do not upload it here.
 - **Notebook**: problems and wishes (press “Let Vinh follow it” to approve one), Vinh's open questions, what he remembers.
 - **Settings**: keys, groups, people and roles, message languages. To change a time or a number: **Advanced**, **Change settings**, edit the box, then press **Save** on that row. Sending limits also need the word `CHANGE`. Rows marked "View only" are Tri's.
 - **Maintenance**: the running version, backups, reporting a problem to Tri, paused jobs. **Restore** replaces all data with an older copy: only when Tri says so.

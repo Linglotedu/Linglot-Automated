@@ -78,7 +78,8 @@ Thầy cô cứ trả lời ngay trong nhóm "GV <lớp>", không cần mã. Th�
 **Bài Workbook.** 30 phút sau ảnh cuối của một bạn, Vinh gửi bài đã chấm vào nhóm giáo viên. Thầy cô xem rồi chuyển cho bạn đó, hoặc bảo Vinh gửi; Vinh không tự gửi.
 
 - **Chấm sai**: trả lời vào ảnh, nói câu nào đúng, câu nào sai. Vinh gửi ảnh mới.
-- **Chưa có đáp án**: gửi ảnh trang đáp án rồi xác nhận danh sách Vinh đọc được, hoặc gửi PDF sách giáo viên một lần. Không có đáp án thì bảo Vinh tự giải; câu không chắc có dấu ?.
+- **Sách mới**: gửi cho Tri, không gửi cho Vinh. Tri chuẩn bị xong thì Vinh có sách để chấm.
+- **Chưa có đáp án**: gửi ảnh trang đáp án rồi xác nhận danh sách Vinh đọc được. Không có đáp án thì bảo Vinh tự giải; câu không chắc có dấu ?.
 - **Chấm ngay một bài**: gửi ảnh hoặc PDF (tối đa 10 trang) và nhờ Vinh. Vinh trả bài tại chỗ, không ghi điểm.
 
 **Bảng thứ 2.** Sai ô nào thì nói với Vinh trước 11h, hoặc bảo Vinh chưa đăng. Bảng không cần duyệt. Đủ điểm sau 11h thì Vinh đăng nửa giờ sau, muộn nhất 22h.
@@ -101,7 +102,7 @@ Mở địa chỉ web Tri gửi, đăng nhập bằng e-mail, rồi nhập mật
 - **Trạng thái**: việc cần xử lý, việc đang chờ duyệt, nút **Dừng gửi**.
 - **Zalo**: kết nối và đăng nhập lại; ô gửi một tin với tên Vinh cho ban quản lý hoặc nhóm thử nghiệm.
 - **Tính năng**: mỗi việc có bốn mức: **tắt**, **nháp** (chỉ soạn để xem), **cần duyệt**, **tự động**. Bot không tự đổi mức.
-- **Sách**: tải sách PDF lên (tối đa 300 MB), chọn lớp dùng sách nào, xem đáp án đã lưu.
+- **Sách**: chọn lớp dùng sách nào, xem sách và đáp án đã có. Sách mới thì gửi cho Tri, đừng tải lên đây.
 - **Sổ tay**: vấn đề và đề nghị (bấm “Cho Vinh làm theo” để duyệt), câu Vinh đang chờ trả lời, điều Vinh nhớ.
 - **Cài đặt**: khoá, nhóm, người và vai trò, ngôn ngữ tin nhắn. Đổi giờ hay con số: **Nâng cao**, **Sửa cài đặt**, sửa ô rồi bấm **Lưu** ở dòng đó. Giới hạn gửi tin cần gõ thêm `THAY DOI`. Dòng "Chỉ xem" thì nhờ Tri.
 - **Bảo trì**: bản đang chạy, sao lưu, báo lỗi cho Tri, công việc bị tạm dừng. **Khôi phục** thay toàn bộ dữ liệu bằng bản cũ: chỉ làm khi Tri bảo.

@@ -10,6 +10,7 @@ the dashboard or into Tri's private notes.
 | Each new class's THEO DÕI HỌC TẬP file: its link in the control room, shared as editor with the address on the Status page | Plan, chasing, statistics | Timetable by command; no chasing from the plan |
 | The account "Linglot" in each new class's main, teacher and private groups | Every message there | He writes only in the groups he is in |
 | About 30 Workbook papers a teacher has marked, clean photos and verdicts ([grading](features/grading.md)) | Knowing how well he marks | The teacher checks every marked page |
+| About ten photos like those staff send him in chat ([improvements](improvements.md), item 2) | Choosing the cheaper photo model | The dearer one |
 | Screenshots of the K12 result list and the LINGLOT web marks, names hidden; or an official export | Reading results by himself | Marks typed by the teacher, or students' own screenshots |
 | Per level, how to hand in and where the books are | Families' "how do I…" questions | Passed to the teacher |
 | Zalo ids in `results-import.coordinatorId` and `ownerId` | Tags on the K12 and web reminders | The reminders go untagged |
@@ -32,5 +33,6 @@ the dashboard or into Tri's private notes.
 |---|---|
 | When the main-group posts go out by themselves (`reminders`, `friday-progress`, `weekly-stats`) | Drafts |
 | Which class starts next | Only the classes he was started for |
+| Which [improvements](improvements.md) to build after the books, and in what order | Nothing changes |
 | `monthly-report` | Drafts |
 | cô Hà in the GitHub organisation | Not added |
