@@ -453,7 +453,7 @@ describe("a piece a colleague shows him in a chat", () => {
     const isMatch = (i: AiInput): boolean => (i.system ?? "").includes("Which book pages");
     const read = (exercise: string, answers: string[]) => ({ exercise, items: answers.map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) });
     const work = [read("2", ["T", "F", "shoes"]), read("3", ["", ""])]; // exercise 3 was not begun
-    t.ai.reply(isMatch, { matches: [{ book: 2, work: [1] }] })
+    t.ai.reply(isMatch, { matches: [{ book: 3, work: [1] }] })
       .reply(isCheck, () => { throw new Error("the book is not questioned"); })
       .reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "2", items: [{ item: "1", answers: ["F"], sure: true }, { item: "3", answers: ["shoes"], sure: true }] }] }] })
       .reply(isHereRead, { pages: [{ image: 1, printed: null, tasks: ["Read the article about shoes. Are these sentences true"], exercises: work }] })
@@ -464,8 +464,9 @@ describe("a piece a colleague shows him in a chat", () => {
     await t.flush();
 
     const input = (f: (i: AiInput) => boolean) => t.ai.calls.find((c) => f(c.input))?.input;
-    expect(input(isMatch)?.images?.slice(1)).toEqual([lib.sheetPath(sb, 1), lib.sheetPath(wb, 0), lib.sheetPath(sb, 0)]);
-    expect(input(isMatch)?.system).toContain("2: Student's Book Prepare 5, trang / page 9");
+    // Where the number and the instructions agree comes first.
+    expect(input(isMatch)?.images?.slice(1)).toEqual([lib.sheetPath(wb, 0), lib.sheetPath(sb, 1), lib.sheetPath(sb, 0)]);
+    expect(input(isMatch)?.system).toContain("3: Student's Book Prepare 5, trang / page 9");
     expect(input(isSolve)?.system).toContain("bài / exercise 2: 3.");
     const text = sentTo(t, STAFF_GROUP).at(-1)?.text ?? "";
     expect(text).toContain("đúng 2/3 câu");

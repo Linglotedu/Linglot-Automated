@@ -129,9 +129,9 @@ async function solutionOf(ctx: Ctx, pages: readonly Page[], labels: string, part
   return solved;
 }
 
-/** The book a page may be from: its printed title when the centre uses that book, else the book of the class asked about. */
-function bookOf(ctx: Ctx, printed: string | null | undefined, classId: string | undefined): string | undefined {
-  const title = compactVi(printed ?? "");
+/** The book a page may be from: the one these words name (its printed title, the message) when the centre uses it, else that of the class asked about. */
+function bookOf(ctx: Ctx, words: string | null | undefined, classId: string | undefined): string | undefined {
+  const title = compactVi(words ?? "");
   const known = title === "" ? undefined : [...new Set([...ctx.pack.books.known(), ...ctx.pack.keys.bookIds()])].find((b) => title.includes(compactVi(b)));
   return known ?? (classId === undefined ? undefined : ctx.pack.books.of(classId));
 }
@@ -163,16 +163,14 @@ type BookMatch = { q: QuestionPage; page: Page; work: number[] };
  * the work, from what was said, from the wording of its exercises, and from the pages set lately; he then looks which of them really fit. Empty when none does.
  */
 async function matchBooks(ctx: Ctx, pages: readonly Page[], read: readonly ReadPage[], classId: string | undefined, said: string): Promise<BookMatch[]> {
-  if (booksFor(ctx, classId).length === 0) return [];
+  const { library } = ctx.pack;
+  const bookId = bookOf(ctx, [said, ...read.map((r) => r.book ?? "")].join(" "), classId);
+  if (library.ready(bookId).length === 0) return [];
   const named = [...new Set([...workSetIn(said).map((p) => p.page), ...read.flatMap((r) => [...(r.refers ?? []), ...(r.printed != null ? [r.printed] : [])])])];
   const set = classId === undefined ? [] : (ctx.db.prepare("SELECT page FROM f_grading_set WHERE class_id = ? ORDER BY at DESC, page LIMIT 6").all(classId) as { page: number }[]).map((r) => r.page);
   // A text is often on the page beside its questions.
-  const wanted = [...named, ...named.flatMap((p) => [p - 1, p + 1]), ...set];
-  const { library } = ctx.pack;
-  const bookId = classId === undefined ? undefined : ctx.pack.books.of(classId);
-  const guessed = read.flatMap((r) => library.pagesWithTasks(bookId, r.tasks.join(" ")));
-  const byNumber = library.questionPages(bookId, wanted);
-  const found = [...new Map([...byNumber.filter((q) => named.includes(q.page)), ...guessed, ...byNumber].map((q) => [`${q.libraryId}|${q.idx}`, q])).values()].slice(0, MAX_BOOK_PAGES);
+  const near = [...named.flatMap((p) => [p - 1, p + 1]), ...set];
+  const found = library.likelyPages(bookId, { seen: read.map((r) => r.tasks.join(" ")), named, near }, MAX_BOOK_PAGES);
   if (found.length === 0) return [];
   const work = pages.slice(0, PER_CALL);
   const list = found.map((f, i) => `${work.length + i + 1}: ${f.title}, trang / page ${f.page}`).join("; ");

@@ -63,6 +63,19 @@ describe("loadPreparedBook", () => {
     expect(keys.count()).toBe(1);
   });
 
+  it("looks first where the page number and the instructions agree, and gives every page of the work its turn", () => {
+    const sheets = (words: string) => [24, 25, 60].map((page) => ({ pages: [page], tasks: `Complete the ${words} on page ${["one", "two", "three"][[24, 25, 60].indexOf(page)]} with the verbs from the box.` }));
+    for (const [n, words] of ["sentences about sport", "email from Lucy", "article about robots", "phrases about music"].entries()) library.put(`b${n}`, { bookId: `Prepare ${n}`, title: `Student's Book Prepare ${n}`, by: "gv-lan", sheets: sheets(words) });
+    const where = (work: Partial<Parameters<Library["likelyPages"]>[1]>, bookId?: string) => library.likelyPages(bookId, { seen: [], named: [], near: [], ...work }, 4).map((q) => `${q.bookId.slice(-1)}/${q.page}`);
+    const robots = "Complete the article about robots on page two with the verbs from the box";
+    // Four books have a page 25: the one with these exercises is looked at first, not the first by name.
+    expect(where({ seen: [robots], named: [25] })[0]).toBe("2/25");
+    // Two pages of work: neither pushes the other out.
+    expect(where({ seen: [robots, "Complete the email from Lucy on page three with the verbs from the box"] }).slice(0, 2)).toEqual(["2/25", "1/60"]);
+    expect(where({ named: [25], near: [24] })).toEqual(["0/25", "1/25", "2/25", "3/25"]);
+    expect(where({ named: [25], near: [24] }, "Prepare 3")).toEqual(["3/25", "3/24"]);
+  });
+
   it("keeps a student's book beside the workbook: a page of the same number with its own answers, which are no homework keys", async () => {
     const tasks = "Match the sentences to the rules about time.";
     write([sheet([24], { tasks, key: [item(1, "went")] })], [1]);

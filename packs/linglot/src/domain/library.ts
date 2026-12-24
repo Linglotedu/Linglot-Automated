@@ -125,7 +125,25 @@ export class Library {
         return share < 0.6 ? [] : [{ page: this.questionPage(b, p.page, p.idx), share }];
       }),
     );
-    return hits.sort((x, y) => y.share - x.share).slice(0, 3).map((h) => h.page);
+    return hits.sort((x, y) => y.share - x.share).map((h) => h.page);
+  }
+
+  /**
+   * The pages a piece of work may be from, the likeliest first, no more than `limit`. `seen`: the instructions read on each page of the work;
+   * `named`: the page numbers on it or said with it; `near`: numbers to think of after those. Several books share a number and many pages
+   * their wording, so where both agree comes first, and every page of the work has its turn.
+   */
+  likelyPages(bookId: string | undefined, work: { seen: readonly string[]; named: readonly number[]; near: readonly number[] }, limit: number): QuestionPage[] {
+    const alike = work.seen.map((tasks) => this.pagesWithTasks(bookId, tasks));
+    const inTurn = (lists: readonly QuestionPage[][]): QuestionPage[] => Array.from({ length: Math.max(0, ...lists.map((l) => l.length)) }, (_, i) => lists.flatMap((l) => l.slice(i, i + 1))).flat();
+    const pages = [
+      ...inTurn(alike.map((a) => a.filter((q) => work.named.includes(q.page)))),
+      ...inTurn(alike.map((a) => a.slice(0, 1))),
+      ...this.questionPages(bookId, work.named),
+      ...inTurn(alike.map((a) => a.slice(1, 3))),
+      ...this.questionPages(bookId, work.near),
+    ];
+    return [...new Map(pages.map((q) => [`${q.libraryId}|${q.idx}`, q])).values()].slice(0, limit);
   }
 
   /** Every numbered page of the book's workbook, with the instructions of its exercises and its picture. */
