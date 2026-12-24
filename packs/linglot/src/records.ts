@@ -65,10 +65,11 @@ export function classFactsForAll(ctx: Ctx, classId: string, o: { drafts?: boolea
   const today = vnDay(now);
   const c = ctx.pack.classes.view(classId);
   const next = lessons(ctx, classId);
+  const usual = ctx.pack.calendar.usual(classId).map((s) => `${DAYS[s.weekday] ?? ""} ${s.start}`);
   return known({
     classId,
-    lessons: next.length > 0 ? next : "chưa có buổi nào trong máy: chưa biết hôm nào học",
-    weeklySlots: ctx.pack.classes.slotsOn(classId, today).map((s) => `${DAYS[s.weekday] ?? ""} ${s.start}`),
+    lessons: next.length > 0 ? next : usual.length > 0 ? `chưa có ngày cụ thể cho hai tuần tới; thường học ${usual.join(", ")}` : "chưa có buổi nào trong máy: chưa biết hôm nào học",
+    usualLessons: usual,
     breaks: ctx.pack.classes.breaksOf(classId).filter((b) => b.to >= today).map((b) => `${day(b.from)} đến ${day(b.to)}: ${b.reason}`),
     lessonsInCourse: c.cycleLength,
     classBeganOn: c.startDate,

@@ -428,6 +428,19 @@ describe("submissions: em nộp rồi", () => {
     expect(textsTo(t, PG)).toEqual(["Thầy chưa thấy ảnh Workbook, gia đình nhắc con chụp gửi vào nhóm này giúp thầy nhé ạ."]);
   });
 
+  it("believes a photo that just came, and waits for one still on its way: neither is said to be missing", async () => {
+    const { t } = await start();
+    t.ai.reply(hears(/nop vo ghi/), calls("homework.claim", { kinds: ["notebook"], text: "Em nộp vở ghi ạ" }));
+    await t.say(PG, STUDENT, "Em nộp vở ghi ạ", { msgId: "before" });
+    await t.run(40_000);
+    await send(t, PG, STUDENT, 1, "");
+    await t.run(20_000);
+    await t.say(PG, STUDENT, "Em nộp vở ghi rồi ạ", { msgId: "after" });
+    await minutes(t, 12);
+    await t.flush();
+    expect(textsTo(t, PG).join(" ")).not.toContain("chưa thấy");
+  });
+
   it("is nobody's to say for a child in the class group, nor a teacher's", async () => {
     const { t } = await start();
     await t.say(MG, STUDENT, "Em làm xong TAK12 rồi ạ");

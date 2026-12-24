@@ -30,8 +30,8 @@ export function argsSchemaFor(schema: z.ZodType): Record<string, unknown> {
   return json;
 }
 
-/** Runs without a read-back: it only reads, only records a family's notice and tells the staff, or is his own bookkeeping. */
-export const runsAtOnce = (t: Tool): boolean => t.info.asksFirst !== true && (t.info.readOnly === true || t.info.family === "notice" || t.info.bookkeeping === true) && t.info.noConfirm === true;
+/** Runs without a read-back: it only reads (looking something up never needs a yes), only records a family's notice and tells the staff, or is his own bookkeeping. */
+export const runsAtOnce = (t: Tool): boolean => t.info.asksFirst !== true && (t.info.readOnly === true || ((t.info.family === "notice" || t.info.bookkeeping === true) && t.info.noConfirm === true));
 
 /** The text with surrounding spaces and quotes removed ("“Mai nghỉ”" → "Mai nghỉ"). */
 export function unquote(s: string): string {

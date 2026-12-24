@@ -48,7 +48,8 @@ Nói tự nhiên; Vinh hiểu theo ý. Việc ghi và gia hạn được đọc 
 | Gia hạn (`submission.extend`) | "Cho Minh Hiền lớp B2.2 nộp K12 đến chủ nhật" | GV, TA của lớp, BQL; xong thì nhắn gia đình |
 | Báo đã làm xong (`homework.claim`) | "em làm xong TAK12 rồi ạ" | học viên, phụ huynh, nhóm riêng |
 
-Tên không rõ thì Vinh hỏi lại. Tuần mặc định là tuần này; nói "tuần trước" được.
+Tên không rõ thì Vinh hỏi lại. Tuần mặc định là tuần này; nói "tuần trước" được. Gia đình báo đã nộp mà vừa có ảnh trong 2 giờ thì Vinh chỉ thả 👍; chưa có ảnh nào thì chờ 3 phút rồi
+mới nói chưa thấy, ảnh tới trong lúc đó thì thôi.
 
 ## Tin nhắn mẫu
 

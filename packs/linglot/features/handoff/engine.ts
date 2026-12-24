@@ -12,6 +12,7 @@ import {
   workingMinutesBetween,
 } from "../../src/conversation/handoff.js";
 import type { LinglotServices } from "../../src/services.js";
+import { tellTeachers } from "../../src/teachers.js";
 import type { HandoffSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -188,6 +189,30 @@ export function tick(ctx: Ctx): void {
     handWaiting(ctx, r, s);
   }
   escalateDue(ctx, (classId) => settingsOf(ctx, classId).escalateAfterMinutes);
+  absentBeforeLesson(ctx);
+}
+
+const ABSENT_BEFORE_MS = 15 * 60_000;
+/** An absence without a day named is for a lesson this close after it. */
+const UNDATED_MS = 2 * 86_400_000;
+
+/** A quarter of an hour before a lesson the class's teachers read once more which families said their child is away, in the family's own words. */
+function absentBeforeLesson(ctx: Ctx): void {
+  const now = ctx.clock.now();
+  for (const c of ctx.pack.classes.list()) {
+    for (const s of ctx.pack.calendar.list(c.id, now, new Date(now.getTime() + ABSENT_BEFORE_MS), { status: ["planned"] })) {
+      if (s.startAt.getTime() <= now.getTime()) continue;
+      const away = new Map<string, string>();
+      for (const n of ctx.pack.notices.since(new Date(s.startAt.getTime() - 30 * 86_400_000))) {
+        if (n.kind !== "absence" || n.classId !== c.id || n.studentId === undefined) continue;
+        const forToday = n.days !== undefined ? n.days.from <= s.date && s.date <= n.days.to : s.startAt.getTime() - n.at.getTime() <= UNDATED_MS;
+        if (forToday) away.set(n.studentId, `- ${ctx.pack.students.get(n.studentId)?.name ?? "?"}: “${n.text.replace(/\s+/gu, " ").slice(0, 160)}” (${whenOf(n.at)})`);
+      }
+      if (away.size === 0) continue;
+      const lines = [...away.values()].join("\n");
+      tellTeachers(ctx, { key: `${FEATURE_ID}:absent:${s.id}`, classId: c.id, text: { vi: `Buổi học lớp ${c.id} sắp tới có ${away.size} bạn xin nghỉ ạ:\n${lines}`, en: `Away from the coming lesson of ${c.id}: ${away.size}\n${lines}` } });
+    }
+  }
 }
 
 // --- what is waiting (watch.unanswered, the morning message) ---------------------------------------------------------------------

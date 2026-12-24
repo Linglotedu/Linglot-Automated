@@ -337,6 +337,10 @@ const claimArgs = z.object({
 type ClaimArgs = z.infer<typeof claimArgs>;
 
 const DAY_MS = 86_400_000;
+/** A photo this fresh is what "em nộp rồi ạ" is about, whatever it was filed as. */
+const JUST_SENT_MS = 2 * 3_600_000;
+/** "Em nộp vở ghi ạ" is often typed before the photo is up: this long he waits for it before saying it is missing. */
+const PHOTO_COMES_MIN = 3;
 const namesOf = (items: MissingItem[]): Bi => {
   const kinds = [...new Set(items.map((i) => i.assignment.kind))];
   return { vi: kinds.map((k) => (k === "k12" ? "TAK12" : KIND_NAMES[k].vi)).join(", "), en: kinds.map((k) => KIND_NAMES[k].en).join(", ") };
@@ -364,7 +368,8 @@ function claimRun(actx: ActionCtx, a: ClaimArgs): ActionResult {
         closed: o.closed === true, nothing: o.done === undefined && o.paper === undefined && o.closed !== true,
       }),
     ),
-    data: { ...(o.done ? { notedAsDone: o.done.vi } : {}), ...(o.paper ? { photoNotSeenYet: o.paper.vi } : {}), ...(o.closed ? { weekAlreadyClosed: true } : {}) },
+    data: { ...(o.done ? { notedAsDone: o.done.vi } : {}), ...(o.paper ? { photoNotSeenYet: o.paper.vi } : {}), ...(o.closed ? { weekAlreadyClosed: true } : {}), ...(o.paper === undefined && o.closed !== true ? { next: "Đã nhận đủ. Họ không hỏi gì thêm thì chỉ just_like, không viết câu nào, không nhắc bài khác." } : {}) },
+    ...(o.paper !== undefined ? { unlessPhotoWithin: PHOTO_COMES_MIN } : {}),
   });
   if (now.getTime() >= closes.getTime()) return answer({ closed: true });
   const open = missingFor(ctx.pack, child.classId, week, now, { upcoming: true, studentId: child.studentId })[0]?.items ?? [];
@@ -377,8 +382,8 @@ function claimRun(actx: ActionCtx, a: ClaimArgs): ActionResult {
   for (const i of site) {
     ctx.pack.claims.add({ studentId: child.studentId, classId: child.classId, isoWeek: week, kind: i.assignment.kind, day: vnDay(i.assignment.dueAt), sourceMsgId: `claim:${a.nonce}` });
   }
-  // A photo that came today and is not placed yet may be just that page: he does not say it is missing.
-  const unplaced = ctx.pack.submissions.forWeek(child.classId, week).some((s) => s.studentId === child.studentId && s.assignmentId === undefined && now.getTime() - s.receivedAt.getTime() < DAY_MS);
+  // A photo that just came, or came today and is not placed yet, may be just that page: he does not say it is missing.
+  const unplaced = ctx.pack.submissions.forWeek(child.classId, week).some((s) => s.studentId === child.studentId && now.getTime() - s.receivedAt.getTime() < (s.assignmentId === undefined ? DAY_MS : JUST_SENT_MS));
   const paper = unplaced ? [] : meant.filter((i) => !SITE_KINDS.includes(i.assignment.kind));
   return answer({ ...(site.length > 0 ? { done: namesOf(site) } : {}), ...(paper.length > 0 ? { paper: namesOf(paper) } : {}) });
 }

@@ -87,6 +87,8 @@ export type TurnInput = {
   offered?: { action: string; args: unknown; asked: string };
   /** `agreed`: the person asked for exactly this, in words that leave nothing open. */
   run: (action: string, args: unknown, agreed?: boolean) => Promise<CommandOutcome>;
+  /** The person has written again, and the newer turn answers for both: this one then changes nothing any more, so nothing is done twice. */
+  replaced?: () => boolean;
   /** Said to the room, not to him. He answers only when he did or looked up something for it; else he keeps quiet. */
   overheard?: boolean;
   /** Another part of the system takes this message and answers it; the lines it has already sent. */
@@ -97,7 +99,7 @@ export type TurnInput = {
 
 export type TurnOutcome =
   /** `template`: the plain text of the tools, used because his own words did not pass the family check. */
-  | { kind: "reply"; text: string; tools: string[]; template?: boolean; /** Pictures a tool made, sent with the answer (staff only). */ images?: string[]; /** The same for the family's group it was asked in. */ forFamily?: ActionResult["forFamily"] }
+  | { kind: "reply"; text: string; tools: string[]; template?: boolean; /** Pictures a tool made, sent with the answer (staff only). */ images?: string[]; /** The same for the family's group it was asked in. */ forFamily?: ActionResult["forFamily"]; /** Minutes to wait for a photo that makes the answer needless (`ActionResult`). */ unlessPhotoWithin?: number }
   /** Waits for the person's yes. `text`: his own sentence, with the exact command after it when the sentence leaves something open. */
   | { kind: "confirm"; tool: Tool; args: Record<string, unknown>; command: Bi; text?: string }
   /** A staff member's quiet request in their own class's thread: it ran, and its message goes to the thread. */
@@ -151,7 +153,7 @@ function sameCall(a: { action: string; args?: unknown }, b: { action: string; ar
 const NOTHING_KNOWN = "Không có dữ liệu nào về việc này: em chưa biết.";
 
 /** `open`: a record he had in front of him, not something he looked up. */
-type Result = { id?: string; action: string; status: string; text: string; data?: unknown; open?: true; images?: string[]; forFamily?: ActionResult["forFamily"]; final?: true };
+type Result = { id?: string; action: string; status: string; text: string; data?: unknown; open?: true; images?: string[]; forFamily?: ActionResult["forFamily"]; final?: true; unlessPhotoWithin?: number };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 const DAYS = ["", "thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"];
@@ -204,8 +206,10 @@ export class Conversation {
   async turn(i: TurnInput): Promise<TurnOutcome> {
     const used: string[] = [];
     const pictures: string[] = [];
-    const shown: { forFamily?: ActionResult["forFamily"] } = {};
-    const answer = await this.loop(i, used, pictures, shown);
+    const told: { forFamily?: ActionResult["forFamily"]; unlessPhotoWithin?: number } = {};
+    const said = await this.loop(i, used, pictures, told);
+    const { unlessPhotoWithin, ...shown } = told;
+    const answer: TurnOutcome = said.kind === "reply" && unlessPhotoWithin !== undefined ? { ...said, unlessPhotoWithin } : said;
     const out: TurnOutcome = answer.kind === "reply" && pictures.length > 0 && i.audience === "staff" ? { ...answer, images: pictures, ...shown } : answer;
     const tool = out.kind === "confirm" || out.kind === "ran" || out.kind === "redirect" ? out.tool.info.id : used.at(-1);
     const outcome = out.kind === "failed" ? `failed:${out.why}` : out.kind === "reply" ? (used.length > 0 ? "run" : "reply") : out.kind;
@@ -214,7 +218,7 @@ export class Conversation {
     return out;
   }
 
-  private async loop(i: TurnInput, used: string[], pictures: string[], told: { forFamily?: ActionResult["forFamily"] }): Promise<TurnOutcome> {
+  private async loop(i: TurnInput, used: string[], pictures: string[], told: { forFamily?: ActionResult["forFamily"]; unlessPhotoWithin?: number }): Promise<TurnOutcome> {
     const results: Result[] = await this.opened(i);
     const ran = new Set<string>();
     const steps: AiStep[] = [];
@@ -247,6 +251,8 @@ export class Conversation {
         for (const p of results.flatMap((r) => r.images ?? [])) if (!pictures.includes(p)) pictures.push(p);
         const family = results.findLast((r) => r.forFamily !== undefined)?.forFamily;
         if (family !== undefined) told.forFamily = family;
+        const wait = results.findLast((r) => r.unlessPhotoWithin !== undefined)?.unlessPhotoWithin;
+        if (wait !== undefined) told.unlessPhotoWithin = wait;
         const undone = results.findLast((r) => r.final === true && r.text !== "");
         if (undone !== undefined) return { kind: "reply", text: undone.text, tools: [...used], template: true };
         const back = (): void => void steps.push(resultsStep(answer.calls, new Map(results.flatMap((r) => (r.id !== undefined ? [[r.id, resultText(r)] as const] : [])))));
@@ -258,7 +264,7 @@ export class Conversation {
           continue;
         }
         if (step) return step;
-        if (answer.liked && answer.asked.length <= TOOLS_PER_ROUND && results.filter((r) => r.open !== true).every((r) => r.status === "done")) return { kind: "like", tools: [...used] };
+        if (answer.liked && answer.asked.length <= TOOLS_PER_ROUND && results.filter((r) => r.open !== true).every((r) => r.status === "done" && r.unlessPhotoWithin === undefined)) return { kind: "like", tools: [...used] };
         back();
         if (round === TOOL_ROUNDS - 1) note("Đủ thông tin rồi, giờ trả lời, không gọi thêm công cụ.");
         continue;
@@ -354,10 +360,11 @@ export class Conversation {
         continue;
       }
       if (!changes) {
+        if (tool.info.readOnly !== true && i.replaced?.() === true) return { kind: "silent" };
         ran.add(once);
         const o = await i.run(a.action, args);
         used.push(a.action);
-        results.push({ id: a.id, action: a.action, status: o.status, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}) , ...(o.result?.final === true ? { final: true as const } : {}) });
+        results.push({ id: a.id, action: a.action, status: o.status, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}) , ...(o.result?.final === true ? { final: true as const } : {}), ...(o.result?.unlessPhotoWithin !== undefined ? { unlessPhotoWithin: o.result.unlessPhotoWithin } : {}) });
         continue;
       }
       // A slow connection does not keep a person waiting for a question: it goes on reading behind it.

@@ -41,8 +41,8 @@ export const askAction = staffTool(defineAction({
   id: "notebook.ask",
   feature: FEATURE_ID,
   description: {
-    vi: "Hỏi giúp một người hoặc một nhóm của trung tâm, đợi và nhắc lại đến khi có câu trả lời, rồi báo lại người nhờ. Dùng khi đoán sai sẽ có hại, hoặc khi được nhờ hỏi. Chỉ báo một tin, không chờ ai trả lời thì notebook.tell. who: tên một nhân viên (“cô Mai”), “giáo viên lớp B1.9” hoặc “ban quản lý”; text: câu hỏi trọn ý, đọc riêng vẫn hiểu; why: cần biết để làm gì; options: các lựa chọn nếu có.",
-    en: "Asks a staff member or a staff group, waits and follows up until there is an answer, then tells whoever wanted to know. For when a wrong guess matters, or when told to ask. Only passing something on, with no answer to wait for: notebook.tell. who: a staff member's name (“cô Mai”), “giáo viên lớp B1.9” or “ban quản lý”; text: the question, complete and clear on its own; why: what it is for; options: the choices, if any.",
+    vi: "HỎI giúp một người hoặc một nhóm của trung tâm (một câu cần họ trả lời, không phải báo tin hay thông báo), đợi và nhắc lại đến khi có câu trả lời, rồi báo lại người nhờ. Dùng khi đoán sai sẽ có hại, hoặc khi được nhờ hỏi. Chỉ báo một tin, không chờ ai trả lời thì notebook.tell. who: tên một nhân viên (“cô Mai”), “giáo viên lớp B1.9” hoặc “ban quản lý”; text: câu hỏi trọn ý, đọc riêng vẫn hiểu; why: cần biết để làm gì; options: các lựa chọn nếu có.",
+    en: "ASKS a staff member or a staff group a question they must answer (never news or an announcement), waits and follows up until there is an answer, then tells whoever wanted to know. For when a wrong guess matters, or when told to ask. Only passing something on, with no answer to wait for: notebook.tell. who: a staff member's name (“cô Mai”), “giáo viên lớp B1.9” or “ban quản lý”; text: the question, complete and clear on its own; why: what it is for; options: the choices, if any.",
   },
   examples: [
     { vi: "Vinh hỏi cô Lan giúp chị tuần sau lớp B1.9 có thi không", en: "ask Ms Lan whether B1.9 has the test next week" },

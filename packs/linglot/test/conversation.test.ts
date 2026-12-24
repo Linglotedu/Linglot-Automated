@@ -146,6 +146,23 @@ describe("the conversation loop", () => {
     expect(textsTo(t, CONTROL)).toHaveLength(3);
   }, 60_000);
 
+  it("does a thing once when the person writes again while he is at it: the newer turn carries both messages", async () => {
+    const t = await start();
+    const seen: string[] = [];
+    t.ai.reply((i) => (seen.push(i.text ?? ""), true), says("Dạ em rõ rồi ạ."));
+    const converse = t.ai.converse.bind(t.ai);
+    t.ai.converse = async (...a) => {
+      await new Promise((r) => setTimeout(r, 50));
+      return converse(...a);
+    };
+    t.channel.deliver({ threadId: CONTROL, senderId: BQL, text: "Vinh ơi lớp B1.7 giáo viên là cô nhé" });
+    t.channel.deliver({ threadId: CONTROL, senderId: BQL, text: "@Vinh" });
+    await t.run(0);
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ em rõ rồi ạ."]);
+    expect(seen.at(-1)).toContain("CHƯA làm và chưa trả lời tin trước: «Vinh ơi lớp B1.7 giáo viên là cô nhé»");
+  });
+
   it("gives one answer when the photo arrives right behind the request", async () => {
     const t = await start();
     t.channel.addMedia("p1", "ảnh bài tập");

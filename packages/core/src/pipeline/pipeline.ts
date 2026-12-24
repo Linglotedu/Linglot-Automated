@@ -143,6 +143,8 @@ const HUMAN_WINDOW_MS = 10 * 60_000;
 const IN_EXCHANGE_MS = 30 * 60_000;
 /** Idempotency key prefix of an answer to an untagged family question, queued and withdrawn when staff answer first. */
 const FAMILY_ANSWER = "family-answer";
+/** Key of an answer that says something is missing, held back for the photo that may be on its way. */
+const PHOTO_WAIT = "photo-wait";
 /** The thread classes of a family's own threads, where untagged questions are for the centre. */
 const FAMILY_THREADS: readonly ThreadClass[] = ["private", "one_to_one"];
 
@@ -246,7 +248,7 @@ export class Pipeline {
   private readonly addressees = new Addressees();
   private readonly lastAnswer = new Map<string, { to: string; at: number; asked: boolean; wants: boolean }>();
   /** The turn now being prepared for a person in a thread: a newer message of theirs replaces it, so a burst gets one answer. */
-  private readonly turns = new Map<string, { id: number; mode: AddressMode }>();
+  private readonly turns = new Map<string, { id: number; mode: AddressMode; recorded: boolean; texts: string[] }>();
   private turnId = 0;
 
   /**
@@ -331,6 +333,8 @@ export class Pipeline {
 
     // 4. observers (the bus isolates each handler)
     await this.stage("observers", e, () => this.d.events.emit(e.kind === "group" ? "group.changed" : "message.received", e), true);
+
+    if (e.kind === "message" && !senderIsStaff && FAMILY_THREADS.includes(cls) && photosOf(e).length > 0) this.d.outbox.cancelWaiting?.(e.threadId, `${PHOTO_WAIT}:`, `the photo came (message ${e.msgId})`);
 
     // A staff member wrote in a family's thread: they are answering, so a queued answer to an untagged question there
     // is withdrawn.
@@ -592,12 +596,15 @@ export class Pipeline {
     const before = this.turns.get(key);
     const effective: AddressMode = before !== undefined && before.mode !== "family" && mode !== "direct" ? before.mode : mode;
     const id = ++this.turnId;
-    this.turns.set(key, { id, mode: effective });
+    const carried = before === undefined || before.recorded ? [] : before.texts;
+    const turn = { id, mode: effective, recorded: false, texts: [...carried, e.text ?? ""] };
+    this.turns.set(key, turn);
     const mine = (): boolean => this.turns.get(key)?.id === id;
     if (o.called) o.startTyping();
     let recorded = false;
     try {
-      const input = await this.turnInput(o, effective, privately, () => void (recorded = true));
+      const base = await this.turnInput(o, effective, privately, () => void (recorded = turn.recorded = true), carried);
+      const input: TurnInput = isFamily ? base : { ...base, replaced: () => !mine() };
       const out = await this.d.conversation.turn(o.offered === undefined ? input : { ...input, offered: { action: o.offered.action, args: o.offered.args, asked: o.offered.asked ?? o.offered.action } });
       // Replaced while the model was writing: the newer turn has this message in its history and answers both. A notice
       // that was already recorded for a family is still confirmed.
@@ -647,7 +654,7 @@ export class Pipeline {
           this.answerTo(o, to, out.text, "reply", undefined, out.images);
           return;
         }
-        this.familyReply(o, this.featureOf(o, out.tools), out.text);
+        this.familyReply(o, this.featureOf(o, out.tools), out.text, out.unlessPhotoWithin);
         return;
       }
       case "confirm": {
@@ -680,7 +687,7 @@ export class Pipeline {
   }
 
   /** The situation of one turn, as the model reads it. Names are shown as on Zalo; ids never. */
-  private async turnInput(o: Asked, mode: AddressMode, privately: boolean, recorded: () => void): Promise<TurnInput> {
+  private async turnInput(o: Asked, mode: AddressMode, privately: boolean, recorded: () => void, carried: readonly string[] = []): Promise<TurnInput> {
     const { e, cls, rank, persona } = o;
     const audience: ToneAudience = o.stranger === "outsider" || rank === "parent" ? "parent" : rank === "student" ? "student" : isFamilyPlace(cls) && rank === "unknown" ? "parent" : "staff";
     const family = audience !== "staff";
@@ -713,6 +720,7 @@ export class Pipeline {
       ...(privately ? ["Nhóm này có phụ huynh đọc: câu trả lời của em sẽ gửi riêng cho người hỏi, không hiện trong nhóm"] : []),
       ...(mode === "family" ? ["Trong nhóm riêng này gia đình hỏi là hỏi trung tâm: em trả lời. Chỉ im lặng khi họ nói với người khác, hoặc tin không cần ai đáp"] : []),
       ...(waiting.length > 0 ? [`Em đã viết cho nhóm này mà CHƯA GỬI. Tin mới không cần gì thêm thì đừng viết nữa (im lặng hay just_like), câu cũ tự gửi. Cần viết thì viết MỘT câu gộp đủ ý cả hai: câu mới thay câu cũ. Câu cũ: ${waiting.map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}`] : []),
+      ...(!family && carried.some((t) => t !== "") ? [`Người này nhắn liền mấy tin, em CHƯA làm và chưa trả lời tin trước: ${carried.filter((t) => t !== "").map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}. Đọc chung với tin mới, làm đủ mọi việc trong đó, trả lời MỘT câu`] : []),
       ...(mode === "followup" ? ["Người này vừa nói chuyện với em, nên thường là họ nói tiếp với em"] : []),
       `Trả lời bằng: ${o.lang === "en" ? "tiếng Anh" : "tiếng Việt"}`,
     ];
@@ -1000,7 +1008,7 @@ export class Pipeline {
 
   /** Withdraws the answers still waiting for this family thread (queued, or drafts in trial mode): a person answered first. */
   private cancelQueuedAnswers(e: IncomingEvent, why: string): void {
-    const n = this.d.outbox.cancelWaiting?.(e.threadId, `${FAMILY_ANSWER}:`, `${why} (message ${e.msgId})`) ?? 0;
+    const n = [FAMILY_ANSWER, PHOTO_WAIT].reduce((sum, k) => sum + (this.d.outbox.cancelWaiting?.(e.threadId, `${k}:`, `${why} (message ${e.msgId})`) ?? 0), 0);
     if (n > 0) this.d.log.info({ threadId: e.threadId, cancelled: n }, `queued family answer withdrawn: ${why}`);
   }
 
@@ -1025,19 +1033,20 @@ export class Pipeline {
    * family question is answered after `qa.pgAnswerAfterMinutes`, withdrawn if staff write first; once they are talking
    * with him, at once.
    */
-  private familyReply(o: Asked, feature: string | undefined, text: string): void {
+  private familyReply(o: Asked, feature: string | undefined, text: string, unlessPhotoWithin?: number): void {
     const { e } = o;
     if (!o.voiced || !(FAMILY_REPLY_KINDS as readonly ThreadClass[]).includes(o.cls)) return;
     const delayed = o.mode === "family";
-    const minutes = delayed ? this.d.settings.effective<QaSettings>("qa", o.group?.classId).pgAnswerAfterMinutes : 0;
+    const minutes = Math.max(unlessPhotoWithin ?? 0, delayed ? this.d.settings.effective<QaSettings>("qa", o.group?.classId).pgAnswerAfterMinutes : 0);
     // Several messages in a row get one answer: what was written for the earlier ones is part of this one (`turnInput`).
     if (delayed) this.d.outbox.cancelWaiting?.(e.threadId, `${FAMILY_ANSWER}:`, `one answer to several messages (message ${e.msgId})`);
+    this.d.outbox.cancelWaiting?.(e.threadId, `${PHOTO_WAIT}:`, `one answer to several messages (message ${e.msgId})`);
     // A family member reads their own answer; a staff member's quiet request is read by the family (the default).
     const reader = isFamilyRank(o.rank) ? { reader: { audience: (o.rank === "student" ? "student" : "parent") as ToneAudience, zaloId: e.senderId } } : {};
     this.d.outbox.enqueue(
       { threadId: e.threadId, threadKind: e.threadKind, text },
       {
-        priority: 1, idempotencyKey: `${delayed ? FAMILY_ANSWER : "reply"}:${e.msgId}`, feature: feature ?? "core-pipeline", correlationId: `msg:${e.msgId}`,
+        priority: 1, idempotencyKey: `${unlessPhotoWithin !== undefined ? PHOTO_WAIT : delayed ? FAMILY_ANSWER : "reply"}:${e.msgId}`, feature: feature ?? "core-pipeline", correlationId: `msg:${e.msgId}`,
         ...(minutes > 0 ? { notBefore: new Date(this.d.clock.now().getTime() + minutes * 60_000) } : {}), ...reader,
       },
     );

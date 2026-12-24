@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, isTurn, messageOf, resultsOf, type TestBot } from "@linglot/testkit/test-bot";
 import { workingMinutesBetween } from "../../src/conversation/handoff.js";
-import { ClassStore, createLinglotPack, DigestReads, Families, NO_END, StudentStore, type LinglotEvents } from "../../src/index.js";
+import { ClassStore, createLinglotPack, DigestReads, Families, NO_END, SessionCalendar, StudentStore, type LinglotEvents } from "../../src/index.js";
 import { needsAnswer } from "./engine.js";
 import { handoffMigrations } from "./migrations.js";
 
@@ -295,6 +295,23 @@ describe("family.notice", () => {
     const families = new Families({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory });
     expect(families.pausedUntil(hien)).toEqual(NO_END);
     expect(textsTo(t, GV).join("\n")).toContain("“Phạm Minh Hiền lớp B2.2 đi học lại rồi”");
+  });
+
+  it("the teachers read who is away once more a quarter of an hour before the lesson, once", async () => {
+    const { t } = await start();
+    const db = t.bot.services.db;
+    const classes = new ClassStore({ db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
+    classes.setSlots(CLASS, [{ weekday: 2, start: "20:00", durationMin: 105 }], "2026-12-21", "test");
+    new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} }).generate(CLASS, "2026-12-21", 7);
+    await run(t, "family.notice", PARENT, PG, { kind: "absence", text: "Tối nay nhà có việc, cháu xin nghỉ ạ." });
+    const before = (): string[] => textsTo(t, GV).filter((x) => x.includes("sắp tới có 1 bạn xin nghỉ"));
+    await t.run(9 * 3_600_000 + 40 * 60_000);
+    await t.flush();
+    expect(before()).toEqual([]);
+    await t.run(15 * 60_000);
+    await t.flush();
+    expect(before()).toHaveLength(1);
+    expect(before()[0]).toContain("“Tối nay nhà có việc, cháu xin nghỉ ạ.”");
   });
 
   it("an absence for another reason is passed on and pauses nothing", async () => {

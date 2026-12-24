@@ -47,6 +47,8 @@ export type ActionResult = {
   forFamily?: { text: Bi; note: Bi; threadId?: string };
   /** A deed that was asked for and could not be done: these words are the answer as they are, so that nothing is promised around them. */
   final?: true;
+  /** Something is said to be missing that may be on its way: the answer to a family waits this many minutes, and a photo of theirs meanwhile withdraws it. */
+  unlessPhotoWithin?: number;
 };
 
 /** What a message is about: its words with the quoted ones, the last lines before it, and the class of the group or person. */

@@ -23,6 +23,8 @@ group at once; direct messages only where a class has no confirmed teacher group
 
 ## Khi nào chạy
 
+- 15 phút trước mỗi buổi học: nhóm giáo viên của lớp đọc lại các bạn đã xin nghỉ buổi đó, nguyên văn lời gia đình; không có ai thì
+  không nhắn.
 - Khi gia đình nói trong nhóm của mình (`family.notice`; Vinh hiểu ý câu nói tự nhiên). Báo nghỉ, báo lý do thì tạm dừng nhắc bài cho
   con 48 giờ; con ốm thì thôi nhắc đến khi thầy cô báo đi học lại.
 - Mỗi phút: câu hỏi của gia đình mà `watchAfterMinutes` (120) phút làm việc chưa ai trả lời (nhân viên, người dùng tài khoản hay Vinh)
