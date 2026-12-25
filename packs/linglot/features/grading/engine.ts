@@ -375,8 +375,12 @@ export function markedAlready(ctx: Ctx, pages: readonly Page[]): Grading | undef
   const holding = ctx.db.prepare("SELECT DISTINCT submission_id AS id FROM f_grading_pages WHERE instr(path, ?) > 0 AND removed_at IS NULL");
   const works = pages.map((p) => (holding.all(`${basename(p.from.mediaPath, extname(p.from.mediaPath))}-`) as { id: string }[]).map((r) => r.id));
   const all = (works[0] ?? []).filter((id) => works.every((w) => w.includes(id)));
-  return all.flatMap((id) => ctx.pack.gradings.forSubmission(id) ?? []).findLast((g) => g.state !== "held");
+  return all.flatMap((id) => ctx.pack.gradings.forSubmission(id) ?? ctx.pack.gradings.markedAgain({ submissionId: id }) ?? []).findLast((g) => g.state !== "held");
 }
+
+/** What he says of work he is marking again (`gradings.markedAgain`). No refusal: how it stands. */
+export const stillMarking = (name: string): Bi => ({ vi: `Bài của ${name} {{me}} đang đọc và chấm lại, chưa xong ạ. Xong {{me}} gửi vào nhóm giáo viên.`, en: `I am reading and marking ${name}'s work again; it is not finished yet. It comes to the teachers' group when it is.` });
+
 /** The vision tier read the page and found nothing it could read on it (blurred or dark). */
 function unreadableRead(r: PageRow): boolean {
   if (r.extraction_json === null) return false;

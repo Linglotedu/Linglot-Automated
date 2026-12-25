@@ -85,7 +85,8 @@ judges. He stays out for a while after a person typed on the account in that thr
 - **One reader per source, not one per question**: `class.open`, `student.open`, `sheet.open`, `zalo.open`; `child.open` for a
   family, its own child only. With the everyday actions they are always shown; `open_skill` opens a whole other part of the work with its
   guide (`packs/linglot/src/conversation/skills.ts`). Few, broad tools are chosen better than many narrow ones, and keep a message cheap.
-  Before he writes down that he cannot do something, the tools he has not seen are searched for it (`ActionDef.cannot`).
+  A tool that an answer names is at hand in the next step. Before he writes down that he cannot do something, the tools he has not
+  seen are searched for it (`ActionDef.cannot`).
 - Read-only and `bookkeeping` tools run at once. A tool that changes or sends something ends the turn with a read-back that
   names every target and holds the exact words; it runs on that person's yes.
 - **Photos** are those sent with the message or replied to, the writer's own from the last 10 minutes, or the last ones a colleague
@@ -96,10 +97,10 @@ judges. He stays out for a while after a person typed on the account in that thr
 - With families every fact must come from a tool's result (`packs/linglot/src/conversation/grounding.ts`). A reply that fails
   is written again once; then the tool's plain answer goes, or nothing and an alert.
 - With colleagues, an answer after which no tool changed anything is first read by a small call (`claimed-done`), with the records he had
-  open and what the tools did. "Em làm ngay ạ" with nothing done goes back to him once: do it if they asked for it, or say that it is not
+  open, what the tools did and how many pictures go with it. "Em làm ngay ạ" with nothing done goes back to him once: do it if they asked for it, or say that it is not
   done. "Em ghi lại rồi ạ" is made true: their message goes on his problem list.
-- A step nobody can take back (`onlyWhenTold`: marked work to a family, a message taken away) first passes another small call
-  (`told-to`): "em trả bài cho bạn ấy chưa" is a question, not an order.
+- A step nobody can take back (`onlyWhenTold`: marked work to a family, a message taken away, work marked again) first passes another
+  small call (`told-to`): "em trả bài cho bạn ấy chưa" is a question, not an order.
 - A newer message from the same person replaces the turn being prepared and is told what is still unanswered; a waiting
   answer is replaced by the next, so several messages get one answer.
 

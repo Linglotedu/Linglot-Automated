@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { vnDate, type ActionInfo, type CommandOutcome, type Requester } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { vnDate, type ActionInfo, type AiInput, type CommandOutcome, type Requester } from "@linglot/core";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { normalClassId } from "../src/class-id.js";
 import { readClock, readDate } from "../src/domain/when.js";
 import { readMoment } from "../features/notebook/reminders.js";
@@ -171,6 +171,18 @@ describe("every staff tool copes with a centre nobody has set up", () => {
     const waits = rows(t, "SELECT what FROM f_notebook_notes WHERE class_id = 'IE8' AND kind = 'tool' AND status = 'new'").map((r) => String(r.what));
     expect(waits.some((x) => x.includes("danh sách học viên"))).toBe(true);
     expect(rows(t, "SELECT id FROM p_linglot_classes")).toEqual([{ id: "IE8" }]);
+  });
+
+  it("has a tool at hand as soon as an answer names it, whatever part it belongs to", async () => {
+    const t = await emptyCentre();
+    const atHand: boolean[] = [];
+    t.ai.reply(hears(/co nhung ai/), (i: AiInput) => {
+      atHand.push(/^- registry\W+importRoster: /mu.test(i.system ?? ""));
+      return calls("class.students", { classId: "IE8" })(i);
+    });
+    await t.say(BOSS, BOSS, "IE8 có những ai em", { threadKind: "user" });
+    await t.flush();
+    expect(atHand).toEqual([false, true]);
   });
 
   it("calls only an impossible code unknown, with the closest classes, whatever the tool", async () => {

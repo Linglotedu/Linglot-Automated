@@ -48,6 +48,9 @@ export type ActionResult = {
    * `note` to the colleague alone. `delivered` is called once the group gets it: what follows from that is recorded only then.
    */
   forFamily?: { text: Bi; note: Bi; delivered?: () => void };
+  /** The piece of work its pictures show. A later result of the same turn that does this piece `anew` puts them out of date: they do not go out. */
+  piece?: string;
+  anew?: string;
   /** A deed that was asked for and could not be done: these words are the answer as they are, so that nothing is promised around them. */
   final?: true;
   /** Something is said to be missing that may be on its way: the answer to a family waits this many minutes, and a photo of theirs meanwhile withdraws it. */

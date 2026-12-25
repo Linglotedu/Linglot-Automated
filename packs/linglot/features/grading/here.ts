@@ -15,7 +15,7 @@ import type { Grading } from "../../src/domain/gradings.js";
 import type { QuestionPage } from "../../src/domain/library.js";
 import { recognizeGroup } from "../../src/recognition.js";
 import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, budgetLeft, commentOf, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, markedAlready, modeOf, readClosely, readWhole, sheetOf, VIEWERS, type Ctx } from "./engine.js";
+import { answersOf, answersPageSchema, budgetLeft, commentOf, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, markedAlready, modeOf, readClosely, readWhole, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
 import { maySee, repliedTo } from "./corrections.js";
 import { markedData, noteReturned, toTeachers } from "./flow.js";
 import { judged, judgeNew } from "./judge.js";
@@ -434,8 +434,9 @@ async function markedBefore(ctx: Ctx, g: Grading): Promise<ActionResult> {
   const shown = ctx.templates.both("shown", markedData(ctx, g));
   return {
     ...biMessage(shown),
-    data: { ok: true, already: "bài tập về nhà này {{me}} chấm rồi, đây là đúng bản đó; họ muốn đọc lại ảnh và chấm lại từ đầu thì gọi grading.regrade", ...(g.score !== undefined ? { score: g.score } : {}) },
+    data: { ok: true, already: "bài tập về nhà này {{me}} chấm rồi, đây là đúng bản đó. Họ bảo chấm lại, đọc lại thì gọi luôn grading.regrade; chỉ muốn xem hay hỏi thì không", ...(g.score !== undefined ? { score: g.score } : {}) },
     images: await drawGrading(ctx, g),
+    piece: g.submissionId,
     forFamily: { text: ctx.templates.both("here-family", { ...data, comment: g.comment, hasBlurred: false, blurred: "" }), note: shown },
   };
 }
@@ -571,12 +572,6 @@ function groupsOf(ctx: Ctx, r: ActionCtx["requester"], student: string | undefin
   return familyGroups(ctx, r.zaloId, student, classId);
 }
 
-/** Work of this student a teacher had marked again, not done yet: an older piece is not sent in its place. */
-const markingAgain = (ctx: Ctx, of: { classId: string; studentId: string }): boolean =>
-  ctx.db
-    .prepare("SELECT 1 FROM f_grading_queue q JOIN p_linglot_gradings g ON g.id = q.grading_id WHERE q.class_id = ? AND q.student_id = ? AND q.state IN ('pending', 'waiting') AND g.state = 'superseded' LIMIT 1")
-    .get(of.classId, of.studentId) !== undefined;
-
 export const sendMarkedAction = staffTool(defineAction({
   id: "grading.sendMarked",
   feature: FEATURE_ID,
@@ -628,8 +623,9 @@ export const sendMarkedAction = staffTool(defineAction({
       return homework !== undefined && ((homework.sentAt !== undefined && homework.sentAt.getTime() > p.at && ctx.directory.group(r.threadId)?.classId === homework.classId) || (homework.state === "sent" && p.by !== r.zaloId));
     };
     if (piece !== undefined && another(piece)) piece = undefined;
-    if (piece === undefined && replied === undefined && child !== undefined && markingAgain(ctx, child)) {
-      return no({ vi: `Bài của ${student} {{me}} chưa chấm lại xong nên chưa gửi được ạ. Xong {{me}} gửi vào nhóm giáo viên, lúc đó {{you}} bảo {{me}} gửi nhé.`, en: `${student}'s work is still being marked again, so I have not sent it. It comes to the teachers' group when it is done; tell me to send it then.` }, "đang chấm lại, chưa xong");
+    if (replied?.state === "superseded" || (piece === undefined && replied === undefined && child !== undefined && ctx.pack.gradings.markedAgain(child) !== undefined)) {
+      // In these words: he promised to send it to the family by himself later, and would not have.
+      return { ...no({ vi: `Bài của ${student} {{me}} chưa chấm lại xong nên chưa gửi được ạ. Xong {{me}} gửi vào nhóm giáo viên, lúc đó {{you}} bảo {{me}} gửi nhé.`, en: `${student}'s work is still being marked again, so I have not sent it. It comes to the teachers' group when it is done; tell me to send it then.` }, "đang chấm lại, chưa xong"), final: true };
     }
     const graded = piece === undefined ? homework : marked.find((g) => g.id === piece?.gradingId);
     if (graded?.state === "held") return no({ vi: `Bài này của ${student} thầy cô bảo để chấm tay, nên {{me}} không gửi bản {{me}} chấm ạ.`, en: `The teacher marks this work of ${student}'s by hand, so I am not sending my marking.` }, "thầy cô giữ bài này để chấm tay");
@@ -756,7 +752,7 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
     }
     // What he marked is on file, whatever Zalo still shows of the group.
     const child = a.solve ? undefined : ctx.pack.families.childOf(home.id);
-    const onFile = child === undefined ? undefined : ctx.pack.gradings.ofStudent(child.classId, child.studentId).find((g) => g.state !== "held" && ctx.clock.now().getTime() - g.createdAt.getTime() < WORK_BACK_MS);
+    const onFile = child === undefined ? undefined : ctx.pack.gradings.markedAgain(child) ?? ctx.pack.gradings.ofStudent(child.classId, child.studentId).find((g) => g.state !== "held" && ctx.clock.now().getTime() - g.createdAt.getTime() < WORK_BACK_MS);
     try {
       const pieces = await worksIn(ctx, home.id);
       shown = refs;
@@ -799,6 +795,7 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
 
 /** Homework he marked, asked for in a chat. Before its time to go to the teachers, it goes there now: they get it once. */
 async function showMarked(ctx: Ctx, r: Extract<ActionCtx["requester"], { kind: "person" }>, g: Grading): Promise<ActionResult> {
+  if (g.state === "superseded") return biMessage(stillMarking(nameOf(ctx, g.studentId)));
   const place = ctx.directory.group(placeOf(r));
   if (g.state === "draft" && place?.kind === "teachers" && place.classId === g.classId && modeOf(ctx, g.classId) === "auto") {
     await toTeachers(ctx, g);
@@ -814,12 +811,13 @@ export const hereAction = staffTool(defineAction({
   id: "grading.here",
   feature: FEATURE_ID,
   description: {
-    vi: "Chấm ngay ảnh hoặc tệp (PDF, Word, bản quét…) người ta vừa gửi hay đang trả lời vào (tới 10 trang), có đáp án hay không cũng chấm được. Ảnh bài đã chấm bút đỏ hiện ở đúng nơi họ nhờ, không tự sang nhóm của gia đình: họ bảo gửi thì mới gọi grading.sendMarked. Chỉ là chấm giúp: không ghi điểm. Dùng khi nhân viên nhờ “chấm”, “sửa bài này”, “trả ảnh đã chấm về đây”. Bài tập về nhà {{me}} chấm rồi thì đưa ra đúng bản đã chấm, không chấm thành điểm khác. Không dùng khi họ gửi lại ảnh {{me}} đã chấm để góp ý cách viết, cách chấm: đó là lời dặn. Mỗi bài gọi một lần. solve: true khi họ nhờ giải bài còn trống; classId: lớp, khi họ nói rõ; student: tên học viên của bài, khi họ nói (“chấm bài của Minh”); sentByFamily: true khi bài là bài bạn ấy đã nộp trong nhóm riêng chứ không phải ảnh trong đoạn chat này: {{me}} tự lấy bài trong nhóm đó ra chấm, kể cả lớp chưa có sách hay đáp án; which: họ muốn bài nào, chép lại lời họ (“workbook”, “trang 36”, “bài gửi hôm qua”). Bài chỉ có câu trả lời mà họ gửi ảnh trang sách có đề thì gọi lại với sentByFamily: true, {{me}} dùng ảnh đó làm đề.",
-    en: "Marks at once the photo or file (PDF, Word, a scan…) just sent or replied to (up to 10 pages), with or without an answer key. The pages marked in red appear where they asked and never go to a family's group by themselves: that is grading.sendMarked, when they say so. Only a favour: no score is kept. For staff who ask “mark this”. Homework I have marked already is shown as it was marked, never with another score. Not when they send a page I marked back to comment on how I mark: that is an instruction. Once per piece. solve: true when they ask for a blank exercise to be solved; classId: the class, when they name it; student: whose work it is, when they say so (“mark Minh's work”); sentByFamily: true when it is work the student handed in in their private group, not a picture in this chat: I take it from that group and mark it, also when the class has no book or key; which: the piece they want, in their own words (“workbook”, “page 36”, “what came yesterday”). When the work had only answers and they send the book page with the questions, call it again with sentByFamily: true: that picture is used as the questions.",
+    vi: "Chấm ngay ảnh hoặc tệp (PDF, Word, bản quét…) người ta vừa gửi hay đang trả lời vào (tới 10 trang), có đáp án hay không cũng chấm được. Ảnh bài đã chấm bút đỏ hiện ở đúng nơi họ nhờ, không tự sang nhóm của gia đình: họ bảo gửi thì mới gọi grading.sendMarked. Chỉ là chấm giúp: không ghi điểm. Dùng khi nhân viên nhờ “chấm”, “sửa bài này”, “trả ảnh đã chấm về đây”, và khi họ muốn xem bài {{me}} đã chấm (“cho chị xem lại bài của Minh”): bài tập về nhà {{me}} chấm rồi thì hiện đúng bản đã chấm kèm ảnh, không chấm thành điểm khác; họ bảo chấm lại, đọc lại bài đó thì dùng grading.regrade. Không dùng khi họ gửi lại ảnh {{me}} đã chấm để góp ý cách viết, cách chấm: đó là lời dặn. Mỗi bài gọi một lần. solve: true khi họ nhờ giải bài còn trống; classId: lớp, khi họ nói rõ; student: tên học viên của bài, khi họ nói (“chấm bài của Minh”); sentByFamily: true khi bài là bài bạn ấy đã nộp trong nhóm riêng chứ không phải ảnh trong đoạn chat này: {{me}} tự lấy bài trong nhóm đó ra chấm, kể cả lớp chưa có sách hay đáp án; which: họ muốn bài nào, chép lại lời họ (“workbook”, “trang 36”, “bài gửi hôm qua”). Bài chỉ có câu trả lời mà họ gửi ảnh trang sách có đề thì gọi lại với sentByFamily: true, {{me}} dùng ảnh đó làm đề.",
+    en: "Marks at once the photo or file (PDF, Word, a scan…) just sent or replied to (up to 10 pages), with or without an answer key. The pages marked in red appear where they asked and never go to a family's group by themselves: that is grading.sendMarked, when they say so. Only a favour: no score is kept. For staff who ask “mark this”, and to see work I have marked (“show me Minh's work again”): homework I have marked already is shown as it was marked, with its pictures, never with another score; told to mark or read it again: grading.regrade. Not when they send a page I marked back to comment on how I mark: that is an instruction. Once per piece. solve: true when they ask for a blank exercise to be solved; classId: the class, when they name it; student: whose work it is, when they say so (“mark Minh's work”); sentByFamily: true when it is work the student handed in in their private group, not a picture in this chat: I take it from that group and mark it, also when the class has no book or key; which: the piece they want, in their own words (“workbook”, “page 36”, “what came yesterday”). When the work had only answers and they send the book page with the questions, call it again with sentByFamily: true: that picture is used as the questions.",
   },
   examples: [
     { vi: "chấm bài này rồi trả ảnh về đây cho cô", en: "mark this and send the picture back here" },
     { vi: "giải giúp cô bài này", en: "solve this one for me" },
+    { vi: "cho chị xem lại bài của Minh", en: "show me Minh's work again" },
     { vi: "bài của Minh lớp B2.2 em tự chấm đi, chưa có đáp án đâu", en: "mark the work Minh in B2.2 handed in yourself, there is no key yet" },
   ],
   readOnly: true,

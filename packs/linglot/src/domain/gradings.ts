@@ -324,6 +324,15 @@ export class GradingStore {
     return rows.map(toGrading);
   }
 
+  /** The old marking (superseded) of work a teacher had marked again that is not done yet: neither it nor an older piece stands in for the new one. */
+  markedAgain(of: { submissionId: string } | { classId: string; studentId: string }): Grading | undefined {
+    const [where, args] = "submissionId" in of ? ["q.submission_id = ?", [of.submissionId]] : ["q.class_id = ? AND q.student_id = ?", [of.classId, of.studentId]];
+    const row = this.db
+      .prepare(`SELECT g.* FROM f_grading_queue q JOIN p_linglot_gradings g ON g.id = q.grading_id WHERE ${where} AND q.state IN ('pending', 'waiting') AND g.state = 'superseded' ORDER BY g.created_at DESC LIMIT 1`)
+      .get(...args) as GradingRow | undefined;
+    return row ? toGrading(row) : undefined;
+  }
+
   /** Marked work in the teacher group that no teacher has passed on yet (of one class, or of every class), oldest first. */
   waiting(classId?: string): Grading[] {
     const sql = "SELECT * FROM p_linglot_gradings WHERE state IN ('sent', 'approved')";

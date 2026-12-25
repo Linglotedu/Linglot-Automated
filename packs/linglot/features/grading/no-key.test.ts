@@ -696,8 +696,10 @@ describe("a piece a colleague shows him in a chat", () => {
 
     // His record says where the work is, and his family's what it may hear.
     const record = (forFamily: boolean): string => JSON.stringify(studentRecord(m.ctx, CLASS, m.minh, { forFamily }));
-    expect(record(false)).toMatch(/chấm rồi, 9 điểm, em đã gửi vào nhóm giáo viên lúc 10:3\d [^"]*, chưa trả cho bạn ấy/u);
+    expect(record(false)).toMatch(/chấm rồi, 9 điểm, mới chấm một lần, chưa chấm lại hay kiểm tra lại, em đã gửi vào nhóm giáo viên lúc 10:3\d [^"]*, chưa trả cho bạn ấy/u);
+    expect(record(false)).toContain("sai: trang 24 bài 2 câu 4 “went”, đúng là “");
     expect(record(true)).toContain("chấm rồi, đang chờ thầy cô xem");
+    expect(record(true)).not.toContain("sai:");
 
     // Asked whether it went there, he sends nothing: that is no order.
     t.ai.onlyAsked = () => true;
@@ -749,6 +751,50 @@ describe("a piece a colleague shows him in a chat", () => {
     gradings.correct(latest(m)?.id ?? "", { kind: "item", exercise: "2", item: "4", verdict: "right" }, GV);
     await tell("gửi cho bạn ấy đi");
     expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("10 điểm") as string }]);
+  }, 60_000);
+
+  it("told to mark homework again, does so: its old pages are out of date and not shown, another child's are, and until it is done he says so", async () => {
+    const m = await homework();
+    const { t } = m;
+    await sendPhoto(t, AN.group, AN.zaloId, 2);
+    await until(m, 22, 10, 32);
+    const [old, ofAn] = [MINH, AN].map((x) => pictures(m, TEACHERS).find((p) => p.text?.includes(x.name) === true));
+    expect(pictures(m, TEACHERS)).toHaveLength(2);
+    t.ai.reply(hears(/lam lai tu dau/), (i: AiInput) => {
+      const done = resultsOf(i);
+      if (done.length === 0) return { tools: ["Minh", "An"].map((student) => ({ action: "grading.here", args: { student } })) };
+      return done.length === 2 ? { tools: [{ action: "grading.regrade", args: { student: "Minh" } }] } : { reply: done.at(-1)?.text };
+    });
+    await t.say(TEACHERS, GV, "@Linglot cho cô xem lại bài của An, còn bài của Minh em làm lại từ đầu nhé", { mentions: ["fake-account"] });
+    await t.flush();
+    expect(textsTo(t, TEACHERS).at(-1)).toContain("chấm lại bài của Đỗ Đức Minh");
+    expect(pictures(m, TEACHERS).slice(2).map((p) => p.images)).toEqual([ofAn?.images]);
+
+    expect(JSON.stringify(studentRecord(m.ctx, CLASS, m.minh, { forFamily: false }))).toContain("em ĐANG đọc và chấm lại, chưa xong, xong em gửi vào nhóm giáo viên (lần trước 9 điểm)");
+
+    // Asked about it meanwhile, by name or in reply to the old page: neither shown, nor given to the family, nor marked a second time.
+    const page = (t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE message_json LIKE ? AND thread_id = ? ORDER BY seq LIMIT 1").get(`%${MINH.name}%`, TEACHERS) as { id: string }).id;
+    t.ai.reply(hears(/xong chua/), calls("grading.here", { student: "Minh", sentByFamily: true }));
+    t.ai.reply(hears(/bai nay sao/), calls("grading.here"));
+    t.ai.reply(hears(/cham lai nua/), calls("grading.regrade", { student: "Minh" }));
+    t.ai.reply(hears(/tra bai nay/), calls("grading.sendMarked"));
+    for (const [words, reply, answer] of [["@Linglot xong chưa em", false, "đang đọc và chấm lại, chưa xong"], ["bài này sao rồi em", true, "đang đọc và chấm lại, chưa xong"], ["@Linglot chấm lại nữa đi", false, "đang đọc và chấm lại, chưa xong"], ["trả bài này cho bạn ấy nhé", true, "chưa chấm lại xong nên chưa gửi được"]] as const) {
+      await t.say(TEACHERS, GV, words, reply ? { quote: { msgId: page, senderId: "fake-account" } } : { mentions: ["fake-account"] });
+      await t.flush();
+      expect(textsTo(t, TEACHERS).at(-1)).toContain(answer);
+    }
+    expect([pictures(m, TEACHERS), pictures(m, MINH.group)].map((x) => x.length)).toEqual([3, 0]);
+    await until(m, 22, 10, 40);
+    expect(pictures(m, TEACHERS)).toHaveLength(4);
+    expect(pictures(m, TEACHERS).at(-1)?.text).toContain(MINH.name);
+    expect(old?.text).toContain("9 điểm");
+    expect(latest(m)).toMatchObject({ state: "sent", score: 9 });
+    // Done: asked how it stands, he marks nothing again, whatever tool he reached for.
+    const done = latest(m)?.id;
+    t.ai.onlyAsked = () => true;
+    await t.say(TEACHERS, GV, "@Linglot chấm lại nữa chưa em", { mentions: ["fake-account"] });
+    await until(m, 22, 10, 50);
+    expect([latest(m)?.id, pictures(m, TEACHERS).length]).toEqual([done, 4]);
   }, 60_000);
 
   it("asked for homework before its time to go to the teachers, sends it there at once, and once", async () => {

@@ -168,7 +168,7 @@ function sameCall(a: { action: string; args?: unknown }, b: { action: string; ar
 const NOTHING_KNOWN = "Không có dữ liệu nào về việc này: em chưa biết.";
 
 /** `open`: a record he had in front of him, not something he looked up. */
-type Result = { id?: string; action: string; status: string; text: string; data?: unknown; open?: true; images?: string[]; forFamily?: ActionResult["forFamily"]; final?: true; unlessPhotoWithin?: number };
+type Result = { id?: string; action: string; status: string; text: string; data?: unknown; open?: true; images?: string[]; forFamily?: ActionResult["forFamily"]; piece?: string; anew?: string; final?: true; unlessPhotoWithin?: number };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 const DAYS = ["", "thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"];
@@ -213,9 +213,13 @@ const errorKind = (err: unknown): Extract<TurnOutcome, { kind: "failed" }>["why"
   return name === "AiUnavailableError" ? ((err as { called?: boolean }).called === true ? "failed" : "unavailable") : name === "AiBudgetError" ? "budget" : "failed";
 };
 
+/** Without what was made of a piece of work before it was begun anew. */
+const upToDate = (results: readonly Result[]): Result[] => results.filter((r, n) => r.piece === undefined || !results.slice(n + 1).some((x) => x.anew === r.piece));
+
 /** His answer with what the tools made on the way to it. */
-function withMade(i: TurnInput, said: TurnOutcome, results: readonly Result[]): TurnOutcome {
+function withMade(i: TurnInput, said: TurnOutcome, all: readonly Result[]): TurnOutcome {
   if (said.kind !== "reply" && said.kind !== "confirm") return said;
+  const results = upToDate(all);
   const wait = results.findLast((r) => r.unlessPhotoWithin !== undefined)?.unlessPhotoWithin;
   const images = i.audience === "staff" ? [...new Set(results.flatMap((r) => r.images ?? []))] : [];
   const forFamily = results.flatMap((r) => (r.forFamily === undefined ? [] : [{ ...r.forFamily, images: r.images ?? [] }]));
@@ -289,6 +293,7 @@ export class Conversation {
           find.push(a);
           results.push({ id: a.id, action: a.action, status: "chưa ghi", text: `Khoan nói là chưa làm được. ${text}. Cái nào làm đúng việc họ nhờ thì gọi luôn; không có cái nào thì gọi lại ${a.action}.` });
         }
+        const before = results.length;
         const step = await this.use(i, await this.onlyTold(i, answer.asked.filter((a) => !find.includes(a)).slice(0, TOOLS_PER_ROUND), results), answer.reply, results, used, ran);
         const undone = results.findLast((r) => r.final === true && r.text !== "");
         if (undone !== undefined) return { kind: "reply", text: undone.text, tools: [...used], template: true };
@@ -302,6 +307,9 @@ export class Conversation {
         }
         if (step) return step;
         if (answer.liked && answer.asked.length <= TOOLS_PER_ROUND && results.filter((r) => r.open !== true).every((r) => r.status === "done" && r.unlessPhotoWithin === undefined)) return { kind: "like", tools: [...used] };
+        // A tool an answer sends him to is at hand in the next step, whatever part it belongs to.
+        const read = results.slice(before).map(resultText).join("\n");
+        shown = [...shown, ...i.tools.filter((t) => !shown.includes(t) && read.includes(t.info.id))];
         back();
         if (round === TOOL_ROUNDS - 1) note("Đủ thông tin rồi, giờ trả lời, không gọi thêm công cụ.");
         continue;
@@ -398,7 +406,8 @@ export class Conversation {
     if (own.some((r) => r.status === "done" && !refused(r.data) && i.tools.find((t) => t.info.id === r.action)?.info.readOnly !== true)) return "fine";
     const did = own.map((r) => `${r.action} (${r.status}): ${r.text === "" ? "(only looked up)" : cut(r.text, 400)}`);
     const known = [...i.situation, ...results.filter((r) => r.open === true).map((r) => cut(JSON.stringify(r.data), 4_000))];
-    const heard = `KNOWN:\n${known.join("\n") || "(nothing)"}\n\nCHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(i.text, 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n\nANSWER:\n${text}`;
+    const pictures = upToDate(results).flatMap((r) => r.images ?? []).length;
+    const heard = `KNOWN:\n${known.join("\n") || "(nothing)"}\n\nCHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(i.text, 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n(${pictures === 0 ? "no picture goes" : `${pictures} pictures go`} with the answer)\n\nANSWER:\n${text}`;
     try {
       return (await this.d.ai.classify(["fine", "noted", "not_done"], { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: CLAIM_PROMPT, effort: "none", maxTokens: 128, timeoutMs: 10_000 })).choice;
     } catch (err) {
@@ -451,7 +460,7 @@ export class Conversation {
         ran.add(once);
         const o = await i.run(a.action, args);
         used.push(a.action);
-        results.push({ id: a.id, action: a.action, status: o.status, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}) , ...(o.result?.final === true ? { final: true as const } : {}), ...(o.result?.unlessPhotoWithin !== undefined ? { unlessPhotoWithin: o.result.unlessPhotoWithin } : {}) });
+        results.push({ id: a.id, action: a.action, status: o.status, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}), ...(o.result?.piece !== undefined ? { piece: o.result.piece } : {}), ...(o.result?.anew !== undefined ? { anew: o.result.anew } : {}), ...(o.result?.final === true ? { final: true as const } : {}), ...(o.result?.unlessPhotoWithin !== undefined ? { unlessPhotoWithin: o.result.unlessPhotoWithin } : {}) });
         continue;
       }
       // A slow connection does not keep a person waiting for a question: it goes on reading behind it.

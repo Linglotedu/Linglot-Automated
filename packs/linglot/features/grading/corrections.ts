@@ -4,7 +4,7 @@ import { levelOf } from "../../src/domain/classes.js";
 import type { GradedPage, Grading, ItemCorrection } from "../../src/domain/gradings.js";
 import { formatScore, normalizeLabel, scoreOf } from "../../src/domain/scoring.js";
 import { resolveName } from "../../src/matching.js";
-import { AFTER_MARKED, FEATURE_ID, reopen, type Ctx } from "./engine.js";
+import { AFTER_MARKED, FEATURE_ID, reopen, stillMarking, type Ctx } from "./engine.js";
 import { markedData, noteSent, sendMarked } from "./flow.js";
 import { parseCorrections, type Change } from "./parse.js";
 import { learnFrom, solvedKeysOf } from "./solve.js";
@@ -22,7 +22,8 @@ const QUOTE_MS = 5 * 60_000;
 const RECENT_MS = 21 * 86_400_000;
 
 /** What to say. `not`: nothing was changed, why, and what is missing. */
-export type Said = Bi & { not?: { why: string; need?: string; facts?: Record<string, unknown> } };
+/** `again`: the handed-in work he now reads and marks again. */
+export type Said = Bi & { not?: { why: string; need?: string; facts?: Record<string, unknown> }; again?: string };
 const unclear = (b: Bi, why: string, need: string, facts?: Record<string, unknown>): Said => ({ ...b, not: { why, need, ...(facts ? { facts } : {}) } });
 
 type Op = ({ gradingId: string } & ItemCorrection) | { gradingId: string; kind: "score"; score: number };
@@ -119,10 +120,12 @@ export function boundGrading(ctx: Ctx, who: Who): Grading | undefined {
   return ctx.pack.gradings.forSubmission(g.submissionId);
 }
 
-/** The grading a person's last message in this thread replies to, when that message is a reply to a page he marked. */
+/** The grading a person's last message in this thread replies to, when that message is a reply to a page he marked; the old one while that work is marked again. */
 export function repliedTo(ctx: Ctx, who: Who): Grading | undefined {
   const last = ctx.db.prepare("SELECT msg_id AS id FROM messages WHERE thread_id = ? AND sender_id = ? AND direction = 'in' ORDER BY at DESC, id DESC LIMIT 1").get(who.threadId, who.by) as { id: string } | undefined;
-  return last !== undefined && ctx.db.prepare("SELECT 1 FROM f_grading_quotes WHERE msg_id = ?").get(last.id) !== undefined ? boundGrading(ctx, who) : undefined;
+  const quote = last === undefined ? undefined : (ctx.db.prepare("SELECT grading_id AS id FROM f_grading_quotes WHERE msg_id = ?").get(last.id) as { id: string } | undefined);
+  const g = quote === undefined ? undefined : ctx.pack.gradings.get(quote.id);
+  return g === undefined ? undefined : (boundGrading(ctx, who) ?? ctx.pack.gradings.markedAgain({ submissionId: g.submissionId }));
 }
 
 /** A reply to a page image sent by this feature: which grading it shows (recorded for the command in that message). */
@@ -366,6 +369,8 @@ function findOne(ctx: Ctx, who: Who, o: { student?: string; classId?: string | u
     }
     return { ok: false, why: unclear({ vi: `Danh sách lớp ${cls.classId} chưa có bạn nào tên “${typed}” ạ.`, en: `The list of ${cls.classId} has nobody called “${typed}”.` }, "danh sách lớp không có tên này", "họ tên đúng của bạn") };
   }
+  // The work meant is the one he is at: an older one is not taken for it.
+  if (ctx.pack.gradings.markedAgain({ classId: cls.classId, studentId: r.student.id }) !== undefined) return { ok: false, why: stillMarking(r.student.name) };
   const g = candidates(ctx, cls.classId, r.student.id)[0] ?? ctx.pack.gradings.ofStudent(cls.classId, r.student.id).find((x) => x.state === "draft");
   return g ? { ok: true, g, name: r.student.name } : { ok: false, why: unclear({ vi: `${r.student.name} chưa có bài nào {{me}} chấm gần đây ạ.`, en: `${r.student.name} has no work I marked lately.` }, "bạn này chưa có bài nào em chấm gần đây", "bài nào") };
 }
@@ -402,5 +407,5 @@ export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | 
   }
   // The teacher waits for it: no 30 minutes this time.
   ctx.db.prepare("UPDATE f_grading_queue SET clock_at = NULL WHERE submission_id = ?").run(g.submissionId);
-  return b;
+  return { ...b, again: g.submissionId };
 }

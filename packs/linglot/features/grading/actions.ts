@@ -99,9 +99,13 @@ function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "r
     scope: (a) => a.classId,
     noConfirm: true,
     bookkeeping: true,
+    // A new score comes of it: “chấm lại xong chưa em” is no order.
+    ...(kind === "regrade" ? { onlyWhenTold: true } : {}),
     idempotencyKey: (a) => a.nonce,
     async run(actx, a: StudentArgs): Promise<ActionResult> {
-      return quiet(await oneRequest(needCtx(actx), whoOf(actx.requester), kind, a, actx.mode));
+      const said = await oneRequest(needCtx(actx), whoOf(actx.requester), kind, a, actx.mode);
+      if (said?.again === undefined) return quiet(said);
+      return { ...quiet(said), anew: said.again, data: { ok: true, state: "mới BẮT ĐẦU đọc và chấm lại, chưa xong, chưa có điểm mới: đừng nói là đã chấm lại. Vài phút nữa ảnh và điểm mới vào nhóm giáo viên" } };
     },
   }));
 }
@@ -120,8 +124,8 @@ const regradeAction = studentAction(
   "grading.regrade",
   "regrade",
   {
-    vi: "Chấm lại từ đầu bài của một bạn, chưa chuyển cho bạn ấy ({{me}} đọc lại ảnh). student: tên học viên, nguyên văn; classId (không bắt buộc).",
-    en: "Marks a student's work again from the start, when it was not passed on yet (I read the photos again). student: the student's name, word for word; classId (optional).",
+    vi: "Đọc lại ảnh và chấm lại từ đầu bài tập về nhà {{me}} đã chấm của một bạn, chưa chuyển cho bạn ấy; bản mới vào nhóm giáo viên sau vài phút. Dùng khi họ bảo chấm lại, đọc lại, làm lại bài đó; họ chỉ hỏi về điểm, về cách chấm thì không. student: tên học viên, nguyên văn; classId (không bắt buộc).",
+    en: "Reads the photos again and marks a student's homework I had marked from the start, when it was not passed on yet; the new marking comes to the teachers' group in a few minutes. When they tell me to mark it, read it or do it again; not when they only ask about the score or how I marked. student: the student's name, word for word; classId (optional).",
   },
   [{ vi: "chấm lại bài của Hà", en: "grade Ha's work again" }, { vi: "em đọc lại ảnh bài Minh đi, sai nhiều quá", en: "read Minh's photos again, there are many mistakes" }],
 );
