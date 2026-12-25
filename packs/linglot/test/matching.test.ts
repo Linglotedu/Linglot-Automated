@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { givenIn, matchStudent, namedIn } from "../src/matching.js";
+import { givenIn, matchStudent, namedIn, speaksOf } from "../src/matching.js";
 
 const mk = (names: string[]) => names.map((name, i) => ({ id: `s${i}`, name }));
 
@@ -85,5 +85,10 @@ describe("the students a message names", () => {
   it("are found by the given name alone only where it stands as a name, and one student has it", () => {
     expect(names(givenIn, "bạn nam với Hiền thì sao")).toEqual(["Phạm Minh Hiền", "Vũ Quốc Nam"]);
     expect(names(givenIn, "cứ an tâm nhé, Trang nộp rồi")).toEqual([]);
+  });
+
+  it("are spoken of also when two have the given name, never by a word that only looks like one", () => {
+    expect(["em Trang nghỉ hẳn rồi", "Lê An chuyển lớp"].map((t) => speaksOf(t, roster))).toEqual([true, true]);
+    expect(speaksOf("Các lớp Tiếng Anh ở phía Nam nghỉ thứ 7", [...roster, ...mk(["Trần Anh"])])).toBe(false);
   });
 });

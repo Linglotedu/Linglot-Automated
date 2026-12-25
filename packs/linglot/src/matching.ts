@@ -109,12 +109,20 @@ export function namedIn<S extends RosterName>(text: string, roster: readonly S[]
   return hits.filter((h) => !hits.some((o) => o.n > h.n && o.at <= h.at && o.at + o.n >= h.at + h.n)).map((h) => h.s);
 }
 
+const givenOf = (s: RosterName): string => nfcTokens(s.name).at(-1) ?? "";
+/** Where a given name stands alone, with the word for a student before it (group 1) if there is one. */
+const givenAt = (text: string, given: string): RegExpExecArray[] =>
+  given === "" ? [] : [...normalizeVi(text).matchAll(new RegExp(`(?<![\\p{L}\\d])((?:${STUDENT_WORD})\\s+)?(${given})(?![\\p{L}\\d])`, "giu"))];
+
 /** The students of one class a message names by the given name alone ("Nam", "bạn nam"), when only one there has it. */
 export function givenIn<S extends RosterName>(text: string, roster: readonly S[]): S[] {
-  const given = (s: S): string => nfcTokens(s.name).at(-1) ?? "";
-  return roster.filter((s) => roster.filter((o) => given(o) === given(s)).length === 1
-    && [...normalizeVi(text).matchAll(new RegExp(`(?<![\\p{L}\\d])((?:${STUDENT_WORD})\\s+)?(${given(s)})(?![\\p{L}\\d])`, "giu"))].some((m) => m[1] !== undefined || /^\p{Lu}/u.test(m[2] ?? "")));
+  return roster.filter((s) => roster.filter((o) => givenOf(o) === givenOf(s)).length === 1
+    && givenAt(text, givenOf(s)).some((m) => m[1] !== undefined || /^\p{Lu}/u.test(m[2] ?? "")));
 }
+
+/** Whether a text speaks of any of these students: by name, or as "bạn Nam", "em Nam" (which of two Nams does not matter here). */
+export const speaksOf = (text: string, roster: readonly RosterName[]): boolean =>
+  namedIn(text, roster).length > 0 || roster.some((s) => givenAt(text, givenOf(s)).some((m) => m[1] !== undefined));
 
 /** One letter wrong, missing, too many, or two swapped ("Mnih", "Mih" for "Minh"). */
 function oneSlip(a: string, b: string): boolean {

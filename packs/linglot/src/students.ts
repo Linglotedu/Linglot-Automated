@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { compactVi, foldVi, normalizeVi, type Clock, type Db } from "@linglot/core";
 import type { LinglotEmit } from "./domain/events.js";
-import { matchStudent, type MatchThresholds } from "./matching.js";
+import { matchStudent, speaksOf, type MatchThresholds, type RosterName } from "./matching.js";
 import type { RosterEntry } from "./roster/danh-sach.js";
 
 export type StudentRecord = { id: string; classId: string; name: string; row: number | null; active: boolean };
@@ -93,12 +93,9 @@ export class StudentStore {
     return r ? toStudent(r) : null;
   }
 
-  /** Whether a text names a student of any class, also one who left: the last two words of the name, however they are typed. */
+  /** Whether a text speaks of a student of any class, also one who left. */
   namedIn(text: string): boolean {
-    const words = (t: string): string[] => foldVi(t).split(/[^\p{L}\p{N}]+/u).filter((w) => w !== "");
-    const said = ` ${words(text).join(" ")} `;
-    const names = (this.db.prepare("SELECT DISTINCT name FROM p_linglot_students").all() as { name: string }[]).map((s) => words(s.name).slice(-2));
-    return names.some((n) => n.length === 2 && said.includes(` ${n.join(" ")} `));
+    return speaksOf(text, this.db.prepare("SELECT DISTINCT name AS id, name FROM p_linglot_students").all() as RosterName[]);
   }
 
   /** Classes that have at least one active student. */

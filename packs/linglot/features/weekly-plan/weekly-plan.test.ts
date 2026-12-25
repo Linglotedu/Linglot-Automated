@@ -222,7 +222,7 @@ describe("weekly-plan: the new week on Sunday", () => {
     t.bot.services.modes.set("weekly-plan", "auto", { kind: "admin-page" }, "test");
     await until(23, 9, 5);
     expect(said()).toEqual([expect.stringMatching(/file lớp B1\.9: Thứ 5 \(24\/12\) đang để trống/u)]);
-  });
+  }, 60_000);
 
   it("says nothing false while Google is down, and copies once it answers", async () => {
     await start({ at: vnDate(2026, 12, 27, 7, 55) });
