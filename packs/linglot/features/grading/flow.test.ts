@@ -343,6 +343,21 @@ describe("marked pages nobody passed on", () => {
     expect(textsTo(t, TEACHERS)).toHaveLength(3);
   }, 90_000);
 
+  it("two students who wait are one line, and stay one line in every follow-up", async () => {
+    w = await markingBot({ modes: { "teacher-watch": "auto" } });
+    const { t } = w;
+    t.ai.reply(isRead, read24());
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await sendPhoto(t, AN.group, AN.zaloId, 2);
+    await until(w, 22, 10, 35);
+    expect(pictures(w, TEACHERS)).toHaveLength(2);
+    await until(w, 22, 21, 30);
+    const [first, seen, again, ...more] = textsTo(t, TEACHERS).slice(2);
+    for (const name of ["Đỗ Đức Minh", "Lê An"]) expect([first, again].map((x) => x?.includes(name))).toEqual([true, true]);
+    expect(seen).toContain("đã nhận được tin nhắn chưa ạ?");
+    expect(more).toEqual([]);
+  }, 90_000);
+
   it("does not count the teachers' night: work marked late in the evening is asked about at nine", async () => {
     w = await markingBot({ at: vnDate(2026, 12, 22, 20, 40) });
     const { t } = w;

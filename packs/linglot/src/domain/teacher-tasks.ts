@@ -55,7 +55,7 @@ function toTask(r: Row): TeacherTask {
 }
 
 /**
- * What teachers were asked to do (pack tables `p_linglot_teacher_tasks`, `p_linglot_teacher_task_msgs`). Features open
+ * What teachers were asked to do (pack tables `p_linglot_teacher_tasks`, `p_linglot_teacher_task_links`). Features open
  * tasks (through `tellTeachers`) and close them when they see the work done; only `teacher-watch` sends the follow-ups.
  */
 export class TeacherTasks {
@@ -80,9 +80,9 @@ export class TeacherTasks {
     return r ? toTask(r) : undefined;
   }
 
-  /** Records a message about the task (the request, a reminder), so a heart on it is understood. */
+  /** Records a message about the task (the request, a reminder), so a heart on it is understood. One message may be about several tasks. */
   sent(key: string, outboxId: string): void {
-    this.o.db.prepare("INSERT INTO p_linglot_teacher_task_msgs (outbox_id, key) VALUES (?, ?) ON CONFLICT DO NOTHING").run(outboxId, key);
+    this.o.db.prepare("INSERT INTO p_linglot_teacher_task_links (outbox_id, key) VALUES (?, ?) ON CONFLICT DO NOTHING").run(outboxId, key);
   }
 
   /**
@@ -91,7 +91,7 @@ export class TeacherTasks {
    */
   delivery(key: string): { state: "waiting" | "lost" } | { state: "sent"; at?: Date } {
     const rows = this.o.db
-      .prepare("SELECT o.state AS state, o.sent_at AS at FROM p_linglot_teacher_task_msgs m JOIN outbox o ON o.id = m.outbox_id WHERE m.key = ? ORDER BY o.sent_at")
+      .prepare("SELECT o.state AS state, o.sent_at AS at FROM p_linglot_teacher_task_links m JOIN outbox o ON o.id = m.outbox_id WHERE m.key = ? ORDER BY o.sent_at")
       .all(key) as { state: string; at: string | null }[];
     if (rows.some((r) => r.state === "queued" || r.state === "sending")) return { state: "waiting" };
     const sent = rows.find((r) => r.state === "sent");
@@ -108,7 +108,7 @@ export class TeacherTasks {
   ack(messageId: string, by: string): TeacherTask[] {
     const keys = (
       this.o.db
-        .prepare("SELECT DISTINCT m.key FROM p_linglot_teacher_task_msgs m JOIN outbox o ON o.id = m.outbox_id WHERE o.sent_msg_id = ?")
+        .prepare("SELECT DISTINCT m.key FROM p_linglot_teacher_task_links m JOIN outbox o ON o.id = m.outbox_id WHERE o.sent_msg_id = ?")
         .all(messageId) as { key: string }[]
     ).map((r) => r.key);
     return this.acknowledge(keys, by);

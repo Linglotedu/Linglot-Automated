@@ -795,4 +795,18 @@ CREATE TABLE p_linglot_library_keys (
 UPDATE p_linglot_submissions SET assignment_id = NULL WHERE assignment_id IS NOT NULL AND assignment_id NOT IN (SELECT id FROM p_linglot_assignments);
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "019_message_of_many_tasks",
+    sql: `
+-- One message may ask for several things (one line about three students' marked work); p_linglot_teacher_task_msgs held only one of them.
+CREATE TABLE p_linglot_teacher_task_links (
+  outbox_id TEXT NOT NULL,
+  key       TEXT NOT NULL,
+  PRIMARY KEY (outbox_id, key)
+);
+CREATE INDEX p_linglot_teacher_task_links_key ON p_linglot_teacher_task_links (key);
+INSERT INTO p_linglot_teacher_task_links (outbox_id, key) SELECT outbox_id, key FROM p_linglot_teacher_task_msgs;
+`,
+  },
 ];

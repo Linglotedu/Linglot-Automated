@@ -31,5 +31,5 @@ export function answersTo(ctx: Ctx, e: IncomingEvent, key: string): "asked" | "a
   const m = sentKey(ctx, e.quote ? { msgId: e.quote.msgId } : { lastIn: e.threadId });
   if (!m) return undefined;
   if (m.key === key) return "asked";
-  return ctx.db.prepare("SELECT 1 FROM p_linglot_teacher_task_msgs WHERE outbox_id = ? AND key = ?").get(m.outboxId, key) !== undefined ? "about" : undefined;
+  return ctx.db.prepare("SELECT 1 FROM p_linglot_teacher_task_links WHERE outbox_id = ? AND key = ?").get(m.outboxId, key) !== undefined ? "about" : undefined;
 }
