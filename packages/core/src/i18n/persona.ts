@@ -2,8 +2,8 @@ import { z } from "zod";
 import type { SettingsRegistry } from "../settings/settings.js";
 
 /**
- * Who the Zalo account speaks as: Vinh, the centre's assistant, a young man. He says honestly that he is automated when
- * asked, and refers to himself with `selfPronoun` ("em") or `name`; in the
+ * Who the Zalo account speaks as: Vinh, a young man, a teaching assistant of Linglot; he says no more about himself. Asked
+ * whether he is a bot he says honestly that he is automated. He refers to himself with `selfPronoun` ("em") or `name`; in the
  * families' groups he is "thầy" to everyone, student or parent (the management's word: one form there, never two). Setting scope `persona`, editable on the dashboard.
  *
  * The one helper for the self-reference is a token in the Vietnamese text of anything the account says:

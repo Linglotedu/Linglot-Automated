@@ -68,6 +68,8 @@ export type TurnInput = {
   quoted?: string;
   /** He may not stay silent: a tag, a reply to him, a direct message, a follow-up from staff. */
   mustAnswer: boolean;
+  /** A family writes, untagged, in its own group with the centre: what they ask there is for him. */
+  familyAsks?: boolean;
   audience: ToneAudience;
   lang: "vi" | "en";
   /** Lines about who writes and where, in Vietnamese. */
@@ -199,6 +201,14 @@ const cut = (s: string, max: number): string => (s.length <= max ? s : `${s.slic
 const resultText = (r: Result): string =>
   `(${r.status}):\n«${r.text}»${r.images !== undefined ? `\n(${r.images.length} ảnh kết quả được gửi kèm ngay câu trả lời này.)` : ""}${r.data !== undefined ? `\nDữ liệu: ${cut(JSON.stringify(r.data), RESULT_CHARS)}` : ""}`;
 
+/** Whether the message is for him: the last line before it, and the only one that says so (two that disagreed made him silent to every other question of a family). */
+function forHim(i: TurnInput): string {
+  if (i.mustAnswer) return "Tin này nói với em: phải trả lời.";
+  if (i.overheard === true) return "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng (stay_silent); chỉ lên tiếng khi rõ là có việc cho em.";
+  if (i.familyAsks === true) return "Gia đình hỏi ở nhóm riêng này là hỏi trung tâm: em trả lời, kể cả khi họ hỏi em là ai. Chỉ im lặng (stay_silent) khi họ gọi rõ người khác, hay tin không cần ai đáp.";
+  return "Chưa chắc tin này nói với em: không phải thì im lặng (stay_silent).";
+}
+
 /** What he starts from: stable context first (rules, notes, open records, history) and volatile timestamp/message last for prefix caching. */
 function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes: readonly string[], sent: boolean): string {
   const history = i.history.map((l) => `[${clockOf(l.at)}] ${l.mine ? i.self : i.nameOf(l)}: ${cut(l.text.replace(/\s*\n\s*/gu, " / "), 600)}`);
@@ -208,7 +218,7 @@ function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes:
     ...(i.openQuestions?.length ? [`EM ĐANG CHỜ NGƯỜI NÀY TRẢ LỜI:\n${i.openQuestions.map((x) => `- ${x}`).join("\n")}`] : []),
     ...results.filter((r) => r.open === true).map((r) => `HỒ SƠ ĐANG MỞ (${r.action}):\n${cut(JSON.stringify(r.data), RESULT_CHARS)}`),
     `ĐOẠN CHAT TRƯỚC ĐÓ:\n${history.length > 0 ? history.join("\n") : "(chưa có gì)"}`,
-    `THÔNG TIN:\n${[`Bây giờ: ${nowLine(now)}`, ...i.situation, i.mustAnswer ? "Tin này nói với em: phải trả lời." : i.overheard === true ? "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng (stay_silent); chỉ lên tiếng khi rõ là có việc cho em." : "Chưa chắc tin này nói với em: không phải thì im lặng (stay_silent)."].map((x) => `- ${x}`).join("\n")}`,
+    `THÔNG TIN:\n${[`Bây giờ: ${nowLine(now)}`, ...i.situation, forHim(i)].map((x) => `- ${x}`).join("\n")}`,
     ...(i.quoted !== undefined ? [`ĐANG TRẢ LỜI (QUOTE) TIN NÀY ${cut(i.quoted, 1700)}`] : []),
     ...(i.taken !== undefined ? [`VIỆC NÀY ĐÃ CÓ PHẦN KHÁC CỦA HỆ THỐNG LO${i.taken.length > 0 ? `, vừa nhắn: ${cut(i.taken.join(" / "), 800)}` : ", sẽ tự trả lời ở đây sau ít phút"}. Đừng làm lại hay nói lại. Chỉ trả lời nếu tin mới còn ý khác chưa ai trả lời; không thì im lặng (stay_silent).`] : []),
     `${NEW_MESSAGE}:\n${[i.text, i.attached ?? ""].filter((x) => x !== "").join(" ")}`,

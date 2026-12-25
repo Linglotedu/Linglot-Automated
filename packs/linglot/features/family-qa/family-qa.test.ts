@@ -126,9 +126,18 @@ describe("child.open: the record of the family's own child, open before he answe
     const { t } = await start();
     const db = t.bot.services.db;
     const classes = new ClassStore({ db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
-    classes.setSlots(CLASS, [{ weekday: 4, start: "20:00", durationMin: 90 }], "2026-12-21", "test");
-    new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} }).generate(CLASS, "2026-12-21", 30);
-    expect(JSON.stringify((await ask(t, "child.open", PARENT_AN, PG_AN)).result?.data)).toContain("thứ 5 24/12 20:00-21:30");
+    classes.setSlots(CLASS, [{ weekday: 3, start: "19:00", durationMin: 90 }, { weekday: 4, start: "20:00", durationMin: 90 }], "2026-12-21", "test");
+    // Which day tomorrow is, and what it holds, is never left to him to count.
+    const lessons = async (): Promise<unknown> => ((await ask(t, "child.open", PARENT_AN, PG_AN)).result?.data as { class: unknown }).class;
+    expect(await lessons()).toMatchObject({ today: "thứ 3 22/12: không có buổi học", tomorrow: "thứ 4 23/12: học 19:00", nextLesson: "thứ 4 23/12 19:00 (theo lịch thường)" });
+    const calendar = new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} });
+    calendar.generate(CLASS, "2026-12-21", 3); // dated up to Wednesday only
+    expect(await lessons()).toMatchObject({ nextLesson: "thứ 4 23/12 19:00" });
+    calendar.cancel(calendar.list(CLASS, t.clock.now(), vnDate(2026, 12, 23, 23, 0))[0]!.id, "cô ốm", "test");
+    expect(await lessons()).toMatchObject({ tomorrow: "thứ 4 23/12: không có buổi học", nextLesson: "thứ 5 24/12 20:00 (theo lịch thường)" });
+    calendar.generate(CLASS, "2026-12-21", 30);
+    expect(await lessons()).toMatchObject({ nextLesson: "thứ 5 24/12 20:00" });
+    expect(JSON.stringify(await lessons())).toContain("thứ 5 24/12 20:00-21:30");
     const d = t.bot.services.directory;
     const person = { source: "person" as const, detail: "test", at: t.clock.now() };
     d.upsertGroup({ zaloId: "g-moi", name: "C2.9 Khoa", memberCount: 3 });

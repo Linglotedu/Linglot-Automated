@@ -6,7 +6,7 @@ import type { CommandBus } from "../commands/bus.js";
 import type { IntentInfo } from "../commands/intent.js";
 import type { ActionInfo, ActionSummary, Mode } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank } from "../commands/access.js";
-import { FAMILY_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
+import { familySheet, OUTSIDER_SHEET } from "../conversation/capabilities.js";
 import { Addressees, atSomebody } from "../conversation/addressee.js";
 import { attachmentNote, HISTORY_LINES, photosOf, ThreadMemory, type Line } from "../conversation/memory.js";
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
@@ -746,9 +746,8 @@ export class Pipeline {
       `Nơi nhắn: ${PLACE_VI[cls]}${o.group ? `, tên nhóm "${o.group.name}"` : ""}`,
       ...(o.group?.classId !== undefined ? [`Nhóm này là của lớp ${o.group.classId}`] : []),
       // Students write from a parent's account all the time: who is writing shows in the words, not in the account's role.
-      ...(isFamilyPlace(cls) && family ? [`Xưng hô ở nhóm này: em luôn tự xưng "${persona.studentSelf}", không bao giờ tự xưng "em", dù ai nhắn. Ai viết thì xem lời họ: tự xưng "em" hay "con", gọi "thầy", nói về bài của chính mình là học viên (hay dùng máy phụ huynh): gọi "${persona.studentAddress}", không gọi "con", "chị", "anh". Rõ là phụ huynh (nói "cháu", "con nhà tôi", "bé") mới gọi "anh/chị". Chưa rõ thì coi là học viên. Cả câu chỉ một cách gọi`] : []),
+      ...(isFamilyPlace(cls) && family ? [`Ở nhóm này em là ${persona.studentSelf} ${persona.name}: luôn tự xưng "${persona.studentSelf}", không bao giờ tự xưng "em", dù ai nhắn và dù họ gọi em là gì. Ai viết thì xem lời họ: tự xưng "em" hay "con", gọi "thầy", "cô", nói về bài của chính mình là học viên (hay dùng máy phụ huynh): gọi "${persona.studentAddress}", không gọi "con", "chị", "anh". Rõ là phụ huynh (nói "cháu", "con nhà tôi", "bé") mới gọi "anh/chị". Chưa rõ thì coi là học viên. Cả câu chỉ một cách gọi`] : []),
       ...(privately ? ["Nhóm này có phụ huynh đọc: câu trả lời của em sẽ gửi riêng cho người hỏi, không hiện trong nhóm"] : []),
-      ...(mode === "family" ? ["Trong nhóm riêng này gia đình hỏi là hỏi trung tâm: em trả lời. Chỉ im lặng khi họ nói với người khác, hoặc tin không cần ai đáp"] : []),
       ...(waiting.length > 0 ? [`Em đã viết cho nhóm này mà CHƯA GỬI. Tin mới không cần gì thêm thì đừng viết nữa (im lặng hay just_like), câu cũ tự gửi. Cần viết thì viết MỘT câu gộp đủ ý cả hai: câu mới thay câu cũ. Câu cũ: ${waiting.map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}`] : []),
       ...(!family && carried.some((t) => t !== "") ? [`Người này nhắn liền mấy tin, em CHƯA làm và chưa trả lời tin trước: ${carried.filter((t) => t !== "").map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}. Đọc chung với tin mới, làm đủ mọi việc trong đó, trả lời MỘT câu`] : []),
       ...(byHand.length > 0 ? [`Trong một ngày qua, ban quản lý tự viết và gửi các tin này bằng tài khoản của em, từ Bảng điều khiển (không phải em gửi nhầm; ai hỏi thì nói vậy): ${byHand.join("; ")}`] : []),
@@ -779,12 +778,13 @@ export class Pipeline {
     return {
       text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > opened ? { lostPhotos: photos.length - opened } : {}), ...(fileNotes.length > 0 ? { files: fileNotes } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
-      nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
+      nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? familySheet(persona.studentSelf) : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family && o.stranger === undefined ? { familyRules: this.d.notebook?.familyRulesFor?.(o.group?.classId) ?? [] } : {}),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(family || o.stranger !== undefined ? {} : { noteDown: () => this.d.notebook?.noteDown?.({ text: e.text ?? "", personId: e.senderId, threadId: e.threadId, ...(about !== undefined ? { classId: about } : {}) }) }),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && (o.facts.ownClass === true || rank === "admin" || rank === "bql"),
       ...(o.taken !== undefined ? { taken: o.taken } : {}), ...(o.overheard === true ? { overheard: true } : {}),
+      ...(family && FAMILY_THREADS.includes(cls) && o.taken === undefined ? { familyAsks: true } : {}),
       run: async (action, args, agreed) => {
         const t = tools.find((x) => x.info.id === action);
         // Long work is delivered too, whatever the person writes meanwhile.

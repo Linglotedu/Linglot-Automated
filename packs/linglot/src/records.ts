@@ -58,6 +58,32 @@ function lessons(ctx: Ctx, classId: string): Record<string, unknown>[] {
     }));
 }
 
+/** Today, tomorrow and the next lesson, said outright: left to count from "usually on Tuesday", a small model now and then put the lesson on the wrong day. */
+function nearDays(ctx: Ctx, classId: string): Record<string, unknown> {
+  const now = ctx.clock.now();
+  const today = vnDay(now);
+  const usual = ctx.pack.calendar.usual(classId);
+  const breaks = ctx.pack.classes.breaksOf(classId);
+  const dated = ctx.pack.calendar
+    .list(classId, new Date(now.getTime() - DAY), new Date(now.getTime() + 14 * DAY), { status: ["planned", "held", "cancelled"] })
+    .filter((s) => s.date >= today);
+  if (dated.length === 0 && usual.length === 0) return {};
+  // Up to the last dated lesson the dates count, a cancelled one as none; after it the usual days.
+  const lastDated = dated.at(-1)?.date ?? "";
+  const startsOn = (date: string): string[] =>
+    date <= lastDated ? dated.filter((s) => s.date === date && s.status !== "cancelled").map((s) => clock(s.startAt))
+    : breaks.some((b) => b.from <= date && date <= b.to) ? [] : usual.filter((s) => s.weekday === weekdayOf(date)).map((s) => s.start);
+  const say = (date: string): string => `${day(date)}: ${startsOn(date).length > 0 ? `học ${startsOn(date).join(", ")}` : "không có buổi học"}`;
+  const next = Array.from({ length: 15 }, (_, i) => addDays(today, i))
+    .flatMap((date) => startsOn(date).map((start) => ({ date, start })))
+    .find((x) => new Date(`${x.date}T${x.start.padStart(5, "0")}:00+07:00`) > now);
+  return {
+    today: say(today),
+    tomorrow: say(addDays(today, 1)),
+    nextLesson: next && `${day(next.date)} ${next.start}${next.date <= lastDated ? "" : " (theo lịch thường)"}`,
+  };
+}
+
 const scoreText = (s: Score): string => `${KINDS[s.kind]}: ${[s.level, s.correct !== undefined && s.assigned !== undefined ? `${s.correct}/${s.assigned}` : s.value].filter((x) => x !== undefined).join(" ")}${s.remark ? ` (${s.remark})` : ""}`;
 
 /** What everyone of a class may know: its lessons, breaks, and the plan and homework of a week. A plan not posted yet is for staff only (`drafts`). */
@@ -70,6 +96,7 @@ export function classFactsForAll(ctx: Ctx, classId: string, o: { drafts?: boolea
   const usual = ctx.pack.calendar.usual(classId).map((s) => `${DAYS[s.weekday] ?? ""} ${s.start}`);
   return known({
     classId,
+    ...nearDays(ctx, classId),
     lessons: next.length > 0 ? next : usual.length > 0 ? `chưa có ngày cụ thể cho hai tuần tới; thường học ${usual.join(", ")}` : "chưa có buổi nào trong máy: chưa biết hôm nào học",
     usualLessons: usual,
     breaks: ctx.pack.classes.breaksOf(classId).filter((b) => b.to >= today).map((b) => `${day(b.from)} đến ${day(b.to)}: ${b.reason}`),

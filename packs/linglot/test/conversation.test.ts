@@ -287,10 +287,10 @@ describe("the conversation loop", () => {
 
   it("is asked whether he is a bot like anything else, with no alert", async () => {
     const t = await start();
-    t.ai.reply(hears(/la bot/), says("Dạ đúng cô, em là trợ lý tự động của trung tâm ạ."));
+    t.ai.reply(hears(/la bot/), says("Dạ đúng cô, em là trợ giảng tự động của Linglot ạ."));
     await t.say(CONTROL, BQL, "Vinh ơi em là bot à?");
     await t.flush();
-    expect(textsTo(t, CONTROL)).toEqual(["Dạ đúng cô, em là trợ lý tự động của trung tâm ạ."]);
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ đúng cô, em là trợ giảng tự động của Linglot ạ."]);
     expect(count(t, "SELECT COUNT(*) AS n FROM alerts WHERE key LIKE 'persona-question:%'")).toBe(0);
   });
 
@@ -838,8 +838,8 @@ describe("when the AI is not there", () => {
 describe("someone without a role", () => {
   it("by direct message is an outsider: friendly, nothing of the centre, and their question really reaches the control group", async () => {
     const t = await start({ "conversation.outsiderPerHour": 5 });
-    t.ai.reply(hears(/hoc phi/), calls("outsider.passOn", { text: "hỏi học phí" }, "Dạ em là trợ lý tự động của Linglot, em đã chuyển câu hỏi cho ban quản lý rồi ạ."));
-    t.ai.reply(hears(/xin chao/), says("Dạ em chào mình, em là trợ lý tự động của trung tâm Linglot ạ."));
+    t.ai.reply(hears(/hoc phi/), calls("outsider.passOn", { text: "hỏi học phí" }, "Dạ em là Vinh, trợ giảng của Linglot, em đã chuyển câu hỏi cho ban quản lý rồi ạ."));
+    t.ai.reply(hears(/xin chao/), says("Dạ em chào mình, em là Vinh, trợ giảng của Linglot ạ."));
     await t.say("nguoi-la", "nguoi-la", "Cho mình hỏi lớp IELTS học phí bao nhiêu?", { ...DM, senderName: "Minh Anh" });
     await t.flush();
     const system = t.ai.calls[0]!.input.system ?? "";
@@ -929,6 +929,12 @@ describe("families", () => {
     expect(textsTo(t, PG)).toHaveLength(2); // the second at once: they are talking
     const system = t.ai.calls[0]!.input.system ?? "";
     expect(system).not.toMatch(/SOẠN NHÁP|control\.|Bảng điều khiển/u);
+    // There he is "thầy", in his own words about himself too.
+    expect(system).toContain("Với phụ huynh và học viên, thầy giúp được");
+    expect(t.ai.calls[0]!.input.text).toContain("em là thầy Vinh: luôn tự xưng \"thầy\"");
+    // The second, without a tag: one line says it is for him, and none says that it may not be.
+    expect(t.ai.calls.at(-1)!.input.text).toContain("Gia đình hỏi ở nhóm riêng này là hỏi trung tâm: em trả lời");
+    expect(t.ai.calls.at(-1)!.input.text).not.toContain("Chưa chắc tin này nói với em");
   });
 
   it("never read a fact no tool returned: written again once, else silence and an alert", async () => {
