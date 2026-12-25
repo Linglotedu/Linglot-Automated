@@ -3,7 +3,7 @@ import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type Mode } from
 import { calls, createTestBot, hears, isTurn, messageOf, resultsOf, type TestBot } from "@linglot/testkit/test-bot";
 import { workingMinutesBetween } from "../../src/conversation/handoff.js";
 import { ClassStore, createLinglotPack, DigestReads, Families, NO_END, StudentStore, type LinglotEvents } from "../../src/index.js";
-import { needsAnswer } from "./engine.js";
+import { needsAnswer, type Ctx } from "./engine.js";
 import { handoffMigrations } from "./migrations.js";
 
 /**
@@ -38,7 +38,7 @@ async function start(o: { mode?: Mode; at?: Date; settings?: Record<string, unkn
     start: o.at ?? vnDate(2026, 12, 22, 10, 0),
     modes: { ...o.modes, [FEATURE]: o.mode ?? "auto" },
     // The hours these scenarios were written for: quiet 21:30–07:00, staff working 08:00–21:30.
-    settings: { "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00", "staff.defaultHours": { from: "08:00", to: "21:30" }, ...o.settings },
+    settings: { "qa.pgAnswerAfterMinutes": 0, "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00", "staff.defaultHours": { from: "08:00", to: "21:30" }, ...o.settings },
     heartbeatMs: 3_600_000,
   });
   const t = tb;
@@ -83,7 +83,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
   it("asks the GV with a code and relays the GV's words to the family exactly", async () => {
     const { t } = await start();
     const out = await run(t, "family.notice", PARENT, PG, { kind: "question", text: QUESTION });
-    expect(out.messageVi).toBe("Dạ {{me}} đã hỏi thầy cô phụ trách, có câu trả lời {{me}} báo lại {{you}} ngay ạ.");
+    expect(out.messageVi).toBe("Dạ {{me}} hỏi thầy cô phụ trách, có câu trả lời {{me}} báo lại {{you}} ngay ạ.");
     await t.flush();
     const ask = textsTo(t, GV).join("\n");
     expect(ask).toContain("trả lời thẳng tin này");
@@ -188,6 +188,82 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await answerCase(t, "gv-new", 1, "Có nhé, thứ 6 lúc 20h");
     await t.flush();
     expect(textsTo(t, PG)).toHaveLength(1);
+  });
+
+  describe("lines a family writes one after another", () => {
+    const WAIT = { settings: { "qa.pgAnswerAfterMinutes": 5 } };
+    const says = async (t: TestBot, text: string): Promise<void> => {
+      await run(t, "family.notice", PARENT, PG, { kind: "dispute", text });
+      await t.flush();
+    };
+    const cases = (t: TestBot) => t.bot.services.db.prepare("SELECT n, state, text FROM f_handoff_cases ORDER BY n").all();
+
+    it("reach the teachers as one message five minutes after the first; what comes after is one short line more, and one answer closes it all", async () => {
+      const { t } = await start(WAIT);
+      await says(t, "bài 2 câu 1 em làm đúng mà");
+      await t.run(2 * MIN);
+      await says(t, "xem lại cả câu 3 nữa ạ");
+      await t.run(2 * MIN);
+      expect(textsTo(t, GV)).toEqual([]);
+      await t.run(2 * MIN);
+      expect(textsTo(t, GV)).toEqual([expect.stringContaining("“bài 2 câu 1 em làm đúng mà\nxem lại cả câu 3 nữa ạ”") as string]);
+
+      await t.run(15 * MIN);
+      await says(t, "với câu 5 ạ");
+      await says(t, "hết rồi ạ");
+      await t.run(6 * MIN);
+      expect(textsTo(t, GV).slice(1)).toEqual(["Dạ nhóm riêng của Phạm Minh Hiền (lớp B2.2) nhắn thêm ạ: “với câu 5 ạ\nhết rồi ạ”"]);
+      expect(cases(t)).toEqual([{ n: 1, state: "open", text: "bài 2 câu 1 em làm đúng mà\nxem lại cả câu 3 nữa ạ\nvới câu 5 ạ\nhết rồi ạ" }]);
+      await answerCase(t, GV, 1, "Cô xem lại rồi, em đúng nhé");
+      await t.flush();
+      expect(cases(t)).toMatchObject([{ state: "answered" }]);
+    });
+
+    it("reach nobody when a teacher answers in the family's group meanwhile", async () => {
+      const { t } = await start(WAIT);
+      await says(t, "bài 2 câu 1 em làm đúng mà");
+      await t.run(3 * MIN);
+      await t.say(PG, GV, "Ừ cô chấm nhầm, em đúng nhé");
+      await t.run(10 * MIN);
+      expect(textsTo(t, GV)).toEqual([]);
+      expect(cases(t)).toMatchObject([{ state: "answered" }]);
+    });
+
+    it("are asked about on their own when they come while a teacher is answering", async () => {
+      const { t } = await start(WAIT);
+      await says(t, "bài 2 câu 1 em làm đúng mà");
+      await t.run(6 * MIN);
+      await says(t, "tuần sau có học bù không ạ");
+      await answerCase(t, GV, 1, "Em đúng nhé");
+      await t.run(6 * MIN);
+      expect(textsTo(t, GV).at(-1)).toContain("“tuần sau có học bù không ạ”");
+      expect(cases(t)).toMatchObject([{ n: 1, state: "answered" }, { n: 2, state: "open", text: "tuần sau có học bù không ạ" }]);
+    });
+
+    it("are passed on at once when it is a complaint, with what was waiting; what is added to it waits", async () => {
+      const { t } = await start(WAIT);
+      const asks = async (topic: "fees" | "complaint" | "heat", text: string): Promise<void> => {
+        await t.bot.services.events.emit("family.needs-person", { threadId: PG, msgId: text, senderId: PARENT, topic, text, at: t.clock.now() });
+        await t.flush();
+      };
+      await asks("fees", "học phí tháng này bao nhiêu ạ");
+      expect(textsTo(t, CONTROL)).toEqual([]);
+      await asks("complaint", "cô giáo mắng con tôi trước lớp");
+      expect(textsTo(t, CONTROL)).toEqual([expect.stringContaining("“học phí tháng này bao nhiêu ạ\ncô giáo mắng con tôi trước lớp”") as string]);
+      await asks("heat", "tôi rất không hài lòng");
+      expect(textsTo(t, CONTROL)).toHaveLength(1);
+      await t.run(6 * MIN);
+      expect(textsTo(t, CONTROL)[1]).toContain("nhắn thêm ạ: “tôi rất không hài lòng”");
+    });
+
+    it("are passed on at once while a lesson is on", async () => {
+      const { t } = await start(WAIT);
+      const { classes, calendar } = (t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx).pack;
+      classes.setSlots(CLASS, [{ weekday: 2, start: "09:30", durationMin: 90 }], "2026-12-21", "test");
+      calendar.generate(CLASS, "2026-12-21", 7);
+      await says(t, "em không vào được lớp ạ");
+      expect(textsTo(t, GV)).toEqual([expect.stringContaining("em không vào được lớp ạ") as string]);
+    });
   });
 
   it("refuses an answer from someone who was not asked", async () => {
@@ -426,7 +502,7 @@ describe("the parent-response watch (§4.7)", () => {
     expect(textsTo(t, GV)).toHaveLength(1);
     expect(textsTo(t, GV)[0]).toContain("trả lời thẳng tin này");
     expect(textsTo(t, GV)[0]).toContain("10:00 22/12");
-    expect(textsTo(t, PG)).toEqual(["Dạ thầy đã hỏi thầy cô phụ trách, có câu trả lời thầy báo lại gia đình ngay ạ."]);
+    expect(textsTo(t, PG)).toEqual(["Dạ thầy hỏi thầy cô phụ trách, có câu trả lời thầy báo lại gia đình ngay ạ."]);
     const reads = new DigestReads({ db: t.bot.services.db });
     expect(reads.unansweredBetween(vnDate(2026, 12, 22), vnDate(2026, 12, 23))).toEqual([{ classId: CLASS, gvId: GV, count: 1 }]);
     const list = await run(t, "watch.unanswered", GV, GV, { classId: CLASS });

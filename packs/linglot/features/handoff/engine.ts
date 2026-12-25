@@ -7,6 +7,7 @@ import {
   handOff,
   inWorkingHours,
   lastMessagesOf,
+  postDue,
   whenOf,
   whereOf,
   workingMinutesBetween,
@@ -147,7 +148,7 @@ const COMPLAINT = { topic: "complaints", what: WHAT.complaint } as const;
 
 /**
  * A message only a person may answer (the core's `family.needs-person`), in a confirmed group of a family or a class: put to
- * the operations group at once, under the key of the watch, so the same message is never handed on twice. The core says the
+ * the operations group, a complaint at once, under the key of the watch, so the same message is never handed on twice. The core says the
  * one line to the family.
  */
 export function onNeedsPerson(ctx: Ctx, e: CoreEvents["family.needs-person"]): void {
@@ -187,6 +188,7 @@ export function tick(ctx: Ctx): void {
     if (workingMinutesBetween(new Date(r.at), now, hours) < s.watchAfterMinutes) continue;
     handWaiting(ctx, r, s);
   }
+  postDue(ctx);
   escalateDue(ctx, (classId) => settingsOf(ctx, classId).escalateAfterMinutes);
 }
 

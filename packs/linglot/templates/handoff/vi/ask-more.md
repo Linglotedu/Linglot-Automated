@@ -1,0 +1,1 @@
+Dạ {{where}} nhắn thêm ạ{{#if text}}: “{{text}}”{{/if}}{{#if noText}}. {{Me}} không giữ nội dung tin; {{you}} xem trong nhóm giúp {{me}} nhé.{{/if}}

@@ -68,6 +68,12 @@ type CaseRow = {
   answered_by: string | null;
   answer_text: string | null;
   answered_at: string | null;
+  /** How often they were told; 0: the question still waits to be asked. */
+  posts: number;
+  /** When they are told what is new; null: nothing is. */
+  post_at: string | null;
+  /** What the family wrote after they were asked and they have not been told yet; "" when its text was not kept. */
+  new_text: string | null;
 };
 
 /** Stands for the operations group in a case's list of people asked, when nobody holds the management role yet. */
@@ -228,15 +234,79 @@ function sendAsk(ctx: HandoffCtx, r: CaseRow, to: string[], template: "ask" | "e
   tellPeople(ctx, { key: `handoff:${template}:${r.class_id}:${r.n}`, classId: r.class_id, to, text: b, place: template === "escalate" ? "operations" : placeOf(ctx, r) });
 }
 
+// --- one post for lines that come together --------------------------------------------------------------------------------------
+
+/** A lesson of the class is on or about to start: what a family writes then ("em không vào được lớp") cannot wait. */
+const lessonOn = (ctx: HandoffCtx, classId: string, at: Date): boolean =>
+  ctx.pack.calendar.today(at).some((s) => s.classId === classId && at.getTime() >= s.startAt.getTime() - 15 * MIN && at.getTime() <= s.endAt.getTime());
+
 /**
- * Hands a family's message to a person. Asks the people `People.route(topic, classId)` names (nobody routed: the
- * management at once) by direct message with the context and the case's code, and returns the holding line when the place
- * allows one. The same `sourceKey` twice returns the first case and sends nothing.
+ * When a line written at `at` is put to people: as long after it as Vinh's own answer waits in the family's group
+ * (`qa.pgAnswerAfterMinutes`). Another line often follows, and staff may answer there themselves.
+ */
+function postAt(ctx: HandoffCtx, classId: string, at: Date): Date {
+  if (lessonOn(ctx, classId, at)) return at;
+  try {
+    return new Date(at.getTime() + ctx.pack.settings.effective<QaSettings>("qa", classId).pgAnswerAfterMinutes * MIN);
+  } catch {
+    // The qa scope is the core's; without it nothing waits.
+    return at;
+  }
+}
+
+/** The question of this thread the same people have yet to answer: what the family writes next belongs to it. A day-old one is left alone. */
+function openIn(ctx: HandoffCtx, input: HandoffInput, now: Date): CaseRow | undefined {
+  const r = ctx.db
+    .prepare("SELECT * FROM f_handoff_cases WHERE thread_id = ? AND class_id = ? AND state = 'open' AND asked_at >= ? AND (escalated_at IS NULL OR escalated_at = asked_at) ORDER BY n DESC LIMIT 1")
+    .get(input.threadId, input.classId, new Date(now.getTime() - 12 * 60 * MIN).toISOString()) as CaseRow | undefined;
+  if (r === undefined || placeOf(ctx, r) !== placeOf(ctx, { topic: input.topic, class_id: input.classId })) return undefined;
+  const hit = answeredInThread(ctx, r);
+  if (hit === undefined) return r;
+  closeAnsweredInThread(ctx, r, hit);
+  return undefined;
+}
+
+const linesOf = (...texts: (string | null | undefined)[]): string => texts.filter((x) => x !== null && x !== undefined && x !== "").join("\n");
+
+/** Every minute, and when a line comes: the questions, and what was added to them, whose time it is. One answered in the family's thread meanwhile is closed, unasked. */
+export function postDue(ctx: HandoffCtx): void {
+  const due = ctx.db.prepare("SELECT * FROM f_handoff_cases WHERE state = 'open' AND post_at <= ? ORDER BY n").all(ctx.clock.now().toISOString()) as CaseRow[];
+  for (const r of due) {
+    const hit = answeredInThread(ctx, r);
+    if (hit !== undefined) {
+      closeAnsweredInThread(ctx, r, hit);
+      continue;
+    }
+    // Marked first: a failure while sending never asks twice.
+    ctx.db.prepare("UPDATE f_handoff_cases SET posts = posts + 1, post_at = NULL, new_text = NULL WHERE n = ?").run(r.n);
+    const to = JSON.parse(r.asked_json) as string[];
+    if (r.posts === 0) sendAsk(ctx, r, to, "ask");
+    else tellPeople(ctx, { key: `handoff:more:${r.class_id}:${r.n}:${r.posts}`, classId: r.class_id, to, text: ctx.templates.both("ask-more", { where: whereOf(ctx, r.thread_id, r.class_id, r.student_id ?? undefined), text: r.new_text ?? "", noText: !r.new_text }), place: placeOf(ctx, r) });
+  }
+}
+
+/**
+ * Hands a family's message to a person: the people `People.route(topic, classId)` names (nobody routed: the management),
+ * in their group, with the context, and returns the holding line when the place allows one. They are asked a few minutes
+ * later (`postAt`), once: what the family adds until then is part of the question, what comes after is one short line more. The
+ * same `sourceKey` twice returns the first case and sends nothing.
  */
 export function handOff(ctx: HandoffCtx, input: HandoffInput): Handoff {
   const known = ctx.db.prepare("SELECT n, asked_json FROM f_handoff_cases WHERE source_key = ?").get(input.sourceKey) as { n: number; asked_json: string } | undefined;
   if (known) return { n: known.n, code: codeOf(known.n), asked: JSON.parse(known.asked_json) as string[], created: false };
   const now = ctx.clock.now();
+  const due = postAt(ctx, input.classId, input.at ?? now).toISOString();
+  // A complaint is heard at once; what the family adds to it waits like any other line.
+  const first = input.topic === "complaints" ? now.toISOString() : due;
+  const holding = holdingAllowed(ctx, input.threadId, input.classId) ? ctx.templates.both("holding", {}) : undefined;
+  const open = openIn(ctx, input, now);
+  if (open !== undefined) {
+    const text = linesOf(open.text, input.text) || null;
+    if (open.posts === 0) ctx.db.prepare("UPDATE f_handoff_cases SET text = ?, post_at = MIN(post_at, ?) WHERE n = ?").run(text, first, open.n);
+    else ctx.db.prepare("UPDATE f_handoff_cases SET text = ?, new_text = ?, post_at = COALESCE(post_at, ?) WHERE n = ?").run(text, linesOf(open.new_text, input.text), due, open.n);
+    postDue(ctx);
+    return { n: open.n, code: codeOf(open.n), asked: JSON.parse(open.asked_json) as string[], ...(holding ? { holding } : {}), created: true };
+  }
   const routed = ctx.pack.people.route(input.topic, input.classId);
   const management = managementOf(ctx, input.classId);
   const forTeachers = TEACHER_TOPICS.has(input.topic) && routed.length > 0;
@@ -245,15 +315,14 @@ export function handOff(ctx: HandoffCtx, input: HandoffInput): Handoff {
   const escalated = forTeachers ? null : JSON.stringify(management);
   const info = ctx.db
     .prepare(
-      `INSERT INTO f_handoff_cases (source_key, thread_id, class_id, student_id, topic, what_json, text, context_json, msg_at, asked_json, asked_at, escalated_json, escalated_at, state)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')`,
+      `INSERT INTO f_handoff_cases (source_key, thread_id, class_id, student_id, topic, what_json, text, context_json, msg_at, asked_json, asked_at, escalated_json, escalated_at, state, posts, post_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 0, ?)`,
     )
     .run(
       input.sourceKey, input.threadId, input.classId, input.studentId ?? null, input.topic, JSON.stringify(input.what), input.text ?? null,
-      JSON.stringify(input.lastMessages), (input.at ?? now).toISOString(), JSON.stringify(asked), now.toISOString(), escalated, escalated === null ? null : now.toISOString(),
+      JSON.stringify(input.lastMessages), (input.at ?? now).toISOString(), JSON.stringify(asked), now.toISOString(), escalated, escalated === null ? null : now.toISOString(), first,
     );
   const n = Number(info.lastInsertRowid);
-  const row = caseRow(ctx, n) as CaseRow;
   if (asked.length === 0) {
     ctx.pack.alert({
       level: "warn",
@@ -264,8 +333,7 @@ export function handOff(ctx: HandoffCtx, input: HandoffInput): Handoff {
       detailEn: `Class ${input.classId} has no GV, TA or management in the role list, so Vinh could not pass on the family's message ${codeOf(n)}. Please read it in the group and add people under Settings, "People and roles".`,
     });
   }
-  sendAsk(ctx, row, asked, "ask");
-  const holding = holdingAllowed(ctx, input.threadId, input.classId) ? ctx.templates.both("holding", {}) : undefined;
+  postDue(ctx);
   return { n, code: codeOf(n), asked, ...(holding ? { holding } : {}), created: true };
 }
 
@@ -307,7 +375,7 @@ function closeAnsweredInThread(ctx: HandoffCtx, r: CaseRow, hit: { by: string; a
  */
 export function escalateDue(ctx: HandoffCtx, afterMinutes: (classId: string) => number): number {
   const now = ctx.clock.now();
-  const open = ctx.db.prepare("SELECT * FROM f_handoff_cases WHERE state = 'open' AND escalated_at IS NULL ORDER BY n").all() as CaseRow[];
+  const open = ctx.db.prepare("SELECT * FROM f_handoff_cases WHERE state = 'open' AND escalated_at IS NULL AND posts > 0 ORDER BY n").all() as CaseRow[];
   let passed = 0;
   for (const r of open) {
     const hit = answeredInThread(ctx, r);
@@ -346,7 +414,8 @@ export function rerouteOpenCases(ctx: HandoffCtx, classId: string): number {
     const added = after.filter((p) => !before.includes(p));
     if (added.length === 0 && after.length === before.length) continue;
     ctx.db.prepare("UPDATE f_handoff_cases SET asked_json = ? WHERE n = ? AND state = 'open'").run(JSON.stringify(after), r.n);
-    sendAsk(ctx, r, added, "ask");
+    // Not asked yet: it is asked of them when its time comes.
+    if (r.posts > 0) sendAsk(ctx, r, added, "ask");
     changed++;
   }
   return changed;
@@ -441,5 +510,12 @@ export function answerCase(ctx: HandoffCtx, n: number, by: string, text: string)
   ctx.db
     .prepare("UPDATE f_handoff_cases SET state = 'answered', answered_by = ?, answer_text = ?, answered_at = ? WHERE n = ? AND state = 'open'")
     .run(by, text, ctx.clock.now().toISOString(), r.n);
+  // A line that came while they were answering is a question of its own: they have not read it.
+  if (r.posts > 0 && r.new_text !== null) {
+    handOff(ctx, {
+      threadId: r.thread_id, topic: r.topic as RouteTopic, classId: r.class_id, lastMessages: [], what: JSON.parse(r.what_json) as Bi, sourceKey: `${r.source_key}:${r.posts}`,
+      ...(r.new_text !== "" ? { text: r.new_text } : {}), ...(r.student_id !== null ? { studentId: r.student_id } : {}),
+    });
+  }
   return { kind: "relayed", where, ...(sent.at ? { at: sent.at } : {}) };
 }

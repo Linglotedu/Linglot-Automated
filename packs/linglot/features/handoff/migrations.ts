@@ -59,4 +59,15 @@ CREATE TABLE f_handoff_leads (
 );
 `,
   },
+  {
+    owner: "handoff",
+    id: "002_lines",
+    sql: `
+-- Lines a family writes one after another are one question: how often the people were told of it (0: not yet), when they are
+-- told what is new, and which lines came after they were asked.
+ALTER TABLE f_handoff_cases ADD COLUMN posts INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE f_handoff_cases ADD COLUMN post_at TEXT;
+ALTER TABLE f_handoff_cases ADD COLUMN new_text TEXT;
+`,
+  },
 ];

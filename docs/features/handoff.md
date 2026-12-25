@@ -6,7 +6,8 @@ Quy định: Điều 3.3, 9.3, 12.4; BS-1 §2, §5.
 
 ## Khi nào chạy
 
-- Gia đình báo nghỉ, xin phép, xin gia hạn, thắc mắc, hỏi: báo ngay, cùng một câu trong 3 ngày chỉ một lần.
+- Gia đình báo nghỉ, xin phép: báo ngay. Cùng một câu trong 3 ngày chỉ báo một lần.
+- Xin gia hạn, thắc mắc, hỏi: hỏi thầy cô sau 5 phút (`qa.pgAnswerAfterMinutes`; đang hay sắp vào học, hoặc là lời phàn nàn, thì báo ngay). Các tin trong lúc đó gộp làm một; nhắn tiếp khi câu trước chưa ai trả lời thì thành một dòng “nhắn thêm”. Thầy cô trả lời ngay trong nhóm em trước đó thì không hỏi nữa.
 - Câu hỏi 120 phút làm việc chưa ai trả lời: chuyển giáo viên, trợ giảng, gửi gia đình câu chờ; thêm 120 phút thì hỏi ban quản lý một lần.
 - Nhắc lại ai xin nghỉ ngay trước giờ học: [late-students](late-students.md).
 
