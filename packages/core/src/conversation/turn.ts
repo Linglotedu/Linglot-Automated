@@ -159,6 +159,17 @@ const THINKING_ROOM = 2048;
 const offeredNote = (o: NonNullable<TurnInput["offered"]>): string =>
   `Em vừa hỏi: «${cut(o.asked, 700)}». Nếu ý họ là đồng ý thì gọi ${THEY_AGREE}, việc đó được làm luôn. Tin mới là một việc khác thì đó không phải đồng ý: làm việc mới, việc cũ cứ để chờ. Còn lại thì trả lời tự nhiên theo ý họ.`;
 
+/** A choice of his that they name by its letter ("A em nhé"), in its own words: from a whole post in one line of the chat he read A as B. */
+function chosenIn(i: TurnInput): string[] {
+  const letters = new Set([...i.text.matchAll(/(?<![\p{L}\p{N}])\p{L}(?![\p{L}\p{N}\p{M}])/gu)].map((m) => m[0].toUpperCase()));
+  const posts = letters.size === 0 ? [] : [i.quoted ?? "", ...i.history.filter((l) => l.mine).map((l) => l.text).reverse()];
+  const choices = posts.map((p) => [...p.matchAll(/^[\s«]*(\p{L})[.):]\s+(\S.*?)»?$/gmu)].map((m) => ({ letter: (m[1] ?? "").toUpperCase(), text: m[2] ?? "" }))).find((c) => c.length > 1) ?? [];
+  return choices.filter((c) => letters.has(c.letter)).map((c) => `Nếu “${c.letter}” là họ chọn trong tin em hỏi thì ý đó là: «${c.text}»`);
+}
+
+/** What they wrote, for the two small calls, which see only the beginning of a long post. */
+const saidBy = (i: TurnInput): string => [i.text, ...chosenIn(i)].join("\n");
+
 /** The same thing asked for again, spelling aside: nobody is asked twice about it. */
 function sameCall(a: { action: string; args?: unknown }, b: { action: string; args: unknown }): boolean {
   const plain = (x: unknown): string => foldVi(JSON.stringify(Object.entries((x ?? {}) as Record<string, unknown>).filter(([k, v]) => !NEVER_FROM_AI.has(k) && v !== null && v !== undefined).sort(([p], [q]) => (p < q ? -1 : 1))));
@@ -253,7 +264,7 @@ export class Conversation {
     const ran = new Set<string>();
     const steps: AiStep[] = [];
     let shown: Tool[] = toolsFor(i.tools, [[i.text, i.quoted ?? ""].join(" "), i.history.slice(-4).map((l) => l.text).join(" ")], this.d.skills);
-    const first: string[] = [...guidesFor(shown, this.d.skills), ...(i.files ?? []), ...(i.note !== undefined ? [i.note] : []), ...(i.offered !== undefined ? [offeredNote(i.offered)] : [])];
+    const first: string[] = [...guidesFor(shown, this.d.skills), ...(i.files ?? []), ...(i.note !== undefined ? [i.note] : []), ...(i.offered !== undefined ? [offeredNote(i.offered)] : []), ...chosenIn(i)];
     let refused = false;
     let rephrased = false;
     let searched = false;
@@ -384,7 +395,7 @@ export class Conversation {
   private async onlyTold(i: TurnInput, asked: Asked[], results: Result[]): Promise<Asked[]> {
     const steps = asked.flatMap((a) => { const tool = i.tools.find((t) => t.info.id === a.action); return tool?.info.onlyWhenTold === true ? [{ a, line: commandOf(tool, a.args).vi }] : []; });
     if (steps.length === 0) return asked;
-    const heard = `CHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut([i.text, i.quoted ?? ""].join("\n").trim(), 1000)}\n\nSTEPS:\n${steps.map((s, n) => `${n + 1}. ${s.line}`).join("\n")}`;
+    const heard = `CHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut([saidBy(i), i.quoted ?? ""].join("\n").trim(), 1000)}\n\nSTEPS:\n${steps.map((s, n) => `${n + 1}. ${s.line}`).join("\n")}`;
     let told: number[] = [];
     try {
       told = (await this.d.ai.extract(z.object({ told: z.array(z.number().int()) }), { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: TOLD_PROMPT, effort: "none", maxTokens: 256, timeoutMs: 10_000 })).told;
@@ -407,7 +418,7 @@ export class Conversation {
     const did = own.map((r) => `${r.action} (${r.status}): ${r.text === "" ? "(only looked up)" : cut(r.text, 400)}`);
     const known = [...i.situation, ...results.filter((r) => r.open === true).map((r) => cut(JSON.stringify(r.data), 4_000))];
     const pictures = upToDate(results).flatMap((r) => r.images ?? []).length;
-    const heard = `KNOWN:\n${known.join("\n") || "(nothing)"}\n\nCHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(i.text, 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n(${pictures === 0 ? "no picture goes" : `${pictures} pictures go`} with the answer)\n\nANSWER:\n${text}`;
+    const heard = `KNOWN:\n${known.join("\n") || "(nothing)"}\n\nCHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(saidBy(i), 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n(${pictures === 0 ? "no picture goes" : `${pictures} pictures go`} with the answer)\n\nANSWER:\n${text}`;
     try {
       return (await this.d.ai.classify(["fine", "noted", "not_done"], { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: CLAIM_PROMPT, effort: "none", maxTokens: 128, timeoutMs: 10_000 })).choice;
     } catch (err) {

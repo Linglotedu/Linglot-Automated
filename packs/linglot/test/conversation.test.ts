@@ -687,6 +687,24 @@ describe("when he speaks", () => {
     expect(textsTo(t, "test")).toHaveLength(said); // answered: the talk is theirs again
   });
 
+  it("has the choice they name by its letter in its own words", async () => {
+    const t = await start();
+    const text = "Cô ơi, cô chọn giúp em một cách nhé:\nA. Giáo viên tự chuyển bài.\nB. Giáo viên thả tim thì em gửi.\nCô nhắn em A hay B ạ.";
+    t.bot.services.outbox.enqueue({ threadId: CONTROL, threadKind: "group", text }, { priority: 1, idempotencyKey: "page-ab", feature: "core-admin", correlationId: "page-ab", reader: { audience: "staff" } });
+    await t.flush();
+    t.ai.reply(() => true, says("Dạ em hiểu rồi ạ."));
+    const read = async (said: string): Promise<string> => {
+      await t.say(CONTROL, BQL, said);
+      await t.flush();
+      return t.ai.calls.filter((c) => isTurn(c.input)).at(-1)?.input.text ?? "";
+    };
+    const a = await read("a em nhé");
+    expect(a).toContain("«Giáo viên tự chuyển bài.»");
+    expect(a).not.toContain("«Giáo viên thả tim thì em gửi.»");
+    expect(await read("Vinh ơi chọn B nhé")).toContain("«Giáo viên thả tim thì em gửi.»");
+    expect(await read("Vinh ơi à mà mai lớp nghỉ nhé")).not.toContain("là họ chọn trong tin em hỏi");
+  });
+
   it("answers himself when an old rule catches the sentence and has nothing to say", async () => {
     const t = await start();
     t.ai.reply(() => true, says("Em chưa có lịch lớp B1.1 cô ạ."));

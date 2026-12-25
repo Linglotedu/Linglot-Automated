@@ -398,7 +398,7 @@ export class Notebook {
     if (a.setting === PAUSE_STUDENT) return this.pauseStudent(r, a, base, now);
 
     const item = a.setting === undefined ? undefined : ADJUSTABLE[a.setting];
-    if (a.setting !== undefined && (!item || me)) return no("Cái này {{me}} chưa có chỗ để đổi ạ.", "There is no such setting to change.", { why: "không có cài đặt này" });
+    if (a.setting !== undefined && (!item || me)) return no("Cái này {{me}} chưa có chỗ để đổi ạ.", "There is no such setting to change.", { why: "cài đặt là cho cả lớp, không đi cùng aboutMe", need: "đúng là cài đặt này thì bỏ aboutMe; không thì bỏ setting, lời dặn được ghi lại cho Trí" });
     if (item?.who === "management" && role !== "management") return no(`Giờ giấc của việc này (${item.label.vi}) thì ban quản lý dặn {{me}} mới đổi được ạ.`, `${item.label.en}: only the management can have me change it.`, { why: "việc này ban quản lý quyết" });
 
     const rivals = this.memories("rule").filter(
