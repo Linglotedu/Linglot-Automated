@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { foldVi, vnDate, type Bi } from "@linglot/core";
+import { foldVi, normalizeVi, vnDate, type Bi } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { addDays, vnDay, type PlannedLesson } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
@@ -34,10 +34,18 @@ const cellSchema = z.object({
   items: z.array(z.object({ words: z.string(), kind: z.enum(["workbook", "k12", "shadowing", "summary", "notebook", "workbook_fix", "writing_fix", "supplementary", "other"]) })).max(6),
 });
 
+/** The words as the cell has them, with their accents. */
+function asWritten(cell: string, said: string): string {
+  const c = normalizeVi(cell);
+  const at = foldVi(c).length === c.length ? foldVi(c).indexOf(foldVi(said)) : -1;
+  const words = at < 0 ? said : c.slice(at, at + said.length);
+  return words.charAt(0).toLocaleUpperCase("vi") + words.slice(1);
+}
+
 /** Work in a cell the rules could not read, from the fast tier. Each wording is asked once, and an answer counts only when its words are in the cell. */
 async function readWords(ctx: Ctx, words: string, cell: string): Promise<PlanWork[]> {
   const known = ctx.db.prepare("SELECT work_json, tries FROM f_weekly_plan_cells WHERE words = ?").get(words) as { work_json: string | null; tries: number } | undefined;
-  if (known?.work_json != null) return JSON.parse(known.work_json) as PlanWork[];
+  if (known?.work_json != null) return (JSON.parse(known.work_json) as PlanWork[]).map((w) => ({ ...w, title: asWritten(cell, w.title) }));
   if (known !== undefined && known.tries >= CELL_TRIES) return [];
   const at = ctx.clock.now().toISOString();
   try {
@@ -45,7 +53,7 @@ async function readWords(ctx: Ctx, words: string, cell: string): Promise<PlanWor
     const inCell = foldVi(cell);
     const work = got.items.flatMap((i): PlanWork[] => {
       const said = i.words.normalize("NFC").trim();
-      return i.kind === "other" || said === "" || !inCell.includes(foldVi(said)) ? [] : [{ kind: i.kind, title: (said.charAt(0).toLocaleUpperCase("vi") + said.slice(1)).slice(0, 60) }];
+      return i.kind === "other" || said === "" || !inCell.includes(foldVi(said)) ? [] : [{ kind: i.kind, title: asWritten(cell, said).slice(0, 60) }];
     });
     ctx.db.prepare("INSERT INTO f_weekly_plan_cells (words, work_json, at) VALUES (?, ?, ?) ON CONFLICT (words) DO UPDATE SET work_json = excluded.work_json, at = excluded.at").run(words, JSON.stringify(work), at);
     return work;

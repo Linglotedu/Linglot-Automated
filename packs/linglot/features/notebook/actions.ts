@@ -7,7 +7,7 @@ import { isPossibleClass } from "../../src/domain/classes.js";
 import { pickStaff, staffCandidates } from "../../src/staff-person.js";
 import { reminderActions } from "./reminders.js";
 import { ADJUSTABLE, ADJUSTABLE_IDS, PAUSE_STUDENT } from "./adjustable.js";
-import { ctxOf, dayMonth, FACETS, FEATURE_ID, nonce, NOTE_KINDS, NOTE_NAMES, render, STAFF, type AskTo, type Ctx, type Outcome } from "./model.js";
+import { ctxOf, dayMonth, FACETS, FEATURE_ID, no, nonce, NOTE_KINDS, NOTE_NAMES, render, STAFF, type AskTo, type Ctx, type Outcome } from "./model.js";
 
 const MANAGEMENT: PermissionRule[] = ["role:bql", "role:admin"];
 /** Vinh's own notebook: a staff tool runs at once, and what he says afterwards tells what was done. */
@@ -179,11 +179,27 @@ async function compared(ctx: Ctx, told: string, setting: string): Promise<{ fits
   }
 }
 
+/**
+ * The management tells him to start or to stop working, as a whole or in a class: that is done at once by a tool of its own, never written down for a
+ * person to approve. Undefined: something else, or it could not be read.
+ */
+async function sentToRun(actx: ActionCtx, told: string, classId: string | undefined): Promise<Outcome | undefined> {
+  const ctx = ctxOf(actx);
+  if (bookOf(actx).authority(actx.requester, classId) !== "management") return undefined;
+  try {
+    const { choice } = await ctx.ai.classify(["start", "pause", "other"], { text: `TOLD: ${told}` }, { tier: "fast", feature: FEATURE_ID, prompt: "start-or-pause", effort: "none", maxTokens: 64, timeoutMs: 8_000 });
+    return choice === "other" ? undefined : no("Cái này {{me}} làm được ngay, không cần ghi lại ạ.", "This I can do at once; it needs no note.", { why: "CHƯA làm gì: đây là việc làm được ngay, không phải lời dặn để ghi", need: `gọi luôn vinh.${choice}`, keep: false });
+  } catch (err) {
+    ctx.log.warn({ err: err instanceof Error ? err.name : "Error" }, "notebook: a wish was written down without asking whether it starts or pauses him");
+    return undefined;
+  }
+}
+
 const adjustAction = staffTool(defineAction({
   id: "notebook.adjust",
   feature: FEATURE_ID,
   description: {
-    vi: "Khi nhân viên dặn {{me}} đổi cách làm việc: nhắc giờ nào, nhắc ai, viết thế nào, có làm hay không. Chỉ những cài đặt trong args là đổi được ngay; lời dặn khác được ghi vào danh sách cho Trí duyệt và CHƯA có hiệu lực, nói thật như vậy, đừng hứa “từ giờ”. Chỉ dùng khi lời dặn nói về việc của {{me}}; điều về lớp (lịch, số buổi, người dạy) thì class.request, điều cần nhớ để trả lời người khác thì knowledge.remember. text: lời dặn viết gọn thành một câu; classId: khi nói về một lớp; speakerOnly: chỉ khi lời dặn là cách {{me}} gọi, nhắn riêng người nói, không bao giờ đi cùng setting; setting kèm value: chỉ khi lời dặn đúng là một cài đặt trong args: tên có -time thì value là giờ HH:mm; có -minutes, -days thì là số, hoặc +10, -10 so với hiện tại; remind-…, homework-second-ask thì on hoặc off; pause-student-reminders thì tên bạn ở student; còn lại thì bỏ trống setting; until: ngày cuối, bằng lời của họ (27/12, chủ nhật, tuần này) hoặc next-lesson; replaces: số của lời dặn cũ được thay.",
+    vi: "Khi nhân viên dặn {{me}} đổi cách làm việc: nhắc giờ nào, nhắc ai, viết thế nào, có làm hay không. Chỉ những cài đặt trong args là đổi được ngay; lời dặn khác được ghi vào danh sách cho Trí duyệt và CHƯA có hiệu lực, nói thật như vậy, đừng hứa “từ giờ”. Chỉ dùng khi lời dặn nói về việc của {{me}}; điều về lớp (lịch, số buổi, người dạy) thì class.request, điều cần nhớ để trả lời người khác thì knowledge.remember. text: lời dặn viết gọn thành một câu; classId: khi nói về một lớp; speakerOnly: chỉ khi lời dặn là cách {{me}} gọi, nhắn riêng người nói, không bao giờ đi cùng setting; setting kèm value: chỉ khi lời dặn đúng là một cài đặt trong args: tên có -time thì value là giờ HH:mm; có -minutes, -days thì là số, hoặc +10, -10 so với hiện tại; remind-…, homework-second-ask, answer-families (đang off: ở nhóm riêng {{me}} chỉ gửi và thả like, không trả lời ai) thì on hoặc off; pause-student-reminders thì tên bạn ở student; còn lại thì bỏ trống setting; until: ngày cuối, bằng lời của họ (27/12, chủ nhật, tuần này) hoặc next-lesson; replaces: số của lời dặn cũ được thay.",
     en: `When a colleague wants me to work differently: when I remind, whom, how I write, whether I do something. Only the settings below change at once; anything else is written down for Tri to approve and is NOT in force yet: say so, never promise “from now on”. Only for instructions about my own work; something about a class (timetable, sessions, teachers) is class.request, something to remember for answering others is knowledge.remember. text: the instruction as one short sentence; classId: when it is about one class; speakerOnly: only when it is how I address or write to the speaker alone, never together with setting; setting with value: only when the instruction is exactly one of these: ${SETTINGS_LIST}; ${PAUSE_STUDENT} (no homework reminders for one student, name in student). Anything else: leave setting out. until: the last day in their words (27/12, chủ nhật, tuần này) or next-lesson; replaces: number of the older rule it changes.`,
   },
   examples: [
@@ -197,7 +213,8 @@ const adjustAction = staffTool(defineAction({
   describeVi: (a) => `Đổi cách làm việc${a.classId ? ` ở lớp ${a.classId}` : ""}: ${a.text}`,
   describeEn: (a) => `Change how I work${a.classId ? ` in ${a.classId}` : ""}: ${a.text}`,
   async run(actx, a) {
-    return result(await bookOf(actx).adjust(actx.requester, a, (told, setting) => compared(ctxOf(actx), told, setting)));
+    const sent = a.speakerOnly === true ? undefined : await sentToRun(actx, a.text, a.classId);
+    return result(sent ?? (await bookOf(actx).adjust(actx.requester, a, (told, setting) => compared(ctxOf(actx), told, setting))));
   },
 }));
 
@@ -263,7 +280,8 @@ const learnAction = staffTool(defineAction({
   reach: "class",
   args: learnArgs,
   ...OWN,
-  run: (actx, a) => said(bookOf(actx).learn(actx.requester, a)),
+  // “Em vào làm việc ở lớp IE8 đi nhé” came here as a correction, and nothing began.
+  run: async (actx, a) => result((await sentToRun(actx, a.meant, a.classId)) ?? bookOf(actx).learn(actx.requester, a)),
 }));
 
 const recallArgs = z.object({ about: z.enum(["me", "class", "all"]).default("all"), classId: zSaidClass.optional(), nonce });

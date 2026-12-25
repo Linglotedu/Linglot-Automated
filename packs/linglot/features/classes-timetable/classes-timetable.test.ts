@@ -455,7 +455,7 @@ describe("classes-timetable: written in free words, to Vinh", () => {
   it("a class that starts from 01/12/2026 has 26 sessions a stage, an older one keeps 24, IELTS follows neither, a number said wins", async () => {
     const t = await start();
     for (const [cls, date] of [["B2.2", "5/1/2027"], ["B1.7", "3/11/2026"], ["IE9", "5/1/2027"]] as const) {
-      await tell(t, BQL, `lớp ${cls} bắt đầu từ ${date}`, { op: "start", classId: cls, date });
+      await tell(t, BQL, `lớp ${cls} bắt đầu từ ${date}`, { op: "opening", classId: cls, date });
       await t.flush();
     }
     expect(["B2.2", "B1.7", "IE9"].map((x) => classes(t).get(x)?.cycleLength)).toEqual([26, 24, 24]);
@@ -509,7 +509,7 @@ describe("classes-timetable: the teacher's name never resolves to a parent", () 
 describe("classes-timetable: a class's own course length and its lesson link", () => {
   it("reads “khóa 20 buổi” with the start date and keeps it for that class only", async () => {
     const t = await start();
-    await tell(t, BQL, "lớp B2.2 bắt đầu từ 4/1, khóa 20 buổi", { op: "start", classId: "B2.2", date: "4/1", sessions: 20 });
+    await tell(t, BQL, "lớp B2.2 bắt đầu từ 4/1, khóa 20 buổi", { op: "opening", classId: "B2.2", date: "4/1", sessions: 20 });
     await t.flush();
     const preview = textsTo(t, CONTROL).find((x) => x.includes("Ngày bắt đầu lớp B2.2")) ?? "";
     expect(preview).toContain("Mỗi khóa (đợt) 20 buổi.");

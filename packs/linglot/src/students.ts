@@ -59,8 +59,10 @@ export function diffRoster(existing: StudentRecord[], rows: RosterEntry[], th: M
     const m = matchStudent(r.name, free.map((e) => ({ id: e.id, name: e.name })), th);
     const e = m.id === undefined ? undefined : free.find((x) => x.id === m.id);
     // A spelling change keeps the child: it must be a near-certain match with the same given name. Anything else is a
-    // different child (a new one and a leaver), because a student id carries a private group with it.
-    if (e && m.score >= th.apply && givenName(e.name) === givenName(r.name)) {
+    // different child (a new one and a leaver), because a student id carries a private group with it. So is a name that now stands
+    // for two ("Thanh Mai", then "Trần Thanh Mai" and "Lê Thanh Mai"): which of them it was, nobody has said.
+    const shared = e !== undefined && rest.some((x) => x !== r && matchStudent(x.name, [e], th).score >= th.apply);
+    if (e && !shared && m.score >= th.apply && givenName(e.name) === givenName(r.name)) {
       free.splice(free.indexOf(e), 1);
       diff.renamed.push({ id: e.id, from: e.name, to: r.name, row: r.row, score: m.score });
     } else diff.added.push(r);
@@ -91,6 +93,12 @@ export class StudentStore {
   get(id: string): StudentRecord | null {
     const r = this.db.prepare("SELECT * FROM p_linglot_students WHERE id = ?").get(id) as Row | undefined;
     return r ? toStudent(r) : null;
+  }
+
+  /** When he first had this class's list: what its children handed in before that he never saw. */
+  knownSince(classId: string): Date | undefined {
+    const { at } = this.db.prepare("SELECT MIN(created_at) AS at FROM p_linglot_students WHERE class_id = ?").get(classId) as { at: string | null };
+    return at === null ? undefined : new Date(at);
   }
 
   /** Whether a text speaks of a student of any class, also one who left. */

@@ -52,7 +52,8 @@ async function start(o: { mode?: Mode; submissions?: Mode; at?: Date; marked?: b
   new ClassStore({ ...s, directory: d }).upsert(CLASS, { gvId: GV, startDate: "2026-09-07", sheetId: SHEET }, "test");
   d.grantRole(GV, "gv", { classId: CLASS });
   d.grantRole(BQL, "bql");
-  const [an, ha, minh] = new StudentStore(db, t.clock).addMany(CLASS, [{ name: "Lê An", row: 1 }, { name: "Trần Thu Hà", row: 2 }, { name: "Đỗ Đức Minh", row: 3 }]).map((x) => x.id) as [string, string, string];
+  // The class has been with him since the course began.
+  const [an, ha, minh] = new StudentStore(db, { now: () => vnDate(2026, 9, 7, 8, 0) }).addMany(CLASS, [{ name: "Lê An", row: 1 }, { name: "Trần Thu Hà", row: 2 }, { name: "Đỗ Đức Minh", row: 3 }]).map((x) => x.id) as [string, string, string];
   const group = (id: string, kind: "main" | "teachers" | "private", subjectId?: string): void => {
     d.upsertGroup({ zaloId: id, name: id, memberCount: 4 });
     d.classifyGroup(id, { kind, classId: CLASS, ...(subjectId ? { subjectId } : {}), confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });

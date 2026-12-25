@@ -14,15 +14,17 @@ import {
   type FeatureCtx,
   type IncomingEvent,
   type Mode,
+  type OldMessagesPage,
 } from "@linglot/core";
-import { msgOf } from "../../src/common.js";
+import { msgOf, talksWithFamilies } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
-import { BOOK_KINDS } from "../../src/domain/submissions.js";
-import type { Assignment } from "../../src/domain/weeks.js";
+import { BOOK_KINDS, sawWeek } from "../../src/domain/submissions.js";
+import { mondayOfIsoWeek, type Assignment } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
 import { ddmmOf } from "../../src/stats.js";
+import { tellTeachers } from "../../src/teachers.js";
 import type { SubmissionsSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -119,7 +121,9 @@ function correctionsSaid(text: string): boolean {
   return /chữa/u.test(t) || (foldVi(t) === t && /\b(?:vo (?:chep )?chua|chep chua)\b/u.test(t));
 }
 
-/** Every kind a text names: "K12", "TAK12", "shadowing", "vở ghi", "workbook", "tóm tắt", "vở chữa Workbook", "vở chữa bài viết". */
+const WRITING = /\b(?:bai viet|writing|tom tat|summary|essay|letter)\b/u;
+
+/** Every kind a text names: "K12", "TAK12", "shadowing", "vở ghi", "workbook", "bài viết", "tóm tắt", "vở chữa Workbook", "vở chữa bài viết". */
 export function kindsIn(text: string | undefined): AssignmentKind[] {
   if (!text) return [];
   const f = foldVi(text);
@@ -128,9 +132,9 @@ export function kindsIn(text: string | undefined): AssignmentKind[] {
   if (/\b(?:ta\s?)?k\s?12\b/u.test(f)) out.push("k12");
   if (/\bshadow(?:ing)?\b/u.test(f)) out.push("shadowing");
   if (/\bvo ghi\b|\bnotebook\b|\bghi chep\b/u.test(f) || (!fix && /\b(?:anh|chup|trang) vo\b/u.test(f))) out.push("notebook");
-  if (/\btom tat\b|\bsummary\b/u.test(f) && !fix) out.push("summary");
+  if (WRITING.test(f) && !fix) out.push("summary");
   if (/\bworkbook\b|\bwb\b|\bsach bai tap\b/u.test(f)) out.push(fix ? "workbook_fix" : "workbook");
-  if (fix && /\bbai viet\b|\bwriting\b|\btom tat\b|\bsummary\b/u.test(f)) out.push("writing_fix");
+  if (fix && WRITING.test(f)) out.push("writing_fix");
   return out;
 }
 
@@ -242,9 +246,9 @@ function remember(ctx: Ctx, e: IncomingEvent): void {
 
 /** The words sent apart from the photos, from a few minutes before them until now; in a class group only those of who sent the photos. */
 function wordsAround(ctx: Ctx, pieces: Piece[]): Said[] {
-  const first = pieces[0];
-  if (!first) return [];
-  const all = saidIn(ctx, first.row.thread_id);
+  const [first, last] = [pieces[0], pieces.at(-1)];
+  if (!first || !last) return [];
+  const all = saidIn(ctx, first.row.thread_id).filter((s) => s.at.getTime() <= Date.parse(last.at) + WORDS_KEPT_MS);
   const senders = new Set(all.filter((s) => pieces.some((p) => p.msgId === s.msgId)).map((s) => s.senderId));
   return all.filter((s) => !s.files && s.words !== "" && s.at.getTime() >= Date.parse(first.at) - WORDS_BEFORE_MS && (first.row.may_write === 1 || senders.has(s.senderId)));
 }
@@ -281,9 +285,9 @@ function openBurst(ctx: Ctx, r: Omit<BurstRow, "state" | "outcome">): void {
  * Photos, files or links to a file from a student's side during an active class. They are recorded at once with the rules'
  * reading (photos within `burstMinutes` of the last one are one submission, unless a caption names another kind), with 👍 on the
  * first message where the family may see it. Once the burst has been quiet the tick looks at all of it together and files each
- * page under its own assignment. Every mode but off records; in shadow the reaction is a draft.
+ * page under its own assignment. Every mode but off records; in shadow the reaction is a draft. `later`: read again days after (`readBack`), so not liked.
  */
-export function onMedia(ctx: Ctx, e: IncomingEvent): void {
+export function onMedia(ctx: Ctx, e: IncomingEvent, later = false): void {
   if (modeOf(ctx) === "off") return;
   remember(ctx, e);
   const src = sourceOf(ctx, e);
@@ -330,7 +334,7 @@ export function onMedia(ctx: Ctx, e: IncomingEvent): void {
     kind: g.kind ?? null, kind_named: g.kindNamed ? 1 : 0, needs_vision: settled ? 0 : 1, may_write: src.mayWrite ? 1 : 0, last_at: e.at.toISOString(),
   });
   keepMedia(ctx, e.msgId, sub.id, atts, e.at.toISOString());
-  if (src.react) ctx.react(e.ref, "👍", { idempotencyKey: `${FEATURE_ID}:react:${src.classId}:${e.msgId}` });
+  if (src.react && !later) ctx.react(e.ref, "👍", { idempotencyKey: `${FEATURE_ID}:react:${src.classId}:${e.msgId}` });
 }
 
 const keepMedia = (ctx: Ctx, msgId: string, submissionId: string, atts: AttachmentRef[], at: string): void =>
@@ -357,8 +361,21 @@ export const linksOf = (ctx: Ctx, submissionId: string): string[] => {
   return rows.flatMap((r) => (JSON.parse(r.attachments_json) as AttachmentRef[]).filter(isLink).map((a) => a.url ?? ""));
 };
 
-/** One line in the family's thread asking for clearer pages (or the files again); never in a main group, once per submission. */
+/** Nobody is asked or praised about photos of hours ago (read again later, or after a stop). */
+const isFresh = (ctx: Ctx, row: Pick<BurstRow, "last_at">): boolean => ctx.clock.now().getTime() - Date.parse(row.last_at) < 60 * MIN;
+
+/**
+ * One line in the family's thread asking for clearer pages (or the files again); never in a main group, once per submission.
+ * Where he answers no family, the class's teachers are asked to do it.
+ */
 function askAgain(ctx: Ctx, row: BurstRow): void {
+  if (!isFresh(ctx, row)) return;
+  if (!talksWithFamilies(ctx.pack, row.class_id)) {
+    const at = new Date(row.last_at);
+    const text = ctx.templates.both("unreadable-teachers", { name: ctx.pack.students.get(row.student_id)?.name ?? "", classId: row.class_id, at: `${hhmm(at)} ${ddmmAt(at)}` });
+    tellTeachers(ctx, { key: `${FEATURE_ID}:unreadable:${row.class_id}:${row.submission_id}`, classId: row.class_id, text, tag: "gv" });
+    return;
+  }
   if (row.may_write !== 1) return;
   const b = ctx.templates.both("unreadable", {});
   ctx.send({ threadId: row.thread_id, threadKind: "group", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:unreadable:${row.class_id}:${row.submission_id}` });
@@ -562,7 +579,7 @@ function tellStudent(ctx: Ctx, studentId: string, template: string, data: Record
 /** Nobody can tell which book it is: the child is asked, once for this photo, and the next words naming one book are the answer. */
 function askWhichBook(ctx: Ctx, row: BurstRow, at: Date): void {
   const kinds = BOOK_KINDS.filter((k) => openAssignments(ctx, childOf(row), at).some((a) => a.kind === k));
-  if (kinds.length < 2) return;
+  if (kinds.length < 2 || !isFresh(ctx, row) || !talksWithFamilies(ctx.pack, row.class_id)) return;
   const names = kinds.map((k) => BOOK_NAMES[k] as Bi);
   const or = (xs: string[], word: string): string => `${xs.slice(0, -1).join(", ")} ${word} ${xs.at(-1) ?? ""}`;
   const asked = tellStudent(ctx, row.student_id, "which-book", { books: { vi: or(names.map((n) => n.vi), "hay"), en: or(names.map((n) => n.en), "or") } }, `${FEATURE_ID}:which-book:${row.class_id}:${row.submission_id}`);
@@ -596,6 +613,7 @@ export function onBookAnswer(ctx: Ctx, e: IncomingEvent): void {
 
 /** A neat book gets one kind line in the child's private group, once a week per book. The two sentences take turns by week. */
 function praiseNeat(ctx: Ctx, row: BurstRow, kind: AssignmentKind, week: string): void {
+  if (!isFresh(ctx, row) || !talksWithFamilies(ctx.pack, row.class_id)) return;
   const template = Number(week.slice(-2)) % 2 === 0 ? "neat-clear" : "neat-good";
   tellStudent(ctx, row.student_id, template, {}, `${FEATURE_ID}:neat:${row.class_id}:${week}:${row.student_id}:${kind}`);
 }
@@ -649,14 +667,20 @@ async function finish(ctx: Ctx, rows: BurstRow[]): Promise<void> {
   }
 }
 
-/** Every minute: the photos of a student that have been quiet for `burstMinutes` are finished, oldest first. */
+/** Every minute: what families sent is looked at, then groups he came to in the middle of the week are read back. */
 export async function tick(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off") return;
-  const now = ctx.clock.now().getTime();
   // Cut off by a stop: the rules' reading stays.
   ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'done', outcome = 'interrupted' WHERE state = 'reading'").run();
+  await finishQuiet(ctx);
+  await readBack(ctx);
+}
+
+/** The photos of a student that have been quiet for `burstMinutes` are finished, oldest first; `threadId`: only those of one group. */
+async function finishQuiet(ctx: Ctx, threadId: string | null = null): Promise<void> {
+  const now = ctx.clock.now().getTime();
   const bursts = new Map<string, BurstRow[]>();
-  for (const row of ctx.db.prepare("SELECT * FROM f_submissions_bursts WHERE state = 'open' ORDER BY last_at").all() as BurstRow[]) {
+  for (const row of ctx.db.prepare("SELECT * FROM f_submissions_bursts WHERE state = 'open' AND (? IS NULL OR thread_id = ?) ORDER BY last_at").all(threadId, threadId) as BurstRow[]) {
     const key = `${row.student_id} ${row.thread_id}`;
     bursts.set(key, [...(bursts.get(key) ?? []), row]);
   }
@@ -669,4 +693,69 @@ export async function tick(ctx: Ctx): Promise<void> {
       ctx.log.error({ err: msgOf(err), submission: last.submission_id }, "submission not finished");
     }
   }
+}
+
+// --- work that came before he could take it ----------------------------------------------------------------------------------
+
+/** Groups read back in one minute, and pages of one group: as slow as a person opening one chat after the other. */
+const BACK_GROUPS = 4;
+const BACK_PAGES = 10;
+/** A group Zalo did not give is asked for again after this long, three times in all. */
+const BACK_AGAIN_MS = 30 * MIN;
+const BACK_TRIES = 3;
+
+/**
+ * In the week he takes a class on, or joins a family's group, work goes by that he cannot record: he has no student list or no plan yet.
+ * He then asked students for what they had sent that same morning (25/12). Once he has both, the week's messages of each such
+ * child's group are read again from Zalo, once, and what was handed in is filed as if it had just come: no like, no word to anybody.
+ */
+async function readBack(ctx: Ctx): Promise<void> {
+  if (!ctx.pack.channel.oldMessages || !ctx.pack.channel.status().connected) return;
+  const now = ctx.clock.now();
+  const week = isoWeekVn(now);
+  const waits = (threadId: string): boolean => {
+    const r = ctx.db.prepare("SELECT tries, at, done FROM f_submissions_read_back WHERE thread_id = ? AND iso_week = ?").get(threadId, week) as { tries: number; at: string; done: number } | undefined;
+    return r === undefined || (r.done === 0 && r.tries < BACK_TRIES && now.getTime() - Date.parse(r.at) >= BACK_AGAIN_MS);
+  };
+  const due = ctx.pack.classes.list({ status: "active" }).flatMap(({ id }) =>
+    modeOf(ctx, id) === "off" || ctx.pack.weeks.assignments(id, week).length === 0
+      ? []
+      : ctx.pack.students.list(id).flatMap((st) => {
+          const family = ctx.pack.families.familyOf(st.id);
+          return family === undefined || sawWeek(ctx.pack, id, week, st.id) || !waits(family.threadId) ? [] : [{ classId: id, threadId: family.threadId }];
+        }),
+  );
+  for (const g of due.slice(0, BACK_GROUPS)) {
+    ctx.db
+      .prepare("INSERT INTO f_submissions_read_back (thread_id, iso_week, tries, at) VALUES (?, ?, 1, ?) ON CONFLICT (thread_id, iso_week) DO UPDATE SET tries = tries + 1, at = excluded.at")
+      .run(g.threadId, week, now.toISOString());
+    try {
+      const sent = await writtenSince(ctx, g.threadId, new Date(`${mondayOfIsoWeek(week)}T00:00:00+07:00`));
+      // As they came: photos close together are looked at together, with the words said around them.
+      const gap = settingsOf(ctx, g.classId).burstMinutes * MIN;
+      for (const [i, e] of sent.entries()) {
+        if (filesOf(e).length > 0) onMedia(ctx, e, true);
+        else remember(ctx, e);
+        const next = sent[i + 1];
+        if (next === undefined || next.at.getTime() - e.at.getTime() > gap) await finishQuiet(ctx, g.threadId);
+      }
+      ctx.db.prepare("UPDATE f_submissions_read_back SET done = 1 WHERE thread_id = ? AND iso_week = ?").run(g.threadId, week);
+    } catch (err) {
+      ctx.log.warn({ err: msgOf(err), groupId: g.threadId }, "a group's messages of this week could not be read back");
+    }
+  }
+}
+
+/** What others wrote in a group since then, oldest first, from Zalo's own history. */
+async function writtenSince(ctx: Ctx, groupId: string, since: Date): Promise<IncomingEvent[]> {
+  const found = new Map<string, IncomingEvent>();
+  let next: OldMessagesPage["next"];
+  for (let i = 0; i < BACK_PAGES; i++) {
+    const page = await ctx.pack.channel.oldMessages?.(groupId, next);
+    if (page === undefined) break;
+    for (const e of page.messages) if (e.fromSelf !== true && e.at.getTime() >= since.getTime()) found.set(e.msgId, e);
+    next = page.next;
+    if (next === undefined || page.messages.some((e) => e.at.getTime() < since.getTime())) break;
+  }
+  return [...found.values()].sort((a, b) => a.at.getTime() - b.at.getTime());
 }

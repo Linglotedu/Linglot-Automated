@@ -659,7 +659,7 @@ const KIND_LABELS: Record<string, Bi> = {
   workbook: { vi: "Workbook", en: "Workbook" },
   k12: { vi: "K12", en: "K12" },
   shadowing: { vi: "Shadowing", en: "Shadowing" },
-  summary: { vi: "Tóm tắt", en: "Summary" },
+  summary: { vi: "Bài viết", en: "Writing" },
   notebook: { vi: "Vở ghi", en: "Notebook" },
   workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
   writing_fix: { vi: "vở chữa bài viết", en: "writing corrections" },
@@ -736,7 +736,7 @@ async function sectionLines(ctx: Ctx, now: Date): Promise<Sections> {
   const unreachable = ctx.pack.people.unreachable();
   const unanswered = ctx.pack.unansweredBetween(yesterday, today);
   const names = await digestNames(ctx, [...new Set([...sessions.map((s) => s.classId), ...unanswered.map((u) => u.classId)])]);
-  const nameOf = (id: string | undefined): string | undefined => (id === undefined ? undefined : (names.get(id) ?? id));
+  const nameOf = (id: string | undefined): string | undefined => (id === undefined ? undefined : (names.get(id) ?? ctx.pack.people.nameOf(id)) || undefined);
 
   const todayLines = byClass(sessions).map((s): Bi => {
     const gv = nameOf(ctx.pack.people.gvOf(s.classId));

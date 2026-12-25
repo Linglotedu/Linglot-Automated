@@ -2,7 +2,7 @@ import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, ImportStore, ScoreStore, StudentStore } from "../../src/index.js";
+import { ClassStore, createLinglotPack, ImportStore, ScoreStore, StudentStore, WeekStore } from "../../src/index.js";
 import { resultsImportMigrations } from "./migrations.js";
 import { RESULTS_IMPORT_DEFAULTS } from "./settings.js";
 import { fileURLToPath } from "node:url";
@@ -137,6 +137,24 @@ describe("results-import: asking", () => {
     expect(later.length).toBeGreaterThan(1);
     expect(later.at(-1)).toContain("kết quả web LINGLOT");
     expect(later.at(-1)).not.toContain("K12");
+  });
+
+  it("goes on asking until every class with such homework has its list in, and names the class still missing", async () => {
+    const { t, ids } = await start();
+    const weeks = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    for (const classId of [CLASS, OTHER_CLASS]) weeks.addAssignment({ classId, isoWeek: WEEK, kind: "k12", title: "TAK12", dueAt: vnDate(2026, 12, 25, 23, 59) });
+    await minutes(t, 12);
+    expect(reminders(t).at(-1)).toContain("kết quả K12 và web LINGLOT");
+    await send(t, COORDINATOR, `K12 ${CLASS}\n${PASTE}`);
+    await minutes(t, 12);
+    expect(reminders(t).at(-1)).toContain(`kết quả K12 lớp ${OTHER_CLASS} và web LINGLOT`);
+    // The site has the children's full names, this class's list the short ones.
+    t.bot.services.db.prepare("UPDATE p_linglot_students SET name = 'Thảo Vy' WHERE id = ?").run(ids["Hồ Thảo Vy"]);
+    await send(t, COORDINATOR, `K12 ${OTHER_CLASS}\nHọ tên;Kết quả;Thời gian nộp\nHồ Thảo Vy;18/20;25/12/2026 19:10`);
+    expect(reports(t).at(-1)).toContain("ghi 1 bạn");
+    await minutes(t, 12);
+    expect(reminders(t).at(-1)).toContain("kết quả web LINGLOT");
+    expect(reminders(t).at(-1)).not.toContain("K12");
   });
 
   it("does nothing while no class has students, and nothing when the feature is off", async () => {
@@ -297,6 +315,23 @@ describe("results-import: files and pictures", () => {
     expect(scoresOf(t).map((s) => s.studentId)).toEqual([ids["Phạm Minh Khôi"]]);
     expect(reports(t)[0]).toContain("không có trong danh sách lớp");
     expect(t.channel.sent.every((m) => m.threadId === CONTROL)).toBe(true);
+  });
+
+  it("leaves a picture alone that is no list of results, also while he waits for one, unless the sender calls it one", async () => {
+    const { t } = await start();
+    await minutes(t, 2);
+    let seen: unknown = { otherPicture: true };
+    t.ai.reply(seesPicture, () => seen);
+    await send(t, OWNER, "", [photo(t)]);
+    expect(t.ai.calls.map((c) => c.tier)).toEqual(["vision"]);
+    expect(reports(t)).toEqual([]);
+    await send(t, OWNER, "K12 B1.9 đây em", [photo(t)]);
+    expect(reports(t)).toHaveLength(1);
+    expect(reports(t)[0]).toContain("không thấy danh sách kết quả nào");
+    // The class list itself, read as a page of names: nothing is recorded, and he goes on asking.
+    seen = { source: "web", rows: NAMES.map((name) => ({ name })) };
+    await send(t, OWNER, "Danh sách chính thức B1.9", [photo(t)]);
+    expect([reports(t).length, imports(t).of(CLASS, WEEK, "web")]).toEqual([1, undefined]);
   });
 
   it("reads a picture with the vision tier; a line marked unsure is not stored", async () => {

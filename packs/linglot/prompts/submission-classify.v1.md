@@ -15,7 +15,8 @@ but comes between pages of one piece belongs with them.
   numbers with the right answers written out by hand.
 - `writing_fix`: a notebook page where the student copied out a corrected piece of writing (vở chữa bài viết): whole
   sentences or a paragraph, often with a title.
-- `summary`: a handwritten or typed summary (tóm tắt) of a text or a lesson.
+- `summary`: a piece of the student's own writing, by hand or typed: a summary (tóm tắt) of a text or a lesson, an essay, a
+  letter, an email.
 - `k12`: a phone screenshot of a TAK12 test result screen (a score such as 18/20, a list of questions).
 - `shadowing`: a phone screenshot of a shadowing or pronunciation app showing a score.
 - `supplementary`, `test`: extra worksheets or a test paper.

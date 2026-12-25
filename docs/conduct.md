@@ -42,28 +42,37 @@ go up to `multi`, GV and TA up to `class`, other staff only read. The action's o
 
 ## In families' groups
 
+- **He only sends and likes there** (`qa.answers` off, the centre's rule). He sends his own reminders and notes, and what staff
+  ask him to send. To what a family writes he answers nothing, tagged or not. A photo he cannot read he puts to the class's
+  teachers, who ask for a new one.
+- What a family reports (an absence, "em nộp rồi", late work, a wrong mark) is recorded, liked and passed to the class's
+  teachers. "Em nộp rồi" ends the reminders for that piece, on paper too; the teachers' table shows what never came.
+- Questions are the teachers' to answer. When none has within 5 minutes (`qa.pgAnswerAfterMinutes`), he likes the question and
+  puts it to the class's teacher group; what a teacher replies to it there is sent to the family in the teacher's words
+  ([handoff](features/handoff.md)). One he missed comes there after 2 working hours.
+- One reminder a day for each child, whoever asked for it, and only of what is still missing.
+- Money, policy, complaints and heated words: a person is told.
 - Every private group is on. "ngừng nhắn nhà …" switches one off, "nhắn lại nhà …" on again.
-- An untagged question waits `qa.pgAnswerAfterMinutes` (5) and is withdrawn if staff write first. A tagged one, or a
-  follow-up within 5 minutes, is answered at once. In a main group he does not talk.
-- Money, policy, complaints and heated words go to a person, with one line that they were told (`qa.holdingLine`), at most
-  once a day per thread; for complaints and heat only when he was already in the exchange.
-- What no tool answers goes to the class's teacher group (or the operations group), and the answer comes back in the
-  teacher's words.
-- At most 30 answers an hour in one thread (`conversation.familyPerHour`); 60 with staff (`conversation.staffPerHour`).
-- Commands, codes, approvals and anything internal never appear there.
+- In a main group he does not talk. Commands, codes, approvals and anything internal never appear in either.
+
+**A class can be switched on** ("lớp này phụ huynh hỏi thì em trả lời nhé"). There he answers from the records
+([family-qa](features/family-qa.md)): an untagged question after `qa.pgAnswerAfterMinutes` (5), withdrawn if staff write first; a
+tagged one, or a follow-up within 5 minutes, at once. For money, complaints and heat he says in one line that a person was told
+(`qa.holdingLine`), once a day per thread. At most 30 answers an hour in one thread (`conversation.familyPerHour`); with
+staff 60 (`conversation.staffPerHour`).
 
 ## Typical exchanges
 
 | They say | What happens |
 |---|---|
-| Parent: "Con em còn thiếu bài gì không ạ?" | His answer comes from that child's record: what is in, what is missing, the due day |
-| Parent: "Cháu nộp rồi mà sao vẫn báo thiếu?" | He looks again; if nothing is there, the teacher is asked to check. Never "cháu nói dối" |
-| Parent: "Tối nay cháu ốm, xin nghỉ ạ." | Passed on; no chasing until the child is back. Never "đã được phép nghỉ" |
-| Parent: "Cho cháu nộp muộn được không?" | The teacher decides |
-| Parent: "Học phí tháng này…", or angry words | One calm line, and a person is told |
+| Parent: "Con em còn thiếu bài gì không ạ?" | Nothing from him; the teachers answer |
+| Parent: "Cháu nộp rồi mà sao vẫn báo thiếu?" | 👍, and that piece is not asked for again |
+| Parent: "Tối nay cháu ốm, xin nghỉ ạ." | 👍 and passed on; no chasing until the child is back |
+| Parent: "Cho cháu nộp muộn được không?" | 👍 and passed on; for exams and family matters he waits until Saturday evening, else the teacher decides |
+| Parent: "Học phí tháng này…", or angry words | Nothing from him; a person is told |
 | Student sends photos of homework | 👍; he asks again only for a page he cannot read |
-| Student: "Em nộp bài rồi đó" | He believes a photo that just came, and waits a few minutes for one on its way |
-| Student: "Cho em đáp án bài 3 với" | A hint at most |
+| Student: "Em nộp bài rồi đó" | 👍 |
+| Student: "Cho em đáp án bài 3 với" | Nothing (in a class switched on: a hint at most) |
 | Teacher: "B2.2 ai chưa nộp workbook?" | The list |
 | Teacher: "Vinh nhắc lớp nộp bài giúp chị" | A read-back naming the groups and holding the text; done on the yes |
 | Teacher: "Cho Minh nộp đến chủ nhật" | Read-back, then the family is told |

@@ -8,8 +8,11 @@ export const gradingSettingsSchema = z.object({
   maxPdfPages: z.number().int().min(1).max(30),
   /** Strict spelling (Q-17): only the key's own answers count; off, one wrong letter is allowed in a word of five or more. */
   strictSpelling: z.boolean(),
-  /** Whose voice the comment is in: `persona` is Vinh's ("thầy"), `teacher` the class teacher's ("cô", or their own title). */
-  commentVoice: z.enum(["teacher", "persona"]),
+  /**
+   * The comment under the marked work: `none`, the teacher writes it (cô Hà, 25/12/2026); `persona`, Vinh writes it ("thầy"); `teacher`, Vinh
+   * writes it in the class teacher's voice ("cô", or their own title). What a teacher gave him to write there is shown in any case.
+   */
+  commentVoice: z.enum(["none", "teacher", "persona"]),
   /** The marked pages go to the teacher group this long after the last photo, answer of the student, or answer key. */
   sendAfterMin: z.number().int().min(0).max(24 * 60),
   /** Marked pages no teacher passed on this long after they were sent: one reminder per class, naming the students. */
@@ -24,7 +27,7 @@ export const GRADING_DEFAULTS: GradingSettings = {
   unsureBelow: 0.8,
   maxPdfPages: 10,
   strictSpelling: true,
-  commentVoice: "persona",
+  commentVoice: "none",
   sendAfterMin: 30,
   returnReminderAfterMin: 120,
   childAnswerHours: 12,

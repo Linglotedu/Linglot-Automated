@@ -1,1 +1,1 @@
-{{name}} ơi, em còn thiếu {{missing}}. Em bổ sung trước {{closes}} tối nay giúp {{me}} nhé, sau giờ đó là chốt tuần rồi.
+{{name}} ơi, {{#if seen}}em còn thiếu {{missing}}. Em bổ sung trước {{closes}} tối nay giúp {{me}} nhé, sau giờ đó là chốt tuần rồi.{{/if}}{{#if unseen}}bài tuần này có {{missing}}. Em còn bài nào chưa nộp thì gửi vào nhóm này trước {{closes}} tối nay giúp {{me}} nhé, sau giờ đó là chốt tuần rồi.{{/if}}

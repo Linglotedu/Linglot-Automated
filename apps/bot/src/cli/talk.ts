@@ -1,7 +1,7 @@
 import { cpSync, copyFileSync, appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { AI_PROMPTS_DIR, createAiGateway } from "@linglot/ai";
-import { copyDatabase, DB_FILE, foldVi, isMoved, loadMachineConfig, openDatabase, type AiInput, type AttachmentRef, type MachineConfig } from "@linglot/core";
+import { copyDatabase, DB_FILE, foldVi, isMoved, loadMachineConfig, openDatabase, type AiInput, type AttachmentRef, type MachineConfig, vnParts } from "@linglot/core";
 import { z } from "zod";
 import type { Command } from "./common.js";
 
@@ -18,7 +18,7 @@ const talkScriptSchema = z.object({
   /** Answer with the facts at hand and no tools: what the model alone makes of it, to compare with. */
   plain: z.boolean().optional(),
   messages: z.array(z.object({
-    /** Who writes: a label, the same one for the same person. */
+    /** Who writes: a label, the same one for the same person. "vinh": he posted this himself (a reminder, a question he passes on); with no text only the time passes. */
     from: z.string().min(1),
     /** Their name as on Zalo ("Gv - Lan"); default the label. */
     name: z.string().optional(),
@@ -35,9 +35,9 @@ const talkScriptSchema = z.object({
     tag: z.boolean().default(false),
     /** A photo or PDF file, relative to the script. */
     photo: z.string().optional(),
-    /** Seconds since the message before. */
     /** The child whose private group "family" is, as people say the name; without it nobody knows which child it is. */
     student: z.string().min(1).optional(),
+    /** Seconds since the message before; what he writes by himself in that time is printed. */
     after: z.number().min(0).max(86_400).default(20),
     ai: z.array(z.unknown()).optional(),
   })).min(1).max(50),
@@ -116,7 +116,9 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       if (typeof init?.body === "string") env.out(`  (file, chưa ghi) ${init.body}`);
       return Promise.resolve(new Response("{}"));
     }
-    return reads ? env.fetchImpl(url, init) : at.hostname.endsWith("googleapis.com") ? Promise.reject(new Error("talk: a class file is only read")) : Promise.resolve(new Response(null, { headers: { date: tb.clock.now().toUTCString() } }));
+    // A refusal is shown: read as often as here, Google turns him down now and then.
+    if (reads) return env.fetchImpl(url, init).then((r) => (r.ok || env.out(`  (Google từ chối: ${r.status})`), r));
+    return at.hostname.endsWith("googleapis.com") ? Promise.reject(new Error("talk: a class file is only read")) : Promise.resolve(new Response(null, { headers: { date: tb.clock.now().toUTCString() } }));
   }) as typeof fetch;
   const tb = await createTestBot({
     ...(kept !== undefined ? { readSecret: (name: string) => (name === "GOOGLE_SA_JSON" ? kept.get(name) : Promise.resolve(undefined)), fetchImpl: readOnly } : {}),
@@ -234,6 +236,19 @@ export const talk: Command = async (env, { flags, dataDir }) => {
     const spent = (): number => (s.db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS n FROM ai_calls").get() as { n: number }).n;
     const self = tb.channel.status().account?.id ?? "";
     const startCost = spent();
+    let seen = (s.db.prepare("SELECT COALESCE(MAX(seq), 0) AS n FROM outbox").get() as { n: number }).n;
+    /** What he wrote by himself since the last look (a reminder, a question to a teacher), sent or only drafted. His answers are printed with their messages. */
+    const byHimself = (): void => {
+      const rows = s.db.prepare("SELECT seq, thread_id, state, created_at, correlation_id, message_json FROM outbox WHERE seq > ? ORDER BY seq").all(seen) as { seq: number; thread_id: string; state: string; created_at: string; correlation_id: string; message_json: string }[];
+      for (const r of rows) {
+        seen = r.seq;
+        if (/^(?:msg:)?talk-/u.test(r.correlation_id)) continue;
+        const m = JSON.parse(r.message_json) as { text?: string; images?: string[] };
+        const at = vnParts(new Date(r.created_at));
+        const two = (x: number): string => String(x).padStart(2, "0");
+        env.out(`  (tự nhắn ${two(at.d)}/${two(at.m)} ${two(at.hh)}:${two(at.mm)}, ${d.group(r.thread_id)?.name ?? "nhắn riêng"}, ${r.state}) ${m.text ?? ""}${m.images?.length ? ` [${m.images.length} ảnh]` : ""}`);
+      }
+    };
     for (const [n, m] of script.messages.entries()) {
       if (live && calls >= TALK_MAX_AI_CALLS) {
         env.out(`Dừng: đã đủ ${TALK_MAX_AI_CALLS} lượt gọi AI.`);
@@ -244,6 +259,15 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       if (m.role !== undefined) {
         if (m.role === "ph" || m.role === "hs") d.setMemberRole(thread, who, { role: m.role, confidence: 1, evidence: person });
         else if (!d.rolesOf(who).some((r) => r.role === m.role)) d.grantRole(who, m.role, m.class !== undefined && m.where !== "family" ? { classId: m.class } : {});
+      }
+      if (m.from === "vinh") {
+        if (n > 0) await tb.run(m.after * 1000);
+        byHimself();
+        if (m.text === "") continue;
+        env.out(`\n[${m.where}] Vinh: ${m.text}`);
+        s.outbox.enqueue({ threadId: thread, threadKind: m.where === "dm" ? "user" : "group", text: m.text }, { priority: 1, idempotencyKey: `talk:${n}`, feature: "core-pipeline", correlationId: `talk-${n}` });
+        await tb.flush();
+        continue;
       }
       const attachments: AttachmentRef[] = [];
       if (m.photo !== undefined) {
@@ -257,6 +281,7 @@ export const talk: Command = async (env, { flags, dataDir }) => {
         attachments.push(mime === "application/pdf" ? { kind: "file", name: basename(path), refId: `talk-photo-${n}` } : { kind: "photo", refId: `talk-photo-${n}` });
       }
       if (n > 0) await tb.run(m.after * 1000);
+      byHimself();
       answers = [...(m.ai ?? [])];
       asked = [];
       env.out(`\n[${m.where}] ${m.name ?? m.from}: ${m.text}${attachments.length > 0 ? " [ảnh]" : ""}`);

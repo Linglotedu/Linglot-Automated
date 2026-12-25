@@ -27,12 +27,13 @@ afterEach(async () => {
   tb = undefined;
 });
 
-async function start(settings: Record<string, unknown> = {}, mode: "auto" | "shadow" = "auto"): Promise<TestBot> {
+/** `answers`: he answers families here, which the centre leaves to the teachers unless a class is switched on. */
+async function start(settings: Record<string, unknown> = {}, mode: "auto" | "shadow" = "auto", answers = true): Promise<TestBot> {
   tb = await createTestBot({
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 21, 10, 0),
     modes: { [FEATURE]: mode, "family-qa": "auto" },
-    settings: settings,
+    settings: { ...(answers ? { "qa.answers": true } : {}), ...settings },
   });
   const d = tb.bot.services.directory;
   const at = tb.clock.now();
@@ -202,6 +203,47 @@ describe("family tools in a class main group", () => {
     await t.run(15 * 60_000);
     await t.flush();
     expect(textsTo(t, MG)).toEqual([]);
+  });
+});
+
+describe("as the centre has it: he only sends and likes (`qa.answers` off)", () => {
+  it("answers no question, tagged or not, says no holding line, asks for no photo, and likes what he was told once it is recorded", async () => {
+    const t = await start({}, "auto", false);
+    const bus = t.bot.services.commands;
+    const told = (id: string, result: Record<string, unknown>): void => bus.register(defineAction({
+      id, feature: FEATURE, args: z.object({}), permission: ["everyone"], family: "notice", reach: "thread", noConfirm: true,
+      description: { vi: "Gia đình báo một việc", en: "A family tells something" }, idempotencyKey: () => `${id}:${Math.random()}`,
+      run: () => Promise.resolve({ messageVi: "Dạ thầy ghi nhận rồi ạ.", ...result }),
+    }));
+    told("fam.absent", {});
+    told("fam.done", { messageVi: "Thầy chưa thấy ảnh vở ghi, em chụp gửi vào nhóm này giúp thầy nhé.", unlessPhotoWithin: 3 });
+    t.ai.reply(hears(/thieu bai/), calls("fam.status")).reply(hears(/xin nghi/), calls("fam.absent")).reply(hears(/nop vo ghi roi/), calls("fam.done")).reply(hears(/cuoi tuan/), calls("just_like"));
+    const hearts = (): number => t.channel.reactions.length;
+    await t.say(PG, PARENT, "@Linglot con em tuần này còn thiếu bài gì không ạ", TAG);
+    await t.say(PG, PARENT, "Con em còn thiếu bài gì không ạ?");
+    await t.say(PG, PARENT, "Học phí tháng này bao nhiêu ạ?");
+    await t.run(10 * 60_000);
+    await t.flush();
+    // Nothing recorded, nothing passed on: no like either.
+    expect([textsTo(t, PG), hearts()]).toEqual([[], 0]);
+    await t.say(PG, PARENT, "tối nay cho con xin nghỉ ạ");
+    await t.run(10 * 60_000);
+    await t.flush();
+    expect([textsTo(t, PG), hearts()]).toEqual([[], 1]);
+    await t.say(PG, PARENT, "em nộp vở ghi rồi mà thầy");
+    await t.run(10 * 60_000);
+    await t.say(PG, PARENT, "cuối tuần em nộp nốt ạ");
+    await t.run(10 * 60_000);
+    await t.flush();
+    expect([textsTo(t, PG), hearts()]).toEqual([[], 3]);
+    // In a class where he is told to answer he does, and what a colleague asks him to send is sent.
+    t.bot.services.settings.setOverride("qa", "answers", true, "test", "test", "b1-7");
+    await t.say(PG_OTHER, PARENT_OTHER, "Học phí tháng này bao nhiêu ạ?");
+    t.ai.reply(hears(/nhac ban/), calls("gv.remindStudent"));
+    await t.say(PG, GV, "@Linglot nhờ nhắc bạn làm bài với", TAG);
+    await t.flush();
+    expect(textsTo(t, PG_OTHER)).toEqual([HOLDING]);
+    expect(textsTo(t, PG).at(-1)).toBe("Minh ơi, em còn thiếu K12 tuần này nhé.");
   });
 });
 

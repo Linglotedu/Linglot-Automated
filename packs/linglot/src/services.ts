@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { classesAfter, classOpen, isAsked, KEPT_MEDIA, pauseAll, startAll, startReach, startState, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform, type Requester, type StartReach, type StartState, personaOf } from "@linglot/core";
+import { classesAfter, classOpen, isAsked, KEPT_MEDIA, pauseClasses, runningAfter, startAll, startReach, startState, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform, type Requester, type StartReach, type StartState, personaOf } from "@linglot/core";
 import { GradingAccuracy } from "./domain/accuracy.js";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
@@ -142,10 +142,11 @@ export type LinglotServices = {
   /** The one start switch: what runs and drafts now, what a start would reach, the start itself, and back to drafts. */
   start: {
     state: () => StartState;
-    /** `classes` empty: every class. The groups that would get messages, and the classes that would then be on. */
-    preview: (classes: string[]) => { state: StartState; classes: string[]; reach: StartReach };
+    /** `classes` empty: every class. What would then really run, for which classes, and the groups that would get messages. */
+    preview: (classes: string[]) => { state: StartState; running: StartState["running"]; classes: string[]; reach: StartReach };
     run: (classes: string[], by: Requester) => StartState;
-    pause: (by: Requester) => { state: StartState; withdrawn: number };
+    /** No class named: everything. */
+    pause: (by: Requester, classes?: string[]) => { state: StartState; withdrawn: number };
   };
   /** The Google key: whether the class files can be opened, and the address to share them with (never the key). */
   google: Pick<GoogleKey, "status" | "email">;
@@ -317,7 +318,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
    */
   const sheetModeOf = (f: string, classId?: string): Mode =>
     f !== "weekly-stats" ? modeOf(f, classId) : platform.modes.get(f) === "off" || !platform.settings.effective<{ writeOwnTab: boolean }>(f, classId).writeOwnTab ? "off" : modeOf("submissions", classId);
-  const startDeps = { modes: platform.modes, settings: platform.settings, directory: platform.directory, withdraw: (features: string[]) => platform.outbox.cancelFeatures(features, "paused: back to drafts") };
+  const startDeps = { modes: platform.modes, settings: platform.settings, directory: platform.directory, withdraw: (features: string[], threads?: string[]) => platform.outbox.cancelFeatures(features, "paused: back to drafts", threads) };
   const notebook = new Notebook({
     db: platform.db, clock: platform.clock, directory: platform.directory, settings: platform.settings, classes, calendar, students, families, people, pinned: platform.pinned,
     mode: () => platform.modes.get("notebook"), run: (cmd) => platform.commands.run(cmd), emit, log: platform.log,
@@ -381,10 +382,10 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
       preview: (classes) => {
         const state = startState(startDeps);
         const after = classesAfter(state, classes);
-        return { state, classes: after, reach: startReach(platform.directory, after) };
+        return { state, running: runningAfter(state, classes), classes: after, reach: startReach(platform.directory, after) };
       },
       run: (classes, by) => startAll(startDeps, classes, by),
-      pause: (by) => pauseAll(startDeps, by),
+      pause: (by, named = []) => pauseClasses(startDeps, named, classes.list({ status: "active" }).map((c) => c.id), by),
     },
     google,
     closeAsk: (askId) => platform.ask.withdraw?.(askId) === true,

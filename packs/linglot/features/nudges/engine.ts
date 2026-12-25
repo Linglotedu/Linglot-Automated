@@ -4,9 +4,9 @@ import { familySendAt } from "../../src/conversation/handoff.js";
 import { addDays, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import type { AssignmentKind, LinglotEvents } from "../../src/domain/events.js";
 import { StepLedger } from "../../src/domain/steps.js";
-import { missingFor, openWeekAt, SITE_KINDS, weekClosesAt, type Missing, type MissingItem } from "../../src/domain/submissions.js";
+import { missingFor, openWeekAt, sawWeek, SITE_KINDS, weekClosesAt, type Missing, type MissingItem } from "../../src/domain/submissions.js";
 import { parseHm } from "../../src/domain/text.js";
-import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
+import { mondayOfIsoWeek, workName } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { NudgesSettings } from "./settings.js";
 
@@ -50,7 +50,7 @@ export const KIND_NAMES: Record<AssignmentKind, Bi> = {
   workbook: { vi: "Workbook", en: "Workbook" },
   k12: { vi: "TAK12", en: "TAK12" },
   shadowing: { vi: "Shadowing", en: "Shadowing" },
-  summary: { vi: "bài tóm tắt", en: "the summary" },
+  summary: { vi: "bài viết", en: "the writing" },
   notebook: { vi: "vở ghi", en: "the notebook" },
   workbook_fix: { vi: "vở chữa Workbook", en: "the Workbook corrections" },
   writing_fix: { vi: "vở chữa bài viết", en: "the writing corrections" },
@@ -89,9 +89,9 @@ export function atTime(date: string, hm: string): Date {
   return vnDate(y, m, d, h, min);
 }
 
-/** A piece of work by its kind, or by its title when the list holds two of that kind. */
-const nameOf = (i: MissingItem, list: MissingItem[]): Bi =>
-  list.filter((x) => x.assignment.kind === i.assignment.kind).length > 1 ? { vi: i.assignment.title, en: i.assignment.title } : KIND_NAMES[i.assignment.kind];
+/** A piece of work by its name, or by its title when the list holds two of that kind. */
+const nameOf = ({ assignment: a }: MissingItem, list: MissingItem[]): Bi =>
+  list.filter((x) => x.assignment.kind === a.kind).length > 1 ? { vi: a.title, en: a.title } : { vi: workName(a, KIND_NAMES[a.kind].vi), en: KIND_NAMES[a.kind].en };
 const namesOf = (list: MissingItem[]): Bi => listBi(list.map((i) => nameOf(i, list)));
 
 /** The same with its due day, for a reminder a teacher asked for. */
@@ -133,6 +133,16 @@ function extendedFromLastWeek(ctx: Ctx, classId: string, studentId: string, now:
   return (missingFor(ctx.pack, classId, last, now, { studentId })[0]?.items ?? []).filter((i) => i.extended && i.dueAt.getTime() > now.getTime());
 }
 
+/** One reminder a day for each child, whoever had it sent (the management, 25/12): the groups that got one that day, and when. */
+export function remindedOn(ctx: Ctx, day: string, shadow: boolean): Map<string, Date> {
+  const rows = ctx.db
+    .prepare("SELECT thread_id AS id, MAX(created_at) AS at FROM outbox WHERE feature = ? AND purpose = 'message' AND created_at >= ? AND state IN ('queued', 'sending', 'sent', 'sent_unrecorded', ?) GROUP BY thread_id")
+    .all(FEATURE_ID, atTime(day, "00:00").toISOString(), shadow ? "draft" : "sent") as { id: string; at: string }[];
+  return new Map(rows.map((r) => [r.id, new Date(r.at)]));
+}
+/** The steps that say what the day's one reminder says; the others are for a child who heard nothing yet, or about new work. */
+const DAYS_REMINDER: readonly Step[] = ["daily", "friday", "saturday", "sunday"];
+
 // --- what each step says -----------------------------------------------------------------------------------------------------
 
 export type Message = { studentId: string; name: string; threadId: string; text: string; textEn: string };
@@ -149,10 +159,11 @@ export function messagesOf(ctx: Ctx, step: Step, classId: string, now: Date, sha
   const out: Message[] = [];
   /** One message a day: did that step of today go already? */
   const ran = (other: Step): boolean => (ctx.db.prepare("SELECT state FROM f_nudges_steps WHERE \"key\" = ?").get(stepKey(classId, today, other)) as { state: string } | undefined)?.state === "done";
+  const reminded = DAYS_REMINDER.includes(step) ? remindedOn(ctx, today, shadow) : new Map<string, Date>();
   const excused = step === "excused" ? ctx.pack.families.excusedTo(atTime(today, EXCUSED_AT)) : new Set<string>();
   for (const st of ctx.pack.students.list(classId)) {
     const threadId = reachable(ctx, st.id, shadow);
-    if (threadId === undefined) continue;
+    if (threadId === undefined || reminded.has(threadId)) continue;
     const say = (template: string, data: Record<string, unknown>): void => void out.push({ studentId: st.id, name: st.name, threadId, ...toChild(ctx, template, { name: givenName(st.name), ...data }) });
     if (step === "saturday") {
       // A week without homework (a break) has nothing to finish.
@@ -166,6 +177,9 @@ export function messagesOf(ctx: Ctx, step: Step, classId: string, now: Date, sha
       continue;
     }
     if (hasUnplaced(ctx, classId, week, st.id, now)) continue;
+    // A class he took on, or a group he came into, in the middle of the week: he does not know what came before, so on Friday and Sunday he only asks.
+    const seen = sawWeek(ctx.pack, classId, week, st.id);
+    if (!seen && step !== "friday" && step !== "sunday") continue;
     const items = [...extendedFromLastWeek(ctx, classId, st.id, now).filter(chased(set)), ...(missing.get(st.id) ?? [])];
     const site = items.filter((i) => SITE_KINDS.includes(i.assignment.kind) && vnDay(i.dueAt) === today);
     // All that is missing up to today, once: no questions, nothing else (the management, 23/12).
@@ -173,11 +187,11 @@ export function messagesOf(ctx: Ctx, step: Step, classId: string, now: Date, sha
     if (step === "daily" || step === "excused") {
       if (step === "daily" && ran("friday")) continue;
       if (owed.length > 0 && (step === "daily" || excused.has(st.id))) say("daily", { missing: namesOf(owed) });
-    } else if (step === "friday" && owed.length > 0 && ran("daily")) {
+    } else if (step === "friday" && seen && owed.length > 0 && ran("daily")) {
       // The day's message named it already.
     } else if (step === "again") {
       if (site.length > 0) say("again", { site: namesOf(site) });
-    } else if (items.length > 0) say(step, { missing: namesOf(items), closes });
+    } else if (items.length > 0) say(step, { missing: namesOf(items), closes, seen, unseen: !seen });
   }
   return out;
 }
@@ -314,12 +328,14 @@ export function select(ctx: Ctx, list: Missing[], shadow: boolean): Selection {
 }
 
 /** Queues the reminder naming exactly `items`; one still waiting when the week closes is dropped. */
-function enqueueNudge(ctx: Ctx, classId: string, threadId: string, name: string, items: MissingItem[], key: string, asked = false): { duplicate: boolean; refused: boolean } {
+function enqueueNudge(ctx: Ctx, classId: string, threadId: string, st: { id: string; name: string }, items: MissingItem[], key: string, asked = false): { duplicate: boolean; refused: boolean } {
   const now = ctx.clock.now();
   const times = ctx.pack.submissions.weekTimes(classId);
+  const week = openWeekAt(now, times);
+  const seen = sawWeek(ctx.pack, classId, week, st.id);
   const out = ctx.send(
-    { threadId, threadKind: "group", ...toChild(ctx, "nudge", { name: givenName(name), missing: joinBi(items.map((i) => itemText(i, items))) }) },
-    { idempotencyKey: key, priority: 2, deadline: weekClosesAt(openWeekAt(now, times), times), ...(asked ? { asked } : {}) },
+    { threadId, threadKind: "group", ...toChild(ctx, "nudge", { name: givenName(st.name), missing: joinBi(items.map((i) => itemText(i, items))), seen, unseen: !seen }) },
+    { idempotencyKey: key, priority: 2, deadline: weekClosesAt(week, times), ...(asked ? { asked } : {}) },
   );
   return { duplicate: out.duplicate, refused: out.refused !== undefined };
 }
@@ -339,7 +355,7 @@ export function sendNudge(
   const now = ctx.clock.now();
   const at = familySendAt(ctx, now);
   if (at === undefined || o.shadow) {
-    const sent = enqueueNudge(ctx, o.classId, threadId, o.name, o.items, o.key);
+    const sent = enqueueNudge(ctx, o.classId, threadId, { id: o.studentId, name: o.name }, o.items, o.key);
     return sent.refused ? { ok: false } : { ok: true, duplicate: sent.duplicate, ...(at ? { at } : {}) };
   }
   const held = ctx.db
@@ -377,7 +393,7 @@ export function releaseHeld(ctx: Ctx, now: Date): number {
       continue;
     }
     if (!close(r.key, "sent", null)) continue;
-    enqueueNudge(ctx, r.class_id, threadId, r.name, items, r.key, r.asked === 1);
+    enqueueNudge(ctx, r.class_id, threadId, { id: r.student_id, name: r.name }, items, r.key, r.asked === 1);
     sent++;
   }
   return sent;

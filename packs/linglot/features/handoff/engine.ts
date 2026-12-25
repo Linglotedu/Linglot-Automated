@@ -12,6 +12,7 @@ import {
   whereOf,
   workingMinutesBetween,
 } from "../../src/conversation/handoff.js";
+import { talksWithFamilies } from "../../src/common.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { HandoffSettings } from "./settings.js";
 
@@ -90,7 +91,7 @@ type WaitingRow = { msg_id: string; thread_id: string; class_id: string; student
  * Vinh answered it (a send, queued or sent, tied to the message or to a later message of the same sender: the pipeline's
  * reply and the family answer carry `msg:<id>`, a quote names the message). Vinh's reply to a family notice (an excuse, a
  * dispute, a question already handed to a person) is such an answer, so the same message is never handed off twice; only
- * the watch's own holding line is not. Reminders, nudges, announcements and other sends to the thread answer nobody and do
+ * the watch's own holding line is not, and where he answers no family neither is a 👍 with nothing recorded. Reminders, nudges, announcements and other sends to the thread answer nobody and do
  * not count; a draft reaches nobody either.
  */
 function replied(ctx: Ctx, r: WaitingRow): boolean {
@@ -105,12 +106,12 @@ function replied(ctx: Ctx, r: WaitingRow): boolean {
     ctx.db
       .prepare(
         `SELECT 1 FROM outbox o
-         WHERE o.thread_id = ? AND (o.purpose = 'message' OR o.idempotency_key LIKE 'like:%') AND o.state IN ('queued', 'sending', 'sent') AND NOT (o.feature = ? AND o.idempotency_key LIKE 'handoff:holding:%') AND o.created_at >= ?
+         WHERE o.thread_id = ? AND (o.purpose = 'message' OR (o.idempotency_key LIKE 'like:%' AND (? = 1 OR o.feature <> 'core-pipeline'))) AND o.state IN ('queued', 'sending', 'sent') AND NOT (o.feature = ? AND o.idempotency_key LIKE 'handoff:holding:%') AND o.created_at >= ?
            AND (json_extract(o.message_json, '$.quote.msgId') = ?
              OR o.correlation_id IN (SELECT 'msg:' || m.msg_id FROM messages m WHERE m.thread_id = ? AND m.sender_id = ? AND m.direction = 'in' AND m.at >= ?))
          LIMIT 1`,
       )
-      .get(r.thread_id, FEATURE_ID, r.at, r.msg_id, r.thread_id, r.sender_id, r.at) !== undefined
+      .get(r.thread_id, talksWithFamilies(ctx.pack, r.class_id) ? 1 : 0, FEATURE_ID, r.at, r.msg_id, r.thread_id, r.sender_id, r.at) !== undefined
   );
 }
 

@@ -57,7 +57,8 @@ async function start(o: { mode?: Mode } = {}): Promise<World> {
   d.grantRole(BQL, "bql");
   s.classes.setSlots(CLASS, [{ weekday: 2, start: "20:00", durationMin: 105 }], "2026-11-01", "test");
   s.calendar.generate(CLASS, "2026-11-01", 70);
-  const [minh, an, ha] = s.students.addMany(CLASS, ["Đỗ Đức Minh", "Lê An", "Trần Thu Hà"].map((name, i) => ({ name, row: i + 1 }))).map((x) => x.id) as [string, string, string];
+  // The class has been with him since the course began.
+  const [minh, an, ha] = new StudentStore(t.bot.services.db, { now: () => vnDate(2026, 11, 1, 8, 0) }).addMany(CLASS, ["Đỗ Đức Minh", "Lê An", "Trần Thu Hà"].map((name, i) => ({ name, row: i + 1 }))).map((x) => x.id) as [string, string, string];
   const person = { source: "person" as const, detail: "test", at: t.clock.now() };
   d.upsertGroup({ zaloId: PG_HA, name: PG_HA, memberCount: 3 });
   d.classifyGroup(PG_HA, { kind: "private", classId: CLASS, subjectId: ha, confidence: 1, evidence: person });

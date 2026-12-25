@@ -8,7 +8,7 @@ import type { Logger } from "../log/logger.js";
 import type { Clock } from "../time/clock.js";
 import { vnParts } from "../time/vn-time.js";
 import { TIMED_OUT, within } from "../time/within.js";
-import { aiTools, askedOf, FIND_ACTION, foundTools, guidesFor, OPEN_SKILL, JUST_LIKE, openSkill, resultsStep, skillsOf, STAY_SILENT, THEY_AGREE, toolsFor, type Asked, type SkillSet } from "./agent.js";
+import { aiTools, askedOf, FIND_ACTION, foundTools, guidesFor, OPEN_SKILL, JUST_LIKE, openSkill, resultsStep, searchTools, skillsOf, STAY_SILENT, THEY_AGREE, toolsFor, type Asked, type SkillSet } from "./agent.js";
 import { sentencesOf, tidy } from "./checks.js";
 import type { Line } from "./memory.js";
 import { foldVi } from "../time/normalize-vi.js";
@@ -30,6 +30,8 @@ const CONVERSATION_FEATURE = "core-conversation";
 const CLAIM_PROMPT = "claimed-done";
 /** Reads a colleague's message before a step nobody can take back (`ActionDef.onlyWhenTold`): was he told to take it? */
 const TOLD_PROMPT = "told-to";
+/** Reads the answer to a question of his: is it a yes to what he offered, and what else does it ask for? */
+const YES_PROMPT = "agreed";
 /** He looks, sees what is still missing and looks elsewhere, this many times at most. */
 const TOOL_ROUNDS = 5;
 /** What he asks for in one go is done in one go ("gửi bài cho cả lớp"): the rest would be promised and never done. This only stops a runaway. */
@@ -70,6 +72,10 @@ export type TurnInput = {
   mustAnswer: boolean;
   /** A family writes, untagged, in its own group with the centre: what they ask there is for him. */
   familyAsks?: boolean;
+  /** In this family's group he only sends and likes: what they report is recorded, and he writes no answer. */
+  onlyReminds?: boolean;
+  /** A colleague goes on, untagged, in the talk they are having with him. */
+  goesOn?: boolean;
   audience: ToneAudience;
   lang: "vi" | "en";
   /** Lines about who writes and where, in Vietnamese. */
@@ -103,6 +109,10 @@ export type TurnInput = {
   replaced?: () => boolean;
   /** Said to the room, not to him. He answers only when he did or looked up something for it; else he keeps quiet. */
   overheard?: boolean;
+  /** Overheard, but the first line after one of his own: it may well answer him. */
+  afterHim?: boolean;
+  /** What is left of a message whose yes is already done: he answers only that. */
+  rest?: string;
   /** Another part of the system takes this message and answers it; the lines it has already sent. */
   taken?: string[];
   /** Persona words ({{me}}, {{you}}) of a tool's text, filled in for the reader. */
@@ -127,7 +137,7 @@ export type TurnOutcome =
   /** A 👍 on the message is the whole answer. */
   | { kind: "like"; tools: string[] }
   /** The person agrees to what he had asked: that very command runs. */
-  | { kind: "agreed" }
+  | { kind: "agreed"; /** What else the message asks for, still to be answered. */ more?: string }
   /** `why`: "unavailable" (no key), "budget", "failed" (an error or no answer in time), "unchecked" (a family reply that did not pass). */
   | { kind: "failed"; why: "unavailable" | "budget" | "failed" | "unchecked" };
 
@@ -153,8 +163,13 @@ class TurnTimeoutError extends Error {
 
 /** A tool that ran but changed nothing (`data.ok` false), unless it wrote that down (`data.noted`). */
 const refused = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { ok?: unknown }).ok === false && (d as { noted?: unknown }).noted !== true;
+/** A tool that only wrote the words down, for want of anything better or for somebody to approve: what they asked for is not done by it. */
+const onlyWritten = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { noted?: unknown }).noted === true;
 /** A tool that did what it can and says what of their words it cannot (`data.missing`): he must not promise that part. */
 const partly = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { missing?: unknown }).missing !== undefined;
+
+/** How many tools he has not seen are handed to him when he says he did something and nothing did it. */
+const MAY_FIT = 3;
 
 /** Room for an answer and light reasoning without paying for giant thinking traces on routine replies. */
 const THINKING_ROOM = 2048;
@@ -203,7 +218,11 @@ const resultText = (r: Result): string =>
 
 /** Whether the message is for him: the last line before it, and the only one that says so (two that disagreed made him silent to every other question of a family). */
 function forHim(i: TurnInput): string {
+  if (i.onlyReminds === true) return "Ở nhóm của gia đình, quản lý dặn em chỉ gửi bài nhắc và thả like, không viết câu trả lời nào. Họ báo việc gì (đã nộp bài, nghỉ học, xin nộp muộn) thì gọi đúng công cụ để ghi lại. Họ hỏi hay nhờ điều gì thì chuyển cho thầy cô của lớp (family.notice, kind question). Xong thì just_like. Họ chỉ đáp lời em (“dạ vâng”) thì just_like; họ nói với người khác thì im lặng (stay_silent).";
+  if (i.rest !== undefined) return `Trong tin này họ đồng ý việc em vừa hỏi: việc đó em ĐÃ làm và đã báo ở tin cuối của em ở trên. Tin còn phần này nói với em, em phải trả lời hay làm nốt: «${i.rest}». Đừng làm lại hay nói lại việc đã xong.`;
   if (i.mustAnswer) return "Tin này nói với em: phải trả lời.";
+  if (i.goesOn === true) return "Người này đang nói chuyện với em, nên tin này nói tiếp với em: trả lời, hay làm luôn việc họ giao. Chỉ im lặng (stay_silent) khi họ gọi rõ một người khác (“chị Lan ơi”), hoặc tin không cần đáp.";
+  if (i.overheard === true && i.afterHim === true) return "Tin này đến ngay sau tin của em ở trên, nên thường là trả lời em, hỏi em hay giao việc cho em: làm luôn (về ai, việc gì thì xem tin của em). Nhưng họ gọi người khác (“chị Lan ơi”, “… chị Lan ạ”) thì là chuyện giữa họ, còn báo đã xong thì không cần đáp: im lặng (stay_silent).";
   if (i.overheard === true) return "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng (stay_silent); chỉ lên tiếng khi rõ là có việc cho em.";
   if (i.familyAsks === true) return "Gia đình hỏi ở nhóm riêng này là hỏi trung tâm: em trả lời, kể cả khi họ hỏi em là ai. Chỉ im lặng (stay_silent) khi họ gọi rõ người khác, hay tin không cần ai đáp.";
   return "Chưa chắc tin này nói với em: không phải thì im lặng (stay_silent).";
@@ -263,12 +282,31 @@ export class Conversation {
   async turn(i: TurnInput): Promise<TurnOutcome> {
     const used: string[] = [];
     const results: Result[] = [];
-    const out = withMade(i, await this.loop(i, used, results), results);
+    const out = (await this.agreedTo(i)) ?? withMade(i, await this.loop(i, used, results), results);
     const tool = out.kind === "confirm" || out.kind === "ran" || out.kind === "redirect" ? out.tool.info.id : used.at(-1);
     const outcome = out.kind === "failed" ? `failed:${out.why}` : out.kind === "reply" ? (used.length > 0 ? "run" : "reply") : out.kind;
     this.d.record?.({ kind: "turn", ...(tool !== undefined ? { action: tool } : {}), outcome });
     this.d.log.info({ outcome, tools: used }, "conversation turn");
     return out;
+  }
+
+  /**
+   * A yes in other words than “ừ”, read by itself first. In one step with everything else it was lost beside what the message asks for besides
+   * (“Bắt đầu luôn, em đã vào được file chưa? Nhắc bài cho các bạn nhé”): he answered that, and what they had agreed to was never done. Unread, or
+   * no clear yes, the turn judges it as any other message.
+   */
+  private async agreedTo(i: TurnInput): Promise<TurnOutcome | undefined> {
+    if (i.offered === undefined || i.text.trim() === "") return undefined;
+    // Put on another message, it is about that one.
+    if (i.quoted !== undefined && !foldVi(i.quoted).includes(foldVi(i.offered.asked).slice(0, 40))) return undefined;
+    try {
+      const text = `ASKED:\n${cut(i.offered.asked, 1_500)}\n\nMESSAGE:\n${cut(saidBy(i), 1_000)}`;
+      const { agrees, rest } = await this.d.ai.extract(z.object({ agrees: z.boolean(), rest: z.string() }), { text }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: YES_PROMPT, effort: "none", maxTokens: 256, timeoutMs: 8_000 });
+      return agrees ? { kind: "agreed", ...(rest.trim() !== "" ? { more: rest.trim() } : {}) } : undefined;
+    } catch (err) {
+      this.d.log.info({ err: err instanceof Error ? err.name : "Error" }, "conversation: the answer to his question was not read by itself");
+      return undefined;
+    }
   }
 
   private async loop(i: TurnInput, used: string[], results: Result[]): Promise<TurnOutcome> {
@@ -280,11 +318,12 @@ export class Conversation {
     let refused = false;
     let rephrased = false;
     let searched = false;
-    let doubted = false;
+    let doubted: "no" | "noted" | "not_done" = "no";
+    let mustCall: "no" | "now" | "asked" = "no";
     for (let round = 0; ; round++) {
       let answer: Step;
       try {
-        answer = await this.ask(i, shown, results, first, steps);
+        answer = await this.ask(i, shown, results, first, steps, mustCall === "now");
       } catch (err) {
         const why = errorKind(err);
         this.d.log[why === "failed" ? "warn" : "info"]({ err: err instanceof Error ? err.name : "Error" }, "conversation: the AI gave no answer");
@@ -295,6 +334,7 @@ export class Conversation {
         i = { ...i, images: [], lostPhotos: (i.lostPhotos ?? 0) + i.images.length };
         continue;
       }
+      if (mustCall === "now") mustCall = "asked";
       const offered = i.offered;
       if (offered !== undefined && (answer.agreed || answer.asked.some((a) => sameCall(a, offered)))) return { kind: "agreed" };
       const note = (text: string): void => void steps.push({ kind: "note", text: `LƯU Ý: ${text}` });
@@ -351,12 +391,30 @@ export class Conversation {
         said("Tin này nói với em, em phải trả lời một câu.");
         continue;
       }
+      // A line that names one of his tools is a note to himself: it is written again, and what he cannot write goes out in the tools' own words.
+      if (i.tools.some((t) => text.includes(t.info.id))) {
+        if (refused) return this.plain(i, results, used);
+        refused = true;
+        said("Câu em vừa viết là ghi chú của riêng em (có tên công cụ), không phải tin nhắn cho họ. Viết lại đúng câu em nói với họ.");
+        continue;
+      }
       // Overheard talk moves him to speak only through something he did or looked up.
       if (i.overheard === true && !results.some((r) => r.status === "done" && r.open !== true)) return { kind: "silent" };
-      const claim = i.audience === "staff" ? await this.claimOf(text, i, results) : "fine";
-      if (claim !== "fine" && !doubted && round < TOOL_ROUNDS - 1) {
-        doubted = true;
-        said(`Câu em vừa viết (“${cut(text, 300)}”) nói em đã làm hay sẽ làm một việc, mà chưa công cụ nào làm việc đó: nó chưa xảy ra, và trả lời xong là em dừng. Họ NHỜ, DẶN hay hẹn thì gọi NGAY công cụ làm đúng việc đó, dù chỉ làm được một phần: dặn cách làm, giờ nhắc thì đổi cài đặt; dặn cách gọi ai thì nhớ về người đó; hẹn thì đặt hẹn. Không công cụ nào làm được thì nói thật là chưa làm. Họ chỉ HỎI hay kể thì đừng tự làm: trả lời đúng điều họ hỏi, thấy nên làm thì hỏi họ có muốn không. Đã làm rồi hay chưa mà không rõ thì tra lại, đừng đoán. Viết lại thì đừng nói đã làm hay sẽ làm điều chưa có. Họ chưa thấy câu đó, và đây là máy soát câu của em, không phải họ sửa em: trả lời như lần đầu, đừng nói là sửa lại, đừng ghi lại lỗi này.`);
+      // Nobody will read it: only what he did with the message counts.
+      if (i.onlyReminds === true) return { kind: "reply", text, tools: used };
+      const claim = await this.claimOf(text, i, results);
+      if (claim !== "fine" && doubted === "no" && round < TOOL_ROUNDS - 1) {
+        doubted = claim;
+        // The tool for it may be one he has not seen: those that fit their words come along.
+        const fit = searchTools(i.tools.filter((t) => !shown.includes(t)), [i.text, text], MAY_FIT);
+        shown = [...shown, ...fit];
+        said(`${fit.length > 0 ? `Công cụ vừa thêm, có thể đúng việc này: ${fit.map((t) => t.info.id).join(", ")}. ` : ""}Câu em vừa viết (“${cut(text, 300)}”) không khớp việc thật: em nhận hay kể một việc mà lượt này chưa công cụ nào làm, hoặc nói chưa làm việc mà hồ sơ ghi đã làm. Trả lời xong là em dừng, nên chỉ hứa là việc bị bỏ quên. Đọc lại HỒ SƠ ĐANG MỞ: đã làm rồi thì nói đã làm, lúc nào. Chưa làm mà họ NHỜ, DẶN hay hẹn thì gọi NGAY công cụ làm đúng việc đó, dù chỉ làm được một phần; vừa nhờ làm vừa dặn cách làm thì làm việc được nhờ trước. Dặn cách làm, giờ nhắc thì đổi cài đặt; dặn cách gọi ai thì nhớ về người đó; hẹn thì đặt hẹn. Không công cụ nào làm được thì nói thật là chưa làm. Họ chỉ HỎI hay kể thì đừng tự làm: trả lời đúng điều họ hỏi, thấy nên làm thì hỏi họ có muốn không. Đã làm rồi hay chưa mà không rõ thì tra lại, đừng đoán. Viết lại thì đừng nói đã làm hay sẽ làm điều chưa có. Họ chưa thấy câu đó, và đây là máy soát câu của em, không phải họ sửa em: trả lời như lần đầu, đừng nói là sửa lại, đừng ghi lại lỗi này.`);
+        continue;
+      }
+      // Told that nothing was done, he promises it once more or only says that he heard it: an order of cô Hà's was lost so (25/12). Now words alone will not do.
+      if (claim !== "fine" && (claim === "not_done" || doubted === "not_done") && i.audience === "staff" && mustCall === "no" && round < TOOL_ROUNDS - 1) {
+        mustCall = "now";
+        said(`Em lại chỉ nói (“${cut(text, 300)}”), chưa công cụ nào làm gì. Bước này gọi công cụ: họ nhờ hay dặn thì công cụ làm đúng việc đó (việc nào phải hỏi họ trước thì công cụ tự hỏi), họ chỉ hỏi thì công cụ tra lại cho đúng. Đây vẫn là máy soát câu của em: đừng ghi lại lỗi này, đừng xin lỗi họ vì nó.`);
         continue;
       }
       // Twice he says that he wrote it down, and no tool did: then it is written down here.
@@ -422,19 +480,19 @@ export class Conversation {
 
   /**
    * What the answer tells a colleague that nobody did: `not_done`, “em thu hồi ngay đây ạ” with nothing taken back; `noted`, “em ghi lại rồi ạ” with
-   * nothing written down. Judged by meaning, against what he had before him and what the tools did; not asked when one of them changed something.
+   * nothing written down. Judged by meaning, against what he had before him and what the tools did; not asked when one of them did something.
    * Unread, the answer goes out as it is.
    */
   private async claimOf(text: string, i: TurnInput, results: readonly Result[]): Promise<"fine" | "noted" | "not_done"> {
     const own = results.filter((r) => r.open !== true);
-    if (own.some((r) => r.status === "done" && !refused(r.data) && !partly(r.data) && i.tools.find((t) => t.info.id === r.action)?.info.readOnly !== true)) return "fine";
+    if (own.some((r) => r.status === "done" && !refused(r.data) && !onlyWritten(r.data) && !partly(r.data) && i.tools.find((t) => t.info.id === r.action)?.info.readOnly !== true)) return "fine";
     const did = own.map((r) => `${r.action} (${r.status}): ${r.text === "" ? "(only looked up)" : cut(r.text, 400)}`);
     const known = [...i.situation, ...results.filter((r) => r.open === true).map((r) => cut(JSON.stringify(r.data), 4_000))];
     const pictures = upToDate(results).flatMap((r) => r.images ?? []).length;
     const heard = `KNOWN:\n${known.join("\n") || "(nothing)"}\n\nCHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(saidBy(i), 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n(${pictures === 0 ? "no picture goes" : `${pictures} pictures go`} with the answer)\n\nANSWER:\n${text}`;
     try {
       const { choice } = await this.d.ai.classify(["fine", "noted", "not_done"], { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: CLAIM_PROMPT, effort: "none", maxTokens: 128, timeoutMs: 10_000 });
-      return choice === "noted" && own.some((r) => partly(r.data)) ? "fine" : choice; // the tool wrote the rest down itself
+      return choice === "noted" && own.some((r) => partly(r.data) || onlyWritten(r.data)) ? "fine" : choice; // the tool wrote it down itself
     } catch (err) {
       this.d.log.info({ err: err instanceof Error ? err.name : "Error" }, "conversation: an answer went out unread");
       return "fine";
@@ -539,13 +597,13 @@ export class Conversation {
   }
 
   /** One step of the model, tried twice; a missing key or a spent budget is not tried again. What it asked for is kept in `steps`. */
-  private async ask(turn: TurnInput, shown: readonly Tool[], results: readonly Result[], first: readonly string[], steps: AiStep[]): Promise<Step> {
+  private async ask(turn: TurnInput, shown: readonly Tool[], results: readonly Result[], first: readonly string[], steps: AiStep[], mustCall = false): Promise<Step> {
     // A tool looked at the pages and says what is on them: they are not sent (and paid for) again.
     const i = results.some((r) => r.images !== undefined) ? { ...turn, images: [] } : turn;
     const sent = i.images.length > 0;
     const input = {
       text: situationOf(turn, this.d.clock.now(), results, first, sent), system: `EM LÀM ĐƯỢC GÌ:\n${i.sheet}`, ...(sent ? { images: i.images } : {}),
-      tools: aiTools(shown, { all: i.tools.length, maySilent: !i.mustAnswer, mayLike: i.audience !== "staff" && i.note === undefined, offered: i.offered !== undefined, skills: i.tools.length > shown.length ? skillsOf(i.tools, this.d.skills) : [] }), steps,
+      tools: aiTools(shown, { all: i.tools.length, maySilent: !i.mustAnswer, mayLike: i.audience !== "staff" && i.note === undefined, offered: i.offered !== undefined, skills: i.tools.length > shown.length ? skillsOf(i.tools, this.d.skills) : [] }), steps, ...(mustCall ? { mustCall } : {}),
     };
     // One model from the first step to the last, also when a tool looked at the pages: given what the good one saw in words, the
     // cheap one answered wrongly. Low reasoning keeps chat fast and cheap while picking tools reliably.

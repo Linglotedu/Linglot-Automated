@@ -18,14 +18,16 @@ Quy định: BS-1 §7, §9; Điều 14; Quy trình trợ giảng 3, 6.
 ## Lưu ý
 
 - Nơi nhận: nhóm riêng đã xác nhận và tin 1-1 (👍 ở tin đầu). Nhóm chưa xác nhận chỉ ghi nội bộ. Ở nhóm chính chỉ nhận khi người gửi thuộc đúng một gia đình của lớp; link không kèm gì thì bỏ qua.
-- Xếp bài theo chú thích trước, rồi theo bài đến hạn gần nhất; khi cần thì đọc ảnh, một lần cho cả đợt, kèm lời nhắn 5 phút trước đó. Vở không rõ của môn nào thì hỏi.
-- Lời em được tin: bài TAK12, Shadowing, bài viết thì ghi nhận; bài giấy cần ảnh. Có ảnh chưa rõ thì không gọi là thiếu, không thì chờ 3 phút. Tuần đã chốt thì nói rõ.
+- Xếp bài theo chú thích trước, rồi theo bài đến hạn gần nhất; khi cần thì đọc ảnh, một lần cho cả đợt, kèm lời nhắn 5 phút trước đó.
+- "Em nộp rồi" được tin, cả bài giấy: ghi nhận, thả 👍, thôi nhắc bài đó. Bảng của thầy cô vẫn cho thấy bài giấy chưa có ảnh.
+- Lớp được bật trả lời gia đình (`qa.answers`): bài giấy cần ảnh, chưa thấy thì Vinh nói; vở không rõ của môn nào thì hỏi; khen vở sạch tối đa một lần một tuần cho mỗi quyển.
 - Ảnh chụp TAK12, Shadowing chuyển sang [ghi điểm](scores-capture.md).
-- Ảnh mờ: nhờ chụp lại một lần, chỉ trong nhóm riêng đã xác nhận.
-- Khen vở sạch tối đa một lần một tuần cho mỗi quyển.
+- Ảnh mờ: báo nhóm giáo viên để thầy cô nhờ em chụp lại. Lớp được bật trả lời gia đình thì Vinh tự nhờ em, một lần, trong nhóm riêng đã xác nhận.
+- **Tuần mới nhận lớp** (có danh sách lớp, hoặc vào nhóm riêng của bạn, từ thứ 4 trở đi): có danh sách lớp và kế hoạch tuần rồi thì Vinh đọc lại tin tuần này trong nhóm riêng của từng bạn (một lần, không thả like, không nhắn gì) để ghi bài đã nộp. Tuần đó Vinh vẫn chỉ nói là "chưa nhận được", không nói thiếu. Bảng thống kê để trống ô đó; tuần đó không tính vào [dấu hiệu cần theo dõi](risk-flags.md).
+- Bạn vào lớp sau không nợ bài đến hạn trước ngày vào.
 - Muộn: sau thứ 7 23:59 (hoặc hạn riêng). Sau chủ nhật 20:00 vẫn lưu nhưng tính là chưa làm. Vinh không tự gia hạn.
 - Ở "nháp": vẫn ghi nhận; 👍 và tin gửi gia đình là bản nháp; việc nhân viên nhờ thì làm thật.
-- AI lỗi thì đọc lại một lần, vẫn lỗi thì giữ kết quả theo luật; không tải được thì nhờ gửi lại. Phụ huynh có hai con cùng lớp gửi ở nhóm chính thì không ghi. Link không tự được tính là đã chấm.
+- AI lỗi thì đọc lại một lần, vẫn lỗi thì giữ kết quả theo luật; không tải được thì như ảnh mờ. Phụ huynh có hai con cùng lớp gửi ở nhóm chính thì không ghi. Link không tự được tính là đã chấm.
 - Kết quả dùng cho [thống kê tạm thời](friday-progress.md), [thống kê tuần](weekly-stats.md), [nhắc bài](nudges.md).
 
 ## Cài đặt
@@ -35,4 +37,4 @@ Quy định: BS-1 §7, §9; Điều 14; Quy trình trợ giảng 3, 6.
 | `burstMinutes` | 2 | Gộp tin thành một lần nộp |
 | `minConfidence` | 0.7 | Độ chắc tối thiểu khi đọc ảnh |
 | `visionPages` | 20 | Số trang tối đa mỗi lần |
-| `praiseNeat` / `neatConfidence` | true / 0.8 | Khen vở sạch |
+| `praiseNeat` / `neatConfidence` | true / 0.8 | Khen vở sạch (chỉ ở lớp được bật trả lời) |

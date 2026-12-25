@@ -7,7 +7,7 @@ const KIND_WORDS: Record<string, { vi: string; en: string }> = {
   workbook: { vi: "Workbook", en: "Workbook" },
   k12: { vi: "K12", en: "K12" },
   shadowing: { vi: "Shadowing", en: "Shadowing" },
-  summary: { vi: "tóm tắt", en: "summary" },
+  summary: { vi: "bài viết", en: "writing" },
   notebook: { vi: "vở ghi", en: "notebook" },
   workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
   writing_fix: { vi: "vở chữa bài viết", en: "writing corrections" },

@@ -1,5 +1,5 @@
 import { biText, foldVi, type Bi, type IncomingEvent } from "@linglot/core";
-import { givenName } from "../../src/common.js";
+import { givenName, talksWithFamilies } from "../../src/common.js";
 import { familySendAt } from "../../src/conversation/handoff.js";
 import type { GradedPage } from "../../src/domain/gradings.js";
 import { normalizeAnswer, normalizeLabel } from "../../src/domain/scoring.js";
@@ -75,9 +75,9 @@ function ask(ctx: Ctx, sub: Submission, b: Bi, o: { photo: boolean; items: Asked
   return true;
 }
 
-/** A photo that cannot be read: the student is asked to take it again. False when they could not be asked. */
+/** A photo that cannot be read: the student is asked to take it again. False when they could not be asked, or he answers no family: the teachers hear of it. */
 export function askPhoto(ctx: Ctx, sub: Submission, problems: Bi[]): boolean {
-  return problems.length > 0 && ask(ctx, sub, ctx.templates.both("page-problem", { self: selfToStudent(ctx), name: givenName(nameOf(ctx, sub.studentId)), lines: problems }), { photo: true, items: [] });
+  return problems.length > 0 && talksWithFamilies(ctx.pack, sub.classId) && ask(ctx, sub, ctx.templates.both("page-problem", { self: selfToStudent(ctx), name: givenName(nameOf(ctx, sub.studentId)), lines: problems }), { photo: true, items: [] });
 }
 
 const questionText = (a: Asked): Bi => {
@@ -92,7 +92,7 @@ export function askUnclear(ctx: Ctx, sub: Submission, pages: readonly GradedPage
   const items = pages
     .flatMap((p) => (p.page === undefined ? [] : p.items.filter((i) => i.verdict === "unsure" && i.unclear === true).map((i): Asked => ({ page: p.page as number, exercise: i.exercise, item: i.item, answer: i.answer, ...(i.other !== undefined ? { other: i.other } : {}) }))))
     .slice(0, MAX_ASKED);
-  if (items.length === 0) return;
+  if (items.length === 0 || !talksWithFamilies(ctx.pack, sub.classId)) return;
   const b = ctx.templates.both("ask-item", { self: selfToStudent(ctx), name: givenName(nameOf(ctx, sub.studentId)), kind: kindName(kind), one: items.length === 1, many: items.length > 1, questions: items.map(questionText) });
   ask(ctx, sub, b, { photo: false, items });
 }

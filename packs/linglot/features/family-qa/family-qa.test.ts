@@ -37,6 +37,7 @@ async function start(mode: Mode = "auto"): Promise<World> {
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 22, 10, 0),
     modes: { [FEATURE]: mode },
+    settings: { "qa.answers": true },
     heartbeatMs: 3_600_000,
   });
   const t = tb;
@@ -166,14 +167,9 @@ describe("the how-to", () => {
     expect(await how()).toBe("Chụp từng trang, gửi vào nhóm riêng.");
   });
 
-  it("howto passes the management's text on word for word, and with nothing set asks a person once", async () => {
+  it("howto passes the management's text on word for word, and with nothing set the question goes to the class's teachers", async () => {
     const { t } = await start();
-    const alerts: string[] = [];
-    t.bot.services.events.on("alert.raised", (a) => void alerts.push(a.key));
-    const none = await ask(t, "howto", PARENT_HIEN, PG_HIEN, { about: "files" });
-    expect(none.messageVi).toBe("Dạ {{me}} đã nhờ cô phụ trách gửi tài liệu cho {{you}} ạ.");
-    await t.flush();
-    expect(alerts).toEqual(["family-qa:howto-missing:B2"]);
+    expect((await ask(t, "howto", PARENT_HIEN, PG_HIEN, { about: "files" })).result?.data).toMatchObject({ ok: false, need: expect.stringContaining("family.notice") as string });
     t.bot.services.settings.setOverride(FEATURE, "howto.B2", "Chụp từng trang, gửi vào nhóm riêng. File sách: https://example.test/b2", "test", "test");
     const set = await ask(t, "howto", PARENT_HIEN, PG_HIEN, { about: "files" });
     expect(set.messageVi).toBe("Chụp từng trang, gửi vào nhóm riêng. File sách: https://example.test/b2");

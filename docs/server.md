@@ -40,8 +40,10 @@ docker run --rm --memory 500m -v /srv/linglot/data:/data:ro -v /tmp/talk:/talk \
   ghcr.io/linglotedu/linglot-automated:latest talk --file /talk/a.json --live --data /data
 ```
 
-It works on a copy of the data, prints each tool he calls, his answer and the cost, and stops after 20 AI calls. Then
-delete `/tmp/talk`, and `linglot-update` installs the version. The 03:00 update takes whatever `latest` is, tried or not.
+It works on a copy of the data, prints each tool he calls, his answer and the cost, and stops after 20 AI calls. A line with
+`"from": "vinh"` is one he posted himself; without a text it only lets time pass (`"after": 43200`), and what he would write by
+himself in those hours is printed: the way to rehearse his first days in a class. Then delete `/tmp/talk`, and `linglot-update`
+installs the version. The 03:00 update takes whatever `latest` is, tried or not.
 
 ## Adding a book
 

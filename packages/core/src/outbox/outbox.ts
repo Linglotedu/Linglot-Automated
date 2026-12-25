@@ -279,12 +279,13 @@ export class Outbox {
     return rows.map((r) => (JSON.parse(r.message_json) as { text?: string }).text ?? "").filter((t) => t !== "");
   }
 
-  /** Withdraws everything these features still have waiting (they went back to drafting). Returns how many messages. */
-  cancelFeatures(features: readonly string[], reason: string): number {
-    if (features.length === 0) return 0;
+  /** Withdraws everything these features still have waiting, everywhere or in these threads (they went back to drafting). Returns how many messages. */
+  cancelFeatures(features: readonly string[], reason: string, threads?: readonly string[]): number {
+    if (features.length === 0 || threads?.length === 0) return 0;
+    const marks = (list: readonly string[]): string => list.map(() => "?").join(", ");
     const changed = this.db
-      .prepare(`UPDATE outbox SET state = 'cancelled', reason = ?, updated_at = ? WHERE state = 'queued' AND feature IN (${features.map(() => "?").join(", ")})`)
-      .run(reason, this.deps.clock.now().toISOString(), ...features).changes;
+      .prepare(`UPDATE outbox SET state = 'cancelled', reason = ?, updated_at = ? WHERE state = 'queued' AND feature IN (${marks(features)})${threads ? ` AND thread_id IN (${marks(threads)})` : ""}`)
+      .run(reason, this.deps.clock.now().toISOString(), ...features, ...(threads ?? [])).changes;
     if (changed > 0) {
       this.notify();
       this.notifyFinished();

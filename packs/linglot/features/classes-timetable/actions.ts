@@ -15,6 +15,9 @@ const BQL_APPROVES = { role: "bql" } as const;
 /** Who may change one lesson with nobody asked: the management, and the class's own teacher. */
 const ONE_LESSON = [...PERMISSION, "role:gv(own-class)"] as ActionDef<unknown>["permission"];
 
+/** What a change says of itself, with facts for whoever ran it, or why it was not made. */
+type Applied = Bi[] | { lines: Bi[]; facts: Record<string, unknown> } | { refused: Bi; why: string };
+
 /**
  * A change to a class. The management's own word is enough; anybody else's is approved by BQL in the control room (`oneLesson`:
  * the class's teacher needs no approval either). The approval text is the preview, built from the very arguments that will run. In shadow mode the reply is the same preview marked
@@ -25,7 +28,7 @@ function changeAction<A extends { classId: string; nonce: string }>(o: {
   args: z.ZodType<A>;
   permission?: ActionDef<A>["permission"];
   oneLesson?: boolean;
-  apply: (ctx: Ctx, actx: ActionCtx, a: A) => Bi[] | { refused: Bi; why: string } | Promise<Bi[] | { refused: Bi; why: string }>;
+  apply: (ctx: Ctx, actx: ActionCtx, a: A) => Applied | Promise<Applied>;
 }): ActionDef<A> {
   return defineAction<A>({
     id: o.id,
@@ -43,6 +46,7 @@ function changeAction<A extends { classId: string; nonce: string }>(o: {
       if (actx.mode === "shadow") return biMessage(previewOf(ctx.templates, o.id, a, "trial"));
       const done = await o.apply(ctx, actx, a);
       if ("refused" in done) return notDone(done.refused, { why: done.why, keep: false });
+      if ("lines" in done) return { ...tellApplied(ctx, actx, o.id, a, done.lines), data: done.facts };
       return tellApplied(ctx, actx, o.id, a, done);
     },
   });
@@ -225,7 +229,8 @@ const setSheetAction = changeAction({
   async apply(ctx, actx, a) {
     const old = ctx.pack.classes.get(a.classId)?.sheetId ?? "";
     upsertClass(ctx, a.classId, { sheetId: a.sheetId }, byOf(actx.requester));
-    return [await foundText(ctx, a.classId, await readWholeClass(ctx, a.classId, actx.requester, { replaced: old !== "" && old !== a.sheetId }))];
+    const trouble = await readWholeClass(ctx, a.classId, actx.requester, { replaced: old !== "" && old !== a.sheetId });
+    return { lines: [await foundText(ctx, a.classId, trouble)], facts: { fileRead: trouble === undefined } };
   },
 });
 
@@ -269,8 +274,8 @@ export const requestAction = staffTool(defineAction({
   id: "class.request",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi hoặc đổi một điều về lớp, kể cả lớp chưa ai nhập: học thứ mấy, mấy giờ (op slots), CẢ LỚP nghỉ một hôm (cancel), dời một buổi sang ngày hay giờ khác (move), cả lớp nghỉ một đợt nhiều ngày (break), ngày khai giảng, buổi học đầu tiên của khóa (start), một khóa mấy buổi (length), ai dạy, ai trợ giảng (gv), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). Dùng cho mọi câu về lịch, số buổi, người dạy của lớp, không dùng ghi nhớ cho những điều này. Ngày thi thì dùng exam.schedule, một học viên xin nghỉ thì dùng student.absent, không phải cái này. text: câu của người nói, nguyên văn. Điền thêm điều họ đã nói, bằng lời của họ: {{Me}} tự sửa cả tab KẾ HOẠCH cho khớp, không bảo ai vào file sửa. days: từng buổi như “thứ 3 19h30”, “thứ 7 9h”; date: ngày nghỉ, ngày đầu đợt nghỉ, ngày bắt đầu hoặc ngày áp dụng lịch mới (27/12, mai, tuần sau); to: ngày cuối đợt nghỉ, hoặc ngày mới của buổi được dời (cùng ngày thì bỏ trống); time: giờ mới của buổi được dời; sessions: một khóa mấy buổi; session: ngày bắt đầu là buổi thứ mấy; teacher, assistant: tên; reason: lý do nghỉ; link: link phòng học hoặc link bảng tính, chép nguyên từ tin có link, kể cả tin trước đó hay tin được quote (docs.google.com/spreadsheets là bảng tính). Một câu nói nhiều điều (lịch, người dạy, số buổi) thì gọi một lần, điền hết.",
-    en: "Records or changes something about a class, also one nobody has set up yet: its days and times (op slots), one day off for the WHOLE class (cancel), one lesson on another day or at another hour (move), a break of several days (break), the day its course begins (start), how many sessions a course has (length), who teaches and who assists (gv), its lesson link on Zoom or Google Meet (zoom), its spreadsheet (sheet). For every sentence about a class's timetable, number of sessions or teachers; these are not notes to remember. An exam date is exam.schedule and one student's absence is student.absent, not this. text: the person's own sentence, word for word. Add what they said, in their words: I correct the KẾ HOẠCH tab too; never tell anybody to edit the file. days: each lesson such as “thứ 3 19h30”; date: the day off, the first day of a break, the start date or when a new timetable begins (27/12, mai, tuần sau); to: the last day of a break, or the new day of a moved lesson (empty when only the hour changes); time: a moved lesson's new hour; sessions: sessions per course; session: which session the start date is; teacher, assistant: names; reason: why it is off; link: the lesson link or the spreadsheet link, copied whole from the message that has it, also an earlier or a quoted one (docs.google.com/spreadsheets is a spreadsheet). When one sentence says several things (timetable, teachers, sessions), call once and fill in all of them.",
+    vi: "Ghi hoặc đổi một điều về lớp, kể cả lớp chưa ai nhập: học thứ mấy, mấy giờ (op slots), CẢ LỚP nghỉ một hôm (cancel), dời một buổi sang ngày hay giờ khác (move), cả lớp nghỉ một đợt nhiều ngày (break), ngày khai giảng, buổi học đầu tiên của khóa (opening), một khóa mấy buổi (length), ai dạy, ai trợ giảng (gv), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). Dùng cho mọi câu về lịch, số buổi, người dạy của lớp, không dùng ghi nhớ cho những điều này. Ngày thi thì dùng exam.schedule, một học viên xin nghỉ thì dùng student.absent, không phải cái này. text: câu của người nói, nguyên văn. Điền thêm điều họ đã nói, bằng lời của họ: {{Me}} tự sửa cả tab KẾ HOẠCH cho khớp, không bảo ai vào file sửa. days: từng buổi như “thứ 3 19h30”, “thứ 7 9h”; date: ngày nghỉ, ngày đầu đợt nghỉ, ngày bắt đầu hoặc ngày áp dụng lịch mới (27/12, mai, tuần sau); to: ngày cuối đợt nghỉ, hoặc ngày mới của buổi được dời (cùng ngày thì bỏ trống); time: giờ mới của buổi được dời; sessions: một khóa mấy buổi; session: ngày bắt đầu là buổi thứ mấy; teacher, assistant: tên; reason: lý do nghỉ; link: link phòng học hoặc link bảng tính, chép nguyên từ tin có link, kể cả tin trước đó hay tin được quote (docs.google.com/spreadsheets là bảng tính). Một câu nói nhiều điều (lịch, người dạy, số buổi) thì gọi một lần, điền hết.",
+    en: "Records or changes something about a class, also one nobody has set up yet: its days and times (op slots), one day off for the WHOLE class (cancel), one lesson on another day or at another hour (move), a break of several days (break), the day its course begins (opening), how many sessions a course has (length), who teaches and who assists (gv), its lesson link on Zoom or Google Meet (zoom), its spreadsheet (sheet). For every sentence about a class's timetable, number of sessions or teachers; these are not notes to remember. An exam date is exam.schedule and one student's absence is student.absent, not this. text: the person's own sentence, word for word. Add what they said, in their words: I correct the KẾ HOẠCH tab too; never tell anybody to edit the file. days: each lesson such as “thứ 3 19h30”; date: the day off, the first day of a break, the start date or when a new timetable begins (27/12, mai, tuần sau); to: the last day of a break, or the new day of a moved lesson (empty when only the hour changes); time: a moved lesson's new hour; sessions: sessions per course; session: which session the start date is; teacher, assistant: names; reason: why it is off; link: the lesson link or the spreadsheet link, copied whole from the message that has it, also an earlier or a quoted one (docs.google.com/spreadsheets is a spreadsheet). When one sentence says several things (timetable, teachers, sessions), call once and fill in all of them.",
   },
   examples: [
     { vi: "IE8 có 28 buổi em nhé", en: "IE8 has 28 sessions" },
@@ -313,7 +318,14 @@ export const requestAction = staffTool(defineAction({
       const p = prepare(ctx, one);
       done.push(p.ok ? await submit(ctx, actx, p, i === 0 ? a.nonce : `${a.nonce}:${i}`) : p.result);
     }
-    return together(done);
+    const all = together(done);
+    // Whoever gives a file wants to know that he reads it, and whether he reads it right.
+    const facts = all.data as { ok?: boolean; fileRead?: boolean } | undefined;
+    if (req.op !== "sheet" || facts?.ok === false) return all;
+    const next = facts?.fileRead === false
+      ? "Nói thật với họ: link thì em ghi rồi, nhưng file em CHƯA đọc được, vì sao, cần họ làm gì; em tự thử lại vài phút một lần."
+      : "Kể lại đủ những gì em đọc được trong file và còn thiếu gì, để họ biết đúng hay sai.";
+    return { ...all, data: { ...facts, next } };
   },
 }));
 

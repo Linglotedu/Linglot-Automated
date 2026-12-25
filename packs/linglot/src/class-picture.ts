@@ -29,6 +29,8 @@ export type ClassPicture = {
   groups: { main: number; teachers: number; families: number; /** The class's by their names, and he is not sure what they are. */ unsure: string[]; /** Not confirmed, and this is what he takes them for. */ guesses: Guess[] };
   /** What nobody and nothing has told him. */
   missing: Bi[];
+  /** The class's Google Sheets file, where most of it stands, is not known yet. */
+  noFile: boolean;
 };
 
 /** What Vinh knows of a class now, from his own tables: the students, the days, who teaches, and its Zalo groups. */
@@ -69,6 +71,17 @@ export function pictureOf(ctx: Ctx, classId: string): ClassPicture {
       ...(slots.length > 0 ? [] : [{ vi: "lịch học", en: "the days and times" }]),
       ...(teacher !== undefined ? [] : [{ vi: "ai dạy chính", en: "who the main teacher is" }]),
     ],
+    noFile: (c.sheetId ?? "") === "",
+  };
+}
+
+/** What is truly missing, and that the class's file is where he reads it: without that nobody knows what he is waiting for. `named`: with the class in front. */
+export function lacksText(p: ClassPicture, named = false): Bi {
+  if (p.missing.length === 0) return { vi: "", en: "" };
+  const file: Bi = p.noFile ? { vi: ". {{Me}} chưa có link file Google Sheets của lớp, {{you}} gửi link vào đây là {{me}} đọc ngay", en: ". I have no link to the class's Google Sheets file yet; send it here and I read it at once" } : { vi: "", en: "" };
+  return {
+    vi: `${named ? `Lớp ${p.classId} {{me}}` : "{{Me}}"} còn chưa biết: ${p.missing.map((m) => m.vi).join(", ")}${file.vi}.`,
+    en: `${named ? `Of class ${p.classId} ` : ""}I still do not know: ${p.missing.map((m) => m.en).join(", ")}${file.en}.`,
   };
 }
 
@@ -89,14 +102,14 @@ export function pictureText(p: ClassPicture, counted = false): Bi {
     ...(!counted && main + teachers + families > 0 ? [`Nhóm Zalo {{me}} đã nhận ra: ${main} nhóm chính, ${teachers} nhóm giáo viên, ${families} nhóm riêng.`] : []),
     ...(guesses.length > 0 ? [`{{Me}} đoán ${guesses.map((g) => guessText(g).vi).join("; ")} của lớp.`] : []),
     ...(unsure.length > 0 ? [`Nhóm {{me}} đang ở mà chưa chắc là của ai: ${unsure.slice(0, 5).map((n) => `“${n}”`).join(", ")}${unsure.length > 5 ? ` và ${unsure.length - 5} nhóm nữa` : ""}.`] : []),
-    ...(p.missing.length > 0 ? [`{{Me}} còn chưa biết: ${p.missing.map((m) => m.vi).join(", ")}.`] : []),
+    ...(p.missing.length > 0 ? [lacksText(p, known.length === 0).vi] : []),
   ];
   const en = [
     ...(known.length > 0 ? [`Class ${p.classId} as I see it: ${known.map((k) => k.en).join("; ")}.`] : []),
     ...(!counted && main + teachers + families > 0 ? [`Zalo groups I recognise: ${main} main, ${teachers} teacher, ${families} private.`] : []),
     ...(guesses.length > 0 ? [`I take it that ${guesses.map((g) => guessText(g).en).join("; ")}.`] : []),
     ...(unsure.length > 0 ? [`Groups I am in and cannot place for sure: ${unsure.slice(0, 5).map((n) => `“${n}”`).join(", ")}${unsure.length > 5 ? ` and ${unsure.length - 5} more` : ""}.`] : []),
-    ...(p.missing.length > 0 ? [`I still do not know: ${p.missing.map((m) => m.en).join(", ")}.`] : []),
+    ...(p.missing.length > 0 ? [lacksText(p, known.length === 0).en] : []),
   ];
   return { vi: vi.join(" "), en: en.join(" ") };
 }

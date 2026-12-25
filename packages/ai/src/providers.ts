@@ -17,7 +17,7 @@ export class ProviderError extends Error {
 export type Image = { mime: string; base64: string };
 export type Turn = { role: "user" | "assistant"; text: string; images?: Image[] };
 /** `json`: only a JSON object is wanted, of the form `schema`; a provider that can promise that is asked to. */
-type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number; json?: boolean; schema?: object; tools?: readonly AiTool[]; steps?: readonly AiStep[] };
+type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number; json?: boolean; schema?: object; tools?: readonly AiTool[]; steps?: readonly AiStep[]; mustCall?: boolean };
 /** `cut`: the answer stopped because it ran out of room, not because it was finished. */
 export type Completion = { text: string; calls?: AiToolCall[]; /** The provider's own message, to be given back unchanged. */ message?: unknown; cut?: boolean; inputTokens?: number; outputTokens?: number };
 
@@ -119,7 +119,7 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
         temperature: s.temperature,
         ...(system ? { system: cacheable ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : system } : {}),
         messages: [...turns.map((t) => ({ role: t.role, content: anthropicContent(t) })), ...anthropicSteps(apiOf(p), s.steps ?? [])],
-        ...(tools?.length ? { tools } : {}),
+        ...(tools?.length ? { tools, ...(s.mustCall === true ? { tool_choice: { type: "any" } } : {}) } : {}),
         ...p.extra,
       },
     }, s.timeoutMs);
@@ -144,7 +144,7 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
     body: {
       model: p.model,
       messages: [...(system ? [{ role: "system", content: system }] : []), ...turns.map((t) => ({ role: t.role, content: openAiContent(t) })), ...openAiSteps(apiOf(p), s.steps ?? [])],
-      ...(s.tools?.length ? { tools: s.tools.map((t) => ({ type: "function", function: { name: sent(t.name), description: t.description, parameters: t.parameters } })) } : {}),
+      ...(s.tools?.length ? { tools: s.tools.map((t) => ({ type: "function", function: { name: sent(t.name), description: t.description, parameters: t.parameters } })), ...(s.mustCall === true ? { tool_choice: "required" } : {}) } : {}),
       max_tokens: s.maxTokens,
       temperature: s.temperature,
       ...(format ? { response_format: format } : {}),

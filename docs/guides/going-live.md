@@ -48,4 +48,4 @@ You do not need to confirm groups with a plain name (`B1.9 NHÓM CHÍNH`, `GV B1
 
 ## When you want to stop
 
-`Vinh tạm nghỉ` puts everything back to drafts. The next time you start, name the classes again. Other ways to stop: [Stopping and switching off](daily-use.md#stopping-and-switching-off).
+`Vinh tạm nghỉ` puts everything back to drafts. The next time you start, name the classes again. For one class only: `Vinh tạm nghỉ lớp B1.9`. Other ways to stop: [Stopping and switching off](daily-use.md#stopping-and-switching-off).

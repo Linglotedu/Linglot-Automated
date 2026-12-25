@@ -66,7 +66,7 @@ function toggle(label: Bi, who: Adjustable["who"], scope: string, path: string):
 const MINUTES: Bi = { vi: "phút", en: "minutes" };
 const KINDS: Record<string, Bi> = {
   workbook: { vi: "Workbook", en: "Workbook" }, k12: { vi: "TAK12", en: "TAK12" }, shadowing: { vi: "Shadowing", en: "Shadowing" },
-  summary: { vi: "bài tóm tắt", en: "the summary" }, notebook: { vi: "vở ghi", en: "the notebook" }, workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
+  summary: { vi: "bài viết", en: "the writing" }, notebook: { vi: "vở ghi", en: "the notebook" }, workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
   writing_fix: { vi: "vở chữa bài viết", en: "writing corrections" }, supplementary: { vi: "bài bổ trợ", en: "supplementary work" },
 };
 
@@ -83,6 +83,15 @@ export const ADJUSTABLE: Record<string, Adjustable> = {
     },
   },
   ...Object.fromEntries(Object.entries(KINDS).map(([k, l]) => [`remind-${k}`, toggle({ vi: `Nhắc ${l.vi}`, en: `Reminders about ${l.en}` }, "class", "nudges", `kinds.${k}`)])),
+  // Off, as the centre wants it everywhere: he only sends and likes in family groups; what families ask is left to the teachers.
+  "answer-families": {
+    ...toggle({ vi: "Trả lời tin nhắn của gia đình trong nhóm riêng", en: "Answering what families write in their own groups" }, "class", "qa", "answers"),
+    takes: "on or off; off: he only sends and likes there, the teachers answer",
+    build(value, now) {
+      const b = toggle({ vi: "Trả lời tin nhắn của gia đình", en: "Answering families" }, "class", "qa", "answers").build(value, now);
+      return b.ok && b.changes[0]?.value === false ? { ...b, said: { vi: "tắt, {{me}} chỉ nhắc bài và thả like, họ hỏi gì thì thầy cô trả lời", en: "off: I only send and like, and the teachers answer" } } : b;
+    },
+  },
   "lesson-reminder-minutes": amount({ vi: "Nhắc lịch học trước giờ học", en: "The lesson reminder before a lesson" }, "class", "reminders", "soonBeforeMin", () => [10, 180], MINUTES),
   "late-student-minutes": amount({ vi: "Nhắn bạn vắng, muộn mà im lặng thì báo giáo viên sau", en: "Telling the teachers when an absent or late student stays silent, after" }, "class", "late-students", "silenceMin", () => [3, 60], MINUTES),
   // A link after this moment counts as late, so it is not the teachers' own to move.

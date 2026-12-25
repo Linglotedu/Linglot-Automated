@@ -162,7 +162,7 @@ describe("marked pages go to the teacher group", () => {
 
 describe("an answer that cannot be read", () => {
   it("is asked of the student, that one answer; their answer is marked in code and starts the 30 minutes again", async () => {
-    w = await markingBot();
+    w = await markingBot({ answers: true });
     const { t } = w;
     t.ai.reply(isRead, read24({ "2/3": { answer: "b8", other: "b3", confidence: 0.5 } }));
     await sendPhoto(t, MINH.group, MINH.zaloId, 1);
@@ -180,7 +180,7 @@ describe("an answer that cannot be read", () => {
   }, 60_000);
 
   it("goes out with ? after 12 hours without an answer, not counted", async () => {
-    w = await markingBot();
+    w = await markingBot({ answers: true });
     const { t } = w;
     t.ai.reply(isRead, read24({ "2/3": { answer: "b8", other: "b3", confidence: 0.5 } }));
     await sendPhoto(t, MINH.group, MINH.zaloId, 1);
@@ -192,8 +192,28 @@ describe("an answer that cannot be read", () => {
     expect(textsTo(t, MINH.group)).toHaveLength(1);
   }, 60_000);
 
-  it("asks for a new photo of a page it cannot read, and marks both together when it comes", async () => {
+  it("is not asked about where he answers no family: the page goes to the teachers with ?, half an hour after the photo", async () => {
     w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24({ "2/3": { answer: "b8", other: "b3", confidence: 0.5 } }));
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 35);
+    expect(pictures(w, TEACHERS)[0]?.text).toContain("Chỗ dấu ? (bài 2 câu 3) em chưa chắc nên chưa tính điểm");
+    expect(textsTo(t, MINH.group)).toEqual([]);
+  }, 60_000);
+
+  it("where he answers no family, tells the teachers of work he cannot read at all", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, { page: null, exercises: [], unreadable: true });
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 10);
+    expect(textsTo(t, MINH.group)).toEqual([]);
+    expect(textsTo(t, TEACHERS)).toEqual([expect.stringContaining("em không đọc được chữ trong ảnh. Thầy cô xem giúp em, hoặc nhờ em chụp lại nhé.")]);
+  }, 60_000);
+
+  it("asks for a new photo of a page it cannot read, and marks both together when it comes", async () => {
+    w = await markingBot({ answers: true });
     const { t } = w;
     let k = 0;
     t.ai.reply((i) => isRead(i) && ++k === 1, { page: null, exercises: [], unreadable: true });
@@ -229,7 +249,7 @@ describe("what a student sends after the marking is the teachers'", () => {
   const unclear = { "2/3": { answer: "b8", other: "b3", confidence: 0.5 } };
 
   it("an answer after the page was sent changes nothing: the teachers are told the words, once", async () => {
-    w = await markingBot();
+    w = await markingBot({ answers: true });
     const { t } = w;
     t.ai.reply(isRead, read24(unclear));
     await sendPhoto(t, MINH.group, MINH.zaloId, 1);
@@ -246,7 +266,7 @@ describe("what a student sends after the marking is the teachers'", () => {
   }, 60_000);
 
   it("an answer after a teacher's correction keeps the correction, and the page still goes out", async () => {
-    w = await markingBot();
+    w = await markingBot({ answers: true });
     const { t } = w;
     t.ai.reply(isRead, read24(unclear));
     await sendPhoto(t, MINH.group, MINH.zaloId, 1);

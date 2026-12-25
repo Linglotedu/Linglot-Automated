@@ -26,6 +26,15 @@ describe("matchStudent", () => {
     expect(m.score).toBeGreaterThanOrEqual(0.9);
   });
 
+  it("applies a full name to the short one the list has, the longest where two fit, and asks when the marks or the family name differ", () => {
+    const short = mk(["Nhật Hào", "Thanh Mai", "Hải Yến", "Tú Anh", "Minh Anh", "Ngọc Tú Anh", "Lê Thanh An"]);
+    for (const [full, id] of [["Trần Nhật Hào", "s0"], ["Nguyễn Hải Yến", "s2"], ["Phạm Tú Anh", "s3"], ["Nguyễn Ngọc Tú Anh", "s5"], ["TRẦN THANH MAI", "s1"]] as const) {
+      const m = matchStudent(full, short);
+      expect([full, m.id, m.score >= 0.9]).toEqual([full, id, true]);
+    }
+    for (const other of ["Trần Nhật Hảo", "Trần Thanh An", "Nguyễn Anh", "Hào"]) expect([other, matchStudent(other, short).score < 0.9]).toEqual([other, true]);
+  });
+
   it("asks about a given name alone", () => {
     const m = matchStudent("An", roster);
     expect(m.id).toBe("s2");

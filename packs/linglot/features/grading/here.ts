@@ -15,7 +15,7 @@ import type { Grading } from "../../src/domain/gradings.js";
 import type { QuestionPage } from "../../src/domain/library.js";
 import { recognizeGroup } from "../../src/recognition.js";
 import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, budgetLeft, commentOf, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, markedAlready, modeOf, readClosely, readWhole, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
+import { answersOf, answersPageSchema, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, markedAlready, modeOf, readClosely, readWhole, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
 import { maySee, repliedTo } from "./corrections.js";
 import { markedData, noteReturned, toTeachers } from "./flow.js";
 import { judged, judgeNew } from "./judge.js";
@@ -423,7 +423,7 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
     ...biMessage(ctx.templates.both("here", data)),
     data: { ok: true, ...(total.score !== undefined ? { score: total.score } : {}), right: total.right, counted: total.graded, noKey: marked.some((m) => m.key.own), ...(data.hasBook === true ? { answersPrintedIn: data.bookTitles } : {}), recorded: false },
     images,
-    forFamily: { text: ctx.templates.both("here-family", { ...data, comment, hasBlurred: blurred !== "", blurred }), note: ctx.templates.both("here-note", { ...data, group, sentAt }) },
+    forFamily: { text: ctx.templates.both("here-family", { ...data, comment, hasComment: data.hasScore === true && comment.vi !== "", hasBlurred: blurred !== "", blurred }), note: ctx.templates.both("here-note", { ...data, group, sentAt }) },
   };
 }
 
@@ -432,12 +432,13 @@ async function markedBefore(ctx: Ctx, g: Grading): Promise<ActionResult> {
   const marked = g.pages.map((p, i): Marked => ({ page: { path: p.path, width: 0, height: 0, hash: "", from: { mediaPath: p.path } }, n: i + 1, ...(p.page !== undefined ? { printed: p.page } : {}), items: p.items, key: { own: false } }));
   const data = hereData(marked, [], { ...scoreOf(marked.flatMap((m) => m.items)), open: 0, score: g.score }, []);
   const shown = ctx.templates.both("shown", markedData(ctx, g));
+  const comment = commentShown(ctx, g);
   return {
     ...biMessage(shown),
     data: { ok: true, already: "bài tập về nhà này {{me}} chấm rồi, đây là đúng bản đó. Họ bảo chấm lại, đọc lại thì gọi luôn grading.regrade; chỉ muốn xem hay hỏi thì không", ...(g.score !== undefined ? { score: g.score } : {}) },
     images: await drawGrading(ctx, g),
     piece: g.submissionId,
-    forFamily: { text: ctx.templates.both("here-family", { ...data, comment: g.comment, hasBlurred: false, blurred: "" }), note: shown },
+    forFamily: { text: ctx.templates.both("here-family", { ...data, comment, hasComment: data.hasScore === true && comment.vi !== "", hasBlurred: false, blurred: "" }), note: shown },
   };
 }
 

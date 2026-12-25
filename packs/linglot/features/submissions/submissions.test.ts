@@ -25,9 +25,12 @@ afterEach(async () => {
 
 type World = { t: TestBot; hien: string; an: string; ha: string; k12: string; workbook: string };
 
-/** Tuesday 22/12/2026 10:00. B2.2 (Monday 20:00) with three students; this week's K12 is due Thursday, the Workbook Friday. */
-async function start(mode: Mode = "auto"): Promise<World> {
-  tb = await createTestBot({ pack: createLinglotPack(), start: vnDate(2026, 12, 22, 10, 0), enabled: [FEATURE], modes: { [FEATURE]: mode }, heartbeatMs: 3_600_000 });
+/** He answers families in this test; the centre leaves that to the teachers. */
+const answering = (t: TestBot): void => void t.bot.services.settings.setOverride("qa", "answers", true, "test", "test");
+
+/** Tuesday 22/12/2026 10:00 (`at`: when he takes the class on). B2.2 (Monday 20:00) with three students; this week's K12 is due Thursday, the Workbook Friday. */
+async function start(mode: Mode = "auto", startsAt = vnDate(2026, 12, 22, 10, 0)): Promise<World> {
+  tb = await createTestBot({ pack: createLinglotPack(), start: startsAt, enabled: [FEATURE], modes: { [FEATURE]: mode }, heartbeatMs: 3_600_000 });
   const t = tb;
   const db = t.bot.services.db;
   const d = t.bot.services.directory;
@@ -73,6 +76,50 @@ const screenshots = (t: TestBot): LinglotEvents["screenshot.received"][] => {
 const sorted = (...groups: [string, number[], number?, boolean?][]) => ({ groups: groups.map(([choice, pages, confidence = 0.95, neat]) => ({ choice, pages, confidence, ...(neat ? { neat } : {}) })) });
 const isVision = (input: AiInput): boolean => (input.images?.length ?? 0) > 0;
 const asGv = { kind: "person" as const, zaloId: GV, threadId: GV };
+
+describe("submissions: the week he takes a class on", () => {
+  const wrote = (t: TestBot, n: number, at: Date, more: { text?: string; from?: string; files?: number[]; self?: boolean } = {}): void =>
+    t.channel.wrote({ threadId: PG, senderId: more.from ?? STUDENT, msgId: `m${n}`, at, text: more.text ?? "", attachments: (more.files ?? [n]).map((x) => photo(x)), ...(more.self ? { fromSelf: true } : {}) });
+
+  it("reads the family's group back once: what came before he had the list counts as handed in, with no like and no word", async () => {
+    const { t, hien, k12, workbook } = await start("auto", vnDate(2026, 12, 24, 10, 0));
+    wrote(t, 1, vnDate(2026, 12, 19, 20, 0), { text: "workbook ạ" }); // last week's
+    wrote(t, 2, vnDate(2026, 12, 22, 20, 0));
+    wrote(t, 3, vnDate(2026, 12, 22, 20, 1), { text: "Em gửi workbook ạ", files: [] });
+    wrote(t, 4, vnDate(2026, 12, 23, 9, 0), { from: GV, text: "workbook mẫu nhé" });
+    wrote(t, 5, vnDate(2026, 12, 23, 9, 5), { self: true, text: "workbook" });
+    wrote(t, 6, vnDate(2026, 12, 23, 21, 0), { text: "K12 ạ" });
+    // What came a moment ago, live and in the history too, is one piece of work.
+    await send(t, PG, STUDENT, 7, "K12 ạ");
+    wrote(t, 7, t.clock.now(), { text: "K12 ạ" });
+    t.channel.addMedia("p2", "trang workbook", "image/jpeg");
+    t.ai.reply(isVision, (i: AiInput) => {
+      expect(i.system).toContain("Em gửi workbook ạ");
+      return sorted(["a2", [1]]);
+    });
+    await minutes(t, 5);
+    await vi.waitFor(() => expect(subs(t).forWeek(CLASS, WEEK)).toHaveLength(3));
+    await minutes(t, 5);
+    await t.flush();
+    const of = (assignmentId: string) => subs(t).forWeek(CLASS, WEEK).filter((s) => s.studentId === hien && s.assignmentId === assignmentId).flatMap((s) => s.mediaIds).sort();
+    expect([of(workbook), of(k12)]).toEqual([["p2"], ["p6", "p7"]]);
+    expect(t.channel.reactions.map((r) => r.ref.msgId)).toEqual(["m7"]);
+    expect([...textsTo(t, PG), ...textsTo(t, GV)]).toEqual([]);
+    // Once, and only the groups he knows whose they are.
+    expect(t.channel.historyReads.map((r) => r.groupId)).toEqual([PG]);
+  });
+
+  it("asks Zalo for a group again later when it was refused, three times in all; a class he had from Monday is not read back", async () => {
+    const { t } = await start("auto", vnDate(2026, 12, 24, 10, 0));
+    t.channel.historyRefused.add(PG);
+    await minutes(t, 150);
+    expect(t.channel.historyReads).toHaveLength(3);
+    await t.close();
+    const known = await start();
+    await minutes(known.t, 5);
+    expect(known.t.channel.historyReads).toEqual([]);
+  });
+});
 
 describe("submissions: photos become one submission per burst", () => {
   it("records five photos sent within two minutes as one submission with one 👍, placed by the rules", async () => {
@@ -250,8 +297,22 @@ describe("submissions: what the work is", () => {
     expect(subs(t).forWeek(CLASS, WEEK).find((s) => s.sourceMsgId === "m1")).toMatchObject({ assignmentId: workbook, classifiedBy: "rule" });
   });
 
+  it("where he answers no family, asks the class's teachers to have an unreadable photo sent again", async () => {
+    const { t } = await start();
+    t.channel.addMedia("p1", "ảnh mờ", "image/jpeg");
+    t.ai.reply(isVision, sorted(["unreadable", [1], 0.9]));
+    await send(t, PG, STUDENT, 1, "", "Screenshot_1.jpg");
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(t.ai.calls).toHaveLength(1));
+    await minutes(t, 3);
+    await t.flush();
+    expect(textsTo(t, PG)).toEqual([]);
+    expect(textsTo(t, GV)).toEqual([expect.stringMatching(/ảnh bài Phạm Minh Hiền \(lớp B2\.2\) gửi lúc 10:00 22\/12 em không đọc được ạ\. .* nhờ em ấy chụp lại rõ hơn giúp em nhé\./u)]);
+  });
+
   it("asks once for clearer pages when the vision tier cannot read them", async () => {
     const { t } = await start();
+    answering(t);
     t.channel.addMedia("p1", "ảnh mờ", "image/jpeg");
     t.ai.reply(isVision, sorted(["unreadable", [1], 0.9]));
     await send(t, PG, STUDENT, 1, "", "Screenshot_1.jpg");
@@ -369,6 +430,7 @@ describe("submissions: what the work is", () => {
     expect(captionKind("bai TAK12 cua em")).toBe("k12");
     expect(captionKind("em gửi vở ghi ạ")).toBe("notebook");
     expect(captionKind("Shadowing tuần này")).toBe("shadowing");
+    expect(captionKind("bài viết tuần này ạ")).toBe("summary");
     expect(captionKind("em vô nhóm nộp bài")).toBeUndefined();
     expect(captionKind("vở chữa workbook ạ")).toBe("workbook_fix");
     expect(captionKind("vo chua bai viet")).toBe("writing_fix");
@@ -391,6 +453,7 @@ async function withBooks(): Promise<World & { books: Record<"notebook" | "workbo
 describe("submissions: the three books", () => {
   it("asks the child which book it is, in private, and files it by the answer", async () => {
     const { t, books } = await withBooks();
+    answering(t);
     t.channel.addMedia("p1", "trang vở", "image/jpeg");
     t.ai.reply(isVision, sorted(["which-book", [1], 0.9, true]));
     await send(t, MG, PARENT, 1);
@@ -406,6 +469,7 @@ describe("submissions: the three books", () => {
 
   it("a neat one gets its one line in private, once a week, also when it came to the main group; an ordinary one none", async () => {
     const { t, books } = await withBooks();
+    answering(t);
     t.channel.addMedia("p1", "trang vở", "image/jpeg");
     t.channel.addMedia("p2", "trang vở", "image/jpeg");
     t.ai.reply(isVision, sorted(["a3", [1], 0.95, true]));
@@ -427,6 +491,7 @@ describe("submissions: em nộp rồi", () => {
 
   it("is noted for TAK12, and never counts as handed in", async () => {
     const { t, hien } = await start();
+    answering(t);
     t.ai.reply(hears(/lam xong tak12/), calls("homework.claim", { kinds: ["k12"], text: "Em làm xong TAK12 rồi ạ" }));
     await t.say(PG, STUDENT, "Em làm xong TAK12 rồi ạ");
     // Like every untagged word of a family, it is answered after the minutes left to the teacher.
@@ -437,8 +502,20 @@ describe("submissions: em nộp rồi", () => {
     expect(textsTo(t, PG)).toEqual(["Thế là tốt rồi, thầy ghi nhận em đã xong TAK12 nhé."]);
   });
 
-  it("does not settle paper work: he says which photo he has not seen", async () => {
+  it("is noted for work on paper too where he answers no family: only a like, and it still never counts as handed in", async () => {
+    const { t, hien } = await start();
+    t.ai.reply(hears(/nop workbook roi/), calls("homework.claim", { kinds: ["workbook"], text: "con nộp workbook rồi ạ" }));
+    await t.say(PG, PARENT, "con nộp workbook rồi ạ");
+    await minutes(t, 6);
+    await t.flush();
+    expect(claims(t)).toEqual([[hien, "workbook", "2026-12-25"]]);
+    expect(subs(t).forWeek(CLASS, WEEK)).toEqual([]);
+    expect([textsTo(t, PG), t.channel.reactions.length]).toEqual([[], 1]);
+  });
+
+  it("does not settle paper work where he answers: he says which photo he has not seen", async () => {
     const { t } = await start();
+    answering(t);
     t.ai.reply(hears(/nop workbook roi/), calls("homework.claim", { kinds: ["workbook"], text: "con nộp workbook rồi ạ" }));
     await t.say(PG, PARENT, "con nộp workbook rồi ạ");
     // Like every untagged word of a family, it is answered after the minutes left to the teacher.

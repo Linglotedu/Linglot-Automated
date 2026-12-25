@@ -29,6 +29,7 @@ async function start(): Promise<TestBot> {
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 20, 10, 0),
     modes: { "knowledge-notes": "auto", handoff: "auto" },
+    settings: { "qa.answers": true },
     heartbeatMs: 3_600_000,
   });
   const t = tb;

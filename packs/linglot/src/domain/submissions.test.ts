@@ -133,6 +133,14 @@ describe("missingFor", () => {
     return { pack, an, hien, work, kinds };
   }
 
+  it("a student's word that was written down ends the asking, for work on paper too", () => {
+    const { pack, an, hien, kinds } = world();
+    const at = vnDate(2026, 12, 25, 21, 0);
+    pack.claims.add({ studentId: an, classId: CLASS, isoWeek: WEEK, kind: "notebook", day: "2026-12-22", sourceMsgId: "said" });
+    expect(kinds(at)).toEqual({ items: ["k12"], claimed: ["notebook"] });
+    expect(kinds(at, hien)).toEqual({ items: ["notebook", "k12"], claimed: [] });
+  });
+
   it("holds what is due by the day asked about, until work, a mark or the close settles it", () => {
     const { pack, an, hien, work, kinds } = world();
     expect(kinds(vnDate(2026, 12, 21, 20, 0)).items).toEqual([]);
@@ -147,6 +155,13 @@ describe("missingFor", () => {
     pack.scores.record({ classId: CLASS, isoWeek: WEEK, studentId: an, kind: "workbook", assignmentId: work.workbook, value: 9, source: "gv" });
     expect(kinds(vnDate(2026, 12, 28, 9, 0)).items).toEqual(["k12"]);
     expect(kinds(vnDate(2026, 12, 28, 9, 0), hien).items).toEqual(["notebook", "k12", "workbook"]);
+  });
+
+  it("a child who joined on Friday owes nothing that was due before", () => {
+    const { pack, kinds } = world();
+    t.clock.set(vnDate(2026, 12, 25, 9, 0));
+    const [late] = pack.students.addMany(CLASS, [{ name: "Bùi Gia Bảo", row: 3 }]);
+    expect(kinds(vnDate(2026, 12, 28, 9, 0), late?.id).items).toEqual(["k12", "workbook"]);
   });
 
   it("takes a child's word for site work until a whole list sent later does not show it", () => {

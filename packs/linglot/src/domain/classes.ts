@@ -229,12 +229,18 @@ export class ClassStore {
   /** The slots in force on a date (yyyy-mm-dd) that fall on that date's weekday. */
   slotsOn(id: string, date: string): Slot[] {
     assertDate(date);
+    return this.slotsBy(id)(date);
+  }
+
+  /** The same for many dates: the timetable is read once. */
+  slotsBy(id: string): (date: string) => Slot[] {
     const rows = this.db
-      .prepare(
-        "SELECT weekday, start, duration_min FROM p_linglot_class_slots WHERE class_id = ? AND weekday = ? AND from_date <= ? AND (to_date IS NULL OR to_date >= ?) ORDER BY start",
-      )
-      .all(id, weekdayOf(date), date, date) as { weekday: number; start: string; duration_min: number }[];
-    return rows.map((r) => ({ weekday: r.weekday as VnWeekday, start: r.start, durationMin: r.duration_min }));
+      .prepare("SELECT weekday, start, duration_min, from_date, to_date FROM p_linglot_class_slots WHERE class_id = ? ORDER BY start")
+      .all(id) as { weekday: number; start: string; duration_min: number; from_date: string; to_date: string | null }[];
+    return (date) =>
+      rows
+        .filter((r) => r.from_date <= date && (r.to_date === null || r.to_date >= date) && r.weekday === weekdayOf(date))
+        .map((r) => ({ weekday: r.weekday as VnWeekday, start: r.start, durationMin: r.duration_min }));
   }
 
   /** True when a timetable said later begins after `date`: an older week of the plan no longer shows how the class meets. */

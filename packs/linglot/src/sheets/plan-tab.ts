@@ -57,7 +57,7 @@ const GIVEN = /\b(?:nhan|lay)\b/u;
 /** Words about homework in general, and about nothing at all: nothing to hand in by themselves. */
 const GENERAL = /\b(?:con thieu|btvn|bai tap ve nha|cac bai|het bai|day du|kiem tra lai|bo sung|xem lai|on (?:bai|tap|thi)|chuan bi|tu hoc|doc truoc|nghi ngoi)\b/u;
 
-const FIX = /\b(?:(?:vo|bai)\s*(?:chep\s*)?(?:bai\s*)?(?:chua|sua)|chep\s*(?:lai\s*)?(?:bai\s*|vo\s*)?.*\b(?:chua|sua)|chep\s+lai|da\s+(?:chua|sua))\b/u;
+const FIX = /\b(?:(?:vo|bai)\s*(?:chep\s*)?(?:bai\s*)?(?:chua|sua)|chep\s*(?:lai\s*)?(?:bai\s*|vo\s*)?.*\b(?:chua|sua)|chep\s+lai|vo\s*chep|da\s+(?:chua|sua))\b/u;
 const IS_WORKBOOK = /\b(?:workbook|work book|wb)\b/u;
 const IS_WRITING = /\b(?:viet|tom tat|writing|essay|letter|email|summary)\b/u;
 
@@ -65,7 +65,8 @@ const IS_WRITING = /\b(?:viet|tom tat|writing|essay|letter|email|summary)\b/u;
 function objectsOf(c: string): PlanWork[] {
   if (FIX.test(c)) {
     const wb = IS_WORKBOOK.test(c);
-    const writing = IS_WRITING.test(c);
+    // "Vở chép" by itself is the book a corrected piece of writing is copied into.
+    const writing = IS_WRITING.test(c) || (!wb && /\bvo\s*chep\b/u.test(c));
     return [...(wb ? [{ kind: "workbook_fix" as const, title: "Vở chữa Workbook" }] : []), ...(writing ? [{ kind: "writing_fix" as const, title: "Vở chữa bài viết" }] : [])];
   }
   const out: PlanWork[] = [];

@@ -212,9 +212,14 @@ export function noteFailure(ctx: Ctx, submissionId: string, attempts: number, st
   ctx.db.prepare("UPDATE f_grading_queue SET attempts = ?, state = ?, updated_at = ? WHERE submission_id = ?").run(attempts, attempts >= MAX_ATTEMPTS ? "failed" : state, nowIso(ctx), submissionId);
 }
 
-/** `submission.recorded`: the submission is queued; the tick grades it once its burst of photos is over. */
+/**
+ * `submission.recorded`: the submission is queued; the tick grades it once its burst of photos is over. Not what a student sent before he was
+ * in their group (read back later): the teachers had that work, and ask him when they want it marked.
+ */
 export function onRecorded(ctx: Ctx, e: LinglotEvents["submission.recorded"]): void {
   if (modeOf(ctx) === "off") return;
+  const [came, since] = [ctx.pack.submissions.get(e.id)?.receivedAt, ctx.pack.families.readSince(e.studentId)];
+  if (came !== undefined && since !== undefined && came.getTime() < since.getTime()) return;
   const at = nowIso(ctx);
   ctx.db
     .prepare("INSERT OR IGNORE INTO f_grading_queue (submission_id, student_id, class_id, state, created_at, updated_at) VALUES (?, ?, ?, 'pending', ?, ?)")
@@ -672,10 +677,16 @@ function problemsOf(rows: PageRow[], unreadable: number[]): Bi[] {
 /** How Vinh calls himself to a student ("thầy"). */
 export const selfToStudent = (ctx: Ctx): Bi => ({ vi: personaOf(ctx.pack.settings).studentSelf, en: "I" });
 
-/** The comment of graded pages (`comment.ts`): the writer tier's, checked against the facts, else the template's. */
+const NO_COMMENT: Bi = { vi: "", en: "" };
+
+/** The comment that stands under marked work: what a teacher gave him to write, else his own while he is to write one. */
+export const commentShown = (ctx: Ctx, g: Grading): Bi => (g.commentBy !== undefined || ctx.settings.get<GradingSettings>(g.classId).commentVoice !== "none" ? g.comment : NO_COMMENT);
+
+/** The comment of graded pages (`comment.ts`): the writer tier's, checked against the facts, else the template's; empty while teachers write it. */
 export async function commentOf(ctx: Ctx, classId: string | undefined, pages: readonly GradedPage[], score: number | undefined, o: { listed?: boolean } = {}): Promise<Bi> {
   const persona = personaOf(ctx.pack.settings);
   const voice = ctx.settings.get<GradingSettings>(classId).commentVoice;
+  if (voice === "none") return NO_COMMENT;
   // In Vinh's own voice he calls himself as he does with students ("thầy").
   const title = voice === "persona" ? persona.studentSelf : (ctx.pack.people.titleOf(ctx.pack.people.gvOf(classId ?? "") ?? "") ?? "cô");
   const rules = ctx.pack.notebook.rulesForFamilyText(classId);
@@ -726,7 +737,7 @@ export async function drawGrading(ctx: Ctx, g: Grading): Promise<string[]> {
     if (row === undefined) continue;
     const first = out.length === 0;
     const file = join(dirname(p.path), ANNOTATED_DIR, `${g.id}-${i + 1}.png`);
-    const comment = first ? g.comment.vi : undefined;
+    const comment = first ? commentShown(ctx, g).vi : undefined;
     const score = first && g.score !== undefined ? formatScore(g.score, "vi") : undefined;
     try {
       const sheet = sheetOf(row.extraction_json === null ? undefined : answersPageSchema.safeParse(JSON.parse(row.extraction_json)).data);

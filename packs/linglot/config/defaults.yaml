@@ -236,7 +236,7 @@ grading:
   unsureBelow: 0.8
   maxPdfPages: 10
   strictSpelling: true
-  commentVoice: persona
+  commentVoice: none
   sendAfterMin: 30
   returnReminderAfterMin: 120
   childAnswerHours: 12
@@ -244,7 +244,7 @@ grading:
     unsureBelow: "Thiết kế §5.1: chữ đọc không rõ là “chưa chắc”, không bao giờ là sai; dưới 0,8 thì giáo viên quyết"
     maxPdfPages: "Kế hoạch Giai đoạn 3, Task 2: một tệp PDF chấm tối đa 10 trang, học sinh được báo phần còn lại"
     strictSpelling: "Thiết kế §5.1: chấm đúng chính tả trừ khi đáp án cho phép cách viết khác (Q-17)"
-    commentVoice: "Mô tả vận hành Vinh 15/12/2026, mục 8 và 5: Vinh nhận xét và gọi học sinh là em; Vinh là nam nên xưng thầy"
+    commentVoice: "Cô Hà, 25/12/2026: không viết nhận xét trên bài học sinh, giáo viên tự viết (trước đó, mô tả vận hành 15/12: Vinh viết, xưng thầy)"
     sendAfterMin: "BS-1: bài đã chấm vào nhóm giáo viên 30 phút sau ảnh cuối, câu trả lời của em hoặc đáp án"
     returnReminderAfterMin: "BS-1: sau 2 giờ chưa thấy ảnh trong nhóm riêng của em thì nhắc nhóm giáo viên, nêu tên"
     childAnswerHours: "Chỗ chữ không rõ thì hỏi em; 12 giờ chưa trả lời thì để dấu ? cho thầy cô"

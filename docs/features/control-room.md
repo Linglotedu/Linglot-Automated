@@ -12,13 +12,13 @@ Quy định: BS-1 §4.
 
 ## Lệnh
 
-- "Vinh bắt đầu với lớp B1.9 trước" (Vinh start), "Vinh tạm nghỉ" (pause).
+- "Vinh bắt đầu với lớp B1.9 trước" (Vinh start), "Vinh tạm nghỉ" (pause), "Vinh tạm nghỉ lớp B1.9" (pause one class).
 - "trạng thái" (status), "gửi tất cả nhóm chính: <nội dung>" (send to groups).
 - "dừng gửi", "tiếp tục gửi", "hướng dẫn" (help).
 
 ## Lưu ý
 
-- **Bắt đầu**: hỏi lại một lần rồi các tính năng gửi gia đình, giáo viên sang tự động (trừ zoom-attendance, công tắc riêng). Nêu lớp thì chỉ lớp đó. Nút **Bắt đầu** ở trang Tính năng cũng vậy.
+- **Bắt đầu**: hỏi lại một lần rồi các tính năng gửi gia đình, giáo viên sang tự động (trừ zoom-attendance, công tắc riêng). Nêu lớp thì chỉ lớp đó. Đang chạy mà thêm lớp thì việc nào đang để nháp vẫn để nháp. Lớp nào Vinh còn chưa biết gì (danh sách, lịch, người dạy) thì nói cả trước và sau khi bắt đầu, và xin link file của lớp. Nút **Bắt đầu** ở trang Tính năng cũng vậy.
 - **Tạm nghỉ**: về nháp (cả zoom-attendance), bỏ giới hạn lớp và tin đang chờ.
 - **Thông báo**: đúng nguyên văn, sau khi duyệt bản xem trước.
 - **Nhóm chính**: chỉ [reminders](reminders.md), [friday-progress](friday-progress.md), [weekly-stats](weekly-stats.md) tự đăng. Tin khác hỏi ở nhóm điều hành: "duyệt", "sửa: …", "không".

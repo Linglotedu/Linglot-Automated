@@ -566,6 +566,19 @@ describe("converse: the model calls tools by itself", () => {
     expect(sent.tools).toEqual([{ type: "function", function: { name: "class__open", description: "opens a class", parameters: { type: "object", properties: { classId: { type: "string" } }, required: ["classId"] } } }]);
   });
 
+  it("asks for a call and nothing else when words will not do, in each provider's own form", async () => {
+    useProviders([P("one"), P("two", { type: "anthropic" })]);
+    routes.one = () => json({ choices: [{ message: asked }] });
+    const ai = gateway();
+    await ai.converse({ text: "nhắc lớp đi", tools, steps: [] }, OPTS);
+    await ai.converse({ text: "nhắc lớp đi", tools, steps: [], mustCall: true }, OPTS);
+    expect(callsOf("one").map((c) => (c.json as { tool_choice?: unknown }).tool_choice)).toEqual([undefined, "required"]);
+    routes.one = () => json({}, 503);
+    routes.two = () => json({ content: [{ type: "tool_use", id: "b1", name: "class__open", input: {} }] });
+    await ai.converse({ text: "nhắc lớp đi", tools, steps: [], mustCall: true }, OPTS);
+    expect((callsOf("two")[0]!.json as { tool_choice?: unknown }).tool_choice).toEqual({ type: "any" });
+  });
+
   it("gives another model at the same address the first one's message unchanged, signature and all", async () => {
     useProviders([P("seer", { baseUrl: "https://one.test/v1/", model: "big", tiers: ["vision"] }), P("quick", { baseUrl: "https://one.test/v1", model: "small", tiers: ["writer"] })]);
     routes.one = (r) => (r.json.model === "big" ? json({ choices: [{ message: asked }] }) : chat("xong"));

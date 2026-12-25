@@ -38,7 +38,8 @@ async function start(o: { mode?: Mode; at?: Date; settings?: Record<string, unkn
     start: o.at ?? vnDate(2026, 12, 22, 10, 0),
     modes: { ...o.modes, [FEATURE]: o.mode ?? "auto" },
     // The hours these scenarios were written for: quiet 21:30–07:00, staff working 08:00–21:30.
-    settings: { "qa.pgAnswerAfterMinutes": 0, "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00", "staff.defaultHours": { from: "08:00", to: "21:30" }, ...o.settings },
+    // Answers to families are on here; "without an answer of his" is how the centre has it.
+    settings: { "qa.answers": true, "qa.pgAnswerAfterMinutes": 0, "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00", "staff.defaultHours": { from: "08:00", to: "21:30" }, ...o.settings },
     heartbeatMs: 3_600_000,
   });
   const t = tb;
@@ -96,7 +97,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     const relayed = textsTo(t, PG);
     expect(relayed).toHaveLength(1);
     expect(relayed[0]).toContain(`“${words}”`);
-    expect(relayed[0]).toMatch(/^Dạ thầy cô lớp B2\.2 nhắn /u);
+    expect(relayed[0]).toMatch(/^Thầy cô lớp B2\.2 nhắn /u);
     expect(textsTo(t, GV).at(-1)).toContain("đã gửi lời");
 
     // Answered once: a second answer is not relayed. (The offer to keep the first answer is declined first: it waits for its own yes.)
@@ -311,7 +312,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     // The management may answer it too.
     await answerCase(t, BQL, 1, "Dạ có ạ, thứ 6 lúc 20h.");
     await t.flush();
-    expect(textsTo(t, PG).at(-1)).toMatch(/^Dạ cô phụ trách nhắn .*“Dạ có ạ, thứ 6 lúc 20h\.”$/u);
+    expect(textsTo(t, PG).at(-1)).toMatch(/^Cô phụ trách nhắn .*“Dạ có ạ, thứ 6 lúc 20h\.”$/u);
   });
 
   it("closes a question a colleague answers in the family's group after the management was asked: it waits for nobody any more", async () => {
@@ -392,6 +393,18 @@ describe("family.notice", () => {
     const out = await run(t, "family.notice", PARENT, PG, { kind: "absence", text: "Tối nay nhà có việc, cháu xin nghỉ ạ." });
     expect(out.messageVi).toBe("Dạ {{me}} đã báo thầy cô của lớp rồi ạ.");
     expect(new Families({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory }).pausedUntil(hien)).toBeUndefined();
+  });
+
+  it("where he answers no family, an absence is passed on and only liked", async () => {
+    const { t } = await start({ settings: { "qa.answers": false } });
+    const words = "Tối nay nhà có việc, cháu xin nghỉ ạ.";
+    t.ai.reply(hears(/xin nghi/), calls("family.notice", { kind: "absence", text: words }));
+    await t.say(PG, PARENT, words);
+    await t.run(15 * MIN);
+    await t.flush();
+    expect(textsTo(t, GV).join(" ")).toContain(`“${words}”`);
+    expect(textsTo(t, PG)).toEqual([]);
+    expect(t.channel.reactions).toHaveLength(1);
   });
 
   it("never pauses anything in trial mode", async () => {
@@ -522,6 +535,34 @@ describe("the parent-response watch (§4.7)", () => {
     const list = await run(t, "watch.unanswered", GV, GV, { classId: CLASS });
     expect(list.messageVi).toContain("#H1 đã hỏi lúc 12:00 22/12");
     expect((await run(t, "watch.unanswered", PARENT, PARENT, { classId: CLASS })).status).toBe("denied");
+  });
+
+  it("where he answers no family, a question is passed to the GV at once and liked, and not passed on again", async () => {
+    const { t } = await start({ settings: { "qa.answers": false } });
+    t.ai.reply((i) => isTurn(i) && messageOf(i).includes(QUESTION), calls("family.notice", { kind: "question", text: QUESTION }));
+    await t.say(PG, PARENT, QUESTION);
+    await t.run(15 * MIN);
+    await t.flush();
+    expect(textsTo(t, GV)).toEqual([expect.stringContaining(`“${QUESTION}”`)]);
+    expect([textsTo(t, PG), t.channel.reactions.length]).toEqual([[], 1]);
+    await t.run(HOUR + 40 * MIN);
+    await t.flush();
+    expect(textsTo(t, GV)).toHaveLength(1);
+  });
+
+  it("where he answers no family, a question he only liked, or passed over, still goes to the GV after 2 working hours, without a word in the family's group; the GV's answer is sent there", async () => {
+    const { t } = await start({ settings: { "qa.answers": false } });
+    t.ai.reply((i) => isTurn(i) && messageOf(i).includes(QUESTION), calls("just_like"));
+    await t.say(PG, PARENT, QUESTION);
+    await t.run(2 * HOUR + MIN);
+    await t.flush();
+    expect(textsTo(t, GV)).toHaveLength(1);
+    expect(textsTo(t, GV)[0]).toContain("trả lời thẳng tin này");
+    expect(textsTo(t, PG)).toEqual([]);
+    await answerCase(t, GV, 1, "Có nhé, thứ 6 lớp học bù lúc 20h.");
+    await t.flush();
+    expect(textsTo(t, PG)).toHaveLength(1);
+    expect(textsTo(t, PG)[0]).toContain("“Có nhé, thứ 6 lớp học bù lúc 20h.”");
   });
 
   it("does not hand off again a family notice Vinh already answered and passed to the GV", async () => {

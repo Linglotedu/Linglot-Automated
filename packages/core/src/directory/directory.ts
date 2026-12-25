@@ -31,6 +31,8 @@ export type GroupRecord = {
   evidence?: Evidence;
   /** True when a person said what the group is, or its name says it plainly (evidence "person" or "name"). */
   confirmed: boolean;
+  /** When the account first saw the group: what was written there before that, nobody here has read. */
+  since?: Date;
 };
 
 type MemberRecord = {
@@ -81,6 +83,7 @@ function toGroup(r: GroupRow): GroupRecord {
     kind: r.kind as GroupKind,
     confidence: r.confidence,
     confirmed: settled(r),
+    since: new Date(r.created_at),
   };
   if (r.class_id !== null) g.classId = r.class_id;
   if (r.subject_id !== null) g.subjectId = r.subject_id;

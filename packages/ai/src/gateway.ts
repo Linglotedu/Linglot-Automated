@@ -194,7 +194,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   };
 
   /** Tries the providers of the tier in order. Returns the first non-empty answer. */
-  async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }, json?: { room: number; schema?: object; onCut: () => void }, agent?: Pick<Parameters<AiClient["converse"]>[0], "tools" | "steps">): Promise<Completion & { api: string }> {
+  async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }, json?: { room: number; schema?: object; onCut: () => void }, agent?: Pick<Parameters<AiClient["converse"]>[0], "tools" | "steps" | "mustCall">): Promise<Completion & { api: string }> {
     const s = cfg();
     assertBudget(s, o);
     const candidates = providersForTier(s.providers, tier);
@@ -357,7 +357,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
 
     async converse(input, o): Promise<AiAnswer> {
       const { prompt, system, turns, tier } = await prepare(input, o, []);
-      const r = await run(system, turns, o, tier, prompt, undefined, { tools: input.tools.map((t) => ({ ...t, parameters: withoutLimits(t.parameters) as Record<string, unknown> })), steps: input.steps });
+      const r = await run(system, turns, o, tier, prompt, undefined, { tools: input.tools.map((t) => ({ ...t, parameters: withoutLimits(t.parameters) as Record<string, unknown> })), steps: input.steps, ...(input.mustCall === true ? { mustCall: true } : {}) });
       return { text: r.text, calls: r.calls ?? [], ...(r.message !== undefined ? { raw: { api: r.api, message: r.message } } : {}) };
     },
 

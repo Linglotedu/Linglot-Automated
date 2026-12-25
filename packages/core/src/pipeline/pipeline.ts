@@ -6,7 +6,7 @@ import type { CommandBus } from "../commands/bus.js";
 import type { IntentInfo } from "../commands/intent.js";
 import type { ActionInfo, ActionSummary, Mode } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank } from "../commands/access.js";
-import { familySheet, OUTSIDER_SHEET } from "../conversation/capabilities.js";
+import { familySheet, NO_ANSWER_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
 import { Addressees, atSomebody } from "../conversation/addressee.js";
 import { attachmentNote, HISTORY_LINES, photosOf, ThreadMemory, type Line } from "../conversation/memory.js";
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
@@ -211,10 +211,14 @@ const tagsHim = (e: IncomingEvent, meId: string): boolean => e.mentions.includes
 type Asked = {
   /** Said to the room, not to him: he speaks up only when he has something to do or to look up for it. */
   overheard?: boolean;
+  /** Overheard, and the first line after one of his own in a teachers' group. */
+  afterHim?: boolean;
   /** A feature answers this message itself; what it already said. */
   taken?: string[];
   /** What he had asked this person to agree to, still open when they wrote this. */
   offered?: PendingCommand;
+  /** What is left of a message whose yes is already done: he answers only that. */
+  rest?: string;
   e: IncomingEvent; text: string; cls: ThreadClass; mode: AddressMode | undefined; requester: Requester; allowed: ActionSummary[];
   names: string[]; persona: PersonaSettings; group: GroupRecord | null; rank: Rank; facts: PlaceFacts;
   /** The account may speak in this thread (`mayAnswerIn`). */
@@ -455,7 +459,11 @@ export class Pipeline {
     // Tagged or quoted at somebody else, it is surely not his.
     if (whom === "others" && atSomebody(e)) return;
     const answersPage = this.d.outbox.pageQuestionOpen?.(e.threadId, new Date(now - HISTORY_MS)) === true;
-    const joins = (cls === "control" || cls === "test") && (recent || answersPage);
+    // Teachers talk among themselves in their group. What comes right after a line of his own there (a question he passes on, a reminder) may
+    // be the answer to it, untagged and hours later: he reads that one line and judges.
+    const mine = cls === "teachers" ? before.at(-1) : undefined;
+    const afterHim = mine?.mine === true && now - mine.at.getTime() <= HISTORY_MS;
+    const joins = afterHim || ((cls === "control" || cls === "test") && (recent || answersPage));
     // He just answered this person, or is about to: what they write next continues it, with no tag.
     // So does an answer to a question he asked them here, however long ago; the model judges whether it is one.
     const waiting = internal && (this.d.notebook?.openQuestionsFor(e.threadId, e.senderId).length ?? 0) > 0;
@@ -514,7 +522,7 @@ export class Pipeline {
       const works = colleague && (cls === "control" || cls === "test") && senderIsStaff && e.attachments.every((a) => a.kind === "link") && hasContent(e.text ?? "", me.names);
       const toHim = e.threadKind === "user" || tagged || named;
       // Said to somebody else, an "ok" is theirs: it never answers a question of his.
-      const open = isFamilyPlace(cls) || (whom === "others" && !waiting && !answersPage) ? undefined : offered !== undefined && offered.until > now && !this.pending.has(key) ? offered : (toHim ? this.offeredHere(e, cls, allowed) : undefined) ?? this.approvalHere(e, toHim);
+      const open = isFamilyPlace(cls) || (whom === "others" && !waiting && !answersPage) ? undefined : offered !== undefined && offered.until > now && !this.pending.has(key) ? offered : this.offeredHere(e, cls, allowed, toHim) ?? this.approvalHere(e, toHim);
       const said = mode ?? (works || open?.approval !== undefined ? "followup" : undefined);
       // Two people are talking: it may still be for him ("dừng gửi" in the middle of it), so he reads it as overheard and judges.
       // One message, one answer: what a feature took is answered; called by name he may add what is still open.
@@ -524,7 +532,7 @@ export class Pipeline {
       const wordless = internal && e.threadKind === "group" && mode === "followup" && e.attachments.length > 0 && !hasContent(e.text ?? "", me.names);
       if (wordless && !this.turns.has(key) && !waiting && !answersPage && !(talking && (last?.asked === true || last?.wants === true))) return;
       const overheard = mode === undefined || (mode === "followup" && !continues && !waiting && !answersPage);
-      if (said !== undefined) await this.converse({ ...asked, mode: said, ...(taken !== undefined ? { taken: taken.said } : {}), ...(overheard ? { overheard } : {}), ...(open !== undefined ? { offered: open } : {}) }, (talking && last?.asked === true) || waiting);
+      if (said !== undefined) await this.converse({ ...asked, mode: said, ...(taken !== undefined ? { taken: taken.said } : {}), ...(overheard ? { overheard, afterHim } : {}), ...(open !== undefined ? { offered: open } : {}) }, (talking && last?.asked === true) || waiting);
     } finally {
       stopTyping?.();
     }
@@ -600,13 +608,14 @@ export class Pipeline {
     const effective: AddressMode = before !== undefined && before.mode !== "family" && mode !== "direct" ? before.mode : mode;
     const id = ++this.turnId;
     const carried = before === undefined || before.recorded ? [] : before.texts;
-    const turn: { id: number; mode: AddressMode; recorded: boolean; texts: string[]; cancelWait?: () => void } = { id, mode: effective, recorded: false, texts: [...carried, e.text ?? ""] };
+    const turn: { id: number; mode: AddressMode; recorded: boolean; texts: string[]; cancelWait?: () => void } = { id, mode: effective, recorded: false, texts: [...carried, o.rest ?? e.text ?? ""] };
     this.turns.set(key, turn);
     const mine = (): boolean => this.turns.get(key)?.id === id;
     let recorded = false;
+    let rest: string | undefined;
     try {
       const waitMs = this.d.burstWaitMs ?? this.d.settings.effective<PipelineSettings>("pipeline").burstWaitMs ?? 0;
-      if (waitMs > 0) {
+      if (waitMs > 0 && o.rest === undefined) {
         await new Promise<void>((resolve) => {
           const stop = this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + waitMs), resolve);
           turn.cancelWait = () => {
@@ -617,7 +626,7 @@ export class Pipeline {
         delete turn.cancelWait;
         if (!mine()) return;
       }
-      if (o.called) o.startTyping();
+      if (o.called && !(isFamily && this.onlyReminds(o))) o.startTyping();
       const base = await this.turnInput(o, effective, privately, () => void (recorded = turn.recorded = true), carried);
       const input: TurnInput = isFamily ? base : { ...base, replaced: () => !mine() };
       const out = await this.d.conversation.turn(o.offered === undefined ? input : { ...input, offered: { action: o.offered.action, args: o.offered.args, asked: o.offered.asked ?? o.offered.action } });
@@ -625,6 +634,11 @@ export class Pipeline {
       // that was already recorded for a family is still confirmed.
       if (!mine() && !recorded) return;
       if (familyPlace && this.humanActive(e.threadId)) return;
+      // Where he answers no family, the 👍 is left of an answer, for what was recorded.
+      if (isFamily && out.kind === "reply" && this.onlyReminds(o)) {
+        if (out.tools.some((id) => o.allowed.some((x) => x.id === id && x.readOnly !== true))) this.like(o, out.tools);
+        return;
+      }
       // The newer turn writes the one answer to all of it; that this was heard, a 👍 says.
       if (!mine() && isFamily && out.kind === "reply") return this.like(o, out.tools);
       if (out.kind === "agreed") {
@@ -635,11 +649,18 @@ export class Pipeline {
           if (f.by !== undefined && !this.pending.delete(keyOf(e.threadId, f.by))) return;
           await this.runCommand(f.by === undefined ? o : { ...o, requester: { kind: "person", zaloId: f.by, threadId: e.threadId } }, f.action, f.args, `agreed in message ${e.msgId}`);
         }
-        return;
-      }
-      this.deliver(o, out, to, privately, isFamily);
+        if (mine()) rest = out.more;
+      } else this.deliver(o, out, to, privately, isFamily);
     } finally {
       if (mine()) this.turns.delete(key);
+    }
+    // They answered him, so what else they say in that message is for him too.
+    if (rest !== undefined) {
+      const left = { ...o, rest };
+      delete left.offered;
+      delete left.overheard;
+      delete left.afterHim;
+      await this.converse(left, false);
     }
   }
 
@@ -665,7 +686,7 @@ export class Pipeline {
           const { notes, images } = this.intoGroup(o, out, privately);
           if (notes.length > 0 && images.length === 0) return this.answerTo(o, to, notes.join("\n"), "shown-note");
           if (privately && o.voiced && out.tools.length > 0) this.speak(o, this.core("access-private", {}));
-          this.answerTo(o, to, out.text, "reply", undefined, images);
+          this.answerTo(o, to, out.text, o.rest === undefined ? "reply" : "rest", undefined, images);
           return;
         }
         this.familyReply(o, this.featureOf(o, out.tools), out.text, out.unlessPhotoWithin);
@@ -724,6 +745,10 @@ export class Pipeline {
     const ownClass = o.group?.classId === undefined ? ownClassOf(roles) : undefined;
     const archived = this.d.archive.recent?.(e.threadId, HISTORY_LINES + 5, new Date(this.d.clock.now().getTime() - HISTORY_MS)) ?? [];
     const history = this.memory.history(e.threadId, archived, e.msgId);
+    // Who has just had his answer goes on with him, unless others joined in since: then the next message may be for them.
+    const lastMine = history.findLastIndex((l) => l.mine);
+    const othersSince = lastMine >= 0 && history.slice(lastMine + 1).some((l) => l.senderId !== e.senderId);
+    const goesOn = mode === "followup" && o.called && !family && !othersSince && o.taken === undefined && o.rest === undefined && o.overheard !== true;
     // A family's photos are looked at only when they ask about them; otherwise they are homework on its way.
     const photos = !family || mode === "direct" || ASKS.test(foldVi(e.text ?? "")) ? this.memory.photosFor(e, !family && o.called) : [];
     const { images, fileNotes, seen: opened } = await this.openFiles(photos, family);
@@ -751,13 +776,12 @@ export class Pipeline {
       ...(waiting.length > 0 ? [`Em đã viết cho nhóm này mà CHƯA GỬI. Tin mới không cần gì thêm thì đừng viết nữa (im lặng hay just_like), câu cũ tự gửi. Cần viết thì viết MỘT câu gộp đủ ý cả hai: câu mới thay câu cũ. Câu cũ: ${waiting.map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}`] : []),
       ...(!family && carried.some((t) => t !== "") ? [`Người này nhắn liền mấy tin, em CHƯA làm và chưa trả lời tin trước: ${carried.filter((t) => t !== "").map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}. Đọc chung với tin mới, làm đủ mọi việc trong đó, trả lời MỘT câu`] : []),
       ...(byHand.length > 0 ? [`Trong một ngày qua, ban quản lý tự viết và gửi các tin này bằng tài khoản của em, từ Bảng điều khiển (không phải em gửi nhầm; ai hỏi thì nói vậy): ${byHand.join("; ")}`] : []),
-      ...(mode === "followup" ? ["Người này vừa nói chuyện với em, nên thường là họ nói tiếp với em"] : []),
+      ...(mode === "followup" && o.overheard !== true && o.rest === undefined && !goesOn ? ["Người này vừa nói chuyện với em, nên thường là họ nói tiếp với em"] : []),
       `Trả lời bằng: ${o.lang === "en" ? "tiếng Anh" : "tiếng Việt"}`,
     ];
-    // He must answer who speaks to him. After his answer others may have joined in: then the next message may be for them.
-    const lastMine = history.findLastIndex((l) => l.mine);
-    const othersSince = lastMine >= 0 && history.slice(lastMine + 1).some((l) => l.senderId !== e.senderId);
-    const mustAnswer = o.taken === undefined && o.overheard !== true && (mode === "direct" || (mode === "followup" && o.called && !family && !othersSince));
+    const onlyReminds = family && this.onlyReminds(o);
+    // He must answer who calls him, and whoever said more than yes to a question of his.
+    const mustAnswer = o.rest !== undefined || (o.taken === undefined && o.overheard !== true && mode === "direct" && !onlyReminds);
     const tools: Tool[] = o.allowed.flatMap((summary) => {
       // What is made for outsiders is theirs only; anything else left out of the help is no tool either.
       // A family's tools take the child from the family's group, so they are no use to staff, who have their own forms.
@@ -766,6 +790,8 @@ export class Pipeline {
       if (!info) return [];
       const where = placeVerdict(rank, cls, summary.reach ?? "multi", summary, o.facts);
       if (where === "silent" || where === "refuse") return [];
+      // What only looks something up serves an answer, and there will be none.
+      if (onlyReminds && info.readOnly === true) return [];
       const intent = this.d.describe?.intent(summary.id);
       return [{ info, summary, where, ...(intent ? { intent } : {}) }];
     });
@@ -778,13 +804,13 @@ export class Pipeline {
     return {
       text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > opened ? { lostPhotos: photos.length - opened } : {}), ...(fileNotes.length > 0 ? { files: fileNotes } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
-      nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? familySheet(persona.studentSelf) : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
-      ...(family && o.stranger === undefined ? { familyRules: this.d.notebook?.familyRulesFor?.(o.group?.classId) ?? [] } : {}),
+      nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : onlyReminds ? NO_ANSWER_SHEET : family ? familySheet(persona.studentSelf) : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
+      ...(family && !onlyReminds && o.stranger === undefined ? { familyRules: this.d.notebook?.familyRulesFor?.(o.group?.classId) ?? [] } : {}),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(family || o.stranger !== undefined ? {} : { noteDown: () => this.d.notebook?.noteDown?.({ text: e.text ?? "", personId: e.senderId, threadId: e.threadId, ...(about !== undefined ? { classId: about } : {}) }) }),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && (o.facts.ownClass === true || rank === "admin" || rank === "bql"),
-      ...(o.taken !== undefined ? { taken: o.taken } : {}), ...(o.overheard === true ? { overheard: true } : {}),
-      ...(family && FAMILY_THREADS.includes(cls) && o.taken === undefined ? { familyAsks: true } : {}),
+      ...(o.taken !== undefined ? { taken: o.taken } : {}), ...(o.rest !== undefined ? { rest: o.rest } : {}), ...(o.overheard === true ? { overheard: true, afterHim: o.afterHim === true } : {}),
+      ...(onlyReminds ? { onlyReminds } : family && FAMILY_THREADS.includes(cls) && o.taken === undefined ? { familyAsks: true } : {}), ...(goesOn ? { goesOn } : {}),
       run: async (action, args, agreed) => {
         const t = tools.find((x) => x.info.id === action);
         // Long work is delivered too, whatever the person writes meanwhile.
@@ -940,10 +966,10 @@ export class Pipeline {
     return hit && { by: hit[0].slice(prefix.length), open: hit[1] };
   }
 
-  /** What a colleague was asked here and this person may agree to for them, when the words themselves did not settle it. */
-  private offeredHere(e: IncomingEvent, cls: ThreadClass, allowed: ActionSummary[]): PendingCommand | undefined {
+  /** What a colleague was asked here and this person may agree to for them, when the words themselves did not settle it: said to him, or right after his question. */
+  private offeredHere(e: IncomingEvent, cls: ThreadClass, allowed: ActionSummary[], toHim: boolean): PendingCommand | undefined {
     const hit = this.openForManagement(e, cls, allowed);
-    return hit && { ...hit.open, by: hit.by };
+    return hit !== undefined && (toHim || hit.open.interruptedBy === e.msgId) ? { ...hit.open, by: hit.by } : undefined;
   }
 
   private approvalHere(e: IncomingEvent, toHim: boolean): PendingCommand | undefined {
@@ -1013,7 +1039,8 @@ export class Pipeline {
     if (!FAMILY_THREADS.includes(cls) || group?.confirmed !== true || group.classId === undefined) return;
     const settings = this.d.settings.effective<PipelineSettings>("pipeline");
     if (!mayAnswerIn(cls, e.threadId, settings, this.d.directory)) return;
-    if (!this.d.settings.effective<QaSettings>("qa", group.classId).holdingLine || this.humanActive(e.threadId)) return;
+    const qa = this.d.settings.effective<QaSettings>("qa", group.classId);
+    if (!qa.holdingLine || !qa.answers || this.humanActive(e.threadId)) return;
     const now = this.d.clock.now();
     const spoke = this.d.archive.lastSentByAccount?.(e.threadId);
     const inExchange = spoke !== undefined && now.getTime() - spoke.getTime() <= IN_EXCHANGE_MS;
@@ -1056,6 +1083,11 @@ export class Pipeline {
     return features.find((f) => this.d.modeOf?.(f) === "shadow") ?? features.at(-1);
   }
 
+  /** In this class's family groups he only sends and likes, and answers nobody (`qa.answers` off). */
+  private onlyReminds(o: Pick<Asked, "cls" | "group">): boolean {
+    return FAMILY_THREADS.includes(o.cls) && !this.d.settings.effective<QaSettings>("qa", o.group?.classId).answers;
+  }
+
   /** A 👍 on a family's message, where he may answer them. */
   private like(o: Asked, tools: readonly string[]): void {
     const { e } = o;
@@ -1084,7 +1116,7 @@ export class Pipeline {
     this.d.outbox.enqueue(
       { threadId: e.threadId, threadKind: e.threadKind, text },
       {
-        priority: 1, idempotencyKey: `${unlessPhotoWithin !== undefined ? PHOTO_WAIT : delayed ? FAMILY_ANSWER : "reply"}:${e.msgId}`, feature: feature ?? "core-pipeline", correlationId: `msg:${e.msgId}`,
+        priority: 1, idempotencyKey: `${unlessPhotoWithin !== undefined ? PHOTO_WAIT : delayed ? FAMILY_ANSWER : o.rest === undefined ? "reply" : "rest"}:${e.msgId}`, feature: feature ?? "core-pipeline", correlationId: `msg:${e.msgId}`,
         ...(minutes > 0 ? { notBefore: new Date(this.d.clock.now().getTime() + minutes * 60_000) } : {}), ...reader,
       },
     );

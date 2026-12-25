@@ -4,8 +4,8 @@ import type { AssignmentKind } from "./domain/events.js";
 import type { Grading } from "./domain/gradings.js";
 import type { Score } from "./domain/scores.js";
 import { formatScore, scoreOf } from "./domain/scoring.js";
-import { missingFor, nextIsoWeek } from "./domain/submissions.js";
-import { mondayOfIsoWeek } from "./domain/weeks.js";
+import { missingFor, nextIsoWeek, sawWeek } from "./domain/submissions.js";
+import { mondayOfIsoWeek, workName } from "./domain/weeks.js";
 import type { LinglotServices } from "./services.js";
 
 /*
@@ -20,7 +20,7 @@ const DAY = 86_400_000;
 const PLAN_CHARS = 1_500;
 const DAYS = ["", "thứ 2", "thứ 3", "thứ 4", "thứ 5", "thứ 6", "thứ 7", "chủ nhật"];
 const KINDS: Record<AssignmentKind, string> = {
-  workbook: "Workbook", k12: "K12 (TAK12)", shadowing: "Shadowing", summary: "Tóm tắt", notebook: "Vở ghi",
+  workbook: "Workbook", k12: "K12 (TAK12)", shadowing: "Shadowing", summary: "Bài viết", notebook: "Vở ghi",
   workbook_fix: "vở chữa Workbook", writing_fix: "vở chữa bài viết", supplementary: "bài bổ trợ", test: "bài kiểm tra",
 };
 
@@ -148,18 +148,21 @@ export function studentRecord(ctx: Ctx, classId: string, studentId: string, o: {
   const week = isoWeekVn(now);
   const shown = shownWeeks(ctx, classId);
   const gradings = markedOf(ctx, classId, studentId);
+  let lacking = false;
   const weeks = [week, weekBefore(week), weekBefore(weekBefore(week)), weekBefore(weekBefore(weekBefore(week)))].flatMap((w) => {
     const subs = ctx.pack.submissions.forWeek(classId, w).filter((s) => s.studentId === studentId);
     const left = missingFor(ctx.pack, classId, w, now, { upcoming: true, studentId })[0];
+    const seen = sawWeek(ctx.pack, classId, w, studentId);
     const homework = ctx.pack.weeks.assignments(classId, w).map((a) => {
       const mine = subs.filter((s) => s.assignmentId === a.id);
       const item = left?.items.find((i) => i.assignment.id === a.id);
+      lacking ||= seen && item !== undefined && mine.length === 0;
       const due = moment(item?.dueAt ?? a.dueAt);
       const state = mine[0] !== undefined
         ? `đã nộp lúc ${moment(mine[0].receivedAt)}${mine.every((s) => s.late) ? " (muộn)" : ""}`
         : left?.claimed.some((i) => i.assignment.id === a.id) ? "gia đình báo đã làm, chưa kiểm tra"
-          : item === undefined ? "đã có kết quả" : `chưa thấy nộp, hạn ${due}${item.extended ? " (đã được gia hạn)" : ""}${item.dueAt > now ? ", còn trong hạn" : ""}`;
-      return `${KINDS[a.kind]}: ${state}`;
+          : item === undefined ? "đã có kết quả" : `${seen ? "chưa thấy nộp" : NOT_SEEN}, hạn ${due}${item.extended ? " (đã được gia hạn)" : ""}${item.dueAt > now ? ", còn trong hạn" : ""}`;
+      return `${workName(a, KINDS[a.kind])}: ${state}`;
     });
     const marks = !o.forFamily || shown.has(w) ? ctx.pack.scores.forWeek(classId, w).filter((s) => s.studentId === studentId).map(scoreText) : [];
     const pages = gradings.filter((g) => g.isoWeek === w).map((g) => markedLine(ctx, g, o.forFamily));
@@ -179,9 +182,13 @@ export function studentRecord(ctx: Ctx, classId: string, studentId: string, o: {
     absences: ctx.pack.attendance.absences(studentId, 8).map((a) => `${day(a.date)}${a.excused ? " (có báo)" : ""}`),
     familyTold: ctx.pack.notices.since(from, { studentId }).filter((n) => n.kind !== "lead").map((n) => `${moment(n.at)}: ${n.kind}${n.text !== undefined && n.text !== "" ? `, "${cut(n.text, 160)}"` : ""}`),
     noRemindersUntil: paused && moment(paused),
-    ...(o.forFamily ? {} : { zaloGroup: groups.length > 0 ? groups.map((g) => g.name) : "em chưa ở nhóm riêng nào của bạn này", watching: ctx.pack.flags.open({ studentId, shadow: false }).map((f) => f.evidence.map((e) => e.vi).join("; ")) }),
+    // The tool for the next step is named here, so that it is at hand when a colleague wants the family told.
+    ...(o.forFamily ? {} : { ...(lacking ? { toTellTheFamily: "muốn báo nhóm riêng bài còn thiếu thì gọi luôn homework.remindClass (students: tên bạn này), công cụ tự hỏi lại trước khi gửi" } : {}), zaloGroup: groups.length > 0 ? groups.map((g) => g.name) : "em chưa ở nhóm riêng nào của bạn này", watching: ctx.pack.flags.open({ studentId, shadow: false }).map((f) => f.evidence.map((e) => e.vi).join("; ")) }),
   });
 }
+
+/** Said of work he has not received in a week he did not see from its start. */
+const NOT_SEEN = "em chưa nhận được, mà đầu tuần đó em chưa vào nhóm nên có thể đã nộp rồi";
 
 /** What a member of staff is called: the management's word, else their Zalo name. */
 function shownName(ctx: Ctx, id: string): string {
@@ -199,6 +206,16 @@ function statsInFile(ctx: Ctx, classId: string, week: string): string | undefine
   return at === undefined ? "chưa ghi lần nào (ghi bằng stats.file)" : `đã ghi vào tab "${ctx.pack.sheets.ownTab(classId)}", lần cuối ${moment(at)}`;
 }
 
+/** Today's homework reminders, as they were really sent: asked "em nhắc lớp chưa" he guessed (25/12). */
+function remindedToday(ctx: Ctx, classId: string): string {
+  const private_ = new Set(ctx.directory.groupsOfClass(classId).filter((g) => g.kind === "private" || g.kind === "one_to_one").map((g) => g.zaloId));
+  const sent = (ctx.db
+    .prepare("SELECT thread_id AS id, MAX(sent_at) AS at FROM outbox WHERE feature = 'nudges' AND purpose = 'message' AND state IN ('sent', 'sent_unrecorded') AND sent_at >= ? GROUP BY thread_id")
+    .all(new Date(`${vnDay(ctx.clock.now())}T00:00:00+07:00`).toISOString()) as { id: string; at: string }[]).filter((r) => private_.has(r.id));
+  const last = sent.map((r) => r.at).sort().at(-1);
+  return last === undefined ? "hôm nay chưa nhắc bạn nào" : `hôm nay đã nhắc ${sent.length} bạn, lần cuối ${clock(new Date(last))}`;
+}
+
 /** Everything about a class, for its staff and the management. */
 export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> {
   const now = ctx.clock.now();
@@ -213,14 +230,18 @@ export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> 
     const list = ctx.pack.weeks.assignments(classId, w);
     if (list.length === 0) return [];
     const missing = missingFor(ctx.pack, classId, w, now, { upcoming: true });
+    const partly = new Set(roster.filter((s) => !sawWeek(ctx.pack, classId, w, s.id)).map((s) => s.id));
+    const lacks = (id: string, seen: boolean): string[] => missing.filter((m) => partly.has(m.studentId) !== seen && m.items.some((i) => i.assignment.id === id)).map((m) => m.name);
     const subs = ctx.pack.submissions.forWeek(classId, w);
     const nameOf = (id: string): string => roster.find((s) => s.id === id)?.name ?? "";
     return [{
       which: w === week ? "tuần này" : "tuần trước",
+      ...(partly.size === 0 ? {} : { receivedNothingYet: NOT_SEEN }),
       work: list.map((a) => known({
-        kind: KINDS[a.kind],
+        kind: workName(a, KINDS[a.kind]),
         due: moment(a.dueAt),
-        notHandedIn: missing.filter((m) => m.items.some((i) => i.assignment.id === a.id)).map((m) => m.name),
+        notHandedIn: lacks(a.id, true),
+        receivedNothingYet: lacks(a.id, false),
         saidDoneNotChecked: missing.filter((m) => m.claimed.some((i) => i.assignment.id === a.id)).map((m) => m.name),
         late: [...new Set(subs.filter((s) => s.assignmentId === a.id && s.late).map((s) => nameOf(s.studentId)))],
       })),
@@ -244,6 +265,7 @@ export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> 
         return `${s.name}: ${g.length > 0 ? `nhóm riêng "${g.map((x) => x.name).join('", "')}"` : "em chưa ở nhóm riêng"}`;
       }),
       whoHandedIn: homework,
+      homeworkReminders: remindedToday(ctx, classId),
       statsOfLastWeek: ctx.pack.statsState(classId, weekBefore(week)),
       statsOfThisWeekInFile: statsInFile(ctx, classId, week),
       familyMessagesWaiting: waiting && waiting.waiting + waiting.openCases > 0 ? waiting.waiting + waiting.openCases : undefined,

@@ -9,7 +9,7 @@ Quy định: BS-1 §8, §10, §15.
 - Thứ 6 19:30: K12 và web, số tạm thời của tuần này.
 - Chủ nhật 20:00: K12, số chốt tuần này.
 - Thứ 2 05:30: web, tuần trước.
-- Chưa có thì hỏi lại mỗi 10 phút, tối đa 120 phút. Sau 10 phút đầu báo chủ trung tâm một lần. Hết giờ thì thôi chờ; gửi muộn vẫn đọc.
+- Chưa có thì hỏi lại mỗi 10 phút, tối đa 120 phút, tới khi đủ danh sách của mọi lớp có bài đó trong tuần; còn thiếu lớp nào thì nêu tên lớp ấy. Sau 10 phút đầu báo chủ trung tâm một lần. Hết giờ thì thôi chờ; gửi muộn vẫn đọc.
 - Chỉ hỏi khi có lớp đang học đã có danh sách học viên.
 
 ## Lưu ý
@@ -20,7 +20,7 @@ Quy định: BS-1 §8, §10, §15.
 - Bài nộp sau chủ nhật 20:00 bị bỏ. Trang không có giờ nộp mà gửi sau giờ chốt thì không ghi.
 - Điểm giáo viên tự gõ không bị ghi đè; bản gửi lại thay bản cũ.
 - Danh sách đủ cả lớp (hoặc ghi "đủ cả lớp") thì ai vắng tên là chưa làm; không thì là "chưa ai gửi".
-- Ảnh tự gửi không liên quan (3 ngày gần đây không hỏi, không nhắc K12/web, không có mã lớp) bị bỏ qua.
+- Ảnh tự gửi không liên quan (3 ngày gần đây không hỏi, không nhắc K12/web, không có mã lớp) bị bỏ qua; ảnh không phải danh sách kết quả (như danh sách lớp chỉ có tên) cũng vậy, trừ khi người gửi nói đó là K12/web.
 - Nhận .xlsx, .csv. File .xls cũ, hỏng hoặc có mật khẩu: nhờ gửi lại.
 - Ở "nháp" vẫn ghi điểm.
 

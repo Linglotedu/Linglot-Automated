@@ -46,7 +46,7 @@ describe("“Vinh bắt đầu đi”", () => {
     t.bot.services.modes.set("nudges", "off", { kind: "admin-page" }, "test");
     t.ai.reply(hears(/bat dau di/), calls("vinh.start"));
     const asked = await say(t, "Vinh bắt đầu đi");
-    for (const x of ["cho tất cả các lớp", "nhắc lịch học, link Zoom và báo cáo", "trả lời phụ huynh", "2 nhóm chính, 1 nhóm giáo viên và 2 nhóm riêng", "Đang tắt nên em để yên: Nhắc học viên nộp bài"]) expect(asked).toContain(x);
+    for (const x of ["cho tất cả các lớp", "nhắc lịch học, link Zoom và báo cáo", "chuyển lời gia đình cho thầy cô", "2 nhóm chính, 1 nhóm giáo viên và 2 nhóm riêng", "Đang tắt nên em để yên: Nhắc học viên nộp bài"]) expect(asked).toContain(x);
     expect(asked).not.toContain("Báo cáo tháng");
     expect(modes(t).get("reminders")).toBe("shadow");
     expect(await say(t, "ừ em")).toContain("bắt đầu rồi");
@@ -62,7 +62,7 @@ describe("“Vinh bắt đầu đi”", () => {
     const { directory: d } = t.bot.services;
     d.grantRole("bql-tri", "bql");
     const ask = async (): Promise<string> => {
-      t.bot.services.modes.set("nudges", "shadow", { kind: "admin-page" }, "test");
+      await t.bot.services.commands.run({ action: "vinh.pause", args: {}, requester: { kind: "admin-page" }, reason: "test" });
       t.ai.reply(hears(/bat dau di/), calls("vinh.start", { classes: ["B2.2"] }));
       return say(t, "Vinh bắt đầu đi, lớp B2.2 nhé");
     };
@@ -101,9 +101,30 @@ describe("“Vinh bắt đầu đi”", () => {
     expect(await say(t, "Vinh bắt đầu với lớp B1.9 trước")).toContain("riêng lớp B1.9");
     await say(t, "đúng rồi");
     expect([send(t, "p19"), send(t, "p22"), send(t, "m22")]).toEqual(["queued", "draft", "draft"]);
-    expect(await say(t, "Vinh bắt đầu với lớp B2.2")).toContain("riêng lớp B1.9, B2.2");
+    // Held back since: a class that joins does not switch it on, and the question does not name it.
+    t.bot.services.modes.set("friday-progress", "shadow", { kind: "admin-page" }, "test");
+    t.bot.services.modes.set("weekly-stats", "shadow", { kind: "admin-page" }, "test");
+    const asked = await say(t, "Vinh bắt đầu với lớp B2.2");
+    expect(asked).toContain("riêng lớp B1.9, B2.2");
+    expect(asked).not.toContain("bảng thống kê thứ 6 và thứ 2;");
+    expect(asked).toMatch(/vẫn để nháp: [^.]*thống kê/iu);
     await say(t, "ừ");
     expect([send(t, "p19"), send(t, "p22")]).toEqual(["queued", "queued"]);
+    expect([modes(t).get("friday-progress"), modes(t).get("weekly-stats"), modes(t).get("nudges")]).toEqual(["shadow", "shadow", "auto"]);
+  });
+
+  it("a yes with a question in it: he starts, says what he lacks in that class, and answers the question as well", async () => {
+    const t = await start();
+    t.ai.reply(hears(/vao lam viec o lop b2\.2/), calls("vinh.start", { classes: ["B2.2"] }));
+    expect(await say(t, "Vinh vào làm việc ở lớp B2.2 nhé")).toContain("chưa có link file Google Sheets của lớp");
+    t.ai.agrees = (x) => (/^ASKED:\n.*bắt đầu làm thật.*MESSAGE:\nBắt đầu luôn/su.test(x) ? "em vào được file lớp B2.2 chưa?" : undefined);
+    t.ai.reply((i) => `${i.system ?? ""}${i.text ?? ""}`.includes("em phải trả lời hay làm nốt: «em vào được file lớp B2.2 chưa?»"), { reply: "Dạ em chưa có link file lớp B2.2 ạ." });
+    const before = t.channel.sent.length;
+    await say(t, "Bắt đầu luôn, em vào được file lớp B2.2 chưa?");
+    const [started, answer, ...more] = t.channel.sent.slice(before).filter((m) => m.threadId === CONTROL).map((m) => m.text);
+    expect(started).toMatch(/bắt đầu rồi.*Lớp B2\.2 em còn chưa biết: danh sách học viên.*gửi link vào đây/u);
+    expect([answer, more]).toEqual(["Dạ em chưa có link file lớp B2.2 ạ.", []]);
+    expect(modes(t).get("nudges")).toBe("auto");
   });
 
   it("is the management's to say", async () => {
@@ -119,6 +140,20 @@ describe("“Vinh bắt đầu đi”", () => {
 });
 
 describe("“Vinh tạm nghỉ”", () => {
+  it("for one class: only drafts there, what waited for it is dropped, and the other class goes on", async () => {
+    const t = await start();
+    t.ai.reply(hears(/bat dau voi/), calls("vinh.start", { classes: ["B1.9", "B2.2"] }));
+    await say(t, "Vinh bắt đầu với lớp B1.9 và B2.2");
+    expect(await say(t, "ừ em")).toContain("bắt đầu rồi");
+    const wait = (threadId: string): string => t.bot.services.outbox.enqueue({ threadId, threadKind: "group", text: "mai" }, { priority: 3, idempotencyKey: `later-${threadId}`, feature: "nudges", correlationId: "t", notBefore: vnDate(2026, 12, 22, 9, 0) }).id;
+    const [here, there] = [wait("p22"), wait("p19")];
+    t.ai.reply(hears(/tam nghi lop b2\.2/), calls("vinh.pause", { classes: ["B2.2"] })).reply(hears(/tam nghi lop b1\.4/), calls("vinh.pause", { classes: ["B1.4"] }));
+    expect(await say(t, "Vinh tạm nghỉ lớp B1.4 nhé")).toContain("chưa bắt đầu ở lớp B1.4");
+    expect(await say(t, "Vinh tạm nghỉ lớp B2.2 đã nhé")).toMatch(/tạm nghỉ lớp B2\.2 rồi ạ.*bỏ 1 tin.*Lớp B1\.9 em vẫn làm/u);
+    expect([here, there].map((id) => t.bot.services.outbox.get(id)?.state)).toEqual(["cancelled", "queued"]);
+    expect([send(t, "p22"), send(t, "p19"), modes(t).get("nudges")]).toEqual(["draft", "queued", "auto"]);
+  });
+
   it("puts everything back to drafts at once and drops what was waiting", async () => {
     const t = await start();
     await t.bot.services.commands.run({ action: "vinh.start", args: {}, requester: { kind: "admin-page" }, reason: "test" });

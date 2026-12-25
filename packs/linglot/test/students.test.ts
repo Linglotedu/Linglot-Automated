@@ -19,6 +19,13 @@ describe("diffRoster", () => {
     expect(d.removed.map((r) => r.id)).not.toContain("a");
   });
 
+  it("keeps the child whose name is now written in full, unless two now have it", () => {
+    const one = diffRoster([stu("a", "Nhật Hào")], [row("Trần Nhật Hào")], DEFAULT_THRESHOLDS);
+    expect([one.renamed.map((r) => r.id), one.added]).toEqual([["a"], []]);
+    const two = diffRoster([stu("a", "Thanh Mai")], [row("Trần Thanh Mai"), row("Lê Thanh Mai", 3)], DEFAULT_THRESHOLDS);
+    expect([two.renamed, two.added.length, two.removed.length]).toEqual([[], 2, 1]);
+  });
+
   it("does not rename when the given name differs only by a mark", () => {
     const d = diffRoster([stu("a", "Phạm Minh Hiền")], [row("Phạm Minh Hiển")], DEFAULT_THRESHOLDS);
     expect(d.renamed).toEqual([]);

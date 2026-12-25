@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionResult, type Bi, type RuleIntent } from "@linglot/core";
-import { pictureOf, pictureText, type Guess } from "../../src/class-picture.js";
+import { lacksText, pictureOf, pictureText, type Guess } from "../../src/class-picture.js";
 import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
@@ -25,27 +25,35 @@ const onlyFor = (classes: string[]): Bi => (classes.length === 0 ? { vi: "tất 
 /** What he does by himself, in people's words: a list of twenty feature names is read by nobody. */
 const WORK: { features: string[]; vi: string; en: string }[] = [
   { features: ["reminders", "late-students", "teacher-watch", "weekly-plan"], vi: "nhắc lịch học, link Zoom và báo cáo", en: "lesson, Zoom link and report reminders" },
-  { features: ["submissions", "nudges", "scores-capture"], vi: "nhận và nhắc bài tập", en: "taking in and chasing homework" },
+  { features: ["submissions", "nudges", "scores-capture", "results-import"], vi: "nhận và nhắc bài tập", en: "taking in and chasing homework" },
   { features: ["grading", "answer-keys", "hand-marked"], vi: "chấm bài (thầy cô xem trước khi trả)", en: "marking (teachers look before it goes back)" },
-  { features: ["friday-progress", "weekly-stats", "results-import"], vi: "bảng thống kê thứ 6 và thứ 2", en: "the Friday and Monday tables" },
+  { features: ["friday-progress", "weekly-stats"], vi: "bảng thống kê thứ 6 và thứ 2", en: "the Friday and Monday tables" },
   { features: ["risk-flags", "make-up", "test-cycles"], vi: "theo dõi bạn vắng, kèm bù, lịch thi và học phí", en: "absences, make-up lessons, exams and fees" },
-  { features: ["family-qa", "handoff"], vi: "trả lời phụ huynh", en: "answers to families" },
+  { features: ["family-qa", "handoff"], vi: "chuyển lời gia đình cho thầy cô", en: "passing on what families write to the teachers" },
 ];
 
 /** The groups he named with his guess in the last question: a yes is for exactly these. */
 const SHOWN = "start_guesses";
 const sameGuess = (a: Guess, b: Guess): boolean => a.id === b.id && a.name === b.name && a.kind === b.kind && a.student === b.student;
 
+/** The classes a start is about: those he does not work in yet, when the ones he does are named with them. */
+function joining(ctx: Ctx, classes: string[]): string[] {
+  const s = ctx.pack.start.state();
+  const left = s.running.length > 0 ? classes.filter((c) => !s.classes.includes(c)) : classes;
+  return left.length > 0 ? left : classes;
+}
+
 /** What a start will do, as the question it is asked back with. */
 function startQuestion(ctx: Ctx, classes: string[]): Bi {
   const p = ctx.pack.start.preview(classes);
-  const on = new Set([...p.state.drafting, ...p.state.running].map((f) => f.feature));
+  const on = new Set(p.running.map((f) => f.feature));
   const work = WORK.filter((w) => w.features.some((f) => on.has(f)));
   const what = { vi: work.map((w) => w.vi).join("; "), en: work.map((w) => w.en).join("; ") };
   const who = onlyFor(p.classes);
   const off = titles(p.state.off);
-  // Only the classes this start is about: what he read of each by himself, and what nothing told him.
-  const pictures = classes.filter(isPossibleClass).map((c) => pictureOf(ctx, c));
+  const held = titles(p.state.drafting.filter((f) => !on.has(f.feature)));
+  // What he read of each of these by himself, and what nothing told him.
+  const pictures = joining(ctx, classes).filter(isPossibleClass).map((c) => pictureOf(ctx, c));
   // The yes to the start is a yes to what he takes these groups for, so they count.
   const guesses = pictures.flatMap((x) => x.groups.guesses);
   setState(ctx, SHOWN, JSON.stringify(guesses));
@@ -64,8 +72,8 @@ function startQuestion(ctx: Ctx, classes: string[]): Bi {
   const missing = absent.length === 0 ? { vi: "", en: "" } : { vi: ` {{Me}} chưa ở ${absent.map((a) => a.vi).join(" hay ")} nào của lớp, {{you}} thêm {{me}} vào là {{me}} làm luôn ở đó.`, en: ` I am in no ${absent.map((a) => a.en).join(" or ")} of the class; add me and I work there at once.` };
   const place = unsure ? { vi: " {{You}} nói giúp {{me}} mấy nhóm chưa chắc là của ai là {{me}} làm luôn ở đó.", en: " Tell me whose the unsure groups are and I work there at once." } : missing;
   return {
-    vi: `${seen.vi}{{Me}} bắt đầu làm thật cho ${who.vi} nhé: ${what.vi}. ${where.vi}${place.vi}${off.vi === "" ? "" : ` Đang tắt nên {{me}} để yên: ${off.vi}.`} {{You}} đồng ý thì {{me}} bắt đầu ạ?`,
-    en: `${seen.en}Shall I start for real, for ${who.en}: ${what.en}? ${where.en}${place.en}${off.en === "" ? "" : ` Switched off, so I leave alone: ${off.en}.`} Is that right?`,
+    vi: `${seen.vi}{{Me}} bắt đầu làm thật cho ${who.vi} nhé: ${what.vi}. ${where.vi}${place.vi}${held.vi === "" ? "" : ` Đang để nháp thì vẫn để nháp: ${held.vi}.`}${off.vi === "" ? "" : ` Đang tắt nên {{me}} để yên: ${off.vi}.`} {{You}} đồng ý thì {{me}} bắt đầu ạ?`,
+    en: `${seen.en}Shall I start for real, for ${who.en}: ${what.en}? ${where.en}${place.en}${held.en === "" ? "" : ` Kept as drafts, and so they stay: ${held.en}.`}${off.en === "" ? "" : ` Switched off, so I leave alone: ${off.en}.`} Is that right?`,
   };
 }
 
@@ -78,8 +86,8 @@ export const startAction = staffTool(defineAction<StartArgs>({
   feature: FEATURE_ID,
   reach: "system",
   description: {
-    vi: "Cho {{me}} bắt đầu làm thật: mọi việc tự nhắn (nhắc lịch, nhắc bài, bảng thống kê, chấm bài, trả lời gia đình) chuyển từ soạn nháp sang tự gửi, cùng một lúc. Đây là lần duyệt duy nhất, không cần bật từng tính năng hay báo từng nhà. classes: chỉ điền khi người ta nói bắt đầu với lớp nào trước, ví dụ [\"B1.9\"]; bỏ trống = mọi lớp.",
-    en: "Lets me start for real: everything I send by myself (lesson and homework reminders, tables, marking, answers to families) goes from drafts to sending, all at once. This is the only approval; no feature or family has to be switched on one by one. classes: only when they name the classes to start with, e.g. [\"B1.9\"]; empty = every class.",
+    vi: "Cho {{me}} bắt đầu làm thật: mọi việc tự nhắn (nhắc lịch, nhắc bài, bảng thống kê, chấm bài) chuyển từ soạn nháp sang tự gửi, cùng một lúc. Đây là lần duyệt duy nhất, không cần bật từng tính năng hay báo từng nhà. classes: chỉ điền khi người ta nói bắt đầu với lớp nào trước, ví dụ [\"B1.9\"]; bỏ trống = mọi lớp.",
+    en: "Lets me start for real: everything I send by myself (lesson and homework reminders, tables, marking) goes from drafts to sending, all at once. This is the only approval; no feature or family has to be switched on one by one. classes: only when they name the classes to start with, e.g. [\"B1.9\"]; empty = every class.",
   },
   examples: [{ vi: "Vinh bắt đầu đi", en: "Vinh, start" }, { vi: "em bắt đầu với lớp B1.9 trước nhé", en: "start with class B1.9 first" }],
   args: startArgs,
@@ -103,14 +111,17 @@ export const startAction = staffTool(defineAction<StartArgs>({
     for (const classId of classes) {
       for (const g of pictureOf(ctx, classId).groups.guesses.filter((x) => shown.some((y) => sameGuess(x, y)))) await ctx.pack.run({ action: "registry.setGroup", args: { name: g.name, kind: g.kind, classId, ...(g.student !== undefined ? { student: g.student } : {}) }, requester: actx.requester, reason: "agreed with the start" });
     }
+    const joined = joining(ctx, classes);
     const s = ctx.pack.start.run(classes, actx.requester);
     const { reach } = ctx.pack.start.preview(s.classes);
     const who = onlyFor(s.classes);
     const none = reach.main + reach.teachers + reach.families === 0;
+    // Said again after the yes: without the class's file he can remind and mark nothing there.
+    const lacks = joined.map((c) => lacksText(pictureOf(ctx, c), true)).filter((x) => x.vi !== "");
     return {
       ...biMessage({
-        vi: `Dạ {{me}} bắt đầu rồi ạ, cho ${who.vi}${none ? "; {{me}} chưa nhận ra nhóm Zalo nào ở đó nên chưa nhắn ai" : `: ${reach.main} nhóm chính, ${reach.teachers} nhóm giáo viên, ${reach.families} nhóm riêng`}. Cần dừng thì {{you}} nhắn “Vinh tạm nghỉ”, {{me}} quay về soạn nháp.`,
-        en: `Started, for ${who.en}${none ? "; I recognise no Zalo group there yet, so I write to nobody so far" : `: ${reach.main} main group(s), ${reach.teachers} teacher group(s), ${reach.families} private group(s)`}. To stop, say “Vinh pause” and I go back to drafting.`,
+        vi: `Dạ {{me}} bắt đầu rồi ạ, cho ${who.vi}${none ? "; {{me}} chưa nhận ra nhóm Zalo nào ở đó nên chưa nhắn ai" : `: ${reach.main} nhóm chính, ${reach.teachers} nhóm giáo viên, ${reach.families} nhóm riêng`}.${lacks.map((x) => ` ${x.vi}`).join("")} Cần dừng thì {{you}} nhắn “Vinh tạm nghỉ”, {{me}} quay về soạn nháp.`,
+        en: `Started, for ${who.en}${none ? "; I recognise no Zalo group there yet, so I write to nobody so far" : `: ${reach.main} main group(s), ${reach.teachers} teacher group(s), ${reach.families} private group(s)`}.${lacks.map((x) => ` ${x.en}`).join("")} To stop, say “Vinh pause” and I go back to drafting.`,
       }),
       data: { started: true, classes: s.classes, ...reach },
     };
@@ -122,20 +133,28 @@ export const pauseAction = staffTool(defineAction({
   feature: FEATURE_ID,
   reach: "system",
   description: {
-    vi: "Đưa mọi việc {{me}} tự nhắn về lại chỉ soạn nháp, bỏ những tin tự động đang chờ gửi. {{Me}} vẫn trả lời đồng nghiệp. Dừng khẩn cấp mọi tin thì dùng control.stopSending.",
-    en: "Puts everything I send by myself back to drafts and drops the automatic messages still waiting. I still answer colleagues. For an emergency stop of every message use control.stopSending.",
+    vi: "Đưa việc {{me}} tự nhắn về lại chỉ soạn nháp, bỏ những tin tự động đang chờ gửi. {{Me}} vẫn trả lời đồng nghiệp. classes: chỉ điền khi người ta nói tạm nghỉ ở lớp nào, ví dụ [\"B1.9\"], các lớp khác vẫn làm; bỏ trống = nghỉ hết. Dừng khẩn cấp mọi tin thì dùng control.stopSending.",
+    en: "Puts what I send by myself back to drafts and drops the automatic messages still waiting. I still answer colleagues. classes: only when they name the classes to pause, e.g. [\"B1.9\"], the others go on; empty = everything. For an emergency stop of every message use control.stopSending.",
   },
-  examples: [{ vi: "Vinh tạm nghỉ", en: "Vinh, pause" }, { vi: "em quay về soạn nháp thôi", en: "go back to drafts only" }],
-  args: z.object({ nonce }),
+  examples: [{ vi: "Vinh tạm nghỉ", en: "Vinh, pause" }, { vi: "em tạm nghỉ lớp B1.9 đã nhé", en: "pause class B1.9 for now" }],
+  args: startArgs,
   permission: [...PERMISSION],
   noConfirm: true,
   // The safe direction, and undone by starting again.
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
-  run(actx) {
+  run(actx, a) {
     const ctx = needCtx(actx);
-    if (ctx.pack.start.state().running.length === 0) return Promise.resolve(biMessage({ vi: "{{Me}} đang chỉ soạn nháp rồi ạ, chưa tự nhắn gì.", en: "I am only drafting already; I send nothing by myself." }));
-    const { withdrawn } = ctx.pack.start.pause(actx.requester);
+    const s = ctx.pack.start.state();
+    if (s.running.length === 0) return Promise.resolve(biMessage({ vi: "{{Me}} đang chỉ soạn nháp rồi ạ, chưa tự nhắn gì.", en: "I am only drafting already; I send nothing by myself." }));
+    const named = a.classes ?? [];
+    const classes = named.filter((c) => s.classes.length === 0 || s.classes.includes(c));
+    if (named.length > 0 && classes.length === 0) return Promise.resolve(biMessage({ vi: `{{Me}} chưa bắt đầu ở lớp ${named.join(", ")}, ở đó {{me}} vốn chỉ soạn nháp ạ.`, en: `I have not started in ${named.join(", ")}; there I only draft.` }));
+    const { state, withdrawn } = ctx.pack.start.pause(actx.requester, classes);
+    if (state.running.length > 0) return Promise.resolve(biMessage({
+      vi: `Dạ {{me}} tạm nghỉ lớp ${classes.join(", ")} rồi ạ, ở đó {{me}} chỉ còn soạn nháp${withdrawn > 0 ? `, bỏ ${withdrawn} tin đang chờ gửi` : ""}. Lớp ${state.classes.join(", ")} {{me}} vẫn làm. Khi nào làm tiếp thì {{you}} nhắn “Vinh bắt đầu với lớp ${classes.join(", ")}”.`,
+      en: `I have paused class ${classes.join(", ")} and only draft there${withdrawn > 0 ? `; ${withdrawn} waiting message(s) dropped` : ""}. I go on in ${state.classes.join(", ")}. Say “Vinh start with ${classes.join(", ")}” when I should go on there.`,
+    }));
     return Promise.resolve(biMessage({
       vi: `Dạ {{me}} quay về soạn nháp rồi ạ${withdrawn > 0 ? `, bỏ ${withdrawn} tin đang chờ gửi` : ""}. Khi nào làm tiếp thì {{you}} nhắn “Vinh bắt đầu đi”.`,
       en: `I am back to drafting${withdrawn > 0 ? ` and dropped ${withdrawn} waiting message(s)` : ""}. Say “Vinh start” when I should go on.`,

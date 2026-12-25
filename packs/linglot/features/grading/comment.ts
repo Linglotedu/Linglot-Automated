@@ -27,7 +27,7 @@ export type CommentFacts = {
   perfect: boolean;
   wrong: { exercise: string; item: string; answer: string; key?: string }[];
   exercises: string[];
-  voice: GradingSettings["commentVoice"];
+  voice: Exclude<GradingSettings["commentVoice"], "none">;
   /** The GV's Vietnamese title ("cô", "thầy"). */
   title: string;
   /** The score and the wrong items already stand above the comment: it does not say them again. */

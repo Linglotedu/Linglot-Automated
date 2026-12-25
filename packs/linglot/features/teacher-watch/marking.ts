@@ -2,6 +2,7 @@ import { isoWeekVn } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { addDays } from "../../src/domain/calendar.js";
 import { parseHm } from "../../src/domain/text.js";
+import { sawWeek } from "../../src/domain/submissions.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { addressOf } from "../../src/teachers.js";
 import { ledgerOf, MIN, modeOf, ownKey, tell, type Ctx } from "./engine.js";
@@ -23,8 +24,8 @@ function vinhMarks(ctx: Ctx, classId: string): boolean {
 
 /**
  * Whether work of this week still waits for a teacher's mark, as far as Vinh can tell: the written summary is marked on the web page,
- * so a child without a mark for it counts; a Workbook counts once it was handed in and has no mark, and only while Vinh does not
- * mark Workbooks himself.
+ * so a child without a mark for it counts, except in the week he took the class on; a Workbook counts once it was handed in and has no
+ * mark, and only while Vinh does not mark Workbooks himself.
  */
 function unmarkedWork(ctx: Ctx, classId: string, isoWeek: string): boolean {
   const scores = ctx.pack.scores.forWeek(classId, isoWeek);
@@ -32,7 +33,7 @@ function unmarkedWork(ctx: Ctx, classId: string, isoWeek: string): boolean {
   const set = ctx.pack.weeks.assignments(classId, isoWeek);
   if (set.some((a) => a.kind === "summary")) {
     const students = ctx.pack.students.list(classId);
-    if (students.length === 0 || students.some((s) => !marked(s.id, "summary"))) return true;
+    if (students.length === 0 || (sawWeek(ctx.pack, classId, isoWeek) && students.some((s) => !marked(s.id, "summary")))) return true;
   }
   if (vinhMarks(ctx, classId)) return false;
   const workbooks = new Set(set.filter((a) => a.kind === "workbook").map((a) => a.id));

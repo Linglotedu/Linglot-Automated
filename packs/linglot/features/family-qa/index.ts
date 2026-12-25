@@ -28,10 +28,10 @@ const howtoLabel = (level: string) => ({
 export const familyQa = defineFeature({
   id: FEATURE_ID,
   version: "1.0.0",
-  title: { vi: "Trả lời gia đình", en: "Answers to families" },
+  title: { vi: "Trả lời gia đình (chỉ ở lớp được bật)", en: "Answers to families (only in classes switched on)" },
   description: {
-    vi: "Phụ huynh, học viên hỏi trong nhóm riêng của gia đình thì Vinh trả lời từ dữ liệu: con đã nộp, còn thiếu bài gì; lịch học sắp tới; kế hoạch tuần đã đăng; cách nộp bài, file sách; điểm trong thống kê đã gửi nhóm lớp. Vinh chỉ nói điều có trong dữ liệu, không đoán, không hứa, không nói về bạn khác. Câu không gắn thẻ trong nhóm riêng được trả lời sau 5 phút nếu chưa có thầy cô trả lời.",
-    en: "When a parent or student asks in the family's private group, Vinh answers from the records: what the child handed in and still has to; the coming lessons; the posted weekly plan; how to hand in homework and the book files; the scores in stats already posted. Vinh states only what the records hold: no guesses, no promises, nothing about other students. An untagged question in a private group is answered after 5 minutes unless a teacher answered first.",
+    vi: "Mặc định Vinh không trả lời trong nhóm riêng, thầy cô trả lời. Lớp nào bật cài đặt “Vinh trả lời tin nhắn trong nhóm riêng” thì phụ huynh, học viên hỏi, Vinh trả lời từ dữ liệu: con đã nộp, còn thiếu bài gì; lịch học sắp tới; kế hoạch tuần đã đăng; cách nộp bài, file sách; điểm trong thống kê đã gửi nhóm lớp. Vinh chỉ nói điều có trong dữ liệu, không đoán, không hứa, không nói về bạn khác. Câu không gắn thẻ trong nhóm riêng được trả lời sau 5 phút nếu chưa có thầy cô trả lời.",
+    en: "By default Vinh answers nobody in a private group; the teachers do. In a class where the setting “Vinh answers what families write in their own groups” is on, a parent or student who asks there is answered from the records: what the child handed in and still has to; the coming lessons; the posted weekly plan; how to hand in homework and the book files; the scores in stats already posted. Vinh states only what the records hold: no guesses, no promises, nothing about other students. An untagged question in a private group is answered after 5 minutes unless a teacher answered first.",
   },
   source: ["Điều 9.3", "Điều 10.2", "Điều 12.4", "Điều 14"],
   defaultMode: "shadow",

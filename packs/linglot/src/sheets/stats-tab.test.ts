@@ -191,6 +191,20 @@ describe("writing the week's results", () => {
     expect(f.fake.looks.map((l) => l.to)).toEqual(expect.arrayContaining(["A", "B", "K", "L", "M", "N"].flatMap((c) => [`${c}6`, `${c}7`])));
   });
 
+  it("a student the list has by a short name keeps the row under the full one; the second row he once added goes again, a teacher's stays", async () => {
+    const f = file({ [OWN]: COPY });
+    const bao = (name: string): StatsTable["rows"][number] => ({ studentId: "bao", name, cells: [{ state: "mark", text: "6", value: 6 }, { state: "none", text: "" }, { state: "none", text: "" }, { state: "none", text: "" }] });
+    roster.push({ id: "bao", name: "Gia Bảo" });
+    await f.write({ ...TABLE, rows: [...TABLE.rows, bao("Gia Bảo")] }, false);
+    expect(f.tab(OWN)[5]?.slice(0, 2)).toEqual(["4", "Gia Bảo"]);
+    // The teachers put the full name in above it.
+    f.tab(OWN)[4] = ["3", "Bùi Gia Bảo"];
+    await f.write({ ...TABLE, rows: [...TABLE.rows.slice(0, 2), bao("Gia Bảo")] }, false);
+    roster.pop();
+    expect(f.tab(OWN)[4]?.[10]).toBe("6");
+    expect(f.tab(OWN)[5]?.filter((c) => c !== "")).toEqual([]);
+  });
+
   it("two students with one short name: the teachers' tab says who is in which row; else nobody is written or added", async () => {
     const short = COPY.map((r) => (r[1] === "Đức Minh" || r[1] === "Thu Hà" ? r.with(1, "Hà") : r));
     const people = WIDE.map((r) => r.slice(0, 6)).map((r) => (r[1]?.startsWith("Đỗ") === true ? r.with(1, "Phạm Ngọc Hà") : r));

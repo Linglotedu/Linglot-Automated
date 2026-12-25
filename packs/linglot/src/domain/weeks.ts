@@ -52,6 +52,17 @@ export type Assignment = {
   createdAt: Date;
 };
 
+/** Written work has another name in every class: a summary here, a letter there. It is called as the class's own plan calls it. */
+const NAMED_BY_THE_CLASS: ReadonlySet<AssignmentKind> = new Set(["summary", "notebook", "writing_fix"]);
+
+/** What people call a piece of homework. `byKind`: the name of its kind, whose first letter also says how to write it ("vở ghi" in a sentence, "Vở ghi" in a list). */
+export function workName(a: Pick<Assignment, "kind" | "title">, byKind: string): string {
+  const title = a.title.trim();
+  if (title === "" || !NAMED_BY_THE_CLASS.has(a.kind)) return byKind;
+  const first = byKind.charAt(0);
+  return first === first.toLocaleLowerCase("vi") ? title.charAt(0).toLocaleLowerCase("vi") + title.slice(1) : title;
+}
+
 type WeekRow = {
   class_id: string;
   iso_week: string;

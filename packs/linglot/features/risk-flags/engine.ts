@@ -19,7 +19,7 @@ import {
 } from "../../src/domain/flags.js";
 import type { GradedPage } from "../../src/domain/gradings.js";
 import { k12Level } from "../../src/domain/scores.js";
-import { nextIsoWeek, weekClosesAt } from "../../src/domain/submissions.js";
+import { nextIsoWeek, sawWeek, weekClosesAt } from "../../src/domain/submissions.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
@@ -53,7 +53,7 @@ const KIND_NAMES: Record<AssignmentKind, Bi> = {
   workbook: { vi: "Workbook", en: "Workbook" },
   k12: { vi: "K12", en: "K12" },
   shadowing: { vi: "Shadowing", en: "Shadowing" },
-  summary: { vi: "Tóm tắt", en: "Summary" },
+  summary: { vi: "Bài viết", en: "Writing" },
   notebook: { vi: "Vở ghi", en: "Notebook" },
   workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
   writing_fix: { vi: "vở chữa bài viết", en: "writing corrections" },
@@ -173,7 +173,8 @@ function studentWeek(ctx: Ctx, classId: string, studentId: string, week: string,
     isoWeek: week,
     monday,
     missing,
-    excluded: pausedDuring(ctx, studentId, from, closesAt) || excusedByNotice,
+    // Of a week he did not see whole he cannot say what was not handed in.
+    excluded: pausedDuring(ctx, studentId, from, closesAt) || excusedByNotice || !sawWeek(ctx.pack, classId, week, studentId),
     closesAt,
     hasWork: assignments.length > 0,
     submittedAny: subs.length > 0 || scores.some((s) => seen(s.kind)),

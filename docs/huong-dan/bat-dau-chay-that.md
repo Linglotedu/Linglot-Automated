@@ -48,4 +48,4 @@ Cô không cần xác nhận từng nhóm có tên rõ (`B1.9 NHÓM CHÍNH`, `GV
 
 ## Khi muốn dừng
 
-`Vinh tạm nghỉ` đưa mọi việc về nháp. Lần sau bắt đầu lại thì phải nêu lại tên lớp. Các cách dừng khác: [Dừng và tắt](su-dung.md#dừng-và-tắt).
+`Vinh tạm nghỉ` đưa mọi việc về nháp. Lần sau bắt đầu lại thì phải nêu lại tên lớp. Chỉ một lớp: `Vinh tạm nghỉ lớp B1.9`. Các cách dừng khác: [Dừng và tắt](su-dung.md#dừng-và-tắt).

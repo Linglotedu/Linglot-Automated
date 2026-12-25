@@ -1,1 +1,1 @@
-{{name}} ơi, em còn thiếu {{missing}}. Em nộp vào nhóm này giúp {{me}} nhé.
+{{name}} ơi, {{#if seen}}em còn thiếu {{missing}}. Em nộp vào nhóm này giúp {{me}} nhé.{{/if}}{{#if unseen}}bài tuần này có {{missing}}. Em còn bài nào chưa nộp thì gửi vào nhóm này giúp {{me}} nhé.{{/if}}

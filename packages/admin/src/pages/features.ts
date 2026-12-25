@@ -1,4 +1,4 @@
-import { classesAfter, ModeError, MODE_ORDER, pauseAll, startAll, startReach, startState, type Mode, type StartDeps } from "@linglot/core";
+import { classesAfter, ModeError, MODE_ORDER, pauseAll, runningAfter, startAll, startReach, startState, type Mode, type StartDeps } from "@linglot/core";
 import type { Page, PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { same, type T } from "../i18n.js";
@@ -96,7 +96,7 @@ const start: Page = {
       title: S.confirmTitle,
       body: html`<h2>${t(S.confirmTitle)}</h2>
 <p>${t(S.who(after.join(", ")))}</p>
-<p>${t(S.what(titlesOf(ctx, [...s.drafting, ...s.running])))}</p>
+<p>${t(S.what(titlesOf(ctx, runningAfter(s, classes))))}</p>
 <div class="light warn"><span class="mark">⚠</span><div><strong>${t(S.reach(r.main, r.teachers, r.families))}</strong></div></div>
 ${s.off.length === 0 ? "" : html`<p>${t(S.leftOff(titlesOf(ctx, s.off)))}</p>`}
 <form method="post" action="/tinh-nang/bat-dau">

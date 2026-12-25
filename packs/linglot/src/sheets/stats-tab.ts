@@ -108,10 +108,12 @@ const studentOf = (written: string, roster: RosterName[]): ReturnType<typeof res
 
 /**
  * The students of a week's rows. A short name two of them share is settled by the teachers' tab, whose copy his is: it may have the
- * full name in the same row. `unclear`: those a row may still mean; nothing is written for them.
+ * full name in the same row. `unclear`: those a row may still mean; nothing is written for them. `again`: further rows of somebody who
+ * has one above.
  */
-function studentsIn(b: StatsBlock, roster: RosterName[], people?: Tab): { rows: Map<string, number>; unclear: Set<string> } {
+function studentsIn(b: StatsBlock, roster: RosterName[], people?: Tab): { rows: Map<string, number>; unclear: Set<string>; again: number[] } {
   const rows = new Map<string, number>();
+  const again: number[] = [];
   const unclear = new Set<string>();
   for (const r of b.rows) {
     let s = studentOf(r.name, roster);
@@ -121,10 +123,12 @@ function studentsIn(b: StatsBlock, roster: RosterName[], people?: Tab): { rows: 
       if (known?.ok) s = known;
       else for (const o of s.options) unclear.add(o.id);
     }
-    if (s.ok && !rows.has(s.student.id)) rows.set(s.student.id, r.row);
+    if (!s.ok) continue;
+    if (rows.has(s.student.id)) again.push(r.row);
+    else rows.set(s.student.id, r.row);
   }
   for (const id of rows.keys()) unclear.delete(id);
-  return { rows, unclear };
+  return { rows, unclear, again };
 }
 
 type Sheets = Pick<ClassSheets, "readTabs" | "ownTab" | "isOwn" | "writeBlock" | "writeCells">;
@@ -379,9 +383,14 @@ async function fill(d: StatsTabDeps, classId: string, t: Tab, people: Tab | unde
   const put = (row: number, col: number, c: Pick<SheetCell, "value" | "like">): void => {
     if (c.value !== "" && (t.rows[row]?.[col] ?? "") !== String(c.value)) cells.push({ a1: a1Of(row + 1, col + 1), ...c });
   };
+  const isHis = (row: number, col: number): boolean => col >= 0 && d.sheets.isOwn(classId, t.title, a1Of(row + 1, col + 1), t.rows[row]?.[col] ?? "");
   // His own header follows the name people give the week; one that somebody typed stays.
-  if (d.sheets.isOwn(classId, t.title, a1Of(b.row + 1, b.col + 1), t.rows[b.row]?.[b.col] ?? "")) put(b.row, b.col, { value: header });
-  const { rows: at, unclear } = studentsIn(b, d.roster, people);
+  if (isHis(b.row, b.col)) put(b.row, b.col, { value: header });
+  const { rows: at, unclear, again } = studentsIn(b, d.roster, people);
+  // A row he added for somebody who stands above, under a longer name he did not know then, goes again with what he wrote in it.
+  for (const row of again.filter((r) => isHis(r, b.nameCol))) {
+    for (const col of [b.nameCol - 1, b.nameCol, ...b.columns.map((c) => c.col)]) if (isHis(row, col)) cells.push({ a1: a1Of(row + 1, col + 1), value: "" });
+  }
   if (b.rows.length === 0) {
     // A week just added below the others: the names are still to come.
     put(b.row, b.nameCol, { value: "Họ và tên" });

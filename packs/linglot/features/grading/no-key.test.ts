@@ -483,7 +483,7 @@ describe("a piece a colleague shows him in a chat", () => {
     const [read, solve] = [isHereRead, isSolve].map((f) => t.ai.calls.find((c) => f(c.input))?.input.images as string[]);
     expect(solve).toEqual([...(read as string[])].reverse());
     const text = pictures(m, MINH.group)[0]?.text ?? "";
-    expect(text).toBe("Thầy chấm xong bài của em rồi nhé: 5 điểm, đúng 2/4 câu. Mấy câu cần sửa: trang 37 bài 2 câu 1 “C”, đúng là “D”; câu 2 “C”, đúng là “B”. Em xem lại video bài học để nắm chắc phần này nhé. Em lấy bút đỏ sửa lại lỗi sai vào bài đã làm nhé, để nhớ và rút kinh nghiệm.");
+    expect(text).toBe("Thầy chấm xong bài của em rồi nhé: 5 điểm, đúng 2/4 câu. Mấy câu cần sửa: trang 37 bài 2 câu 1 “C”, đúng là “D”; câu 2 “C”, đúng là “B”.");
   }, 60_000);
 
   it("opens the centre's own book when the work has only the answers", async () => {

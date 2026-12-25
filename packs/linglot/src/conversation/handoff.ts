@@ -1,6 +1,7 @@
 import { biText, inQuietHours, vnDate, vnParts, type Bi, type FeatureCtx, type OutboxSettings, type QaSettings } from "@linglot/core";
 import { DEFAULT_HOURS, type RouteTopic, type WorkingHours } from "../domain/people.js";
 import { parseHm } from "../domain/text.js";
+import { talksWithFamilies } from "../common.js";
 import type { LinglotServices } from "../services.js";
 import { tellTeachers } from "../teachers.js";
 
@@ -136,7 +137,7 @@ function voicedIn(ctx: HandoffCtx, threadId: string): boolean {
   return FAMILY_KINDS.has(g.kind) ? ctx.directory.voiceOn(threadId) : g.kind === "main" && g.confirmed;
 }
 
-/** A confirmed family thread (private or 1-1) where Vinh may speak and the holding line is on (`qa.holdingLine`). */
+/** A confirmed family thread (private or 1-1) where Vinh may speak and answers (`qa.answers`), with the holding line on (`qa.holdingLine`). */
 function holdingAllowed(ctx: HandoffCtx, threadId: string, classId: string): boolean {
   const g = ctx.directory.group(threadId);
   if (!g || !FAMILY_KINDS.has(g.kind) || ctx.pack.families.childOf(threadId) === undefined) return false;
@@ -146,7 +147,7 @@ function holdingAllowed(ctx: HandoffCtx, threadId: string, classId: string): boo
   } catch {
     // The qa scope is the core's; without it the line stays on.
   }
-  return on && voicedIn(ctx, threadId);
+  return on && talksWithFamilies(ctx.pack, classId) && voicedIn(ctx, threadId);
 }
 
 /** How the thread is named to staff: the child's private group, or the class group. */
@@ -171,6 +172,14 @@ export function lastMessagesOf(ctx: HandoffCtx, threadId: string, limit: number,
     const who = r.direction === "in" ? (r.sender_name ?? "").trim() || "?" : "{{myName}}";
     return `${two(p.hh)}:${two(p.mm)} ${who}: ${r.text.replace(/\s+/gu, " ").slice(0, 300)}`;
   });
+}
+
+/** When this person last wrote in the thread; undefined when the archive has no line of theirs. */
+export function wroteAt(ctx: HandoffCtx, threadId: string, senderId: string, until: Date): Date | undefined {
+  const row = ctx.db
+    .prepare("SELECT at FROM messages WHERE thread_id = ? AND sender_id = ? AND direction = 'in' AND kind = 'message' AND at <= ? ORDER BY at DESC LIMIT 1")
+    .get(threadId, senderId, until.toISOString()) as { at: string } | undefined;
+  return row && new Date(row.at);
 }
 
 // --- the case ----------------------------------------------------------------------------------------------------------------
@@ -443,7 +452,7 @@ export function familySendAt(ctx: HandoffCtx, now: Date): Date | undefined {
 function speakerOf(ctx: HandoffCtx, zaloId: string, classId: string): Bi {
   const management = ctx.directory.rolesOf(zaloId).some((r) => r.role === "bql" || r.role === "admin");
   const ofClass = ctx.pack.people.gvOf(classId) === zaloId || ctx.directory.hasRole(zaloId, "gv", classId) || ctx.directory.hasRole(zaloId, "ta", classId);
-  return ofClass || !management ? { vi: `thầy cô lớp ${classId}`, en: `The teacher of ${classId}` } : { vi: "cô phụ trách", en: "The person in charge" };
+  return ofClass || !management ? { vi: `Thầy cô lớp ${classId}`, en: `The teacher of ${classId}` } : { vi: "Cô phụ trách", en: "The person in charge" };
 }
 
 /**

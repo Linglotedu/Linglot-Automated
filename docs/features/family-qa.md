@@ -1,5 +1,7 @@
 # Trả lời gia đình / Answers to families (family-qa)
 
+**Chỉ chạy ở lớp được bật** ("lớp B2.2 phụ huynh hỏi thì em trả lời nhé", hoặc cài đặt `qa.answers`). Mặc định thầy cô trả lời gia đình, Vinh chỉ gửi và thả like ([cách cư xử](../conduct.md)).
+
 Trả lời phụ huynh, học viên từ dữ liệu, chỉ trong nhóm riêng (hoặc 1-1) của nhà đó: bài đã nộp, còn thiếu, lịch học, kế hoạch tuần,
 cách nộp bài, file sách, điểm đã trả hoặc đã công bố. Không trả lời trong nhóm chính.
 
@@ -25,7 +27,7 @@ Không có lệnh gõ.
 - Điểm bảng tuần chỉ nói sau khi bảng đã lên nhóm chính.
 - Không cho đáp án, không nói học phí, không tự hứa gia hạn hay đổi lịch.
 - Câu trả lời không khớp dữ liệu thì viết lại, bỏ câu không có căn cứ; không còn gì thì im lặng và báo người trả lời. AI tắt, hết ngân sách cũng vậy.
-- File sách: gửi nguyên văn hướng dẫn ban quản lý soạn; chưa soạn thì báo đã nhờ người gửi và cảnh báo ban quản lý.
+- File sách: gửi nguyên văn hướng dẫn ban quản lý soạn; chưa soạn thì chuyển nguyên văn câu hỏi cho thầy cô của lớp.
 - Nhân viên hỏi thì nêu lớp và tên ([class-insight](class-insight.md)).
 
 ## Cài đặt

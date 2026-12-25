@@ -23,12 +23,14 @@ export const KEY_24: KeyItem[] = ["a", "b"].flatMap((x, e) => [1, 2, 3, 4, 5].ma
 
 export type Marking = { t: TestBot; minh: string; an: string; ctx: Ctx };
 
-export async function markingBot(o: { mode?: Mode; modes?: Record<string, Mode>; at?: Date; noKey?: boolean; title?: string } = {}): Promise<Marking> {
+/** `answers`: he talks with families, so he asks a student about an answer he cannot read; the centre leaves families' questions to the teachers. */
+export async function markingBot(o: { mode?: Mode; modes?: Record<string, Mode>; at?: Date; noKey?: boolean; title?: string; answers?: boolean } = {}): Promise<Marking> {
   const t = await createTestBot({
     pack: createLinglotPack(),
     start: o.at ?? vnDate(2026, 12, 22, 10, 0),
     enabled: ["group-registry", "submissions", "grading", ...Object.keys(o.modes ?? {})],
     modes: { submissions: "auto", grading: o.mode ?? "auto", ...o.modes },
+    ...(o.answers === true ? { settings: { "qa.answers": true } } : {}),
     heartbeatMs: 3_600_000,
   });
   const { db, directory: d } = t.bot.services;

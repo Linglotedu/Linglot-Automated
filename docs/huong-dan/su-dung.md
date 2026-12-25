@@ -44,7 +44,7 @@ Trong **GV LINGLOT ONLINE**, Vinh đọc tin báo vắng, muộn. Vinh không t�
 
 Cứ nhắn như nói với người: có dấu hay không, tiếng Việt hay tiếng Anh. Nhiều tin liền nhau được đọc chung, trả lời một lần.
 
-- **Khi nào Vinh trả lời**: khi được gọi tên, gắn thẻ @Linglot, trả lời tin của Vinh, hoặc nhắn riêng. Vừa nói chuyện xong thì không cần gọi lại. Vinh không trả lời người lạ nhắn riêng.
+- **Khi nào Vinh trả lời**: khi được gọi tên, gắn thẻ @Linglot, trả lời tin của Vinh, hoặc nhắn riêng. Vừa nói chuyện xong thì không cần gọi lại; trong nhóm giáo viên của lớp, tin ngay sau tin của Vinh cũng không cần gọi. Vinh không trả lời người lạ nhắn riêng.
 - **Việc trong trung tâm** (lịch học, ai dạy, danh sách lớp, điểm, ngày thi): Vinh làm ngay rồi báo lại. Cần đổi lại thì bảo một câu.
 - **Tin gửi cho người khác, hoặc hủy hẳn một việc**: Vinh đọc lại nơi nhận và nguyên văn, cô đồng ý mới gửi.
 - **Nhắc việc, dặn cách làm**: "mai 8h nhắc cô gọi phụ huynh", "tuần này đừng nhắc bạn An".
@@ -77,7 +77,7 @@ Thầy cô cứ trả lời ngay trong nhóm "GV <lớp>", không cần mã. Th�
 
 **Lịch và kế hoạch tuần.** Vinh đọc tab KẾ HOẠCH mười phút một lần; bài không ghi ở đó thì không đòi. Đổi hay hủy buổi thì nói với Vinh, Vinh sửa luôn trong file. Kế hoạch tuần mới: thầy cô xem, sửa và tự đăng lên nhóm chính trước 13h30 Chủ nhật. Vinh không ghi đè ô thầy cô đã gõ.
 
-**Bài Workbook.** 30 phút sau ảnh cuối của một bạn, Vinh gửi bài đã chấm vào nhóm giáo viên. Thầy cô xem rồi chuyển cho bạn đó, hoặc bảo Vinh: “gửi bài đã chấm vào nhóm riêng của Minh và An nhé”. Vinh không tự gửi; hỏi “trả bài chưa” thì Vinh chỉ trả lời.
+**Bài Workbook.** 30 phút sau ảnh cuối của một bạn, Vinh gửi bài đã chấm vào nhóm giáo viên. Thầy cô xem rồi chuyển cho bạn đó, hoặc bảo Vinh: “gửi bài đã chấm vào nhóm riêng của Minh và An nhé”. Vinh không tự gửi; hỏi “trả bài chưa” thì Vinh chỉ trả lời. Dưới bài không có lời nhận xét, thầy cô tự viết; muốn Vinh ghi vào thì nhắn “nhận xét của Minh: …”.
 
 - **Chấm sai**: trả lời vào ảnh, nói câu nào đúng, câu nào sai. Vinh gửi ảnh mới.
 - **Sách mới**: gửi cho Tri, không gửi cho Vinh. Tri chuẩn bị xong thì Vinh có sách để chấm.
@@ -88,14 +88,14 @@ Thầy cô cứ trả lời ngay trong nhóm "GV <lớp>", không cần mã. Th�
 
 ## Nhóm riêng của từng bạn
 
-Nhóm riêng bật sẵn khi Vinh bắt đầu. Trong mỗi nhóm, Vinh chỉ nói về bạn của nhóm đó. Tin chỉ để báo thì Vinh thả 👍, không nhắn dài.
+Nhóm riêng bật sẵn khi Vinh bắt đầu. Trong mỗi nhóm, Vinh chỉ nói về bạn của nhóm đó. Tuần đầu ở một lớp hay một nhóm, Vinh chưa biết bạn đã nộp gì trước đó, nên chỉ nhắn “em còn bài nào chưa nộp thì gửi”.
 
-- **Nộp bài**: Vinh ghi nhận từng bài; ảnh mờ thì nhờ chụp lại. Bạn nói đã làm TAK12 hay bài trên web thì Vinh tin, tới khi có danh sách kết quả.
-- **Nộp muộn** vì thi hay việc nhà: Vinh đồng ý ngay, báo thầy cô một lần, và chỉ nhắc lại lúc 19h30 thứ 7. Vinh không tự gia hạn vì lý do khác.
+**Ở đó Vinh chỉ gửi và thả like; thầy cô trả lời.** Gia đình nhắn hay hỏi gì, Vinh cũng không viết câu trả lời. Điều họ báo thì Vinh ghi lại, thả 👍 và báo nhóm giáo viên. Họ hỏi mà 5 phút chưa thầy cô nào trả lời thì Vinh chuyển câu hỏi vào nhóm giáo viên: thầy cô trả lời ngay dưới tin đó, Vinh gửi nguyên văn cho gia đình. Lớp nào muốn Vinh tự trả lời gia đình thì bảo “lớp B2.2 phụ huynh hỏi thì em trả lời nhé”.
+
+- **Nộp bài**: Vinh ghi nhận từng bài; ảnh mờ thì báo nhóm giáo viên để thầy cô nhờ chụp lại. Mỗi bạn nhận nhiều nhất một tin nhắc bài một ngày, chỉ nêu bài còn thiếu. Bạn nói đã làm, đã nộp bài nào thì Vinh thôi nhắc bài đó; TAK12 và bài trên web thì sau này theo danh sách kết quả, còn bài giấy thì bảng của thầy cô vẫn ghi là chưa thấy.
+- **Nộp muộn** vì thi hay việc nhà: Vinh thả 👍, báo thầy cô một lần, và chỉ nhắc lại lúc 19h30 thứ 7. Vinh không tự gia hạn vì lý do khác.
 - **Báo nghỉ**: Vinh báo nhóm giáo viên. Bạn ốm thì Vinh thôi nhắc bài tới khi thầy cô báo bạn đi học lại.
-- **Hỏi lịch, bài tập, điểm, tiếng Anh**: Vinh trả lời theo dữ liệu thật; hỏi bài thì gợi ý, không làm hộ. Không ai gọi tên thì Vinh đợi thầy cô 5 phút; thầy cô đã trả lời thì Vinh im.
 - **Vắng hay muộn mà không ai trả lời** trong 10 phút: Vinh báo nhóm giáo viên một lần.
-- **Hỏi Vinh có phải bot không**: Vinh nói thật.
 
 ## Bảng điều khiển
 
@@ -119,5 +119,6 @@ Mở địa chỉ web Tri gửi, đăng nhập bằng e-mail, rồi nhập mật
 |---|---|
 | Mọi tin, ngay lập tức | Nút **Dừng gửi** ở trang Trạng thái, hoặc nhắn `dừng gửi` trong nhóm vận hành. Vinh chỉ còn nhắn nhóm vận hành và nhắn riêng thầy cô, ban quản lý. Gửi lại: **Cho Vinh gửi lại** |
 | Mọi việc tự động | Nhắn `Vinh tạm nghỉ`: Vinh về soạn nháp và bỏ tin tự động đang chờ |
+| Mọi việc ở một lớp | Nhắn `Vinh tạm nghỉ lớp B1.9`: các lớp khác Vinh vẫn làm |
 | Một việc | Trang Tính năng, bấm **tắt** |
 | Một nhà, một nhóm | Bảo Vinh thôi nhắn nhà đó, hoặc bỏ nhóm đó |

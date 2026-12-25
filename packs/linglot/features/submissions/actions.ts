@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, biText, defineAction, isoWeekVn, vnDate, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
-import { byOf, needCtx } from "../../src/common.js";
+import { byOf, needCtx, talksWithFamilies } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
-import { missingFor, SITE_KINDS, weekClosesAt, type MissingItem, type Submission } from "../../src/domain/submissions.js";
-import type { Assignment } from "../../src/domain/weeks.js";
+import { missingFor, sawWeek, SITE_KINDS, weekClosesAt, type MissingItem, type Submission } from "../../src/domain/submissions.js";
+import { workName, type Assignment } from "../../src/domain/weeks.js";
 import { readDate } from "../../src/domain/when.js";
 import { ddmmOf, spanOf } from "../../src/stats.js";
 import { findStudent } from "../../src/student-person.js";
@@ -25,7 +25,7 @@ export const KIND_NAMES: Record<AssignmentKind, Bi> = {
   workbook: { vi: "Workbook", en: "Workbook" },
   k12: { vi: "K12", en: "K12" },
   shadowing: { vi: "Shadowing", en: "Shadowing" },
-  summary: { vi: "Tóm tắt", en: "Summary" },
+  summary: { vi: "Bài viết", en: "Writing" },
   notebook: { vi: "Vở ghi", en: "Notebook" },
   workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
   writing_fix: { vi: "vở chữa bài viết", en: "writing corrections" },
@@ -229,6 +229,8 @@ type MissingReport = {
   work: MissingWork[];
   /** Work received that nobody could put under an assignment. */
   unplaced: string[];
+  /** The students whose group, or class, he came into in the middle of this week: what they handed in before that he never saw. */
+  sawOnlyPartOf?: string[];
   /** Work handed in as a link, which only a person can open. */
   links: { name: string; kind?: AssignmentKind; url: string }[];
 };
@@ -241,7 +243,9 @@ function missingReport(ctx: Ctx, classId: string, isoWeek: string, kind: Assignm
   const subs = ctx.pack.submissions.forWeek(classId, isoWeek);
   const namesOf = (list: Submission[]): string[] => roster.filter((st) => list.some((s) => s.studentId === st.id)).map((st) => st.name);
   const all = ctx.pack.weeks.assignments(classId, isoWeek);
+  const partly = roster.filter((st) => !sawWeek(ctx.pack, classId, isoWeek, st.id)).map((st) => st.name);
   return {
+    ...(partly.length > 0 ? { sawOnlyPartOf: partly } : {}),
     classId,
     week: weekText(isoWeek).vi,
     students: roster.length,
@@ -287,6 +291,11 @@ function missingText(r: MissingReport, isoWeek: string, kind: AssignmentKind | u
     vi.push(`- ${KIND_NAMES[a.kind].vi} (${a.title}, hạn ${a.due}): ${parts.map((p) => p.vi).join("; ")}`);
     en.push(`- ${KIND_NAMES[a.kind].en} (${a.title}, due ${a.due}): ${parts.map((p) => p.en).join("; ")}`);
   }
+  if (r.sawOnlyPartOf !== undefined && r.work.length > 0) {
+    const all = r.sawOnlyPartOf.length === r.students;
+    vi.push(`{{Me}} mới vào giữa tuần này nên không thấy bài ${all ? "cả lớp" : r.sawOnlyPartOf.join(", ")} nộp trước đó: “thiếu” ${all ? "ở đây" : "với các bạn này"} là {{me}} chưa nhận được, có thể đã nộp rồi.`);
+    en.push(`I came in the middle of this week and did not see what ${all ? "the class" : r.sawOnlyPartOf.join(", ")} handed in before: “missing” ${all ? "here" : "for them"} means I have not received it; it may have been handed in.`);
+  }
   if (r.unplaced.length > 0) {
     vi.push(`Đã gửi bài mà {{me}} chưa xếp được vào bài nào: ${r.unplaced.join(", ")}.`);
     en.push(`Sent work I could not place under an assignment: ${r.unplaced.join(", ")}.`);
@@ -321,7 +330,9 @@ const missingAction = staffTool(defineAction({
     const ctx = needCtx(actx);
     const isoWeek = weekOf(ctx, a.week);
     const report = missingReport(ctx, a.classId, isoWeek, a.kind);
-    return Promise.resolve({ ...biMessage(missingText(report, isoWeek, a.kind)), data: report });
+    // The tool for the next step is named here, so that it is at hand when they want the families told.
+    const next = report.work.some((w) => w.missing.length > 0) ? { toTellTheFamilies: "muốn báo nhóm riêng của các bạn còn thiếu thì gọi luôn homework.remindClass (students: chỉ mấy bạn được nêu tên), công cụ tự hỏi lại trước khi gửi" } : {};
+    return Promise.resolve({ ...biMessage(missingText(report, isoWeek, a.kind)), data: { ...report, ...next } });
   },
 }));
 
@@ -342,14 +353,15 @@ const JUST_SENT_MS = 2 * 3_600_000;
 /** "Em nộp vở ghi ạ" is often typed before the photo is up: this long he waits for it before saying it is missing. */
 const PHOTO_COMES_MIN = 3;
 const namesOf = (items: MissingItem[]): Bi => {
-  const kinds = [...new Set(items.map((i) => i.assignment.kind))];
-  return { vi: kinds.map((k) => (k === "k12" ? "TAK12" : KIND_NAMES[k].vi)).join(", "), en: kinds.map((k) => KIND_NAMES[k].en).join(", ") };
+  const list = (name: (a: Assignment) => string): string => [...new Set(items.map((i) => name(i.assignment)))].join(", ");
+  return { vi: list((a) => (a.kind === "k12" ? "TAK12" : workName(a, KIND_NAMES[a.kind].vi))), en: list((a) => KIND_NAMES[a.kind].en) };
 };
 
 /**
- * "Em làm xong rồi ạ": what is done on a site (TAK12, Shadowing, the written summary) is noted as the child's word, so
- * nobody asks again; it is never a mark, and the site's real list decides. Work on paper is not settled by words: Vinh says
- * which photo he has not seen. Noted in trial mode too, like the photos: nothing is sent because of it.
+ * "Em làm xong rồi ạ", also in answer to a reminder: what is done on a site (TAK12, Shadowing, the written summary) is noted as the child's
+ * word, so nobody asks again; it is never a mark, and the site's real list decides. Work on paper is not settled by words: Vinh says
+ * which photo he has not seen, except of a week he did not see from its start, or where he answers no family: there their word
+ * ends the reminders, and the teachers' table shows the photo that never came. Noted in trial mode too, like the photos: nothing is sent because of it.
  */
 function claimRun(actx: ActionCtx, a: ClaimArgs): ActionResult {
   const ctx = needCtx(actx);
@@ -378,14 +390,15 @@ function claimRun(actx: ActionCtx, a: ClaimArgs): ActionResult {
   const kinds = a.kinds !== undefined && a.kinds.length > 0 ? a.kinds : kindsIn(a.text);
   // A named kind means what is due by now, or the next piece of that kind; no kind means everything he has asked about.
   const meant = kinds.length === 0 ? due : kinds.flatMap((k) => (due.some((i) => i.assignment.kind === k) ? due.filter((i) => i.assignment.kind === k) : open.filter((i) => i.assignment.kind === k).slice(0, 1)));
-  const site = meant.filter((i) => SITE_KINDS.includes(i.assignment.kind));
-  for (const i of site) {
+  const seen = sawWeek(ctx.pack, child.classId, week, child.studentId);
+  const noted = meant.filter((i) => !seen || !talksWithFamilies(ctx.pack, child.classId) || SITE_KINDS.includes(i.assignment.kind));
+  for (const i of noted) {
     ctx.pack.claims.add({ studentId: child.studentId, classId: child.classId, isoWeek: week, kind: i.assignment.kind, day: vnDay(i.assignment.dueAt), sourceMsgId: `claim:${a.nonce}` });
   }
   // A photo that just came, or came today and is not placed yet, may be just that page: he does not say it is missing.
   const unplaced = ctx.pack.submissions.forWeek(child.classId, week).some((s) => s.studentId === child.studentId && now.getTime() - s.receivedAt.getTime() < (s.assignmentId === undefined ? DAY_MS : JUST_SENT_MS));
-  const paper = unplaced ? [] : meant.filter((i) => !SITE_KINDS.includes(i.assignment.kind));
-  return answer({ ...(site.length > 0 ? { done: namesOf(site) } : {}), ...(paper.length > 0 ? { paper: namesOf(paper) } : {}) });
+  const paper = unplaced ? [] : meant.filter((i) => !noted.includes(i));
+  return answer({ ...(noted.length > 0 ? { done: namesOf(noted) } : {}), ...(paper.length > 0 ? { paper: namesOf(paper) } : {}) });
 }
 
 const claimAction = defineAction({
@@ -396,12 +409,13 @@ const claimAction = defineAction({
   reach: "thread",
   permission: ["everyone"],
   description: {
-    vi: "Học viên hoặc phụ huynh báo đã làm xong, đã nộp bài (trong nhóm của gia đình): ghi lại để Vinh thôi hỏi về TAK12 và bài trên web; bài giấy thì Vinh nói còn chưa thấy ảnh nào. kinds: các loại bài họ nói (k12 = TAK12, shadowing, summary = bài tóm tắt, workbook, notebook = vở ghi, workbook_fix = vở chữa Workbook, writing_fix = vở chữa bài viết); bỏ trống nếu không nói loại nào. text: lời của họ, nguyên văn. Không phải điểm. Không dùng khi họ hỏi còn thiếu bài gì (child.open), hay cãi là nộp rồi mà vẫn bị ghi thiếu (family.notice, dispute).",
-    en: "A student or parent says the work is done or handed in (in the family's group): noted, so Vinh stops asking about TAK12 and web work; for paper work he says which photo he has not seen. kinds: the kinds they named (k12 = TAK12, shadowing, summary, workbook, notebook, workbook_fix, writing_fix); empty when none is named. text: their words, word for word. Never a mark. Not for asking what is missing (child.open), nor for disputing that handed-in work is marked missing (family.notice, dispute).",
+    vi: "Học viên hoặc phụ huynh báo đã làm xong, đã nộp bài (trong nhóm của gia đình), kể cả khi vừa được nhắc là còn thiếu (“em gửi rồi mà thầy”): ghi lại để Vinh thôi hỏi về TAK12 và bài trên web; bài giấy thì Vinh nói còn chưa thấy ảnh nào. kinds: các loại bài họ nói (k12 = TAK12, shadowing, summary = bài viết, bài tóm tắt, workbook, notebook = vở ghi, workbook_fix = vở chữa Workbook, writing_fix = vở chữa bài viết); bỏ trống nếu không nói loại nào. text: lời của họ, nguyên văn. Không phải điểm. Không dùng khi họ hỏi còn thiếu bài gì (child.open), hay Vinh đã nói chưa thấy ảnh mà họ vẫn bảo nộp rồi (family.notice, dispute).",
+    en: "A student or parent says the work is done or handed in (in the family's group), also right after a reminder that it is missing (“em gửi rồi mà thầy”): noted, so Vinh stops asking about TAK12 and web work; for paper work he says which photo he has not seen. kinds: the kinds they named (k12 = TAK12, shadowing, summary, workbook, notebook, workbook_fix, writing_fix); empty when none is named. text: their words, word for word. Never a mark. Not for asking what is missing (child.open), nor when they insist after Vinh said that he has seen no photo (family.notice, dispute).",
   },
   examples: [
     { vi: "Em làm xong TAK12 rồi ạ", en: "I have finished TAK12" },
-    { vi: "Em nộp bài rồi đó", en: "I already handed it in" },
+    { vi: "em gửi rồi mà thầy", en: "But I already sent it" },
+    { vi: "Cháu nộp bài rồi mà sao vẫn báo thiếu?", en: "He did hand it in, why is it still missing?" },
     { vi: "Con làm xong shadowing với tóm tắt rồi nhé thầy", en: "Shadowing and the summary are done" },
   ],
   verbatim: ["text"],

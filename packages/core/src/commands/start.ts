@@ -14,8 +14,8 @@ export type StartDeps = {
   modes: ModeRegistry;
   settings: SettingsRegistry;
   directory: Pick<Directory, "activeGroups" | "voiceOn">;
-  /** Withdraws what these features still have waiting (`pauseAll`). Returns how many messages. */
-  withdraw?: (features: string[]) => number;
+  /** Withdraws what these features still have waiting, everywhere or in these threads. Returns how many messages. */
+  withdraw?: (features: string[], threads?: string[]) => number;
 };
 
 export type StartState = {
@@ -56,6 +56,14 @@ export function classesAfter(s: StartState, classes: readonly string[]): string[
   return [...new Set([...(s.running.length > 0 ? s.classes : []), ...classes])].sort();
 }
 
+/** Classes named while he runs for others only join them: what the management keeps as drafts stays drafts. */
+const joins = (s: StartState, classes: readonly string[]): boolean => classes.length > 0 && s.classes.length > 0 && s.running.length > 0;
+
+/** The features that really run after a start for `classes`. */
+export function runningAfter(s: StartState, classes: readonly string[]): StartState["running"] {
+  return joins(s, classes) ? s.running : [...s.drafting, ...s.running];
+}
+
 /** How many groups would get messages; `classes` empty: every class. */
 export function startReach(directory: StartDeps["directory"], classes: readonly string[]): StartReach {
   const groups = directory.activeGroups().filter((g) => g.confirmed && (classes.length === 0 || (g.classId !== undefined && classes.includes(g.classId))));
@@ -67,14 +75,14 @@ export function startReach(directory: StartDeps["directory"], classes: readonly 
   };
 }
 
-/** Sets every governed feature to automatic at once (one a person switched off stays off). Safe to repeat. */
+/** Sets every governed feature to automatic at once (one a person switched off stays off), or only lets more classes join. Safe to repeat. */
 export function startAll(d: StartDeps, classes: readonly string[], by: Requester): StartState {
   const before = startState(d);
   const list = classesAfter(before, classes);
   // The classes first: nothing may go to a class that was not named, not even for a moment.
   if (list.length > 0) d.settings.setOverride("outbox", "classes", list, actorOf(by), "start");
   else d.settings.clearOverride("outbox", "classes");
-  for (const f of governed(d.modes)) if (f.mode === "shadow" || f.mode === "confirm") d.modes.set(f.feature, "auto", by, "start");
+  if (!joins(before, classes)) for (const f of governed(d.modes)) if (f.mode === "shadow" || f.mode === "confirm") d.modes.set(f.feature, "auto", by, "start");
   return startState(d);
 }
 
@@ -84,6 +92,19 @@ export function pauseAll(d: StartDeps, by: Requester): { state: StartState; with
   for (const f of running) d.modes.set(f.feature, "shadow", by, "pause");
   d.settings.clearOverride("outbox", "classes");
   return { state: startState(d), withdrawn: d.withdraw?.(running.map((f) => f.feature)) ?? 0 };
+}
+
+/**
+ * Only drafts again in these classes, with what waits for them withdrawn; the others go on. `every`: all the classes there are, for when he
+ * runs everywhere. With no class named, or none left, everything pauses.
+ */
+export function pauseClasses(d: StartDeps, classes: readonly string[], every: readonly string[], by: Requester): { state: StartState; withdrawn: number } {
+  const now = startState(d).classes;
+  const left = (now.length > 0 ? now : every).filter((c) => !classes.includes(c));
+  if (classes.length === 0 || left.length === 0) return pauseAll(d, by);
+  d.settings.setOverride("outbox", "classes", [...left].sort(), actorOf(by), "pause");
+  const threads = d.directory.activeGroups().filter((g) => g.classId !== undefined && classes.includes(g.classId)).map((g) => g.zaloId);
+  return { state: startState(d), withdrawn: d.withdraw?.(governed(d.modes, true).map((f) => f.feature), threads) ?? 0 };
 }
 
 /** False while the account was started for other classes only. */

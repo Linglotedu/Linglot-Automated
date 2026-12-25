@@ -65,7 +65,7 @@ export type TestBot = {
   flush(): Promise<void>;
   /** A person confirms every class group found by its name so far (kind and class as recognised), as "thêm nhóm lớp …" does. */
   confirmGroups(): void;
-  /** Switches Vinh on again in every private and 1-1 group confirmed so far (they are on from the start). */
+  /** Switches Vinh on again in every private and 1-1 group confirmed so far (they are on from the start), as groups he has read for long. */
   familiesOn(): void;
   /** Stops the bot and deletes the data folder. */
   close(): Promise<void>;
@@ -178,6 +178,7 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
     },
     familiesOn() {
       const d = current.services.directory;
+      current.services.db.prepare("UPDATE dir_groups SET created_at = ?").run(new Date(clock.now().getTime() - 60 * 86_400_000).toISOString());
       for (const g of d.activeGroups()) if ((g.kind === "private" || g.kind === "one_to_one") && g.confirmed) d.setVoice(g.zaloId, true, "test");
     },
     async close() {

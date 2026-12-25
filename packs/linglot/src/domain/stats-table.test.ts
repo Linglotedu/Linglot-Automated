@@ -184,6 +184,17 @@ describe("the week's table", () => {
     expect(w.row(w.table(), after?.id ?? "")).toEqual(["", ""]);
   });
 
+  it("a class he took on in the middle of the week: what he received stands there, what he did not is left empty, not called missing", () => {
+    const w = world();
+    const wb = w.set("workbook", 15);
+    w.set("notebook", 19);
+    d.db.prepare("UPDATE p_linglot_students SET created_at = ?").run(vnDate(2026, 12, 16, 9, 0).toISOString());
+    w.mark(w.an, "workbook", { assignmentId: wb, value: 9 });
+    const t = w.table();
+    expect([w.row(t, w.an), w.row(t, w.ha)]).toEqual([["9", ""], ["", ""]]);
+    expect(blanksOf(t)).toEqual({ teacher: [], k12: false, web: false });
+  });
+
   it("writing a child says is handed in, with no mark on the page, is the teacher's to mark", () => {
     const w = world();
     w.set("summary", 16);

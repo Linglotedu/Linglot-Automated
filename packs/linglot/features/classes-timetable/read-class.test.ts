@@ -76,7 +76,9 @@ describe("a class's link", () => {
   it("that cannot be opened is said, and read by himself once it is shared", async () => {
     await start();
     sheets.failing = new SheetError("no-access", "403");
-    expect((await link("one")).messageVi).toContain("chưa mở được file lớp B1.9");
+    const said = await link("one");
+    expect(said.messageVi).toContain("chưa mở được file lớp B1.9");
+    expect(said.result?.data).toMatchObject({ fileRead: false, next: expect.stringContaining("CHƯA đọc được") as string });
     expect(names()).toEqual([]);
     sheets.failing = undefined;
     await passTo(t, vnDate(2026, 12, 21, 9, 30));

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, foldVi, isoWeekVn, vnDate, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
-import { needCtx } from "../../src/common.js";
+import { needCtx, talksWithFamilies } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
-import { answerCase, codeOf, handOff, lastMessagesOf, openCases, relay, tellPeople, whenOf, whereOf } from "../../src/conversation/handoff.js";
+import { answerCase, codeOf, handOff, lastMessagesOf, openCases, relay, tellPeople, whenOf, whereOf, wroteAt } from "../../src/conversation/handoff.js";
 import { familyAnswerFromNotes } from "../../src/conversation/notes.js";
-import { vnDay } from "../../src/domain/calendar.js";
+import { addDays, vnDay } from "../../src/domain/calendar.js";
 import { levelOf } from "../../src/domain/classes.js";
 import { audienceFor } from "../../src/domain/notes.js";
 import { saysSick } from "../../src/domain/notices.js";
@@ -18,6 +18,8 @@ import type { HandoffSettings } from "./settings.js";
 const nonce = z.string().min(1).default(() => randomUUID());
 
 const MANAGEMENT_ROLES = new Set(["admin", "bql", "chuyen_mon"]);
+/** A longer absence than this was never said: an end in another year came out of the model. */
+const LONGEST_AWAY_DAYS = 60;
 
 // --- family.notice ---------------------------------------------------------------------------------------------------------
 
@@ -88,7 +90,7 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
   const s = ctx.settings.get<HandoffSettings>(child.classId);
   // The same words again (sent twice, or read again with the next message): it was passed on already, and nobody hears it twice.
   const before = ctx.pack.notices.since(new Date(now.getTime() - 3 * 86_400_000)).find((x) => x.threadId === r.threadId && x.kind === kind && foldVi(x.text).trim() === foldVi(a.text).trim());
-  const notice = before ?? ctx.pack.notices.add({ kind, threadId: r.threadId, ...(child.studentId !== undefined ? { studentId: child.studentId } : {}), classId: child.classId, senderId: r.zaloId, text: a.text, at: now, ...(a.from !== undefined ? { days: { from: a.from, to: a.to !== undefined && a.to >= a.from ? a.to : a.from } } : {}) });
+  const notice = before ?? ctx.pack.notices.add({ kind, threadId: r.threadId, ...(child.studentId !== undefined ? { studentId: child.studentId } : {}), classId: child.classId, senderId: r.zaloId, text: a.text, at: now, ...(a.from !== undefined ? { days: { from: a.from, to: a.to !== undefined && a.to >= a.from && a.to <= addDays(a.from, LONGEST_AWAY_DAYS) ? a.to : a.from } } : {}) });
   if ((kind === "extension" || kind === "excuse") && a.sick !== true && child.studentId !== undefined && (a.goodReason === true || ctx.pack.families.isExcused(child.studentId))) {
     const until = ctx.pack.families.excusedUntil(now);
     if (until !== undefined) return excuseLateWork(ctx, { ...child, studentId: child.studentId }, { threadId: r.threadId, noticeId: notice.id, text: a.text, until, shadow: actx.mode === "shadow" });
@@ -126,13 +128,15 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
     if (!reached) return biMessage(ctx.templates.both("noticed-recorded", {}));
     return biMessage(ctx.templates.both(routed.length > 0 ? REPLY[kind] : "noticed-centre", {}));
   }
-  if (kind === "question") {
+  if (kind === "question" && talksWithFamilies(ctx.pack, child.classId)) {
     // A note the management saved for this class, its level or the centre answers first; no note: a person, as before.
     const fromNote = await familyAnswerFromNotes(ctx, { question: a.text, classId: child.classId, feature: FEATURE_ID });
     if (fromNote) return { ...biMessage(fromNote.reply), data: { classId: child.classId, centreNote: fromNote.note.text } };
   }
+  const at = wroteAt(ctx, r.threadId, r.zaloId, now);
   const h = handOff(ctx, {
     threadId: r.threadId,
+    ...(at === undefined ? {} : { at }),
     topic: kind === "question" ? (a.topic ?? "teaching") : "homework",
     classId: child.classId,
     text: a.text,
@@ -169,13 +173,12 @@ const familyNoticeAction = defineAction({
   reach: "thread",
   permission: ["everyone"],
   description: {
-    vi: "Gia đình báo một việc cho thầy cô, trong nhóm của gia đình: kind = absence (con nghỉ buổi học), excuse (lý do nộp muộn hay vắng), extension (xin nộp bài muộn), promise (chỉ báo sẽ nộp bài: “cuối tuần em nộp đủ ạ”, “tối em nộp”), dispute (nói con đã nộp mà vẫn bị ghi thiếu, hoặc bài đã chấm gửi về có câu chấm sai: “cô chấm sai câu 5”), question (câu hỏi mà công cụ khác không trả lời được: dạy bù, đổi lịch, nhận xét…). text: lời của người nói, nguyên văn. sick (chỉ cho absence, excuse): true khi con bị ốm. goodReason (extension, excuse): true khi bài nộp muộn vì lý do chính đáng (“tuần này trường em thi nên chưa làm được”, ôn thi, việc gia đình…): trung tâm cho phép sẵn, không cần hỏi ai, nhưng phải ghi để không đòi bài em nữa. from, to (absence, excuse): ngày nghỉ họ nói, dạng yyyy-mm-dd (“thứ 7 cháu nghỉ” thì from là ngày thứ 7 đó; một ngày thì bỏ to). topic (chỉ cho question): homework, grades, teaching, progress hoặc other. Vinh ghi lại và báo GV/TA; ngoài goodReason thì không tự cho phép, gia hạn hay hứa. Không dùng cho học phí, khiếu nại.",
-    en: "A family tells the teachers something, in the family's own group: kind = absence (the child misses a lesson), excuse (a reason for late work or an absence), extension (asks to hand in late), promise (only says the work will come: “I will hand it all in at the weekend”), dispute (says the work was handed in but is marked missing, or that returned graded work has an item graded wrong: “cô chấm sai câu 5”), question (anything no other tool answers: a make-up lesson, a schedule change, feedback…). text: the person's words, word for word. sick (absence, excuse only): true when the child is ill. goodReason (extension, excuse): true when homework is late for a good reason (exams, revision, a family matter): the centre allows it beforehand. from, to (absence, excuse): the days they name, as yyyy-mm-dd (one day: leave out to). topic (question only): homework, grades, teaching, progress or other. Vinh records it and tells the GV/TA; apart from goodReason it never grants, extends or promises anything. Not for fees or complaints.",
+    vi: "Gia đình báo một việc cho thầy cô, trong nhóm của gia đình: kind = absence (con nghỉ buổi học), excuse (lý do nộp muộn hay vắng), extension (xin nộp bài muộn), promise (chỉ báo sẽ nộp bài: “cuối tuần em nộp đủ ạ”, “tối em nộp”), dispute (bài đã chấm gửi về có câu chấm sai: “cô chấm sai câu 5”; hoặc Vinh đã nói chưa thấy ảnh mà họ vẫn bảo nộp rồi; mới báo đã nộp, đã gửi thì là homework.claim), question (câu hỏi mà hồ sơ không có: bài viết về gì, dạy bù, đổi lịch, nhận xét…). text: lời của người nói, nguyên văn. sick (chỉ cho absence, excuse): true khi con bị ốm. goodReason (extension, excuse): true khi bài nộp muộn vì lý do chính đáng (“tuần này trường em thi nên chưa làm được”, ôn thi, việc gia đình…): trung tâm cho phép sẵn, không cần hỏi ai, nhưng phải ghi để không đòi bài em nữa. from, to (absence, excuse): ngày nghỉ họ nói, dạng yyyy-mm-dd (“thứ 7 cháu nghỉ” thì from là ngày thứ 7 đó; một ngày thì bỏ to). topic (chỉ cho question): homework, grades, teaching, progress hoặc other. Vinh ghi lại và báo GV/TA; ngoài goodReason thì không tự cho phép, gia hạn hay hứa. Không dùng cho học phí, khiếu nại.",
+    en: "A family tells the teachers something, in the family's own group: kind = absence (the child misses a lesson), excuse (a reason for late work or an absence), extension (asks to hand in late), promise (only says the work will come: “I will hand it all in at the weekend”), dispute (returned graded work has an item graded wrong: “cô chấm sai câu 5”; or they insist that it was handed in after Vinh said he has seen no photo; who only says that it was handed in or sent: homework.claim), question (what the record does not have: what to write about, a make-up lesson, a schedule change, feedback…). text: the person's words, word for word. sick (absence, excuse only): true when the child is ill. goodReason (extension, excuse): true when homework is late for a good reason (exams, revision, a family matter): the centre allows it beforehand. from, to (absence, excuse): the days they name, as yyyy-mm-dd (one day: leave out to). topic (question only): homework, grades, teaching, progress or other. Vinh records it and tells the GV/TA; apart from goodReason it never grants, extends or promises anything. Not for fees or complaints.",
   },
   examples: [
     { vi: "Tối nay cháu ốm, xin nghỉ buổi học ạ.", en: "My child is ill tonight and will miss the lesson." },
     { vi: "Cháu đi thi nên tuần này nộp muộn được không ạ?", en: "She has exams; can she hand in late this week?" },
-    { vi: "Cháu nộp bài rồi mà sao vẫn báo thiếu?", en: "He did hand it in, why is it still missing?" },
     { vi: "Cô chấm nhầm câu 5 của cháu rồi ạ", en: "The teacher marked item 5 wrong by mistake" },
     { vi: "Thứ 6 này cô có dạy bù buổi nghỉ không ạ?", en: "Will the teacher make up the missed lesson this Friday?" },
   ],

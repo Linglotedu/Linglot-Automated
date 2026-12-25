@@ -6,17 +6,19 @@ Quy định: BS-1 §6, §7, §9, §13, §14; Điều 11.2, 14.2.
 
 ## Khi nào chạy
 
-- Thứ 2–6, 19:30: mọi bài còn thiếu tới hôm nay, mỗi ngày một tin.
+- Thứ 2–6, 19:30: mọi bài còn thiếu tới hôm nay.
+- Mỗi bạn một tin nhắc bài một ngày: hôm đó thầy cô đã nhờ Vinh nhắc rồi thì Vinh không tự nhắc nữa.
 - Thứ 6, sau bảng tạm thời (muộn nhất 21:00): bạn còn thiếu mà chưa được nhắc hôm đó.
 - Thứ 7, 08:00: một câu chung cho mọi bạn. 19:30: bạn đã được cho nộp muộn.
 - Chủ nhật, 08:00: bài còn thiếu và giờ chốt.
+- [Tuần mới nhận lớp hoặc mới vào nhóm của bạn đó](submissions.md#lưu-ý): chỉ hỏi vào thứ 6 và chủ nhật, "em còn bài nào chưa nộp thì gửi", không nói là thiếu.
 - Lớp tối thứ 7: khi báo cáo buổi học lên, nhắc nộp Workbook trong chủ nhật.
 
 ## Lệnh
 
 Giáo viên, trợ giảng của lớp và ban quản lý (chuyên môn chỉ được nhắc cả lớp).
 
-- "nhắc lớp B2.2 nộp bài" (remind B2.2): Vinh đọc lại ai được nhắc, chờ "ok". Mỗi lớp một lần một ngày.
+- "nhắc lớp B2.2 nộp bài" (remind B2.2): Vinh đọc lại ai được nhắc, chờ "ok". Bạn đã có tin hôm đó thì bỏ qua; thầy cô gọi đích danh thì Vinh hỏi lại và nói rõ đó là lần thứ hai.
 - Trong nhóm riêng: "Vinh nhắc bạn nộp bài nhé" (please remind them).
 - "tạm dừng nhắc Minh đến 27/12" / "Minh đi học lại rồi" (pause nudges / Minh is back).
 

@@ -5,7 +5,7 @@ import type { LinglotEvents } from "../../src/domain/events.js";
 import type { Grading } from "../../src/domain/gradings.js";
 import { formatScore } from "../../src/domain/scoring.js";
 import { ddmmOf } from "../../src/stats.js";
-import { FEATURE_ID, modeOf, settingsOf, type Ctx } from "./engine.js";
+import { commentShown, FEATURE_ID, modeOf, settingsOf, type Ctx } from "./engine.js";
 import { sendMarked } from "./flow.js";
 import { assignmentOf, itemsAt, kindName, labelOf, nameOf, weekWords, workOf } from "./work.js";
 
@@ -151,7 +151,7 @@ export function mineAnswer(ctx: Ctx, child: { studentId: string; classId: string
         state: "sent back",
         ...(p.g.score !== undefined ? { scoreOutOf10: formatScore(p.g.score, "vi") } : { mark: "none was given" }),
         itemsNotRight: wrongOf(p.g).map((w) => w.vi),
-        ...(p.g.comment.vi.trim() !== "" ? { comment: p.g.comment.vi, commentBy: framed(p.g) ? title.vi : "Vinh" } : {}),
+        ...(commentShown(ctx, p.g).vi.trim() !== "" ? { comment: p.g.comment.vi, commentBy: framed(p.g) ? title.vi : "Vinh" } : {}),
       };
     }),
   };
@@ -197,7 +197,7 @@ export function mineAnswer(ctx: Ctx, child: { studentId: string; classId: string
       template: "mine-score",
       data: {
         ...dataOf(back), score: { vi: formatScore(g.score, "vi"), en: formatScore(g.score, "en") }, hasWrong: wrong.length > 0,
-        wrong: { vi: wrong.map((w) => w.vi).join(", "), en: wrong.map((w) => w.en).join(", ") }, hasComment: g.comment.vi.trim() !== "", comment,
+        wrong: { vi: wrong.map((w) => w.vi).join(", "), en: wrong.map((w) => w.en).join(", ") }, hasComment: commentShown(ctx, g).vi.trim() !== "", comment,
       },
     });
   }

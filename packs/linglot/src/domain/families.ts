@@ -59,6 +59,12 @@ export class Families {
     return only && { threadId: only.threadId, classId: only.classId };
   }
 
+  /** Since when he reads the student's own group: what was handed in there before that he never saw. */
+  readSince(studentId: string): Date | undefined {
+    const f = this.familyOf(studentId);
+    return f && this.directory.group(f.threadId)?.since;
+  }
+
   /** May Vinh write in this student's private group? Yes, unless the management told him to stop. */
   isOn(studentId: string): boolean {
     const f = this.familyOf(studentId);

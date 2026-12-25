@@ -72,8 +72,8 @@ export const EXAMPLES = {
   show: { vi: "lịch lớp B2.2", en: "timetable B2.2" },
 } as const satisfies Record<string, Bi>;
 
-export type Op = "slots" | "cancel" | "move" | "break" | "start" | "length" | "gv" | "ta" | "zoom" | "sheet";
-export const OPS: readonly Op[] = ["slots", "cancel", "move", "break", "start", "length", "gv", "ta", "zoom", "sheet"];
+export type Op = "slots" | "cancel" | "move" | "break" | "opening" | "length" | "gv" | "ta" | "zoom" | "sheet";
+export const OPS: readonly Op[] = ["slots", "cancel", "move", "break", "opening", "length", "gv", "ta", "zoom", "sheet"];
 
 /** What he still has to know for each kind of change, asked as a person would. */
 const ASK: Record<Op, { reply: Bi; need: string }> = {
@@ -81,7 +81,7 @@ const ASK: Record<Op, { reply: Bi; need: string }> = {
   cancel: { reply: { vi: "Lớp nghỉ hôm nào ạ?", en: "Which day is the class off?" }, need: "ngày nghỉ" },
   move: { reply: { vi: "Buổi nào chuyển, sang hôm nào, mấy giờ ạ?", en: "Which lesson moves, to which day and what time?" }, need: "buổi được chuyển, ngày và giờ mới" },
   break: { reply: { vi: "Lớp nghỉ từ hôm nào đến hôm nào ạ?", en: "From which day to which day is the class off?" }, need: "ngày đầu và ngày cuối của đợt nghỉ" },
-  start: { reply: { vi: "Lớp bắt đầu hôm nào ạ?", en: "Which day does the class start?" }, need: "ngày bắt đầu" },
+  opening: { reply: { vi: "Lớp khai giảng hôm nào ạ?", en: "Which day does the course begin?" }, need: "ngày khai giảng" },
   length: { reply: { vi: "Mỗi khóa của lớp có bao nhiêu buổi ạ?", en: "How many sessions does a course of this class have?" }, need: "số buổi của một khóa" },
   gv: { reply: { vi: "Lớp này ai dạy ạ?", en: "Who teaches this class?" }, need: "tên giáo viên" },
   ta: { reply: { vi: "Lớp này ai trợ giảng ạ?", en: "Who is the assistant of this class?" }, need: "tên trợ giảng" },
@@ -111,7 +111,7 @@ export type Request =
   /** One lesson on another day or at another hour (`start` absent: the hour it has). */
   | { op: "move"; classId: string; date: string; to: string; start?: string }
   | { op: "break"; classId: string; from: string; to: string; reason: string }
-  | { op: "start"; classId: string; startDate: string; cycleOffset?: number; cycleLength?: number }
+  | { op: "opening"; classId: string; startDate: string; cycleOffset?: number; cycleLength?: number }
   /** How many sessions a course has ("IE8 có 28 buổi"). */
   | { op: "length"; classId: string; cycleLength: number }
   /** Who teaches the class: the main teacher, the assistant, or both in one sentence. */
@@ -228,7 +228,7 @@ export function fromGiven(op: Op, classId: string, original: string, g: Given, t
       if (to === undefined || (g.time !== undefined && said === undefined) || (to === date && said === undefined)) return undefined;
       return { op, classId, date, to, ...(said === undefined ? {} : { start: said }) };
     }
-    case "start":
+    case "opening":
       if (date !== undefined) return { op, classId, startDate: date, ...(g.session !== undefined ? { cycleOffset: g.session - 1 } : {}), ...(g.sessions !== undefined ? { cycleLength: g.sessions } : {}) };
       return g.sessions !== undefined ? { op: "length", classId, cycleLength: g.sessions } : undefined;
     case "length":
@@ -253,7 +253,7 @@ export function alsoSaid(main: Request, g: Given): Request[] {
   if (main.op !== "gv" && main.op !== "ta" && (g.teacher !== undefined || g.assistant !== undefined)) {
     out.push({ op: "gv", classId: main.classId, ...(g.teacher !== undefined ? { gv: g.teacher.trim() } : {}), ...(g.assistant !== undefined ? { ta: g.assistant.trim() } : {}) });
   }
-  if (main.op !== "start" && main.op !== "length" && g.sessions !== undefined && g.sessions >= 1 && g.sessions <= 200) out.push({ op: "length", classId: main.classId, cycleLength: g.sessions });
+  if (main.op !== "opening" && main.op !== "length" && g.sessions !== undefined && g.sessions >= 1 && g.sessions <= 200) out.push({ op: "length", classId: main.classId, cycleLength: g.sessions });
   return out;
 }
 
@@ -304,7 +304,7 @@ function requestFromAi(a: AiRequest, today: string, defaultDurationMin: number):
       return a.from && a.to ? { op: "break", classId, from: a.from, to: a.to, reason: a.reason ?? "" } : undefined;
     case "setStartDate":
       return a.startDate
-        ? { op: "start", classId, startDate: a.startDate, ...(a.cycleOffset !== undefined ? { cycleOffset: a.cycleOffset } : {}), ...(a.cycleLength !== undefined ? { cycleLength: a.cycleLength } : {}) }
+        ? { op: "opening", classId, startDate: a.startDate, ...(a.cycleOffset !== undefined ? { cycleOffset: a.cycleOffset } : {}), ...(a.cycleLength !== undefined ? { cycleLength: a.cycleLength } : {}) }
         : a.cycleLength !== undefined
           ? { op: "length", classId, cycleLength: a.cycleLength }
           : undefined;
@@ -394,7 +394,7 @@ export function prepare(ctx: Ctx, req: Request): Prepared {
     }
     case "length":
       return { ok: true, action: "class.setCourse", args: { classId: req.classId, cycleLength: req.cycleLength } };
-    case "start": {
+    case "opening": {
       // cô Hà, 21/12/2026: a stage has 24 sessions, 26 for a class that starts from 01/12/2026; IELTS follows neither.
       const s = settingsOf(ctx);
       const byDate = levelOf(req.classId) === "IELTS" ? undefined : req.startDate >= s.newCycleFrom ? s.newCycleLength : undefined;

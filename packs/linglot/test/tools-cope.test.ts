@@ -204,7 +204,7 @@ describe("every staff tool copes with a centre nobody has set up", () => {
 describe("what the management says about a class nobody has set up", () => {
   it("sets the class up from plain sentences: sessions, days, a day off, who teaches", async () => {
     const t = await emptyCentre();
-    expect((await run(t, "class.request", { op: "start", classId: "IE8", text: "IE8 has 28 sessions", sessions: 28 })).messageVi).toContain("28 buổi");
+    expect((await run(t, "class.request", { op: "opening", classId: "IE8", text: "IE8 has 28 sessions", sessions: 28 })).messageVi).toContain("28 buổi");
     await run(t, "class.request", { op: "slots", classId: "IE8", text: "thứ 3 với thứ 7 nhé", days: ["thứ 3 8 rưỡi tối", "thứ 7 9h"] });
     await run(t, "class.request", { op: "cancel", classId: "IE8", text: "IE8 mai nghỉ nhé", date: "mai" });
     expect(rows(t, "SELECT id, level, cycle_length FROM p_linglot_classes")).toEqual([{ id: "IE8", level: "IELTS", cycle_length: 28 }]);

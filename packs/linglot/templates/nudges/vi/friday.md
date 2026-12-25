@@ -1,1 +1,1 @@
-{{name}} ơi, tuần này em còn thiếu {{missing}}. Em cố gắng làm xong trong tối thứ 7 để {{me}} chấm và thống kê cho kịp nhé.
+{{name}} ơi, {{#if seen}}tuần này em còn thiếu {{missing}}. Em cố gắng làm xong trong tối thứ 7 để {{me}} chấm và thống kê cho kịp nhé.{{/if}}{{#if unseen}}bài tuần này có {{missing}}. Em còn bài nào chưa nộp thì làm xong trong tối thứ 7 giúp {{me}} nhé, để {{me}} chấm và thống kê cho kịp.{{/if}}

@@ -7,7 +7,7 @@ import { GradingStore, type Grading } from "../../src/domain/gradings.js";
 import { AnswerKeyStore, ClassBooks } from "../../src/domain/keys.js";
 import { formatScore, type KeyItem } from "../../src/domain/scoring.js";
 import { ClassStore, createLinglotPack, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
-import { blankExercises, drawGrading, waitingOf, type Ctx } from "./engine.js";
+import { blankExercises, commentShown, drawGrading, waitingOf, type Ctx } from "./engine.js";
 import { gradingMigrations } from "./migrations.js";
 
 /**
@@ -49,12 +49,13 @@ const KEY_24: KeyItem[] = [
  * Tuesday 22/12/2026 10:00. B2.2 (cô Lan; the bot is its TA) works from BOOK; Minh's private group is confirmed. This
  * week's only homework is "Workbook trang 24", due Friday; page 24 has an approved key unless `noKey`.
  */
-async function start(o: { mode?: Mode; noKey?: boolean; title?: string } = {}): Promise<World> {
+async function start(o: { mode?: Mode; noKey?: boolean; title?: string; answers?: boolean } = {}): Promise<World> {
   tb = await createTestBot({
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 22, 10, 0),
     enabled: ["submissions", FEATURE],
     modes: { submissions: "auto", [FEATURE]: o.mode ?? "auto" },
+    ...(o.answers === true ? { settings: { "qa.answers": true } } : {}),
     heartbeatMs: 3_600_000,
   });
   const t = tb;
@@ -173,7 +174,7 @@ describe("grading: its tables", () => {
 
 describe("grading: a submission becomes a draft scored in code", () => {
   it("grades 18 right, 1 wrong and 1 unsure as 9.5, the unsure item flagged, once, through the whole flow", async () => {
-    const w = await start();
+    const w = await start({ answers: true });
     const { t } = w;
     t.ai.reply(isAnswersRead, READ_24);
     const extract = vi.spyOn(t.ai, "extract");
@@ -266,6 +267,17 @@ describe("grading: a submission becomes a draft scored in code", () => {
     expect(subs(t).get(id)?.late).toBe(true);
     await minutes(t, 2);
     expect(gradings(t).forSubmission(id)).toMatchObject({ state: "draft", late: true, score: 9.5 });
+  });
+
+  it("leaves work from before he was in the student's group to the teachers", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const before = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 21, 20, 0) });
+    const after = await handIn(t, w, { ref: "p2", seed: 2, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(before)).toBeUndefined();
+    expect(gradings(t).forSubmission(after)).toMatchObject({ state: "draft", score: 9.5 });
   });
 
   it("marks the work of a class with an assistant too", async () => {
@@ -484,10 +496,28 @@ describe("grading: waiting for a key or the budget", () => {
 
 describe("grading: the comment and the marks", () => {
   const isComment = (input: AiInput): boolean => (input.images?.length ?? 0) === 0 && (input.text ?? "").startsWith("FACTS:");
+  const vinhWrites = (t: TestBot, voice: "none" | "persona" = "persona"): void => t.bot.services.settings.setOverride(FEATURE, "commentVoice", voice, "test", "test");
+
+  it("writes no comment, and asks no model for one: the teacher does; one written before is not shown any more, a teacher's own is", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    const g = gradings(t).forSubmission(id)!;
+    expect(g.comment).toEqual({ vi: "", en: "" });
+    expect(t.ai.calls.some((c) => isComment(c.input))).toBe(false);
+    const said = { vi: "Em viết chữ rõ hơn nhé.", en: "Write more clearly." };
+    expect(commentShown(ctxOf(t), { ...g, comment: said }).vi).toBe("");
+    expect(commentShown(ctxOf(t), { ...g, comment: said, commentBy: GV })).toEqual(said);
+    vinhWrites(t);
+    expect(commentShown(ctxOf(t), { ...g, comment: said })).toEqual(said);
+  });
 
   it("stores the writer's comment when it names only the wrong item, its answer and key", async () => {
     const w = await start();
     const { t } = w;
+    vinhWrites(t);
     t.ai.reply(isAnswersRead, READ_24);
     const comment = { vi: "Bài 2 câu 9 em viết “went”, đáp án là “b9”. Em xem lại câu đó nhé.", en: 'In exercise 2, item 9 the answer is "b9", not "went". Look at it again.' };
     t.ai.reply(isComment, comment);
@@ -505,6 +535,7 @@ describe("grading: the comment and the marks", () => {
   it("falls back to the template comment when the reply names an item that is not wrong", async () => {
     const w = await start();
     const { t } = w;
+    vinhWrites(t);
     t.ai.reply(isAnswersRead, READ_24);
     t.ai.reply(isComment, { vi: "Em xem lại bài 1 câu 4 nhé.", en: "Look again at exercise 1, item 4." });
     const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });

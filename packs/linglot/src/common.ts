@@ -1,4 +1,4 @@
-import type { FeatureCtx, Requester } from "@linglot/core";
+import type { FeatureCtx, QaSettings, Requester } from "@linglot/core";
 import type { LinglotServices } from "./services.js";
 
 /** Small things nearly every feature needs. */
@@ -14,6 +14,16 @@ export const oneLine = (s: string, max = 80): string => s.replace(/[\p{Cc}\s]+/g
 export function needCtx(c: { feature?: unknown }): Ctx {
   if (!c.feature) throw new Error("The action ran without its feature context");
   return c.feature as Ctx;
+}
+
+/** Whether he answers this class's families in their own groups; else he only sends and likes there (`qa.answers` off), and the teachers do the talking. */
+export function talksWithFamilies(s: Pick<LinglotServices, "settings">, classId: string): boolean {
+  try {
+    return s.settings.effective<QaSettings>("qa", classId).answers;
+  } catch {
+    // The qa scope is the core's; without it he talks.
+    return true;
+  }
 }
 
 /** Who did it: the person's Zalo id, else the kind of caller. */

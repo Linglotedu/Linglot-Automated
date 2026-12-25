@@ -51,8 +51,10 @@ The pages in [features/](README.md#features) do not repeat this.
   one off is setting it to `off`.
 - **The start switch** (`packages/core/src/commands/start.ts`): "Vinh bắt đầu đi", or Start on the Features page, sets every
   feature that writes to families or teachers to `auto`: the one approval for routine messages. Naming classes limits it to
-  them (`outbox.classes`); the others' groups get drafts. A pause sets all back to `shadow` and **clears that limit**, so
-  name the classes again when starting again. `ownSwitch` features (`zoom-attendance`) are not started by it, but are paused by it.
+  them (`outbox.classes`); the others' groups get drafts. A class named while he already runs only joins: what is held back as
+  drafts stays so. A pause for a class takes it off that list, and the others go on. A pause for all sets every feature back to
+  `shadow` and **clears that limit**, so name the classes again when starting again. `ownSwitch` features (`zoom-attendance`) are
+  not started by it, but are paused by it.
 - **Drafts are never sent** later.
 - **Texts** are Vietnamese-first templates in `packs/linglot/templates/<feature>/vi` (optional `en/` falls back to `vi/`); times and limits are settings, defaults in
   `packs/linglot/config/defaults.yaml`, where `_source` names the rule behind a value.
@@ -75,8 +77,9 @@ Zalo -> channel-zalo -> Pipeline, in arrival order
 ```
 
 **Address.** A tag, a reply to Vinh or a staff direct message is for him; so is an untagged question in a family's group,
-after a short wait. A message that only names him, or comes from the person he is talking with, goes to the model, which
-judges. He stays out for a while after a person typed on the account in that thread.
+after a short wait. A message that only names him, comes from the person he is talking with, or is the first after a message
+of his in a class's teacher group, goes to the model, which judges. He stays out for a while after a person typed on the account in
+that thread.
 
 **Conversation** (`packages/core/src/conversation/turn.ts`, `agent.ts`). One turn, one agent, up to 5 rounds of tools:
 
@@ -88,7 +91,8 @@ judges. He stays out for a while after a person typed on the account in that thr
   A tool that an answer names is at hand in the next step. Before he writes down that he cannot do something, the tools he has not
   seen are searched for it (`ActionDef.cannot`).
 - Read-only and `bookkeeping` tools run at once. A tool that changes or sends something ends the turn with a read-back that
-  names every target and holds the exact words; it runs on that person's yes.
+  names every target and holds the exact words; it runs on that person's yes. The answer to such a question is read by a small call of
+  its own (`agreed`): is it a yes, and what else does the message ask for? That rest is answered in a second turn that sees nothing else.
 - **Photos** are those sent with the message or replied to, the writer's own from the last 10 minutes, or the last ones a colleague
   showed within the hour. A file over 40 pages is not opened.
 - **Only `vision` sees a photo, and it stays with the talk to the answer.** Given its notes in words, the cheap model answered
@@ -96,10 +100,11 @@ judges. He stays out for a while after a person typed on the account in that thr
   `vision` does not answer, marking tries again later, sorting homework once more, and in chat he says that he could not open the photo.
 - With families every fact must come from a tool's result (`packs/linglot/src/conversation/grounding.ts`). A reply that fails
   is written again once; then the tool's plain answer goes, or nothing and an alert.
-- With colleagues, an answer after which no tool changed anything, or a tool named a part that it cannot do (`data.missing`), is first read
+- An answer after which no tool changed anything, or a tool named a part that it cannot do (`data.missing`), is first read
   by a small call (`claimed-done`), with the records he had open, what the tools did and how many pictures go with it. "Em làm ngay ạ", "từ giờ em
-  sẽ…" and "em ghi lại rồi ạ" with nothing done go back to him once: do it if they asked for it, or say that it is not done. If he then still says
-  that he wrote it down, it is made true: their message goes on his problem list.
+  sẽ…" and "em ghi lại rồi ạ" with nothing done go back to him once, with up to three tools that fit what was asked: do it, or say that it is not done. So does "dạ em rõ rồi ạ" to an order, and "em chưa nhắc ạ" when his
+  record says when he did. If he then promises it to a
+  colleague again, the next step has to call a tool (`mustCall`); if he still says that he wrote it down, it is made true: their message goes on his problem list.
 - A step nobody can take back (`onlyWhenTold`: marked work to a family, a message taken away, work marked again) first passes another
   small call (`told-to`): "em trả bài cho bạn ấy chưa" is a question, not an order.
 - A newer message from the same person replaces the turn being prepared and is told what is still unanswered; a waiting

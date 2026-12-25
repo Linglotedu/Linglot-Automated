@@ -152,8 +152,8 @@ describe("weekly-plan: the file is followed", () => {
   });
 
   it("words the rules do not know go to the AI once, and only what stands in the cell counts", async () => {
-    await start({ plan: [...w51, ...block("KẾ HOẠCH TUẦN 12 LỚP B1.9 (21/12 - 27/12)", { 3: "HỌC BUỔI 12 lúc 20h", 5: "Nộp đoạn văn về gia đình" })] });
-    t.ai.reply(/đoạn văn/u, { items: [{ words: "đoạn văn về gia đình", kind: "summary" }, { words: "Workbook", kind: "workbook" }] });
+    await start({ plan: [...w51, ...block("KẾ HOẠCH TUẦN 12 LỚP B1.9 (21/12 - 27/12)", { 3: "HỌC BUỔI 12 lúc 20h", 5: "Nộp đoạn văn  về gia đình" })] });
+    t.ai.reply(/đoạn văn/u, { items: [{ words: "doan van ve gia dinh", kind: "summary" }, { words: "Workbook", kind: "workbook" }] });
     await until(21, 10);
     expect(homework()).toEqual(["Đoạn văn về gia đình 12-24T23:59"]);
     expect(t.ai.calls.filter((c) => c.method === "extract" && c.input.system?.includes("Cần đọc"))).toHaveLength(1);

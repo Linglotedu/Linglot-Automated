@@ -7,6 +7,7 @@ import { addDays } from "../../src/domain/calendar.js";
 import { parseHm } from "../../src/domain/text.js";
 import { parseHandIn, readK12Cell, readTable, readWebCell, splitTable, timeVerdict, weekCutoff, type ImportRow, type ImportSource, type WebKind } from "../../src/domain/imports.js";
 import type { Score } from "../../src/domain/scores.js";
+import type { AssignmentKind } from "../../src/domain/events.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { resolveName } from "../../src/matching.js";
 import type { LinglotServices } from "../../src/services.js";
@@ -47,6 +48,8 @@ const SOURCE_LABEL: Record<ImportSource, Bi> = { k12: { vi: "K12", en: "K12" }, 
 const WHERE_LABEL: Record<ImportSource, Bi> = { k12: { vi: "K12", en: "K12" }, web: { vi: "trang web LINGLOT", en: "the LINGLOT web page" } };
 const joinBi = (list: Bi[]): Bi => ({ vi: list.map((b) => b.vi).join(" và "), en: list.map((b) => b.en).join(" and ") });
 const whatOf = (s: ImportSource[]): Bi => joinBi(s.map((x) => SOURCE_LABEL[x]));
+/** The kinds of homework a source has the results of. */
+const KINDS_OF: Record<ImportSource, readonly AssignmentKind[]> = { k12: ["k12"], web: ["shadowing", "summary"] };
 const whereOf = (s: ImportSource[]): Bi => joinBi(s.map((x) => WHERE_LABEL[x]));
 const ddmm = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 const rangeOf = (week: string): { from: string; to: string } => ({ from: ddmm(mondayOfIsoWeek(week)), to: ddmm(addDays(mondayOfIsoWeek(week), 6)) });
@@ -103,14 +106,26 @@ function startAsks(ctx: Ctx): void {
   }
 }
 
+/** The classes with such homework that week: all of them, and those whose list has not come since the asking began. */
+function classesOf(ctx: Ctx, a: AskRow, source: ImportSource): { all: string[]; out: string[] } {
+  const all = activeClassIds(ctx).filter((id) => ctx.pack.students.list(id).length > 0 && ctx.pack.weeks.assignments(id, a.iso_week).some((x) => KINDS_OF[source].includes(x.kind)));
+  return { all, out: all.filter((id) => (ctx.pack.imports.of(id, a.iso_week, source)?.at.getTime() ?? 0) < new Date(a.started_at).getTime()) };
+}
+
+/** What is still asked for; once one class's list has come, the classes whose list has not are named. */
+const stillOut = (ctx: Ctx, a: AskRow): Bi => joinBi(sourcesOf(a.open_sources).map((s) => {
+  const { all, out } = classesOf(ctx, a, s);
+  if (out.length === 0 || out.length === all.length) return SOURCE_LABEL[s];
+  return { vi: `${SOURCE_LABEL[s].vi} lớp ${out.join(", ")}`, en: `${SOURCE_LABEL[s].en} of ${out.join(", ")}` };
+}));
+
 /** Reminds every `repeatMinutes` while a source is still missing; tells the owner at `ownerAfterMinutes`; stops at `giveUpMinutes`. */
 function remind(ctx: Ctx): void {
   const set = settingsOf(ctx);
   const now = ctx.clock.now();
   const busy = ctx.db.prepare("SELECT 1 FROM f_results_import_inbox WHERE state IN ('open', 'working', 'waiting') AND at >= ? LIMIT 1").get(new Date(now.getTime() - WAIT_MS).toISOString()) !== undefined;
   for (const a of ctx.db.prepare("SELECT * FROM f_results_import_asks WHERE state = 'open' ORDER BY started_at").all() as AskRow[]) {
-    const open = sourcesOf(a.open_sources);
-    const data = { who: set.coordinatorName, what: whatOf(open), ...rangeOf(a.iso_week) };
+    const data = { who: set.coordinatorName, what: stillOut(ctx, a), ...rangeOf(a.iso_week) };
     const elapsed = now.getTime() - new Date(a.started_at).getTime();
     if (elapsed >= set.giveUpMinutes * MIN) {
       ctx.db.prepare("UPDATE f_results_import_asks SET state = 'gave-up' WHERE key = ?").run(a.key);
@@ -130,10 +145,10 @@ function remind(ctx: Ctx): void {
   }
 }
 
-/** The ladder for this source of this week ends: the first thing read for a source stops the asking about it. */
+/** The ladder for this source of this week ends once every class with such homework has its list in (none known: with the first list). */
 function closeAsks(ctx: Ctx, week: string, source: ImportSource): void {
   for (const a of ctx.db.prepare("SELECT * FROM f_results_import_asks WHERE state = 'open' AND iso_week = ?").all(week) as AskRow[]) {
-    const left = sourcesOf(a.open_sources).filter((s) => s !== source);
+    const left = sourcesOf(a.open_sources).filter((s) => s !== source || classesOf(ctx, a, s).out.length > 0);
     ctx.db.prepare("UPDATE f_results_import_asks SET open_sources = ?, state = ? WHERE key = ?").run(left.join(","), left.length === 0 ? "done" : "open", a.key);
   }
 }
@@ -205,6 +220,8 @@ export function onMessage(ctx: Ctx, e: IncomingEvent): void {
 
 /** What the vision tier reads from one picture of a result list (`results-extract.v1.md`). */
 const pageSchema = z.object({
+  /** Something else than a list of results. */
+  otherPicture: z.boolean().optional(),
   unreadable: z.boolean().optional(),
   source: z.enum(["k12", "web"]).nullable().optional(),
   classId: z.string().max(20).nullable().optional(),
@@ -225,6 +242,10 @@ const pageSchema = z.object({
     .default([]),
 });
 type Page = z.infer<typeof pageSchema>;
+
+/** Names alone, with nothing beside any of them, are a class list ("Danh sách chính thức"), not results. */
+const namesOnly = (page: Page): boolean =>
+  page.rows.length > 0 && page.rows.every((r) => r.unsure !== true && r.notDone !== true && [r.correct, r.assigned, r.shadowing, r.summary].every((v) => v == null) && (r.handedIn ?? "").trim() === "");
 
 /** The lines of a read picture, checked like the lines of a table. */
 function rowsOfPage(page: Page, source: ImportSource, week: string): { rows: ImportRow[]; hasTimes: boolean } {
@@ -303,7 +324,10 @@ async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: Impo
     try {
       const system = `Ảnh danh sách kết quả của một lớp trên K12 hoặc web LINGLOT / a picture of one class's result list from K12 or the LINGLOT web page.${hint ? ` The sender says it is ${hint === "k12" ? "K12" : "the LINGLOT web page"}.` : ""}`;
       const page = await ctx.ai.extract(pageSchema, { images: [path], system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, effort: "none", maxTokens: 2048 });
-      if (page.unreadable === true || page.rows.length === 0) out.notes.push(note(`${label}: {{me}} đọc không rõ nên chưa ghi gì; chụp lại rõ hơn giúp {{me}} nhé.`, `${labelEn}: {{me}} could not read it clearly, so I recorded nothing. Please send a clearer one.`));
+      if (page.otherPicture === true || namesOnly(page)) {
+        // Only who said K12 or the web is waiting to hear of it: with other words it is something else, which the conversation answers.
+        if (hint !== undefined) out.notes.push(note(`${label}: {{me}} không thấy danh sách kết quả nào trong ảnh nên chưa ghi gì.`, `${labelEn}: {{me}} saw no list of results in it, so I recorded nothing.`));
+      } else if (page.unreadable === true || page.rows.length === 0) out.notes.push(note(`${label}: {{me}} đọc không rõ nên chưa ghi gì; chụp lại rõ hơn giúp {{me}} nhé.`, `${labelEn}: {{me}} could not read it clearly, so I recorded nothing. Please send a clearer one.`));
       else if (page.rows.length > set.maxRows) out.notes.push(note(`${label}: dài quá ${set.maxRows} dòng nên {{me}} chưa đọc; chia nhỏ giúp {{me}} nhé.`, `${labelEn}: longer than ${set.maxRows} rows, so {{me}} did not read it. Please split it.`));
       else out.blocks.push({ kind: "page", page, label });
     } catch (err) {

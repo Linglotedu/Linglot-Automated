@@ -1,7 +1,7 @@
 import { vnDate } from "@linglot/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
-import { mondayOfIsoWeek, WeekStore } from "./weeks.js";
+import { mondayOfIsoWeek, WeekStore, workName } from "./weeks.js";
 
 describe("mondayOfIsoWeek", () => {
   it("gives the Monday of an ISO week, across a year end", () => {
@@ -9,6 +9,15 @@ describe("mondayOfIsoWeek", () => {
     expect(mondayOfIsoWeek("2026-W53")).toBe("2026-12-28");
     expect(mondayOfIsoWeek("2027-W01")).toBe("2027-01-04");
     expect(() => mondayOfIsoWeek("2026-52")).toThrow(/ISO week/);
+  });
+});
+
+describe("workName", () => {
+  it("calls written work as the class's plan does, and any other work by its kind", () => {
+    expect(workName({ kind: "summary", title: "Bài tóm tắt" }, "bài viết")).toBe("bài tóm tắt");
+    expect(workName({ kind: "summary", title: "Letter" }, "Bài viết")).toBe("Letter");
+    expect(workName({ kind: "notebook", title: "" }, "vở ghi")).toBe("vở ghi");
+    expect(workName({ kind: "workbook", title: "Workbook 12" }, "Workbook")).toBe("Workbook");
   });
 });
 

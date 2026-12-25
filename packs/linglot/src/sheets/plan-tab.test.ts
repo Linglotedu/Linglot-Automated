@@ -49,6 +49,9 @@ describe("readCell", () => {
     expect(kinds("Nộp essay/TAK12")).toEqual(["summary:Essay", "k12:TAK12"]);
     expect(kinds("Shadowing")).toEqual(["shadowing:Shadowing"]);
     expect(kinds("Chép lại bài tóm tắt đã sửa")).toEqual(["writing_fix:Vở chữa bài viết (weak)"]);
+    expect(kinds("Nộp vở chép chữa viết của tuần trước")).toEqual(["writing_fix:Vở chữa bài viết"]);
+    expect(kinds("Nộp vở chép  của tuần trước")).toEqual(["writing_fix:Vở chữa bài viết"]);
+    expect(kinds("Nộp vở chép chữa Workbook")).toEqual(["workbook_fix:Vở chữa Workbook"]);
     expect(kinds("Xem lại và nộp hết bài còn thiếu")).toEqual([]);
     expect(readCell("Nộp phiếu từ vựng Unit 3").unread).toEqual(["nop phieu tu vung unit 3"]);
   });

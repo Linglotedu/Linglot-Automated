@@ -1,1 +1,1 @@
-Dạ {{from}} nhắn {{you}}: “{{text}}”
+{{from}} nhắn {{you}}: “{{text}}”

@@ -42,8 +42,8 @@ export interface AiClient {
   extract<T>(schema: z.ZodType<T>, input: AiInput, o: AiCallOpts): Promise<T>;
   write(input: AiInput, o: AiCallOpts): Promise<string>;
   classify<K extends string>(options: K[], input: AiInput, o: AiCallOpts): Promise<{ choice: K; confidence: number }>;
-  /** One step of an agent: it answers in plain text, calls tools, or both. The caller runs the tools and asks again. */
-  converse(input: AiInput & { tools: AiTool[]; steps: readonly AiStep[] }, o: AiCallOpts): Promise<AiAnswer>;
+  /** One step of an agent: it answers in plain text, calls tools, or both. The caller runs the tools and asks again. `mustCall`: words alone will not do, it has to call one. */
+  converse(input: AiInput & { tools: AiTool[]; steps: readonly AiStep[]; mustCall?: boolean }, o: AiCallOpts): Promise<AiAnswer>;
   /** Read-only: the spending so far against the caps. Never calls a provider. */
   spend(): AiSpend;
 }

@@ -3,9 +3,8 @@ import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type PermissionRule } from "@linglot/core";
 import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
-import { staffTool } from "../../src/coping.js";
+import { notDone, staffTool } from "../../src/coping.js";
 import { familyAnswerFromNotes, familyNotes } from "../../src/conversation/notes.js";
-import { levelOf } from "../../src/domain/classes.js";
 import { classFactsForAll, studentRecord } from "../../src/records.js";
 import { FEATURE_ID, howtoOf, placeOf, type Ctx, type Place } from "./engine.js";
 
@@ -33,9 +32,9 @@ const ASK_STAFF_FORM: Bi = {
 };
 
 /**
- * A family read about the class (class facts only), in the family's thread; a ready text (`Bi`, such as the management's own how-to) is passed on word for word.
+ * A family read about the class (class facts only), in the family's thread; a ready text (such as the management's own how-to) is passed on word for word.
  */
-async function aboutClass(actx: ActionCtx, a: FamilyArgs, build: (ctx: Ctx, classId: string) => Bi): Promise<ActionResult> {
+async function aboutClass(actx: ActionCtx, a: FamilyArgs, build: (ctx: Ctx, classId: string) => ActionResult): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const r = actx.requester;
   if (r.kind !== "person") return {};
@@ -50,7 +49,7 @@ async function aboutClass(actx: ActionCtx, a: FamilyArgs, build: (ctx: Ctx, clas
     const fromNote = await familyAnswerFromNotes(ctx, { question: a.question, classId, feature: FEATURE_ID });
     if (fromNote) return { ...biMessage(fromNote.reply), data: { classId, centreNote: fromNote.note.text } };
   }
-  return biMessage(build(ctx, classId));
+  return build(ctx, classId);
 }
 
 const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
@@ -110,21 +109,15 @@ const childOpenAction = defineAction({
 
 // --- howto -----------------------------------------------------------------------------------------------------------------
 
-/** The text BQL set for the class's level, word for word; nothing set → how work is handed in is known anyway; for files a line to the family and one alert to BQL. */
-function howtoAnswer(ctx: Ctx, classId: string, about: "hand-in" | "files"): Bi {
+/** The text the management set for the class's level, word for word. Nothing set: how work is handed in is known anyway; the rest is a question for the class's teachers. */
+function howtoAnswer(ctx: Ctx, classId: string, about: "hand-in" | "files"): ActionResult {
   const text = howtoOf(ctx, classId);
-  if (text !== undefined) return ctx.templates.both("howto", { text });
-  if (about === "hand-in") return HAND_IN;
-  const level = ctx.pack.classes.get(classId)?.level ?? levelOf(classId) ?? "?";
-  ctx.pack.alert({
-    level: "warn",
-    key: `family-qa:howto-missing:${level}`,
-    titleVi: `Chưa có hướng dẫn nộp bài cho trình độ ${level}`,
-    detailVi: `Một gia đình lớp ${classId} hỏi cách nộp bài hoặc file sách, nhưng mục “Hướng dẫn cho gia đình” của trình độ ${level} còn trống. Nhờ ban quản lý trả lời gia đình và điền nội dung ở mục Cài đặt (family-qa.howto.${level}).`,
-    titleEn: `No homework how-to for level ${level}`,
-    detailEn: `A family of class ${classId} asked how to hand in homework or for the book files, but the family how-to of level ${level} is empty. Please answer the family and fill it in under Settings (family-qa.howto.${level}).`,
-  });
-  return ctx.templates.both("howto-missing", {});
+  if (text !== undefined) return biMessage(ctx.templates.both("howto", { text }));
+  if (about === "hand-in") return biMessage(HAND_IN);
+  return notDone(
+    { vi: "{{Me}} chưa có tài liệu này ạ.", en: "I do not have this." },
+    { why: "chưa ai soạn tài liệu cho lớp này, và chưa ai được báo là họ hỏi", need: "gọi luôn family.notice (kind: question, text: nguyên văn câu họ hỏi) để thầy cô của lớp trả lời" },
+  );
 }
 
 const howtoArgs = familyArgs.extend({ about: z.enum(["hand-in", "files"]).default("files") });
@@ -136,8 +129,8 @@ const howtoAction = defineAction({
   ...FAMILY_READ,
   classWide: true,
   description: desc(
-    "File sách và tài liệu của lớp (about = files), hay cách nộp bài (about = hand-in; đã có sẵn ở howToHandIn trong hồ sơ, trả lời luôn được), đúng nội dung ban quản lý đã soạn.",
-    "The class's book files and materials (about = files), or how to hand in (about = hand-in; already in the record as howToHandIn, answer at once), exactly as the management wrote it.",
+    "File sách và tài liệu của lớp khi họ xin file hay link (about = files; không phải khi họ hỏi bài tập nói gì), hay cách nộp bài (about = hand-in; đã có sẵn ở howToHandIn trong hồ sơ, trả lời luôn được), đúng nội dung ban quản lý đã soạn.",
+    "The class's book files and materials when they ask for a file or link (about = files; not what an exercise is about), or how to hand in (about = hand-in; already in the record as howToHandIn, answer at once), exactly as the management wrote it.",
     true,
   ),
   examples: [{ vi: "Cho em xin file sách với ạ", en: "Can I have the book files?" }],

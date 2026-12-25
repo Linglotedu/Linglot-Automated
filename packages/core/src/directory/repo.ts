@@ -3,7 +3,7 @@ import type { Db } from "../db/database.js";
 export type GroupRow = {
   zalo_id: string; name: string; member_count: number; active: number; kind: string;
   class_id: string | null; subject_id: string | null; confidence: number;
-  evidence_source: string; evidence_detail: string; evidence_at: string | null;
+  evidence_source: string; evidence_detail: string; evidence_at: string | null; created_at: string;
 };
 
 export type MemberRow = {

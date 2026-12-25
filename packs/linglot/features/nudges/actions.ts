@@ -7,7 +7,7 @@ import { notDone, saidBy, staffTool } from "../../src/coping.js";
 import { familySendAt } from "../../src/conversation/handoff.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import { NO_END } from "../../src/domain/families.js";
-import type { Missing } from "../../src/domain/submissions.js";
+import { openWeekAt, sawWeek, type Missing } from "../../src/domain/submissions.js";
 import { readDate } from "../../src/domain/when.js";
 import { findStudent } from "../../src/student-person.js";
 import {
@@ -21,6 +21,8 @@ import {
   KIND_NAMES,
   messagesOf,
   openMissing,
+  reachable,
+  remindedOn,
   reminderDay,
   select,
   sendNudge,
@@ -145,9 +147,10 @@ function sendRun(actx: ActionCtx, a: SendArgs): ActionResult {
   // Checked again: the approval may come later than the read-back.
   const listed = new Map(a.students.map((x) => [x.studentId, x.assignmentIds]));
   const sent: Missing[] = [];
+  const today = a.named ? new Map<string, Date>() : remindedOn(ctx, day, shadow);
   for (const m of select(ctx, openMissing(ctx, a.classId, now, a.kind ? { kind: a.kind } : {}), shadow).nudge) {
     const items = m.items.filter((i) => listed.get(m.studentId)?.includes(i.assignment.id) === true);
-    if (items.length === 0) continue;
+    if (items.length === 0 || today.has(reachable(ctx, m.studentId, shadow) ?? "")) continue;
     const out = sendNudge(ctx, { studentId: m.studentId, name: m.name, classId: a.classId, items, key: `${FEATURE_ID}:class:${a.classId}:${day}:${m.studentId}`, shadow, source: "class", by: a.by });
     if (out.ok) sent.push(m);
   }
@@ -177,34 +180,49 @@ const remindClassSendAction = defineAction({
 const remindArgs = z.object({ classId: zSaidClass, kind: zKind.optional(), students: z.array(z.string().min(1).max(100)).max(40).default([]), nonce });
 type RemindArgs = z.infer<typeof remindArgs>;
 
-type Picked = { sel: ReturnType<typeof select>; /** Named, and nothing of theirs is missing. */ fine: string[]; unclear?: ActionResult };
+type Picked = { sel: ReturnType<typeof select>; /** Named, and nothing of theirs is missing. */ fine: string[]; /** Reminded today already, and when that was. */ had: { studentId: string; name: string; at: Date }[]; unclear?: ActionResult };
 
-/** Who gets it: everybody with work missing, or the ones among the students named. */
+/** Who gets it: everybody with work missing who had no reminder today, or the ones among the students named. */
 function pick(ctx: Ctx, a: RemindArgs, now: Date, shadow: boolean): Picked {
   const missing = openMissing(ctx, a.classId, now, a.kind ? { kind: a.kind } : {});
-  if (a.students.length === 0) return { sel: select(ctx, missing, shadow), fine: [] };
+  const today = remindedOn(ctx, reminderDay(ctx, now), shadow);
+  const hadToday = (list: Missing[]): Picked["had"] => list.flatMap((m) => {
+    const at = today.get(reachable(ctx, m.studentId, shadow) ?? "");
+    return at === undefined ? [] : [{ studentId: m.studentId, name: m.name, at }];
+  });
+  if (a.students.length === 0) {
+    const sel = select(ctx, missing, shadow);
+    const had = hadToday(sel.nudge);
+    return { sel: { ...sel, nudge: sel.nudge.filter((m) => !had.some((h) => h.studentId === m.studentId)) }, fine: [], had };
+  }
   const named = new Map<string, string>();
   for (const name of a.students) {
     const f = findStudent(ctx, a.classId, name);
-    if (!f.ok) return { sel: select(ctx, [], shadow), fine: [], unclear: f.result };
+    if (!f.ok) return { sel: select(ctx, [], shadow), fine: [], had: [], unclear: f.result };
     named.set(f.student.id, f.student.name);
   }
-  return { sel: select(ctx, missing.filter((m) => named.has(m.studentId)), shadow), fine: [...named].filter(([id]) => !missing.some((m) => m.studentId === id)).map(([, name]) => name) };
+  const sel = select(ctx, missing.filter((m) => named.has(m.studentId)), shadow);
+  return { sel, had: hadToday(sel.nudge), fine: [...named].filter(([id]) => !missing.some((m) => m.studentId === id)).map(([, name]) => name) };
 }
 
 /** The question before it goes, with the very students who get it; undefined when nobody does. */
 function remindQuestion(ctx: Ctx, a: RemindArgs): Bi | undefined {
   const now = ctx.clock.now();
-  const { sel, fine, unclear } = pick(ctx, a, now, false);
+  const { sel, fine, had, unclear } = pick(ctx, a, now, false);
   if (unclear !== undefined || sel.nudge.length === 0) return undefined;
   if (a.students.length === 0 && classReminderOf(ctx, a.classId, reminderDay(ctx, now), false)) return undefined;
   const what: Bi = a.kind ? { vi: `nộp ${KIND_NAMES[a.kind].vi}`, en: `to hand in ${KIND_NAMES[a.kind].en}` } : { vi: "nộp bài còn thiếu", en: "about the missing homework" };
   const at = familySendAt(ctx, now);
+  const week = openWeekAt(now, ctx.pack.submissions.weekTimes(a.classId));
+  const unsure = sel.nudge.filter((m) => !sawWeek(ctx.pack, a.classId, week, m.studentId));
+  const whom: Bi = unsure.length === sel.nudge.length ? { vi: "các bạn", en: "they" } : { vi: names(unsure), en: names(unsure) };
   const not = (list: string[], vi: string, en: string): Bi[] => (list.length > 0 ? [{ vi: ` ${list.join(", ")} ${vi}.`, en: ` ${list.join(", ")} ${en}.` }] : []);
   const rest = [
     ...not(sel.noGroup.map((m) => m.name), "cũng thiếu mà {{me}} chưa nhắn được vì chưa có nhóm riêng hoặc nhóm đang tắt", "also missing it, but I have no private group to write in"),
     ...not(sel.paused.map((m) => m.name), "đang tạm dừng nhắc nên {{me}} bỏ qua", "paused, so left out"),
     ...not(fine, "thì {{me}} không thấy thiếu", "not missing it as far as I see"),
+    ...(a.students.length > 0 ? not(had.map((m) => `${m.name} (${hhmm(m.at)})`), "hôm nay {{me}} nhắc rồi, thêm lần này là lần thứ hai", "had a reminder today already, this would be the second") : not(had.map((m) => m.name), "hôm nay {{me}} nhắc rồi nên {{me}} bỏ qua", "had a reminder today already, so left out")),
+    ...(unsure.length === 0 ? [] : [{ vi: ` {{Me}} mới vào giữa tuần này nên chưa biết ${whom.vi} đã nộp gì trước đó, {{me}} chỉ nhắn “em còn bài nào chưa nộp thì gửi”.`, en: ` I came in the middle of this week and cannot know what ${whom.en} handed in before, so I ask for what is still open instead of saying it is missing.` }]),
   ];
   return {
     vi: `{{Me}} nhắn nhóm riêng của ${names(sel.nudge)} (lớp ${a.classId}) nhắc ${what.vi}${at ? ` lúc ${whenOf(at)}` : ""} nhé ạ?${rest.map((x) => x.vi).join("")}`,
@@ -223,8 +241,15 @@ async function remindRun(actx: ActionCtx, a: RemindArgs): Promise<ActionResult> 
   if (done) {
     return notDone({ vi: `{{Me}} nhắc lớp ${a.classId} lúc ${hhmm(done.at)} rồi ạ (mỗi lớp một lần một ngày).`, en: `I reminded ${a.classId} at ${hhmm(done.at)} already (once per class per day).` }, { why: "hôm nay đã nhắc lớp này rồi", keep: false, facts: { at: hhmm(done.at) } });
   }
-  const { sel, unclear } = pick(ctx, a, now, shadow);
+  const { sel, had, unclear } = pick(ctx, a, now, shadow);
   if (unclear !== undefined) return unclear;
+  const last = had.map((m) => m.at).sort((x, y) => x.getTime() - y.getTime()).at(-1);
+  if (sel.nudge.length === 0 && last !== undefined) {
+    return notDone(
+      { vi: `{{Me}} nhắc các bạn lớp ${a.classId} còn thiếu bài lúc ${hhmm(last)} hôm nay rồi ạ (mỗi bạn một tin một ngày).`, en: `I reminded the students of ${a.classId} with work missing at ${hhmm(last)} today already (one message a day for each).` },
+      { why: "hôm nay các bạn còn thiếu bài đều đã được nhắc rồi", keep: false, facts: { at: hhmm(last), students: had.map((m) => m.name) } },
+    );
+  }
   if (sel.nudge.length === 0) {
     const skipped = [...sel.paused, ...sel.noGroup];
     const left: Bi = skipped.length === 0 ? { vi: "", en: "" } : { vi: ` (còn ${names(skipped)} đang tạm dừng nhắc, hoặc nhóm riêng chưa rõ, đã tắt)`, en: ` (${names(skipped)} paused, or with a private group unclear or switched off)` };
@@ -233,6 +258,13 @@ async function remindRun(actx: ActionCtx, a: RemindArgs): Promise<ActionResult> 
     if (roster === 0 || !work) {
       const lack: Bi = roster === 0 ? { vi: "danh sách học viên", en: "student list" } : { vi: "bài nào được giao tuần này", en: "homework set this week" };
       return notDone({ vi: `Lớp ${a.classId} {{me}} chưa có ${lack.vi} nên chưa biết nhắc ai ạ.`, en: `I have no ${lack.en} for ${a.classId}, so I do not know whom to remind.` }, { why: `lớp chưa có ${lack.vi}`, need: roster === 0 ? "danh sách học viên của lớp" : "bài giao trong tuần" });
+    }
+    if (sel.paused.length === 0 && sel.noGroup.length > 0) {
+      const who = names(sel.noGroup);
+      return notDone(
+        { vi: `{{Me}} chưa nhắc được ${who} (lớp ${a.classId}): {{me}} chưa ở nhóm riêng của các bạn, hoặc nhóm đang tắt. Thầy cô thêm {{me}} vào nhóm riêng của từng bạn là {{me}} nhắc được ạ.`, en: `I could not remind ${who} (${a.classId}): I am not in their private groups, or those are switched off. Once I am added to them I can.` },
+        { why: "em chưa ở nhóm riêng nào của các bạn còn thiếu bài", need: "thầy cô thêm em vào nhóm riêng của từng bạn (nhóm mới do thầy cô lập, em không tự lập được)", keep: false },
+      );
     }
     return biMessage({
       vi: `Lớp ${a.classId} không có bạn nào cần nhắc${a.kind ? ` về ${KIND_NAMES[a.kind].vi}` : ""}${left.vi}, nên {{me}} chưa nhắn gì.`,

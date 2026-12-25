@@ -38,7 +38,7 @@ const stores = (t: TestBot) => {
   return {
     classes,
     calendar: new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} }),
-    students: new StudentStore(db, t.clock),
+    students: new StudentStore(db, { now: () => vnDate(2026, 9, 7, 8, 0) }), // known since the course began
     weeks: new WeekStore({ db, clock: t.clock, emit: () => {} }),
     subs: new SubmissionStore({ db, clock: t.clock, emit: () => {} }),
     scores: new ScoreStore({ db, clock: t.clock, emit: () => {} }),

@@ -53,4 +53,19 @@ CREATE TABLE f_submissions_book_questions (
 CREATE INDEX f_submissions_book_questions_thread ON f_submissions_book_questions (thread_id, state, asked_at);
 `,
   },
+  {
+    owner: "submissions",
+    id: "003_read_back",
+    sql: `
+-- A child's group whose messages of this week are read again from Zalo, in the week he took the class on or joined the group: once, at most three tries.
+CREATE TABLE f_submissions_read_back (
+  thread_id TEXT NOT NULL,
+  iso_week  TEXT NOT NULL,
+  tries     INTEGER NOT NULL,
+  at        TEXT NOT NULL,
+  done      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (thread_id, iso_week)
+);
+`,
+  },
 ];

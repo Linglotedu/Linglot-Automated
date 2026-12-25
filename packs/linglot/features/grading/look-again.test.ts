@@ -41,7 +41,7 @@ describe("the closer look", () => {
   }, 60_000);
 
   it("knows the choice a line is meant for that runs under the word beside it, and asks where a word more would make the answer right", async () => {
-    w = await markingBot({ noKey: true });
+    w = await markingBot({ noKey: true, answers: true });
     const [been, gone, whole] = ["been", "gone", "have you ever been"];
     addKey(w, 24, KEY_24.map((k, i) => (i < 5 ? { ...k, answers: [i % 2 === 0 ? been : gone] } : i === 5 ? { ...k, answers: [whole] } : k)));
     w.t.ai

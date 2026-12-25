@@ -174,6 +174,17 @@ describe("how to work", () => {
     expect(read[1]).toBe(`TOLD: nhắc bài lúc 20h, trừ hôm lớp thi\nSETTING: Từ giờ, lớp ${CLASS}: ${label}: 20:00`);
   });
 
+  it("told to answer the families of one class he does so there, until he is told to stop, and the other classes stay as they were", async () => {
+    const t = await start();
+    const answers = (classId: string): unknown => t.bot.services.settings.effective<{ answers: boolean }>("qa", classId).answers;
+    expect([answers(CLASS), answers(OTHER)]).toEqual([false, false]);
+    await run(t, BQL, "notebook.adjust", { text: `lớp ${CLASS} phụ huynh hỏi gì em trả lời luôn nhé`, classId: CLASS, setting: "answer-families", value: "on" });
+    expect([answers(CLASS), answers(OTHER)]).toEqual([true, false]);
+    const said = await run(t, BQL, "notebook.adjust", { text: `lớp ${CLASS} chỉ nhắc bài và thả like, phụ huynh hỏi gì để giáo viên trả lời`, classId: CLASS, setting: "answer-families", value: "off" });
+    expect(said.messageVi).toContain("tắt");
+    expect([answers(CLASS), answers(OTHER)]).toEqual([false, false]);
+  });
+
   it("the management's word stands over a teacher's, and undoing the newer one brings the older back", async () => {
     const t = await start();
     await run(t, TA, "notebook.adjust", { text: "nhắc bài lúc 18h", classId: CLASS, setting: "homework-reminder-time", value: "18:00" });
@@ -214,6 +225,18 @@ describe("how to work", () => {
     await t.bot.services.commands.run({ action: "notebook.apply", args: { id: (wish.result?.data as { reportId: number }).reportId, text: "Khen học viên bằng tiếng Anh, một câu", nonce: "apply" }, requester: { kind: "admin-page" }, reason: "test" });
     expect(book.rulesForFamilyText()).toEqual(["Khen học viên bằng tiếng Anh, một câu"]);
     expect(book.openNotes().map((x) => x.kind)).toEqual(["wrong-answer"]);
+  });
+
+  it("told to start or pause in a class he writes nothing down: he is sent to the tool that does it", async () => {
+    const t = await start();
+    t.ai.reply((i) => (i.text ?? "").startsWith("TOLD: Bắt đầu"), "start").reply((i) => (i.text ?? "").startsWith("TOLD: Viết ngắn"), "other");
+    const tell = async (who: string, text: string) => (await run(t, who, "notebook.adjust", { text, classId: CLASS })).result?.data;
+    expect(await tell(BQL, "Bắt đầu làm việc ở lớp B1.9")).toMatchObject({ ok: false, need: "gọi luôn vinh.start" });
+    expect((await run(t, BQL, "notebook.learn", { misunderstood: "chưa làm ở lớp B1.9", meant: "Bắt đầu làm việc ở lớp B1.9" })).result?.data).toMatchObject({ ok: false, need: "gọi luôn vinh.start" });
+    expect(book.openNotes()).toEqual([]);
+    expect(await tell(BQL, "Viết ngắn thôi ở lớp B1.9")).toMatchObject({ ok: true, applied: false });
+    // Not a teacher's to decide: hers waits on the list as before.
+    expect(await tell(GV, "Bắt đầu làm việc ở lớp B1.9")).toMatchObject({ ok: true, applied: false });
   });
 
   it("a forbidden change is not made, whoever asks, and becomes a note", async () => {

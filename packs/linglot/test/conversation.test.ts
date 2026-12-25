@@ -135,6 +135,34 @@ describe("the conversation loop", () => {
     expect(textsTo(t, CONTROL)).toEqual(["Ảnh này em không mở được, cô gửi lại giúp em ạ."]);
   });
 
+  it("says that he started and nothing did it: the tool he had not seen is handed to him with his words", async () => {
+    const t = await start();
+    t.ai.doubts = (x) => /em bắt đầu với lớp/u.test(x.split("ANSWER:")[1] ?? "");
+    const seen: boolean[] = [];
+    t.ai.reply(hears(/bat dau voi lop/), (i: AiInput & { tools?: { name: string }[] }) => {
+      seen.push(i.tools?.some((x) => x.name === "vinh.start") === true);
+      return seen.at(-1) === true ? { tools: [{ action: "vinh.start", args: { classes: ["B1.9"] } }] } : { reply: "Dạ em bắt đầu với lớp B1.9 ạ!" };
+    });
+    await t.say(CONTROL, BQL, "Vinh bắt đầu với lớp B1.9");
+    await t.flush();
+    expect(seen).toEqual([false, true]);
+    expect(textsTo(t, CONTROL).at(-1)).toContain("bắt đầu làm thật cho riêng lớp B1.9 nhé");
+  });
+
+  it("promises it, and told that nothing was done only says that he heard it: then he has to call a tool", async () => {
+    const t = await start();
+    t.ai.doubts = (x) => (/em biết rồi/u.test(x.split("ANSWER:")[1] ?? "") ? "noted" : /em bắt đầu ngay/u.test(x.split("ANSWER:")[1] ?? ""));
+    const must: boolean[] = [];
+    t.ai.reply(hears(/bat dau voi lop/), (i: AiInput & { mustCall?: boolean }) => {
+      must.push(i.mustCall === true);
+      return must.at(-1) === true ? { tools: [{ action: "vinh.start", args: { classes: ["B1.9"] } }] } : { reply: must.length === 1 ? "Dạ em bắt đầu ngay ạ!" : "Dạ em biết rồi ạ." };
+    });
+    await t.say(CONTROL, BQL, "Vinh bắt đầu với lớp B1.9");
+    await t.flush();
+    expect(must).toEqual([false, false, true]);
+    expect(textsTo(t, CONTROL).at(-1)).toContain("bắt đầu làm thật cho riêng lớp B1.9 nhé");
+  });
+
   it("does what he says he did: an answer that claims something nobody did goes back to him, once", async () => {
     const t = await start();
     const read: string[] = [];
@@ -142,22 +170,22 @@ describe("the conversation loop", () => {
     const rule = { text: "Bài đã chấm chỉ gửi vào nhóm giáo viên" };
     t.ai.reply(hears(/chi gui nhom giao vien/), (i: AiInput) => {
       if (resultsOf(i).length > 0) return { reply: "Dạ em ghi lại để anh Trí duyệt rồi ạ." };
-      return (i.text ?? "").includes("chưa công cụ nào làm việc đó") ? { tools: [{ action: "notebook.adjust", args: rule }] } : { reply: "Dạ em ghi nhận rồi ạ!" };
+      return (i.text ?? "").includes("chưa công cụ nào làm") ? { tools: [{ action: "notebook.adjust", args: rule }] } : { reply: "Dạ em ghi nhận rồi ạ!" };
     });
     await t.say(CONTROL, BQL, "Vinh ơi kết quả chỉ gửi nhóm giáo viên thôi nhé");
     await t.flush();
     expect(textsTo(t, CONTROL)).toEqual(["Dạ em ghi lại để anh Trí duyệt rồi ạ."]);
     expect(count(t, "SELECT count(*) AS n FROM f_notebook_notes")).toBe(1);
-    // What the tool wrote down stands: the second answer is not questioned.
-    expect(read).toEqual([expect.stringMatching(/^KNOWN:\n.+\n\nCHAT:.*RESULTS:\n\(no tool was used\)/su) as string]);
+    // Written down is not done: the second answer is read against what the tool said.
+    expect(read).toEqual([expect.stringMatching(/^KNOWN:\n.+\n\nCHAT:.*RESULTS:\n\(no tool was used\)/su) as string, expect.stringMatching(/RESULTS:\nnotebook\.adjust \(done\): .*không tự đổi/su) as string]);
 
-    // He only looked, and says he did it; asked again he says so once more: it goes out rather than round in circles.
+    // He only looked, and says he did it; asked again, and then for a tool, he still says so: it goes out rather than round in circles.
     t.ai.reply(hears(/nhac cac ban chua/), calls("control.sentToday", {}, "Dạ em ghi nhận rồi, em nhắc rồi ạ."));
     await t.say(CONTROL, BQL, "Vinh nhắc các bạn chưa");
     await t.flush();
     expect(textsTo(t, CONTROL).at(-1)).toBe("Dạ em ghi nhận rồi, em nhắc rồi ạ.");
-    expect(read).toHaveLength(3);
-    expect(read[1]).toMatch(/RESULTS:\ncontrol\.sentToday \(done\)/u);
+    expect(read).toHaveLength(5);
+    expect(read[2]).toMatch(/RESULTS:\ncontrol\.sentToday \(done\)/u);
     expect(count(t, "SELECT count(*) AS n FROM f_notebook_notes")).toBe(1);
 
     // Asked again he still only says that he wrote it down: then it is written down, once.
@@ -173,7 +201,7 @@ describe("the conversation loop", () => {
     t.ai.reply((i) => (i.text ?? "").startsWith("TOLD:"), { fits: true, left: "trừ hôm lớp thi" });
     const eight = { text: "Nhắc bài lúc 20h, trừ hôm lớp thi", setting: "homework-reminder-time", value: "20:00" };
     t.ai.reply(hears(/nhac bai luc 20h/), (i: AiInput) => {
-      if ((i.text ?? "").includes("chưa công cụ nào làm việc đó")) return { reply: "Dạ được ạ, riêng hôm lớp thi thì em chưa làm được." };
+      if ((i.text ?? "").includes("chưa công cụ nào làm")) return { reply: "Dạ được ạ, riêng hôm lớp thi thì em chưa làm được." };
       return resultsOf(i).length > 0 ? { reply: "Dạ, hôm lớp thi em không nhắc ạ." } : { tools: [{ action: "notebook.adjust", args: eight }] };
     });
     await t.say(CONTROL, BQL, "Vinh, từ giờ nhắc bài lúc 20h, trừ hôm lớp thi nhé");
@@ -357,6 +385,28 @@ describe("a teaching assistant who asks and keeps his word", () => {
     expect(textsTo(t, "g-teachers")).toEqual(["Em nhắc bài và nhắc lịch học cho lớp mình cô ạ."]);
   });
 
+  it("reads the line that comes right after his own in a teachers' group, untagged and an hour later; their talk after it is theirs", async () => {
+    const t = await start();
+    const d = t.bot.services.directory;
+    d.grantRole("gv-mai", "gv", { classId: "B1.1" });
+    d.upsertGroup({ zaloId: "g-teachers", name: "GV B1.1", memberCount: 3 });
+    d.classifyGroup("g-teachers", { kind: "teachers", classId: "B1.1", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    const read = (text: string): boolean => t.ai.calls.some((c) => isTurn(c.input) && messageOf(c.input) === text);
+    await t.say("g-teachers", "gv-mai", "tối nay cô bận nhé mọi người"); // before he said anything: not his
+    t.bot.services.outbox.enqueue({ threadId: "g-teachers", threadKind: "group", text: "Thầy cô ơi, gia đình bạn Minh hỏi bạn còn thiếu bài nào ạ." }, { priority: 1, idempotencyKey: "asks", feature: "core-pipeline", correlationId: "asks" });
+    await t.flush();
+    await t.run(60 * 60_000);
+    t.ai.reply(hears(/tu ra soat/), calls("class.open", { classId: "B1.1" }, "Dạ lớp mình tuần này chưa có bài nào được giao ạ.")).reply(hears(/chi oi/), silent);
+    await t.say("g-teachers", BQL, "em tự rà soát thiếu gì báo cho nhóm học sinh");
+    await t.flush();
+    await t.run(20 * 60_000);
+    await t.say("g-teachers", "gv-mai", "chị ơi mai họp mấy giờ"); // after his answer: read, and left alone
+    await t.say("g-teachers", BQL, "9h em nhé");
+    await t.flush();
+    expect(["tối nay cô bận nhé mọi người", "em tự rà soát thiếu gì báo cho nhóm học sinh", "chị ơi mai họp mấy giờ", "9h em nhé"].map(read)).toEqual([false, true, true, false]);
+    expect(textsTo(t, "g-teachers")).toHaveLength(2);
+  });
+
   it("reads what he waits on and what he was told, and takes an untagged answer to his question", async () => {
     const t = await withNotebook(["Lớp B1.1 học mấy giờ?"], ["Tin cho lớp B1.1 chỉ viết một câu."]);
     t.ai.reply(hears(/^20h em nhe/), says("Vâng, em nhận giờ học rồi cô."));
@@ -419,6 +469,17 @@ describe("commands that change something", () => {
     await t.say(CONTROL, BQL2, "@Linglot trien khai lun e", TAG);
     await t.run(10 * 60_000);
     expect(textsTo(t, MAIN)).toEqual([BODY]);
+
+    // Right after his question no tag is needed; put on another message, the same words are about that one.
+    t.ai.agrees = (heard) => (heard.includes("MESSAGE:\nCứ thế mà làm") ? "" : undefined);
+    t.ai.reply(hears(/cu the ma lam/), silent);
+    const other = { quote: { msgId: "m-x", senderId: "gv-mai", senderName: "Mai", text: "Tối nay em đổi phòng Zoom nhé cô", attachments: [] } };
+    for (const [opts, sent] of [[other, 1], [{}, 2]] as const) {
+      await t.say(CONTROL, BQL, REQUEST);
+      await t.say(CONTROL, BQL2, "Cứ thế mà làm em nhé", opts);
+      await t.run(10 * 60_000);
+      expect(textsTo(t, MAIN)).toHaveLength(sent);
+    }
 
     const { commands, directory, db } = t.bot.services;
     directory.grantRole("gv-mai", "gv", { classId: "B1.1" });
@@ -763,6 +824,32 @@ describe("when he speaks", () => {
     expect(textsTo(t, "test")).toHaveLength(2);
   });
 
+  it("goes on with whoever just had his answer, and leaves the line in which they call somebody else", async () => {
+    const t = await start();
+    t.ai.reply(hears(/hoc thu may/), says("Dạ lớp B1.1 học thứ 3 ạ.")).reply(hears(/chi mai oi/), silent).reply(hears(/con b1\.2/), says("Dạ B1.2 học thứ 5 ạ."));
+    await t.say(CONTROL, BQL, "@Linglot lớp B1.1 học thứ mấy", TAG);
+    await t.say(CONTROL, BQL, "chị Mai ơi chiều nay mấy giờ họp ạ");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ lớp B1.1 học thứ 3 ạ."]);
+    await t.say(CONTROL, BQL, "thế còn B1.2?");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ lớp B1.1 học thứ 3 ạ.", "Dạ B1.2 học thứ 5 ạ."]);
+    expect(t.ai.calls.filter((c) => isTurn(c.input)).slice(1).every((c) => (c.input.text ?? "").includes("Người này đang nói chuyện với em"))).toBe(true);
+  });
+
+  it("never sends a note to himself: an answer that names one of his tools is written once more, else said in the tools' own words", async () => {
+    const t = await start();
+    const NOTE = "Drafting response: tool calls tried: class.open (done). Dạ lớp B1.1 học thứ 3 ạ.";
+    let n = 0;
+    t.ai.reply(hears(/hoc thu may/), () => (n++ === 0 ? { reply: NOTE } : { reply: "Dạ lớp B1.1 học thứ 3 ạ." })).reply(hears(/hoc may gio/), says(NOTE));
+    await t.say(CONTROL, BQL, "@Linglot lớp B1.1 học thứ mấy", TAG);
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ lớp B1.1 học thứ 3 ạ."]);
+    await t.say(CONTROL, BQL, "@Linglot lớp B1.1 học mấy giờ", TAG);
+    await t.flush();
+    expect(textsTo(t, CONTROL).join()).not.toContain("class.open");
+  });
+
   it("answers his name alone, and what follows it", async () => {
     const t = await start();
     t.ai.reply(() => true, says("Dạ em đây cô."));
@@ -906,7 +993,7 @@ describe("families", () => {
   const PG = "g-pg-b2-2-hien";
   const PARENT = "me-hien";
   async function family(settings: Record<string, unknown> = {}, mode: "auto" | "shadow" = "auto"): Promise<{ t: TestBot; alerts: string[] }> {
-    const t = await start(settings);
+    const t = await start({ "qa.answers": true, ...settings });
     // What he says to families goes out once that feature runs; before the start it is only drafted.
     t.bot.services.modes.set("family-qa", mode, { kind: "admin-page" }, "test");
     const d = t.bot.services.directory;

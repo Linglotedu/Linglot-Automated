@@ -54,7 +54,7 @@ export const nudges = defineFeature({
       "kinds.workbook": KIND_FIELD("Workbook", "Workbook"),
       "kinds.k12": KIND_FIELD("TAK12", "TAK12"),
       "kinds.shadowing": KIND_FIELD("Shadowing", "Shadowing"),
-      "kinds.summary": KIND_FIELD("Tóm tắt", "Summary"),
+      "kinds.summary": KIND_FIELD("Bài viết", "Writing"),
       "kinds.notebook": KIND_FIELD("Vở ghi", "Notebook"),
       "kinds.workbook_fix": KIND_FIELD("vở chữa Workbook", "Workbook corrections"),
       "kinds.writing_fix": KIND_FIELD("vở chữa bài viết", "writing corrections"),

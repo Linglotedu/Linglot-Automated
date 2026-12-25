@@ -5,7 +5,7 @@ import type { LinglotServices } from "../services.js";
 import { addDays, vnDay } from "./calendar.js";
 import type { ImportSource } from "./imports.js";
 import { k12Level, type Score } from "./scores.js";
-import { BOOK_KINDS, missingFor, SITE_KINDS } from "./submissions.js";
+import { BOOK_KINDS, missingFor, sawWeek, SITE_KINDS } from "./submissions.js";
 import { mondayOfIsoWeek } from "./weeks.js";
 
 /*
@@ -263,8 +263,10 @@ export function buildTable(
     const mine = counted.filter((s) => !unseen.includes(s));
     /** On a site nothing is seen to arrive: only the whole result list says that something was not done. */
     const known = !SITE_KINDS.includes(kind) || p.imports.isComplete(classId, week, sourceOf(kind));
+    /** Work he did not receive in a week he saw only a part of: it may have been handed in before he came. */
+    const unsure = !SITE_KINDS.includes(kind) && !sawWeek(p, classId, week, st.id);
     const file = o.file?.cells.get(st.id)?.[kind];
-    const found = markOf(kind, mine, known && lost.length > 0 ? lost.length : undefined);
+    const found = markOf(kind, mine, known && !unsure && lost.length > 0 ? lost.length : undefined);
     const name = STAT_NAMES[kind];
     if (file && !(found && ["missing", "handed", "partial"].includes(file.state))) {
       if (file.hidden === true) notes.push({ vi: `${name.vi} của ${st.name} trong file ghi “${file.raw}”; {{me}} chưa hiểu nên bảng gửi lớp để “–”.`, en: `${st.name}'s ${name.en} in the file says “${file.raw}”, which I did not understand; the table for the class shows “–”.` });
@@ -292,7 +294,7 @@ export function buildTable(
     }
     if (p.families.pausedUntil(st.id) !== undefined || (lost.length > 0 && lost.every((i) => i.extended && vnDay(i.dueAt) > sunday))) return { state: "excused", text: "–" };
     // Not due yet on a Friday.
-    if (lost.length === 0) return { state: "waiting", text: "" };
+    if (lost.length === 0 || unsure) return { state: "waiting", text: "" };
     if (!known) return { state: "waiting", text: "", owner: sourceOf(kind) };
     // "Em nộp rồi" about writing, and the page shows no mark: the teacher has not marked it.
     if (kind === "summary" && claims.some((c) => c.studentId === st.id && c.kind === "summary")) return { state: "handed", text: "Đã nộp", owner: "teacher" };

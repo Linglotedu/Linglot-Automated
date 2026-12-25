@@ -66,10 +66,11 @@ function dateOfSession(ctx: Ctx, classId: string, cycle: number, n: number): str
   let left = (cycle - last.cycle) * lengthOf(ctx, classId) + n - last.n;
   if (left <= 0) return undefined;
   const breaks = ctx.pack.classes.breaksOf(classId);
+  const slotsOn = ctx.pack.classes.slotsBy(classId);
   for (let i = 1; i <= AHEAD_DAYS; i++) {
     const day = addDays(last.date, i);
     if (breaks.some((b) => b.from <= day && day <= b.to)) continue;
-    left -= ctx.pack.classes.slotsOn(classId, day).filter((s) => s.weekday === weekdayOf(day)).length;
+    left -= slotsOn(day).length;
     if (left <= 0) return day;
   }
   return undefined;

@@ -354,15 +354,29 @@ export type MissingItem = { assignment: Assignment; dueAt: Date; extended: boole
 /** One student's work without a result: `items` nothing is known of, `claimed` the student says is done and no list has shown otherwise. */
 export type Missing = { studentId: string; name: string; items: MissingItem[]; claimed: MissingItem[] };
 
+/** A week counts as seen whole when he had the class's list, and read the student's group, by the end of its second day. */
+const KNOWN_WITHIN_DAYS = 2;
+
+/**
+ * Whether he saw all that this class, or this student of it, handed in for that week. In the week he takes a class on or joins a family's
+ * group, work may have come before he could see it: then he asks whether something is still to be handed in, tells nobody that it is
+ * missing, and takes the student's word for it.
+ */
+export function sawWeek(p: Pick<LinglotServices, "students"> & { families: Pick<LinglotServices["families"], "readSince"> }, classId: string, week: string, studentId?: string): boolean {
+  const from = addDays(mondayOfIsoWeek(week), KNOWN_WITHIN_DAYS);
+  return [p.students.knownSince(classId), studentId === undefined ? undefined : p.families.readSince(studentId)].every((since) => since === undefined || vnDay(since) < from);
+}
+
 type MissingStores = Pick<LinglotServices, "weeks" | "students" | "submissions" | "scores" | "claims" | "imports">;
 
 /**
  * Per active student of the class, the week's work that nothing was received for by `at`: no submission that counts, no
  * score. Only work due up to the day of `at`, so Saturday's is not missing on a Friday; `upcoming` takes the whole week.
- * Work that came after the week closed stays missing. Students with nothing missing and nothing claimed are left out.
+ * Work that came after the week closed stays missing. Students with nothing missing and nothing claimed are left out, and so is what was
+ * due before a student joined the class. For a week he did not see whole (`sawWeek`), "missing" is only what he has not received.
  *
- * "Em nộp rồi" about work on a site moves it to `claimed`, until that site's whole result list, sent after the claim,
- * does not show it: then it is missing again.
+ * "Em nộp rồi", once written down (`homework.claim` decides which words are), moves the work to `claimed`; work on a site only until that
+ * site's whole result list, sent after the claim, does not show it: then it is missing again.
  */
 export function missingFor(p: MissingStores, classId: string, week: string, at: Date, o: { upcoming?: boolean; studentId?: string } = {}): Missing[] {
   const set = p.weeks.assignments(classId, week);
@@ -376,6 +390,7 @@ export function missingFor(p: MissingStores, classId: string, week: string, at: 
     const i = p.imports.of(classId, week, kind === "k12" ? "k12" : "web");
     return i?.complete === true && i.at.getTime() <= t ? i.at : undefined;
   };
+  const joined = new Map(p.students.joinedSince(classId, new Date(0)).map((s) => [s.id, vnDay(s.joinedAt)]));
   const out: Missing[] = [];
   for (const st of p.students.list(classId)) {
     if (o.studentId !== undefined && st.id !== o.studentId) continue;
@@ -385,6 +400,7 @@ export function missingFor(p: MissingStores, classId: string, week: string, at: 
       const ext = p.submissions.extensionOf(st.id, a.id);
       const item: MissingItem = { assignment: a, dueAt: ext?.dueAt ?? a.dueAt, extended: ext !== undefined };
       if (o.upcoming !== true && vnDay(item.dueAt) > today) continue;
+      if (vnDay(item.dueAt) < (joined.get(st.id) ?? "")) continue;
       const mine = all.filter((s) => s.studentId === st.id && s.assignmentId === a.id);
       if (mine.some((s) => !s.closed)) continue;
       // The mark Vinh gave work that came too late does not make it done; a person's mark does.
@@ -394,8 +410,9 @@ export function missingFor(p: MissingStores, classId: string, week: string, at: 
           (mine.length === 0 || (s.source !== "bot" && s.source !== "screenshot")),
       );
       if (scored) continue;
-      const said = SITE_KINDS.includes(a.kind) ? claims.filter((c) => c.studentId === st.id && c.kind === a.kind && c.day === vnDay(a.dueAt)).at(-1) : undefined;
-      const list = said === undefined ? undefined : listOf(a.kind);
+      const site = SITE_KINDS.includes(a.kind);
+      const said = claims.filter((c) => c.studentId === st.id && c.kind === a.kind && c.day === vnDay(a.dueAt)).at(-1);
+      const list = said !== undefined && site ? listOf(a.kind) : undefined;
       (said !== undefined && (list === undefined || list.getTime() <= said.at.getTime()) ? claimed : items).push(item);
     }
     const byDue = (x: MissingItem, y: MissingItem): number => x.dueAt.getTime() - y.dueAt.getTime();

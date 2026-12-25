@@ -8,7 +8,7 @@ Quy định: BS-1 (Workbook), Điều 11.3, 14.3.
 ## Khi nào chạy
 
 - 30 phút sau việc cuối (ảnh, đáp án, câu em trả lời): gửi nhóm giáo viên, ghi điểm. Mỗi em một tin; lời nhờ chuyển bài chỉ có ở tin đầu trong 12 giờ.
-- Chữ không đọc được: hỏi em (tối đa 3 câu, chỉ câu mà em trả lời là biết đúng hay sai) hoặc nhờ chụp lại; 12 giờ không trả lời thì để dấu **?**, không tính.
+- Chữ không đọc được: để dấu **?**, không tính. Trang không đọc được: xem [ảnh mờ](submissions.md#lưu-ý). Bài em gửi từ trước khi Vinh vào nhóm riêng của em: để thầy cô, Vinh không tự chấm. Lớp được bật trả lời gia đình (`qa.answers`): hỏi em trước (tối đa 3 câu, chỉ câu mà em trả lời là biết đúng hay sai), chờ 12 giờ.
 - Sau 2 giờ chưa thấy thầy cô gửi vào nhóm riêng: nhắc một lần (22:30–07:00 không nhắc và không tính giờ).
 
 ## Lệnh
@@ -34,7 +34,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 - Bài chấm hiện ở nơi được nhờ. Vào nhóm của gia đình khi được bảo gửi (một câu là đủ, nhiều bạn một lần cũng được), hoặc khi nhờ ngay trong nhóm của chính em đó. Hỏi “trả bài chưa” thì Vinh trả lời, không gửi. Bài đã gửi rồi thì gửi nữa khi nghe “gửi lại”.
 - “Cho xem lại bài của Minh” thì Vinh đưa đúng bản đã chấm, không ra điểm khác. “Chấm lại”, “đọc lại bài” thì Vinh đọc lại ảnh, vài phút sau bản mới vào nhóm giáo viên, điểm có thể khác; chưa xong thì Vinh nói là chưa xong. Bài đã trả cho học viên thì không chấm lại nữa, chỉ sửa từng câu.
 - Một trang gửi thành hai ảnh vẫn là một trang: câu nào cũng chỉ tính một lần. Một ảnh chụp hai trang mở đôi thì chỉ đọc một lượt.
-- Điểm và tên viết trên tờ giấy, không viết ra mặt bàn quanh tờ giấy.
+- Điểm và tên viết trên tờ giấy, không viết ra mặt bàn quanh tờ giấy. Vinh không viết nhận xét dưới bài: thầy cô tự viết, hoặc nhắn “nhận xét của Minh: …” để Vinh ghi vào.
 - Hết ngân sách AI chấm bài: bài chờ, báo ban quản lý.
 - AI lỗi khi thầy cô gửi ảnh vào nhóm riêng: coi mọi bài đang chờ của em là đã chuyển.
 - Bài gửi lúc tính năng tắt không được chấm bù.
@@ -50,5 +50,5 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 | `childAnswerHours` | 12 | Giờ chờ em trả lời |
 | `unsureBelow` | 0.8 | Đọc chắc dưới mức này thì hỏi |
 | `strictSpelling` | true | Đúng chính tả tuyệt đối |
-| `commentVoice` | persona | Giọng nhận xét: Vinh hay `teacher` |
+| `commentVoice` | none | Nhận xét dưới bài: `none` thầy cô tự viết, `persona` Vinh viết, `teacher` Vinh viết giọng giáo viên |
 | `maxPdfPages` | 10 | Trang tối đa của một PDF |

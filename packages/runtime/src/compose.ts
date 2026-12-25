@@ -6,7 +6,7 @@ import {
   Alerts, Archive, Asks, Broadcasts, CatchUp, CommandBus, ConnectionLog, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, MediaStore, migrate, MigrationError, ModeRegistry, Limiter, classOpen, startReach, startState,
   openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, ActionNames, IntentLog, Conversation, capabilitySheet, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
-  TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, FROM_DASHBOARD, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
+  TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, FROM_DASHBOARD, langOf, type OutboxSettings, type QaSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type SignInState, type MachineConfig, type MaintenanceSettings, type Mode, type OutgoingMessage, type PackDef, type Platform, type SentRef
@@ -215,6 +215,14 @@ const NETWORK_DOWN = new Set<string>([CHANNEL_REASONS.offline, CHANNEL_REASONS.r
 const DOWN_ALERT_AFTER_MS = 20 * 60_000;
 const AI_KEY_NAMES = KNOWN_SECRET_NAMES.filter((n) => n.startsWith("AI_"));
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** What he may say of himself in families' groups: the centre may leave the answers there to the teachers, in every class or in some. */
+function familyAnswers(settings: SettingsRegistry, classes: readonly string[]): string[] {
+  const on = (classId?: string): boolean => settings.effective<QaSettings>("qa", classId).answers;
+  const others = classes.filter((c) => on(c) !== on());
+  if (on()) return others.length > 0 ? [`Ở nhóm riêng của lớp ${others.join(", ")} em chỉ gửi và thả like, không trả lời: thầy cô trả lời.`] : [];
+  return [`Ở nhóm riêng em chỉ gửi (nhắc bài, báo vắng, thống kê, lời thầy cô nhờ) và thả like, KHÔNG trả lời ai ở đó: thầy cô trả lời. Họ báo nghỉ hay đã nộp bài thì em vẫn ghi lại, cần thì báo nhóm giáo viên.${others.length > 0 ? ` Riêng lớp ${others.join(", ")} thì em có trả lời.` : ""}`];
+}
 
 /**
  * Wires every package into one bot (boot order in compose-notes.md). Refuses (`BotRefusedError`) when the data folder
@@ -586,6 +594,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
           start.running.length > 0
             ? `Em ĐÃ được cho bắt đầu làm thật${where}: ${reach.main} nhóm chính, ${reach.teachers} nhóm giáo viên, ${reach.families} nhóm riêng.${start.drafting.length > 0 ? " Vài việc vẫn mới soạn nháp." : ""}`
             : `Em CHƯA được cho bắt đầu: việc tự nhắn cho lớp, thầy cô và gia đình mới soạn nháp. Quản lý nhắn “Vinh bắt đầu đi” (hoặc “bắt đầu với lớp … trước”) là em làm thật; ngoài câu đó không cần duyệt hay báo từng nhà, từng nhóm.`,
+          ...familyAnswers(settings, start.classes),
           ...(off > 0 ? [`${off} nhóm riêng em không nhắn vì quản lý bảo ngừng; “nhắn lại nhà … lớp …” là em nhắn lại.`] : []),
           "Nhóm chính của lớp: em tự nhắc lịch học trước 30 phút và đăng bảng thống kê thứ Sáu, thứ Hai; tin khác thì người nhờ gửi duyệt một lần. Nhóm GV LINGLOT ONLINE: em chỉ đọc; ban quản lý muốn đăng gì vào đó thì gửi từ Bảng điều khiển, trang Zalo.",
           ...packState(),
