@@ -5,10 +5,13 @@ import type { Reach } from "./access.js";
 export type Mode = "off" | "shadow" | "confirm" | "auto";
 export const MODE_ORDER: readonly Mode[] = ["off", "shadow", "confirm", "auto"];
 
-/** Who asks for an action. The admin page counts as `admin`: only someone at the machine with the token reaches it. */
+/**
+ * Who asks for an action. The admin page counts as `admin`: only someone at the machine with the token reaches it.
+ * `askedIn`: the group a colleague asked in, when families read there and the answer goes to them alone (`threadId`).
+ */
 export type Requester =
   | { kind: "scheduler" }
-  | { kind: "person"; zaloId: string; threadId: string }
+  | { kind: "person"; zaloId: string; threadId: string; askedIn?: string }
   | { kind: "admin-page" };
 
 /** Who may approve a confirm-mode action. */
@@ -91,6 +94,8 @@ export type ActionInfo = {
   readBack?: (args: unknown) => Bi | undefined;
   /** Reads what that question rests on, first (ActionDef.prepare). */
   prepare?: (args: unknown) => Promise<void>;
+  /** What he is about to say he cannot do (ActionDef.cannot). */
+  cannot?: (args: unknown) => string | undefined;
   /** Said to the person when the action is still running after a while (ActionDef.waitLine). */
   waitLine?: Bi;
 };

@@ -165,6 +165,7 @@ export class CommandBus {
       ...(a.opens ? { opens: a.opens } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
       ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}), ...(a.asksFirst ? { asksFirst: true } : {}), ...(a.bookkeeping ? { bookkeeping: true } : {}),
       ...(a.prepare ? { prepare: (args: unknown): Promise<void> => (a.prepare as (x: unknown) => Promise<void>)(args) } : {}),
+      ...(a.cannot ? { cannot: (args: unknown): string | undefined => (a.cannot as (x: unknown) => string | undefined)(args) } : {}),
       ...(a.readBack ? { readBack: (args: unknown): Bi | undefined => (a.readBack as (x: unknown) => Bi | undefined)(args) } : {}),
     };
   }

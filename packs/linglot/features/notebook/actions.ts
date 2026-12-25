@@ -345,6 +345,7 @@ const noteAction = staffTool(defineAction({
   reach: "thread",
   args: noteArgs,
   ...OWN,
+  cannot: (a) => (a.kind === "cannot-do" ? a.text : undefined),
   run: noteRun,
 }));
 

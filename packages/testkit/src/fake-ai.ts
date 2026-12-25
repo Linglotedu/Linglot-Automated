@@ -22,6 +22,8 @@ const overheard = (i: AiInput): boolean => (i.text ?? "").includes(`\n\n${NEW_ME
 /** A scripted AI: the first rule whose matcher accepts the input supplies the answer. */
 export class FakeAi implements AiClient {
   calls: FakeAiCall[] = [];
+  /** Whether his answer to a colleague claims something nobody did (`claimed-done`). Not among `calls`; no answer does unless a test says so. */
+  doubts: (heard: string) => boolean = () => false;
   private rules: Rule[] = [];
   private failure: Error | undefined;
   private spent: AiSpend = { monthUsd: 0, capUsd: 30, byFeature: {}, dayUsd: 0 };
@@ -72,6 +74,7 @@ export class FakeAi implements AiClient {
 
   classify<K extends string>(options: K[], input: AiInput, o: AiCallOpts): Promise<{ choice: K; confidence: number }> {
     return settle(() => {
+      if (o.prompt === "claimed-done") return { choice: (this.doubts(input.text ?? "") ? "not_done" : "fine") as K, confidence: 1 };
       const out = this.answer("classify", input, o);
       const reply = typeof out === "string" ? { choice: out, confidence: 1 } : (out as { choice: string; confidence: number });
       if (!options.includes(reply.choice as K)) throw new Error(`FakeAi: "${reply.choice}" is not one of the options`);

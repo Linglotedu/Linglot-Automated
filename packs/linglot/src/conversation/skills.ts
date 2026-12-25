@@ -8,7 +8,7 @@ import type { SkillSet } from "@linglot/core";
 export const SKILLS: SkillSet = {
   always: [
     "class.open", "student.open", "sheet.open", "zalo.open",
-    "homework.missing", "student.absent", "grading.here", "handoff.answer",
+    "homework.missing", "student.absent", "grading.here", "grading.sendMarked", "handoff.answer", "zalo.unsend",
     "notebook.adjust", "notebook.learn", "notebook.note", "notebook.remember", "notebook.remind",
     "exam.schedule", "class.request", "fees.collected", "handmarked.done", "stats.file", "control.broadcast",
   ],
@@ -18,8 +18,8 @@ export const SKILLS: SkillSet = {
       tools: ["submission.mark", "submission.extend", "homework.remindClass", "homework.remindStudent", "student.pause", "student.resume", "stats.status", "stats.seen", "stats.correct", "week.summary", "progress.overview"],
     },
     {
-      id: "marking", what: "chấm bài: xem lại, sửa, gửi bài đã chấm, bài thầy cô chấm tay",
-      tools: ["grading.show", "grading.correct", "grading.comment", "grading.hold", "grading.regrade", "grading.sendMarked", "grading.status", "grading.accuracy", "handmarked.who", "handmarked.set"],
+      id: "marking", what: "chấm bài: xem lại, sửa, chấm lại bài đã chấm, bài thầy cô chấm tay",
+      tools: ["grading.show", "grading.correct", "grading.comment", "grading.hold", "grading.regrade", "grading.status", "grading.accuracy", "handmarked.who", "handmarked.set"],
     },
     { id: "books", what: "sách và đáp án: em có sách nào, sách mới gửi ai, xem, thêm, sửa đáp án", tools: ["key.show", "key.add", "key.fix", "key.none", "key.book", "book.list"] },
     { id: "scores", what: "điểm, lịch và kết quả thi của các lớp, báo cáo tháng", tools: ["scores.enter", "tests.status", "report.monthly"] },
@@ -28,8 +28,8 @@ export const SKILLS: SkillSet = {
       tools: ["makeup.order", "makeup.done", "makeup.list", "flags.list", "flag.reminded", "flag.close", "lapses.list", "lapses.week", "lapse.confirm", "lapse.dismiss"],
     },
     {
-      id: "messages", what: "tin nhắn: nhắn riêng nhân viên hay gia đình, tin em đã gửi, thu hồi, bỏ tin đang chờ, ai chưa được trả lời",
-      tools: ["staff.remind", "family.relay", "watch.unanswered", "zalo.sent", "zalo.unsend", "control.cancelHeld", "control.sentToday", "family.voice"],
+      id: "messages", what: "tin nhắn: nhắn riêng nhân viên hay gia đình, tin em đã gửi, bỏ tin đang chờ, ai chưa được trả lời",
+      tools: ["staff.remind", "family.relay", "watch.unanswered", "zalo.sent", "control.cancelHeld", "control.sentToday", "family.voice"],
     },
     {
       id: "classes", what: "lớp: sửa file Google Sheets, danh sách học viên, lịch học, ghép nhóm Zalo với lớp",

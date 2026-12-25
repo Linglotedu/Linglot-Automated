@@ -132,6 +132,11 @@ export type ActionDef<A> = {
   bookkeeping?: boolean;
   /** Bookkeeping that is asked back once in a conversation all the same (who may see and do things). */
   asksFirst?: boolean;
+  /**
+   * With these arguments it says that something cannot be done: what, in words. In a conversation the tools he has not seen are
+   * searched for it first, so that nobody hears “I cannot” about something he can do.
+   */
+  cannot?: (a: A) => string | undefined;
   /** One honest line for an action that may take long: said once, in the conversation, when it is still running after about 15 seconds. */
   waitLine?: Bi;
   /** For someone with no role who writes by direct message (passing their words on): offered and run only there. */

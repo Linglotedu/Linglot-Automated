@@ -25,6 +25,8 @@ const PREPARE_MS = 45_000;
 /** The prompt file (`packages/ai/prompts/conversation.v<N>.md`) and the feature name the AI ledger records. */
 const CONVERSATION_PROMPT = "conversation";
 const CONVERSATION_FEATURE = "core-conversation";
+/** Reads an answer to a colleague before it goes: does it claim something nobody did? */
+const CLAIM_PROMPT = "claimed-done";
 /** He looks, sees what is still missing and looks elsewhere, this many times at most. */
 const TOOL_ROUNDS = 5;
 const TOOLS_PER_ROUND = 4;
@@ -117,7 +119,7 @@ export type TurnOutcome =
   | { kind: "failed"; why: "unavailable" | "budget" | "failed" | "unchecked" };
 
 type ConversationDeps = {
-  ai: Pick<AiClient, "converse">;
+  ai: Pick<AiClient, "converse" | "classify">;
   clock: Pick<Clock, "now" | "setTimer">;
   log: Pick<Logger, "info" | "warn">;
   timeoutMs: () => number;
@@ -230,6 +232,8 @@ export class Conversation {
     const first: string[] = [...guidesFor(shown, this.d.skills), ...(i.files ?? []), ...(i.note !== undefined ? [i.note] : []), ...(i.offered !== undefined ? [offeredNote(i.offered)] : [])];
     let refused = false;
     let rephrased = false;
+    let searched = false;
+    let doubted = false;
     for (let round = 0; ; round++) {
       let answer: Step;
       try {
@@ -254,6 +258,16 @@ export class Conversation {
           const { found, text } = a.action === OPEN_SKILL ? openSkill(i.tools, this.d.skills, a.args.skill) : foundTools(i.tools, a.args.what);
           shown = [...shown, ...found.filter((t) => !shown.includes(t))];
           results.push({ id: a.id, action: a.action, status: "đã tìm", text });
+        }
+        // About to say he cannot: the tools he has not seen are looked through first, once.
+        for (const a of searched || round >= TOOL_ROUNDS - 1 ? [] : answer.asked) {
+          const what = i.tools.find((t) => t.info.id === a.action)?.info.cannot?.(a.args);
+          const { found, text } = what === undefined ? { found: [], text: "" } : foundTools(i.tools.filter((t) => !shown.includes(t)), `${what} ${i.text}`);
+          if (found.length === 0) continue;
+          searched = true;
+          shown = [...shown, ...found];
+          find.push(a);
+          results.push({ id: a.id, action: a.action, status: "chưa ghi", text: `Khoan nói là chưa làm được. ${text}. Cái nào làm đúng việc họ nhờ thì gọi luôn; không có cái nào thì gọi lại ${a.action}.` });
         }
         const step = await this.use(i, answer.asked.filter((a) => !find.includes(a)).slice(0, TOOLS_PER_ROUND), answer.reply, results, used, ran);
         for (const p of results.flatMap((r) => r.images ?? [])) if (!pictures.includes(p)) pictures.push(p);
@@ -293,6 +307,11 @@ export class Conversation {
       }
       // Overheard talk moves him to speak only through something he did or looked up.
       if (i.overheard === true && !results.some((r) => r.status === "done" && r.open !== true)) return { kind: "silent" };
+      if (i.audience === "staff" && !doubted && round < TOOL_ROUNDS - 1 && (await this.onlySaid(text, i, results))) {
+        doubted = true;
+        said(`Câu em vừa viết (“${cut(text, 300)}”) nói em đã làm hay sẽ làm một việc, mà chưa công cụ nào làm việc đó: nó chưa xảy ra, và trả lời xong là em dừng. Gọi ngay công cụ làm đúng việc đó (lời dặn thì ghi lại, việc hẹn thì đặt hẹn). Không làm được thì nói thật là chưa làm. Không có việc gì phải làm thì viết lại, đừng nói đã làm hay sẽ làm.`);
+        continue;
+      }
       const problem = i.audience === "staff" ? undefined : this.problemOf(text, i, results);
       if (problem === undefined) return { kind: "reply", text, tools: [...used] };
       if (!refused) {
@@ -326,6 +345,24 @@ export class Conversation {
     const said = [...new Set(results.filter((r) => r.open !== true && r.text !== NOTHING_KNOWN && r.status === "done" && r.text !== "").map((r) => r.text))];
     if (said.length === 0) return { kind: "failed", why: i.audience === "staff" ? "failed" : "unchecked" };
     return { kind: "reply", text: said.join("\n"), tools: [...used], template: true };
+  }
+
+  /**
+   * The answer tells a colleague that something was done, or will be, and nothing did it: “em thu hồi ngay đây ạ”, with nothing taken back.
+   * Judged by meaning, against what the tools did; not asked when one of them changed something. Unread, the answer goes out as it is.
+   */
+  private async onlySaid(text: string, i: TurnInput, results: readonly Result[]): Promise<boolean> {
+    const own = results.filter((r) => r.open !== true);
+    if (own.some((r) => r.status === "done" && !refused(r.data) && i.tools.find((t) => t.info.id === r.action)?.info.readOnly !== true)) return false;
+    const chat = i.history.slice(-8).map((l) => `[${clockOf(l.at)}] ${l.mine ? i.self : i.nameOf(l)}: ${cut(l.text, 300)}`);
+    const did = own.map((r) => `${r.action} (${r.status}): ${r.text === "" ? "(only looked up)" : cut(r.text, 400)}`);
+    const heard = `CHAT:\n${chat.join("\n") || "(nothing)"}\n\nMESSAGE:\n${cut(i.text, 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n\nANSWER:\n${text}`;
+    try {
+      return (await this.d.ai.classify(["fine", "not_done"], { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: CLAIM_PROMPT, effort: "none", maxTokens: 128, timeoutMs: 10_000 })).choice === "not_done";
+    } catch (err) {
+      this.d.log.info({ err: err instanceof Error ? err.name : "Error" }, "conversation: an answer went out unread");
+      return false;
+    }
   }
 
   /** Why a reply to a family may not go out: it says something about a child, a mark or a permission that nobody showed him. */

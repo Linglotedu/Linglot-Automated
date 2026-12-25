@@ -5,6 +5,7 @@ import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { hearClass, noClasses, notDone, staffTool, unknownClass } from "../../src/coping.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
+import { readClock } from "../../src/domain/when.js";
 import { columnLetters } from "../../src/sheets/client.js";
 import { troubleOf } from "../../src/sheets/errors.js";
 import { classRecord, studentRecord } from "../../src/records.js";
@@ -266,11 +267,11 @@ const zaloUnsend = defineAction({
   feature: FEATURE_ID,
   id: "zalo.unsend",
   description: {
-    vi: "Thu hồi tin em đã gửi trong nhóm Zalo, khi nhân viên bảo thu hồi, gỡ, xoá tin em gửi nhầm. Nhiều tin, nhiều nhóm hay phải chọn tin thì xem zalo.sent trước rồi ghi ids. Một tin thì group: tên nhóm (gần đúng cũng được), bỏ trống là nhóm đang nói; text: vài chữ trong tin đó, bỏ trống là lần gửi gần nhất của em trong nhóm (cả chữ lẫn ảnh gửi cùng lúc). Kết quả ghi alreadyTakenBack là tin đó đã thu hồi xong từ trước: nói vậy, đừng thu hồi tin khác thay vào. Chỉ thu hồi được tin của chính em.",
-    en: "Takes back what I sent in Zalo groups when staff ask me to unsend or remove it. Several messages or groups, or messages to be picked out: read zalo.sent first and give ids. One message: group, its name (roughly is fine), empty for this group; text, some words of it, empty for the last thing I sent there (words and pictures together). alreadyTakenBack in the result means it was gone before: say so and take nothing else back instead. Only my own messages.",
+    vi: "Thu hồi tin em đã gửi trong nhóm Zalo, khi nhân viên bảo thu hồi, gỡ, xoá tin em gửi nhầm. Nhiều tin, nhiều nhóm hay phải chọn tin thì xem zalo.sent trước rồi ghi ids. Một tin thì group: tên nhóm (gần đúng cũng được), bỏ trống là nhóm đang nói; text: vài chữ trong tin đó, hoặc time: giờ gửi (“06:50”); bỏ trống cả hai là lần gửi gần nhất của em trong nhóm (cả chữ lẫn ảnh gửi cùng lúc). Trong ngày em gửi nhiều lần thì kết quả liệt kê ra: chọn đúng lần họ nói rồi gọi lại với time. Kết quả ghi alreadyTakenBack là tin đó đã thu hồi xong từ trước: nói vậy, đừng thu hồi tin khác thay vào. Chỉ thu hồi được tin của chính em.",
+    en: "Takes back what I sent in Zalo groups when staff ask me to unsend or remove it. Several messages or groups, or messages to be picked out: read zalo.sent first and give ids. One message: group, its name (roughly is fine), empty for this group; text, some words of it, or time, when it was sent (“06:50”); neither for the last thing I sent there (words and pictures together). When I sent there several times that day the result lists them: pick the one they mean and call again with time. alreadyTakenBack in the result means it was gone before: say so and take nothing else back instead. Only my own messages.",
   },
   examples: [{ vi: "thu hồi tin em vừa gửi trong nhóm B1.7 Minh đi", en: "unsend what you just sent in the B1.7 Minh group" }, { vi: "gỡ mấy ảnh chấm sai đó xuống giúp cô", en: "take those wrongly marked pictures down" }],
-  args: z.object({ ids: z.array(z.number().int()).max(MAX_UNSENT).optional(), group: z.string().max(150).optional(), classId: zSaidClass.optional(), text: z.string().max(200).optional(), nonce }),
+  args: z.object({ ids: z.array(z.number().int()).max(MAX_UNSENT).optional(), group: z.string().max(150).optional(), classId: zSaidClass.optional(), text: z.string().max(200).optional(), time: z.string().max(40).optional(), nonce }),
   permission: [...READERS],
   scope: (a) => a.classId,
   noConfirm: true,
@@ -306,9 +307,16 @@ const zaloUnsend = defineAction({
       }
       mine.sort((x, y) => y.at.getTime() - x.at.getTime());
       const words = foldVi(a.text ?? "").trim();
-      const first = words === "" ? mine[0] : mine.find((m) => foldVi(m.text).includes(words));
-      if (first === undefined) return say(`Em không thấy tin nào của em${words === "" ? "" : " có những chữ đó"} trong nhóm “${g.name}”. Xem zalo.sent để biết em đã gửi gì.`);
-      meant = mine.filter((m) => Math.abs(m.at.getTime() - first.at.getTime()) <= ONE_SENDING_MS);
+      const time = a.time === undefined ? undefined : readClock(a.time);
+      const first = mine.find((m) => (time === undefined || hm(m.at).startsWith(time)) && foldVi(m.text).includes(words));
+      if (first === undefined) return say(`Em không thấy tin nào của em${words === "" && time === undefined ? "" : " như vậy"} trong nhóm “${g.name}”. Xem zalo.sent để biết em đã gửi gì.`);
+      const together = (x: Sent, y: Sent): boolean => Math.abs(x.at.getTime() - y.at.getTime()) <= ONE_SENDING_MS;
+      meant = mine.filter((m) => together(m, first));
+      // “What you sent this morning” need not be the last: with several in a day he picks the one they mean.
+      const that = mine.filter((m, k) => m.gone === undefined && first.at.getTime() - m.at.getTime() < 86_400_000 && !mine.slice(0, k).some((x) => together(x, m)));
+      if (words === "" && time === undefined && first.gone === undefined && that.length > 1) {
+        return { data: { ok: false, why: "chưa thu hồi tin nào: trong nhóm này em gửi nhiều lần, chọn đúng lần họ nói rồi gọi lại với time", sendings: that.map((m) => `${hm(m.at)}: ${m.text.slice(0, 120)}${mine.some((x) => x.images > 0 && together(x, m)) ? " [kèm ảnh]" : ""}`) } };
+      }
     }
     const line = (m: Sent): string => `${name.get(m.threadId) ?? ""} [${hm(m.at)}]: ${m.text.slice(0, 120)}`;
     const takenBack: string[] = [];

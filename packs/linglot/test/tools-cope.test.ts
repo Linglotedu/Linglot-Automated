@@ -358,7 +358,7 @@ describe("what the conversation reads about each tool", () => {
   });
 });
 
-it("takes back the words and pictures of his last sending in a group, and nothing else", async () => {
+it("takes back one sending in a group, its words and pictures; with several that day he picks the one meant", async () => {
   const t = await emptyCentre();
   const { channel, clock } = t;
   const g = { zaloId: "g-an", name: "IE8 An" };
@@ -367,10 +367,16 @@ it("takes back the words and pictures of his last sending in a group, and nothin
   for (const [msgId, sec, fromSelf] of [["cu", 3600, true], ["chu", 62, true], ["anh", 60, true], ["nha", 30, false]] as const) {
     channel.wrote({ threadId: g.zaloId, threadKind: "group", senderId: fromSelf ? "fake-account" : "parent", msgId, fromSelf, at: at(sec), ref: { msgId, cliMsgId: `c-${msgId}`, threadId: g.zaloId, threadKind: "group" }, text: msgId });
   }
-  const out = await run(t, "zalo.unsend", { group: g.name });
+  const asked = dataOf(await run(t, "zalo.unsend", { group: g.name }));
+  expect(asked).toMatchObject({ ok: false, sendings: [expect.stringMatching(/^\d\d:\d\d .*: (?:chu|anh)$/u) as string, expect.stringMatching(/: cu$/u) as string] });
+  expect(channel.unsent).toHaveLength(0);
+  const out = await run(t, "zalo.unsend", { group: g.name, time: (asked.sendings as string[])[0]!.slice(0, 5) });
   expect(channel.unsent.map((x) => x.msgId).sort()).toEqual(["anh", "chu"]);
   expect(dataOf(out)).toMatchObject({ ok: true });
   expect(dataOf(out).takenBack).toHaveLength(2);
+  // One is left: nothing to pick from.
+  await run(t, "zalo.unsend", { group: g.name, text: "cu" });
+  expect(channel.unsent.map((x) => x.msgId)).toContain("cu");
 });
 
 it("takes back messages picked by their id in several groups; asked again, says it is done and leaves the others alone", async () => {

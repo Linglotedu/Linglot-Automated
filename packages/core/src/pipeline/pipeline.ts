@@ -664,7 +664,7 @@ export class Pipeline {
         return this.withoutAi(o, out.why === "unchecked" ? "failed" : out.why);
       case "reply": {
         if (!isFamily) {
-          // For a named child it goes to that family's group, wherever it was asked: never to another family. Else to the family's group it was asked in.
+          // Into the family's group it was asked in; into another only when he was told to send it there (`threadId`).
           const home = out.forFamily?.threadId ?? (privately ? e.threadId : undefined);
           if (home !== undefined && out.forFamily !== undefined && this.toFamily(o, home, out.forFamily, out.images)) return;
           if (privately && o.voiced && out.tools.length > 0) this.speak(o, this.core("access-private", {}));
@@ -770,7 +770,7 @@ export class Pipeline {
       const intent = this.d.describe?.intent(summary.id);
       return [{ info, summary, where, ...(intent ? { intent } : {}) }];
     });
-    const apart: Requester = { kind: "person", zaloId: e.senderId, threadId: e.senderId };
+    const apart: Requester = { kind: "person", zaloId: e.senderId, threadId: e.senderId, askedIn: e.threadId };
     const about = o.group?.classId ?? ownClass;
     const seen = { text: [e.text ?? "", e.quote?.text ?? ""].join("\n"), before: history.slice(-8).map((l) => l.text), ...(about !== undefined ? { classId: about } : {}) };
     const open = tools.flatMap((t) => (t.info.opens?.(seen) ?? []).map((args) => ({ action: t.info.id, args })));

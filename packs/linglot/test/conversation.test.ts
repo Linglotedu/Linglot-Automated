@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineAction, vnDate, type IncomingEvent } from "@linglot/core";
+import { defineAction, vnDate, type AiInput, type IncomingEvent } from "@linglot/core";
 import { calls, createTestBot, hears, isTurn, messageOf, resultsOf, says, silent, type TestBot } from "@linglot/testkit/test-bot";
 import { createLinglotPack } from "../src/index.js";
 import { samplePdf } from "../src/media/pages.js";
@@ -59,6 +59,27 @@ describe("the conversation loop", () => {
     expect(t.bot.services.db.prepare("SELECT kind, action, outcome FROM intent_log").all()).toEqual([{ kind: "turn", action: "control.sentToday", outcome: "run" }]);
   });
 
+  it("looks through the tools he has not seen before he says he cannot; what none of them does is written down", async () => {
+    const t = await start();
+    const note = (text: string) => ({ tools: [{ action: "notebook.note", args: { kind: "cannot-do", text } }] });
+    t.ai.reply(hears(/xem lai hom nay/), (i: AiInput) => {
+      const done = resultsOf(i);
+      if (done.some((r) => r.action === "zalo.sent")) return { reply: "Dạ hôm nay em chưa gửi tin nào ạ." };
+      return done.length > 0 ? { tools: [{ action: "zalo.sent", args: {} }] } : note("Cô muốn xem lại các tin em đã gửi trong nhóm Zalo; em chưa xem lại được.");
+    });
+    await t.say(CONTROL, BQL, "Vinh ơi xem lại hôm nay em gửi những gì vào nhóm");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ hôm nay em chưa gửi tin nào ạ."]);
+    expect(resultsOf(t.ai.calls[1]!.input)[0]!.text).toMatch(/Khoan nói là chưa làm được.*zalo\.sent/u);
+    expect(count(t, "SELECT count(*) AS n FROM f_notebook_notes")).toBe(0);
+
+    t.ai.reply(hears(/lam slide/), (i: AiInput) => (resultsOf(i).some((r) => r.status === "done") ? { reply: "Cái này em chưa làm được cô ạ, em ghi lại rồi." } : note("Làm slide bài giảng PowerPoint")));
+    await t.say(CONTROL, BQL, "Vinh làm slide bài giảng cho cô nhé");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toBe("Cái này em chưa làm được cô ạ, em ghi lại rồi.");
+    expect(count(t, "SELECT count(*) AS n FROM f_notebook_notes")).toBe(1);
+  });
+
   it("tells the model who writes, the earlier lines with their speakers, and truthfully what works now", async () => {
     const t = await start({ "persona.titles": { [BQL]: "cô" } });
     t.ai.reply(hears(/mua ghe/), silent).reply(hears(/./), says("Dạ em đây."));
@@ -112,6 +133,31 @@ describe("the conversation loop", () => {
     expect(t.ai.calls.map((c) => c.tier)).toEqual(["vision", "vision", "writer"]);
     expect(t.ai.calls[2]!.input.text).toContain("Có 1 ảnh em không mở được: nói thật và nhờ gửi lại");
     expect(textsTo(t, CONTROL)).toEqual(["Ảnh này em không mở được, cô gửi lại giúp em ạ."]);
+  });
+
+  it("does what he says he did: an answer that claims something nobody did goes back to him, once", async () => {
+    const t = await start();
+    const read: string[] = [];
+    t.ai.doubts = (x) => read.push(x) > 0 && /em ghi nhận rồi/u.test(x.split("ANSWER:")[1] ?? "");
+    const rule = { text: "Bài đã chấm chỉ gửi vào nhóm giáo viên" };
+    t.ai.reply(hears(/chi gui nhom giao vien/), (i: AiInput) => {
+      if (resultsOf(i).length > 0) return { reply: "Dạ em ghi lại để anh Trí duyệt rồi ạ." };
+      return (i.text ?? "").includes("chưa công cụ nào làm việc đó") ? { tools: [{ action: "notebook.adjust", args: rule }] } : { reply: "Dạ em ghi nhận rồi ạ!" };
+    });
+    await t.say(CONTROL, BQL, "Vinh ơi kết quả chỉ gửi nhóm giáo viên thôi nhé");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ em ghi lại để anh Trí duyệt rồi ạ."]);
+    expect(count(t, "SELECT count(*) AS n FROM f_notebook_notes")).toBe(1);
+    // What the tool wrote down stands: the second answer is not questioned.
+    expect(read).toEqual([expect.stringContaining("RESULTS:\n(no tool was used)") as string]);
+
+    // He only looked, and says he did it; asked again he says so once more: it goes out rather than round in circles.
+    t.ai.reply(hears(/nhac cac ban chua/), calls("control.sentToday", {}, "Dạ em ghi nhận rồi, em nhắc rồi ạ."));
+    await t.say(CONTROL, BQL, "Vinh nhắc các bạn chưa");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toBe("Dạ em ghi nhận rồi, em nhắc rồi ạ.");
+    expect(read).toHaveLength(2);
+    expect(read[1]).toMatch(/RESULTS:\ncontrol\.sentToday \(done\)/u);
   });
 
   it("opens a PDF somebody sent and looks at its pages, and says so honestly when it cannot be opened", async () => {
