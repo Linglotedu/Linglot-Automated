@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AiAnswer, AiClient, AiStep, AiToolCall } from "../ai/types.js";
+import { aiIsAway, type AiAnswer, type AiClient, type AiStep, type AiToolCall } from "../ai/types.js";
 import type { CommandOutcome } from "../commands/bus.js";
 import type { ActionResult } from "../commands/types.js";
 import type { Bi } from "../i18n/lang.js";
@@ -138,7 +138,7 @@ export type TurnOutcome =
   | { kind: "like"; tools: string[] }
   /** The person agrees to what he had asked: that very command runs. */
   | { kind: "agreed"; /** What else the message asks for, still to be answered. */ more?: string }
-  /** `why`: "unavailable" (no key), "budget", "failed" (an error or no answer in time), "unchecked" (a family reply that did not pass). */
+  /** `why`: "unavailable" (no key, or nobody there to ask: `aiIsAway`), "budget", "failed" (an error or no answer in time), "unchecked" (a family reply that did not pass). */
   | { kind: "failed"; why: "unavailable" | "budget" | "failed" | "unchecked" };
 
 type ConversationDeps = {
@@ -329,7 +329,7 @@ export class Conversation {
         this.d.log[why === "failed" ? "warn" : "info"]({ err: err instanceof Error ? err.name : "Error" }, "conversation: the AI gave no answer");
         // What a tool already found is still worth saying in its own plain words.
         if (results.some((r) => r.status === "done" && r.open !== true)) return this.plain(i, results, used);
-        if (why !== "failed" || i.images.length === 0) return { kind: "failed", why };
+        if (why !== "failed" || i.images.length === 0) return { kind: "failed", why: why === "failed" && aiIsAway(err) ? "unavailable" : why };
         // Nobody could look at the pictures: he goes on without them and says so.
         i = { ...i, images: [], lostPhotos: (i.lostPhotos ?? 0) + i.images.length };
         continue;

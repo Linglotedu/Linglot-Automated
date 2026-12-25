@@ -26,7 +26,7 @@ Loại: Workbook và bài viết (thang 10), TAK12, Shadowing (thang 100), bài 
 - Điểm gõ không bao giờ bị điểm đọc từ ảnh thay.
 - Mức TAK12 đọc từ ảnh: từ 18 Rất tốt, 15 Tốt, 10 Khá, 7 Đạt.
 - Bài nộp sau khi tuần đã chốt không được tính điểm.
-- Ảnh không đọc được thì không ghi gì và chưa báo ai.
+- Ảnh không đọc được thì không ghi gì và chưa báo ai. AI ngừng hẳn thì ảnh chờ tới 3 ngày.
 - Ghi điểm cả ở "nháp".
 
 ## Cài đặt

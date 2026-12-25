@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { aiIsAway } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { matchesKey, normalizeAnswer, normalizeLabel, oneLetterApart, type AnswerKey, type ExtractedAnswer } from "../../src/domain/scoring.js";
 import { zoom, type Page } from "../../src/media/pages.js";
 import { around } from "./check.js";
-import { FEATURE_ID, isBudgetError, labelKey, type Ctx } from "./engine.js";
+import { FEATURE_ID, labelKey, type Ctx } from "./engine.js";
 
 const AGAIN_PROMPT = "answers-again";
 /** The exercises of a page looked at once more at most. */
@@ -112,7 +113,7 @@ export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "i
       }
     }
   } catch (err) {
-    if (isBudgetError(err)) throw err;
+    if (aiIsAway(err)) throw err;
     ctx.log.warn({ err: msgOf(err) }, "the closer look at a page failed; its first reading is kept");
   }
   return seen;

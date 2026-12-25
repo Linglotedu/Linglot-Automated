@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import { z } from "zod";
-import { MEDIA_KEEP_DAYS, MediaError, personaOf, type AttachmentRef, type Bi, type FeatureCtx, type Mode } from "@linglot/core";
+import { aiIsAway, MEDIA_KEEP_DAYS, MediaError, personaOf, type AttachmentRef, type Bi, type FeatureCtx, type Mode } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
@@ -517,6 +517,7 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
     return "ok";
   } catch (err) {
     if (isBudgetError(err)) return "budget";
+    if (aiIsAway(err)) throw err;
     ctx.log.warn({ err: msgOf(err), submission: row.submission_id, page: row.idx }, "workbook page not read by the vision tier");
     return "failed";
   }
@@ -949,7 +950,8 @@ export async function tick(ctx: Ctx, then: () => Promise<void> = () => Promise.r
       try {
         await gradeOne(ctx, row);
       } catch (err) {
-        const attempts = row.attempts + 1;
+        // While the AI is away the work waits for it, looked at every few minutes and never given up.
+        const attempts = aiIsAway(err) ? Math.min(row.attempts + 1, 3) : row.attempts + 1;
         ctx.log.error({ err: msgOf(err), submission: row.submission_id, attempts }, "submission not graded");
         noteFailure(ctx, row.submission_id, attempts, row.state);
       }

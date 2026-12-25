@@ -393,6 +393,19 @@ describe("grading: a submission becomes a draft scored in code", () => {
     expect(gradings(t).forSubmission(id)).toMatchObject({ state: "draft", score: 9.5 });
   });
 
+  it("waits a whole day while the AI is away, never gives the work up, and grades it once it is back", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    t.ai.failWith(Object.assign(new Error("HTTP 402"), { name: "AiUnavailableError", called: true, away: true }));
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 24 * 60);
+    expect(queue(t)).toEqual([expect.objectContaining({ state: "pending" })]);
+    t.ai.recover();
+    await minutes(t, 12);
+    expect(gradings(t).forSubmission(id)).toMatchObject({ score: 9.5 });
+  });
+
   it("drafts nothing in off mode", async () => {
     const w = await start({ mode: "off" });
     const { t } = w;

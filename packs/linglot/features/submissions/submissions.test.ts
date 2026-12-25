@@ -347,6 +347,41 @@ describe("submissions: what the work is", () => {
     expect(textsTo(t, PG)).toEqual([]);
   });
 
+  const away = Object.assign(new Error("HTTP 402"), { name: "AiUnavailableError", called: true, away: true });
+
+  it("while the AI is away the photos wait for hours, and are filed once it is back", async () => {
+    const { t, k12, hien } = await start();
+    for (const n of [1, 2]) t.channel.addMedia(`p${n}`, `ảnh ${n}`, "image/jpeg");
+    t.ai.failWith(away);
+    await send(t, PG, STUDENT, 1);
+    await minutes(t, 10);
+    await send(t, PG, STUDENT, 2);
+    const states = (): unknown[] => t.bot.services.db.prepare("SELECT state, outcome FROM f_submissions_bursts ORDER BY last_at").all();
+    await vi.waitFor(async () => {
+      await minutes(t, 30);
+      expect(states()).toEqual([{ state: "open", outcome: "ai-away" }, { state: "open", outcome: "ai-away" }]);
+    });
+    expect(subs(t).unseen(hien)).toBe(true);
+    t.ai.recover().reply(isVision, sorted(["a1", [1, 2], 0.9]));
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(subs(t).forWeek(CLASS, WEEK)).toMatchObject([{ assignmentId: k12, classifiedBy: "ai" }, { assignmentId: k12, classifiedBy: "ai" }]));
+    expect(subs(t).unseen(hien)).toBe(false);
+  });
+
+  it("waits three days for an AI that is away; then the rules' reading stays", async () => {
+    const { t } = await start();
+    t.channel.addMedia("p1", "ảnh 1", "image/jpeg");
+    t.ai.failWith(away);
+    await send(t, PG, STUDENT, 1);
+    await minutes(t, 3 * 24 * 60);
+    await vi.waitFor(async () => {
+      await minutes(t, 5);
+      expect(t.bot.services.db.prepare("SELECT state, outcome FROM f_submissions_bursts").all()).toEqual([{ state: "done", outcome: "ai-away" }]);
+    });
+    expect(subs(t).forWeek(CLASS, WEEK)).toMatchObject([{ classifiedBy: "rule" }]);
+    expect(textsTo(t, PG)).toEqual([]);
+  });
+
   it("files the work where the second look sees it when the first one failed", async () => {
     const { t, k12 } = await start();
     t.channel.addMedia("p1", "ảnh kết quả", "image/jpeg");

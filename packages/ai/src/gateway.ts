@@ -73,6 +73,8 @@ function parseJson(text: string): unknown {
 }
 
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/** Errors that have nothing to do with what was asked: refused, busy, not reached. "Empty answer", "timed out" and a 400 or 500 may be about that one picture. */
+const AWAY = /HTTP (?:401|402|403|429|502|503|504)\b|circuit breaker open|: error (?!empty answer|timed out)/u;
 
 /** Tokens a model that cannot answer without thinking may spend on it. */
 const THINKS_ANYWAY = 1024;
@@ -243,7 +245,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     }
     if (tried === 0 && errors.length === 0) throw new AiUnavailableError(`No AI provider is ready for tier "${tier}". Check the keys and models in the AI settings.`);
     await warnRefused(errors);
-    throw Object.assign(new AiUnavailableError(`Every AI provider failed:\n  ${errors.join("\n  ")}`), { called: true });
+    throw Object.assign(new AiUnavailableError(`Every AI provider failed:\n  ${errors.join("\n  ")}`), { called: true, away: errors.every((e) => AWAY.test(e)) });
   }
 
   async function prepare(input: AiInput, o: AiCallOpts, extraSystem: string[]) {

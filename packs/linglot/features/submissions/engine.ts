@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { isPage, pagesOf } from "../../src/media/pages.js";
 import { z } from "zod";
 import {
+  aiIsAway,
   biText,
   fillPersona,
   foldVi,
@@ -36,6 +37,9 @@ export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEAT
 const MIN = 60_000;
 /** A child's answer to "which book is it?" is read for this long. */
 const BOOK_ANSWER_MS = 24 * 60 * MIN;
+/** Photos nobody could look at because the AI is away wait for it this long; after that the rules' reading stays. */
+const WAIT_FOR_AI_MS = 3 * 24 * 60 * MIN;
+const AWAY = "ai-away";
 
 /** Family threads: the student's private group and a 1-1 class group. */
 const FAMILY_KINDS = new Set(["private", "one_to_one"]);
@@ -465,8 +469,9 @@ async function look(ctx: Ctx, rows: BurstRow[], pieces: Piece[], words: Said[]):
     try {
       reply = await ctx.ai.extract(zLook([...labels, ...(books ? ["which-book"] : []), "unreadable", "none"]), { ...(seen.length > 0 ? { images: seen.map((s) => s.path) } : {}), system }, { tier: "vision", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT, effort: "none", maxTokens: 1024 });
     } catch (err) {
-      ctx.log.warn({ err: msgOf(err), submission: row.submission_id }, "burst not read by the vision tier; the rules' reading stays");
-      return { outcome: "ai-failed", read };
+      const away = aiIsAway(err);
+      if (!away || row.outcome !== AWAY) ctx.log.warn({ err: msgOf(err), submission: row.submission_id }, away ? "the AI is away: the photos wait for it" : "burst not read by the vision tier; the rules' reading stays");
+      return { outcome: away ? AWAY : "ai-failed", read };
     }
     for (const g of reply.groups) {
       const is = g.confidence < set.minConfidence ? "unsure" : (options[labels.indexOf(g.choice)] ?? (g.choice as "which-book" | "unreadable" | "none"));
@@ -622,9 +627,10 @@ function praiseNeat(ctx: Ctx, row: BurstRow, kind: AssignmentKind, week: string)
  * Finishes the quiet photos of one student in one thread, together. They are marked as being read first, so a crash in the
  * middle never repeats the vision call, the line to the family or the hand-off (prefer loss over a duplicate). The vision tier
  * looks once (again at the next tick when it did not answer), unless each photo's caption, or the week's list, settles it and
- * nobody wrote anything else. A TAK12 or shadowing result goes to scores-capture through `screenshot.received`.
+ * nobody wrote anything else. While the AI is `away` the photos wait; the result is whether it still is. A TAK12 or shadowing result goes to
+ * scores-capture through `screenshot.received`.
  */
-async function finish(ctx: Ctx, rows: BurstRow[]): Promise<void> {
+async function finish(ctx: Ctx, rows: BurstRow[], away: boolean): Promise<boolean> {
   const setState = ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'reading' WHERE submission_id = ?");
   for (const r of rows) setState.run(r.submission_id);
   const pieces = piecesOf(ctx, rows);
@@ -632,10 +638,11 @@ async function finish(ctx: Ctx, rows: BurstRow[]): Promise<void> {
   const book = (k: string | null): boolean => k !== null && BOOK_KINDS.includes(k as AssignmentKind);
   const praise = settingsOf(ctx, rows[0]?.class_id ?? "").praiseNeat;
   const needed = words.length > 0 || rows.some((r) => r.needs_vision === 1 || (praise && book(r.kind)));
-  const seen: Look = needed ? await look(ctx, rows, pieces, words) : { outcome: "rule", read: new Map() };
-  if (seen.outcome === "ai-failed" && rows.every((r) => r.outcome !== "ai-failed")) {
-    for (const r of rows) ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'open', outcome = 'ai-failed' WHERE submission_id = ?").run(r.submission_id);
-    return;
+  const mayWait = ctx.clock.now().getTime() - Date.parse(rows.at(-1)?.last_at ?? "") < WAIT_FOR_AI_MS;
+  const seen: Look = !needed ? { outcome: "rule", read: new Map() } : away && mayWait ? { outcome: AWAY, read: new Map() } : await look(ctx, rows, pieces, words);
+  if (seen.outcome === AWAY ? mayWait : seen.outcome === "ai-failed" && rows.every((r) => r.outcome !== "ai-failed")) {
+    for (const r of rows) ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'open', outcome = ? WHERE submission_id = ?").run(seen.outcome, r.submission_id);
+    return seen.outcome === AWAY;
   }
   const filed = ctx.db.transaction(() => {
     const all = seen.read.size > 0 ? file(ctx, rows, pieces, seen) : rows.map((row): Filed => ({ row, kind: row.kind as AssignmentKind | null, outcome: seen.outcome, neat: false }));
@@ -665,6 +672,7 @@ async function finish(ctx: Ctx, rows: BurstRow[]): Promise<void> {
       });
     }
   }
+  return needed ? seen.outcome === AWAY : away;
 }
 
 /** Every minute: what families sent is looked at, then groups he came to in the middle of the week are read back. */
@@ -684,11 +692,12 @@ async function finishQuiet(ctx: Ctx, threadId: string | null = null): Promise<vo
     const key = `${row.student_id} ${row.thread_id}`;
     bursts.set(key, [...(bursts.get(key) ?? []), row]);
   }
+  let away = false;
   for (const rows of bursts.values()) {
     const last = rows.at(-1);
     if (!last || Date.parse(last.last_at) + settingsOf(ctx, last.class_id).burstMinutes * MIN > now) continue;
     try {
-      await finish(ctx, rows);
+      away = await finish(ctx, rows, away);
     } catch (err) {
       ctx.log.error({ err: msgOf(err), submission: last.submission_id }, "submission not finished");
     }

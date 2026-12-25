@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { aiIsAway } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import type { Box, Graded } from "../../src/domain/scoring.js";
 import { zoom, type Page } from "../../src/media/pages.js";
-import { FEATURE_ID, isBudgetError, labelKey, type Ctx } from "./engine.js";
+import { FEATURE_ID, labelKey, type Ctx } from "./engine.js";
 
 const CHECK_PROMPT = "answer-check";
 
@@ -52,7 +53,7 @@ export async function checkWrong(ctx: Ctx, page: Page, items: readonly Graded[],
       if (ex !== undefined) said.set(labelKey({ exercise: ex, item: g.item }), g);
     }
   } catch (err) {
-    if (isBudgetError(err)) throw err;
+    if (aiIsAway(err)) throw err;
     ctx.log.warn({ err: msgOf(err) }, "the second look at wrong answers failed");
   }
   const asked = new Set(doubtful.map(labelKey));

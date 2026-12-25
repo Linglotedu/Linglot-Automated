@@ -230,6 +230,16 @@ describe("nudges: the week", () => {
     expect(textsTo(t, PG.hien)).toHaveLength(1);
   }, 240_000);
 
+  it("tells nobody that work is missing while their photos wait for an AI that is away, however long ago they came", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 23, 9, 0) });
+    t.channel.addMedia("p", "ảnh", "image/jpeg");
+    t.ai.failWith(Object.assign(new Error("HTTP 402"), { name: "AiUnavailableError", called: true, away: true }));
+    await t.say(PG.an, CHILD, "", { msgId: "anh", attachments: [{ kind: "photo", refId: "p", url: "https://photo.example.test/p.jpg" }] });
+    await until(t, 24, 19, 40);
+    expect(textsTo(t, PG.an)).toEqual([]);
+    expect(textsTo(t, PG.hien)).toHaveLength(2);
+  }, 240_000);
+
   it("a class taught on Saturday evening hears of its Workbook once the lesson's report is in", async () => {
     const { t, got } = await start({ at: vnDate(2026, 12, 26, 21, 0), plan: [["workbook", 27]] });
     const db = t.bot.services.db;

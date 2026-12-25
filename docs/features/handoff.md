@@ -23,7 +23,7 @@ Quy định: Điều 3.3, 9.3, 12.4; BS-1 §2, §5.
 - Con ốm: thôi nhắc bài đến khi báo đi học lại. Nộp muộn có lý do chính đáng: cho đến 19:30 thứ 7, thả 👍, báo thầy cô. Chỉ hứa sẽ nộp: không báo ai.
 - Vinh không cho nghỉ, không gia hạn ngoài lý do chính đáng, không nói học phí.
 - Lớp được bật trả lời: câu hỏi có [ghi nhớ](knowledge-notes.md) khớp thì trả lời luôn.
-- Chỉ theo dõi giờ tin có dạng câu hỏi (nhận theo từ khóa). Giờ làm việc theo giáo viên lớp (mặc định 06:00–23:30).
+- Chỉ theo dõi giờ tin có dạng câu hỏi hoặc xin nghỉ (nhận theo từ khóa); khi AI ngừng, tin như vậy vào nhóm giáo viên sau vài phút như thường. Giờ làm việc theo giáo viên lớp (mặc định 06:00–23:30).
 - Gia đình bị tắt nhắn: không gửi, Vinh báo người trả lời.
 - Trả lời thẳng trong nhóm cũng tính. Ở "nháp" không tạm dừng nhắc bài.
 

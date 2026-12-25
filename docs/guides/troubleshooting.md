@@ -32,7 +32,7 @@ Do not press or scan again and again: the bot makes one QR code every 2 minutes,
 
 ## AI
 
-When AI fails, scheduled messages still go out, but Vinh cannot chat, read photos or mark work.
+When AI fails, scheduled messages still go out, but Vinh cannot chat, read photos or mark work. Photos, results and Workbooks sent meanwhile wait up to three days and are read once it works again; nobody is reminded of work while their photos wait. Requests to Vinh have to be sent again.
 
 | You see | Do this |
 |---|---|

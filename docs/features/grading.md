@@ -35,7 +35,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 - “Cho xem lại bài của Minh” thì Vinh đưa đúng bản đã chấm, không ra điểm khác. “Chấm lại”, “đọc lại bài” thì Vinh đọc lại ảnh, vài phút sau bản mới vào nhóm giáo viên, điểm có thể khác; chưa xong thì Vinh nói là chưa xong. Bài đã trả cho học viên thì không chấm lại nữa, chỉ sửa từng câu.
 - Một trang gửi thành hai ảnh vẫn là một trang: câu nào cũng chỉ tính một lần. Một ảnh chụp hai trang mở đôi thì chỉ đọc một lượt.
 - Điểm và tên viết trên tờ giấy, không viết ra mặt bàn quanh tờ giấy. Vinh không viết nhận xét dưới bài: thầy cô tự viết, hoặc nhắn “nhận xét của Minh: …” để Vinh ghi vào.
-- Hết ngân sách AI chấm bài: bài chờ, báo ban quản lý.
+- Hết ngân sách AI chấm bài: bài chờ, báo ban quản lý. AI ngừng hẳn: bài chờ đến khi có lại.
 - AI lỗi khi thầy cô gửi ảnh vào nhóm riêng: coi mọi bài đang chờ của em là đã chuyển.
 - Bài gửi lúc tính năng tắt không được chấm bù.
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isoWeekVn, MediaError, vnDate, type AttachmentRef, type FeatureCtx, type Mode } from "@linglot/core";
+import { aiIsAway, isoWeekVn, MediaError, vnDate, type AttachmentRef, type FeatureCtx, type Mode } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { addDays } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
@@ -108,6 +108,7 @@ async function read(ctx: Ctx, row: ReadRow): Promise<Outcome> {
   try {
     reply = await ctx.ai.extract(screenScoreSchema, { images, system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, effort: "none", maxTokens: 512 });
   } catch (err) {
+    if (aiIsAway(err)) return { outcome: AWAY };
     ctx.log.warn({ err: msgOf(err), submission: row.submission_id }, "score screenshot not read by the vision tier; left for the GV");
     return { outcome: "ai-failed" };
   }
@@ -127,20 +128,28 @@ async function read(ctx: Ctx, row: ReadRow): Promise<Outcome> {
 
 /** A read still marked `reading` this long after it started was cut off (the bot stopped): it is never read again. */
 const INTERRUPTED_AFTER_MS = 10 * 60_000;
+/** A screenshot nobody could look at because the AI is away waits for it this long; then it is a line for the GV. */
+const WAIT_FOR_AI_MS = 3 * 86_400_000;
+const AWAY = "ai-away";
 
 /**
  * Reads one waiting screenshot. Claimed (`reading`) first: a crash in the middle never reads it twice (prefer loss over a
- * duplicate); the tick later closes such a read as `interrupted`, a line for the GV.
+ * duplicate); the tick later closes such a read as `interrupted`, a line for the GV. Returns whether the AI is away: then it goes on waiting.
  */
-async function finish(ctx: Ctx, row: ReadRow): Promise<void> {
+async function finish(ctx: Ctx, row: ReadRow): Promise<boolean> {
   const claimed = ctx.db
     .prepare("UPDATE f_scores_capture_reads SET state = 'reading', read_at = ? WHERE submission_id = ? AND state = 'open'")
     .run(ctx.clock.now().toISOString(), row.submission_id).changes;
-  if (claimed === 0) return;
+  if (claimed === 0) return false;
   const o = await read(ctx, row);
+  if (o.outcome === AWAY && ctx.clock.now().getTime() - Date.parse(row.received_at) < WAIT_FOR_AI_MS) {
+    ctx.db.prepare("UPDATE f_scores_capture_reads SET state = 'open', read_at = NULL WHERE submission_id = ?").run(row.submission_id);
+    return true;
+  }
   ctx.db
     .prepare("UPDATE f_scores_capture_reads SET state = 'done', outcome = ?, result_json = ?, read_at = ? WHERE submission_id = ?")
     .run(o.outcome, o.result === undefined ? null : JSON.stringify(o.result), ctx.clock.now().toISOString(), row.submission_id);
+  return false;
 }
 
 /** Every minute: the screenshots waiting are read, oldest first. */
@@ -153,7 +162,7 @@ export async function tick(ctx: Ctx): Promise<void> {
   const open = ctx.db.prepare("SELECT * FROM f_scores_capture_reads WHERE state = 'open' ORDER BY received_at").all() as ReadRow[];
   for (const row of open) {
     try {
-      await finish(ctx, row);
+      if (await finish(ctx, row)) return;
     } catch (err) {
       ctx.log.error({ err: msgOf(err), submission: row.submission_id }, "score screenshot not read");
     }

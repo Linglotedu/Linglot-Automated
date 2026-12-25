@@ -94,6 +94,19 @@ describe("scores-capture: result screenshots", () => {
     expect(textsTo(t, PG)).toEqual([]);
   });
 
+  it("waits while the AI is away, and reads the screenshot once it is back", async () => {
+    const { t } = await start();
+    t.channel.addMedia("p1", "kết quả", "image/png");
+    t.ai.failWith(Object.assign(new Error("HTTP 402"), { name: "AiUnavailableError", called: true, away: true }));
+    await send(t, 1, "TAK12 ạ");
+    await minutes(t, 120);
+    await vi.waitFor(() => expect(t.ai.calls.length).toBeGreaterThan(1));
+    expect(unread(t)).toEqual([]);
+    t.ai.recover().reply(isK12Read, { correct: 18, assigned: 20 });
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(scores(t)).toMatchObject([{ correct: 18, assigned: 20 }]));
+  });
+
   it("never guesses a number the screen does not show clearly", async () => {
     const { t } = await start();
     t.channel.addMedia("p1", "mờ", "image/png");

@@ -45,12 +45,13 @@ const settingsOf = (ctx: Ctx, classId?: string): HandoffSettings => ctx.settings
 
 // --- is it a question? -------------------------------------------------------------------------------------------------------
 
-/** Words of a message that asks the centre something (folded); thanks and "ok" alone never count. */
+/** Words of a message that asks the centre something, or for a lesson off (folded); thanks and "ok" alone never count. Read by rule: it also works while the AI is away. */
 const ASKS: RegExp[] = [
   /\?/u,
   /\b(khong|chua) (a|ha|nhi|vay|nhe)\b/u,
   /\b(the nao|bao gio|khi nao|luc nao|may gio|o dau|dau a|tai sao|vi sao|sao (lai|con|chua|khong)|lam sao|bao nhieu|co duoc khong|duoc khong|nhu nao)\b/u,
   /\b(cho (em|minh|chi|anh|toi) (hoi|xin)|xin phep|nho (co|thay|trung tam|ban)|giup (em|minh|chi|anh)|em muon hoi|hoi chut)\b/u,
+  /\b(xin|cho) (\w+ ){0,3}(nghi|vang)\b/u,
   /\b(how|when|where|why|what|which|could you|can you|please)\b/u,
 ];
 const THANKS_ONLY = /^(da\s+)?(em\s+|minh\s+)?(cam on|cam ong|thanks?|thank you|ok|oke|okay|vang|da vang|da|uh|u|yes)[\s!.a-z]*$/u;
@@ -144,18 +145,21 @@ function handWaiting(ctx: Ctx, r: WaitingRow, s: HandoffSettings): void {
 }
 
 /** What the core's `family.needs-person` is about: who is asked, and what it is called. */
-const NEEDS = { fees: { topic: "fees", what: WHAT.fees }, policy: { topic: "policy", what: WHAT.policy } } as const;
 const COMPLAINT = { topic: "complaints", what: WHAT.complaint } as const;
+const NEEDS = { fees: { topic: "fees", what: WHAT.fees }, policy: { topic: "policy", what: WHAT.policy }, complaint: COMPLAINT, heat: COMPLAINT, unread: { topic: "homework", what: WHAT.question } } as const;
+/** Lines of one person this close together are passed on as one, when nobody could read them. */
+const TOGETHER_MS = 5 * 60_000;
 
 /**
  * A message only a person may answer (the core's `family.needs-person`), in a confirmed group of a family or a class: put to
  * the operations group, a complaint at once, under the key of the watch, so the same message is never handed on twice. The core says the
- * one line to the family.
+ * one line to the family. What he could not read while the AI is away (`unread`) goes to the teachers when the rule above takes it for a
+ * question, after the few minutes he would have taken, not after the hours of the watch.
  */
 export function onNeedsPerson(ctx: Ctx, e: CoreEvents["family.needs-person"]): void {
   const from = fromFamily(ctx, e.threadId, e.senderId);
-  if (!from) return;
-  const { topic, what } = e.topic === "fees" || e.topic === "policy" ? NEEDS[e.topic] : COMPLAINT;
+  if (!from || (e.topic === "unread" && !needsAnswer(e.text))) return;
+  const { topic, what } = NEEDS[e.topic];
   const h = handOff(ctx, {
     threadId: e.threadId,
     topic,
@@ -167,7 +171,10 @@ export function onNeedsPerson(ctx: Ctx, e: CoreEvents["family.needs-person"]): v
     at: e.at,
     sourceKey: `watch:${e.msgId}`,
   });
-  ctx.db.prepare("UPDATE f_handoff_waiting SET state = 'handed', closed_at = ?, case_n = ? WHERE msg_id = ? AND state = 'waiting'").run(ctx.clock.now().toISOString(), h.n, e.msgId);
+  const since = new Date(e.at.getTime() - (e.topic === "unread" ? TOGETHER_MS : 0)).toISOString();
+  ctx.db
+    .prepare("UPDATE f_handoff_waiting SET state = 'handed', closed_at = ?, case_n = ? WHERE state = 'waiting' AND thread_id = ? AND sender_id = ? AND at BETWEEN ? AND ?")
+    .run(ctx.clock.now().toISOString(), h.n, e.threadId, e.senderId, since, e.at.toISOString());
 }
 
 /**

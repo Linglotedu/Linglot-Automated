@@ -28,6 +28,12 @@ export type AiToolCall = { id: string; name: string; args: Record<string, unknow
 export type AiStep = { kind: "asked"; text: string; calls: AiToolCall[]; raw?: { api: string; message: unknown } } | { kind: "results"; results: { id: string; name: string; text: string }[] } | { kind: "note"; text: string };
 export type AiAnswer = { text: string; calls: AiToolCall[]; raw?: { api: string; message: unknown } };
 
+/**
+ * Nobody could be asked at all: the money is spent, the account or the service refuses every call, or it cannot be reached. That says nothing
+ * about what was asked, so work waits until the AI is back and no try is counted against it.
+ */
+export const aiIsAway = (err: unknown): boolean => err instanceof Error && (err.name === "AiBudgetError" || (err as { away?: unknown }).away === true);
+
 /** What AI cost this Vietnam month and day (USD), from the cost ledger. */
 export type AiSpend = {
   monthUsd: number;

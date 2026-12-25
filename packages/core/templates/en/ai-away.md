@@ -1,0 +1,1 @@
+My AI is not working, so I cannot answer just now. I have told the person in charge. Homework sent meanwhile is kept, and I read it as soon as it works again; please send me this request once more a little later.

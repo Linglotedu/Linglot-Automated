@@ -123,9 +123,9 @@ export function reachable(ctx: Ctx, studentId: string, shadow: boolean, o: { eve
 
 const chased = (set: NudgesSettings) => (i: MissingItem): boolean => set.kinds[i.assignment.kind];
 
-/** A photo of today nobody could place may be the very page asked for: that child is left alone for a day. */
+/** A photo not looked at yet, or one of today nobody could place, may be the very page asked for: that child is left alone for a day. */
 const hasUnplaced = (ctx: Ctx, classId: string, week: string, studentId: string, now: Date): boolean =>
-  ctx.pack.submissions.forWeek(classId, week).some((s) => s.studentId === studentId && s.assignmentId === undefined && now.getTime() - s.receivedAt.getTime() < DAY);
+  ctx.pack.submissions.unseen(studentId) || ctx.pack.submissions.forWeek(classId, week).some((s) => s.studentId === studentId && s.assignmentId === undefined && now.getTime() - s.receivedAt.getTime() < DAY);
 
 /** The work of last week a teacher gave this child more time for, still running. */
 function extendedFromLastWeek(ctx: Ctx, classId: string, studentId: string, now: Date): MissingItem[] {

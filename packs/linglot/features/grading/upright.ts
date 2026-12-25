@@ -1,6 +1,7 @@
+import { aiIsAway } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { lieOf, turnPage, type Page, type TopSide } from "../../src/media/pages.js";
-import { FEATURE_ID, isBudgetError, type Ctx } from "./engine.js";
+import { FEATURE_ID, type Ctx } from "./engine.js";
 
 const TURN_PROMPT = "page-turn";
 
@@ -13,7 +14,7 @@ async function better(ctx: Ctx, page: Page, ...ways: [TopSide, ...TopSide[]]): P
     const got = await ctx.ai.classify(all.map((_, i) => String(i + 1)), { images: all.map((p) => p.path), system: "Ảnh nào đúng chiều? / Which picture is the right way up?" }, { tier: "vision", feature: FEATURE_ID, prompt: TURN_PROMPT, effort: "none", maxTokens: 128 });
     return all[Number(got.choice) - 1] ?? first;
   } catch (err) {
-    if (isBudgetError(err)) throw err;
+    if (aiIsAway(err)) throw err;
     ctx.log.warn({ err: msgOf(err) }, "which way up a page is was not told; the usual turn is taken");
     return first;
   }

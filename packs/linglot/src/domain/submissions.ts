@@ -206,6 +206,15 @@ export class SubmissionStore {
     return r ? this.read(r) : undefined;
   }
 
+  /** True while photos of this student are still to be looked at (a few minutes, or as long as the AI is away): nobody knows yet which work they are. */
+  unseen(studentId: string): boolean {
+    try {
+      return this.db.prepare("SELECT 1 FROM f_submissions_bursts WHERE student_id = ? AND state <> 'done' LIMIT 1").get(studentId) !== undefined;
+    } catch {
+      return false; // the submissions feature is not loaded
+    }
+  }
+
   bySource(sourceMsgId: string): Submission | undefined {
     const r = this.db.prepare("SELECT * FROM p_linglot_submissions WHERE source_msg_id = ?").get(sourceMsgId) as SubmissionRow | undefined;
     return r ? this.read(r) : undefined;

@@ -24,7 +24,7 @@ Giáo viên, trợ giảng của lớp và ban quản lý (chuyên môn chỉ đ
 
 ## Lưu ý
 
-- Không nhắn: nhóm riêng chưa xác nhận hoặc gia đình chưa bật; bạn đang tạm dừng; bạn vừa gửi ảnh trong 24 giờ chưa rõ bài nào.
+- Không nhắn: nhóm riêng chưa xác nhận hoặc gia đình chưa bật; bạn đang tạm dừng; bạn vừa gửi ảnh trong 24 giờ chưa rõ bài nào, hoặc có ảnh Vinh chưa đọc được vì AI ngừng.
 - Vinh tin lời em với bài TAK12, bài web: xem [nhận bài nộp](submissions.md). Ai được nộp muộn: xem [chuyển lời](handoff.md).
 - Giáo viên nhờ nhắc một bạn thì nhắc cả khi bạn đang tạm dừng.
 - Tạm dừng không ghi ngày thì kéo đến khi thầy cô báo đi học lại; có ngày thì tối đa 60 ngày.

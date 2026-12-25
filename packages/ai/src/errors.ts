@@ -29,7 +29,7 @@ export class AiSchemaError extends Error {
   }
 }
 
-/** No provider could answer: none is ready for the tier, or every ready one failed. */
+/** No provider could answer: none is ready for the tier, or every ready one failed; `away` when none could even be asked (`aiIsAway`). */
 export class AiUnavailableError extends Error {
   constructor(message: string) {
     super(message);

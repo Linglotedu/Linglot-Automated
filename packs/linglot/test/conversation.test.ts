@@ -1056,6 +1056,19 @@ describe("families", () => {
     expect(alerts).toContain(`family-unanswered:${PG}`);
   });
 
+  it("while the AI is away one warning goes out, not one for each family, and a colleague who speaks to him hears why, once a day", async () => {
+    const { t, alerts } = await family();
+    t.ai.failWith(Object.assign(new Error("HTTP 402"), { name: "AiUnavailableError", called: true, away: true }));
+    await t.say(PG, PARENT, "@Linglot con hỏi chút ạ", TAG);
+    await t.say(CONTROL, BQL, "@Linglot hôm nay gửi mấy tin rồi", TAG);
+    await t.say(CONTROL, BQL, "@Linglot alo", TAG);
+    await t.flush();
+    expect(textsTo(t, PG)).toEqual([]);
+    expect(alerts.filter((k) => k.startsWith("family-unanswered"))).toEqual([]);
+    expect(alerts).toContain("ai-down");
+    expect(textsTo(t, CONTROL)).toEqual([expect.stringContaining("nhắn lại giúp em")]);
+  });
+
   it("who are upset hear that it was passed on, in his own words", async () => {
     const { t, alerts } = await family();
     t.ai.reply(hears(/lam an kieu gi/), says("Dạ em hiểu chị đang bực, em đã báo cô phụ trách rồi ạ, cô sẽ trả lời chị trực tiếp."));

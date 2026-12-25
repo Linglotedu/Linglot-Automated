@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { coreMigrations, migrate, openDatabase, SettingsRegistry, type AlertEvent, type Db } from "@linglot/core";
+import { aiIsAway, coreMigrations, migrate, openDatabase, SettingsRegistry, type AlertEvent, type Db } from "@linglot/core";
 import { FakeClock } from "@linglot/testkit";
 import { aiMigrations } from "./migrations.js";
 import { AiBudgetError, AiPromptError, AiSchemaError, AiUnavailableError } from "./errors.js";
@@ -185,6 +185,21 @@ describe("fallback and provider selection", () => {
     routes.unpaid = () => json({}, 402);
     for (let n = 0; n < 2; n++) await expect(gateway().write({ text: "x" }, OPTS)).rejects.toMatchObject({ name: "AiUnavailableError", called: true });
     expect(alerts).toMatchObject([{ level: "critical", key: "ai-refused", titleVi: "Tài khoản AI cần thanh toán" }]);
+  });
+
+  it("tells an AI that is away from one that could not answer this", async () => {
+    const failed = async (reply: () => Response): Promise<unknown> => {
+      routes.one = reply;
+      useProviders([P("one")]);
+      return gateway().write({ text: "x" }, OPTS).catch((e: unknown) => e);
+    };
+    for (const status of [401, 402, 403, 429, 503]) expect(aiIsAway(await failed(() => json({}, status))), String(status)).toBe(true);
+    for (const status of [400, 500]) expect(aiIsAway(await failed(() => json({}, status))), String(status)).toBe(false);
+    expect(aiIsAway(await failed(() => chat("")))).toBe(false);
+    useProviders([P("nowhere")]);
+    expect(aiIsAway(await gateway().write({ text: "x" }, OPTS).catch((e: unknown) => e))).toBe(true);
+    expect(aiIsAway(new AiBudgetError("day", 10, 10))).toBe(true);
+    expect(aiIsAway(new AiUnavailableError("No AI provider is ready"))).toBe(false);
   });
 
   it("error messages never carry the reply body", async () => {

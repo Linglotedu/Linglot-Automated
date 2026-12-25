@@ -249,6 +249,8 @@ export class Pipeline {
   private readonly inflight = new Set<Promise<void>>();
   /** Commands waiting for their yes. Short-lived, so kept in memory: a restart forgets them. */
   private readonly pending = new Map<string, PendingCommand>();
+  /** Where he said that the AI is away, and on which day. */
+  private readonly saidAway = new Map<string, string>();
   /** The last messages and photos of each thread the account speaks in, in memory. */
   private readonly memory = new ThreadMemory();
   private readonly cap = new HourlyCap();
@@ -650,7 +652,8 @@ export class Pipeline {
           await this.runCommand(f.by === undefined ? o : { ...o, requester: { kind: "person", zaloId: f.by, threadId: e.threadId } }, f.action, f.args, `agreed in message ${e.msgId}`);
         }
         if (mine()) rest = out.more;
-      } else this.deliver(o, out, to, privately, isFamily);
+      } else if (out.kind === "failed" && (isFamily || o.stranger === "outsider")) this.familyFailed(o, out.why, turn.texts.join("\n"));
+      else this.deliver(o, out, to, privately, isFamily);
     } finally {
       if (mine()) this.turns.delete(key);
     }
@@ -679,7 +682,7 @@ export class Pipeline {
         if (out.said) this.familyReply(o, out.tool.summary.feature, this.oneLanguage(out.said, o));
         return;
       case "failed":
-        if (isFamily || o.stranger === "outsider") return this.familyFailed(o, out.why);
+        if (o.mode === "direct" && (out.why === "unavailable" || out.why === "budget")) this.sayAway(o, to);
         return this.withoutAi(o, out.why === "unchecked" ? "failed" : out.why);
       case "reply": {
         if (!isFamily) {
@@ -913,9 +916,23 @@ export class Pipeline {
     );
   }
 
-  /** A family's message he could not answer: nothing is said, and a person is told (deduped per thread). */
-  private familyFailed(o: Asked, why: string): void {
+  /** A colleague who speaks to him while the AI is away hears why he does nothing, once a day in each place. */
+  private sayAway(o: Asked, to: Target): void {
+    const { y, m, d } = vnParts(this.d.clock.now());
+    const day = `${y}-${m}-${d}`;
+    if (this.saidAway.get(to.id) === day) return;
+    this.saidAway.set(to.id, day);
+    this.answerTo(o, to, this.oneLanguage(this.core("ai-away", {}), o), "ai-away");
+  }
+
+  /** A family's message he could not answer: nothing is said, and a person is told (deduped per thread). `said`: with the lines just before it. */
+  private familyFailed(o: Asked, why: "unavailable" | "budget" | "failed" | "unchecked", said: string): void {
     if (o.cls !== "dm" && this.d.speaksTo?.(o.e.threadId) === false) return;
+    // While the AI is away one warning says so, not one for every family that writes.
+    if (o.cls !== "dm" && (why === "unavailable" || why === "budget")) {
+      this.withoutAi(o, why);
+      return this.toPerson({ ...o.e, text: said }, "unread");
+    }
     const where = o.cls === "dm" ? `tin riêng của ${o.e.senderName || "người lạ"}` : (o.group?.name ?? o.e.threadId);
     this.d.log.warn({ threadId: o.e.threadId, why }, "conversation: a family message got no answer");
     this.warn(
@@ -1022,11 +1039,15 @@ export class Pipeline {
       "A message in a family group needs a person",
       `Group ${where}: a message about fees, a refund, a complaint or heated words. Vinh did not answer it; please read it and reply in person.`,
     );
-    // The pack puts the question itself to the people who may answer it.
+    this.toPerson(e, topic);
+    return topic;
+  }
+
+  /** The pack puts the message itself to the people who may answer it. */
+  private toPerson(e: IncomingEvent, topic: CoreEvents["family.needs-person"]["topic"]): void {
     this.d.events
       .emit("family.needs-person", { threadId: e.threadId, msgId: e.msgId, senderId: e.senderId, topic, text: e.text ?? "", at: e.at })
       .catch(() => undefined);
-    return topic;
   }
 
   /**

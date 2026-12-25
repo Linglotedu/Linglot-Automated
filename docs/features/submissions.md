@@ -28,7 +28,7 @@ Quy định: BS-1 §7, §9; Điều 14; Quy trình trợ giảng 3, 6.
 - Bạn vào lớp sau không nợ bài đến hạn trước ngày vào.
 - Muộn: sau thứ 7 23:59 (hoặc hạn riêng). Sau chủ nhật 20:00 vẫn lưu nhưng tính là chưa làm. Vinh không tự gia hạn.
 - Ở "nháp": vẫn ghi nhận; 👍 và tin gửi gia đình là bản nháp; việc nhân viên nhờ thì làm thật.
-- AI lỗi thì đọc lại một lần, vẫn lỗi thì giữ kết quả theo luật; không tải được thì như ảnh mờ. Phụ huynh có hai con cùng lớp gửi ở nhóm chính thì không ghi. Link không tự được tính là đã chấm.
+- AI không đọc được một ảnh thì đọc lại một lần, vẫn không được thì giữ kết quả theo luật; không tải được thì như ảnh mờ. AI ngừng hẳn (hết tiền, mất kết nối) thì ảnh chờ tới 3 ngày, có AI lại là đọc. Phụ huynh có hai con cùng lớp gửi ở nhóm chính thì không ghi. Link không tự được tính là đã chấm.
 - Kết quả dùng cho [thống kê tạm thời](friday-progress.md), [thống kê tuần](weekly-stats.md), [nhắc bài](nudges.md).
 
 ## Cài đặt

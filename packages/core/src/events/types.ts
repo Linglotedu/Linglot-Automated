@@ -11,8 +11,8 @@ export type CoreEvents = {
   "group.changed": IncomingEvent;
   "group.classified": { groupId: string; kind: string; classId?: string };
   "action.done": AuditEntry;
-  /** A family wrote something only a person may answer (fees, a refund, changing class, a complaint, heated words). */
-  "family.needs-person": { threadId: string; msgId: string; senderId: string; topic: "fees" | "policy" | "complaint" | "heat"; text: string; at: Date };
+  /** A family wrote something only a person may answer (fees, a refund, changing class, a complaint, heated words), or that he could not read: the AI is away (`unread`). */
+  "family.needs-person": { threadId: string; msgId: string; senderId: string; topic: "fees" | "policy" | "complaint" | "heat" | "unread"; text: string; at: Date };
   "workflow.finished": WorkflowResult;
   "channel.status": ChannelStatus;
   "send.done": { outboxId: string; sentRef: SentRef };

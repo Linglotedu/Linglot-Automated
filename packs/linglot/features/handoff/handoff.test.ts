@@ -565,6 +565,23 @@ describe("the parent-response watch (§4.7)", () => {
     expect(textsTo(t, PG)[0]).toContain("“Có nhé, thứ 6 lớp học bù lúc 20h.”");
   });
 
+  it("while the AI is away, a request for time off reaches the GV after the usual few minutes, once, and thanks reach nobody", async () => {
+    const { t } = await start({ settings: { "qa.answers": false, "qa.pgAnswerAfterMinutes": 5 }, modes: { "family-qa": "auto" } });
+    t.ai.failWith(Object.assign(new Error("HTTP 402"), { name: "AiUnavailableError", called: true, away: true }));
+    await t.say(PG, PARENT, "Tối nay nhà có việc, cho cháu nghỉ một buổi nhé");
+    await t.say(PG, PARENT, "Em cảm ơn thầy cô ạ");
+    await t.run(4 * MIN);
+    await t.flush();
+    expect(textsTo(t, GV)).toEqual([]);
+    await t.run(2 * MIN);
+    await t.flush();
+    expect(textsTo(t, GV)).toEqual([expect.stringContaining("cho cháu nghỉ một buổi")]);
+    await t.run(HOUR);
+    await t.flush();
+    expect(textsTo(t, GV)).toHaveLength(1);
+    expect(textsTo(t, PG)).toEqual([]);
+  });
+
   it("does not hand off again a family notice Vinh already answered and passed to the GV", async () => {
     const { t } = await start();
     const dispute = "Cháu nộp bài rồi mà sao vẫn báo thiếu ạ?";
@@ -638,6 +655,7 @@ describe("helpers", () => {
   it("treats questions and requests as needing an answer, never thanks", () => {
     expect(needsAnswer(QUESTION)).toBe(true);
     expect(needsAnswer("Cho em hỏi lịch thi cuối khóa")).toBe(true);
+    expect(needsAnswer("Tối nay nhà có việc, cho cháu nghỉ một buổi nhé")).toBe(true);
     expect(needsAnswer("Dạ em cảm ơn cô ạ")).toBe(false);
     expect(needsAnswer("ok ạ")).toBe(false);
     expect(needsAnswer("Cháu đang làm bài")).toBe(false);
