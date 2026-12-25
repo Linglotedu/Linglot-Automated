@@ -1,7 +1,9 @@
 import { isoWeekVn, vnParts, type FeatureCtx } from "@linglot/core";
 import { addDays, vnDay, weekdayOf } from "./domain/calendar.js";
 import type { AssignmentKind } from "./domain/events.js";
+import type { Grading } from "./domain/gradings.js";
 import type { Score } from "./domain/scores.js";
+import { formatScore } from "./domain/scoring.js";
 import { missingFor, nextIsoWeek } from "./domain/submissions.js";
 import { mondayOfIsoWeek } from "./domain/weeks.js";
 import type { LinglotServices } from "./services.js";
@@ -88,6 +90,16 @@ export function classFactsForAll(ctx: Ctx, classId: string, o: { drafts?: boolea
 const shownWeeks = (ctx: Ctx, classId: string): Set<string> =>
   new Set((ctx.db.prepare("SELECT iso_week FROM f_family_qa_stats_posted WHERE class_id = ?").all(classId) as { iso_week: string }[]).map((r) => r.iso_week));
 
+/** One piece he marked: when it came, the mark, and where it is now. */
+function markedLine(ctx: Ctx, g: Grading, forFamily: boolean): string {
+  const at = `bài gửi ${moment(ctx.pack.submissions.get(g.submissionId)?.receivedAt ?? g.createdAt)}: `;
+  const score = g.score === undefined ? "" : `, ${formatScore(g.score, "vi")} điểm`;
+  if (g.state === "returned") return `${at}đã trả${score}${!forFamily && g.returnedAt !== undefined ? `, lúc ${moment(g.returnedAt)}` : ""}`;
+  if (forFamily) return `${at}chấm rồi, đang chờ thầy cô xem`;
+  const where = g.sentAt === undefined ? "chưa gửi vào nhóm giáo viên" : `em đã gửi vào nhóm giáo viên lúc ${moment(g.sentAt)}`;
+  return `${at}chấm rồi${score}, ${where}, ${g.state === "held" ? "thầy cô bảo giữ lại" : "chưa trả cho bạn ấy"}`;
+}
+
 /**
  * One student. `forFamily`: only what their own family may hear (marks that were given back or posted, never flags or the
  * teachers' notes about the child).
@@ -111,10 +123,7 @@ export function studentRecord(ctx: Ctx, classId: string, studentId: string, o: {
       return `${KINDS[a.kind]}: ${state}`;
     });
     const marks = !o.forFamily || shown.has(w) ? ctx.pack.scores.forWeek(classId, w).filter((s) => s.studentId === studentId).map(scoreText) : [];
-    const pages = gradings.filter((g) => g.isoWeek === w).map((g) => {
-      const back = ctx.pack.gradings.isReturned(g.id);
-      return `bài gửi ${moment(ctx.pack.submissions.get(g.submissionId)?.receivedAt ?? g.createdAt)}: ${back ? `đã trả${g.score !== undefined ? `, ${g.score} điểm` : ""}` : `chấm rồi, đang chờ thầy cô xem${!o.forFamily && g.score !== undefined ? ` (${g.score} điểm)` : ""}`}`;
-    });
+    const pages = gradings.filter((g) => g.isoWeek === w).map((g) => markedLine(ctx, g, o.forFamily));
     const unplaced = subs.filter((s) => s.assignmentId === undefined).map((s) => moment(s.receivedAt));
     if (homework.length + marks.length + pages.length + unplaced.length === 0) return [];
     return [known({ which: w === week ? "tuần này" : undefined, dates: span(w), homework, marks, markedWork: pages, receivedButNotSortedYet: unplaced })];
@@ -187,6 +196,8 @@ export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> 
       zoomRoom: c.zoomLink,
       mainGroup: of("main"),
       teacherGroup: of("teachers"),
+      // What he marked himself: without it he guesses whether a piece was sent, and to whom.
+      workIMarkedThisWeek: roster.flatMap((s) => ctx.pack.gradings.ofStudent(classId, s.id).filter((g) => now.getTime() - g.createdAt.getTime() < 7 * DAY).map((g) => `${s.name}, ${markedLine(ctx, g, false)}`)),
       students: roster.map((s) => {
         const g = ctx.directory.groupsOfSubject(s.id).filter((x) => x.kind === "private" || x.kind === "one_to_one");
         return `${s.name}: ${g.length > 0 ? `nhóm riêng "${g.map((x) => x.name).join('", "')}"` : "em chưa ở nhóm riêng"}`;

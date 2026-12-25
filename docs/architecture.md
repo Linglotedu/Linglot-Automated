@@ -81,7 +81,7 @@ judges. He stays out for a while after a person typed on the account in that thr
 **Conversation** (`packages/core/src/conversation/turn.ts`, `agent.ts`). One turn, one agent, up to 5 rounds of tools:
 
 - The model gets who writes and where, the time, the thread's recent messages and photos, what runs today, open questions
-  and what people asked him to keep; staff also what was sent as him from the dashboard in the last day. The record of the class or child being talked about is already open (`ActionDef.opens`).
+  and what people asked him to keep; staff also what was sent as him from the dashboard in the last day. The records of the class and the student being talked about, named in the message or known from the group, are already open (`ActionDef.opens`).
 - **One reader per source, not one per question**: `class.open`, `student.open`, `sheet.open`, `zalo.open`; `child.open` for a
   family, its own child only. With the everyday actions they are always shown; `open_skill` opens a whole other part of the work with its
   guide (`packs/linglot/src/conversation/skills.ts`). Few, broad tools are chosen better than many narrow ones, and keep a message cheap.
@@ -95,8 +95,11 @@ judges. He stays out for a while after a person typed on the account in that thr
   `vision` does not answer, marking tries again later, sorting homework once more, and in chat he says that he could not open the photo.
 - With families every fact must come from a tool's result (`packs/linglot/src/conversation/grounding.ts`). A reply that fails
   is written again once; then the tool's plain answer goes, or nothing and an alert.
-- With colleagues, an answer after which no tool changed anything is first read by a small call (`claimed-done`). When it says "em ghi
-  nhận rồi ạ" or "em làm ngay ạ", he is sent back once: do it now, or say that it is not done.
+- With colleagues, an answer after which no tool changed anything is first read by a small call (`claimed-done`), with the records he had
+  open and what the tools did. "Em làm ngay ạ" with nothing done goes back to him once: do it if they asked for it, or say that it is not
+  done. "Em ghi lại rồi ạ" is made true: their message goes on his problem list.
+- A step nobody can take back (`onlyWhenTold`: marked work to a family, a message taken away) first passes another small call
+  (`told-to`): "em trả bài cho bạn ấy chưa" is a question, not an order.
 - A newer message from the same person replaces the turn being prepared and is told what is still unanswered; a waiting
   answer is replaced by the next, so several messages get one answer.
 

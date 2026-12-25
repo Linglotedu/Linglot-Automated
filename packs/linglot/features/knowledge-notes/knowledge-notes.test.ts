@@ -81,7 +81,7 @@ describe("knowledge.remember and family answers", () => {
     // A parent of B2.2 asks: the note answers (the writer is not set up, so the template quoting the note is the reply).
     t.ai.reply(isNoteMatch, { choice: "1", confidence: 0.92 });
     const out = await familyQuestion(t, "Tết các con nghỉ đến bao giờ ạ?");
-    await t.flush();
+    await t.run(6 * 60_000); // what is passed on reaches the teachers after five minutes
     expect(out.messageVi).toBe("Dạ {{me}} gửi {{you}} thông tin của trung tâm: “lớp B2 nghỉ Tết từ 25/1 đến 5/2” ạ.");
     expect(textsTo(t, GV).join("\n")).not.toContain("trả lời thẳng tin này");
   }, 120_000);
@@ -94,7 +94,7 @@ describe("knowledge.remember and family answers", () => {
 
     t.ai.reply(isNoteMatch, { choice: "1", confidence: 0.99 });
     await familyQuestion(t, "Học phí kỳ sau đóng đến bao giờ ạ?");
-    await t.flush();
+    await t.run(6 * 60_000);
     expect(t.ai.calls.filter((c) => isNoteMatch(c.input))).toEqual([]);
     expect(textsTo(t, PG).join("\n")).not.toContain("10/1");
     expect(textsTo(t, GV).join("\n")).toContain("trả lời thẳng tin này");

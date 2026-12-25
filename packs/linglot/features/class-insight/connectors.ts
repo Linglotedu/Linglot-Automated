@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { defineAction, foldVi, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type GroupRecord } from "@linglot/core";
+import { defineAction, foldVi, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type GroupRecord, type Seen } from "@linglot/core";
 import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { hearClass, noClasses, notDone, staffTool, unknownClass } from "../../src/coping.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
 import { readClock } from "../../src/domain/when.js";
+import { givenIn, namedIn } from "../../src/matching.js";
 import { columnLetters } from "../../src/sheets/client.js";
 import { troubleOf } from "../../src/sheets/errors.js";
 import { classRecord, studentRecord } from "../../src/records.js";
 import { studentAmong, whichStudent } from "../../src/student-person.js";
+import type { StudentRecord } from "../../src/students.js";
 import { maySeeClass, seesAllClasses, visibleClasses } from "../../src/visible-classes.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
 
@@ -27,6 +29,34 @@ const say = (vi: string): ActionResult => notDone({ vi, en: vi }, { why: vi, kee
 const CODE = /(?<![\p{L}\d])(?:[ABC][12]\s?[.,]\s?\d{1,2}|IE(?:LTS)?\s?\d{1,2})(?!\d)/giu;
 /** The class codes written in a text, first one first. */
 const codesIn = (text: string): string[] => [...new Set([...text.matchAll(CODE)].map((m) => zSaidClass.parse(m[0])))];
+
+/** More names than this in one message is a list of the class: the class's own record tells it. */
+const MOST_STUDENTS = 3;
+
+/**
+ * Which classes and students a message is about: those named in it (a student stands for their class too), else what the group is about, else those
+ * named last before it. Without this he answers about a child from the record of whichever class came up before.
+ */
+function spokenOf(seen: Seen, feature: unknown): { classes: string[]; students: StudentRecord[] } {
+  const { students: store } = needCtx({ feature }).pack;
+  const everyone = store.classes().flatMap((c) => store.list(c));
+  const read = (line: string): { classes: string[]; students: StudentRecord[] } => {
+    const codes = codesIn(line);
+    const all = namedIn(line, everyone);
+    const here = all.filter((s) => (codes.length > 0 ? codes.includes(s.classId) : s.classId === seen.classId));
+    const students = here.length > 0 || codes.length > 0 ? here : all;
+    return { classes: [...new Set([...codes, ...students.map((s) => s.classId)])], students };
+  };
+  const said = read(seen.text);
+  const before = [...seen.before].reverse().map(read);
+  const last = seen.classId ?? before.find((x) => x.classes.length > 0)?.classes[0];
+  const classes = said.classes.length > 0 ? said.classes.slice(0, 2) : last !== undefined ? [last] : [];
+  const named = said.students.length > 0 ? said.students : givenIn(seen.text, classes.flatMap((c) => store.list(c)));
+  const own = seen.subjectId === undefined ? null : store.get(seen.subjectId);
+  // No name in it: "bạn ấy" is the group's own child, else who the question and answer just before were about.
+  const students = named.length > 0 || said.classes.length > 0 ? named : own !== null ? [own] : (before.slice(0, 2).find((x) => x.students.length > 0)?.students ?? []);
+  return { classes, students: students.length > MOST_STUDENTS ? [] : students };
+}
 
 /** The class, when this person may read it; else what to tell them. */
 function readable(actx: ActionCtx, ctx: Ctx, classId: string): ActionResult | undefined {
@@ -48,12 +78,7 @@ const classOpen = defineAction({
     { vi: "lớp mình tuần này thế nào", en: "how is my class this week" }],
   args: z.object({ classId: zSaidClass.optional(), nonce }),
   idempotencyKey: (a) => a.nonce,
-  // The class people are talking about: named in the message, else the group's own, else the last one named before.
-  opens: (seen) => {
-    const named = codesIn(seen.text);
-    const last = seen.classId ?? codesIn([...seen.before].reverse().join("\n"))[0];
-    return (named.length > 0 ? named.slice(0, 2) : last !== undefined ? [last] : []).map((classId) => ({ classId }));
-  },
+  opens: (seen, feature) => spokenOf(seen, feature).classes.map((classId) => ({ classId })),
   run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
     if (a.classId === undefined) {
@@ -69,13 +94,14 @@ const studentOpen = defineAction({
   ...READ,
   id: "student.open",
   description: {
-    vi: "Mở hồ sơ một học viên: bốn tuần gần nhất nộp gì, lúc nào, thiếu gì, điểm, bài đã chấm và đã trả chưa, buổi vắng, gia đình đã báo gì, nhóm Zalo riêng. student: tên như người ta gọi; classId nếu biết.",
+    vi: "Mở hồ sơ một học viên: bốn tuần gần nhất nộp gì, lúc nào, thiếu gì, điểm, bài đã chấm và đã trả chưa, buổi vắng, gia đình đã báo gì, nhóm Zalo riêng. Bạn được nhắc tên thường đã mở sẵn ở HỒ SƠ ĐANG MỞ. student: tên như người ta gọi; classId nếu biết.",
     en: "Opens a student's record: the last four weeks of homework with times, what is missing, marks, marked work and whether it was given back, absences, what the family told us, the Zalo group. student: the name as people say it; classId when known.",
   },
   examples: [{ vi: "Minh dạo này thế nào, tuần trước thiếu gì", en: "how is Minh doing, what was missing last week" },
     { vi: "Khôi nộp bài lúc mấy giờ, chấm chưa", en: "when did Khôi hand in, is it marked" }],
   args: z.object({ student: z.string().min(1).max(100), classId: zSaidClass.optional(), nonce }),
   idempotencyKey: (a) => a.nonce,
+  opens: (seen, feature) => spokenOf(seen, feature).students.map((s) => ({ student: s.name, classId: s.classId })),
   run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const no = a.classId === undefined ? undefined : readable(actx, ctx, a.classId);
@@ -276,6 +302,7 @@ const zaloUnsend = defineAction({
   scope: (a) => a.classId,
   noConfirm: true,
   bookkeeping: true,
+  onlyWhenTold: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => (a.ids?.length ? `Thu hồi ${a.ids.length} tin đã gửi` : `Thu hồi tin đã gửi trong nhóm ${a.group ?? "này"}`),
   describeEn: (a) => (a.ids?.length ? `Take back ${a.ids.length} messages` : `Take back what was sent in ${a.group ?? "this group"}`),
@@ -308,15 +335,20 @@ const zaloUnsend = defineAction({
       mine.sort((x, y) => y.at.getTime() - x.at.getTime());
       const words = foldVi(a.text ?? "").trim();
       const time = a.time === undefined ? undefined : readClock(a.time);
-      const first = mine.find((m) => (time === undefined || hm(m.at).startsWith(time)) && foldVi(m.text).includes(words));
-      if (first === undefined) return say(`Em không thấy tin nào của em${words === "" && time === undefined ? "" : " như vậy"} trong nhóm “${g.name}”. Xem zalo.sent để biết em đã gửi gì.`);
       const together = (x: Sent, y: Sent): boolean => Math.abs(x.at.getTime() - y.at.getTime()) <= ONE_SENDING_MS;
-      meant = mine.filter((m) => together(m, first));
-      // “What you sent this morning” need not be the last: with several in a day he picks the one they mean.
-      const that = mine.filter((m, k) => m.gone === undefined && first.at.getTime() - m.at.getTime() < 86_400_000 && !mine.slice(0, k).some((x) => together(x, m)));
-      if (words === "" && time === undefined && first.gone === undefined && that.length > 1) {
-        return { data: { ok: false, why: "chưa thu hồi tin nào: trong nhóm này em gửi nhiều lần, chọn đúng lần họ nói rồi gọi lại với time", sendings: that.map((m) => `${hm(m.at)}: ${m.text.slice(0, 120)}${mine.some((x) => x.images > 0 && together(x, m)) ? " [kèm ảnh]" : ""}`) } };
+      // The day's sendings up to then, for him to pick the one they mean.
+      const sendings = (until: Date): string[] => mine.filter((m, k) => m.gone === undefined && until.getTime() - m.at.getTime() < 86_400_000 && !mine.slice(0, k).some((x) => together(x, m)))
+        .map((m) => `${hm(m.at)}: ${m.text.slice(0, 120)}${mine.some((x) => x.images > 0 && together(x, m)) ? " [kèm ảnh]" : ""}`);
+      const first = mine.find((m) => (time === undefined || hm(m.at).startsWith(time)) && foldVi(m.text).includes(words));
+      if (first === undefined) {
+        const today = sendings(ctx.clock.now());
+        if (today.length > 0) return { data: { ok: false, why: `chưa thu hồi tin nào: trong nhóm “${g.name}” không có tin nào của em đúng giờ hay đúng chữ đó, chỉ có các lần gửi dưới đây. Có lần nào là lần họ nói thì gọi lại với time của nó`, sendings: today } };
+        return say(`Em không thấy tin nào của em${words === "" && time === undefined ? "" : " như vậy"} trong nhóm “${g.name}”. Xem zalo.sent để biết em đã gửi gì.`);
       }
+      meant = mine.filter((m) => together(m, first));
+      // “What you sent this morning” need not be the last.
+      const that = words === "" && time === undefined && first.gone === undefined ? sendings(first.at) : [];
+      if (that.length > 1) return { data: { ok: false, why: "chưa thu hồi tin nào: trong nhóm này em gửi nhiều lần, chọn đúng lần họ nói rồi gọi lại với time", sendings: that } };
     }
     const line = (m: Sent): string => `${name.get(m.threadId) ?? ""} [${hm(m.at)}]: ${m.text.slice(0, 120)}`;
     const takenBack: string[] = [];
@@ -334,7 +366,7 @@ const zaloUnsend = defineAction({
     const before = meant.filter((m) => m.gone !== undefined).map((m) => `${line(m)} (thu hồi lúc ${hm(new Date(m.gone as string))})`);
     return {
       data: {
-        ok: stillThere.length === 0, takenBack, ...(before.length > 0 ? { alreadyTakenBack: before } : {}),
+        ok: stillThere.length === 0, takenBack, ...(takenBack.length > 0 ? { tellThem: "nói rõ tin nào, gửi lúc mấy giờ" } : {}), ...(before.length > 0 ? { alreadyTakenBack: before } : {}),
         ...(stillThere.length > 0 ? { stillThere, why: "Zalo không cho thu hồi những tin này nữa (thường là gửi lâu quá rồi)" } : {}),
       },
     };

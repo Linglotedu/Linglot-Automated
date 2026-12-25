@@ -369,6 +369,8 @@ it("takes back one sending in a group, its words and pictures; with several that
   }
   const asked = dataOf(await run(t, "zalo.unsend", { group: g.name }));
   expect(asked).toMatchObject({ ok: false, sendings: [expect.stringMatching(/^\d\d:\d\d .*: (?:chu|anh)$/u) as string, expect.stringMatching(/: cu$/u) as string] });
+  // A minute at which he sent nothing: the same choice, not a dead end.
+  expect(dataOf(await run(t, "zalo.unsend", { group: g.name, time: "03:33" }))).toMatchObject({ ok: false, sendings: asked.sendings });
   expect(channel.unsent).toHaveLength(0);
   const out = await run(t, "zalo.unsend", { group: g.name, time: (asked.sendings as string[])[0]!.slice(0, 5) });
   expect(channel.unsent.map((x) => x.msgId).sort()).toEqual(["anh", "chu"]);

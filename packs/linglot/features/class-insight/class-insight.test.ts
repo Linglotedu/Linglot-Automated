@@ -155,6 +155,24 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
     expect(t.ai.calls.at(-1)?.input.text ?? "").not.toContain("HỒ SƠ ĐANG MỞ");
   }, 120_000);
 
+  it("has the record of the student a colleague speaks of open, and of their class, whichever class came up before; none they may not see", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0), modes: { "family-qa": "auto" } });
+    t.ai.reply(hears(/./), { reply: "Dạ." });
+    const opened = async (thread: string, who: string, text: string): Promise<string[]> => {
+      await (thread === who ? dm(t, who, text) : t.say(thread, who, text, TAG));
+      await t.flush();
+      return [...(t.ai.calls.at(-1)?.input.text ?? "").matchAll(/HỒ SƠ ĐANG MỞ \((\S+)\):\n(.*)/gu)].map((m) => `${m[1]} ${/"(?:student|classId)":"([^"]+)"/u.exec(m[2] ?? "")?.[1]}`);
+    };
+    const hien = ["class.open B2.2", "student.open Phạm Minh Hiền"];
+    expect(await opened(CONTROL, BQL, "@Linglot lớp C1.2 thế nào rồi?")).toEqual(["class.open C1.2"]);
+    expect(await opened(CONTROL, BQL, "@Linglot bài của bạn minh hiền em chấm chưa")).toEqual(hien);
+    expect(await opened(CONTROL, BQL, "@Linglot thế bạn ấy nộp K12 chưa")).toEqual(hien);
+    expect(await opened(CONTROL, BQL, "@Linglot còn bạn an lớp này?")).toEqual(["class.open B2.2", "student.open Lê An"]);
+    expect(await opened(CONTROL, BQL, "@Linglot lớp B1.7 thì sao")).toEqual(["class.open B1.7"]);
+    expect(await opened(PG, BQL, "@Linglot bạn ấy nộp bài chưa")).toEqual(hien);
+    expect(await opened(GV_C12, GV_C12, "Phạm Minh Hiền nộp bài chưa")).toEqual([]);
+  }, 120_000);
+
   it("a chuyên môn scoped to one level does not see every class", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
     const LEAD = "lead-b2";

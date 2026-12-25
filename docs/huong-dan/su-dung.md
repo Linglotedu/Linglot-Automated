@@ -77,7 +77,7 @@ Thầy cô cứ trả lời ngay trong nhóm "GV <lớp>", không cần mã. Th�
 
 **Lịch và kế hoạch tuần.** Vinh đọc tab KẾ HOẠCH mười phút một lần; bài không ghi ở đó thì không đòi. Đổi hay hủy buổi thì nói với Vinh, Vinh sửa luôn trong file. Kế hoạch tuần mới: thầy cô xem, sửa và tự đăng lên nhóm chính trước 13h30 Chủ nhật. Vinh không ghi đè ô thầy cô đã gõ.
 
-**Bài Workbook.** 30 phút sau ảnh cuối của một bạn, Vinh gửi bài đã chấm vào nhóm giáo viên. Thầy cô xem rồi chuyển cho bạn đó, hoặc bảo Vinh gửi; Vinh không tự gửi.
+**Bài Workbook.** 30 phút sau ảnh cuối của một bạn, Vinh gửi bài đã chấm vào nhóm giáo viên. Thầy cô xem rồi chuyển cho bạn đó, hoặc bảo Vinh: “gửi bài đã chấm vào nhóm riêng của Minh và An nhé”. Vinh không tự gửi; hỏi “trả bài chưa” thì Vinh chỉ trả lời.
 
 - **Chấm sai**: trả lời vào ảnh, nói câu nào đúng, câu nào sai. Vinh gửi ảnh mới.
 - **Sách mới**: gửi cho Tri, không gửi cho Vinh. Tri chuẩn bị xong thì Vinh có sách để chấm.

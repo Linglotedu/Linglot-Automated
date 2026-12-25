@@ -83,12 +83,37 @@ export function matchStudent(candidate: string, roster: RosterName[], th: MatchT
   return { ...(score >= th.confirm ? { id: best.id } : {}), score, alternatives };
 }
 
-const STUDENT_WORDS = /^(?:bạn|ban|em|con|bé|be|cháu|chau|học sinh|hoc sinh|học viên|hoc vien|hs|student)\s+(?=\S)/iu;
+const STUDENT_WORD = "bạn|ban|em|con|bé|be|cháu|chau|học sinh|hoc sinh|học viên|hoc vien|hs|student";
+const STUDENT_WORDS = new RegExp(`^(?:${STUDENT_WORD})\\s+(?=\\S)`, "iu");
 /** A student's name without what people put before it ("bạn An", "em Minh" → "An", "Minh"), NFC. */
 export function bareStudentName(typed: string): string {
   const t = typed.normalize("NFC").replace(/\s+/gu, " ").trim();
   // "Con" and "Em" may themselves be the start of a name typed alone: only the word before another one is dropped.
   return t.replace(STUDENT_WORDS, "").trim();
+}
+
+/**
+ * The students a message speaks of by name, however it is typed: the whole name, or the last two words of it or more ("Thu Trang", which may be
+ * two children). A longer name in the same place wins.
+ */
+export function namedIn<S extends RosterName>(text: string, roster: readonly S[]): S[] {
+  const words = foldTokens(text);
+  const hits = roster.flatMap((s) => {
+    const name = foldTokens(s.name);
+    for (let n = name.length; n > 1; n--) {
+      const at = words.findIndex((_, i) => name.slice(-n).every((w, j) => words[i + j] === w));
+      if (at >= 0) return [{ s, at, n }];
+    }
+    return [];
+  });
+  return hits.filter((h) => !hits.some((o) => o.n > h.n && o.at <= h.at && o.at + o.n >= h.at + h.n)).map((h) => h.s);
+}
+
+/** The students of one class a message names by the given name alone ("Nam", "bạn nam"), when only one there has it. */
+export function givenIn<S extends RosterName>(text: string, roster: readonly S[]): S[] {
+  const given = (s: S): string => nfcTokens(s.name).at(-1) ?? "";
+  return roster.filter((s) => roster.filter((o) => given(o) === given(s)).length === 1
+    && [...normalizeVi(text).matchAll(new RegExp(`(?<![\\p{L}\\d])((?:${STUDENT_WORD})\\s+)?(${given(s)})(?![\\p{L}\\d])`, "giu"))].some((m) => m[1] !== undefined || /^\p{Lu}/u.test(m[2] ?? "")));
 }
 
 /** One letter wrong, missing, too many, or two swapped ("Mnih", "Mih" for "Minh"). */

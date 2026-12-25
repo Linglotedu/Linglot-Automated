@@ -162,7 +162,7 @@ export class CommandBus {
     return {
       id: a.id, args: a.args, ...(a.description ? { description: a.description } : {}), ...(a.readOnly ? { readOnly: true } : {}),
       ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.waitLine ? { waitLine: a.waitLine } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
-      ...(a.opens ? { opens: a.opens } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
+      ...(a.opens ? { opens: a.opens } : {}), ...(a.onlyWhenTold ? { onlyWhenTold: true } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
       ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}), ...(a.asksFirst ? { asksFirst: true } : {}), ...(a.bookkeeping ? { bookkeeping: true } : {}),
       ...(a.prepare ? { prepare: (args: unknown): Promise<void> => (a.prepare as (x: unknown) => Promise<void>)(args) } : {}),
       ...(a.cannot ? { cannot: (args: unknown): string | undefined => (a.cannot as (x: unknown) => string | undefined)(args) } : {}),

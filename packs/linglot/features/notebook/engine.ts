@@ -664,13 +664,14 @@ export class Notebook {
    * and `notebook.adjust` take). A pack that gives it to the conversation lets that step recognise every answer, tagged or
    * not, so the feature's own observer then stays out of the threads the account speaks in (`pipeline.replyKinds`).
    */
-  port(): { openQuestionsFor(threadId: string, personId: string): string[]; standingNotesFor(who: { classId?: string; personId?: string; threadId: string; text?: string }): string[]; familyRulesFor(classId: string | undefined): string[] } {
+  port(): { openQuestionsFor(threadId: string, personId: string): string[]; standingNotesFor(who: { classId?: string; personId?: string; threadId: string; text?: string }): string[]; familyRulesFor(classId: string | undefined): string[]; noteDown(o: { text: string; personId: string; threadId: string; classId?: string }): void } {
     this.conversationReads = true;
     return {
       openQuestionsFor: (threadId, personId) =>
         this.openQuestionsFor(threadId, personId).map((q) => `Câu số ${q.id}, hỏi ${dayMonth(q.askedAt)}: ${q.question}${q.why !== undefined ? ` (${q.why})` : ""}${q.options ? ` Chọn: ${q.options.join(" / ")}.` : ""}${q.meanwhile !== undefined ? ` Trong lúc chờ: ${q.meanwhile}` : ""}`),
       standingNotesFor: (who) => this.memoryFor(who).entries.map((e) => `Số ${e.id}: ${e.text}`),
       familyRulesFor: (classId) => this.rulesForFamilyText(classId),
+      noteDown: ({ text, personId, ...where }) => void (text.trim() !== "" && this.note({ kind: "idea", what: text, by: personId, ...where })),
     };
   }
 

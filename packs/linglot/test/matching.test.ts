@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchStudent } from "../src/matching.js";
+import { givenIn, matchStudent, namedIn } from "../src/matching.js";
 
 const mk = (names: string[]) => names.map((name, i) => ({ id: `s${i}`, name }));
 
@@ -68,5 +68,22 @@ describe("matchStudent", () => {
   it("takes the thresholds as given", () => {
     const m = matchStudent("An", roster, { apply: 0.7, confirm: 0.5 });
     expect(m.score).toBe(0.75);
+  });
+});
+
+describe("the students a message names", () => {
+  const roster = mk(["Phạm Minh Hiền", "Lê An", "Bùi Thu Trang", "Đỗ Thu Trang", "Vũ Quốc Nam"]);
+  const names = (of: typeof namedIn, text: string): string[] => of(text, roster).map((s) => s.name);
+
+  it("are found by the whole name or the end of it, however it is typed; two children it could be are both given", () => {
+    expect(names(namedIn, "bài của bạn quoc nam em chấm chưa")).toEqual(["Vũ Quốc Nam"]);
+    expect(names(namedIn, "Bùi Thu Trang nộp chưa")).toEqual(["Bùi Thu Trang"]);
+    expect(names(namedIn, "Thu Trang nộp chưa, Lê An nữa")).toEqual(["Lê An", "Bùi Thu Trang", "Đỗ Thu Trang"]);
+    expect(names(namedIn, "Nam với Hiền thì sao")).toEqual([]);
+  });
+
+  it("are found by the given name alone only where it stands as a name, and one student has it", () => {
+    expect(names(givenIn, "bạn nam với Hiền thì sao")).toEqual(["Phạm Minh Hiền", "Vũ Quốc Nam"]);
+    expect(names(givenIn, "cứ an tâm nhé, Trang nộp rồi")).toEqual([]);
   });
 });

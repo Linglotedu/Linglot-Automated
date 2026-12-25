@@ -356,7 +356,8 @@ export class PluginHost {
         // The action runs with its feature's context beside the bus's own (db, settings, templates, pack services).
         const readBack = a.readBack?.bind(a) as ((args: unknown, c: unknown) => Bi | undefined) | undefined;
         const prepare = a.prepare?.bind(a) as ((args: unknown, c: unknown) => Promise<void>) | undefined;
-        p.commands.register({ ...a, run: (actx, args) => a.run({ ...actx, feature: ctx }, args), ...(prepare ? { prepare: (args: unknown) => prepare(args, ctx) } : {}), ...(readBack ? { readBack: (args: unknown) => readBack(args, ctx) } : {}) });
+        const opens = a.opens?.bind(a);
+        p.commands.register({ ...a, run: (actx, args) => a.run({ ...actx, feature: ctx }, args), ...(prepare ? { prepare: (args: unknown) => prepare(args, ctx) } : {}), ...(readBack ? { readBack: (args: unknown) => readBack(args, ctx) } : {}), ...(opens ? { opens: (seen) => opens(seen, ctx) } : {}) });
         undo.push(() => p.commands.unregister(a.id));
       }
       if (def.intents?.length) {
@@ -439,6 +440,7 @@ export class PluginHost {
           ...(o.notBefore ? { notBefore: o.notBefore } : {}),
           ...(o.deadline ? { deadline: o.deadline } : {}),
           ...(o.cleared ? { cleared: o.cleared } : {}),
+          ...(o.reader ? { reader: o.reader } : {}),
           ...(o.draft ? { forceDraft: true } : o.asked === true || isAsked(id) ? { asked: true } : {}),
           feature: id,
           correlationId: currentCorrelationId() ?? newCorrelationId(),

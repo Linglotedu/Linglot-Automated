@@ -93,7 +93,7 @@ export type ActionDef<A> = {
    * A record he has open before he reads a message: which ones (their arguments) from what is being talked about. They are
    * read through the bus like any other, so nobody is shown what they may not see. Read-only `noConfirm` actions only.
    */
-  opens?: (seen: Seen) => Record<string, unknown>[];
+  opens?: (seen: Seen, feature?: unknown) => Record<string, unknown>[];
   /**
    * How far the action reaches, for the access table (`commands/access.ts`): "read" (changes and sends nothing),
    * "thread" (only the thread it is asked in), "class" (one class's groups), "multi" (several groups or classes),
@@ -124,10 +124,15 @@ export type ActionDef<A> = {
    */
   verbatim?: string[];
   /**
+   * It runs at once and nobody can take it back: a family reads what he sends, a message he takes away is gone. A small call first reads whether he
+   * was told to do it: “em trả bài cho bạn ấy chưa” is a question, not an order.
+   */
+  onlyWhenTold?: boolean;
+  /**
    * It stays inside and is undone by saying so: Vinh's own notes and questions, and what a colleague tells him to record (a
    * timetable, a mark, who teaches). In a conversation it runs at once, with no read-back, and the answer says what was done.
-   * Never for what sends something to a class's main group, a family or another person, or destroys what cannot be brought
-   * back. Must be `noConfirm` and open no approval of its own.
+   * Never for what sends something to a class's main group, a family or another person (but for work he was told to send to its
+   * family, `grading.sendMarked`), or destroys what cannot be brought back. Must be `noConfirm` and open no approval of its own.
    */
   bookkeeping?: boolean;
   /** Bookkeeping that is asked back once in a conversation all the same (who may see and do things). */

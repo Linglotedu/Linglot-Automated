@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { AiAnswer, AiClient, AiStep, AiToolCall } from "../ai/types.js";
 import type { CommandOutcome } from "../commands/bus.js";
 import type { ActionResult } from "../commands/types.js";
@@ -27,9 +28,12 @@ const CONVERSATION_PROMPT = "conversation";
 const CONVERSATION_FEATURE = "core-conversation";
 /** Reads an answer to a colleague before it goes: does it claim something nobody did? */
 const CLAIM_PROMPT = "claimed-done";
+/** Reads a colleague's message before a step nobody can take back (`ActionDef.onlyWhenTold`): was he told to take it? */
+const TOLD_PROMPT = "told-to";
 /** He looks, sees what is still missing and looks elsewhere, this many times at most. */
 const TOOL_ROUNDS = 5;
-const TOOLS_PER_ROUND = 4;
+/** What he asks for in one go is done in one go ("gửi bài cho cả lớp"): the rest would be promised and never done. This only stops a runaway. */
+const TOOLS_PER_ROUND = 20;
 const RESULT_CHARS = 10_000;
 
 /** Headings of the text the model reads. The scripted AI of the tests finds the new message by them. */
@@ -91,6 +95,8 @@ export type TurnInput = {
   offered?: { action: string; args: unknown; asked: string };
   /** `agreed`: the person asked for exactly this, in words that leave nothing open. */
   run: (action: string, args: unknown, agreed?: boolean) => Promise<CommandOutcome>;
+  /** Writes the message down for the people who look after him, when he said that he had. */
+  noteDown?: () => void;
   /** The person has written again, and the newer turn answers for both: this one then changes nothing any more, so nothing is done twice. */
   replaced?: () => boolean;
   /** Said to the room, not to him. He answers only when he did or looked up something for it; else he keeps quiet. */
@@ -101,11 +107,16 @@ export type TurnInput = {
   fill: (text: string) => string;
 };
 
+/** What a tool made for the family whose group it was asked in, with its own pictures: one piece never goes out with another's. */
+export type ForFamily = NonNullable<ActionResult["forFamily"]> & { images: string[] };
+/** What the tools made for a colleague: every picture, and the pieces among them that a family's group gets. */
+export type Made = { images?: string[]; forFamily?: ForFamily[] };
+
 export type TurnOutcome =
   /** `template`: the plain text of the tools, used because his own words did not pass the family check. */
-  | { kind: "reply"; text: string; tools: string[]; template?: boolean; /** Pictures a tool made, sent with the answer (staff only). */ images?: string[]; /** The same for the family's group it was asked in. */ forFamily?: ActionResult["forFamily"]; /** Minutes to wait for a photo that makes the answer needless (`ActionResult`). */ unlessPhotoWithin?: number }
+  | ({ kind: "reply"; text: string; tools: string[]; template?: boolean; /** Minutes to wait for a photo that makes the answer needless (`ActionResult`). */ unlessPhotoWithin?: number } & Made)
   /** Waits for the person's yes. `text`: his own sentence, with the exact command after it when the sentence leaves something open. */
-  | { kind: "confirm"; tool: Tool; args: Record<string, unknown>; command: Bi; text?: string }
+  | ({ kind: "confirm"; tool: Tool; args: Record<string, unknown>; command: Bi; text?: string } & Made)
   /** A staff member's quiet request in their own class's thread: it ran, and its message goes to the thread. */
   | { kind: "ran"; tool: Tool; said?: Bi }
   /** The access table wants this asked in the shared group. */
@@ -119,7 +130,7 @@ export type TurnOutcome =
   | { kind: "failed"; why: "unavailable" | "budget" | "failed" | "unchecked" };
 
 type ConversationDeps = {
-  ai: Pick<AiClient, "converse" | "classify">;
+  ai: Pick<AiClient, "converse" | "classify" | "extract">;
   clock: Pick<Clock, "now" | "setTimer">;
   log: Pick<Logger, "info" | "warn">;
   timeoutMs: () => number;
@@ -202,6 +213,19 @@ const errorKind = (err: unknown): Extract<TurnOutcome, { kind: "failed" }>["why"
   return name === "AiUnavailableError" ? ((err as { called?: boolean }).called === true ? "failed" : "unavailable") : name === "AiBudgetError" ? "budget" : "failed";
 };
 
+/** His answer with what the tools made on the way to it. */
+function withMade(i: TurnInput, said: TurnOutcome, results: readonly Result[]): TurnOutcome {
+  if (said.kind !== "reply" && said.kind !== "confirm") return said;
+  const wait = results.findLast((r) => r.unlessPhotoWithin !== undefined)?.unlessPhotoWithin;
+  const images = i.audience === "staff" ? [...new Set(results.flatMap((r) => r.images ?? []))] : [];
+  const forFamily = results.flatMap((r) => (r.forFamily === undefined ? [] : [{ ...r.forFamily, images: r.images ?? [] }]));
+  return {
+    ...said,
+    ...(said.kind === "reply" && wait !== undefined ? { unlessPhotoWithin: wait } : {}),
+    ...(images.length > 0 ? { images, ...(forFamily.length > 0 ? { forFamily } : {}) } : {}),
+  };
+}
+
 export class Conversation {
   constructor(private readonly d: ConversationDeps) {}
 
@@ -211,12 +235,8 @@ export class Conversation {
 
   async turn(i: TurnInput): Promise<TurnOutcome> {
     const used: string[] = [];
-    const pictures: string[] = [];
-    const told: { forFamily?: ActionResult["forFamily"]; unlessPhotoWithin?: number } = {};
-    const said = await this.loop(i, used, pictures, told);
-    const { unlessPhotoWithin, ...shown } = told;
-    const answer: TurnOutcome = said.kind === "reply" && unlessPhotoWithin !== undefined ? { ...said, unlessPhotoWithin } : said;
-    const out: TurnOutcome = answer.kind === "reply" && pictures.length > 0 && i.audience === "staff" ? { ...answer, images: pictures, ...shown } : answer;
+    const results: Result[] = [];
+    const out = withMade(i, await this.loop(i, used, results), results);
     const tool = out.kind === "confirm" || out.kind === "ran" || out.kind === "redirect" ? out.tool.info.id : used.at(-1);
     const outcome = out.kind === "failed" ? `failed:${out.why}` : out.kind === "reply" ? (used.length > 0 ? "run" : "reply") : out.kind;
     this.d.record?.({ kind: "turn", ...(tool !== undefined ? { action: tool } : {}), outcome });
@@ -224,8 +244,8 @@ export class Conversation {
     return out;
   }
 
-  private async loop(i: TurnInput, used: string[], pictures: string[], told: { forFamily?: ActionResult["forFamily"]; unlessPhotoWithin?: number }): Promise<TurnOutcome> {
-    const results: Result[] = await this.opened(i);
+  private async loop(i: TurnInput, used: string[], results: Result[]): Promise<TurnOutcome> {
+    results.push(...(await this.opened(i)));
     const ran = new Set<string>();
     const steps: AiStep[] = [];
     let shown: Tool[] = toolsFor(i.tools, [[i.text, i.quoted ?? ""].join(" "), i.history.slice(-4).map((l) => l.text).join(" ")], this.d.skills);
@@ -269,12 +289,7 @@ export class Conversation {
           find.push(a);
           results.push({ id: a.id, action: a.action, status: "chưa ghi", text: `Khoan nói là chưa làm được. ${text}. Cái nào làm đúng việc họ nhờ thì gọi luôn; không có cái nào thì gọi lại ${a.action}.` });
         }
-        const step = await this.use(i, answer.asked.filter((a) => !find.includes(a)).slice(0, TOOLS_PER_ROUND), answer.reply, results, used, ran);
-        for (const p of results.flatMap((r) => r.images ?? [])) if (!pictures.includes(p)) pictures.push(p);
-        const family = results.findLast((r) => r.forFamily !== undefined)?.forFamily;
-        if (family !== undefined) told.forFamily = family;
-        const wait = results.findLast((r) => r.unlessPhotoWithin !== undefined)?.unlessPhotoWithin;
-        if (wait !== undefined) told.unlessPhotoWithin = wait;
+        const step = await this.use(i, await this.onlyTold(i, answer.asked.filter((a) => !find.includes(a)).slice(0, TOOLS_PER_ROUND), results), answer.reply, results, used, ran);
         const undone = results.findLast((r) => r.final === true && r.text !== "");
         if (undone !== undefined) return { kind: "reply", text: undone.text, tools: [...used], template: true };
         const back = (): void => void steps.push(resultsStep(answer.calls, new Map(results.flatMap((r) => (r.id !== undefined ? [[r.id, resultText(r)] as const] : [])))));
@@ -307,9 +322,11 @@ export class Conversation {
       }
       // Overheard talk moves him to speak only through something he did or looked up.
       if (i.overheard === true && !results.some((r) => r.status === "done" && r.open !== true)) return { kind: "silent" };
-      if (i.audience === "staff" && !doubted && round < TOOL_ROUNDS - 1 && (await this.onlySaid(text, i, results))) {
+      const claim = i.audience === "staff" ? await this.claimOf(text, i, results) : "fine";
+      if (claim === "noted" && i.replaced?.() !== true) i.noteDown?.();
+      if (claim === "not_done" && !doubted && round < TOOL_ROUNDS - 1) {
         doubted = true;
-        said(`Câu em vừa viết (“${cut(text, 300)}”) nói em đã làm hay sẽ làm một việc, mà chưa công cụ nào làm việc đó: nó chưa xảy ra, và trả lời xong là em dừng. Gọi ngay công cụ làm đúng việc đó (lời dặn thì ghi lại, việc hẹn thì đặt hẹn). Không làm được thì nói thật là chưa làm. Không có việc gì phải làm thì viết lại, đừng nói đã làm hay sẽ làm.`);
+        said(`Câu em vừa viết (“${cut(text, 300)}”) nói em đã làm hay sẽ làm một việc, mà chưa công cụ nào làm việc đó: nó chưa xảy ra, và trả lời xong là em dừng. Họ NHỜ việc đó (hay dặn, hẹn) thì gọi ngay công cụ làm đúng việc đó (lời dặn thì ghi lại, việc hẹn thì đặt hẹn); không làm được thì nói thật là chưa làm. Họ chỉ HỎI hay kể thì đừng tự làm: trả lời đúng điều họ hỏi, thấy nên làm thì hỏi họ có muốn không. Đã làm rồi hay chưa mà không rõ thì tra lại, đừng đoán. Viết lại thì đừng nói đã làm hay sẽ làm điều chưa có.`);
         continue;
       }
       const problem = i.audience === "staff" ? undefined : this.problemOf(text, i, results);
@@ -347,21 +364,46 @@ export class Conversation {
     return { kind: "reply", text: said.join("\n"), tools: [...used], template: true };
   }
 
+  /** The chat before the message, as the two small calls read it. */
+  private chatOf(i: TurnInput): string {
+    return i.history.slice(-8).map((l) => `[${clockOf(l.at)}] ${l.mine ? i.self : i.nameOf(l)}: ${cut(l.text, 300)}`).join("\n") || "(nothing)";
+  }
+
   /**
-   * The answer tells a colleague that something was done, or will be, and nothing did it: “em thu hồi ngay đây ạ”, with nothing taken back.
-   * Judged by meaning, against what the tools did; not asked when one of them changed something. Unread, the answer goes out as it is.
+   * The calls that may run. A step nobody can take back is left out, with the reason, when the person did not tell him to take it: he heard “em trả
+   * bài cho bạn ấy chưa” as an order, and a family got it. Unread, it is not taken: asking them is no harm.
    */
-  private async onlySaid(text: string, i: TurnInput, results: readonly Result[]): Promise<boolean> {
-    const own = results.filter((r) => r.open !== true);
-    if (own.some((r) => r.status === "done" && !refused(r.data) && i.tools.find((t) => t.info.id === r.action)?.info.readOnly !== true)) return false;
-    const chat = i.history.slice(-8).map((l) => `[${clockOf(l.at)}] ${l.mine ? i.self : i.nameOf(l)}: ${cut(l.text, 300)}`);
-    const did = own.map((r) => `${r.action} (${r.status}): ${r.text === "" ? "(only looked up)" : cut(r.text, 400)}`);
-    const heard = `CHAT:\n${chat.join("\n") || "(nothing)"}\n\nMESSAGE:\n${cut(i.text, 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n\nANSWER:\n${text}`;
+  private async onlyTold(i: TurnInput, asked: Asked[], results: Result[]): Promise<Asked[]> {
+    const steps = asked.flatMap((a) => { const tool = i.tools.find((t) => t.info.id === a.action); return tool?.info.onlyWhenTold === true ? [{ a, line: commandOf(tool, a.args).vi }] : []; });
+    if (steps.length === 0) return asked;
+    const heard = `CHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut([i.text, i.quoted ?? ""].join("\n").trim(), 1000)}\n\nSTEPS:\n${steps.map((s, n) => `${n + 1}. ${s.line}`).join("\n")}`;
+    let told: number[] = [];
     try {
-      return (await this.d.ai.classify(["fine", "not_done"], { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: CLAIM_PROMPT, effort: "none", maxTokens: 128, timeoutMs: 10_000 })).choice === "not_done";
+      told = (await this.d.ai.extract(z.object({ told: z.array(z.number().int()) }), { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: TOLD_PROMPT, effort: "none", maxTokens: 256, timeoutMs: 10_000 })).told;
+    } catch (err) {
+      this.d.log.warn({ err: err instanceof Error ? err.name : "Error" }, "conversation: a step was not taken, its order went unread");
+    }
+    const not = steps.filter((_, n) => !told.includes(n + 1)).map((s) => s.a);
+    for (const a of not) results.push({ id: a.id, action: a.action, status: "chưa chạy", text: "Họ không bảo em làm việc này: họ hỏi, kể, hay nhờ việc khác. Em chưa làm, đừng nói là đã làm. Trả lời đúng điều họ hỏi; thấy nên làm thì hỏi họ có muốn không." });
+    return asked.filter((a) => !not.includes(a));
+  }
+
+  /**
+   * What the answer tells a colleague that nobody did: `not_done`, “em thu hồi ngay đây ạ” with nothing taken back; `noted`, “em ghi lại rồi ạ” with
+   * nothing written down. Judged by meaning, against what he had before him and what the tools did; not asked when one of them changed something.
+   * Unread, the answer goes out as it is.
+   */
+  private async claimOf(text: string, i: TurnInput, results: readonly Result[]): Promise<"fine" | "noted" | "not_done"> {
+    const own = results.filter((r) => r.open !== true);
+    if (own.some((r) => r.status === "done" && !refused(r.data) && i.tools.find((t) => t.info.id === r.action)?.info.readOnly !== true)) return "fine";
+    const did = own.map((r) => `${r.action} (${r.status}): ${r.text === "" ? "(only looked up)" : cut(r.text, 400)}`);
+    const known = [...i.situation, ...results.filter((r) => r.open === true).map((r) => cut(JSON.stringify(r.data), 4_000))];
+    const heard = `KNOWN:\n${known.join("\n") || "(nothing)"}\n\nCHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(i.text, 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n\nANSWER:\n${text}`;
+    try {
+      return (await this.d.ai.classify(["fine", "noted", "not_done"], { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: CLAIM_PROMPT, effort: "none", maxTokens: 128, timeoutMs: 10_000 })).choice;
     } catch (err) {
       this.d.log.info({ err: err instanceof Error ? err.name : "Error" }, "conversation: an answer went out unread");
-      return false;
+      return "fine";
     }
   }
 

@@ -5,6 +5,7 @@ import { lintAdditive, lintFeatureTables, type AiInput } from "@linglot/core";
 import { calls, hears, isTurn, resultsOf } from "@linglot/testkit/test-bot";
 import { addKey, AN, BOOK, CLASS, GV, isRead, KEY_24, lastPicture, markingBot, MINH, pagePhoto, photo, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
 import type { LibrarySheet } from "../../src/domain/library.js";
+import { studentRecord } from "../../src/records.js";
 import { imageSize, samplePdf } from "../../src/media/pages.js";
 import { gradingMigrations } from "./migrations.js";
 
@@ -176,8 +177,8 @@ describe("a piece a colleague shows him in a chat", () => {
     m.t.channel.addMedia("bai-doc", samplePdf(2), "application/pdf");
     await m.t.say(thread, who, text, { attachments: [{ kind: "file", name: "bai-doc.pdf", refId: "bai-doc" }], ...more });
   };
-  async function start(answers: string[], mode: "shadow" | "auto" = "shadow"): Promise<Marking> {
-    w = await markingBot({ mode, noKey: true, modes: { "control-room": "auto" } });
+  async function start(answers: string[], mode: "shadow" | "auto" = "shadow", more: Record<string, "auto"> = {}): Promise<Marking> {
+    w = await markingBot({ mode, noKey: true, modes: { "control-room": "auto", ...more } });
     w.t.ai.reply(isCheck, stillWrong).reply(isSolve, solved).reply(isHereRead, read(answers));
     return w;
   }
@@ -317,7 +318,7 @@ describe("a piece a colleague shows him in a chat", () => {
     await t.say(STAFF_GROUP, GV, "Vinh gửi vào nhóm phụ huynh bạn Minh nhé");
     await t.flush();
     expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("7,5 điểm") as string }]);
-    expect(textsTo(t, STAFF_GROUP).at(-1)).toContain("gửi bài vào nhóm");
+    expect(textsTo(t, STAFF_GROUP).at(-1)).toMatch(/gửi bài chấm lúc \d\d:\d\d \S+ vào nhóm “/u);
 
     await t.run(11 * 60_000);
     // Whose it is was said: that is no word to send it there.
@@ -325,11 +326,10 @@ describe("a piece a colleague shows him in a chat", () => {
     await t.flush();
     expect(sentTo(t, STAFF_GROUP).at(-1)).toMatchObject({ text: expect.stringContaining("7,5 điểm") as string, images: [expect.any(String)] });
     expect(sentTo(t, AN.group)).toEqual([]);
-    // What was An's is not sent to Minh's family; An's gets it when that is asked.
+    // What was An's is not sent to Minh's family, and his own is there already; An's gets it when that is asked.
     await t.say(STAFF_GROUP, GV, "Vinh gửi vào nhóm phụ huynh bạn Minh nhé");
     await t.flush();
-    expect(pictures(m, MINH.group)).toHaveLength(2);
-    expect(pictures(m, MINH.group)[1]?.images).toEqual(pictures(m, MINH.group)[0]?.images);
+    expect(pictures(m, MINH.group)).toHaveLength(1);
     t.ai.reply(hears(/gui cho nha an/), calls("grading.sendMarked", { student: "An" }));
     await t.say(STAFF_GROUP, GV, "Vinh gửi cho nhà An nhé");
     await t.flush();
@@ -343,6 +343,50 @@ describe("a piece a colleague shows him in a chat", () => {
     await t.say(STAFF_GROUP, GV, "Vinh gửi bài đó cho nhà bạn Khoa nhé");
     await t.flush();
     expect(sentTo(t, "g-khoa")).toEqual([]);
+  }, 60_000);
+
+  it("keeps the children's pages apart: in front of one family only its own are shown, told to send both each family gets its own, and nothing goes out twice", async () => {
+    const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const { t } = m;
+    t.ai.reply(isCheck, stillWrong).reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "1", items: [{ item: "1", answers: ["went"], sure: true }] }] }] })
+      .reply(isHereRead, { pages: [{ image: 1, exercises: [{ exercise: "1", items: [{ item: "1", answer: "goed", confidence: 0.95, box }] }] }] });
+    const both = (action: string, args: object = {}) => (i: AiInput): unknown => (resultsOf(i).length > 0 ? { reply: "Dạ cả hai bạn rồi ạ." } : { tools: ["Minh", "An"].map((student) => ({ action, args: { student, ...args } })) });
+    t.ai.reply(hears(/cham bai cua ca hai/), both("grading.here", { classId: CLASS, sentByFamily: true })).reply(hears(/gui cho ca hai/), both("grading.sendMarked"))
+      .reply(hears(/gui lai cho ca hai/), both("grading.sendMarked", { again: true }));
+    for (const [n, child] of [MINH, AN].entries()) {
+      t.channel.addMedia(`bai-${n}`, await pagePhoto(70 + n), "image/jpeg");
+      t.channel.wrote({ threadId: child.group, threadKind: "group", senderId: child.zaloId, msgId: `bai-${n}`, at: new Date(t.clock.now().getTime() - 3_600_000), attachments: [photo(`bai-${n}`)] });
+    }
+    await t.say(MINH.group, GV, "@Linglot chấm bài của cả hai bạn nhé", { mentions: ["fake-account"] });
+    await t.flush();
+    const [his, hers] = [MINH.group, GV].map((thread) => pictures(m, thread).map((x) => x.images));
+    expect([his, hers]).toEqual([[[expect.any(String)]], [[expect.any(String)]]]);
+    expect(hers).not.toEqual(his);
+
+    // His is in his own group already; asked for a second time, neither goes out twice; told to send them again, both do.
+    const got = (): unknown[] => [MINH.group, AN.group].map((thread) => pictures(m, thread).map((x) => x.images));
+    await t.run(11 * 60_000);
+    for (const more of ["", " đi"]) {
+      await t.say(STAFF_GROUP, GV, `Vinh gửi cho cả hai nhà nhé${more}`);
+      await t.flush();
+      expect(got()).toEqual([his, hers]);
+    }
+    await t.say(STAFF_GROUP, GV, "Vinh gửi lại cho cả hai nhà nhé");
+    await t.flush();
+    expect(got()).toEqual([[...(his ?? []), ...(his ?? [])], [...(hers ?? []), ...(hers ?? [])]]);
+    expect(new Set(textsTo(t, STAFF_GROUP))).toEqual(new Set(["Dạ cả hai bạn rồi ạ."]));
+  }, 60_000);
+
+  it("shows the marked pages also when his answer ends in a question about something else", async () => {
+    const m = await start(["B", "goed", "True", "saw", "x"], "shadow", { handoff: "auto" });
+    const { t } = m;
+    const relay = { action: "family.relay", args: { classId: CLASS, student: "Minh", text: "Bài con làm tốt", ask: "Em nhắn nhà Minh “Bài con làm tốt” nhé?" } };
+    t.ai.reply(hears(/roi nhan nha minh/), (i: AiInput) => ({ tools: [resultsOf(i).length === 0 ? { action: "grading.here", args: {} } : relay] }));
+    await pdf(m, STAFF_GROUP, GV);
+    await t.say(STAFF_GROUP, GV, "Vinh chấm bài này rồi nhắn nhà Minh là bài con làm tốt nhé");
+    await t.flush();
+    expect(sentTo(t, STAFF_GROUP)).toMatchObject([{ text: expect.stringContaining("nhé?") as string, images: [expect.any(String)] }]);
   }, 60_000);
 
   it("told to mark what a child handed in, takes the last piece from the child's own group, in a class with no key, and shows it where he was asked", async () => {
@@ -600,7 +644,7 @@ describe("a piece a colleague shows him in a chat", () => {
 
   /** Minh's homework, handed in at 10:00 in the group and in Zalo's own history of it. */
   async function homework(): Promise<Marking> {
-    const m = await markingBot({ modes: { "control-room": "auto" } });
+    const m = await markingBot({ modes: { "control-room": "auto", "family-qa": "auto" } });
     w = m;
     m.t.ai.reply(isHereRead, () => { throw new Error("marked already: nobody reads it again"); }).reply(isRead, read24({ "2/4": { answer: "went" } }))
       .reply(hears(/cham.*(minh|bai nay)/), (i: AiInput) => (resultsOf(i).length > 0 ? { reply: "Dạ bài đây ạ." } : { tools: [{ action: "grading.here", args: { student: "Minh" } }] }))
@@ -624,16 +668,46 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(pictures(m, TEACHERS).slice(1).map((x) => x.images)).toEqual([pictures(m, TEACHERS)[0]?.images, pictures(m, TEACHERS)[0]?.images]);
     expect(latest(m)).toMatchObject({ state: "sent", score: 9 });
     expect([reads(t), sentTo(t, MINH.group).length]).toEqual([1, 0]);
+    // Zalo shows nothing of the group any more: what he marked is on file.
+    const history = t.channel.oldMessages.bind(t.channel);
+    t.channel.oldMessages = () => Promise.resolve({ messages: [] });
+    await t.say(TEACHERS, GV, "@Linglot chấm lại bài của Minh xem", { mentions: ["fake-account"] });
+    await t.flush();
+    t.channel.oldMessages = history;
+    expect(pictures(m, TEACHERS)).toHaveLength(4);
+    expect(pictures(m, TEACHERS)[3]?.images).toEqual(pictures(m, TEACHERS)[0]?.images);
+    expect(reads(t)).toBe(1);
     // The page replied to is Minh's, the child named is another: Minh's is not shown for hers.
     t.ai.reply(hears(/bai cua an nua/), calls("grading.here", { student: "An" }));
     await t.say(TEACHERS, GV, "chấm bài của An nữa nhé", { quote: { msgId: lastPictureOf(m), senderId: "fake-account" } });
     await t.flush();
-    expect(pictures(m, TEACHERS)).toHaveLength(3);
+    expect(pictures(m, TEACHERS)).toHaveLength(4);
+
+    // His record says where the work is, and his family's what it may hear.
+    const record = (forFamily: boolean): string => JSON.stringify(studentRecord(m.ctx, CLASS, m.minh, { forFamily }));
+    expect(record(false)).toMatch(/chấm rồi, 9 điểm, em đã gửi vào nhóm giáo viên lúc 10:3\d [^"]*, chưa trả cho bạn ấy/u);
+    expect(record(true)).toContain("chấm rồi, đang chờ thầy cô xem");
+
+    // Asked whether it went there, he sends nothing: that is no order.
+    t.ai.onlyAsked = () => true;
+    await t.say(TEACHERS, GV, "@Linglot gửi cho bạn ấy chưa", { mentions: ["fake-account"] });
+    await t.flush();
+    expect([sentTo(t, MINH.group), latest(m)?.state]).toEqual([[], "sent"]);
+    t.ai.onlyAsked = () => false;
+
+    // The management switched this family off: nothing goes there, he says so, and the work still waits to be passed on.
+    t.bot.services.directory.setVoice(MINH.group, false, "test");
+    await t.say(TEACHERS, GV, "@Linglot gửi cho bạn ấy đi", { mentions: ["fake-account"] });
+    await t.flush();
+    expect(textsTo(t, TEACHERS).at(-1)).toContain("chưa gửi được vào nhóm");
+    expect([sentTo(t, MINH.group), latest(m)?.state]).toEqual([[], "sent"]);
+    t.bot.services.directory.setVoice(MINH.group, true, "test");
 
     await t.say(TEACHERS, GV, "@Linglot gửi cho bạn ấy đi", { mentions: ["fake-account"] });
     await t.flush();
     expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringMatching(/9 điểm, đúng 9\/10 câu.*bài 2 câu 4 “went”, đúng là “b4”/u) as string }]);
     expect(latest(m)?.state).toBe("returned");
+    expect(record(false)).toMatch(/đã trả, 9 điểm, lúc 10:3/u);
     const before = textsTo(t, TEACHERS).length;
     await until(m, 22, 13, 0);
     expect(textsTo(t, TEACHERS)).toHaveLength(before); // nobody is reminded of it

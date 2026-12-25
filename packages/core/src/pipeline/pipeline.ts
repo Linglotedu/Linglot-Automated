@@ -4,7 +4,7 @@ import type { Archive } from "../archive/archive.js";
 import type { AttachmentRef, IncomingEvent, OutgoingMessage } from "../channel/channel.js";
 import type { CommandBus } from "../commands/bus.js";
 import type { IntentInfo } from "../commands/intent.js";
-import type { ActionInfo, ActionResult, ActionSummary, Mode } from "../commands/types.js";
+import type { ActionInfo, ActionSummary, Mode } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank } from "../commands/access.js";
 import { FAMILY_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
 import { Addressees } from "../conversation/addressee.js";
@@ -12,7 +12,7 @@ import { attachmentNote, HISTORY_LINES, photosOf, ThreadMemory, type Line } from
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
 import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
 import type { Tool } from "../conversation/tools.js";
-import type { Conversation, TurnInput, TurnOutcome } from "../conversation/turn.js";
+import type { Conversation, Made, TurnInput, TurnOutcome } from "../conversation/turn.js";
 import { hasContent, isSmallTalk, isYesAnswer, looksEnglish } from "../conversation/words.js";
 import { isYesReaction } from "../workflows/ask.js";
 import { humanTopic, type HumanTopic } from "./conduct.js";
@@ -544,8 +544,6 @@ export class Pipeline {
     if (isFamilyPlace(o.cls) && this.humanActive(o.e.threadId)) return;
     o.startTyping();
     const outcome = await this.d.commands.run({ action, args, requester: o.requester, reason, agreed: true });
-    const family = outcome.result?.forFamily;
-    if (family?.threadId !== undefined && this.toFamily(o, family.threadId, family, outcome.result?.images)) return;
     if (!outcome.messageVi) return;
     const text = this.oneLanguage({ vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, o);
     if (isFamilyPlace(o.cls)) this.familyReply(o, o.allowed.find((x) => x.id === action)?.feature, text);
@@ -664,11 +662,10 @@ export class Pipeline {
         return this.withoutAi(o, out.why === "unchecked" ? "failed" : out.why);
       case "reply": {
         if (!isFamily) {
-          // Into the family's group it was asked in; into another only when he was told to send it there (`threadId`).
-          const home = out.forFamily?.threadId ?? (privately ? e.threadId : undefined);
-          if (home !== undefined && out.forFamily !== undefined && this.toFamily(o, home, out.forFamily, out.images)) return;
+          const { notes, images } = this.intoGroup(o, out, privately);
+          if (notes.length > 0 && images.length === 0) return this.answerTo(o, to, notes.join("\n"), "shown-note");
           if (privately && o.voiced && out.tools.length > 0) this.speak(o, this.core("access-private", {}));
-          this.answerTo(o, to, out.text, "reply", undefined, out.images);
+          this.answerTo(o, to, out.text, "reply", undefined, images);
           return;
         }
         this.familyReply(o, this.featureOf(o, out.tools), out.text, out.unlessPhotoWithin);
@@ -677,30 +674,33 @@ export class Pipeline {
       case "confirm": {
         // In front of a family or a stranger nothing is ever read back.
         if (isFamily || o.stranger === "outsider") return;
+        const { images } = this.intoGroup(o, out, privately);
         if (privately && o.voiced) this.speak(o, this.core("access-private", {}));
         this.pending.set(keyOf(to.id, e.senderId), { ...(out.text !== undefined ? { asked: out.text } : {}), action: out.tool.info.id, args: out.args, until: this.d.clock.now().getTime() + (this.d.waitMinutes?.() ?? WAIT_MINUTES) * 60_000 });
         const plain = privately ? this.core("access-private-confirm", { group: o.group?.name ?? e.threadId, command: out.command }) : this.core("suggest-confirm", { command: out.command });
-        this.answerTo(o, to, out.text ?? this.oneLanguage(plain, o), "confirm", true);
+        this.answerTo(o, to, out.text ?? this.oneLanguage(plain, o), "confirm", true, images);
         return;
       }
     }
   }
 
   /**
-   * What a colleague asked for in a family's group, or told him to send there: the result goes into that group, and a word about it
-   * to the colleague alone. False: he may not write there, so the colleague gets it as any other answer.
+   * What a colleague asked for in a family's group goes into that group, each piece with its own pictures, spoken to the student whose it
+   * is ("thầy … em"), the parents reading along. For the colleague alone: a word about each (`notes`), and the pictures that did not go there.
    */
-  /** Work given back is spoken to the student whose it is ("thầy … em"), the parents reading along. */
-  private toFamily(o: Asked, threadId: string, f: NonNullable<ActionResult["forFamily"]>, images: string[] | undefined): boolean {
+  private intoGroup(o: Asked, made: Made, privately: boolean): { notes: string[]; images: string[] } {
+    const { threadId, msgId } = o.e;
     const main = this.d.directory.group(threadId)?.kind === "main";
-    if (main && o.rank !== "admin" && o.rank !== "bql") return false;
-    const sent = this.d.outbox.enqueue(
-      { threadId, threadKind: "group", text: f.text.vi, textEn: f.text.en, ...(images?.length ? { images } : {}) },
-      { priority: 1, idempotencyKey: `shown:${o.e.msgId}`, feature: "core-pipeline", correlationId: `msg:${o.e.msgId}`, reader: { audience: "student" }, ...(main ? { cleared: `ask:${o.e.msgId}` as const } : {}) },
-    );
-    if (sent.refused !== undefined) return false;
-    this.answerTo(o, answerPlace(o.e, isFamilyPlace(o.cls)), this.oneLanguage(f.note, o), "shown-note");
-    return true;
+    const may = privately && (!main || o.rank === "admin" || o.rank === "bql");
+    const gone = (may ? (made.forFamily ?? []) : []).filter((f, n) => {
+      const sent = this.d.outbox.enqueue(
+        { threadId, threadKind: "group", text: f.text.vi, textEn: f.text.en, images: f.images },
+        { priority: 1, idempotencyKey: `shown:${msgId}${n > 0 ? `:${n}` : ""}`, feature: "core-pipeline", correlationId: `msg:${msgId}`, reader: { audience: "student" }, ...(main ? { cleared: `ask:${msgId}` as const } : {}) },
+      );
+      if (!sent.dropped) f.delivered?.();
+      return !sent.dropped;
+    });
+    return { notes: gone.map((f) => this.oneLanguage(f.note, o)), images: (made.images ?? []).filter((p) => !gone.some((f) => f.images.includes(p))) };
   }
 
   /** What people sent as him from the dashboard in the last day: the management hears of every group, others of this one and the staff's group. */
@@ -772,7 +772,7 @@ export class Pipeline {
     });
     const apart: Requester = { kind: "person", zaloId: e.senderId, threadId: e.senderId, askedIn: e.threadId };
     const about = o.group?.classId ?? ownClass;
-    const seen = { text: [e.text ?? "", e.quote?.text ?? ""].join("\n"), before: history.slice(-8).map((l) => l.text), ...(about !== undefined ? { classId: about } : {}) };
+    const seen = { text: [e.text ?? "", e.quote?.text ?? ""].join("\n"), before: history.slice(-8).map((l) => l.text), ...(about !== undefined ? { classId: about } : {}), ...(o.group?.confirmed === true && o.group.subjectId !== undefined ? { subjectId: o.group.subjectId } : {}) };
     const open = tools.flatMap((t) => (t.info.opens?.(seen) ?? []).map((args) => ({ action: t.info.id, args })));
     const quoted = this.quotedLine(e, history, (id, name) => label(name, rankOfLine(id)));
     const attached = attachmentNote(e);
@@ -782,6 +782,7 @@ export class Pipeline {
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family && o.stranger === undefined ? { familyRules: this.d.notebook?.familyRulesFor?.(o.group?.classId) ?? [] } : {}),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
+      ...(family || o.stranger !== undefined ? {} : { noteDown: () => this.d.notebook?.noteDown?.({ text: e.text ?? "", personId: e.senderId, threadId: e.threadId, ...(about !== undefined ? { classId: about } : {}) }) }),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && (o.facts.ownClass === true || rank === "admin" || rank === "bql"),
       ...(o.taken !== undefined ? { taken: o.taken } : {}), ...(o.overheard === true ? { overheard: true } : {}),
       run: async (action, args, agreed) => {

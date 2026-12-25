@@ -391,7 +391,7 @@ export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | 
     ctx.pack.gradings.hold(g.id);
     return b;
   }
-  const b: Bi = { vi: `Dạ, {{me}} đọc và chấm lại bài của ${name} ngay ạ.`, en: `I am reading and marking ${name}'s work again now.` };
+  const b: Bi = { vi: `Dạ, {{me}} đọc và chấm lại bài của ${name} ngay ạ, vài phút nữa xong {{me}} gửi vào nhóm giáo viên.`, en: `I am reading and marking ${name}'s work again now; it comes to the teachers' group in a few minutes.` };
   if (mode === "shadow") return trial(b);
   ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL, found_json = NULL WHERE submission_id = ?").run(g.submissionId);
   reopen(ctx, g.submissionId, { byTeacher: true });

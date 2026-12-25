@@ -149,15 +149,34 @@ describe("the conversation loop", () => {
     expect(textsTo(t, CONTROL)).toEqual(["Dạ em ghi lại để anh Trí duyệt rồi ạ."]);
     expect(count(t, "SELECT count(*) AS n FROM f_notebook_notes")).toBe(1);
     // What the tool wrote down stands: the second answer is not questioned.
-    expect(read).toEqual([expect.stringContaining("RESULTS:\n(no tool was used)") as string]);
+    expect(read).toEqual([expect.stringMatching(/^KNOWN:\n.+\n\nCHAT:.*RESULTS:\n\(no tool was used\)/su) as string]);
 
     // He only looked, and says he did it; asked again he says so once more: it goes out rather than round in circles.
     t.ai.reply(hears(/nhac cac ban chua/), calls("control.sentToday", {}, "Dạ em ghi nhận rồi, em nhắc rồi ạ."));
     await t.say(CONTROL, BQL, "Vinh nhắc các bạn chưa");
     await t.flush();
     expect(textsTo(t, CONTROL).at(-1)).toBe("Dạ em ghi nhận rồi, em nhắc rồi ạ.");
-    expect(read).toHaveLength(2);
+    expect(read).toHaveLength(3);
     expect(read[1]).toMatch(/RESULTS:\ncontrol\.sentToday \(done\)/u);
+    expect(count(t, "SELECT count(*) AS n FROM f_notebook_notes")).toBe(1);
+
+    // He says that he wrote it down: then it is written down, and nobody waits for a second answer.
+    t.ai.doubts = () => "noted";
+    t.ai.reply(hears(/doi anh nhom/), { reply: "Dạ cái này em chưa làm được, em ghi lại cho anh Trí rồi ạ." });
+    await t.say(CONTROL, BQL, "Vinh đổi ảnh nhóm giúp chị");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toBe("Dạ cái này em chưa làm được, em ghi lại cho anh Trí rồi ạ.");
+    expect(count(t, "SELECT count(*) AS n FROM f_notebook_notes WHERE what = 'Vinh đổi ảnh nhóm giúp chị'")).toBe(1);
+  });
+
+  it("does everything he sets out to do in one go, not the first few of it", async () => {
+    const t = await start();
+    const six = [1, 2, 3, 4, 5, 6].map((n) => ({ action: "notebook.remind", args: { text: `gọi nhà thứ ${n}`, at: `mai ${n + 7}h` } }));
+    t.ai.reply(hears(/dat sau loi nhac/), (i: AiInput) => (resultsOf(i).length > 0 ? { reply: "Dạ em đặt cả sáu rồi ạ." } : { tools: six }));
+    await t.say(CONTROL, BQL, "Vinh đặt sáu lời nhắc này nhé");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ em đặt cả sáu rồi ạ."]);
+    expect(count(t, "SELECT count(*) AS n FROM f_notebook_reminders")).toBe(6);
   });
 
   it("opens a PDF somebody sent and looks at its pages, and says so honestly when it cannot be opened", async () => {

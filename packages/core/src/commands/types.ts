@@ -44,18 +44,18 @@ export type ActionResult = {
   /** Local pictures that go out with the answer of a conversation with staff (marked pages). */
   images?: string[];
   /**
-   * The same result as a family may read it: asked for by a colleague in a family's group, `text` and the pictures go there, and
-   * `note` to the colleague alone. `threadId`: the group, when the action was told which one from elsewhere.
+   * The same result as a family may read it: asked for by a colleague in a family's group, `text` and these pictures go there, and
+   * `note` to the colleague alone. `delivered` is called once the group gets it: what follows from that is recorded only then.
    */
-  forFamily?: { text: Bi; note: Bi; threadId?: string };
+  forFamily?: { text: Bi; note: Bi; delivered?: () => void };
   /** A deed that was asked for and could not be done: these words are the answer as they are, so that nothing is promised around them. */
   final?: true;
   /** Something is said to be missing that may be on its way: the answer to a family waits this many minutes, and a photo of theirs meanwhile withdraws it. */
   unlessPhotoWithin?: number;
 };
 
-/** What a message is about: its words with the quoted ones, the last lines before it, and the class of the group or person. */
-export type Seen = { text: string; before: string[]; classId?: string };
+/** What a message is about: its words with the quoted ones, the last lines before it, the class of the group or person, and whom the group is about. */
+export type Seen = { text: string; before: string[]; classId?: string; subjectId?: string };
 
 /** `reach`: how far the action reaches (see `commands/access.ts`); the bus always fills it in. */
 export type ActionSummary = {
@@ -80,6 +80,7 @@ export type ActionInfo = {
   readOnly?: boolean;
   noConfirm?: boolean;
   opens?: (seen: Seen) => Record<string, unknown>[];
+  onlyWhenTold?: boolean;
   verbatim?: string[];
   /** Natural phrasings (ActionDef.examples). */
   examples?: Bi[];

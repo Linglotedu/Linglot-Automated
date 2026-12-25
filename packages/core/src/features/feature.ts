@@ -22,7 +22,7 @@ import type { EventBus } from "../events/bus.js";
 import type { CoreEvents } from "../events/types.js";
 import type { Broadcasts, BroadcastMessage } from "../outbox/broadcast.js";
 import type { Drafts } from "../outbox/drafts.js";
-import type { EnqueueResult, Outbox, Priority } from "../outbox/outbox.js";
+import type { EnqueueOptions, EnqueueResult, Outbox, Priority } from "../outbox/outbox.js";
 import type { Pinned } from "../pipeline/relevance.js";
 import type { FieldMeta, SettingsRegistry } from "../settings/settings.js";
 import type { Clock } from "../time/clock.js";
@@ -107,7 +107,7 @@ export type FeatureCtx<S = unknown> = {
    * Queues a message through the outbox under this feature (shadow mode stores a draft). To a class's main group it goes
    * only with `cleared` (one of the posts the centre allows); without it the management is asked first.
    */
-  send(m: OutgoingMessage, o: { idempotencyKey: string; priority?: Priority; notBefore?: Date; deadline?: Date; cleared?: MainClearance; /** Only a draft, whatever the mode (a class he has not started with). */ draft?: boolean; /** A person said yes to this very message earlier: it goes also in shadow. Inside a command they agreed to it is set by itself. */ asked?: boolean }): EnqueueResult;
+  send(m: OutgoingMessage, o: { idempotencyKey: string; priority?: Priority; notBefore?: Date; deadline?: Date; cleared?: MainClearance; /** Only a draft, whatever the mode (a class he has not started with). */ draft?: boolean; /** A person said yes to this very message earlier: it goes also in shadow. Inside a command they agreed to it is set by itself. */ asked?: boolean; /** Who is spoken to, when not whom the thread is read by (EnqueueOptions). */ reader?: EnqueueOptions["reader"] }): EnqueueResult;
   /**
    * Queues a reaction (an emoji on a message) through the outbox under this feature, like `send`: in shadow it is a draft
    * that never reaches Zalo, off drops it, and the same key reacts once.

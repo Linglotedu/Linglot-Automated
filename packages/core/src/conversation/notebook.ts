@@ -10,6 +10,8 @@ export type NotebookPort = {
   standingNotesFor(who: { classId?: string; personId?: string; threadId: string; text?: string }): string[];
   /** What the management taught him about writing to families (all classes, or this one), with nobody's name in it. Read by turns with a family. */
   familyRulesFor?(classId: string | undefined): string[];
+  /** He told a colleague that he wrote down what they said: this makes it so. */
+  noteDown?(o: { text: string; personId: string; threadId: string; classId?: string }): void;
 };
 
 export const NO_NOTEBOOK: NotebookPort = { openQuestionsFor: () => [], standingNotesFor: () => [] };
