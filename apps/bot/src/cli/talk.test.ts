@@ -21,7 +21,7 @@ describe("talk", () => {
     writeFileSync(file, JSON.stringify({
       messages: [
         { from: "lan", name: "Cô Lan", role: "bql", text: "Vinh ơi hôm nay làm được gì rồi", ai: [{ tools: [{ action: "control.sentToday", args: {} }] }, { reply: "Hôm nay em chưa gửi tin nào cô ạ." }] },
-        { from: "lan", text: "ừ cảm ơn em", ai: [{ silent: true }, { reply: "Dạ không có gì cô." }] },
+        { from: "lan", text: "ừ cảm ơn em", ai: [{ reply: "Dạ không có gì cô." }] },
         { from: "hoa", text: "đi ăn thôi", ai: [{ silent: true }] },
       ],
     }));

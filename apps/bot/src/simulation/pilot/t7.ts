@@ -31,6 +31,10 @@ export const t7: PilotPart = {
       do(w) {
         // Last week as the stores keep it: the plan set a Workbook, TAK12 and the notebook; K12's whole list came on Sunday.
         const { o, id } = stores(w);
+        // The class and its families' groups have been with him since the course began: of a week he did not see whole he tells nobody what is missing.
+        const since = vnDate(2026, 9, 7, 8, 0).toISOString();
+        o.db.prepare("UPDATE p_linglot_students SET created_at = ? WHERE class_id = ?").run(since, CLASS);
+        o.db.prepare("UPDATE dir_groups SET created_at = ? WHERE class_id = ?").run(since, CLASS);
         const weeks = new WeekStore(o);
         const set = (kind: AssignmentKind, day: number): string => weeks.addAssignment({ classId: CLASS, isoWeek: LAST, kind, title: `${kind} tuần trước`, dueAt: vnDate(2026, 12, day, 23, 59) });
         const [wb, k12, book] = [set("workbook", 17), set("k12", 18), set("notebook", 19)];

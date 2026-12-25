@@ -403,8 +403,8 @@ describe("grading: a submission becomes a draft scored in code", () => {
     expect(queue(t)).toEqual([]);
   });
 
-  it("grades in shadow mode too: the draft is internal, and the line about an unreadable photo is only a draft", async () => {
-    const w = await start({ mode: "shadow" });
+  it("grades in shadow mode too: the draft is internal, and the line about an unreadable photo, where he answers families, is only a draft", async () => {
+    const w = await start({ mode: "shadow", answers: true });
     const { t } = w;
     t.ai.reply(isAnswersRead, READ_24);
     await sendPhoto(t, "p1", 1, "m1");

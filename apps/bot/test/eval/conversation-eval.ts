@@ -74,6 +74,8 @@ async function world(): Promise<World> {
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 22, 10, 0),
     modes: { submissions: "auto", "scores-capture": "auto", nudges: "auto", handoff: "auto", "family-qa": "auto", "class-insight": "auto", "friday-progress": "confirm", "weekly-stats": "confirm" },
+    // The families' lines are tried as in a class where he answers them.
+    settings: { "qa.answers": true },
     heartbeatMs: 3_600_000,
   });
   const s = tb.bot.services;
