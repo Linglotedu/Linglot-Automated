@@ -5,8 +5,10 @@ import { lintAdditive, lintFeatureTables, type AiInput } from "@linglot/core";
 import { calls, hears, isTurn, resultsOf } from "@linglot/testkit/test-bot";
 import { addKey, AN, BOOK, CLASS, GV, isRead, KEY_24, lastPicture, markingBot, MINH, pagePhoto, photo, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
 import type { LibrarySheet } from "../../src/domain/library.js";
+import { StudentStore } from "../../src/students.js";
 import { studentRecord } from "../../src/records.js";
 import { imageSize, samplePdf } from "../../src/media/pages.js";
+import { reopen } from "./engine.js";
 import { gradingMigrations } from "./migrations.js";
 
 /**
@@ -342,6 +344,15 @@ describe("a piece a colleague shows him in a chat", () => {
     t.ai.reply(hears(/nha ban khoa/), calls("grading.sendMarked", { student: "Khoa" }));
     await t.say(STAFF_GROUP, GV, "Vinh gửi bài đó cho nhà bạn Khoa nhé");
     await t.flush();
+    expect(sentTo(t, "g-khoa")).toEqual([]);
+    // Nor for somebody of every class, asked where they talk of this class's own Khoa, whose family group he is not in.
+    d.grantRole(GV, "bql");
+    new StudentStore(t.bot.services.db, t.clock).addMany(CLASS, [{ name: "Trần Khoa", row: 3 }]);
+    await pdf(m, TEACHERS, GV, "@Linglot chấm bài này nhé");
+    await t.flush();
+    await t.say(TEACHERS, GV, "@Linglot gửi cho nhà bạn Khoa nhé", { mentions: ["fake-account"] });
+    await t.flush();
+    expect(textsTo(t, TEACHERS).at(-1)).toContain("chưa ở trong nhóm riêng nào của nhà Khoa");
     expect(sentTo(t, "g-khoa")).toEqual([]);
   }, 60_000);
 
@@ -711,6 +722,33 @@ describe("a piece a colleague shows him in a chat", () => {
     const before = textsTo(t, TEACHERS).length;
     await until(m, 22, 13, 0);
     expect(textsTo(t, TEACHERS)).toHaveLength(before); // nobody is reminded of it
+  }, 60_000);
+
+  it("sends homework to the family as it stands now: not while it is marked again or kept back by the teacher, and with what was corrected since", async () => {
+    const m = await homework();
+    const { t } = m;
+    const { gradings } = m.ctx.pack;
+    await until(m, 22, 10, 32);
+    const tell = async (text: string): Promise<string> => {
+      await t.say(TEACHERS, GV, `@Linglot ${text}`, { mentions: ["fake-account"] });
+      await t.flush();
+      return textsTo(t, TEACHERS).at(-1) ?? "";
+    };
+    const become = t.bot.services.db.prepare("UPDATE p_linglot_gradings SET state = ?");
+    await tell("chấm lại bài của Minh xem"); // shown here with 9 điểm, and remembered
+    become.run("held");
+    expect(await tell("gửi cho bạn ấy đi")).toContain("để chấm tay");
+    become.run("sent");
+    reopen(m.ctx, latest(m)?.submissionId ?? "", { byTeacher: true });
+    expect(await tell("gửi cho bạn ấy đi")).toContain("chưa chấm lại xong");
+    expect(sentTo(t, MINH.group)).toEqual([]);
+
+    await until(m, 22, 11, 10);
+    expect(latest(m)).toMatchObject({ state: "sent", score: 9 });
+    await tell("chấm lại bài của Minh xem");
+    gradings.correct(latest(m)?.id ?? "", { kind: "item", exercise: "2", item: "4", verdict: "right" }, GV);
+    await tell("gửi cho bạn ấy đi");
+    expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("10 điểm") as string }]);
   }, 60_000);
 
   it("asked for homework before its time to go to the teachers, sends it there at once, and once", async () => {

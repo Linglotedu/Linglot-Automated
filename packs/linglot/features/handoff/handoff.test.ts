@@ -314,6 +314,20 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(textsTo(t, PG).at(-1)).toMatch(/^Dạ cô phụ trách nhắn .*“Dạ có ạ, thứ 6 lúc 20h\.”$/u);
   });
 
+  it("closes a question a colleague answers in the family's group after the management was asked: it waits for nobody any more", async () => {
+    const { t } = await start();
+    const states = () => t.bot.services.db.prepare("SELECT state FROM f_handoff_cases").all();
+    await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
+    await t.run(2 * HOUR + 5 * MIN);
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
+    expect(states()).toEqual([{ state: "open" }]);
+    await t.say(PG, GV, "Có chị nhé, thứ 6 lúc 20h ạ.");
+    await t.run(2 * MIN);
+    expect(states()).toEqual([{ state: "answered" }]);
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
+  });
+
   it("closes a case the GV answered in the family's group: no 'nobody answered' to BQL, no second relay", async () => {
     const { t } = await start();
     await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });

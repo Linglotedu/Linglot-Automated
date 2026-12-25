@@ -561,13 +561,21 @@ function familyGroups(ctx: Ctx, by: string, student: string, classId: string | u
     .map((g) => ({ id: g.zaloId, name: g.name }));
 }
 
-/** The same, asked in a chat: in a class's teacher group it is that class, unless another was named or the child is not in it. */
+/** The same, asked in a chat: in a class's teacher group it is that class's child, whose group he may not be in yet; another class's only when it was named or nobody here has that name. */
 function groupsOf(ctx: Ctx, r: ActionCtx["requester"], student: string | undefined, classId: string | undefined): { id: string; name: string }[] {
   if (student === undefined || r.kind !== "person") return [];
   const place = ctx.directory.group(r.threadId);
-  const near = classId === undefined && place?.kind === "teachers" && place.confirmed && place.classId !== undefined ? familyGroups(ctx, r.zaloId, student, place.classId) : [];
-  return near.length > 0 ? near : familyGroups(ctx, r.zaloId, student, classId);
+  const here = classId === undefined && place?.kind === "teachers" && place.confirmed ? place.classId : undefined;
+  const near = here === undefined ? [] : familyGroups(ctx, r.zaloId, student, here);
+  if (near.length > 0 || (here !== undefined && ctx.pack.students.list(here).some((s) => isCalled(s.name, student)))) return near;
+  return familyGroups(ctx, r.zaloId, student, classId);
 }
+
+/** Work of this student a teacher had marked again, not done yet: an older piece is not sent in its place. */
+const markingAgain = (ctx: Ctx, of: { classId: string; studentId: string }): boolean =>
+  ctx.db
+    .prepare("SELECT 1 FROM f_grading_queue q JOIN p_linglot_gradings g ON g.id = q.grading_id WHERE q.class_id = ? AND q.student_id = ? AND q.state IN ('pending', 'waiting') AND g.state = 'superseded' LIMIT 1")
+    .get(of.classId, of.studentId) !== undefined;
 
 export const sendMarkedAction = staffTool(defineAction({
   id: "grading.sendMarked",
@@ -612,8 +620,7 @@ export const sendMarkedAction = staffTool(defineAction({
     if (groups.length > 1) return no({ vi: `Có ${groups.length} nhóm hợp với tên ${student}: ${groups.map((g) => `“${g.name}”`).join(", ")}. Nhóm nào ạ?`, en: `${groups.length} groups fit the name ${student}: ${groups.map((g) => `“${g.name}”`).join(", ")}. Which one?` }, "nhiều nhóm hợp với tên này", "tên nhóm hoặc lớp");
     const child = ctx.pack.families.childOf(group.id);
     const marked = child === undefined ? [] : ctx.pack.gradings.ofStudent(child.classId, child.studentId);
-    const theirs = marked.filter((g) => g.state !== "held");
-    const homework = replied === undefined ? theirs[0] : theirs.find((g) => g.id === replied.id);
+    const homework = replied === undefined ? marked[0] : marked.find((g) => g.id === replied.id);
     const another = (p: Shown): boolean => {
       // Two children may have one name.
       if (p.student !== undefined) return p.gradingId !== undefined && child !== undefined ? !marked.some((g) => g.id === p.gradingId) : p.classId !== undefined && p.classId !== ctx.directory.group(group.id)?.classId;
@@ -621,11 +628,16 @@ export const sendMarkedAction = staffTool(defineAction({
       return homework !== undefined && ((homework.sentAt !== undefined && homework.sentAt.getTime() > p.at && ctx.directory.group(r.threadId)?.classId === homework.classId) || (homework.state === "sent" && p.by !== r.zaloId));
     };
     if (piece !== undefined && another(piece)) piece = undefined;
-    // A family gets a piece once, however often it is asked about.
+    if (piece === undefined && replied === undefined && child !== undefined && markingAgain(ctx, child)) {
+      return no({ vi: `Bài của ${student} {{me}} chưa chấm lại xong nên chưa gửi được ạ. Xong {{me}} gửi vào nhóm giáo viên, lúc đó {{you}} bảo {{me}} gửi nhé.`, en: `${student}'s work is still being marked again, so I have not sent it. It comes to the teachers' group when it is done; tell me to send it then.` }, "đang chấm lại, chưa xong");
+    }
     const graded = piece === undefined ? homework : marked.find((g) => g.id === piece?.gradingId);
+    if (graded?.state === "held") return no({ vi: `Bài này của ${student} thầy cô bảo để chấm tay, nên {{me}} không gửi bản {{me}} chấm ạ.`, en: `The teacher marks this work of ${student}'s by hand, so I am not sending my marking.` }, "thầy cô giữ bài này để chấm tay");
+    // A family gets a piece once, however often it is asked about.
     const given = graded?.state === "returned" ? graded.returnedAt : piece?.given?.groupId === group.id ? piece.given.at : undefined;
     if (given !== undefined && a.again !== true) return no({ vi: `Bài này gửi vào nhóm “${group.name}” từ lúc ${dayOf(given)} rồi ạ, {{me}} không gửi lại.`, en: `This work went to the group “${group.name}” at ${dayOf(given)} already, so I am not sending it again.` }, "bài này đã ở trong nhóm đó rồi", "họ bảo gửi lại thì mới gửi (again: true)");
-    const { images, forFamily } = piece ?? (homework === undefined ? {} : await markedBefore(ctx, homework));
+    // Homework goes as it stands now: a teacher may have corrected it since it was shown here.
+    const { images, forFamily } = graded !== undefined ? await markedBefore(ctx, graded) : (piece ?? {});
     if (images === undefined || forFamily === undefined) return no({ vi: `{{Me}} không còn giữ bài nào đã chấm của ${student} ạ. {{You}} gửi bài vào đây, {{me}} chấm rồi {{you}} bảo {{me}} gửi vào nhóm nhé.`, en: `I have no marked work of ${student} at hand. Send it here, I mark it, and then tell me to send it to the group.` }, "chưa có bài nào đã chấm của bạn này", "ảnh bài");
     const sent = ctx.send({ threadId: group.id, threadKind: "group", ...biText(forFamily.text), images }, { idempotencyKey: `${FEATURE_ID}:passed:${a.nonce}`, asked: true, reader: { audience: "student" } });
     if (sent.dropped) {
@@ -634,7 +646,7 @@ export const sendMarkedAction = staffTool(defineAction({
     }
     if (piece !== undefined) piece.given = { groupId: group.id, at: ctx.clock.now() };
     if (graded !== undefined) noteReturned(ctx, graded.id, ctx.clock.now());
-    const at = dayOf(piece === undefined ? (homework?.sentAt ?? ctx.clock.now()) : new Date(piece.at));
+    const at = dayOf(graded?.sentAt ?? (piece === undefined ? ctx.clock.now() : new Date(piece.at)));
     return biMessage({ vi: `Dạ {{me}} gửi bài chấm lúc ${at} vào nhóm “${group.name}” rồi ạ.`, en: `Sent the work marked at ${at} to the group “${group.name}”.` });
   },
 }));
@@ -774,7 +786,7 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
     const before = markedAlready(ctx, pages);
     if (before !== undefined && r.kind === "person" && maySee(ctx, r.zaloId, before.classId)) return await showMarked(ctx, r, before);
     const family = place !== null && FAMILY_KINDS.has(place.kind);
-    const out = remember(ctx, r, await mark(ctx, pages, problems, { classId: a.classId ?? place?.classId, named: a.student !== undefined, group: family ? place.name : "", shown: book, sentAt, said: `${a.which ?? ""}. ${words}` }), { student: a.student, classId: a.classId });
+    const out = remember(ctx, r, await mark(ctx, pages, problems, { classId: a.classId ?? place?.classId, named: a.student !== undefined, group: family ? place.name : "", shown: book, sentAt, said: `${a.which ?? ""}. ${words}` }), { student: a.student, classId: a.classId ?? (homes.length === 1 && home !== undefined ? ctx.directory.group(home.id)?.classId : undefined) });
     if (a.sentByFamily && home !== undefined && (out.data as { teachersKnow?: Bi } | undefined)?.teachersKnow !== undefined) return askTeachers(ctx, r, out, a.student ?? "", home, sentAt);
     // Another child's work asked for in front of this family, or of the whole class: the colleague alone gets it.
     return family && a.student !== undefined && thisOne.length === 0 ? alone(out) : out;

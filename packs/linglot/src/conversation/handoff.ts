@@ -370,12 +370,12 @@ function closeAnsweredInThread(ctx: HandoffCtx, r: CaseRow, hit: { by: string; a
 
 /**
  * Asks the management once about every open case nobody answered within `afterMinutes` of working time (the hours of the
- * class's GV). A case someone from the centre already answered in the family's thread is closed instead: nobody is told
- * "no answer yet". Returns how many were passed on.
+ * class's GV). A case someone from the centre answered in the family's thread, before that or after, is closed: nobody is
+ * told "no answer yet". Returns how many were passed on.
  */
 export function escalateDue(ctx: HandoffCtx, afterMinutes: (classId: string) => number): number {
   const now = ctx.clock.now();
-  const open = ctx.db.prepare("SELECT * FROM f_handoff_cases WHERE state = 'open' AND escalated_at IS NULL AND posts > 0 ORDER BY n").all() as CaseRow[];
+  const open = ctx.db.prepare("SELECT * FROM f_handoff_cases WHERE state = 'open' AND posts > 0 ORDER BY n").all() as CaseRow[];
   let passed = 0;
   for (const r of open) {
     const hit = answeredInThread(ctx, r);
@@ -383,6 +383,7 @@ export function escalateDue(ctx: HandoffCtx, afterMinutes: (classId: string) => 
       closeAnsweredInThread(ctx, r, hit);
       continue;
     }
+    if (r.escalated_at !== null) continue;
     const hours = classHours(ctx, r.class_id);
     if (!inWorkingHours(now, hours)) continue;
     if (workingMinutesBetween(new Date(r.asked_at), now, hours) < afterMinutes(r.class_id)) continue;
