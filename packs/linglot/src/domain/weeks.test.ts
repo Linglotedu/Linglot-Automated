@@ -1,6 +1,7 @@
 import { vnDate } from "@linglot/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
+import { SubmissionStore } from "./submissions.js";
 import { mondayOfIsoWeek, WeekStore, workName } from "./weeks.js";
 
 describe("mondayOfIsoWeek", () => {
@@ -82,7 +83,7 @@ describe("WeekStore", () => {
 });
 
 describe("WeekStore.replaceAssignments", () => {
-  it("keeps the ids of what stays, also when its day or title changed, and drops the rest", () => {
+  it("keeps the ids of what stays, also when its day or title changed, and drops the rest; what was handed in for that has no place again", () => {
     const t = domainDb();
     try {
       const weeks = new WeekStore({ db: t.db, clock: t.clock, emit: t.emit });
@@ -90,12 +91,17 @@ describe("WeekStore.replaceAssignments", () => {
       const ids = () => new Map(weeks.assignments("B1.9", "2026-W52").map((a) => [a.title, a.id]));
       expect(weeks.replaceAssignments("B1.9", "2026-W52", [{ kind: "workbook", title: "Workbook 12", dueAt: due(24) }, { kind: "k12", title: "TAK12", dueAt: due(25) }, { kind: "workbook_fix", title: "Vở chữa Workbook", dueAt: due(21) }], "weekly-plan")).toBe(true);
       const before = ids();
+      const subs = new SubmissionStore({ db: t.db, clock: t.clock, emit: t.emit });
+      const hand = (title: string): void => void subs.record({ studentId: "hien", classId: "B1.9", isoWeek: "2026-W52", assignmentId: before.get(title) as string, mediaIds: [title], receivedAt: due(21), sourceMsgId: title, classifiedBy: "ai", confidence: 0.95 });
+      hand("Vở chữa Workbook");
+      hand("TAK12");
       const same = [{ kind: "workbook" as const, title: "Workbook 13", dueAt: due(23) }, { kind: "k12" as const, title: "TAK12", dueAt: due(25) }, { kind: "k12" as const, title: "TAK12", dueAt: due(26) }];
       expect(weeks.replaceAssignments("B1.9", "2026-W52", same, "weekly-plan")).toBe(true);
       const list = weeks.assignments("B1.9", "2026-W52");
       expect(list.map((a) => [a.kind, a.title, a.dueAt])).toEqual([["workbook", "Workbook 13", due(23)], ["k12", "TAK12", due(25)], ["k12", "TAK12", due(26)]]);
       expect(list[0]?.id).toBe(before.get("Workbook 12"));
       expect(list[1]?.id).toBe(before.get("TAK12"));
+      expect(["Vở chữa Workbook", "TAK12"].map((x) => subs.bySource(x)?.assignmentId)).toEqual([undefined, before.get("TAK12")]);
       expect(weeks.replaceAssignments("B1.9", "2026-W52", same, "weekly-plan")).toBe(false);
       expect(t.emitted.filter((e) => e.name === "assignment.created")).toHaveLength(4);
     } finally {

@@ -187,7 +187,8 @@ export class WeekStore {
 
   /**
    * Makes `list` the week's homework (what the class's plan says). An item keeps its id, so work already handed in stays on it:
-   * the same kind and title first, then the same kind with a changed title or day. What is no longer in the list is removed.
+   * the same kind and title first, then the same kind with a changed title or day. What is no longer in the list is removed, and work
+   * handed in for it is work without a place again, which the teachers are shown.
    * Emits `assignment.created` for a new one only; true when anything changed.
    */
   replaceAssignments(classId: string, isoWeek: string, list: { kind: AssignmentKind; title: string; dueAt: Date; sessionId?: string }[], by: string): boolean {
@@ -218,7 +219,10 @@ export class WeekStore {
     const created: { id: string; a: (typeof list)[number] }[] = [];
     let changed = free.size > 0;
     this.db.transaction(() => {
-      for (const b of free) this.db.prepare("DELETE FROM p_linglot_assignments WHERE id = ?").run(b.id);
+      for (const b of free) {
+        this.db.prepare("UPDATE p_linglot_submissions SET assignment_id = NULL WHERE assignment_id = ?").run(b.id);
+        this.db.prepare("DELETE FROM p_linglot_assignments WHERE id = ?").run(b.id);
+      }
       list.forEach((a, i) => {
         const b = kept.get(i);
         if (b) {

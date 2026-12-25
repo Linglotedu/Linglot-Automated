@@ -19,7 +19,7 @@ import {
 import { msgOf, talksWithFamilies } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
-import { BOOK_KINDS, sawWeek } from "../../src/domain/submissions.js";
+import { BOOK_KINDS, seesSince } from "../../src/domain/submissions.js";
 import { mondayOfIsoWeek, type Assignment } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
@@ -713,6 +713,7 @@ async function readBack(ctx: Ctx): Promise<void> {
   if (!ctx.pack.channel.oldMessages || !ctx.pack.channel.status().connected) return;
   const now = ctx.clock.now();
   const week = isoWeekVn(now);
+  const monday = new Date(`${mondayOfIsoWeek(week)}T00:00:00+07:00`);
   const waits = (threadId: string): boolean => {
     const r = ctx.db.prepare("SELECT tries, at, done FROM f_submissions_read_back WHERE thread_id = ? AND iso_week = ?").get(threadId, week) as { tries: number; at: string; done: number } | undefined;
     return r === undefined || (r.done === 0 && r.tries < BACK_TRIES && now.getTime() - Date.parse(r.at) >= BACK_AGAIN_MS);
@@ -722,7 +723,7 @@ async function readBack(ctx: Ctx): Promise<void> {
       ? []
       : ctx.pack.students.list(id).flatMap((st) => {
           const family = ctx.pack.families.familyOf(st.id);
-          return family === undefined || sawWeek(ctx.pack, id, week, st.id) || !waits(family.threadId) ? [] : [{ classId: id, threadId: family.threadId }];
+          return family === undefined || (seesSince(ctx.pack, id, st.id) ?? monday) <= monday || !waits(family.threadId) ? [] : [{ classId: id, threadId: family.threadId }];
         }),
   );
   for (const g of due.slice(0, BACK_GROUPS)) {
@@ -730,7 +731,7 @@ async function readBack(ctx: Ctx): Promise<void> {
       .prepare("INSERT INTO f_submissions_read_back (thread_id, iso_week, tries, at) VALUES (?, ?, 1, ?) ON CONFLICT (thread_id, iso_week) DO UPDATE SET tries = tries + 1, at = excluded.at")
       .run(g.threadId, week, now.toISOString());
     try {
-      const sent = await writtenSince(ctx, g.threadId, new Date(`${mondayOfIsoWeek(week)}T00:00:00+07:00`));
+      const sent = await writtenSince(ctx, g.threadId, monday);
       // As they came: photos close together are looked at together, with the words said around them.
       const gap = settingsOf(ctx, g.classId).burstMinutes * MIN;
       for (const [i, e] of sent.entries()) {

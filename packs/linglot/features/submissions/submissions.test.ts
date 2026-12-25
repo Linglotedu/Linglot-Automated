@@ -109,14 +109,21 @@ describe("submissions: the week he takes a class on", () => {
     expect(t.channel.historyReads.map((r) => r.groupId)).toEqual([PG]);
   });
 
-  it("asks Zalo for a group again later when it was refused, three times in all; a class he had from Monday is not read back", async () => {
+  it("asks Zalo for a group again later when it was refused, three times in all", async () => {
     const { t } = await start("auto", vnDate(2026, 12, 24, 10, 0));
     t.channel.historyRefused.add(PG);
     await minutes(t, 150);
     expect(t.channel.historyReads).toHaveLength(3);
+  });
+
+  it("reads back what came earlier on the Monday he joined, and nothing of a class he had before the week began", async () => {
+    const { t, workbook } = await start("auto", vnDate(2026, 12, 21, 22, 11));
+    wrote(t, 1, vnDate(2026, 12, 21, 21, 59), { text: "workbook ạ" });
+    await minutes(t, 5);
+    expect(subs(t).forWeek(CLASS, WEEK)).toMatchObject([{ assignmentId: workbook, mediaIds: ["p1"] }]);
     await t.close();
-    const known = await start();
-    await minutes(known.t, 5);
+    const known = await start("auto", vnDate(2026, 12, 20, 23, 50));
+    await minutes(known.t, 30);
     expect(known.t.channel.historyReads).toEqual([]);
   });
 });

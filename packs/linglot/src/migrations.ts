@@ -787,4 +787,12 @@ CREATE TABLE p_linglot_library_keys (
 );
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "018_work_without_place",
+    sql: `
+-- Work whose homework the class's plan no longer has is work without a place, not work nobody sees.
+UPDATE p_linglot_submissions SET assignment_id = NULL WHERE assignment_id IS NOT NULL AND assignment_id NOT IN (SELECT id FROM p_linglot_assignments);
+`,
+  },
 ];
