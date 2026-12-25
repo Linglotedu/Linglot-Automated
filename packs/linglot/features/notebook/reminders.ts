@@ -111,7 +111,7 @@ function mine(ctx: Ctx, actx: ActionCtx): Row[] {
 const lineOf = (ctx: Ctx, x: Row, me: string): Bi => {
   const w = whenText(new Date(x.next_at));
   const repeat = (REPEATS as readonly string[]).includes(x.repeat) ? REPEAT_TEXT[x.repeat as Repeat] : undefined;
-  const who = x.person_id === me ? undefined : ctx.pack.people.callOf(x.person_id);
+  const who = x.person_id === me ? undefined : ctx.pack.people.nameOf(x.person_id);
   return { vi: `${x.id}. ${w.vi}${repeat ? `, ${repeat.vi}` : ""}${who ? `, nhắc ${who}` : ""}: ${x.text}`, en: `${x.id}. ${w.en}${repeat ? `, ${repeat.en}` : ""}${who ? `, for ${who}` : ""}: ${x.text}` };
 };
 

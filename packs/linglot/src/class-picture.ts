@@ -37,7 +37,7 @@ export function pictureOf(ctx: Ctx, classId: string): ClassPicture {
   const slots = ctx.pack.calendar.usual(classId);
   const say = (names: string[], at: string): string => slots.map((s) => `${names[s.weekday] ?? ""} ${at} ${s.start}`).join(", ");
   const kept = ctx.db.prepare("SELECT role, typed FROM f_classes_timetable_names WHERE class_id = ?").all(classId) as { role: string; typed: string }[];
-  const who = (role: "gv" | "ta", id: string | undefined): string | undefined => kept.find((k) => k.role === role)?.typed ?? (id === undefined || id === "bot" ? undefined : ctx.pack.people.callOf(id));
+  const who = (role: "gv" | "ta", id: string | undefined): string | undefined => kept.find((k) => k.role === role)?.typed ?? (id === undefined || id === "bot" ? undefined : ctx.pack.people.nameOf(id) || ctx.pack.people.callOf(id));
   const teacher = who("gv", c.gvId);
   const assistant = who("ta", c.ta);
   const students = ctx.pack.students.list(classId).length;

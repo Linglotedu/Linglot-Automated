@@ -72,7 +72,9 @@ export class FakeChannel implements Channel {
     this.sent.push(msg);
     this.sentLog.push({ at: this.opts.clock?.now() ?? new Date(0), message: msg });
     const msgId = `sent-${++this.counter}`;
-    return Promise.resolve({ msgId, cliMsgId: `cli-${msgId}`, at: this.opts.clock?.now() ?? new Date(0) });
+    // As on Zalo: the text of a post with several pictures is one message, and so is each picture.
+    const also = (msg.images?.length ?? 0) > 1 ? (msg.images ?? []).map((_, i) => `${msgId}-p${i + 1}`) : [];
+    return Promise.resolve({ msgId, cliMsgId: `cli-${msgId}`, at: this.opts.clock?.now() ?? new Date(0), ...(also.length > 0 ? { also } : {}) });
   }
 
   /** Typing bubbles shown, in order. */

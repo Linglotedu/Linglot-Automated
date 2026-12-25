@@ -93,6 +93,14 @@ export class StudentStore {
     return r ? toStudent(r) : null;
   }
 
+  /** Whether a text names a student of any class, also one who left: the last two words of the name, however they are typed. */
+  namedIn(text: string): boolean {
+    const words = (t: string): string[] => foldVi(t).split(/[^\p{L}\p{N}]+/u).filter((w) => w !== "");
+    const said = ` ${words(text).join(" ")} `;
+    const names = (this.db.prepare("SELECT DISTINCT name FROM p_linglot_students").all() as { name: string }[]).map((s) => words(s.name).slice(-2));
+    return names.some((n) => n.length === 2 && said.includes(` ${n.join(" ")} `));
+  }
+
   /** Classes that have at least one active student. */
   classes(): string[] {
     return (this.db.prepare("SELECT DISTINCT class_id FROM p_linglot_students WHERE active = 1 ORDER BY class_id").all() as { class_id: string }[]).map((r) => r.class_id);

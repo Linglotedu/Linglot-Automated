@@ -54,10 +54,10 @@ export async function matchNote(
   }
 }
 
-/** The notes a family of `classId` may be told at `at`: family notes in scope, and never one about fees, refunds, staff or complaints. */
+/** The notes a family of `classId` may be told at `at`: family notes in scope, never one about fees, refunds, staff or complaints, nor one that names a student. */
 export function familyNotes(ctx: FeatureCtx<LinglotServices>, classId: string, at: Date): Note[] {
   // Checked again on the text, whatever audience is stored: such a note is never told to a family (plan decision 5).
-  return ctx.pack.notes.inScope({ classId, audience: "family", at }).filter((n) => n.audience === "family" && audienceFor(n.text) === "family");
+  return ctx.pack.notes.inScope({ classId, audience: "family", at }).filter((n) => n.audience === "family" && audienceFor(n.text) === "family" && !ctx.pack.students.namedIn(n.text));
 }
 
 /**

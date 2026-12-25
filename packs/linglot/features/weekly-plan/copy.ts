@@ -133,9 +133,9 @@ function tell(ctx: Ctx, cls: ClassRecord, template: string, data: Record<string,
   if (!told.ok) ctx.log.warn({ classId: cls.id, reason: told.reason.en }, "weekly plan: no teacher to tell");
 }
 
-/** A template for the class's teachers, calling the main one by name: "Cô Lan", or "Thầy cô" while nobody's name is known. */
+/** A template for the class's teachers, calling the main one by name: "Cô Lan", or "Thầy cô" while nobody said "cô" or "thầy". */
 export function render(ctx: Ctx, cls: ClassRecord, template: string, data: Record<string, unknown>): Bi {
-  const called = cls.gvId === undefined ? "" : ctx.pack.people.callOf(cls.gvId);
-  const text = ctx.templates.both(template, { who: called === "" || called.endsWith(")") ? "Thầy cô" : called, classId: cls.id, ...data });
+  const called = ctx.pack.people.callOf(cls.gvId ?? "");
+  const text = ctx.templates.both(template, { who: called.endsWith(")") ? "Thầy cô" : called, classId: cls.id, ...data });
   return { vi: text.vi.trim(), en: text.en.trim() };
 }

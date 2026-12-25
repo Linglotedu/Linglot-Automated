@@ -18,9 +18,8 @@ Quy định: Điều 9.3, 12.4.
 ## Lưu ý
 
 - Phạm vi theo câu: một lớp hoặc một khối. Nêu nhiều lớp hay nhiều khối thì áp dụng mọi lớp.
-- Chỉ nội bộ: học phí, hoàn tiền, lương, nhân sự, khiếu nại, câu ghi "nội bộ", hoặc người ghi là chuyên môn.
+- Chỉ nội bộ: học phí, hoàn tiền, lương, nhân sự, khiếu nại, câu có tên học viên, câu ghi "nội bộ", hoặc người ghi là chuyên môn.
 - Thời hạn chỉ lấy ngày đứng sau "đến", "hết", "trước"…; không có thì giữ đến khi bỏ. Ngày đã qua thì Vinh hỏi lại năm.
-- Đừng ghi chuyện riêng của một em: gia đình khác cùng lớp có thể nghe.
 - Câu trả lời lưu từ thầy cô: chờ người đó "ok", chỉ cho lớp đó, dùng 90 ngày.
 - Ở "nháp" không lưu, không bỏ. AI tắt hoặc lỗi thì câu hỏi chuyển thầy cô.
 

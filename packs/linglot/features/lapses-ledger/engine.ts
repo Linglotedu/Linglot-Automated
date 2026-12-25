@@ -213,8 +213,7 @@ export function weekRange(now: Date, when: string | undefined): Range | undefine
 function shownName(ctx: Ctx, id: string, names: Map<string, string>): string {
   const zalo = names.get(id);
   if (zalo !== undefined && bareName(zalo) !== "") return bareName(zalo);
-  const called = ctx.pack.people.callOf(id);
-  return called === "Cô (Thầy)" || called === "" ? id : called;
+  return ctx.pack.people.nameOf(id) || id;
 }
 
 /**

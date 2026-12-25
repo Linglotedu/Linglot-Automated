@@ -95,7 +95,8 @@ async function rememberRun(actx: ActionCtx, a: RememberArgs): Promise<ActionResu
   if (scope.classId !== undefined) hearClass(ctx, actx, scope.classId);
   const end = endOf(text, ctx.clock.now());
   if (end.past) return PAST();
-  const who = audienceOf(text, { teachingOnly: teachingOnly(ctx, actx.requester) });
+  // What names a student ("bạn Bảo Châu nghỉ hẳn rồi") is not for the other families.
+  const who = audienceOf(text, { teachingOnly: teachingOnly(ctx, actx.requester) || ctx.pack.students.namedIn(text) });
   const out = await ctx.pack.run({
     action: REMEMBER_APPLY,
     args: { text, scope, audience: who.audience, forced: who.forced, ...(end.at !== undefined ? { expiresAt: end.at.toISOString() } : {}), by: byOf(actx), nonce: a.nonce },

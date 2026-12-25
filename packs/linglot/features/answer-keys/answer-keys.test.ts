@@ -360,7 +360,7 @@ describe("answer-keys: asking for what is missing", () => {
     await t.run(60_000);
     await t.flush();
     const asked = t.channel.sent.filter((m) => m.threadId === TEACHERS);
-    expect(asked.map((m) => m.text)).toEqual(["Cô (Thầy) thử ơi, bài Workbook trang 24, 26 lớp B2.2 em chưa có đáp án để chấm. Thầy (cô) chụp trang đáp án gửi vào đây giúp em nhé."]);
+    expect(asked.map((m) => m.text)).toEqual(["Cô (Thầy) ơi, bài Workbook trang 24, 26 lớp B2.2 em chưa có đáp án để chấm. Thầy (cô) chụp trang đáp án gửi vào đây giúp em nhé."]);
     expect(asked[0]?.mentionIds).toEqual([GV]);
     expect(tasks(t)).toEqual(["gửi đáp án Workbook trang 24, 26 lớp B2.2"]);
     await bus(t).emit("key.missing", { classId: "B2.2", bookId: BOOK, page: 24 });

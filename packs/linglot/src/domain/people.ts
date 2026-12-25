@@ -113,11 +113,8 @@ export class People {
     return /^(?:thầy|cô)(?=\s|$)/iu.exec((own ?? kept ?? "").normalize("NFC").trim())?.[0].toLocaleLowerCase("vi");
   }
 
-  /**
-   * How to address a teacher at the start of a message: "Cô Lan", or "Cô (Thầy) Lan" while nobody said which. The name is the
-   * one the management used, else the Zalo name without "Gv -", else nothing.
-   */
-  callOf(zaloId: string): string {
+  /** The title people use, while somebody said it, and the name: the management's, else the Zalo name without "Gv -", else "". */
+  private known(zaloId: string): { title: string | undefined; name: string } {
     const r = this.db.prepare("SELECT name, title FROM p_linglot_staff_names WHERE person_id = ?").get(zaloId) as { name: string; title: string | null } | undefined;
     const shown = (): string => {
       const m = this.db.prepare("SELECT sender_name AS n FROM messages WHERE sender_id = ? AND sender_name <> '' ORDER BY at DESC LIMIT 1").get(zaloId) as { n: string } | undefined;
@@ -125,9 +122,19 @@ export class People {
       const g = this.db.prepare("SELECT name AS n FROM p_linglot_group_members WHERE person_id = ? AND name <> '' LIMIT 1").get(zaloId) as { n: string } | undefined;
       return g === undefined ? "" : staffNameOf(g.n);
     };
-    const title = this.titleOf(zaloId) ?? r?.title ?? "Cô (Thầy)";
-    const given = (r?.name ?? shown()).trim().split(/\s+/u).at(-1) ?? "";
-    return `${title.charAt(0).toLocaleUpperCase("vi")}${title.slice(1)} ${given}`.trim();
+    return { title: this.titleOf(zaloId) ?? r?.title ?? undefined, name: (r?.name ?? shown()).trim() };
+  }
+
+  /** How to address a teacher at the start of a message: "Cô Lan"; while nobody said which, "Cô (Thầy)" without the name, as the management asked. */
+  callOf(zaloId: string): string {
+    const { title, name } = this.known(zaloId);
+    return title === undefined ? "Cô (Thầy)" : `${title.charAt(0).toLocaleUpperCase("vi")}${title.slice(1)} ${name.split(/\s+/u).at(-1) ?? ""}`.trim();
+  }
+
+  /** How they are named to others: "Cô Lan", the bare name while nobody said "cô" or "thầy", "" when none is known. */
+  nameOf(zaloId: string): string {
+    const { title, name } = this.known(zaloId);
+    return title === undefined ? name : this.callOf(zaloId);
   }
 
   gvOf(classId: string): string | undefined {

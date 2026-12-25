@@ -66,7 +66,7 @@ export function tellTeachers(ctx: Ctx, o: TellTeachers): ToldTeachers {
 }
 
 /**
- * How a teacher is addressed: "Cô Lan" first and then "cô"; "Cô (Thầy) Lan" and then "thầy (cô)" while nobody said which.
+ * How a teacher is addressed: "Cô Lan" first and then "cô"; "Cô (Thầy)" and then "thầy (cô)" while nobody said which.
  * `addr` in the middle of a sentence, `Addr` at its start.
  */
 export function addressOf(ctx: Ctx, personId: string | undefined): { teacher: string; addr: Bi; Addr: Bi } {

@@ -663,10 +663,10 @@ function tellOwners(ctx: Ctx, actx: ActionCtx, classId: string, days: Bi, tab: s
   const r = actx.requester;
   const to = ctx.pack.classes.teacherGroupOf(classId);
   if (r.kind !== "person" || !to.ok || to.groupId === r.threadId || to.groupId === r.zaloId) return;
-  const who = ctx.pack.people.callOf(r.zaloId);
+  const who = ctx.pack.people.nameOf(r.zaloId);
   tellTeachers(ctx, {
     key: `${FEATURE_ID}:plan-cell:${classId}:${actx.correlationId}`, classId, tag: false,
-    text: { vi: `Thầy cô ơi, ${who} vừa đổi lịch nên {{me}} sửa ô ${days.vi} trong tab ${tab} cho khớp rồi ạ.`, en: `${who} just changed the timetable, so I corrected ${days.en} in the tab ${tab}.` },
+    text: { vi: `Thầy cô ơi, ${who || "có người"} vừa đổi lịch nên {{me}} sửa ô ${days.vi} trong tab ${tab} cho khớp rồi ạ.`, en: `${who || "somebody"} just changed the timetable, so I corrected ${days.en} in the tab ${tab}.` },
   });
 }
 
@@ -758,7 +758,7 @@ export function showText(ctx: Ctx, classId?: string): Bi {
       if (typed !== undefined) who = { vi: `${typed} (chưa thấy trên Zalo)`, en: `${typed} (not seen on Zalo yet)` };
       else if (id === undefined) who = { vi: "chưa có", en: "not set" };
       else if (id === "bot") who = { vi: "{{me}}", en: "me" };
-      else who = { vi: ctx.pack.people.callOf(id), en: ctx.pack.people.callOf(id) };
+      else who = { vi: ctx.pack.people.nameOf(id) || "chưa rõ tên", en: ctx.pack.people.nameOf(id) || "name not known" };
       lines.push({ vi: `${label.vi}: ${who.vi}`, en: `${label.en}: ${who.en}` });
     }
     lines.push(c.zoomLink !== undefined ? { vi: `Link phòng học: ${c.zoomLink}`, en: `Lesson link: ${c.zoomLink}` } : { vi: "Link phòng học: chưa có", en: "Lesson link: not set" });

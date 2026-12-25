@@ -250,7 +250,7 @@ describe("weekly-plan: the teachers' post in the main group", () => {
     await until(27, 8, 30);
     expect(openTasks()).toBe(0);
     expect(weeks().get(CLASS, W53)).toMatchObject({ status: "posted", postedByPerson: { by: GV } });
-    expect(said().slice(1)).toEqual(["Cô (Thầy) thử ơi, em xem file lớp B1.9: bản kế hoạch tuần 28/12 - 03/01 trên nhóm chính khác file: Thứ 5 (31/12) trên nhóm ghi “Nộp TAK12”, trong file ghi “Nạp BT wb”. Em theo bên nào ạ?"]);
+    expect(said().slice(1)).toEqual(["Thầy cô ơi, em xem file lớp B1.9: bản kế hoạch tuần 28/12 - 03/01 trên nhóm chính khác file: Thứ 5 (31/12) trên nhóm ghi “Nộp TAK12”, trong file ghi “Nạp BT wb”. Em theo bên nào ạ?"]);
   });
 
   it("looks at a posted picture once, and asks where it differs from the file", async () => {

@@ -1,12 +1,13 @@
 import type { Bi, IncomingEvent } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
-import { answersTo, saidToVinh, sentKey, teacherWords } from "../../src/addressing.js";
+import { answersTo, saidToVinh, sentKey } from "../../src/addressing.js";
 import { addDays, DEFAULT_CYCLE_LENGTH, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import type { ExamKind } from "../../src/domain/exams.js";
 import { finalOf, midtermOf } from "../../src/domain/tests.js";
 import { atTime, claimDay, cyclesOf, dayText, ddmmOfDate, FEATURE_ID, ledgerOf, modeOf, mondayOf, tell, WORDS, type Ctx } from "./engine.js";
 import { parseExamAnswer, type ExamSays } from "./parse.js";
 import type { TestCyclesSettings } from "./settings.js";
+import { addressOf } from "../../src/teachers.js";
 
 /*
  * When a class sits its midterm and final. The session numbers in the settings are only the first guess: what the plan
@@ -167,7 +168,7 @@ function ask(ctx: Ctx, o: One & { monday: string; prepare: boolean }): void {
     const sure = !past && x.source !== "guess";
     const word = WORDS[kind];
     const text = ctx.templates.both("exam-ask", {
-      ...teacherWords(ctx, ctx.pack.people.gvOf(classId)), classId, kind: word, day: dayText(x.date), when: weekWord(x.date, today),
+      ...addressOf(ctx, ctx.pack.people.gvOf(classId)), classId, kind: word, day: dayText(x.date), when: weekWord(x.date, today),
       n: x.n ?? "", past, sure, guess: !past && !sure, prepare: o.prepare && !past,
     });
     save(ctx, classId, cycle, kind, { state: "asked", asked_on: o.monday, asked_date: x.date, asked_key: sendKey(key), asked_sure: sure ? 1 : 0, fixed_date: null });
@@ -184,7 +185,7 @@ function remind(ctx: Ctx, o: One & { step: "prepare" | "ready"; day: string }): 
   onClaim(ctx, key, o.day, o.askAt, () => {
     const when = x.date === addDays(today, 1) ? { vi: `ngày mai (${ddmmOfDate(x.date)})`, en: `tomorrow (${ddmmOfDate(x.date)})` } : dayText(x.date);
     const word = WORDS[kind];
-    const text = ctx.templates.both(step === "prepare" ? "exam-prepare" : "exam-ready", { ...teacherWords(ctx, ctx.pack.people.gvOf(classId)), classId, kind: word, when });
+    const text = ctx.templates.both(step === "prepare" ? "exam-prepare" : "exam-ready", { ...addressOf(ctx, ctx.pack.people.gvOf(classId)), classId, kind: word, when });
     // This takes over from what was asked before about the same exam, so nobody is followed up twice for it.
     closeTasks(ctx, classId, cycle, kind, ["ask", "prepare"]);
     tell(ctx, {
@@ -259,8 +260,8 @@ export function hearExam(ctx: Ctx, o: { classId: string; kind?: ExamKind; says: 
   const today = vnDay(ctx.clock.now());
   const x = examWhen(ctx, classId, cycle, kind);
   const base = row?.asked_date ?? x?.date;
-  const say = (name: string, more: Record<string, unknown> = {}): Bi => ctx.templates.both(name, { classId, kind: WORDS[kind], ...teacherWords(ctx, by), ...more });
-  const whenThen = (vi = "", en = ""): ExamReply => ({ changed: false, text: say("exam-when", { why: { vi, en }, who: vi === "" ? teacherWords(ctx, by).addr : teacherWords(ctx, by).Addr }) });
+  const say = (name: string, more: Record<string, unknown> = {}): Bi => ctx.templates.both(name, { classId, kind: WORDS[kind], ...addressOf(ctx, by), ...more });
+  const whenThen = (vi = "", en = ""): ExamReply => ({ changed: false, text: say("exam-when", { why: { vi, en }, who: vi === "" ? addressOf(ctx, by).addr : addressOf(ctx, by).Addr }) });
 
   let date: string | undefined;
   let n: number | undefined;

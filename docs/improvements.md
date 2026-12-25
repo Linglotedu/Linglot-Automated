@@ -60,11 +60,12 @@ never called, so it is tried on the real conversations first.
 **Now.** Memories, the problem list, knowledge notes, titles, staff names and settings each hold a part, behind 21 tools. Three of
 them (`notebook.adjust`, `notebook.learn`, `notebook.note`) mostly write to the same list, and he has to choose.
 
-**Change.** One store with four kinds: a person, a fact about a class or the centre, a setting, a problem. One tool to note, one to
-look up, one to forget. Code decides where a note goes and answers what happened. Who may read what stays as strict as now.
+**Change, in steps.** First what he is told about the centre and its classes also reaches him when a colleague asks (today only a family's
+question does), and stands on the page Sổ tay with a button to drop it. Then the same invented sentences are tried on today's tools and on one
+tool to note, one to look up and one to forget. The tools become fewer only if he picks at least as well; the data stays where it is.
 
-**Risk:** the data has to move, and he can still name the wrong kind. It comes after the
-real conversations.
+**Risk:** the cheap model leaves optional arguments out or sets them wrongly, so one tool with many arguments may do worse than several
+with a clear name. That is what the trial is for.
 
 ## An alarm from outside
 

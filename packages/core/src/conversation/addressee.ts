@@ -17,6 +17,11 @@ const TALK_MS = 10 * 60_000;
 /** A tag waits this long for the tagged person's answer. */
 const ANSWER_MS = 24 * 3_600_000;
 
+/** A tag typed by hand ("@Thu Hà"), which Zalo does not report as one: still said to them. His own name would have called him. */
+const typedTag = (e: IncomingEvent): boolean => /^\s*@\p{L}/u.test(e.text ?? "");
+/** It tags or quotes somebody. */
+export const atSomebody = (e: IncomingEvent): boolean => e.mentions.length > 0 || e.quote !== undefined || typedTag(e);
+
 type Talk = { between: Set<string>; at: number };
 
 export class Addressees {
@@ -39,6 +44,7 @@ export class Addressees {
       this.talks.set(key, { between: new Set([e.senderId, ...to]), at: now });
       return "others";
     }
+    if (typedTag(e)) return "others";
     const waits = this.awaited.get(key);
     if (waits !== undefined && now - waits.at <= ANSWER_MS && (waits.who.has(e.senderId) || waits.who.has("all"))) {
       this.awaited.delete(key);

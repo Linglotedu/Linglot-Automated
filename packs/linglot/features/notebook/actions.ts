@@ -157,7 +157,8 @@ export function passOn(ctx: Ctx, q: { id: number; text: { question: Bi }; thread
 const adjustArgs = z.object({
   text: z.string().min(1).max(500),
   classId: zSaidClass.optional(),
-  aboutMe: z.boolean().optional(),
+  /** Named from the speaker's side: called `aboutMe`, the model read it as “about how I work” and set it every time. */
+  speakerOnly: z.boolean().optional(),
   setting: z.enum([...ADJUSTABLE_IDS, PAUSE_STUDENT] as [string, ...string[]]).optional(),
   value: z.string().max(40).optional(),
   student: z.string().min(1).max(100).optional(),
@@ -167,12 +168,23 @@ const adjustArgs = z.object({
 });
 const SETTINGS_LIST = Object.entries(ADJUSTABLE).map(([id, s]) => `${id} (${s.label.en}; ${s.takes})`).join("; ");
 
+/** Whether a setting is what they said, and what they said that it does not do. Unread, it is taken as said. */
+async function compared(ctx: Ctx, told: string, setting: string): Promise<{ fits: boolean; left: string }> {
+  try {
+    const text = `TOLD: ${told}\nSETTING: ${setting.replace(/\{\{me\}\}/giu, "em")}`;
+    return await ctx.ai.extract(z.object({ fits: z.boolean(), left: z.string() }), { text }, { tier: "fast", feature: FEATURE_ID, prompt: "setting-fit", effort: "none", maxTokens: 192, timeoutMs: 8_000 });
+  } catch (err) {
+    ctx.log.warn({ err: err instanceof Error ? err.name : "Error" }, "notebook: a setting was changed without comparing it with what was said");
+    return { fits: true, left: "" };
+  }
+}
+
 const adjustAction = staffTool(defineAction({
   id: "notebook.adjust",
   feature: FEATURE_ID,
   description: {
-    vi: "Khi nhân viên dặn {{me}} đổi cách làm việc: nhắc giờ nào, nhắc ai, viết thế nào, có làm hay không. Chỉ những cài đặt trong args là đổi được ngay; lời dặn khác được ghi vào danh sách cho Trí duyệt và CHƯA có hiệu lực, nói thật như vậy, đừng hứa “từ giờ”. Chỉ dùng khi lời dặn nói về việc của {{me}}; điều về lớp (lịch, số buổi, người dạy) thì class.request, điều cần nhớ để trả lời người khác thì knowledge.remember. text: lời dặn viết gọn thành một câu; classId: khi nói về một lớp; aboutMe: khi chỉ là cách làm với chính người nói; setting kèm value: chỉ khi lời dặn đúng là một cài đặt trong args: tên có -time thì value là giờ HH:mm; có -minutes, -days thì là số, hoặc +10, -10 so với hiện tại; remind-…, homework-second-ask thì on hoặc off; pause-student-reminders thì tên bạn ở student; còn lại thì bỏ trống setting; until: ngày cuối, bằng lời của họ (27/12, chủ nhật, tuần này) hoặc next-lesson; replaces: số của lời dặn cũ được thay.",
-    en: `When a colleague wants me to work differently: when I remind, whom, how I write, whether I do something. Only the settings below change at once; anything else is written down for Tri to approve and is NOT in force yet: say so, never promise “from now on”. Only for instructions about my own work; something about a class (timetable, sessions, teachers) is class.request, something to remember for answering others is knowledge.remember. text: the instruction as one short sentence; classId: when it is about one class; aboutMe: only about how I deal with the speaker; setting with value: only when the instruction is exactly one of these: ${SETTINGS_LIST}; ${PAUSE_STUDENT} (no homework reminders for one student, name in student). Anything else: leave setting out. until: the last day in their words (27/12, chủ nhật, tuần này) or next-lesson; replaces: number of the older rule it changes.`,
+    vi: "Khi nhân viên dặn {{me}} đổi cách làm việc: nhắc giờ nào, nhắc ai, viết thế nào, có làm hay không. Chỉ những cài đặt trong args là đổi được ngay; lời dặn khác được ghi vào danh sách cho Trí duyệt và CHƯA có hiệu lực, nói thật như vậy, đừng hứa “từ giờ”. Chỉ dùng khi lời dặn nói về việc của {{me}}; điều về lớp (lịch, số buổi, người dạy) thì class.request, điều cần nhớ để trả lời người khác thì knowledge.remember. text: lời dặn viết gọn thành một câu; classId: khi nói về một lớp; speakerOnly: chỉ khi lời dặn là cách {{me}} gọi, nhắn riêng người nói, không bao giờ đi cùng setting; setting kèm value: chỉ khi lời dặn đúng là một cài đặt trong args: tên có -time thì value là giờ HH:mm; có -minutes, -days thì là số, hoặc +10, -10 so với hiện tại; remind-…, homework-second-ask thì on hoặc off; pause-student-reminders thì tên bạn ở student; còn lại thì bỏ trống setting; until: ngày cuối, bằng lời của họ (27/12, chủ nhật, tuần này) hoặc next-lesson; replaces: số của lời dặn cũ được thay.",
+    en: `When a colleague wants me to work differently: when I remind, whom, how I write, whether I do something. Only the settings below change at once; anything else is written down for Tri to approve and is NOT in force yet: say so, never promise “from now on”. Only for instructions about my own work; something about a class (timetable, sessions, teachers) is class.request, something to remember for answering others is knowledge.remember. text: the instruction as one short sentence; classId: when it is about one class; speakerOnly: only when it is how I address or write to the speaker alone, never together with setting; setting with value: only when the instruction is exactly one of these: ${SETTINGS_LIST}; ${PAUSE_STUDENT} (no homework reminders for one student, name in student). Anything else: leave setting out. until: the last day in their words (27/12, chủ nhật, tuần này) or next-lesson; replaces: number of the older rule it changes.`,
   },
   examples: [
     { vi: "lớp B1.9 nhắc bài lúc 20h thôi nhé", en: "for B1.9 send the homework reminders at 8 pm" },
@@ -185,7 +197,7 @@ const adjustAction = staffTool(defineAction({
   describeVi: (a) => `Đổi cách làm việc${a.classId ? ` ở lớp ${a.classId}` : ""}: ${a.text}`,
   describeEn: (a) => `Change how I work${a.classId ? ` in ${a.classId}` : ""}: ${a.text}`,
   async run(actx, a) {
-    return result(await bookOf(actx).adjust(actx.requester, a));
+    return result(await bookOf(actx).adjust(actx.requester, a, (told, setting) => compared(ctxOf(actx), told, setting)));
   },
 }));
 

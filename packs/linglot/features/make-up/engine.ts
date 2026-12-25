@@ -1,6 +1,6 @@
 import { fillPersona, personaOf, vnDate, type Bi, type FeatureCtx, type FeatureDb, type IncomingEvent, type Mode } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
-import { answersTo, saidToVinh, teacherWords } from "../../src/addressing.js";
+import { answersTo, saidToVinh } from "../../src/addressing.js";
 import { familySendAt } from "../../src/conversation/handoff.js";
 import { addDays, vnDay, weekdayOf, type SessionRecord } from "../../src/domain/calendar.js";
 import { NO_END } from "../../src/domain/families.js";
@@ -11,7 +11,7 @@ import { resolveName } from "../../src/matching.js";
 import type { LinglotServices } from "../../src/services.js";
 import { absentIn, lessonIn, type LessonNotes } from "../../src/sheets/lesson-tabs.js";
 import type { StudentRecord } from "../../src/students.js";
-import { tellTeachers, type TellTeachers } from "../../src/teachers.js";
+import { addressOf, tellTeachers, type TellTeachers } from "../../src/teachers.js";
 import { BACK, DONE, match } from "./parse.js";
 import type { MakeUpSettings } from "./settings.js";
 
@@ -151,7 +151,7 @@ export function order(ctx: Ctx, m: MakeUp, lessons: number, by: string): Bi | un
   const ok = tell(ctx, {
     key: giveKey(m.id),
     classId: m.classId,
-    text: ctx.templates.both("give", { ...teacherWords(ctx, cls?.gvId), classId: m.classId, name, given: given(name), count: lessons, lessons: m.missed.map(lessonLine) }),
+    text: ctx.templates.both("give", { ...addressOf(ctx, cls?.gvId), classId: m.classId, name, given: given(name), count: lessons, lessons: m.missed.map(lessonLine) }),
     task: { text: { vi: `xếp lịch kèm bù ${lessons} buổi cho bạn ${name} lớp ${m.classId}`, en: `arrange ${lessons} make-up lesson${lessons === 1 ? "" : "s"} for ${name} in ${m.classId}` } },
   });
   return ok
@@ -203,7 +203,7 @@ function remindLessons(ctx: Ctx, classId: string, today: string): void {
     const l = m.missed.map(lessonName);
     return { vi: `bạn ${nameOf(ctx, m)}: còn ${left} buổi, bù cho ${l.map((x) => x.vi).join(", ")}`, en: `${nameOf(ctx, m)}: ${left} to give, for ${l.map((x) => x.en).join(", ")}` };
   });
-  tell(ctx, { key: `${FEATURE_ID}:remind:${classId}:${today}`, classId, text: ctx.templates.both("remind", { ...teacherWords(ctx, ctx.pack.classes.get(classId)?.gvId), classId, items }) });
+  tell(ctx, { key: `${FEATURE_ID}:remind:${classId}:${today}`, classId, text: ctx.templates.both("remind", { ...addressOf(ctx, ctx.pack.classes.get(classId)?.gvId), classId, items }) });
   for (const m of due) ctx.pack.makeups.reminded(m.id);
   ledgerOf(ctx).finish(`remind:${classId}:${today}`, "done");
 }
@@ -259,7 +259,7 @@ function askBack(ctx: Ctx, classId: string, today: string): void {
   const children = asked.map((a) => ({ vi: `${a.st.name} (nghỉ từ ${ddmm(a.since)})`, en: `${a.st.name} (since ${ddmm(a.since)})` }));
   tell(ctx, {
     key: send, classId,
-    text: ctx.templates.both("back", { ...teacherWords(ctx, ctx.pack.classes.get(classId)?.gvId), classId, children: { vi: children.map((c) => c.vi).join(", "), en: children.map((c) => c.en).join(", ") }, given: given(asked[0]?.st.name ?? "") }),
+    text: ctx.templates.both("back", { ...addressOf(ctx, ctx.pack.classes.get(classId)?.gvId), classId, children: { vi: children.map((c) => c.vi).join(", "), en: children.map((c) => c.en).join(", ") }, given: given(asked[0]?.st.name ?? "") }),
   });
   for (const a of asked) {
     if (modeOf(ctx) !== "shadow") {

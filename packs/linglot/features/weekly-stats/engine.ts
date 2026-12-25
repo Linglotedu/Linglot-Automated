@@ -11,7 +11,7 @@ import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { StatsWritten } from "../../src/sheets/stats-tab.js";
 import { drawTable, loadTable, spanOf, writeTable } from "../../src/stats.js";
-import { tellTeachers, type TellTeachers } from "../../src/teachers.js";
+import { addressOf, tellTeachers, type TellTeachers } from "../../src/teachers.js";
 import { pickBest } from "./notebook.js";
 import type { WeeklyStatsSettings } from "./settings.js";
 
@@ -163,13 +163,6 @@ async function imagesOf(ctx: Ctx, a: StatsArgs): Promise<string[]> {
   const { from, to } = spanOf(a.isoWeek);
   const table = await drawTable(ctx, a.table, { classId: a.classId, week: a.isoWeek, name: "tuan", title: `Thống kê bài tập lớp ${a.classId}`, subtitle: `Tuần ${from} - ${to}` });
   return [table, ...(a.best ? [a.best.path] : [])];
-}
-
-/** How a teacher is addressed: "Cô Lan" first and then "cô"; "Cô (Thầy) Lan" and then "thầy (cô)" while nobody said which. */
-function addressOf(ctx: Ctx, classId: string): { teacher: string; addr: Bi; Addr: Bi } {
-  const teacher = ctx.pack.people.callOf(ctx.pack.people.gvOf(classId) ?? "");
-  const vi = teacher.startsWith("Cô (Thầy)") ? "thầy (cô)" : (teacher.split(" ")[0] ?? "").toLocaleLowerCase("vi");
-  return { teacher, addr: { vi, en: "you" }, Addr: { vi: vi.charAt(0).toLocaleUpperCase("vi") + vi.slice(1), en: "you" } };
 }
 
 /** Writes to the class's teachers; with nobody to write to, the operations group is told once. */
@@ -458,7 +451,7 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
     else {
       closeTasks(ctx, cls.id, week, ["unmarked", "hourly"]);
       if (now.getTime() >= t.until.getTime()) {
-        tell(ctx, week, { key: taskKey("post", cls.id, week), classId: cls.id, text: ctx.templates.both("post-it", { ...addressOf(ctx, cls.id), classId: cls.id, ...spanOf(week) }), task: { text: postItTask(cls.id, week) } });
+        tell(ctx, week, { key: taskKey("post", cls.id, week), classId: cls.id, text: ctx.templates.both("post-it", { ...addressOf(ctx, ctx.pack.people.gvOf(cls.id)), classId: cls.id, ...spanOf(week) }), task: { text: postItTask(cls.id, week) } });
         return undefined;
       }
       const best = set.bestNotebook ? await pickBest(ctx, cls.id, week, set, table) : undefined;
@@ -507,7 +500,7 @@ function waiting(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSetti
   const t = statsTimes(set, week);
   const kinds = namesOf(blanks.teacher);
   const due = now.getTime() >= t.postAt.getTime();
-  const data = { ...addressOf(ctx, cls.id), classId: cls.id, kinds, postAt: set.postAt };
+  const data = { ...addressOf(ctx, ctx.pack.people.gvOf(cls.id)), classId: cls.id, kinds, postAt: set.postAt };
   const hourly = taskKey("hourly", cls.id, week, `:${blanks.teacher.join("+")}`);
   // Another kind was marked meanwhile: the old message no longer says what is true.
   closeTasks(ctx, cls.id, week, due || blanks.teacher.length === 0 ? ["unmarked", "hourly"] : ["hourly"], hourly);

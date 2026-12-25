@@ -100,7 +100,7 @@ describe("test-cycles: the exam follows the teachers", () => {
     await at(t, 2027, 1, 4);
     expect(to(t, TEACHERS)).toHaveLength(n);
     await at(t, 2027, 1, 11);
-    expect(to(t, TEACHERS).slice(n)).toEqual(["Cô (Thầy) thử ơi, lịch đang là tuần sau lớp B1.9 thi giữa kỳ (thứ 3 ngày 19/01), mình giữ lịch này đúng không ạ?"]);
+    expect(to(t, TEACHERS).slice(n)).toEqual(["Cô (Thầy) ơi, lịch đang là tuần sau lớp B1.9 thi giữa kỳ (thứ 3 ngày 19/01), mình giữ lịch này đúng không ạ?"]);
     // Asked like that, "đúng rồi" is an answer.
     expect(await gvSays(t, "đúng rồi em")).toContain("thi giữa kỳ thứ 3 ngày 19/01");
   }, 300_000);

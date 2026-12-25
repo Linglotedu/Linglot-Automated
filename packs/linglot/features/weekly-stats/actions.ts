@@ -148,7 +148,7 @@ const seenAction = staffTool(defineAction({
     if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: `(Chế độ thử) Thống kê lớp ${a.classId} đã có người đăng.`, en: `(Trial mode) The stats of ${a.classId} were posted by somebody.` }));
     if (roundOf(ctx, a.classId, week)?.status === "posted") return Promise.resolve(biMessage({ vi: `Dạ thống kê lớp ${a.classId} {{me}} đăng rồi ạ.`, en: `I already posted the stats of ${a.classId}.` }));
     const by = actx.requester.kind === "person" ? actx.requester.zaloId : "bql";
-    markByPerson(ctx, a.classId, week, by, now, ctx.pack.people.callOf(by));
+    markByPerson(ctx, a.classId, week, by, now, ctx.pack.people.nameOf(by));
     return Promise.resolve(biMessage({ vi: `Dạ {{me}} ghi nhận thống kê lớp ${a.classId} đăng rồi, {{me}} thôi nhắc ạ.`, en: `Noted: the stats of ${a.classId} are posted. I will not ask again.` }));
   },
 }));

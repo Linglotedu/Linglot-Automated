@@ -19,7 +19,6 @@ the dashboard or into Tri's private notes.
 
 | Question | Default |
 |---|---|
-| Marked Workbooks: does the teacher give them back, or does Vinh as soon as the teacher has put a heart on them? | The teacher, or Vinh when somebody tells him to |
 | Lessons at 20:00: may the report reminder go at 22:45? | Yes, once; repeats wait for 07:00 |
 | TAK12 not of 20 questions, or several exercises in a week? | The same shares over all questions done, plus "thiếu N bài" |
 | Marking: do spelling, capital letters and full stops count? | Spelling only |

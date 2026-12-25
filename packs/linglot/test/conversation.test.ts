@@ -160,13 +160,25 @@ describe("the conversation loop", () => {
     expect(read[1]).toMatch(/RESULTS:\ncontrol\.sentToday \(done\)/u);
     expect(count(t, "SELECT count(*) AS n FROM f_notebook_notes")).toBe(1);
 
-    // He says that he wrote it down: then it is written down, and nobody waits for a second answer.
+    // Asked again he still only says that he wrote it down: then it is written down, once.
     t.ai.doubts = () => "noted";
     t.ai.reply(hears(/doi anh nhom/), { reply: "Dạ cái này em chưa làm được, em ghi lại cho anh Trí rồi ạ." });
     await t.say(CONTROL, BQL, "Vinh đổi ảnh nhóm giúp chị");
     await t.flush();
     expect(textsTo(t, CONTROL).at(-1)).toBe("Dạ cái này em chưa làm được, em ghi lại cho anh Trí rồi ạ.");
     expect(count(t, "SELECT count(*) AS n FROM f_notebook_notes WHERE what = 'Vinh đổi ảnh nhóm giúp chị'")).toBe(1);
+
+    // The setting is changed, what they said along with it is not: he may not promise that part.
+    t.ai.doubts = (x) => /hôm lớp thi em không nhắc/u.test(x.split("ANSWER:")[1] ?? "");
+    t.ai.reply((i) => (i.text ?? "").startsWith("TOLD:"), { fits: true, left: "trừ hôm lớp thi" });
+    const eight = { text: "Nhắc bài lúc 20h, trừ hôm lớp thi", setting: "homework-reminder-time", value: "20:00" };
+    t.ai.reply(hears(/nhac bai luc 20h/), (i: AiInput) => {
+      if ((i.text ?? "").includes("chưa công cụ nào làm việc đó")) return { reply: "Dạ được ạ, riêng hôm lớp thi thì em chưa làm được." };
+      return resultsOf(i).length > 0 ? { reply: "Dạ, hôm lớp thi em không nhắc ạ." } : { tools: [{ action: "notebook.adjust", args: eight }] };
+    });
+    await t.say(CONTROL, BQL, "Vinh, từ giờ nhắc bài lúc 20h, trừ hôm lớp thi nhé");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toBe("Dạ được ạ, riêng hôm lớp thi thì em chưa làm được.");
   });
 
   it("does everything he sets out to do in one go, not the first few of it", async () => {
@@ -676,6 +688,10 @@ describe("when he speaks", () => {
     t.bot.services.outbox.enqueue({ threadId: "test", threadKind: "group", text: "Cô ơi, một khóa bao nhiêu buổi vậy cô?" }, { priority: 1, idempotencyKey: "page-1", feature: "core-admin", correlationId: "page-1", reader: { audience: "staff" } });
     await t.flush();
     await t.run(3 * 3_600_000);
+    // Typed by hand, a tag is no tag for Zalo: it is still said to her.
+    await t.say("test", BQL2, "@Thu Hà");
+    await t.flush();
+    expect(textsTo(t, "test")).toHaveLength(1);
     await t.say("test", BQL, "một khóa 24 buổi em nhé");
     await t.flush();
     expect(textsTo(t, "test").at(-1)).toBe("Dạ vâng, em cảm ơn cô ạ.");

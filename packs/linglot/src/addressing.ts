@@ -1,18 +1,8 @@
-import type { Bi, FeatureCtx, IncomingEvent } from "@linglot/core";
+import type { FeatureCtx, IncomingEvent } from "@linglot/core";
 import { foldVi } from "@linglot/core";
 import type { LinglotServices } from "./services.js";
 
 type Ctx = FeatureCtx<LinglotServices>;
-
-/**
- * How a teacher is addressed: "Cô Lan" first and then "cô"; "Cô (Thầy) Lan" and then "thầy (cô)" while nobody said which.
- * `addr` in the middle of a sentence, `Addr` at its start.
- */
-export function teacherWords(ctx: Ctx, personId: string | undefined): { teacher: string; addr: Bi; Addr: Bi } {
-  const teacher = ctx.pack.people.callOf(personId ?? "");
-  const vi = teacher.startsWith("Cô (Thầy)") ? "thầy (cô)" : (teacher.split(" ")[0] ?? "").toLocaleLowerCase("vi");
-  return { teacher, addr: { vi, en: "you" }, Addr: { vi: vi.charAt(0).toLocaleUpperCase("vi") + vi.slice(1), en: "you" } };
-}
 
 /**
  * True when the message is put to Vinh himself (a tag, a quote of his message, his name first): the conversation answers it then.

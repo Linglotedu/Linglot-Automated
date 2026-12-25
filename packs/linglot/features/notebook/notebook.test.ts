@@ -156,6 +156,24 @@ describe("how to work", () => {
     expect(evening(t, CLASS)).toBe("19:30");
   });
 
+  it("a setting changes only when it is what they said, and what they said along with it is written down, not promised", async () => {
+    const t = await start();
+    const read: string[] = [];
+    let answer = { fits: false, left: "" };
+    t.ai.reply((i) => (i.text ?? "").startsWith("TOLD:"), (i: { text?: string }) => { read.push(i.text ?? ""); return answer; });
+    const eight = { classId: CLASS, setting: "homework-reminder-time", value: "20:00" };
+    expect((await run(t, GV, "notebook.adjust", { text: "nhận xét bài ngắn thôi", ...eight })).result?.data).toMatchObject({ applied: false });
+    expect(evening(t, CLASS)).toBe("19:30");
+    answer = { fits: true, left: "trừ hôm lớp thi" };
+    const said = await run(t, GV, "notebook.adjust", { text: "nhắc bài lúc 20h, trừ hôm lớp thi", ...eight });
+    expect(evening(t, CLASS)).toBe("20:00");
+    expect(said.messageVi).toMatch(/20:00\. Riêng “trừ hôm lớp thi” thì .* chưa làm được/u);
+    expect(said.result?.data).toMatchObject({ ok: true, missing: expect.stringContaining("trừ hôm lớp thi") as string });
+    const label = ADJUSTABLE["homework-reminder-time"]?.label.vi ?? "";
+    expect(book.openNotes().map((x) => x.what).sort()).toEqual([`${label}: trừ hôm lớp thi`, "nhận xét bài ngắn thôi"].sort());
+    expect(read[1]).toBe(`TOLD: nhắc bài lúc 20h, trừ hôm lớp thi\nSETTING: Từ giờ, lớp ${CLASS}: ${label}: 20:00`);
+  });
+
   it("the management's word stands over a teacher's, and undoing the newer one brings the older back", async () => {
     const t = await start();
     await run(t, TA, "notebook.adjust", { text: "nhắc bài lúc 18h", classId: CLASS, setting: "homework-reminder-time", value: "18:00" });

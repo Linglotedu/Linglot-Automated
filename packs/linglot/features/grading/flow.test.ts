@@ -409,6 +409,24 @@ describe("a teacher corrects", () => {
     expect(w.ctx.pack.gradings.disagreements({ since: new Date(0) })).toHaveLength(1);
   }, 60_000);
 
+  it("by replying to one picture of several, each of which is a message of its own in Zalo", async () => {
+    w = await markingBot();
+    const { t } = w;
+    // Minh's page came as two photos, one exercise on each.
+    const page = read24({ "2/4": { answer: "went" } }) as { exercises: unknown[] };
+    t.ai.reply(isRead, () => (reads(t) > 2 ? page : { ...page, exercises: [page.exercises[reads(t) - 1]] }))
+      .reply(hears(/^bai 2 cau 4 dung$/u), does("grading.correct", { text: "bài 2 câu 4 đúng" }));
+    for (const seed of [1, 2]) await sendPhoto(t, MINH.group, MINH.zaloId, seed);
+    await sendPhoto(t, AN.group, AN.zaloId, 3);
+    await until(w, 22, 10, 40);
+    const post = t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE thread_id = ? AND message_json LIKE '%\"images\":[%,%]%' AND sent_msg_id IS NOT NULL").all(TEACHERS) as { id: string }[];
+    expect(post).toHaveLength(1);
+    await t.say(TEACHERS, GV, "bài 2 câu 4 đúng", { quote: { msgId: `${post[0]?.id ?? ""}-p2`, senderId: "fake-account" } });
+    await until(w, 22, 10, 45);
+    expect(latest(w, w.minh)?.score).toBe(10);
+    expect(latest(w, w.an)?.score).toBe(9);
+  }, 60_000);
+
   it("by name in the group; talk between teachers changes nothing and gets no answer", async () => {
     w = await start();
     const { t } = w;

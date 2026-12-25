@@ -120,7 +120,8 @@ function send(ctx: Ctx, d: Due, now: Date): void {
 
   const late = of("escalated");
   if (late.length > 0) {
-    const teacher = who.teacher.charAt(0).toLocaleLowerCase("vi") + who.teacher.slice(1);
+    const named = asked === undefined ? "" : people.nameOf(asked);
+    const teacher = named === "" ? "giáo viên" : named.replace(/^(?:Cô|Thầy)(?= )/u, (x) => x.toLocaleLowerCase("vi"));
     const text = ctx.templates.both("watch-escalate", { classId: d.classId, teacher, tasks: late.map((t) => t.text) });
     ctx.pack.askOperations({ key: `${FEATURE_ID}:escalate:${(late[0] as TeacherTask).key}`, feature: FEATURE_ID, classId: d.classId, text });
     for (const t of late) teacherTasks.mark(t.key, "escalated");

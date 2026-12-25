@@ -371,9 +371,10 @@ export class Notebook {
   async adjust(
     r: Requester,
     a: {
-      text: string; classId?: string | undefined; aboutMe?: boolean | undefined; setting?: string | undefined; value?: string | undefined; student?: string | undefined;
+      text: string; classId?: string | undefined; speakerOnly?: boolean | undefined; setting?: string | undefined; value?: string | undefined; student?: string | undefined;
       until?: string | undefined; replaces?: number | undefined; nonce: string;
     },
+    compare?: (told: string, setting: string) => Promise<{ fits: boolean; left: string }>,
   ): Promise<Outcome> {
     const now = this.now();
     const by = r.kind === "person" ? r.zaloId : r.kind;
@@ -383,7 +384,7 @@ export class Notebook {
       this.note({ kind: "cannot-do", what: a.text, instead: "Không đổi, nói ai đổi được.", by, ...(r.kind === "person" ? { threadId: r.threadId } : {}) });
       return { ...no(`Cái này {{me}} không đổi theo lời nhắn được, ${stop.who.vi}. {{Me}} ghi lại rồi ạ.`, `I cannot change this from a message: ${stop.who.en}. I have written it down.`), noted: true };
     }
-    const me = a.aboutMe === true;
+    const me = a.speakerOnly === true;
     const classId = me ? undefined : this.classFor(r, a.classId);
     const role = this.authority(r, classId);
     if (!me && role === "self") {
@@ -397,14 +398,21 @@ export class Notebook {
     const base = { kind: "rule" as const, text: a.text, by, byRole: role, ...here, ...(classId !== undefined ? { classId } : {}), ...(me ? { personId: by } : {}), ...(until ? { until } : {}) };
     if (a.setting === PAUSE_STUDENT) return this.pauseStudent(r, a, base, now);
 
-    const item = a.setting === undefined ? undefined : ADJUSTABLE[a.setting];
-    if (a.setting !== undefined && (!item || me)) return no("Cái này {{me}} chưa có chỗ để đổi ạ.", "There is no such setting to change.", { why: "cài đặt là cho cả lớp, không đi cùng aboutMe", need: "đúng là cài đặt này thì bỏ aboutMe; không thì bỏ setting, lời dặn được ghi lại cho Trí" });
+    const scope: Bi = me ? { vi: "với {{you}}", en: "with you" } : classId !== undefined ? { vi: `lớp ${classId}`, en: `class ${classId}` } : { vi: "mọi lớp", en: "every class" };
+    const when: Bi = until === undefined ? { vi: "Từ giờ", en: "From now on" } : { vi: `Từ giờ đến hết ${lastDay(until)}`, en: `From now to the end of ${lastDay(until)}` };
+    let item = a.setting === undefined ? undefined : ADJUSTABLE[a.setting];
+    if (a.setting !== undefined && (!item || me)) return no("Cái này {{me}} chưa có chỗ để đổi ạ.", "There is no such setting to change.", { why: "cài đặt là cho cả lớp, không đi cùng speakerOnly", need: "đúng là cài đặt này thì bỏ speakerOnly; không thì bỏ setting, lời dặn được ghi lại cho Trí" });
+    const built = item?.build(a.value ?? "", (s) => this.d.settings.effective<Record<string, unknown>>(s, classId));
+    if (built?.ok === false) return { ok: false, reply: built.reply, why: `“${a.value ?? ""}” không đặt được cho cài đặt này`, need: built.reply.vi };
+    // “Đừng gửi bài lúc nửa đêm nữa” once switched another thing off, and “dưới 5 điểm thì hỏi cô trước” was promised with nothing to do it.
+    const fit = item && built ? await compare?.(a.text, `${when.vi}, ${scope.vi}: ${item.label.vi}: ${built.said.vi}`) : undefined;
+    if (fit?.fits === false) item = undefined;
     if (item?.who === "management" && role !== "management") return no(`Giờ giấc của việc này (${item.label.vi}) thì ban quản lý dặn {{me}} mới đổi được ạ.`, `${item.label.en}: only the management can have me change it.`, { why: "việc này ban quản lý quyết" });
 
     const rivals = this.memories("rule").filter(
       (m) =>
         m.personId === base.personId && (m.classId === classId || m.classId === undefined) &&
-        (m.id === a.replaces || (a.setting !== undefined ? m.value?.setting === a.setting : m.value?.setting === undefined && likeness(m.text, a.text) >= SAME)),
+        (m.id === a.replaces || (item ? m.value?.setting === a.setting : m.value?.setting === undefined && likeness(m.text, a.text) >= SAME)),
     );
     const above = rivals.find((m) => RANK[m.byRole] > RANK[role]);
     if (above) {
@@ -416,17 +424,13 @@ export class Notebook {
       );
     }
     const replaced = rivals.filter((m) => m.classId === classId);
-    const scope: Bi = me ? { vi: "với {{you}}", en: "with you" } : classId !== undefined ? { vi: `lớp ${classId}`, en: `class ${classId}` } : { vi: "mọi lớp", en: "every class" };
-    const when: Bi = until === undefined ? { vi: "Từ giờ", en: "From now on" } : { vi: `Từ giờ đến hết ${lastDay(until)}`, en: `From now to the end of ${lastDay(until)}` };
 
-    if (!item) {
+    if (!item || !built) {
       // His own way of working is not his to change: a person reads it on the notebook page and lets him follow it there.
       const kept = this.note({ kind: "rule", what: a.text, by, ...(r.kind === "person" ? { threadId: r.threadId } : {}), ...(classId !== undefined ? { classId } : {}) });
       return { ok: true, noted: true, ...(kept ? { facts: { reportId: kept.id, applied: false, state: "đã ghi vào danh sách cho Trí xem, CHƯA đổi cách làm" } } : {}), reply: NOT_BY_HIMSELF };
     }
 
-    const built = item.build(a.value ?? "", (s) => this.d.settings.effective<Record<string, unknown>>(s, classId));
-    if (!built.ok) return { ok: false, reply: built.reply, why: `“${a.value ?? ""}” không đặt được cho cài đặt này`, need: built.reply.vi };
     const changes: Stored[] = built.changes.map((change) => ({ change, ...this.overrideOf(change, classId) }));
     // An override nobody told Vinh about was set on the dashboard, by the management.
     if (role !== "management" && replaced.length === 0 && changes.some((p) => p.had)) {
@@ -437,7 +441,16 @@ export class Notebook {
       return this.keep({ ...base, value: { setting: a.setting as string, changes } }, replaced);
     })();
     const what = `${item.label.vi.charAt(0).toLocaleLowerCase("vi")}${item.label.vi.slice(1)}`;
-    return { ok: true, id, reply: { vi: `${when.vi}, ${scope.vi}, {{me}} ${what}: ${built.said.vi}.`, en: `${when.en}, ${scope.en}, ${item.label.en}: ${built.said.en}.` } };
+    const left = fit?.left.trim() ?? "";
+    if (left !== "") this.note({ kind: "rule", what: `${item.label.vi}: ${left}`, by, ...(r.kind === "person" ? { threadId: r.threadId } : {}), ...(classId !== undefined ? { classId } : {}) });
+    return {
+      ok: true, id,
+      ...(left === "" ? {} : { facts: { missing: `“${left}”: CHƯA làm được, đã ghi cho Trí xem. Nói rõ với họ là phần này chưa có, đừng hứa` } }),
+      reply: {
+        vi: `${when.vi}, ${scope.vi}, {{me}} ${what}: ${built.said.vi}.${left === "" ? "" : ` Riêng “${left}” thì {{me}} chưa làm được, {{me}} ghi lại cho Trí xem rồi ạ.`}`,
+        en: `${when.en}, ${scope.en}, ${item.label.en}: ${built.said.en}.${left === "" ? "" : ` “${left}” is not possible yet; I have written it down for Tri.`}`,
+      },
+    };
   }
 
   private async pauseStudent(r: Requester, a: { student?: string | undefined; nonce: string }, base: Omit<Memory, "id" | "at" | "familyOk">, now: Date): Promise<Outcome> {

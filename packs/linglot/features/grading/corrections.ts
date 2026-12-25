@@ -139,7 +139,10 @@ export function noteQuote(
     at: Date;
   },
 ): void {
-  const row = ctx.db.prepare("SELECT idempotency_key AS k FROM outbox WHERE sent_msg_id = ? AND feature = ? LIMIT 1").get(e.quotedMsgId, FEATURE_ID) as { k: string } | undefined;
+  // A post with several pictures is several messages in Zalo; the archive knows them all.
+  const row = ctx.db
+    .prepare("SELECT idempotency_key AS k FROM outbox WHERE feature = ? AND (sent_msg_id = ? OR id = (SELECT outbox_id FROM messages WHERE msg_id = ?)) LIMIT 1")
+    .get(FEATURE_ID, e.quotedMsgId, e.quotedMsgId) as { k: string } | undefined;
   const page = row && (ctx.db.prepare("SELECT grading_id FROM f_grading_page_msgs WHERE send_key = ?").get(row.k.replace(/#\d+$/u, "")) as { grading_id: string } | undefined);
   if (!page) return;
   ctx.db

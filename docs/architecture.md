@@ -96,9 +96,10 @@ judges. He stays out for a while after a person typed on the account in that thr
   `vision` does not answer, marking tries again later, sorting homework once more, and in chat he says that he could not open the photo.
 - With families every fact must come from a tool's result (`packs/linglot/src/conversation/grounding.ts`). A reply that fails
   is written again once; then the tool's plain answer goes, or nothing and an alert.
-- With colleagues, an answer after which no tool changed anything is first read by a small call (`claimed-done`), with the records he had
-  open, what the tools did and how many pictures go with it. "Em làm ngay ạ" with nothing done goes back to him once: do it if they asked for it, or say that it is not
-  done. "Em ghi lại rồi ạ" is made true: their message goes on his problem list.
+- With colleagues, an answer after which no tool changed anything, or a tool named a part that it cannot do (`data.missing`), is first read
+  by a small call (`claimed-done`), with the records he had open, what the tools did and how many pictures go with it. "Em làm ngay ạ", "từ giờ em
+  sẽ…" and "em ghi lại rồi ạ" with nothing done go back to him once: do it if they asked for it, or say that it is not done. If he then still says
+  that he wrote it down, it is made true: their message goes on his problem list.
 - A step nobody can take back (`onlyWhenTold`: marked work to a family, a message taken away, work marked again) first passes another
   small call (`told-to`): "em trả bài cho bạn ấy chưa" is a question, not an order.
 - A newer message from the same person replaces the turn being prepared and is told what is still unanswered; a waiting

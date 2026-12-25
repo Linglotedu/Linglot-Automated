@@ -1,6 +1,5 @@
 import { isoWeekVn, vnDate, type Bi, type FeatureCtx, type Mode } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
-import { teacherWords } from "../../src/addressing.js";
 import { absenteeOf } from "../../src/domain/attendance.js";
 import { addDays } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
@@ -24,7 +23,7 @@ import { nextIsoWeek, weekClosesAt } from "../../src/domain/submissions.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
-import { tellTeachers } from "../../src/teachers.js";
+import { addressOf, tellTeachers } from "../../src/teachers.js";
 import type { RiskFlagsSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -215,7 +214,7 @@ function tellNew(ctx: Ctx, f: Flag): void {
     tellOperations(ctx, f.classId, `flag:${f.classId}:${f.id}`, ctx.templates.both("flag-bql", { ...data, what: TYPE_TEXT[f.type] }));
     return;
   }
-  const text = ctx.templates.both("check-own-work", { ...data, ...teacherWords(ctx, ctx.pack.people.gvOf(f.classId)) });
+  const text = ctx.templates.both("check-own-work", { ...data, ...addressOf(ctx, ctx.pack.people.gvOf(f.classId)) });
   const told = tellTeachers(ctx, { key: `${FEATURE_ID}:ask:${f.classId}:${f.id}`, classId: f.classId, text });
   if (!told.ok) tellOperations(ctx, f.classId, `nobody:${f.classId}`, told.reason);
 }

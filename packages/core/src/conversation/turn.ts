@@ -151,6 +151,8 @@ class TurnTimeoutError extends Error {
 
 /** A tool that ran but changed nothing (`data.ok` false), unless it wrote that down (`data.noted`). */
 const refused = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { ok?: unknown }).ok === false && (d as { noted?: unknown }).noted !== true;
+/** A tool that did what it can and says what of their words it cannot (`data.missing`): he must not promise that part. */
+const partly = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { missing?: unknown }).missing !== undefined;
 
 /** Room for an answer and light reasoning without paying for giant thinking traces on routine replies. */
 const THINKING_ROOM = 2048;
@@ -342,12 +344,13 @@ export class Conversation {
       // Overheard talk moves him to speak only through something he did or looked up.
       if (i.overheard === true && !results.some((r) => r.status === "done" && r.open !== true)) return { kind: "silent" };
       const claim = i.audience === "staff" ? await this.claimOf(text, i, results) : "fine";
-      if (claim === "noted" && i.replaced?.() !== true) i.noteDown?.();
-      if (claim === "not_done" && !doubted && round < TOOL_ROUNDS - 1) {
+      if (claim !== "fine" && !doubted && round < TOOL_ROUNDS - 1) {
         doubted = true;
-        said(`Câu em vừa viết (“${cut(text, 300)}”) nói em đã làm hay sẽ làm một việc, mà chưa công cụ nào làm việc đó: nó chưa xảy ra, và trả lời xong là em dừng. Họ NHỜ việc đó (hay dặn, hẹn) thì gọi ngay công cụ làm đúng việc đó (lời dặn thì ghi lại, việc hẹn thì đặt hẹn); không làm được thì nói thật là chưa làm. Họ chỉ HỎI hay kể thì đừng tự làm: trả lời đúng điều họ hỏi, thấy nên làm thì hỏi họ có muốn không. Đã làm rồi hay chưa mà không rõ thì tra lại, đừng đoán. Viết lại thì đừng nói đã làm hay sẽ làm điều chưa có.`);
+        said(`Câu em vừa viết (“${cut(text, 300)}”) nói em đã làm hay sẽ làm một việc, mà chưa công cụ nào làm việc đó: nó chưa xảy ra, và trả lời xong là em dừng. Họ NHỜ, DẶN hay hẹn thì gọi NGAY công cụ làm đúng việc đó, dù chỉ làm được một phần: dặn cách làm, giờ nhắc thì đổi cài đặt; dặn cách gọi ai thì nhớ về người đó; hẹn thì đặt hẹn. Không công cụ nào làm được thì nói thật là chưa làm. Họ chỉ HỎI hay kể thì đừng tự làm: trả lời đúng điều họ hỏi, thấy nên làm thì hỏi họ có muốn không. Đã làm rồi hay chưa mà không rõ thì tra lại, đừng đoán. Viết lại thì đừng nói đã làm hay sẽ làm điều chưa có. Họ chưa thấy câu đó, và đây là máy soát câu của em, không phải họ sửa em: trả lời như lần đầu, đừng nói là sửa lại, đừng ghi lại lỗi này.`);
         continue;
       }
+      // Twice he says that he wrote it down, and no tool did: then it is written down here.
+      if (claim === "noted" && i.replaced?.() !== true) i.noteDown?.();
       const problem = i.audience === "staff" ? undefined : this.problemOf(text, i, results);
       if (problem === undefined) return { kind: "reply", text, tools: [...used] };
       if (!refused) {
@@ -414,13 +417,14 @@ export class Conversation {
    */
   private async claimOf(text: string, i: TurnInput, results: readonly Result[]): Promise<"fine" | "noted" | "not_done"> {
     const own = results.filter((r) => r.open !== true);
-    if (own.some((r) => r.status === "done" && !refused(r.data) && i.tools.find((t) => t.info.id === r.action)?.info.readOnly !== true)) return "fine";
+    if (own.some((r) => r.status === "done" && !refused(r.data) && !partly(r.data) && i.tools.find((t) => t.info.id === r.action)?.info.readOnly !== true)) return "fine";
     const did = own.map((r) => `${r.action} (${r.status}): ${r.text === "" ? "(only looked up)" : cut(r.text, 400)}`);
     const known = [...i.situation, ...results.filter((r) => r.open === true).map((r) => cut(JSON.stringify(r.data), 4_000))];
     const pictures = upToDate(results).flatMap((r) => r.images ?? []).length;
     const heard = `KNOWN:\n${known.join("\n") || "(nothing)"}\n\nCHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(saidBy(i), 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n(${pictures === 0 ? "no picture goes" : `${pictures} pictures go`} with the answer)\n\nANSWER:\n${text}`;
     try {
-      return (await this.d.ai.classify(["fine", "noted", "not_done"], { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: CLAIM_PROMPT, effort: "none", maxTokens: 128, timeoutMs: 10_000 })).choice;
+      const { choice } = await this.d.ai.classify(["fine", "noted", "not_done"], { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: CLAIM_PROMPT, effort: "none", maxTokens: 128, timeoutMs: 10_000 });
+      return choice === "noted" && own.some((r) => partly(r.data)) ? "fine" : choice; // the tool wrote the rest down itself
     } catch (err) {
       this.d.log.info({ err: err instanceof Error ? err.name : "Error" }, "conversation: an answer went out unread");
       return "fine";

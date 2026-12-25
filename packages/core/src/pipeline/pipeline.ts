@@ -7,7 +7,7 @@ import type { IntentInfo } from "../commands/intent.js";
 import type { ActionInfo, ActionSummary, Mode } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank } from "../commands/access.js";
 import { FAMILY_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
-import { Addressees } from "../conversation/addressee.js";
+import { Addressees, atSomebody } from "../conversation/addressee.js";
 import { attachmentNote, HISTORY_LINES, photosOf, ThreadMemory, type Line } from "../conversation/memory.js";
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
 import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
@@ -453,7 +453,7 @@ export class Pipeline {
       : [];
     const whom = e.threadKind === "group" && internal ? this.addressees.of(e, { id: meId, called: tagged || named }, before) : "me";
     // Tagged or quoted at somebody else, it is surely not his.
-    if (whom === "others" && (e.mentions.length > 0 || e.quote !== undefined)) return;
+    if (whom === "others" && atSomebody(e)) return;
     const answersPage = this.d.outbox.pageQuestionOpen?.(e.threadId, new Date(now - HISTORY_MS)) === true;
     const joins = (cls === "control" || cls === "test") && (recent || answersPage);
     // He just answered this person, or is about to: what they write next continues it, with no tag.
