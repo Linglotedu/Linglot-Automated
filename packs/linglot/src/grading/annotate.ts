@@ -2,8 +2,9 @@
  * The red marks on a graded page (feature design §5.1 step 5), written the way a teacher writes with a red pen: an SVG overlay drawn
  * on the upright page and saved as PNG. A tick beside a right item; a wrong answer crossed out with the key written beside it
  * where the page is empty (on the line itself when the student left it blank; in the margin with its number in a crowded text), never over
- * print or writing; "?" beside an unsure one; the score plain, in an empty place at the top; the student's name at the top left, so that the teacher passes it on to the right group; the comment at the bottom: inside the
- * page where no answer sits there, else on a white strip added below it. Everything is as large as the student's own writing. A wrong
+ * print or writing; "?" beside an unsure one; the score plain, in an empty place at the top right of the sheet; the student's name at its
+ * top left, so that the teacher passes it on to the right group; the comment at the bottom: inside the page where no answer sits there,
+ * else on a white strip added below it. Everything is as large as the student's own writing. A wrong
  * item the vision tier gave no place for is listed under the comment instead, with its key; the strip grows to hold them (past 30
  * such items a last line says how many more there are).
  *
@@ -29,6 +30,9 @@ const HAND_FILE = "Mynerve.ttf";
 export const TEXT_FONT = "LinglotText";
 const HAND_FAMILY = `${HAND_FONT}, ${MARK_FONT}`;
 
+/** The corners of the sheet of paper on a photo, as fractions of it: top left, top right, bottom right, bottom left. */
+export type Corners = readonly { x: number; y: number }[];
+
 type OverlayInput = {
   /** The normalised page's size in pixels. */
   width: number;
@@ -42,6 +46,8 @@ type OverlayInput = {
   name?: string | undefined;
   /** How much of a region of the page is dark (0 to 1): marks go where the page is empty. Absent: an empty page. */
   ink?: ((x0: number, y0: number, x1: number, y1: number) => number) | undefined;
+  /** Where the sheet lies on a photo that also shows the table. Absent: it fills the photo. */
+  sheet?: Corners | undefined;
 };
 
 /** The overlay and the size of the picture it belongs on (taller than the page when the comment needed a strip below). */
@@ -103,6 +109,11 @@ export function wrapText(text: string, px: number, max: number, measure: Measure
 const overlaps = (b: Box, H: number, y0: number, y1: number): boolean => b.y * H < y1 && (b.y + b.h) * H > y0;
 
 type Rect = { x: number; y: number; w: number; h: number };
+const within = (sheet: Corners, x: number, y: number): boolean =>
+  sheet.every((a, i) => {
+    const b = sheet[(i + 1) % sheet.length] ?? a;
+    return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x) > -1;
+  });
 const shared = (a: Rect, b: Rect): number => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 
 /**
@@ -132,34 +143,42 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
   /** What is written so far; answers count as taken, marked or not. */
   const taken: Rect[] = o.items.flatMap((it) => (it.box === undefined ? [] : [rects(it.box)]));
 
-  // The score first: large, at the top, as near the right corner as the page is empty. No ring and no patch behind it.
-  let scoreLeft = W - margin;
-  if (o.score !== undefined && o.score !== "") {
-    const px = Math.max(30, W * 0.075);
-    const w = measure(o.score, px) * 1.05;
-    const h = px * 0.95;
-    let best: Rect = { x: W - margin - w, y: margin, w, h };
+  // The table beside the sheet is empty too, but a teacher writes on the paper. Corners with the answers outside them are a slip of the reader.
+  const seen = (o.sheet ?? []).map((p) => ({ x: p.x * W, y: p.y * H }));
+  const on = o.items.flatMap(({ box: b }) => (b === undefined ? [] : [within(seen, (b.x + b.w / 2) * W, (b.y + b.h / 2) * H)]));
+  const sheet: Corners = seen.length === 4 && on.filter(Boolean).length >= 0.8 * on.length ? seen : [{ x: 0, y: 0 }, { x: W, y: 0 }, { x: W, y: H }, { x: 0, y: H }];
+  const onSheet = (r: Rect): boolean => [r.x, r.x + r.w].every((x) => [r.y, r.y + r.h].every((y) => within(sheet, x, y)));
+  const [left, right, low] = sheet as [Corners[number], Corners[number], Corners[number]];
+  const [wide, high] = [right.x - left.x, low.y - right.y];
+  const edge = wide * 0.03;
+
+  /** Written at the top of the sheet, as near that corner as there is an empty place, smaller where there is little room. */
+  const atTop = (text: string, side: "left" | "right", full: number, turn: number): Rect => {
+    let best: (Rect & { px: number }) | undefined;
     let least = Infinity;
-    for (let y = margin * 0.6; y < H * 0.16; y += px * 0.12) {
-      for (let x = W - margin - w; x > W * 0.45; x -= px * 0.2) {
-        const r: Rect = { x, y, w, h };
-        const cost = ink(x, y, x + w, y + h) * 30 + taken.reduce((sum, t) => sum + shared(r, t), 0) / (w * h) * 10 + (W - margin - w - x) / W + (y / H) * 3;
-        if (cost < least) [best, least] = [r, cost];
+    for (const px of [full, full * 0.85, full * 0.7]) {
+      const [w, h] = [measure(text, px) * 1.05, px * 0.95];
+      for (let down = edge * 0.6; down < high * 0.16; down += px * 0.12) {
+        for (let along = edge; along === edge || along + w < wide * 0.55; along += px * 0.2) {
+          const r = { x: side === "left" ? left.x + along : right.x - along - w, y: (side === "left" ? left.y : right.y) + down, w, h };
+          const cost = ink(r.x, r.y, r.x + w, r.y + h) * 30 + (onSheet(r) ? 0 : 60) + (taken.reduce((sum, t) => sum + shared(r, t), 0) / (w * h)) * 10 + along / wide + (down / high) * 3 + (1 - px / full) * 2;
+          if (cost < least) [best, least] = [{ ...r, px }, cost];
+        }
       }
     }
-    scoreLeft = best.x - margin * 0.5;
-    taken.push(best);
-    parts.push(write(o.score, best.x, best.y + px * 0.8, px, -3));
-  }
-
+    const at = best ?? { x: margin, y: margin, w: measure(text, full), h: full, px: full };
+    taken.push(at);
+    parts.push(write(text, at.x, at.y + at.px * 0.8, at.px, turn));
+    return at;
+  };
+  // The score first, large: no ring and no patch behind it.
+  const score = o.score === undefined || o.score === "" ? undefined : atTop(o.score, "right", Math.max(30, wide * 0.075), -3);
   const name = xmlSafe(o.name ?? "").trim();
   if (name !== "") {
     // Made smaller when the name is long, so it never runs under the score.
-    const room = scoreLeft - 2 * margin;
-    const full = Math.max(20, W * 0.04);
-    const px = Math.max(10, Math.min(full, (full * room) / Math.max(1, measure(name, full))));
-    taken.push({ x: margin, y: margin, w: measure(name, px), h: px * 1.2 });
-    parts.push(write(name, margin, margin + px, px));
+    const room = (score?.x ?? right.x - edge) - left.x - 2.5 * edge;
+    const full = Math.max(20, wide * 0.04);
+    atTop(name, "left", Math.max(10, Math.min(full, (full * room) / Math.max(1, measure(name, full)))), 0);
   }
 
   type Spot = Rect & { scale: number; far: number };
@@ -281,7 +300,7 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
   if (lines.length > 0) {
     const band = lines.length * lh + px;
     let y0 = H - band;
-    if (y0 < H * 0.5 || o.items.some((it) => it.box !== undefined && overlaps(it.box, H, y0 - size, H)) || ink(0, y0, W, H) > 0.02) {
+    if (y0 < H * 0.5 || !onSheet({ x: margin, y: y0, w: maxW, h: band }) || o.items.some((it) => it.box !== undefined && overlaps(it.box, H, y0 - size, H)) || ink(0, y0, W, H) > 0.02) {
       // No free space at the bottom of the page: a white strip below it.
       y0 = H;
       outH = Math.ceil(H + band);
@@ -383,7 +402,7 @@ function inkOf(lib: CanvasLib, page: Awaited<ReturnType<CanvasLib["loadImage"]>>
 export async function annotate(i: AnnotateInput): Promise<{ path: string; width: number; height: number }> {
   const lib = await loadMarks();
   const page = await lib.loadImage(i.page.path);
-  const overlay = overlaySvg({ width: i.page.width, height: i.page.height, items: i.items, score: i.score, comment: i.comment, name: i.name, ink: inkOf(lib, page, i.page) }, await fontMeasure("hand"));
+  const overlay = overlaySvg({ width: i.page.width, height: i.page.height, items: i.items, score: i.score, comment: i.comment, name: i.name, sheet: i.sheet, ink: inkOf(lib, page, i.page) }, await fontMeasure("hand"));
   const marks = await lib.loadImage(Buffer.from(overlay.svg, "utf8"));
   const c = lib.createCanvas(overlay.width, overlay.height);
   const g = c.getContext("2d");

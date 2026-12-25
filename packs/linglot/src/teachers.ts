@@ -1,4 +1,4 @@
-import { vnParts, type Bi, type EnqueueResult, type FeatureCtx, type OutgoingMessage } from "@linglot/core";
+import { vnDate, vnParts, type Bi, type EnqueueResult, type FeatureCtx, type OutgoingMessage } from "@linglot/core";
 import { parseHm } from "./domain/text.js";
 import type { LinglotServices } from "./services.js";
 
@@ -75,8 +75,8 @@ export function addressOf(ctx: Ctx, personId: string | undefined): { teacher: st
   return { teacher, addr: { vi, en: "you" }, Addr: { vi: vi.charAt(0).toLocaleUpperCase("vi") + vi.slice(1), en: "you" } };
 }
 
-/** Inside the hours when teachers are not reminded (settings `teacher-watch.quietFrom` and `quietUntil`, 22:30 to 07:00). */
-export function teachersQuiet(ctx: Ctx, classId: string): boolean {
+/** The hours when teachers are not reminded (settings `teacher-watch.quietFrom` and `quietUntil`, 22:30 to 07:00), in minutes of the day. */
+function quietHours(ctx: Ctx, classId: string): { from: number; until: number } {
   let set = { quietFrom: "22:30", quietUntil: "07:00" };
   try {
     set = ctx.pack.settings.effective<typeof set>("teacher-watch", classId);
@@ -84,8 +84,21 @@ export function teachersQuiet(ctx: Ctx, classId: string): boolean {
     // The teacher-watch feature is not loaded: the built-in hours stand in.
   }
   const minutes = (hm: string): number => parseHm(hm).h * 60 + parseHm(hm).m;
+  return { from: minutes(set.quietFrom), until: minutes(set.quietUntil) };
+}
+
+/** Inside those hours now. */
+export function teachersQuiet(ctx: Ctx, classId: string): boolean {
+  const { from, until } = quietHours(ctx, classId);
   const p = vnParts(ctx.clock.now());
   const at = p.hh * 60 + p.mm;
-  const [from, until] = [minutes(set.quietFrom), minutes(set.quietUntil)];
   return from <= until ? at >= from && at < until : at >= from || at < until;
+}
+
+/** When those hours last ended: what came to the teachers before is theirs to look at only since then. */
+export function awakeSince(ctx: Ctx, classId: string): Date {
+  const { from, until } = quietHours(ctx, classId);
+  if (from === until) return new Date(0);
+  const p = vnParts(ctx.clock.now());
+  return vnDate(p.y, p.m, p.hh * 60 + p.mm >= until ? p.d : p.d - 1, Math.floor(until / 60), until % 60);
 }

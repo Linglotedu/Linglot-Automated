@@ -5,7 +5,7 @@ import { msgOf } from "../../src/common.js";
 import { normalClassId } from "../../src/class-id.js";
 import { notDone } from "../../src/coping.js";
 import { isPossibleClass, levelOf, LEVELS } from "../../src/domain/classes.js";
-import { distinctExercises, normalizeLabel, type AnswerKey, type KeyItem } from "../../src/domain/scoring.js";
+import { distinctExercises, labelKey, normalizeLabel, type AnswerKey, type KeyItem } from "../../src/domain/scoring.js";
 import type { LinglotServices } from "../../src/services.js";
 import { bookName } from "./parse.js";
 import type { AnswerKeysSettings } from "./settings.js";
@@ -22,8 +22,7 @@ export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEAT
 export const settingsOf = (ctx: Ctx): AnswerKeysSettings => ctx.settings.get<AnswerKeysSettings>();
 export const isBudgetError = (err: unknown): boolean => err instanceof Error && err.name === "AiBudgetError";
 export const isPhotoOrFile = (a: AttachmentRef): boolean => a.kind === "photo" || a.kind === "file";
-/** One item of a key, for matching. */
-export const labelKey = (x: { exercise: string; item: string }): string => `${normalizeLabel(x.exercise)}\u0000${normalizeLabel(x.item)}`;
+export { labelKey };
 export const withTrial = (b: Bi): Bi => ({ vi: `(Chế độ thử) ${b.vi}`, en: `(Trial mode) ${b.en}` });
 
 /** The roles that add and fix keys: the class's teachers (both read its teacher group), the chuyên môn and the management. */

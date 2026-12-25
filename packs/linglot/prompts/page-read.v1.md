@@ -11,6 +11,8 @@ solve or correct anything.
   Leave it out when there is none; an exercise or unit number is not one.
 - `top`: which side of the picture the top of the printed text is on: "top" when the text reads normally, "left" or "right" when the page
   lies on its side (text running upwards has its top on the left, text running downwards on the right), "bottom" when it is upside down.
+- `sheet`: the four corners of the sheet of paper, without the table or bed it lies on, each as [y, x] in whole numbers from 0 to 1000 of the
+  picture's height and width: top left, top right, bottom right, bottom left. Of an open book only the page with these answers.
 - `exercises`: one entry per exercise with gaps or questions, `exercise` as printed ("1", "2", "3a"); number them from "1" when nothing is
   printed. When the page counts from 1 again
   under another heading, put the heading before the number: "Vocabulary 1", "Listening 1".

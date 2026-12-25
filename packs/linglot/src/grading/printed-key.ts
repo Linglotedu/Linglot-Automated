@@ -1,6 +1,6 @@
 import type { PrintedKey, QuestionPage } from "../domain/library.js";
 import { BY_BOOK } from "../domain/keys.js";
-import { normalizeLabel, type ExtractedAnswer, type KeyItem } from "../domain/scoring.js";
+import { labelKey, normalizeLabel, type ExtractedAnswer, type KeyItem } from "../domain/scoring.js";
 import type { LinglotServices } from "../services.js";
 
 /** The answers of a page of the centre's books, loaded with the book (`domain/prepared-book.ts`): for a workbook page as its teachers corrected them. */
@@ -31,14 +31,31 @@ export function exercisesLike(items: readonly KeyItem[], labels: readonly string
   };
 }
 
-/** The key's items for the answers read on a piece of work, under the labels of the work; none for an exercise that may be two of the key's. */
-export function alignKey(items: readonly KeyItem[], answers: readonly Pick<ExtractedAnswer, "exercise" | "item">[]): KeyItem[] {
+type Label = Pick<ExtractedAnswer, "exercise" | "item">;
+/** The key's item for each of these answers; none for an exercise that may be two of the key's. */
+function itemFor(items: readonly KeyItem[], answers: readonly Label[]): (a: Label) => KeyItem | undefined {
   const like = exercisesLike(items, answers.map((a) => a.exercise));
-  const out = new Map<string, KeyItem>();
-  for (const a of answers) {
+  return (a) => {
     const [exercise, ...others] = like(a.exercise);
-    const hit = others.length > 0 ? undefined : items.find((i) => i.exercise === exercise && tight(i.item) === tight(a.item));
-    if (hit !== undefined) out.set(`${normalizeLabel(a.exercise)}\u0000${normalizeLabel(a.item)}`, { ...hit, exercise: a.exercise, item: a.item });
+    return others.length > 0 ? undefined : items.find((i) => i.exercise === exercise && tight(i.item) === tight(a.item));
+  };
+}
+
+/** The key's items for the answers read on a piece of work, under the labels of the work. */
+export function alignKey(items: readonly KeyItem[], answers: readonly Label[]): KeyItem[] {
+  const [of, out] = [itemFor(items, answers), new Map<string, KeyItem>()];
+  for (const a of answers) {
+    const hit = of(a);
+    if (hit !== undefined) out.set(labelKey(a), { ...hit, exercise: a.exercise, item: a.item });
   }
   return [...out.values()];
+}
+
+/** The answers under the labels the key has for them; one the key does not have keeps its own. */
+export function underKey(items: readonly KeyItem[], answers: readonly ExtractedAnswer[]): ExtractedAnswer[] {
+  const of = itemFor(items, answers);
+  return answers.map((a) => {
+    const hit = of(a);
+    return hit === undefined ? a : { ...a, exercise: hit.exercise, item: hit.item };
+  });
 }

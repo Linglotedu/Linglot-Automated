@@ -19,6 +19,8 @@
     "en": "exercise 2 item 10"
   },
   "hasBlank": true,
+  "askBlank": true,
+  "askPass": true,
   "blank": "3",
   "hasSaid": true,
   "said": {

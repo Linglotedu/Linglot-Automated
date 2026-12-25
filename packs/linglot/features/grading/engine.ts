@@ -1,13 +1,15 @@
+import { existsSync } from "node:fs";
 import { readdir, rm, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { z } from "zod";
 import { MEDIA_KEEP_DAYS, MediaError, personaOf, type AttachmentRef, type Bi, type FeatureCtx, type Mode } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { GradedPage, Grading } from "../../src/domain/gradings.js";
-import { annotate } from "../../src/grading/annotate.js";
-import { distinctExercises, formatScore, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type KeyItem, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
+import { annotate, type Corners } from "../../src/grading/annotate.js";
+import { countsOn } from "../../src/grading/one-page.js";
+import { distinctExercises, formatScore, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type KeyItem, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import type { Submission } from "../../src/domain/submissions.js";
 import { isPage, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import type { SetPage } from "../../src/grading/work-set.js";
@@ -43,8 +45,7 @@ const PAGES_DIR = "grading-pages";
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const isBudgetError = (err: unknown): boolean => err instanceof Error && err.name === "AiBudgetError";
 export const isPhotoOrFile = (a: AttachmentRef): boolean => a.kind === "photo" || a.kind === "file";
-/** One item of a page or a key, for matching. */
-export const labelKey = (x: { exercise: string; item: string }): string => `${normalizeLabel(x.exercise)}\u0000${normalizeLabel(x.item)}`;
+export { labelKey };
 /** Staff of any kind, or the class's GV or TA. */
 export const isStaff = (ctx: Ctx, zaloId: string, classId: string): boolean =>
   ctx.directory.rolesOf(zaloId).some((r) => STAFF_TYPE_ROLES.includes(r.role)) || ctx.pack.people.isStaffOf(zaloId, classId);
@@ -66,6 +67,8 @@ const nowIso = (ctx: Ctx): string => ctx.clock.now().toISOString();
 export const answersPageSchema = z.object({
   /** Where the top of the text is, asked first and always: a page lying on its side is turned and read again. */
   top: z.enum(["top", "right", "bottom", "left"]).default("top"),
+  /** The corners of the sheet itself, [y, x] each, from the top left one clockwise: nothing is written on the table beside it. */
+  sheet: z.array(z.array(z.number())).nullable().default(null),
   unreadable: z.boolean().optional(),
   page: z.number().int().min(1).max(2000).nullable().optional(),
   /** The number printed on a page that is none of those offered. */
@@ -104,6 +107,10 @@ function boxOf(i: Record<string, unknown>): Box | undefined {
   return { x: clamp01(b.x), y: clamp01(b.y), w: clamp01(b.w), h: clamp01(b.h) };
 }
 
+/** Where the sheet lies on its photo; undefined when the reading does not say. */
+export const sheetOf = (p: Pick<AnswersPage, "sheet"> | undefined): Corners | undefined =>
+  p?.sheet?.length === 4 ? p.sheet.map(([y = NaN, x = NaN]) => ({ x: clamp01(x / 1000), y: clamp01(y / 1000) })) : undefined;
+
 /** The answers of a read page, one per item. */
 export function answersOf(p: AnswersPage): ExtractedAnswer[] {
   return distinctExercises(p.exercises).flatMap((ex) =>
@@ -123,9 +130,15 @@ export function answersOf(p: AnswersPage): ExtractedAnswer[] {
   );
 }
 
-/** The whole page at once: which one it is, where each answer stands and what it seems to say. */
-export const readWhole = (ai: Pick<Ctx["ai"], "extract">, path: string, system: string): Promise<AnswersPage> =>
-  ai.extract(answersPageSchema, { images: [path], system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, maxTokens: 8192, timeoutMs: 120_000 });
+/**
+ * The whole page at once: which one it is, where each answer stands and what it seems to say. `printed`: the picture of that page in the
+ * centre's book. Beside it a photo of half a page is read right: without the exercise's number, its questions were taken for another one's.
+ */
+export function readWhole(ai: Pick<Ctx["ai"], "extract">, path: string, system: string, printed?: string): Promise<AnswersPage> {
+  const beside = printed !== undefined && existsSync(printed) ? [printed] : [];
+  const input = { images: [path, ...beside], system: beside.length === 0 ? system : `${system}\nẢnh 2: trang đó in trong sách, chưa ai làm / picture 2: that page as the book prints it.` };
+  return ai.extract(answersPageSchema, input, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, maxTokens: 8192, timeoutMs: 120_000 });
+}
 
 /** That reading with what the closer look at each exercise says instead (`look-again.ts`). */
 export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, got: AnswersPage, unsureBelow: number): Promise<AnswersPage> {
@@ -354,6 +367,16 @@ function foundOn(r: PageRow, bookId: string): number | null | undefined {
   const f = r.found_json === null ? undefined : (JSON.parse(r.found_json) as { book: string; page: number | null });
   return f?.book === bookId ? f.page : undefined;
 }
+/**
+ * The homework these very files were handed in as, when it is marked. The same file (it is named after what is in it), not a picture
+ * like it: two children's scans of one page look nearly the same.
+ */
+export function markedAlready(ctx: Ctx, pages: readonly Page[]): Grading | undefined {
+  const holding = ctx.db.prepare("SELECT DISTINCT submission_id AS id FROM f_grading_pages WHERE instr(path, ?) > 0 AND removed_at IS NULL");
+  const works = pages.map((p) => (holding.all(`${basename(p.from.mediaPath, extname(p.from.mediaPath))}-`) as { id: string }[]).map((r) => r.id));
+  const all = (works[0] ?? []).filter((id) => works.every((w) => w.includes(id)));
+  return all.flatMap((id) => ctx.pack.gradings.forSubmission(id) ?? []).findLast((g) => g.state !== "held");
+}
 /** The vision tier read the page and found nothing it could read on it (blurred or dark). */
 function unreadableRead(r: PageRow): boolean {
   if (r.extraction_json === null) return false;
@@ -468,11 +491,12 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
   // Nothing to read on a page that is only a text. One without a key is read when its key is there: that is asked for first.
   const own = found == null ? undefined : keyOf(ctx, bookId, found);
   if (found != null && (own === undefined ? offered.length === 0 && !sure : own.items.length === 0)) {
-    keep({ top: "top", page: own === undefined ? null : found, printed: found, exercises: [] }, own === undefined ? null : found);
+    keep({ top: "top", sheet: null, page: own === undefined ? null : found, printed: found, exercises: [] }, own === undefined ? null : found);
     return "ok";
   }
   const system = extractSystem(offered.map((p) => ({ page: p, key: keyOf(ctx, bookId, p) })));
-  const look = (path: string): Promise<AnswersPage> => readWhole(ctx.ai, path, system);
+  const printed = found == null ? undefined : ctx.pack.library.workbookPages(bookId).find((p) => p.page === found)?.path;
+  const look = (path: string): Promise<AnswersPage> => readWhole(ctx.ai, path, system, printed);
   try {
     const sent = asPage(row);
     const { page, got } = found === undefined ? await standing(ctx, sent, look) : { page: sent, got: await look(sent.path) };
@@ -545,17 +569,13 @@ function readPages(ctx: Ctx, rows: PageRow[], bookId: string, said: readonly Sai
   return out;
 }
 
-/**
- * The items each photo is marked for. Two photos of one book page (its halves, or a better one sent later) share the page's
- * items: each item counts on the last photo that shows an answer to it, so nothing counts twice.
- */
+/** The items each photo is marked for. An item no photo of its page shows goes with the last one. */
 function itemsPerPhoto(pages: readonly ReadPage[]): Map<ReadPage, Set<string>> {
   const out = new Map<ReadPage, Set<string>>(pages.map((p) => [p, new Set()]));
   for (const page of new Set(pages.map((p) => p.key.page))) {
     const photos = pages.filter((p) => p.key.page === page);
     for (const k of photos[0]?.key.items ?? []) {
-      const shows = (p: ReadPage, written: boolean): boolean => p.answers.some((a) => labelKey(a) === labelKey(k) && (!written || a.answer.trim() !== ""));
-      const on = photos.filter((p) => shows(p, true)).at(-1) ?? photos.filter((p) => shows(p, false)).at(-1) ?? photos.at(-1);
+      const on = photos.at(countsOn(photos.map((p) => p.answers), labelKey(k)));
       if (on) out.get(on)?.add(labelKey(k));
     }
   }
@@ -698,14 +718,15 @@ export async function drawGrading(ctx: Ctx, g: Grading): Promise<string[]> {
   const out: string[] = [];
   const failed: number[] = [];
   for (const [i, p] of g.pages.entries()) {
-    const row = ctx.db.prepare("SELECT width, height FROM f_grading_pages WHERE path = ? AND removed_at IS NULL LIMIT 1").get(p.path) as { width: number; height: number } | undefined;
+    const row = ctx.db.prepare("SELECT width, height, extraction_json FROM f_grading_pages WHERE path = ? AND removed_at IS NULL LIMIT 1").get(p.path) as { width: number; height: number; extraction_json: string | null } | undefined;
     if (row === undefined) continue;
     const first = out.length === 0;
     const file = join(dirname(p.path), ANNOTATED_DIR, `${g.id}-${i + 1}.png`);
     const comment = first ? g.comment.vi : undefined;
     const score = first && g.score !== undefined ? formatScore(g.score, "vi") : undefined;
     try {
-      await annotate({ page: { path: p.path, width: row.width, height: row.height }, items: p.items, name: nameOf(ctx, g.studentId), out: file, score, comment });
+      const sheet = sheetOf(row.extraction_json === null ? undefined : answersPageSchema.safeParse(JSON.parse(row.extraction_json)).data);
+      await annotate({ page: { path: p.path, width: row.width, height: row.height }, items: p.items, sheet, name: nameOf(ctx, g.studentId), out: file, score, comment });
       out.push(file);
     } catch (err) {
       ctx.log.warn({ err: msgOf(err), grading: g.id, page: i + 1 }, "graded page not drawn");

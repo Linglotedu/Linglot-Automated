@@ -119,6 +119,12 @@ export function boundGrading(ctx: Ctx, who: Who): Grading | undefined {
   return ctx.pack.gradings.forSubmission(g.submissionId);
 }
 
+/** The grading a person's last message in this thread replies to, when that message is a reply to a page he marked. */
+export function repliedTo(ctx: Ctx, who: Who): Grading | undefined {
+  const last = ctx.db.prepare("SELECT msg_id AS id FROM messages WHERE thread_id = ? AND sender_id = ? AND direction = 'in' ORDER BY at DESC, id DESC LIMIT 1").get(who.threadId, who.by) as { id: string } | undefined;
+  return last !== undefined && ctx.db.prepare("SELECT 1 FROM f_grading_quotes WHERE msg_id = ?").get(last.id) !== undefined ? boundGrading(ctx, who) : undefined;
+}
+
 /** A reply to a page image sent by this feature: which grading it shows (recorded for the command in that message). */
 export function noteQuote(
   ctx: Ctx,

@@ -77,7 +77,7 @@ Teachers just answer in the "GV <class>" group, no codes. A heart or a reply tel
 
 **Timetable and weekly plan.** Vinh reads the KẾ HOẠCH tab every ten minutes; work not written there is not asked for. To move or call off a lesson, tell Vinh and he also corrects the file. The new week's plan: teachers check it, change it and post it in the main group themselves before 13:30 on Sunday. He never writes over a cell a teacher typed.
 
-**Workbook.** Thirty minutes after a student's last photo, Vinh sends the marked work to the teacher group. The teacher checks it and passes it on, or tells Vinh to send it; he does not send it by himself.
+**Workbook.** Thirty minutes after a student's last photo, Vinh sends the marked work to the teacher group. The teacher checks it and passes it on, or tells Vinh to send it; he does not send it by himself. Asked about work he has marked, he shows the same marking again; say “chấm lại” to have it read afresh.
 
 - **Wrong mark**: reply to the picture and say which items are right or wrong. Vinh sends a new picture.
 - **New book**: send it to Tri, not to Vinh. Vinh can mark with it once Tri has prepared it.

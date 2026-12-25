@@ -209,7 +209,8 @@ export function scoreOf(items: readonly Graded[]): { score: number | undefined; 
   return { score: graded === 0 ? undefined : roundTenth((10 * right) / graded), right, graded };
 }
 
-const labelKey = (exercise: string, item: string): string => `${normalizeLabel(exercise)}\u0000${normalizeLabel(item)}`;
+/** One question of a page, whichever way its exercise and number were written. */
+export const labelKey = (x: { exercise: string; item: string }): string => `${normalizeLabel(x.exercise)}\u0000${normalizeLabel(x.item)}`;
 
 /**
  * Grades one page's answers against its key, in code (a model never scores). Each key item gets one verdict: excluded in
@@ -226,7 +227,7 @@ export function scoreItems(
   const unsureBelow = o.unsureBelow ?? UNSURE_BELOW;
   const read = new Map<string, ExtractedAnswer>();
   for (const a of answers) {
-    const k = labelKey(a.exercise, a.item);
+    const k = labelKey(a);
     // Two readings of one item: the surer one counts.
     const prev = read.get(k);
     if (prev === undefined || a.confidence > prev.confidence) read.set(k, a);
@@ -235,7 +236,7 @@ export function scoreItems(
   const ticking = new Set(answers.filter((a) => a.answer.trim() !== "" && TICKED.test(a.answer.trim()) && !/^(?:x|yes)$/iu.test(a.answer.trim())).map((a) => normalizeLabel(a.exercise)));
   const notBoxes = new Set(key.items.filter((k) => !k.answers.some((x) => x === TICK || x === NOT_TICKED)).map((k) => normalizeLabel(k.exercise)));
   const items = key.items.map((ki): Graded => {
-    const a = read.get(labelKey(ki.exercise, ki.item));
+    const a = read.get(labelKey(ki));
     const g: Graded = { exercise: ki.exercise, item: ki.item, answer: a?.answer ?? "", verdict: "unsure" };
     if (ki.answers[0] !== undefined && ki.answers[0] !== NOT_TICKED) g.key = ki.answers[0];
     if (a?.box !== undefined) g.box = a.box;

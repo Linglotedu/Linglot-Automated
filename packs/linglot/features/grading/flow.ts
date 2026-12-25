@@ -6,7 +6,7 @@ import { vnDay } from "../../src/domain/calendar.js";
 import type { Graded, Grading } from "../../src/domain/gradings.js";
 import { formatScore } from "../../src/domain/scoring.js";
 import { isPage, pagesOf } from "../../src/media/pages.js";
-import { addressOf, teachersQuiet, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
+import { addressOf, awakeSince, teachersQuiet, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
 import { backoff, blankExercises, drawGrading, FEATURE_ID, isPhotoOrFile, isStaff, labelKey, MAX_ATTEMPTS, modeOf, noteFailure, settingsOf, unreadPages, type Ctx } from "./engine.js";
 import { answersLine, lacksLine, solvedKeysOf, untoldKeys } from "./solve.js";
 import { closeExpired, closeQuestion, waitsUntil } from "./questions.js";
@@ -20,6 +20,7 @@ import { assignmentOf, itemsLine, kindName, nameOf, recordScore, workOf } from "
  */
 
 const MIN = 60_000;
+const HOUR = 60 * MIN;
 const FAMILY_KINDS = new Set(["private", "one_to_one"]);
 
 // --- the words ---------------------------------------------------------------------------------------------------------------
@@ -103,6 +104,46 @@ export function noteSent(ctx: Ctx, g: Grading): void {
   recordScore(ctx, ctx.pack.gradings.markSent(g.id));
 }
 
+/** The student has the marked work: its mark counts, and nobody is reminded to pass it on. */
+export function noteReturned(ctx: Ctx, gradingId: string, at: Date): void {
+  const g = ctx.pack.gradings.get(gradingId);
+  if (g?.state === "draft" && modeOf(ctx, g.classId) === "auto") noteSent(ctx, g);
+  // Corrected, or passed on already, meanwhile.
+  if (ctx.pack.gradings.get(gradingId)?.state !== "sent") return;
+  const back = ctx.pack.gradings.markReturned(gradingId, at);
+  recordScore(ctx, back);
+  closeReturn(ctx, back);
+}
+
+/** The marked pieces this class's teachers got in the last while. */
+const lately = (ctx: Ctx, classId: string, ms: number): Grading[] =>
+  (ctx.db.prepare("SELECT grading_id AS id FROM f_grading_page_msgs WHERE send_key LIKE ? AND at >= ?").all(`${FEATURE_ID}:marked:${classId}:%`, new Date(ctx.clock.now().getTime() - ms).toISOString()) as { id: string }[])
+    .flatMap((r) => ctx.pack.gradings.get(r.id) ?? []);
+
+/**
+ * The marked pages of one piece go to its class's teachers, and the mark is recorded; throws when they did not go. Pieces come one
+ * after another: what is asked of the teachers is said with the first, and an exercise nobody did is asked about once.
+ */
+export async function toTeachers(ctx: Ctx, g: Grading): Promise<void> {
+  // The first time his own answers to a page are used in a class, its teachers see them.
+  const shown = untoldKeys(ctx, g);
+  const asked = new Set(lately(ctx, g.classId, 7 * 24 * HOUR).flatMap((x) => blankExercises(x).map((b) => `${b.page ?? ""}|${b.exercise}`)));
+  const text = ctx.templates.both("marked", {
+    ...markedData(ctx, g), hasAnswers: shown.length > 0, answers: answersLine(shown),
+    askBlank: blankExercises(g).some((b) => !asked.has(`${b.page ?? ""}|${b.exercise}`)),
+    askPass: g.score !== undefined && lately(ctx, g.classId, 12 * HOUR).length === 0,
+  });
+  const told = await sendMarked(ctx, g, `${FEATURE_ID}:marked:${g.classId}:${g.id}`, text);
+  if (!told.ok) throw new Error(told.reason.en);
+  if (told.send.dropped) throw new Error(`refused: ${told.send.refused ?? "dropped"}`);
+  if (modeOf(ctx, g.classId) === "shadow") {
+    ctx.db.prepare("INSERT OR IGNORE INTO f_grading_kept (grading_id, reason, at) VALUES (?, 'shadow', ?)").run(g.id, ctx.clock.now().toISOString());
+    return;
+  }
+  noteSent(ctx, g);
+  for (const k of shown) ctx.pack.solved.tell(g.classId, k.bookId, k.page);
+}
+
 type DueRow = { submission_id: string; grading_id: string; attempts: number; clock_at: string | null; updated_at: string; last_at: string | null; received_at: string };
 
 /** When the marked pages go: `sendAfterMin` after the last photo, answer or key; not while a question to the student is open. */
@@ -132,23 +173,13 @@ export async function sendDue(ctx: Ctx): Promise<void> {
     const g = ctx.pack.gradings.get(r.grading_id);
     if (g === undefined || ctx.pack.classes.get(g.classId)?.status !== "active" || dueAt(ctx, r, g.classId).getTime() > now) continue;
     if (r.attempts > 0 && now - Date.parse(r.updated_at) < backoff(r.attempts)) continue;
-    const mode = modeOf(ctx, g.classId);
     const to = ctx.pack.classes.teacherGroupOf(g.classId);
     if (!to.ok) {
       nobody(ctx, g.classId, to.reason);
       continue;
     }
     try {
-      // The first time his own answers to a page are used in a class, its teachers see them.
-      const shown = untoldKeys(ctx, g);
-      const told = await sendMarked(ctx, g, `${FEATURE_ID}:marked:${g.classId}:${g.id}`, ctx.templates.both("marked", { ...markedData(ctx, g), hasAnswers: shown.length > 0, answers: answersLine(shown) }));
-      if (!told.ok) throw new Error(told.reason.en);
-      if (told.send.dropped) throw new Error(`refused: ${told.send.refused ?? "dropped"}`);
-      if (mode === "shadow") ctx.db.prepare("INSERT OR IGNORE INTO f_grading_kept (grading_id, reason, at) VALUES (?, 'shadow', ?)").run(g.id, ctx.clock.now().toISOString());
-      else {
-        noteSent(ctx, g);
-        for (const k of shown) ctx.pack.solved.tell(g.classId, k.bookId, k.page);
-      }
+      await toTeachers(ctx, g);
     } catch (err) {
       failed(ctx, r, g, err);
     }
@@ -246,13 +277,7 @@ export async function onStaffPicture(ctx: Ctx, e: IncomingEvent): Promise<void> 
   if (!child || !FAMILY_KINDS.has(ctx.directory.group(e.threadId)?.kind ?? "") || !isStaff(ctx, e.senderId, child.classId)) return;
   const waiting = ctx.pack.gradings.waiting(child.classId).filter((g) => g.studentId === child.studentId && (g.sentAt?.getTime() ?? Infinity) <= e.at.getTime());
   if (waiting.length === 0) return;
-  for (const g of await shownIn(ctx, e, waiting)) {
-    // Corrected, or passed on by another picture, meanwhile.
-    if (ctx.pack.gradings.get(g.id)?.state !== "sent") continue;
-    const back = ctx.pack.gradings.markReturned(g.id, e.at);
-    recordScore(ctx, back);
-    closeReturn(ctx, back);
-  }
+  for (const g of await shownIn(ctx, e, waiting)) noteReturned(ctx, g.id, e.at);
 }
 
 async function shownIn(ctx: Ctx, e: IncomingEvent, waiting: Grading[]): Promise<Grading[]> {
@@ -291,8 +316,9 @@ function closeStale(ctx: Ctx): void {
 
 /**
  * Once a minute: a class with marked work that nobody passed on for 2 hours gets one reminder naming every student who waits; each
- * is named in one reminder only, and the next follow-ups are the teacher tasks'. Nothing at night. A student with no confirmed
- * private group is left out: Vinh cannot see whether they got theirs.
+ * is named in one reminder only, and the next follow-ups are the teacher tasks'. The teachers' night does not count: work marked at
+ * one in the morning is asked about at nine. A student with no confirmed private group is left out: Vinh cannot see whether they got
+ * theirs.
  */
 export function remindReturns(ctx: Ctx): void {
   const mode = modeOf(ctx);
@@ -308,7 +334,7 @@ export function remindReturns(ctx: Ctx): void {
   for (const [classId, list] of byClass) {
     const after = settingsOf(ctx, classId).returnReminderAfterMin * MIN;
     const oldest = list[0];
-    if (oldest === undefined || now - (oldest.sentAt?.getTime() ?? now) < after || teachersQuiet(ctx, classId)) continue;
+    if (oldest === undefined || teachersQuiet(ctx, classId) || now - Math.max(oldest.sentAt?.getTime() ?? now, awakeSince(ctx, classId).getTime()) < after) continue;
     const marker = ctx.pack.people.route("homework", classId)[0];
     const names = [...new Set(list.map((g) => nameOf(ctx, g.studentId)))].join(", ");
     const told = tellTeachers(ctx, {

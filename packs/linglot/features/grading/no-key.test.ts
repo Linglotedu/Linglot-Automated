@@ -29,6 +29,9 @@ const countOf = (m: Marking, match: (i: AiInput) => boolean): number => m.t.ai.c
 const latest = (m: Marking) => m.ctx.pack.gradings.ofStudent(CLASS, m.minh)[0];
 const pictures = (m: Marking, thread: string) => sentTo(m.t, thread).filter((x) => (x.images?.length ?? 0) > 0);
 const scores = (m: Marking) => m.ctx.pack.scores.forWeek(CLASS, WEEK);
+/** The Zalo id of the picture he posted when the homework was marked. */
+const lastPictureOf = (m: Marking): string =>
+  (m.t.bot.services.db.prepare("SELECT o.sent_msg_id AS id FROM outbox o JOIN f_grading_page_msgs p ON p.send_key = o.idempotency_key").get() as { id: string }).id;
 
 /** Page 24 solved: all sure but for what `over` changes. */
 const solved24 = (over: Record<string, object> = {}): unknown => ({
@@ -294,7 +297,7 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(out?.images).toHaveLength(1);
     expect(out?.text).toContain("7,5 điểm, đúng 3/4 câu. Mấy câu cần sửa: bài 1 câu 2 “goed”, đúng là “went”.");
     expect(out?.text).not.toContain("tự giải");
-    expect(textsTo(t, GV).at(-1)).toContain("7,5 điểm (đúng 3/4 câu), và gửi vào nhóm rồi ạ. Bài này không có đáp án nên em tự giải");
+    expect(textsTo(t, GV).at(-1)).toContain("7,5 điểm (đúng 3/4 câu), và gửi vào nhóm “B2.2. Đỗ Đức Minh” rồi ạ. Bài này không có đáp án nên em tự giải");
 
     // One photo of the row replied to is the whole piece too.
     await t.run(3 * 60_000);
@@ -304,7 +307,7 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(pictures(m, MINH.group)).toHaveLength(2);
   }, 60_000);
 
-  it("sends the piece he just marked elsewhere to the child's family when told to, or at once when the child is named, asking nothing", async () => {
+  it("sends a piece he marked to the child's family when told to, and only then", async () => {
     const m = await start(["B", "goed", "True", "saw", "x"]);
     const { t } = m;
     t.ai.reply(hears(/cham bai nay/), calls("grading.here")).reply(hears(/gui vao nhom/), calls("grading.sendMarked", { student: "Minh" })).reply(hears(/bai cua an/), calls("grading.here", { student: "An" }));
@@ -317,10 +320,20 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(textsTo(t, STAFF_GROUP).at(-1)).toContain("gửi bài vào nhóm");
 
     await t.run(11 * 60_000);
+    // Whose it is was said: that is no word to send it there.
     await pdf(m, STAFF_GROUP, GV, "Vinh chấm bài của An nhé");
     await t.flush();
+    expect(sentTo(t, STAFF_GROUP).at(-1)).toMatchObject({ text: expect.stringContaining("7,5 điểm") as string, images: [expect.any(String)] });
+    expect(sentTo(t, AN.group)).toEqual([]);
+    // What was An's is not sent to Minh's family; An's gets it when that is asked.
+    await t.say(STAFF_GROUP, GV, "Vinh gửi vào nhóm phụ huynh bạn Minh nhé");
+    await t.flush();
+    expect(pictures(m, MINH.group)).toHaveLength(2);
+    expect(pictures(m, MINH.group)[1]?.images).toEqual(pictures(m, MINH.group)[0]?.images);
+    t.ai.reply(hears(/gui cho nha an/), calls("grading.sendMarked", { student: "An" }));
+    await t.say(STAFF_GROUP, GV, "Vinh gửi cho nhà An nhé");
+    await t.flush();
     expect(pictures(m, AN.group)).toMatchObject([{ text: expect.stringContaining("7,5 điểm") as string }]);
-    expect(textsTo(t, STAFF_GROUP).at(-1)).toMatch(/7,5 điểm.*gửi vào nhóm “.*” rồi ạ/u);
 
     // A child of that name in a class this teacher has nothing to do with: nothing goes there.
     const { directory: d } = t.bot.services;
@@ -332,7 +345,7 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(sentTo(t, "g-khoa")).toEqual([]);
   }, 60_000);
 
-  it("told to mark what a child handed in, takes the last piece from the child's own group, in a class with no key, and sends it back there", async () => {
+  it("told to mark what a child handed in, takes the last piece from the child's own group, in a class with no key, and shows it where he was asked", async () => {
     const m = await start(["B", "goed", "True", "saw", "x"]);
     const { t } = m;
     t.ai.reply(hears(/bai cua minh/), calls("grading.here", { student: "Minh", classId: CLASS, sentByFamily: true }));
@@ -346,15 +359,21 @@ describe("a piece a colleague shows him in a chat", () => {
     await t.say(STAFF_GROUP, GV, "Vinh chấm bài của Minh đi, chưa có đáp án đâu");
     await t.flush();
     expect(t.ai.calls.find((c) => isHereRead(c.input))?.input.images).toHaveLength(2);
-    expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("7,5 điểm") as string }]);
-    expect(textsTo(t, STAFF_GROUP).at(-1)).toContain("gửi vào nhóm");
+    expect(pictures(m, STAFF_GROUP)).toMatchObject([{ text: expect.stringContaining("7,5 điểm") as string }]);
+    expect(sentTo(t, MINH.group)).toEqual([]);
 
-    // Asked in another family's group: it still goes to Minh's alone.
+    // Asked in another family's group: the colleague alone gets it.
     await t.run(11 * 60_000);
     await t.say(AN.group, GV, "@Linglot chấm bài của Minh nhé", { mentions: ["fake-account"] });
     await t.flush();
-    expect(sentTo(t, AN.group)).toEqual([]);
-    expect(pictures(m, MINH.group)).toHaveLength(2);
+    expect(textsTo(t, AN.group)).toEqual(["Dạ vâng ạ, em nhắn thầy cô chi tiết nhé."]);
+    expect([...pictures(m, AN.group), ...sentTo(t, MINH.group)]).toEqual([]);
+    expect(pictures(m, GV)).toHaveLength(1);
+    // In the child's own group it is shown there.
+    await t.run(11 * 60_000);
+    await t.say(MINH.group, GV, "@Linglot chấm bài của Minh nhé", { mentions: ["fake-account"] });
+    await t.flush();
+    expect(pictures(m, MINH.group)).toHaveLength(1);
 
     // Nothing there: he says so, and promises nothing.
     t.ai.reply(hears(/bai cua an/), calls("grading.here", { student: "An", classId: CLASS, sentByFamily: true }));
@@ -403,6 +422,9 @@ describe("a piece a colleague shows him in a chat", () => {
     }
     await t.say(STAFF_GROUP, GV, "Vinh chấm bài của Minh đi");
     await t.flush();
+    t.ai.reply(hears(/gui cho ban ay/), calls("grading.sendMarked"));
+    await t.say(STAFF_GROUP, GV, "Vinh gửi cho bạn ấy đi");
+    await t.flush();
     const [read, solve] = [isHereRead, isSolve].map((f) => t.ai.calls.find((c) => f(c.input))?.input.images as string[]);
     expect(solve).toEqual([...(read as string[])].reverse());
     const text = pictures(m, MINH.group)[0]?.text ?? "";
@@ -429,7 +451,7 @@ describe("a piece a colleague shows him in a chat", () => {
     t.channel.wrote({ threadId: MINH.group, threadKind: "group", senderId: MINH.zaloId, msgId: "vo-1", at: new Date(t.clock.now().getTime() - 3_600_000), attachments: [photo("vo-1")] });
     await t.say(TEACHERS, GV, "@Linglot chấm bài của Minh trang 36 nhé", { mentions: ["fake-account"] });
     await t.flush();
-    expect(pictures(m, MINH.group)[0]?.text ?? "").toContain("10 điểm");
+    expect(pictures(m, TEACHERS)[0]?.text ?? "").toContain("10 điểm");
   }, 60_000);
 
   it("marks with the answers of the book the work is from, and solves only the rest", async () => {
@@ -502,6 +524,34 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(text).toContain("Chỗ dấu ? (bài 1 câu 2)");
   }, 60_000);
 
+  it("reads a page that came as two photos as closely as one, and counts each question once", async () => {
+    const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const { t, ctx } = m;
+    const lib = ctx.pack.library;
+    const id = lib.idFor(BOOK, "Workbook Prepare 5");
+    const right = [["1", "1", "sung"], ["1", "2", "made"], ["3", "1", "bought"], ["3", "2", "taken"], ["3", "5a", "has never asked"], ["3", "5b", "has given"]] as const;
+    lib.put(id, { bookId: BOOK, title: "Workbook Prepare 5", by: GV, sheets: [{ pages: [38], key: right.map(([exercise, item, a]) => ({ exercise, item, answers: [a] })) }] });
+    mkdirSync(lib.folderOf(id), { recursive: true });
+    writeFileSync(lib.sheetPath(id, 0), await pagePhoto(430));
+    const read = (said: Record<string, Record<string, string>>) => Object.entries(said).map(([exercise, items]) => ({ exercise, items: Object.entries(items).map(([item, answer], i) => ({ item, answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }));
+    // Exercise 3 goes on on the second photo: its question 2 is on both, and the two gaps of question 5 were first taken for one.
+    const top = { 1: { 1: "sung", 2: "maked" }, 3: { 1: "bought", 2: "" } };
+    t.ai.reply((i) => (i.system ?? "").includes("Which book pages"), { matches: [{ book: 3, work: [1] }, { book: 3, work: [2] }] })
+      .reply(isSolve, () => { throw new Error("the book has every answer"); })
+      .reply(isHereRead, { pages: [{ image: 1, printed: null, exercises: read(top) }, { image: 2, printed: 38, exercises: read({ 3: { 2: "taken", 5: "has never asked, gives" } }) }] })
+      .reply(isRead, () => ({ exercises: read(countOf(m, isRead) === 1 ? top : { 3: { 2: "taken", "5a": "has never asked", "5b": "gives" } }) }))
+      .reply(hears(/cham bai nay/), calls("grading.here", { classId: CLASS }));
+    for (const [i, name] of ["wb-38a", "wb-38b"].entries()) t.channel.addMedia(name, await pagePhoto(431 + i), "image/jpeg");
+    await t.say(STAFF_GROUP, GV, "Vinh chấm bài này nhé", { attachments: [photo("wb-38a"), photo("wb-38b")] });
+    await t.flush();
+    expect(countOf(m, isRead)).toBe(2);
+    const out = sentTo(t, STAFF_GROUP).at(-1);
+    expect(out?.text).toContain("đúng 4/6 câu. Câu sai: trang 38 bài 1 câu 2 “maked”, đúng là “made”; trang 38 bài 3 câu 5b “gives”, đúng là “has given”.");
+    expect(out?.text).not.toMatch(/dấu \?|tự giải|không thấy làm/u);
+    expect(out?.images).toHaveLength(2);
+  }, 60_000);
+
   it("takes the request from anybody in the teacher group, who need not say the class", async () => {
     const m = await start(["B", "goed", "True", "saw", "x"]);
     const { t } = m;
@@ -516,11 +566,11 @@ describe("a piece a colleague shows him in a chat", () => {
     }
     await t.say(TEACHERS, "gv-moi", "@Linglot chấm bài của Minh giúp chị nhé", { mentions: ["fake-account"] });
     await t.flush();
-    expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("7,5 điểm") as string }]);
-    expect(textsTo(t, TEACHERS).at(-1)).toContain("gửi vào nhóm");
+    expect(pictures(m, TEACHERS)).toMatchObject([{ text: expect.stringContaining("7,5 điểm") as string }]);
+    expect(sentTo(t, MINH.group)).toEqual([]);
   }, 60_000);
 
-  it("sends nothing to the family when the work has only answers, says what he needs, and marks it once he has the book page", async () => {
+  it("says what he needs when the work has only answers, and marks it once he has the book page", async () => {
     const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
     w = m;
     const { t } = m;
@@ -543,8 +593,67 @@ describe("a piece a colleague shows him in a chat", () => {
     t.channel.addMedia("sach", await pagePhoto(81), "image/jpeg");
     await t.say(TEACHERS, GV, "đề đây, Vinh chấm bài của Minh nhé", { attachments: [photo("sach")] });
     await t.flush();
-    expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("đúng 1/2 câu") as string }]);
-    expect(pictures(m, MINH.group)[0]?.images).toHaveLength(1);
+    expect(pictures(m, TEACHERS)).toMatchObject([{ text: expect.stringContaining("đúng 1/2 câu") as string }]);
+    expect(pictures(m, TEACHERS)[0]?.images).toHaveLength(1);
+    expect(sentTo(t, MINH.group)).toEqual([]);
+  }, 60_000);
+
+  /** Minh's homework, handed in at 10:00 in the group and in Zalo's own history of it. */
+  async function homework(): Promise<Marking> {
+    const m = await markingBot({ modes: { "control-room": "auto" } });
+    w = m;
+    m.t.ai.reply(isHereRead, () => { throw new Error("marked already: nobody reads it again"); }).reply(isRead, read24({ "2/4": { answer: "went" } }))
+      .reply(hears(/cham.*(minh|bai nay)/), (i: AiInput) => (resultsOf(i).length > 0 ? { reply: "Dạ bài đây ạ." } : { tools: [{ action: "grading.here", args: { student: "Minh" } }] }))
+      .reply(hears(/gui cho ban ay/), calls("grading.sendMarked", { student: "Minh" }));
+    const id = await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    m.t.channel.wrote({ threadId: MINH.group, threadKind: "group", senderId: MINH.zaloId, msgId: id, at: m.t.clock.now(), attachments: [photo(id.slice(2))] });
+    return m;
+  }
+
+  it("shows homework he marked as it was marked, whoever asks again, and counts it as passed on once he was told to send it", async () => {
+    const m = await homework();
+    const { t } = m;
+    await until(m, 22, 10, 32);
+    expect(textsTo(t, TEACHERS)).toEqual([expect.stringContaining("9 điểm") as string]);
+    // By the name, then by a reply to the marked picture.
+    await t.say(TEACHERS, GV, "@Linglot chấm lại bài của Minh xem", { mentions: ["fake-account"] });
+    await t.flush();
+    await t.say(TEACHERS, GV, "chấm bài này lại xem", { quote: { msgId: lastPictureOf(m), senderId: "fake-account" } });
+    await t.flush();
+    expect(pictures(m, TEACHERS)).toHaveLength(3);
+    expect(pictures(m, TEACHERS).slice(1).map((x) => x.images)).toEqual([pictures(m, TEACHERS)[0]?.images, pictures(m, TEACHERS)[0]?.images]);
+    expect(latest(m)).toMatchObject({ state: "sent", score: 9 });
+    expect([reads(t), sentTo(t, MINH.group).length]).toEqual([1, 0]);
+    // The page replied to is Minh's, the child named is another: Minh's is not shown for hers.
+    t.ai.reply(hears(/bai cua an nua/), calls("grading.here", { student: "An" }));
+    await t.say(TEACHERS, GV, "chấm bài của An nữa nhé", { quote: { msgId: lastPictureOf(m), senderId: "fake-account" } });
+    await t.flush();
+    expect(pictures(m, TEACHERS)).toHaveLength(3);
+
+    await t.say(TEACHERS, GV, "@Linglot gửi cho bạn ấy đi", { mentions: ["fake-account"] });
+    await t.flush();
+    expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringMatching(/9 điểm, đúng 9\/10 câu.*bài 2 câu 4 “went”, đúng là “b4”/u) as string }]);
+    expect(latest(m)?.state).toBe("returned");
+    const before = textsTo(t, TEACHERS).length;
+    await until(m, 22, 13, 0);
+    expect(textsTo(t, TEACHERS)).toHaveLength(before); // nobody is reminded of it
+  }, 60_000);
+
+  it("asked for homework before its time to go to the teachers, sends it there at once, and once", async () => {
+    const m = await homework();
+    await until(m, 22, 10, 10);
+    expect(textsTo(m.t, TEACHERS)).toEqual([]);
+    await m.t.say(TEACHERS, GV, "@Linglot chấm bài của Minh đi", { mentions: ["fake-account"] });
+    await m.t.flush();
+    expect(pictures(m, TEACHERS)).toMatchObject([{ text: expect.stringContaining("Bài Workbook của Đỗ Đức Minh em chấm xong rồi ạ, 9 điểm.") as string }]);
+    await until(m, 22, 11, 0);
+    expect(pictures(m, TEACHERS)).toHaveLength(1);
+    expect(latest(m)?.state).toBe("sent");
+    // Asked in the child's own group, it is shown there: the child has it.
+    await m.t.say(MINH.group, GV, "@Linglot chấm bài của Minh đi", { mentions: ["fake-account"] });
+    await m.t.flush();
+    expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("9 điểm") as string }]);
+    expect(latest(m)?.state).toBe("returned");
   }, 60_000);
 
   it("turns a page lying on its side before he reads it, so that the marks stand upright on it", async () => {

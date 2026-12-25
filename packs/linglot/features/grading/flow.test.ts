@@ -100,6 +100,19 @@ describe("marked pages go to the teacher group", () => {
     expect(said).toContain("bổ trợ tuần này của Minh thầy cô đang xem");
   }, 60_000);
 
+  it("says what the teachers have to do with the first of several pieces, and asks about an exercise nobody did once", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24(Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`2/${i}`, { answer: "" }]))));
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await sendPhoto(t, AN.group, AN.zaloId, 2);
+    await until(w, 22, 10, 35);
+    expect(textsTo(t, TEACHERS)).toEqual([
+      "Bài Workbook của Đỗ Đức Minh em chấm xong rồi ạ, 10 điểm. Bài 2 em không thấy bạn làm trong ảnh nên chưa tính; có giao thì thầy cô trả lời vào ảnh này “bài 2 có giao” nhé. Thầy cô xem lại rồi chuyển vào nhóm riêng của Minh giúp em nhé.",
+      "Bài Workbook của Lê An em chấm xong rồi ạ, 10 điểm. Bài 2 em không thấy bạn làm trong ảnh nên chưa tính.",
+    ]);
+  }, 60_000);
+
   it("starts the 30 minutes again on a new photo, and sends the work once, whole", async () => {
     w = await markingBot();
     const { t } = w;
@@ -310,14 +323,14 @@ describe("marked pages nobody passed on", () => {
     expect(textsTo(t, TEACHERS)).toHaveLength(3);
   }, 90_000);
 
-  it("reminds nobody at night: the morning does", async () => {
+  it("does not count the teachers' night: work marked late in the evening is asked about at nine", async () => {
     w = await markingBot({ at: vnDate(2026, 12, 22, 20, 40) });
     const { t } = w;
     t.ai.reply(isRead, read24());
     await sendPhoto(t, MINH.group, MINH.zaloId, 1);
-    await until(w, 23, 6, 58);
+    await until(w, 23, 8, 58);
     expect(textsTo(t, TEACHERS)).toHaveLength(1);
-    await until(w, 23, 7, 3);
+    await until(w, 23, 9, 3);
     expect(textsTo(t, TEACHERS)).toHaveLength(2);
   }, 90_000);
 });

@@ -172,6 +172,32 @@ describe("annotate: the marks", () => {
   };
   const keysOf = (svg: string) => [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="([\d.]+)"[^>]*>([^<]+)</gu)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), px: Number(m[3]), text: m[4] ?? "" }));
 
+  it("writes the score and the name on the sheet when the photo shows the table around it; corners the answers lie outside of are not believed", async () => {
+    // Photographed a little askew, from a fifth to four fifths of the picture.
+    const sheet = [{ x: 0.2, y: 0.15 }, { x: 0.8, y: 0.2 }, { x: 0.78, y: 0.85 }, { x: 0.18, y: 0.8 }];
+    const measure = await fontMeasure("hand");
+    const drawn = (x: number, corners?: typeof sheet) =>
+      overlaySvg({ width: 1000, height: 1000, items: [{ ...item(1, "right"), box: { x, y: 0.5, w: 0.05, h: 0.02 } }], score: "8,5", name: "Đỗ Đức Minh", comment: "Tốt lắm.", sheet: corners }, measure);
+    const on = drawn(0.4, sheet);
+    const [score, name] = ["8,5", "Đỗ Đức Minh"].map((text) => keysOf(on.svg).find((k) => k.text === text));
+    expect(score!.x).toBeGreaterThan(500);
+    expect(score!.x + measure("8,5", score!.px)).toBeLessThan(800);
+    expect(name!.x).toBeGreaterThan(200);
+    expect(name!.x + measure("Đỗ Đức Minh", name!.px)).toBeLessThan(score!.x);
+    for (const k of [score, name]) {
+      expect(k!.y - k!.px * 0.8).toBeGreaterThan(150);
+      expect(k!.y).toBeLessThan(350);
+    }
+    expect(on.height).toBeGreaterThan(1000); // the comment never lands on the table
+    expect(drawn(0.02, sheet).svg).toBe(drawn(0.02).svg);
+    // On the picture itself: no red above the sheet, which begins at a seventh of it.
+    const [page, out] = [await drawnPage("askew"), join(tmp, "askew-out.png")];
+    await annotate({ page, items: [{ ...item(1, "right"), box: { x: 0.4, y: 0.5, w: 0.05, h: 0.02 } }], score: "8,5", name: "Đỗ Đức Minh", sheet, out });
+    const p = await pixels(out);
+    expect(redIn(p, 0, 0, 900, 175)).toBe(0);
+    expect(redIn(p, 180, 175, 720, 420)).toBeGreaterThan(200);
+  });
+
   it("never writes over print: beside the answer where there is room, smaller if need be, else in the margin with the question's number", async () => {
     const measure = await fontMeasure("hand");
     const rows: Graded[] = [1, 2, 3, 4].map((n) => ({ exercise: "1", item: String(n), answer: "some", verdict: "wrong", key: "a little", box: { x: 0.5, y: (300 + n * 120) / 1500, w: 0.06, h: 26 / 1500 } }));
