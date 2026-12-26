@@ -216,6 +216,28 @@ function remindedToday(ctx: Ctx, classId: string): string {
   return last === undefined ? "hôm nay chưa nhắc bạn nào" : `hôm nay đã nhắc ${sent.length} bạn, lần cuối ${clock(new Date(last))}`;
 }
 
+/** What came in today and yesterday, by student with the times: asked "hôm nay có ai nộp chưa", he made it up from who is missing what (26/12). */
+function cameIn(ctx: Ctx, classId: string): Record<string, unknown> {
+  const today = vnDay(ctx.clock.now());
+  const week = isoWeekVn(ctx.clock.now());
+  const roster = ctx.pack.students.list(classId);
+  const came = [weekBefore(week), week].flatMap((w) => {
+    const work = ctx.pack.weeks.assignments(classId, w);
+    return ctx.pack.submissions.forWeek(classId, w, { closed: true }).map((s) => {
+      const a = work.find((x) => x.id === s.assignmentId);
+      return { studentId: s.studentId, date: vnDay(s.receivedAt), what: `${clock(s.receivedAt)} ${a ? workName(a, KINDS[a.kind]) : "chưa rõ bài nào"}` };
+    });
+  });
+  const on = (date: string): string[] | string => {
+    const lines = roster.flatMap((s) => {
+      const mine = came.filter((x) => x.studentId === s.id && x.date === date);
+      return mine.length === 0 ? [] : [`${s.name}: ${mine.map((x) => x.what).join(", ")}`];
+    });
+    return lines.length > 0 ? lines : "chưa nhận được bài nào";
+  };
+  return known({ today: on(today), yesterday: on(addDays(today, -1)), photosNotReadYet: roster.filter((s) => ctx.pack.submissions.unseen(s.id)).map((s) => s.name) });
+}
+
 /** Everything about a class, for its staff and the management. */
 export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> {
   const now = ctx.clock.now();
@@ -264,6 +286,7 @@ export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> 
         const g = ctx.directory.groupsOfSubject(s.id).filter((x) => x.kind === "private" || x.kind === "one_to_one");
         return `${s.name}: ${g.length > 0 ? `nhóm riêng "${g.map((x) => x.name).join('", "')}"` : "em chưa ở nhóm riêng"}`;
       }),
+      cameIn: cameIn(ctx, classId),
       whoHandedIn: homework,
       homeworkReminders: remindedToday(ctx, classId),
       statsOfLastWeek: ctx.pack.statsState(classId, weekBefore(week)),

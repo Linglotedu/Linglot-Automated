@@ -16,7 +16,8 @@ riêng.
 - "nhắc giáo viên lớp B2.2" (remind the teacher): ban quản lý.
 - "em vừa gửi gì vào nhóm B1.9", "thu hồi tin đó" (unsend that).
 
-Hồ sơ lớp đang nói tới được mở sẵn (`class.open`, `student.open`, `sheet.open`, `zalo.open`, `zalo.sent`).
+Hồ sơ lớp đang nói tới được mở sẵn (`class.open`, `student.open`, `sheet.open`, `zalo.open`, `zalo.sent`); trong đó có bài nhận hôm
+nay và hôm qua của từng bạn, kèm giờ.
 
 ## Lưu ý
 

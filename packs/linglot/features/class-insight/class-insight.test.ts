@@ -131,6 +131,18 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
     expect(answer).not.toContain("B2.2:");
   }, 120_000);
 
+  it("the class's record says what came in today and yesterday, by student with the time, and says so when nothing did", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    const cameIn = async (nonce: string): Promise<unknown> => {
+      const out = await t.bot.services.commands.run({ action: "class.open", args: { classId: "B1.7", nonce }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" });
+      return (out.result?.data as Record<string, unknown>).cameIn;
+    };
+    const both = ["Ngô Thảo: 10:00 Workbook", "Bùi Khánh: 10:00 Workbook"];
+    expect(await cameIn("1")).toEqual({ today: both, yesterday: "chưa nhận được bài nào" });
+    await until(t, 24, 9, 0);
+    expect(await cameIn("2")).toEqual({ today: "chưa nhận được bài nào", yesterday: both });
+  }, 120_000);
+
   it("a GV asking for every class is refused (by the access table), and still sees their own class's week", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
     t.ai.reply(hears(/lop nao dang cham/), relays("progress.overview", { behindOnly: true }));
