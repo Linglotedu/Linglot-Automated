@@ -1,6 +1,6 @@
-import { readdir, rm, stat } from "node:fs/promises";
+import { readdir, rm, stat, statfs } from "node:fs/promises";
 import { join, sep } from "node:path";
-import { KEPT_MEDIA } from "../media/store.js";
+import { KEPT_MEDIA, MEDIA_KEEP_DAYS } from "../media/store.js";
 import { z } from "zod";
 import type { AlertInput } from "../alerts/alerts.js";
 import { registerAlertSettings } from "../alerts/alerts.js";
@@ -22,12 +22,13 @@ import { describeDriftEn, describeDriftVi, measureClockDrift, MAX_CLOCK_DRIFT_MS
 
 export const CORE_MAINTENANCE_ID = "core-maintenance";
 const DAY_MS = 86_400_000;
+const GB = 1024 ** 3;
+/** Less room than this on the disk is worth a word: a full disk stops the database, and the bot with it. */
+const LOW_DISK_BYTES = 3 * GB;
 
 const maintenanceSettingsSchema = z.object({
   /** Message archive retention. */
   archiveDays: z.number().int().min(1),
-  /** Downloaded media retention. */
-  mediaDays: z.number().int().min(1),
   /** Retention of the log files and of the record of turns (`intent_log`). */
   logDays: z.number().int().min(1),
   /** Clock drift beyond this holds family sends and raises a warning. */
@@ -36,7 +37,7 @@ const maintenanceSettingsSchema = z.object({
   readOldMessages: z.boolean(),
 });
 export type MaintenanceSettings = z.infer<typeof maintenanceSettingsSchema>;
-const MAINTENANCE_DEFAULTS: MaintenanceSettings = { archiveDays: 365, mediaDays: 120, logDays: 90, maxClockDriftMinutes: MAX_CLOCK_DRIFT_MS / 60_000, readOldMessages: false };
+const MAINTENANCE_DEFAULTS: MaintenanceSettings = { archiveDays: 365, logDays: 90, maxClockDriftMinutes: MAX_CLOCK_DRIFT_MS / 60_000, readOldMessages: false };
 
 /** The settings scopes the core itself owns (features register theirs when they load). */
 export function registerCoreSettings(settings: SettingsRegistry): void {
@@ -70,6 +71,8 @@ type MaintenanceDeps = {
   fetchImpl: typeof fetch;
   /** The dispatcher's clock-sanity hold (`null` releases it). */
   holdFamily: (reason: string | null, reasonEn?: string) => void;
+  /** Room left where the data is (default: asks the disk; tests say it). */
+  freeBytes?: () => Promise<number>;
   version?: string;
   hostName?: string;
 };
@@ -155,10 +158,22 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
           const s = ctx.settings.get<MaintenanceSettings>();
           const messages = d.archive.purgeOlderThan(s.archiveDays);
           const kept = join(d.dataDir, "media", KEPT_MEDIA) + sep;
-          const media = await purgeFilesOlderThan(join(d.dataDir, "media"), s.mediaDays, d.clock, (_, path) => !path.startsWith(kept));
+          const media = await purgeFilesOlderThan(join(d.dataDir, "media"), MEDIA_KEEP_DAYS, d.clock, (_, path) => !path.startsWith(kept));
           const logs = await purgeFilesOlderThan(join(d.dataDir, "logs"), s.logDays, d.clock, (n) => n.endsWith(".log"));
           const turns = d.db.prepare("DELETE FROM intent_log WHERE at < ?").run(new Date(d.clock.now().getTime() - s.logDays * DAY_MS).toISOString()).changes;
           d.log.info({ messages, media, logs, turns }, "retention purge done");
+          const free = d.freeBytes ? await d.freeBytes() : await statfs(d.dataDir).then((v) => v.bavail * v.bsize);
+          if (free < LOW_DISK_BYTES) {
+            const gb = (free / GB).toFixed(1);
+            d.alerts.raise({
+              level: "warn",
+              key: "disk.low",
+              titleVi: "Ổ đĩa sắp đầy",
+              detailVi: `Ổ đĩa chứa dữ liệu chỉ còn ${gb.replace(".", ",")} GB trống. Khi đầy, bot không lưu được gì nữa và sẽ dừng. Hãy báo Tri dọn bớt hoặc tăng dung lượng.`,
+              titleEn: "The disk is nearly full",
+              detailEn: `Only ${gb} GB are free on the disk that holds the data. Once it is full the bot can store nothing more and stops. Tell Tri to clear some room or to enlarge the disk.`,
+            });
+          }
         },
       },
       {
@@ -210,7 +225,6 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
       schema: maintenanceSettingsSchema, defaults: MAINTENANCE_DEFAULTS,
       fields: {
         archiveDays: { labelVi: "Giữ tin nhắn đã lưu (ngày)", labelEn: "Keep stored messages (days)", edit: "page" },
-        mediaDays: { labelVi: "Giữ ảnh và tệp đã tải (ngày)", labelEn: "Keep downloaded photos and files (days)", edit: "page" },
         logDays: { labelVi: "Giữ nhật ký (ngày)", labelEn: "Keep logs (days)", edit: "page" },
         readOldMessages: { labelVi: "Đọc lại tin cũ trong các nhóm (bản tạm, tắt đi là xoá, giữ tối đa 7 ngày)", labelEn: "Read the groups' older messages (a temporary copy: deleted when switched off, kept 7 days at most)", edit: "page" },
       },

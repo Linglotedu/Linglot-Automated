@@ -18,7 +18,7 @@ export const gradingJobs: JobDef[] = [
     },
   },
   {
-    // Once a day: page files made for grading go when the media they came from goes (30 days).
+    // Once a day: page files made for grading go when the media they came from goes (30 days), their marked copies after 7.
     id: "pages",
     schedule: () => ({ cron: "40 3 * * *" }),
     catchUpMinutes: 24 * 60,

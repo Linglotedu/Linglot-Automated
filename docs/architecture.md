@@ -178,8 +178,11 @@ Under `/srv/linglot/data` on the server:
   values (port, pinned groups, admins, test mode) are in `config/machine.yaml`.
 - **Secrets**: encrypted (AES-256-GCM), never in a backup.
 - **Message text** is stored for the control, test and staff groups and staff direct messages; families' only where
-  `archive.familyText` is on. Archive 365 days, media 120, logs 90 days without text, names or tokens.
-- **Backups** nightly, integrity-checked, newest 30 kept; an encrypted copy goes to `backupCopyDir` when set.
+  `archive.familyText` is on. Archive 365 days, logs 90 days without text, names or tokens.
+- **Pictures and files** people sent, and the pages made from them, go after 30 days, copies with marks after 7; the books stay.
+  Less than 3 GB free on the disk raises an alert.
+- **Backups** nightly, integrity-checked; the newest 30 are kept, also of those made by hand. An encrypted copy goes to
+  `backupCopyDir` when set.
 - **Alerts** by Telegram and e-mail and in the morning message, while he runs; `health.json` carries the heartbeat. Nobody is
   told yet when he or the server stops ([improvements](improvements.md#an-alarm-from-outside)).
 

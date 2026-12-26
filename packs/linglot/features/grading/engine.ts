@@ -733,6 +733,8 @@ async function draft(ctx: Ctx, sub: Submission, built: { pages: GradedPage[]; ve
 
 /** Where the annotated copies of graded pages go: an `annotated` folder beside the pages (the `pages` job deletes them). */
 const ANNOTATED_DIR = "annotated";
+/** A copy is drawn anew each time it is sent, so it is only needed until that message has gone out. */
+const ANNOTATED_KEEP_DAYS = 7;
 
 /**
  * Draws a grading's pages with the red marks (`src/grading/annotate.ts`), the student's name on each; the score and the comment
@@ -977,10 +979,11 @@ export async function tick(ctx: Ctx, then: () => Promise<void> = () => Promise.r
 
 /**
  * Once a day: page files made for grading are deleted when the media they came from is (after `MEDIA_KEEP_DAYS` days), and
- * so are older files beside them: annotated copies, and pictures a page was turned or cut out of.
+ * so are older pictures beside them, which a page was turned or cut out of; annotated copies go after `ANNOTATED_KEEP_DAYS`.
  */
 export async function sweepPages(ctx: Ctx): Promise<number> {
-  const cutoff = new Date(ctx.clock.now().getTime() - MEDIA_KEEP_DAYS * DAY_MS).toISOString();
+  const daysAgo = (days: number): string => new Date(ctx.clock.now().getTime() - days * DAY_MS).toISOString();
+  const cutoff = daysAgo(MEDIA_KEEP_DAYS);
   const old = ctx.db.prepare("SELECT submission_id, idx, path FROM f_grading_pages WHERE created_at < ? AND removed_at IS NULL AND path IS NOT NULL").all(cutoff) as {
     submission_id: string;
     idx: number;
@@ -988,8 +991,8 @@ export async function sweepPages(ctx: Ctx): Promise<number> {
   }[];
   let removed = 0;
   const pages = (ctx.db.prepare("SELECT DISTINCT path FROM f_grading_pages WHERE path IS NOT NULL").all() as { path: string }[]).map((r) => dirname(r.path));
-  const folders = new Set(pages.flatMap((dir) => [dir, join(dir, ANNOTATED_DIR)]));
-  for (const dir of folders) {
+  const folders = new Map(pages.flatMap((dir) => [[dir, cutoff], [join(dir, ANNOTATED_DIR), daysAgo(ANNOTATED_KEEP_DAYS)]] as [string, string][]));
+  for (const [dir, before] of folders) {
     let names: string[];
     try {
       names = await readdir(dir);
@@ -999,7 +1002,7 @@ export async function sweepPages(ctx: Ctx): Promise<number> {
     for (const name of names.filter((n) => /\.(?:png|jpg)$/u.test(n))) {
       const file = join(dir, basename(name));
       try {
-        if ((await stat(file)).mtime.toISOString() < cutoff) {
+        if ((await stat(file)).mtime.toISOString() < before) {
           await rm(file, { force: true });
           removed++;
         }

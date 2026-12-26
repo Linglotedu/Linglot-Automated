@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -137,13 +137,14 @@ describe("core maintenance", () => {
   });
   afterEach(() => db.close());
 
-  const maintenance = (date: () => string, probe?: () => Promise<{ ok: boolean; detail: string }>) =>
+  const maintenance = (date: () => string, probe?: () => Promise<{ ok: boolean; detail: string }>, freeBytes?: () => Promise<number>) =>
     createCoreMaintenance({
       dataDir: dir, db, clock, log, alerts: { raise: (a) => void alerts.push(a) }, archive: new Archive(db, clock),
       channel: { status: () => ({ connected: true }) }, groups: () => [],
-      settings: () => ({ archiveDays: 365, mediaDays: 120, logDays: 90, maxClockDriftMinutes: 2, readOldMessages: false }),
+      settings: () => ({ archiveDays: 365, logDays: 90, maxClockDriftMinutes: 2, readOldMessages: false }),
       backupCopyDir: () => undefined, getSecret: () => Promise.resolve(undefined), hasAiKey: () => Promise.resolve(true),
       ...(probe ? { aiProbe: probe } : {}),
+      ...(freeBytes ? { freeBytes } : {}),
       fetchImpl: (() => Promise.resolve(new Response(null, { headers: { date: date() } }))) as unknown as typeof fetch,
       holdFamily: (r) => void hold.push(r),
     });
@@ -172,8 +173,31 @@ describe("core maintenance", () => {
     turn(91);
     turn(89);
     const job = maintenance(() => clock.now().toUTCString()).feature.jobs!.find((j) => j.id === "purge")!;
-    await job.run({ settings: { get: () => ({ archiveDays: 365, mediaDays: 120, logDays: 90 }) } } as never, { scheduledFor: clock.now(), late: false });
+    await job.run({ settings: { get: () => ({ archiveDays: 365, logDays: 90 }) } } as never, { scheduledFor: clock.now(), late: false });
     expect(db.prepare("SELECT outcome FROM intent_log").all()).toEqual([{ outcome: "89 days" }]);
+  });
+
+  it("the purge clears pictures after 30 days but never a book, and warns when the disk is nearly full all the same", async () => {
+    const media = (path: string, days: number): string => {
+      const file = join(dir, "media", path);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, "x");
+      const at = new Date(clock.now().getTime() - days * 86_400_000);
+      utimesSync(file, at, at);
+      return file;
+    };
+    const files = [media("chat-pages/old.png", 31), media("chat-pages/new.png", 29), media("kept/books/b1/p1.jpg", 400)];
+    let free = 3.1 * 1024 ** 3;
+    const job = maintenance(() => clock.now().toUTCString(), undefined, () => Promise.resolve(free)).feature.jobs!.find((j) => j.id === "purge")!;
+    const purge = async (): Promise<unknown> => job.run({ settings: { get: () => ({ archiveDays: 365, logDays: 90 }) } } as never, { scheduledFor: clock.now(), late: false });
+    await purge();
+    expect(files.map((f) => existsSync(f))).toEqual([false, true, true]);
+    expect(alerts).toEqual([]);
+    free = 2.44 * 1024 ** 3;
+    await purge();
+    expect(alerts.map((a) => [a.level, a.key])).toEqual([["warn", "disk.low"]]);
+    expect(alerts[0]?.detailVi).toContain("2,4 GB");
+    expect(alerts[0]?.detailEn).toContain("2.4 GB");
   });
 
   it("warns once per AI outage, however many daily checks fail, and again after the AI came back and failed anew", async () => {

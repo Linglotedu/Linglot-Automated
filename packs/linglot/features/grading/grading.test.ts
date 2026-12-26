@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, utimesSync, writeFileSync } from "node:fs";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiCallOpts, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
@@ -7,7 +7,7 @@ import { GradingStore, type Grading } from "../../src/domain/gradings.js";
 import { AnswerKeyStore, ClassBooks } from "../../src/domain/keys.js";
 import { formatScore, type KeyItem } from "../../src/domain/scoring.js";
 import { ClassStore, createLinglotPack, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
-import { blankExercises, commentShown, drawGrading, waitingOf, type Ctx } from "./engine.js";
+import { blankExercises, commentShown, drawGrading, sweepPages, waitingOf, type Ctx } from "./engine.js";
 import { gradingMigrations } from "./migrations.js";
 
 /**
@@ -568,6 +568,33 @@ describe("grading: the comment and the marks", () => {
     const [page] = await drawGrading(ctxOf(t), g);
     expect(page !== undefined && existsSync(page)).toBe(true);
     expect((await loadImage(page ?? "")).width).toBeGreaterThan(0);
+  });
+
+  it("clears a drawn copy after a week and the page itself after 30 days; until then the copy is drawn again", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    const g = gradings(t).forSubmission(id);
+    const page = g?.pages[0]?.path;
+    if (!g || page === undefined) throw new Error("no grading");
+    const drawn = async (): Promise<string> => (await drawGrading(ctxOf(t), g))[0] ?? "";
+    // The files carry the time of this computer's clock; the bot in this test has its own.
+    const age = (file: string, days: number): void => utimesSync(file, new Date(t.clock.now().getTime() - days * 86_400_000), new Date(t.clock.now().getTime() - days * 86_400_000));
+    const copy = await drawn();
+    age(page, 8);
+    age(copy, 6);
+    await sweepPages(ctxOf(t));
+    expect([page, copy].map((f) => existsSync(f))).toEqual([true, true]);
+    age(copy, 8);
+    await sweepPages(ctxOf(t));
+    expect([page, copy].map((f) => existsSync(f))).toEqual([true, false]);
+    expect(await drawn()).toBe(copy);
+    expect(existsSync(copy)).toBe(true);
+    age(page, 31);
+    await sweepPages(ctxOf(t));
+    expect(existsSync(page)).toBe(false);
   });
 
   it("fails rather than send a partial set when a stored page cannot be drawn", async () => {

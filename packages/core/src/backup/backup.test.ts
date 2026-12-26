@@ -250,6 +250,15 @@ describe("nightly backup", () => {
     expect(n.job.schedule({})).toEqual({ cron: "30 2 * * *" });
   }, 60_000);
 
+  it("keeps the newest 30 of those made by hand and of those made before a restore as well, and never takes a file to move with", async () => {
+    const dir = join(src, "backups");
+    mkdirSync(dir, { recursive: true });
+    const made = (kind: string, from: number): string[] => Array.from({ length: 34 - from }, (_, i) => `linglot-${kind}-202512${String(from + i).padStart(2, "0")}-010203.tar.gz`);
+    for (const name of [...made("manual", 1), ...made("truoc-khoi-phuc", 1), "move.lglbk"]) writeFileSync(join(dir, name), "x");
+    await createNightlyBackup({ dataDir: src, db, clock, log, alerts: { raise: (a) => alerts.push(a) }, backupCopyDir: () => undefined, getSecret: async () => undefined }).run();
+    expect(readdirSync(dir).filter((n) => !/^linglot-\d/u.test(n)).sort()).toEqual([...made("manual", 4), ...made("truoc-khoi-phuc", 4), "move.lglbk"]);
+  });
+
   it("skips the off-site copy and warns once when the passphrase is missing", async () => {
     const copy = join(root, "ngoài máy");
     const n = createNightlyBackup({ dataDir: src, db, clock, log, alerts: { raise: (a) => alerts.push(a) }, backupCopyDir: () => copy, getSecret: async () => undefined });

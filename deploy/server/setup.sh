@@ -10,6 +10,12 @@ apt-get install -y -q docker.io docker-compose-v2 ufw unattended-upgrades sqlite
 timedatectl set-timezone Asia/Ho_Chi_Minh
 systemctl enable -q --now docker unattended-upgrades
 
+# The packages just downloaded are not needed again, and the system's own log would take a tenth of the disk.
+apt-get clean
+install -d /etc/systemd/journald.conf.d
+printf '[Journal]\nSystemMaxUse=200M\n' > /etc/systemd/journald.conf.d/linglot.conf
+systemctl restart systemd-journald
+
 # Room for a moment that needs more memory (many photos at once).
 if ! swapon --show | grep -q .; then
   fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap -q /swapfile && swapon /swapfile

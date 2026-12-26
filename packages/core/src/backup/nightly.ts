@@ -12,6 +12,8 @@ import { encryptFile } from "./crypto.js";
 
 const KEEP_BACKUPS = 30;
 const LOCAL_NAME = /^linglot-\d{8}-\d{6}\.tar\.gz$/;
+/** Made by hand or before an update, and what was there before a restore: kept as long as the nightly ones, each kind by itself. */
+const OTHER_NAMES = [/^linglot-manual-\d{8}-\d{6}\.tar\.gz$/, /^linglot-truoc-khoi-phuc-\d{8}-\d{6}\.tar\.gz$/];
 const OFFSITE_NAME = /^linglot-\d{8}-\d{6}\.tar\.gz\.lglbk$/;
 const two = (n: number): string => String(n).padStart(2, "0");
 
@@ -61,7 +63,7 @@ export function createNightlyBackup(d: NightlyDeps): { run(): Promise<{ file: st
     await createBackup({ clock: d.clock, dataDir: d.dataDir, outFile: file, includeMedia: false, db: d.db, ...(d.version !== undefined && { version: d.version }), ...(d.host !== undefined && { host: d.host }) });
     const check = integrityCheck(d.db);
     if (check !== "ok") d.alerts.raise({ level: "critical", key: "backup.integrity", titleVi: "Cơ sở dữ liệu có lỗi", detailVi: `Kiểm tra toàn vẹn sau khi sao lưu báo: ${check}`, titleEn: "The database has errors", detailEn: `The integrity check after the backup reported: ${check}` });
-    await prune(dir, LOCAL_NAME, keep);
+    for (const kind of [LOCAL_NAME, ...OTHER_NAMES]) await prune(dir, kind, keep);
 
     const copyDir = d.backupCopyDir();
     if (copyDir) {
