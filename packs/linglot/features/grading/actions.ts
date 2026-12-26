@@ -9,7 +9,7 @@ import type { Grading } from "../../src/domain/gradings.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
 import { studentAmong } from "../../src/student-person.js";
 import { boundGrading, classesFor, correctRequest, maySee, oneRequest, quietPlace, type Said, type Who } from "./corrections.js";
-import { drawGrading, FEATURE_ID, waitingOf, VIEWERS, type Ctx } from "./engine.js";
+import { drawGrading, FEATURE_ID, photosGone, waitingOf, VIEWERS, type Ctx } from "./engine.js";
 import { mineAnswer } from "./family.js";
 import { markedData, rememberPages, sendMarked } from "./flow.js";
 import { accuracyLines } from "./accuracy.js";
@@ -170,6 +170,8 @@ async function showRun(actx: ActionCtx, a: StudentArgs): Promise<ActionResult> {
   } else if (!maySee(ctx, who.by, g.classId)) return notDone(SHOW_NOT_YOURS, { why: "không phải lớp của người hỏi", keep: false });
   if (!g) return notDone({ vi: "Bạn này chưa có bài nào {{me}} chấm ạ.", en: "This student has no work I graded." }, { why: "chưa có bài nào em chấm", keep: false });
   if (who.by === "admin-page" || who.by === "scheduler") return {};
+  const gone = photosGone(ctx, g);
+  if (gone) return notDone(gone, { why: "ảnh của bài này không còn", keep: false });
   const key = `${FEATURE_ID}:show:${g.id}:${a.nonce}`;
   const text = ctx.templates.both("shown", markedData(ctx, g));
   const to = ctx.pack.classes.teacherGroupOf(g.classId);

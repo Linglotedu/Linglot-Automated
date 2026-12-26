@@ -4,7 +4,7 @@ import { levelOf } from "../../src/domain/classes.js";
 import type { GradedPage, Grading, ItemCorrection } from "../../src/domain/gradings.js";
 import { formatScore, normalizeLabel, scoreOf } from "../../src/domain/scoring.js";
 import { resolveName } from "../../src/matching.js";
-import { AFTER_MARKED, FEATURE_ID, reopen, stillMarking, type Ctx } from "./engine.js";
+import { AFTER_MARKED, FEATURE_ID, photosGone, reopen, stillMarking, type Ctx } from "./engine.js";
 import { markedData, noteSent, sendMarked, toTeachers } from "./flow.js";
 import { learnFrom, solvedKeysOf } from "./solve.js";
 import { exerciseName, itemsAt, itemsLine, labelOf, nameOf, type Located } from "./work.js";
@@ -434,6 +434,8 @@ export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | 
     ctx.pack.gradings.hold(g.id);
     return b;
   }
+  const gone = photosGone(ctx, g);
+  if (gone) return unclear({ vi: `${gone.vi} Muốn chấm lại thì {{you}} gửi lại ảnh giúp {{me}} nhé.`, en: `${gone.en} To have it marked again, please send the photos once more.` }, "ảnh của bài này không còn nên không đọc lại được", "ảnh bài gửi lại");
   const b: Bi = { vi: `Dạ, {{me}} đọc và chấm lại bài của ${name} ngay ạ, vài phút nữa xong {{me}} gửi vào nhóm giáo viên.`, en: `I am reading and marking ${name}'s work again now; it comes to the teachers' group in a few minutes.` };
   if (mode === "shadow") return trial(b);
   // Marked, and not with them yet: that marking is what they wait for.

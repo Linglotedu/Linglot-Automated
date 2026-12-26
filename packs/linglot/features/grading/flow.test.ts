@@ -5,6 +5,7 @@ import type { AiInput } from "@linglot/core";
 import { hears, resultsOf } from "@linglot/testkit/test-bot";
 
 import { AN, addKey, CLASS, GV, idle, isRead, KEY_24, lastPicture, markingBot, MINH, photo, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
+import { sweepPages } from "./engine.js";
 
 /**
  * A marked page goes to the teacher group 30 minutes after the last photo, answer or key, never to a private group; a family hears
@@ -359,6 +360,26 @@ describe("what a student sends after the marking is the teachers'", () => {
     expect(gradings(w).get(sent?.id ?? "")?.state).toBe("superseded");
     expect(pictures(w, TEACHERS)).toHaveLength(2);
     expect(gradings(w).waiting(CLASS)).toHaveLength(1);
+  }, 60_000);
+});
+
+describe("work whose photos were deleted after 30 days", () => {
+  it("is neither marked again nor shown: he says why, and the mark stays", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24());
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 33);
+    const sent = latest(w, w.minh);
+    t.bot.services.db.prepare("UPDATE f_grading_pages SET created_at = '2026-11-20T00:00:00.000Z'").run();
+    await sweepPages(w.ctx);
+    const run = async (action: string): Promise<string | undefined> =>
+      (await t.bot.services.commands.run({ action, args: { student: "Minh" }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" })).messageVi;
+    expect(await run("grading.regrade")).toBe("Bài này của Đỗ Đức Minh quá 30 ngày rồi nên {{me}} không còn giữ ảnh ạ, điểm vẫn như cũ. Muốn chấm lại thì {{you}} gửi lại ảnh giúp {{me}} nhé.");
+    expect(await run("grading.show")).toBe("Bài này của Đỗ Đức Minh quá 30 ngày rồi nên {{me}} không còn giữ ảnh ạ, điểm vẫn như cũ.");
+    await until(w, 22, 10, 50);
+    expect(latest(w, w.minh)).toEqual(sent);
+    expect(sentTo(t, TEACHERS)).toHaveLength(1);
   }, 60_000);
 });
 

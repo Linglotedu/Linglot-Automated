@@ -387,6 +387,13 @@ export function markedAlready(ctx: Ctx, pages: readonly Page[]): Grading | undef
 /** What he says of work he is marking again (`gradings.markedAgain`). No refusal: how it stands. */
 export const stillMarking = (name: string): Bi => ({ vi: `Bài của ${name} {{me}} đang đọc và chấm lại, chưa xong ạ. Xong {{me}} gửi vào nhóm giáo viên.`, en: `I am reading and marking ${name}'s work again; it is not finished yet. It comes to the teachers' group when it is.` });
 
+/** What he says of work whose photos were deleted (`sweepPages`): it can neither be shown nor read again. */
+export function photosGone(ctx: Ctx, g: Grading): Bi | undefined {
+  if (ctx.db.prepare("SELECT 1 FROM f_grading_pages WHERE submission_id = ? AND removed_at IS NOT NULL").get(g.submissionId) === undefined) return undefined;
+  const name = nameOf(ctx, g.studentId);
+  return { vi: `Bài này của ${name} quá ${MEDIA_KEEP_DAYS} ngày rồi nên {{me}} không còn giữ ảnh ạ, điểm vẫn như cũ.`, en: `This work of ${name}'s is more than ${MEDIA_KEEP_DAYS} days old, so I no longer have its photos; the score stays as it was.` };
+}
+
 /** The vision tier read the page and found nothing it could read on it (blurred or dark). */
 function unreadableRead(r: PageRow): boolean {
   if (r.extraction_json === null) return false;
