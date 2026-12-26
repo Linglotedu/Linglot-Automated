@@ -13,6 +13,7 @@ const PATH = "/so-tay";
 
 type QuestionRow = { id: number; text_json: string; thread_id: string; person_id: string | null; class_id: string | null; state: string; asked_at: string | null; created_at: string; follow_ups: number; escalated_at: string | null };
 type MemoryRow = { id: number; kind: string; class_id: string | null; person_id: string | null; student_id: string | null; text: string; value_json: string | null; by_id: string; by_role: string; at: string; until_at: string | null };
+type FactRow = { id: number; text: string; class_id: string | null; level: string | null; audience: string; expires_at: string | null; by: string; created_at: string };
 type NoteRow = { id: number; kind: string; what: string; instead: string; excerpt: string; class_id: string | null; times: number; status: string; comment: string; created_at: string; last_at: string };
 
 function rows<R>(ctx: PageCtx, sql: string, ...p: unknown[]): R[] {
@@ -49,6 +50,22 @@ function scopeOf(ctx: PageCtx, m: MemoryRow): Safe {
   return parts.length === 0 ? ctx.t(S.everyClass) : html`${parts.join(", ")}`;
 }
 
+/** Who said it and when, and the last moment it holds (`end` is the start of the day after). */
+const said = (ctx: PageCtx, by: string, at: string, end: string | null): Safe =>
+  html`<p class="note">${ctx.t(S.saidBy(by === "bot" ? "Vinh" : by === "admin-page" ? ctx.p(S.thisPage) : nameOf(ctx, by), formatVn(at, ctx.lang)))}${end !== null ? html` ${ctx.t(S.until(formatVn(new Date(Date.parse(end) - 60_000).toISOString(), ctx.lang)))}` : ""}</p>`;
+
+/** What is so at the centre, for a level or for a class: he answers from it. */
+function factsPart(ctx: PageCtx): Safe {
+  const { t, p } = ctx;
+  const list = rows<FactRow>(ctx, `SELECT id, text, class_id, level, audience, expires_at, "by", created_at FROM p_linglot_notes WHERE forgotten_at IS NULL AND (expires_at IS NULL OR expires_at > ?) ORDER BY id DESC LIMIT 300`, ctx.clock.now().toISOString());
+  if (list.length === 0) return html`<p class="muted">${t(S.noFacts)}</p>`;
+  return html`${list.map((n) => html`<section class="card"><p><strong>${n.class_id ?? n.level ?? t(S.everyClass)}</strong> · ${t(n.audience === "family" ? S.forFamilies : S.forStaff)}</p>
+<p>${n.text}</p>
+${said(ctx, n.by, n.created_at, n.expires_at)}
+<div class="row">${form(ctx, "bo", n.id, html`<input type="hidden" name="fact" value="yes"><button type="submit" class="small secondary">${t(S.drop)}</button>`)}</div>
+<details><summary>${t(S.edit)}</summary>${form(ctx, "sua", n.id, html`<textarea name="text" rows="2" maxlength="1000" aria-label="${p(S.edit)}">${n.text}</textarea><p class="note">${t(S.editFact)}</p><div class="row"><select name="fact" aria-label="${p(S.whoHears)}">${(["family", "staff"] as const).map((a) => html`<option value="${a}"${a === n.audience ? " selected" : ""}>${p(a === "family" ? S.forFamilies : S.forStaff)}</option>`)}</select><button type="submit" class="small">${t(S.save)}</button></div>`)}</details></section>`)}`;
+}
+
 function memoriesPart(ctx: PageCtx): Safe {
   const { t, p } = ctx;
   const list = rows<MemoryRow>(ctx, "SELECT * FROM f_notebook_memories WHERE ended_at IS NULL AND (until_at IS NULL OR until_at > ?) ORDER BY kind = 'rule' DESC, at DESC LIMIT 300", ctx.clock.now().toISOString());
@@ -57,7 +74,7 @@ function memoriesPart(ctx: PageCtx): Safe {
     const isSetting = (m.value_json ?? "").includes('"changes"');
     return html`<section class="card"><p><strong>${t(isSetting ? S.setting : kindName(m.kind, S.memoryKinds))}</strong> · ${scopeOf(ctx, m)}</p>
 <p>${m.text}</p>
-<p class="note">${t(S.saidBy(m.by_id === "bot" ? "Vinh" : m.by_id === "admin-page" ? ctx.p(S.thisPage) : nameOf(ctx, m.by_id), formatVn(m.at, ctx.lang)))}${m.until_at !== null ? html` ${t(S.until(formatVn(m.until_at, ctx.lang)))}` : ""}</p>
+${said(ctx, m.by_id, m.at, m.until_at)}
 <div class="row">${form(ctx, "bo", m.id, html`<button type="submit" class="small secondary">${t(isSetting ? S.undo : S.drop)}</button>`)}</div>
 <details><summary>${t(S.edit)}</summary>${form(ctx, "sua", m.id, html`<textarea name="text" rows="2" maxlength="500" aria-label="${p(S.edit)}">${m.text}</textarea>${isSetting ? html`<p class="note">${t(S.editSetting)}</p>` : ""}<div class="row"><button type="submit" class="small">${t(S.save)}</button></div>`)}</details></section>`;
   })}`;
@@ -92,6 +109,7 @@ const page: Page = {
       body: html`<h2>${t(S.heading)}</h2><p>${t(S.intro)}</p>
 <section class="part" id="can-sua"><h3>${t(S.toFix)}</h3><p class="note">${t(S.toFixNote)}</p>${notesPart(ctx)}</section>
 <section class="part" id="cho-tra-loi"><h3>${t(S.waiting)}</h3>${questionsPart(ctx)}</section>
+<section class="part" id="thong-tin"><h3>${t(S.facts)}</h3><p class="note">${t(S.factsNote)}</p>${factsPart(ctx)}</section>
 <section class="part" id="dang-nho"><h3>${t(S.remembered)}</h3>${memoriesPart(ctx)}</section>`,
     };
   },
@@ -132,8 +150,8 @@ ${text === "" ? "" : html`<textarea id="chep" rows="16" readonly aria-label="${p
 
 export const notebookRoutes: Record<string, Page> = {
   [PATH]: page,
-  [`${PATH}/bo`]: button("notebook.drop", () => ({}), S.dropped),
-  [`${PATH}/sua`]: button("notebook.reword", (ctx) => ({ text: ctx.form.get("text") ?? "" }), S.saved),
+  [`${PATH}/bo`]: button("notebook.drop", (ctx) => ({ fact: ctx.form.get("fact") === "yes" }), S.dropped),
+  [`${PATH}/sua`]: button("notebook.reword", (ctx) => ({ text: ctx.form.get("text") ?? "", ...(ctx.form.has("fact") ? { fact: ctx.form.get("fact") } : {}) }), S.saved),
   [`${PATH}/lam-theo`]: button("notebook.apply", (ctx) => ({ text: ctx.form.get("text") ?? "" }), S.applied),
   [`${PATH}/viec`]: button("notebook.decide", (ctx) => ({ status: ctx.form.get("status") ?? "", comment: ctx.form.get("comment") ?? "", tell: ctx.form.get("tell") === "yes" }), S.saved),
   [`${PATH}/chep`]: copy,

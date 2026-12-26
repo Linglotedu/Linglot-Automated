@@ -9,7 +9,7 @@ export const SKILLS: SkillSet = {
   always: [
     "class.open", "student.open", "sheet.open", "zalo.open",
     "homework.missing", "student.absent", "grading.here", "grading.regrade", "grading.sendMarked", "handoff.answer", "zalo.unsend",
-    "notebook.adjust", "notebook.learn", "notebook.note", "notebook.remember", "notebook.remind",
+    "memory.update", "notebook.note", "notebook.remind",
     "exam.schedule", "class.request", "fees.collected", "handmarked.done", "stats.file", "control.broadcast",
   ],
   skills: [
@@ -37,8 +37,8 @@ export const SKILLS: SkillSet = {
       tools: ["sheet.edit", "class.show", "class.read", "class.students", "registry.changeStudents", "registry.importRoster", "registry.sync", "registry.addGroups", "registry.setGroup", "registry.agreeGroups", "registry.dropGroup", "registry.listUnmatched"],
     },
     {
-      id: "memory", what: "điều em được dặn: nhớ, xem lại, quên, câu em đang hỏi ai, hẹn nhắc, kiến thức chung của trung tâm",
-      tools: ["notebook.recall", "notebook.list", "notebook.forget", "notebook.ask", "notebook.tell", "notebook.answer", "notebook.reminders", "notebook.unremind", "knowledge.remember", "knowledge.list", "knowledge.forget", "knowledge.ask"],
+      id: "memory", what: "xem điều em được dặn và đang nhớ (trung tâm, lớp, người), hỏi giúp ai, nhắn nhóm giáo viên, việc hẹn nhắc",
+      tools: ["memory.list", "notebook.list", "notebook.ask", "notebook.tell", "notebook.answer", "notebook.reminders", "notebook.unremind"],
     },
     {
       id: "running", what: "chính em: vào làm, bắt đầu ở một lớp, tạm nghỉ, dừng gửi, cách dùng, tình trạng, chi phí AI, vai trò của nhân viên",

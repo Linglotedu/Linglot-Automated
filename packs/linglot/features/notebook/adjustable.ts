@@ -83,12 +83,12 @@ export const ADJUSTABLE: Record<string, Adjustable> = {
     },
   },
   ...Object.fromEntries(Object.entries(KINDS).map(([k, l]) => [`remind-${k}`, toggle({ vi: `Nhắc ${l.vi}`, en: `Reminders about ${l.en}` }, "class", "nudges", `kinds.${k}`)])),
-  // Off, as the centre wants it everywhere: he only sends and likes in family groups; what families ask is left to the teachers.
+  // Off, as the management wants it everywhere, and theirs to switch on: he only sends and likes in family groups; what families ask is left to the teachers.
   "answer-families": {
-    ...toggle({ vi: "Trả lời tin nhắn của gia đình trong nhóm riêng", en: "Answering what families write in their own groups" }, "class", "qa", "answers"),
+    ...toggle({ vi: "Trả lời tin nhắn của gia đình trong nhóm riêng", en: "Answering what families write in their own groups" }, "management", "qa", "answers"),
     takes: "on or off; off: he only sends and likes there, the teachers answer",
     build(value, now) {
-      const b = toggle({ vi: "Trả lời tin nhắn của gia đình", en: "Answering families" }, "class", "qa", "answers").build(value, now);
+      const b = toggle({ vi: "Trả lời tin nhắn của gia đình", en: "Answering families" }, "management", "qa", "answers").build(value, now);
       return b.ok && b.changes[0]?.value === false ? { ...b, said: { vi: "tắt, {{me}} chỉ nhắc bài và thả like, họ hỏi gì thì thầy cô trả lời", en: "off: I only send and like, and the teachers answer" } } : b;
     },
   },

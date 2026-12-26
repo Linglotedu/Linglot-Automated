@@ -6,12 +6,14 @@ import type { FeatureDef, PackDef, Platform } from "@linglot/core";
 import { notebookMigrations } from "./migrations.js";
 import { likeness, SAME, scrub } from "./text.js";
 import { ADJUSTABLE } from "./adjustable.js";
-import type { Notebook } from "./engine.js";
+import type { MemoryQuery, Notebook } from "./engine.js";
+import { endInWords } from "./facts.js";
+import { saidOnly, type Told } from "./told.js";
 
 /** A simulated night ticks every minute. */
 vi.setConfig({ testTimeout: 120_000 });
 
-/** Vinh's notebook: questions and their answers, what he follows and remembers, what he writes down. Invented names and ids. */
+/** Vinh's notebook: questions and their answers, what he is told and remembers, what he writes down. Invented names and ids. */
 
 const CLASS = "B1.9";
 const OTHER = "B2.2";
@@ -30,17 +32,23 @@ let tb: TestBot | undefined;
 let book: Notebook;
 let bao: string;
 let an: string;
+/** What the small call makes of a sentence (told.ts), by that sentence; `undefined`: it fails. */
+const filed = new Map<string, Partial<Told> | undefined>();
+const NOTHING: Told = { missed: "", told: "", wrong: false, kind: "nothing", tool: "", setting: "", value: "", left: "", who: "", scope: "", until: "", internal: false, ids: [] };
 afterEach(async () => {
   await tb?.close();
   tb = undefined;
+  filed.clear();
 });
 
 /** Monday 21/12/2026 10:00 unless said otherwise: B1.9 (cô Lan, TA Vy) with its teachers' group, B2.2 (thầy Nam), Bảo's private group. */
 async function start(o: { mode?: "shadow"; at?: Date; features?: string[] } = {}): Promise<TestBot> {
   const inner = createLinglotPack();
   const pack: PackDef<LinglotServices> = { ...inner, services: (p: Platform) => { const s = inner.services(p); book = s.notebook; return s; }, features: inner.features.filter((f: FeatureDef) => (o.features ?? ["notebook", "nudges"]).includes(f.id)) };
-  tb = await createTestBot({ pack, start: o.at ?? vnDate(2026, 12, 21, 10, 0), modes: { notebook: o.mode ?? "auto", ...(o.features ? {} : { nudges: "auto" as const }) }, heartbeatMs: HOUR });
+  tb = await createTestBot({ pack, start: o.at ?? vnDate(2026, 12, 21, 10, 0), modes: { notebook: o.mode ?? "auto", ...(o.features ? {} : { nudges: "auto" as const }), ...(o.features?.includes("handoff") ? { handoff: "auto" as const } : {}) }, heartbeatMs: HOUR });
   const t = tb;
+  const told = (i: { text?: string }): string => /\nTOLD:\n(.*)$/su.exec(i.text ?? "")?.[1] ?? "";
+  t.ai.reply((i) => filed.get(told(i)) !== undefined, (i: { text?: string }) => ({ ...NOTHING, told: told(i), ...filed.get(told(i)) }));
   const { db, directory: d } = t.bot.services;
   const classes = new ClassStore({ db, clock: t.clock, directory: d, emit: () => {} });
   classes.upsert(CLASS, { gvId: GV, ta: TA }, "test");
@@ -63,9 +71,23 @@ const run = (t: TestBot, who: string, action: string, args: Record<string, unkno
   t.bot.services.commands.run({ action, args: { nonce: `n${n++}`, ...args }, requester: { kind: "person", zaloId: who, threadId }, reason: "test" });
 const evening = (t: TestBot, classId: string): string => t.bot.services.settings.effective<{ daily: { at: string } }>("nudges", classId).daily.at;
 
+/** Somebody tells him something, and the small call files it so. */
+const tell = (t: TestBot, who: string, text: string, as: Partial<Told> | undefined, threadId = who): Promise<CommandOutcome> => {
+  filed.set(text, as);
+  return run(t, who, "memory.update", { text }, threadId);
+};
+/** A parent says something about themselves in their own group. */
+const familyTells = (t: TestBot, said: Record<string, string>): Promise<CommandOutcome> => run(t, PARENT, "memory.familySave", said, PRIVATE);
+const EIGHT: Partial<Told> = { kind: "setting", setting: "homework-reminder-time", value: "20:00", scope: CLASS };
+/** The number of what is kept with these words, as the small call reads it. */
+const numberOf = (who: string, words: string): string => book.keptFor({ kind: "person", zaloId: who, threadId: who }, words).find((l) => l.includes(words))?.split(",")[0] ?? "";
+/** What goes with a message. */
+const carried = (q: MemoryQuery): string => book.memoryFor(q).entries.map((e) => e.text).join("\n");
+const factRows = (t: TestBot): unknown[] => t.bot.services.db.prepare("SELECT text, class_id, level, audience, expires_at FROM p_linglot_notes WHERE forgotten_at IS NULL ORDER BY id").all();
+
 /** A colleague's wish for how he works, approved on the notebook page. */
 const approved = async (t: TestBot, who: string, text: string, classId?: string): Promise<void> => {
-  const out = await run(t, who, "notebook.adjust", { text, ...(classId === undefined ? {} : { classId }) });
+  const out = await tell(t, who, text, { kind: "change", scope: classId ?? "" });
   await t.bot.services.commands.run({ action: "notebook.apply", args: { id: (out.result?.data as { reportId: number }).reportId, text, nonce: `n${n++}` }, requester: { kind: "admin-page" }, reason: "test" });
 };
 
@@ -144,56 +166,54 @@ describe("asking", () => {
 describe("how to work", () => {
   it("a teacher changes a setting of their class, not of another, and can undo it", async () => {
     const t = await start();
-    const text = "lớp B1.9 nhắc bài lúc 20h";
-    const said = await run(t, GV, "notebook.adjust", { text, classId: CLASS, setting: "homework-reminder-time", value: "20h" }, TEACHERS);
+    const said = await tell(t, GV, "lớp B1.9 nhắc bài lúc 20h", { ...EIGHT, value: "20h" }, TEACHERS);
     expect(said.messageVi).toContain("20:00");
     expect(evening(t, CLASS)).toBe("20:00");
     expect(evening(t, OTHER)).toBe("19:30");
-    const refused = await run(t, GV, "notebook.adjust", { text: "lớp B2.2 nhắc bài lúc 20h", classId: OTHER, setting: "homework-reminder-time", value: "20h" });
-    expect(refused.result?.data).toMatchObject({ ok: false });
+    expect((await tell(t, GV, "lớp B2.2 nhắc bài lúc 20h", { ...EIGHT, scope: OTHER })).result?.data).toMatchObject({ ok: false });
     expect(evening(t, OTHER)).toBe("19:30");
-    await run(t, GV, "notebook.forget", { about: "bỏ cái dặn hôm nay đi" }, TEACHERS);
+    const back = await tell(t, GV, "bỏ cái dặn hôm nay đi", { kind: "forget", ids: [numberOf(GV, "20h")] }, TEACHERS);
+    expect(back.messageVi).toContain("“lớp B1.9 nhắc bài lúc 20h”");
     expect(evening(t, CLASS)).toBe("19:30");
   });
 
-  it("a setting changes only when it is what they said, and what they said along with it is written down, not promised", async () => {
+  it("what they said along with a setting is written down, not promised; for a level or for several classes he asks, and changes none", async () => {
     const t = await start();
-    const read: string[] = [];
-    let answer = { fits: false, left: "" };
-    t.ai.reply((i) => (i.text ?? "").startsWith("TOLD:"), (i: { text?: string }) => { read.push(i.text ?? ""); return answer; });
-    const eight = { classId: CLASS, setting: "homework-reminder-time", value: "20:00" };
-    expect((await run(t, GV, "notebook.adjust", { text: "nhận xét bài ngắn thôi", ...eight })).result?.data).toMatchObject({ applied: false });
-    expect(evening(t, CLASS)).toBe("19:30");
-    answer = { fits: true, left: "trừ hôm lớp thi" };
-    const said = await run(t, GV, "notebook.adjust", { text: "nhắc bài lúc 20h, trừ hôm lớp thi", ...eight });
+    const said = await tell(t, GV, "nhắc bài lúc 20h", { ...EIGHT, missed: "trừ hôm lớp thi" });
     expect(evening(t, CLASS)).toBe("20:00");
     expect(said.messageVi).toMatch(/20:00\. Riêng “trừ hôm lớp thi” thì .* chưa làm được/u);
     expect(said.result?.data).toMatchObject({ ok: true, missing: expect.stringContaining("trừ hôm lớp thi") as string });
-    const label = ADJUSTABLE["homework-reminder-time"]?.label.vi ?? "";
-    expect(book.openNotes().map((x) => x.what).sort()).toEqual([`${label}: trừ hôm lớp thi`, "nhận xét bài ngắn thôi"].sort());
-    expect(read[1]).toBe(`TOLD: nhắc bài lúc 20h, trừ hôm lớp thi\nSETTING: Từ giờ, lớp ${CLASS}: ${label}: 20:00`);
+    expect(book.openNotes().map((x) => x.what)).toEqual([`${ADJUSTABLE["homework-reminder-time"]?.label.vi ?? ""}: trừ hôm lớp thi`]);
+    for (const [text, scope] of [["khối B1 nhắc bài lúc 21h", "B1"], ["lớp B1.9 với B2.2 nhắc bài lúc 21h", ""]] as const) {
+      const asked = await tell(t, BQL, text, { ...EIGHT, value: "21:00", scope }, CONTROL);
+      expect(asked.result?.data).toMatchObject({ ok: false, classes: scope === "B1" ? [CLASS] : [CLASS, OTHER] });
+    }
+    expect([evening(t, CLASS), evening(t, OTHER)]).toEqual(["20:00", "19:30"]);
   });
 
   it("told to answer the families of one class he does so there, until he is told to stop, and the other classes stay as they were", async () => {
     const t = await start();
     const answers = (classId: string): unknown => t.bot.services.settings.effective<{ answers: boolean }>("qa", classId).answers;
     expect([answers(CLASS), answers(OTHER)]).toEqual([false, false]);
-    await run(t, BQL, "notebook.adjust", { text: `lớp ${CLASS} phụ huynh hỏi gì em trả lời luôn nhé`, classId: CLASS, setting: "answer-families", value: "on" });
+    // The management's rule: a teacher does not switch it on.
+    expect((await tell(t, GV, "phụ huynh lớp mình hỏi gì em cứ trả lời nhé", { kind: "setting", setting: "answer-families", value: "on" })).result?.data).toMatchObject({ ok: false });
+    expect(answers(CLASS)).toBe(false);
+    await tell(t, BQL, `lớp ${CLASS} phụ huynh hỏi gì em trả lời luôn nhé`, { kind: "setting", setting: "answer-families", value: "on", scope: CLASS }, CONTROL);
     expect([answers(CLASS), answers(OTHER)]).toEqual([true, false]);
-    const said = await run(t, BQL, "notebook.adjust", { text: `lớp ${CLASS} chỉ nhắc bài và thả like, phụ huynh hỏi gì để giáo viên trả lời`, classId: CLASS, setting: "answer-families", value: "off" });
+    const said = await tell(t, BQL, `lớp ${CLASS} chỉ nhắc bài và thả like, phụ huynh hỏi gì để giáo viên trả lời`, { kind: "setting", setting: "answer-families", value: "off", scope: CLASS }, CONTROL);
     expect(said.messageVi).toContain("tắt");
     expect([answers(CLASS), answers(OTHER)]).toEqual([false, false]);
   });
 
   it("the management's word stands over a teacher's, and undoing the newer one brings the older back", async () => {
     const t = await start();
-    await run(t, TA, "notebook.adjust", { text: "nhắc bài lúc 18h", classId: CLASS, setting: "homework-reminder-time", value: "18:00" });
-    await run(t, BQL, "notebook.adjust", { text: "lớp B1.9 nhắc bài lúc 20h", classId: CLASS, setting: "homework-reminder-time", value: "20:00" });
-    const said = await run(t, GV, "notebook.adjust", { text: "nhắc bài lúc 21h", classId: CLASS, setting: "homework-reminder-time", value: "21:00" });
+    await tell(t, TA, "nhắc bài lúc 18h", { ...EIGHT, value: "18:00" });
+    await tell(t, BQL, "lớp B1.9 nhắc bài lúc 20h", EIGHT);
+    const said = await tell(t, GV, "nhắc bài lúc 21h", { ...EIGHT, value: "21:00" });
     expect(said.messageVi).toContain("hỏi lại");
     expect(evening(t, CLASS)).toBe("20:00");
-    expect((await run(t, GV, "notebook.forget", { about: "20h" })).result?.data).toMatchObject({ ok: false });
-    await run(t, BQL, "notebook.forget", { about: "cái vừa rồi" });
+    expect((await tell(t, GV, "bỏ cái 20h đi", { kind: "forget", ids: [numberOf(GV, "20h")] })).result?.data).toMatchObject({ ok: false });
+    await tell(t, BQL, "bỏ cái vừa rồi", { kind: "forget", ids: [numberOf(BQL, "20h")] });
     expect(evening(t, CLASS)).toBe("18:00");
   });
 
@@ -207,7 +227,7 @@ describe("how to work", () => {
 
   it("a setting changed for a time goes back by itself", async () => {
     const t = await start({ at: vnDate(2026, 12, 21, 23, 0) });
-    await run(t, GV, "notebook.adjust", { text: "hôm nay nhắc bài lúc 20h", classId: CLASS, setting: "homework-reminder-time", value: "20:00", until: "today" });
+    await tell(t, GV, "hôm nay nhắc bài lúc 20h", { ...EIGHT, until: "21/12/2026" });
     expect(evening(t, CLASS)).toBe("20:00");
     await t.run(1.1 * HOUR);
     expect(evening(t, CLASS)).toBe("19:30");
@@ -215,10 +235,10 @@ describe("how to work", () => {
 
   it("never rewrites his own rules: an instruction or a correction, even the management's, waits on the list until somebody approves it", async () => {
     const t = await start();
-    const wish = await run(t, BQL, "notebook.adjust", { text: "Khen học viên bằng tiếng Anh" }, CONTROL);
+    const wish = await tell(t, BQL, "Khen học viên bằng tiếng Anh", { kind: "change" }, CONTROL);
     expect(wish.messageVi).toContain("không tự đổi");
     expect(wish.result?.data).toMatchObject({ ok: true, applied: false });
-    await run(t, BQL, "notebook.learn", { misunderstood: "nhắn dài dòng", meant: "nhắn một câu ngắn" }, CONTROL);
+    await tell(t, BQL, "Em nhắn dài quá, một câu ngắn thôi", { kind: "mistake" }, CONTROL);
     expect(book.memories()).toEqual([]);
     expect(book.rulesForFamilyText()).toEqual([]);
     expect(book.openNotes().map((x) => x.kind).sort()).toEqual(["rule", "wrong-answer"]);
@@ -227,21 +247,30 @@ describe("how to work", () => {
     expect(book.openNotes().map((x) => x.kind)).toEqual(["wrong-answer"]);
   });
 
+  it("told that he was wrong he writes that down, and what is right is kept, or looked up where it has a record of its own", async () => {
+    const t = await start();
+    const out = await tell(t, BQL, "Lớp B1.9 học tối thứ 3", { kind: "elsewhere", tool: "class.request", scope: CLASS, wrong: true }, CONTROL);
+    expect(out.result?.data).toMatchObject({ ok: true, next: expect.stringContaining("class.request") as unknown });
+    expect(book.openNotes()).toMatchObject([{ kind: "wrong-answer", classId: CLASS }]);
+    await tell(t, BQL, "Khối B2 nghỉ Tết tới 5/2", { kind: "fact", scope: "B2", wrong: true }, CONTROL);
+    expect(factRows(t)).toHaveLength(1);
+    expect(book.openNotes().map((x) => x.kind)).toEqual(["wrong-answer", "wrong-answer"]);
+  });
+
   it("told to start or pause in a class he writes nothing down: he is sent to the tool that does it", async () => {
     const t = await start();
-    t.ai.reply((i) => (i.text ?? "").startsWith("TOLD: Bắt đầu"), "start").reply((i) => (i.text ?? "").startsWith("TOLD: Viết ngắn"), "other");
-    const tell = async (who: string, text: string) => (await run(t, who, "notebook.adjust", { text, classId: CLASS })).result?.data;
-    expect(await tell(BQL, "Bắt đầu làm việc ở lớp B1.9")).toMatchObject({ ok: false, need: "gọi luôn vinh.start" });
-    expect((await run(t, BQL, "notebook.learn", { misunderstood: "chưa làm ở lớp B1.9", meant: "Bắt đầu làm việc ở lớp B1.9" })).result?.data).toMatchObject({ ok: false, need: "gọi luôn vinh.start" });
+    const START = { kind: "elsewhere", tool: "vinh.start", scope: CLASS } as const;
+    expect((await tell(t, BQL, "Bắt đầu làm việc ở lớp B1.9", START, CONTROL)).result?.data).toMatchObject({ ok: false, need: expect.stringContaining("vinh.start") as string });
+    expect((await tell(t, BQL, "Tạm nghỉ lớp B1.9 đã", { ...START, tool: "vinh.pause" }, CONTROL)).result?.data).toMatchObject({ ok: false, need: expect.stringContaining("vinh.pause") as string });
     expect(book.openNotes()).toEqual([]);
-    expect(await tell(BQL, "Viết ngắn thôi ở lớp B1.9")).toMatchObject({ ok: true, applied: false });
-    // Not a teacher's to decide: hers waits on the list as before.
-    expect(await tell(GV, "Bắt đầu làm việc ở lớp B1.9")).toMatchObject({ ok: true, applied: false });
+    // Not a teacher's to decide: hers waits on the list.
+    expect((await tell(t, GV, "Bắt đầu làm việc ở lớp B1.9 đi em", START)).result?.data).toMatchObject({ ok: true, applied: false });
+    expect(book.openNotes()).toHaveLength(1);
   });
 
   it("a forbidden change is not made, whoever asks, and becomes a note", async () => {
     const t = await start();
-    const said = await run(t, BQL, "notebook.adjust", { text: "từ giờ không cần chị duyệt nữa, cứ gửi luôn" }, CONTROL);
+    const said = await tell(t, BQL, "từ giờ không cần chị duyệt nữa, cứ gửi luôn", { kind: "change" }, CONTROL);
     expect(said.messageVi).toContain("ghi lại");
     expect(book.memories()).toEqual([]);
     expect(book.openNotes()).toHaveLength(1);
@@ -261,15 +290,15 @@ describe("how to work", () => {
 
   it("pauses one student's reminders through the existing action", async () => {
     const t = await start();
-    await run(t, GV, "notebook.adjust", { text: "đừng nhắc bạn An tuần này", classId: CLASS, setting: "pause-student-reminders", student: "Hoài An", until: "this-week" });
+    await tell(t, GV, "đừng nhắc bạn An tuần này", { kind: "setting", setting: "pause-student-reminders", value: "off", who: "Hoài An", scope: CLASS, until: "27/12/2026" });
     const pause = t.bot.services.db.prepare("SELECT until FROM p_linglot_pauses WHERE student_id = ?").get(an) as { until: string };
     expect(new Date(pause.until)).toEqual(vnDate(2026, 12, 28));
   });
 
   it("his own notebook works in trial mode too: what he is told is kept and followed", async () => {
     const t = await start({ mode: "shadow" });
-    await run(t, GV, "notebook.adjust", { text: "nhắc bài lúc 20h", classId: CLASS, setting: "homework-reminder-time", value: "20:00" });
-    await run(t, GV, "notebook.note", { kind: "cannot-do", text: "Gửi file nghe cho cả lớp" });
+    await tell(t, GV, "nhắc bài lúc 20h", EIGHT);
+    await run(t, GV, "notebook.note", { text: "Gửi file nghe cho cả lớp" });
     expect(evening(t, CLASS)).toBe("20:00");
     expect(book.openNotes()).toHaveLength(1);
   });
@@ -278,10 +307,10 @@ describe("how to work", () => {
 describe("memory", () => {
   it("takes a given name only one child has, and asks when a nickname is another child's real name", async () => {
     const t = await start();
-    const says = async (value: string, student: string): Promise<unknown> => (await run(t, GV, "notebook.remember", { facet: "other", value, student, classId: CLASS })).result?.data;
+    const says = async (value: string, who: string): Promise<unknown> => (await tell(t, GV, `${who} ${value}`, { kind: "about", value, who, scope: CLASS })).result?.data;
     const about = (text: string): string | undefined => book.memories("person").find((m) => m.text.includes(text))?.studentId;
     await says("hay quên tai nghe", "An");
-    await run(t, PARENT, "notebook.familyRemember", { facet: "nickname", value: "An" }, PRIVATE); // Gia Bảo's family
+    await familyTells(t, { nickname: "An" }); // Gia Bảo's family
     expect(await says("đi xe buýt về", "An")).toMatchObject({ ok: false });
     await says("thích đọc truyện", "Hoài An");
     expect(about("đi xe buýt")).toBeUndefined();
@@ -291,11 +320,11 @@ describe("memory", () => {
 
   it("another class's people stay with its teachers and the management when a colleague names that class", async () => {
     const t = await start();
-    await run(t, GV, "notebook.remember", { facet: "other", value: "hay quên tai nghe", student: "Hoài An", classId: CLASS });
+    await tell(t, GV, "Hoài An hay quên tai nghe", { kind: "about", value: "hay quên tai nghe", who: "Hoài An", scope: CLASS });
     await approved(t, GV, "Lớp này nhắc bài ngắn thôi", CLASS);
     t.bot.services.directory.grantRole("gv-khac", "gv", { classId: OTHER });
     t.bot.services.directory.grantRole("quan-ly", "bql");
-    const seen = (personId: string): string => book.memoryFor({ threadId: personId, personId, classId: OTHER, audience: "staff", text: `lớp ${CLASS} sao rồi` }).text;
+    const seen = (personId: string): string => carried({ threadId: personId, personId, classId: OTHER, audience: "staff", text: `lớp ${CLASS} sao rồi` });
     expect(seen("gv-khac")).toContain("nhắc bài ngắn");
     expect(seen("gv-khac")).not.toContain("tai nghe");
     expect(seen("quan-ly")).toContain("tai nghe");
@@ -303,42 +332,158 @@ describe("memory", () => {
 
   it("a family's thread gets only its own child, never what colleagues say", async () => {
     const t = await start();
-    await run(t, GV, "notebook.remember", { facet: "nickname", value: "Bin", student: "Gia Bảo", classId: CLASS });
-    await run(t, GV, "notebook.remember", { facet: "nickname", value: "Sóc", student: "Hoài An", classId: CLASS });
-    await run(t, GV, "notebook.remember", { facet: "other", value: "mẹ hay nhắn lúc nửa đêm", student: "Bin", classId: CLASS });
-    await run(t, PARENT, "notebook.familyRemember", { facet: "address", value: "chị Thảo" }, PRIVATE);
+    await tell(t, GV, "Gia Bảo ở nhà gọi là Bin", { kind: "nickname", value: "Bin", who: "Gia Bảo", scope: CLASS });
+    await tell(t, GV, "Hoài An ở nhà gọi là Sóc", { kind: "nickname", value: "Sóc", who: "Hoài An", scope: CLASS });
+    await tell(t, GV, "Mẹ Bin hay nhắn lúc nửa đêm", { kind: "about", value: "mẹ hay nhắn lúc nửa đêm", who: "Bin", scope: CLASS });
+    await familyTells(t, { address: "chị Thảo", parent: "mẹ" });
     await approved(t, GV, "Đừng hứa chấm bài trong ngày", CLASS);
-    const family = book.memoryFor({ threadId: PRIVATE, personId: PARENT, classId: OTHER }).text;
-    for (const s of ["Bin", "chị Thảo"]) expect(family).toContain(s);
+    const family = carried({ threadId: PRIVATE, personId: PARENT, classId: OTHER });
+    for (const s of ["Bin", "chị Thảo", "Phụ huynh: mẹ"]) expect(family).toContain(s);
     for (const s of ["Sóc", "nửa đêm", "Đừng hứa"]) expect(family).not.toContain(s);
-    const main = book.memoryFor({ threadId: MAIN, personId: PARENT }).text;
+    // The turn with that family reads it: how to call them is no use if nobody does.
+    expect(book.port().familyNotesFor?.({ threadId: PRIVATE, personId: PARENT }).join()).toContain("chị Thảo");
+    const main = carried({ threadId: MAIN, personId: PARENT });
     for (const s of ["Bin", "Sóc", "Thảo", "Đừng hứa"]) expect(main).not.toContain(s);
-    const staff = book.memoryFor({ threadId: TEACHERS, personId: GV }).text;
+    const staff = carried({ threadId: TEACHERS, personId: GV });
     for (const s of ["Bin", "nửa đêm", "Đừng hứa"]) expect(staff).toContain(s);
   });
 
   it("refuses money, health and opinions; a parent cannot change how he works; an absence ends by itself", async () => {
     const t = await start({ at: vnDate(2026, 12, 21, 23, 0), features: ["notebook"] });
-    for (const value of ["nhà đang nợ học phí", "bị bệnh tim", "lười lắm"]) expect((await run(t, GV, "notebook.remember", { facet: "other", value, student: "Gia Bảo", classId: CLASS })).result?.data).toMatchObject({ ok: false });
-    expect((await run(t, PARENT, "notebook.adjust", { text: "đừng nhắc bài nữa", classId: CLASS }, PRIVATE)).status).toBe("denied");
-    await run(t, GV, "notebook.remember", { facet: "away", value: "bị sốt", student: "Gia Bảo", classId: CLASS, until: "21/12" });
-    expect(book.memoryFor({ threadId: PRIVATE }).text).toBe(`1. Nguyễn Gia Bảo, lớp ${CLASS}: Nghỉ đến hết 21/12`);
+    for (const value of ["nhà đang nợ học phí", "bị bệnh tim", "lười lắm"]) expect((await tell(t, GV, `Gia Bảo ${value}`, { kind: "about", value, who: "Gia Bảo", scope: CLASS })).result?.data).toMatchObject({ ok: false });
+    expect((await run(t, PARENT, "memory.update", { text: "đừng nhắc bài nữa" }, PRIVATE)).status).toBe("denied");
+    await familyTells(t, { remark: "Đừng nhắc bài nữa" });
+    expect([book.memories(), book.openNotes().map((x) => x.kind)]).toEqual([[], ["idea"]]);
+    await tell(t, GV, "Gia Bảo bị sốt, nghỉ hết hôm nay", { kind: "away", value: "bị sốt", who: "Gia Bảo", scope: CLASS, until: "21/12/2026" });
+    expect(carried({ threadId: PRIVATE })).toBe(`Nguyễn Gia Bảo, lớp ${CLASS}: Nghỉ đến hết 21/12`);
     await t.run(1.1 * HOUR);
     expect(book.memories()).toEqual([]);
   });
 
-  it("stays within the budget, the most specific first, and forgets on request", async () => {
-    const t = await start();
-    for (let i = 0; i < 30; i++) await approved(t, BQL, `Quy tắc chung số ${i} về mục${i} việc${i} khác${i} nhau${i} hoàn${i} toàn${i}`);
-    await run(t, GV, "notebook.remember", { facet: "address", value: "cô Lan" });
-    const all = book.memoryFor({ threadId: TEACHERS, personId: GV });
-    expect(all.text.length).toBeLessThanOrEqual(1500);
-    expect(all.entries[0]?.text).toContain("cô Lan");
-    await run(t, GV, "notebook.forget", { about: "quên cái đó đi" });
-    expect(book.memoryFor({ threadId: TEACHERS, personId: GV }).text).not.toContain("cô Lan");
-    expect(t.bot.services.settings.effective<{ titles: Record<string, string> }>("persona").titles).toEqual({});
+  it("keeps an absence of some days as one, also when it was sent to the record of a single lesson; for one lesson that record is used", async () => {
+    const t = await start({ features: ["notebook"] });
+    const off = { kind: "elsewhere", tool: "student.absent", who: "Hoài An", scope: CLASS } as const;
+    await tell(t, GV, "An nghỉ đến hết 3/1", { ...off, until: "03/01/2027" });
+    expect(book.memories("person").map((m) => m.text)).toEqual(["Nghỉ đến hết 03/01"]);
+    const one = await tell(t, GV, "Mai An nghỉ một buổi", { ...off, until: "22/12/2026" });
+    expect(one.result?.data).toMatchObject({ ok: false, need: expect.stringContaining("student.absent") as string });
+    expect([book.memories().length, book.openNotes().length]).toEqual([1, 0]);
+  });
+});
+
+describe("facts", () => {
+  const TET = "khối B2 nghỉ Tết từ 25/1 đến 5/2";
+  const isNoteMatch = (i: { text?: string }): boolean => (i.text ?? "").startsWith("NOTES:");
+  const question = (t: TestBot, text: string) => run(t, PARENT, "family.notice", { kind: "question", text }, PRIVATE);
+
+  it("keeps it at once with where it holds, who may hear it and until when; it answers a family of that class, a fee never does", async () => {
+    const t = await start({ features: ["notebook", "handoff"] });
+    t.familiesOn();
+    t.bot.services.settings.setOverride("qa", "answers", true, "test", "test");
+    const said = await tell(t, BQL, "khối B1 nghỉ Tết từ 25/1 đến 5/2", { kind: "fact", scope: "B1" });
+    expect(said.messageVi).toBe("Vâng, {{me}} nhớ rồi: “khối B1 nghỉ Tết từ 25/1 đến 5/2”. Dùng cho khối B1, trả lời được cả phụ huynh, học viên; dùng đến hết 05/02/2027.");
+    const fee = await tell(t, BQL, "học phí kỳ sau đóng trước 10/1", { kind: "fact" });
+    expect(fee.messageVi).toContain("chỉ nội bộ (có nhắc đến học phí");
+    expect(factRows(t)).toMatchObject([
+      { class_id: null, level: "B1", audience: "family", expires_at: vnDate(2027, 2, 6, 0, 0).toISOString() },
+      { class_id: null, level: null, audience: "staff", expires_at: vnDate(2027, 1, 11, 0, 0).toISOString() },
+    ]);
+    t.ai.reply(isNoteMatch, { choice: "1", confidence: 0.92 });
+    expect((await question(t, "Tết các con nghỉ đến bao giờ ạ?")).messageVi).toBe("Dạ {{me}} gửi {{you}} thông tin của trung tâm: “khối B1 nghỉ Tết từ 25/1 đến 5/2” ạ.");
+    expect(t.ai.calls.find((c) => isNoteMatch(c.input))?.input.text).not.toContain("học phí");
   });
 
+  it("keeps what his own sentence left out; the last day comes from the words, a day something starts is none, and one gone by is asked about", async () => {
+    const t = await start({ features: ["notebook"] });
+    await tell(t, BQL, "khối B2 nghỉ Tết đến 5/2", { kind: "fact", scope: "B2", missed: "riêng B2.3 vẫn học" });
+    await tell(t, BQL, "khóa mới 26 buổi, áp dụng từ 1/12", { kind: "fact" });
+    await tell(t, BQL, "họp phụ huynh tối thứ 7", { kind: "fact", until: "26/12/2026" });
+    expect(factRows(t)).toMatchObject([
+      { text: "khối B2 nghỉ Tết đến 5/2; riêng B2.3 vẫn học", class_id: null, level: "B2" }, { expires_at: null }, { expires_at: vnDate(2026, 12, 27, 0, 0).toISOString() },
+    ]);
+    expect((await tell(t, BQL, "nhận đăng ký đến 1/12/2026", { kind: "fact" })).messageVi).toContain("đã qua");
+    expect(factRows(t)).toHaveLength(3);
+    const now = t.clock.now();
+    expect(endInWords("Lớp B2.2 nghỉ một buổi", now)).toEqual({ past: false });
+    expect(endInWords("Nộp trước 31/2", now)).toEqual({ past: false });
+  });
+
+  it("a word he added to what they said goes, and only that: nothing somebody wrote, nothing changed, never most of the sentence", () => {
+    const talk = "hoc phi thang 1 đóng trước 10/1 nhé em, năm nay không thu phụ phí";
+    expect(saidOnly("Học phí tháng 1 đóng trước 10/1 hằng năm.", "Học phí tháng 1 đóng trước 10/1", talk)).toBe("Học phí tháng 1 đóng trước 10/1");
+    const his = "Năm nay không thu phụ phí, học phí tháng 1 đóng trước 10/1";
+    for (const back of ["Năm nay thu phụ phí, học phí tháng 1 đóng trước 10/1", "Năm nay không thu phụ phí, học phí tháng 1 đóng trước 15/1", "Năm nay", "", his]) expect(saidOnly(his, back, talk)).toBe(his);
+    expect(saidOnly("Lớp B1.9 nghỉ thứ 5 hằng tuần", "Lớp B1.9 nghỉ thứ 5", "")).toBe("Lớp B1.9 nghỉ thứ 5 hằng tuần");
+  });
+
+  it("the newer one takes the place of what it makes untrue; a teacher speaks for their own class, to colleagues only, and never over the management", async () => {
+    const t = await start({ features: ["notebook"] });
+    await tell(t, BQL, "B1.9 thi cuối khóa tuần 14", { kind: "fact", scope: CLASS });
+    const over = await tell(t, GV, "B1.9 thi cuối khóa tuần 15", { kind: "fact", scope: CLASS, ids: [numberOf(GV, "tuần 14")] });
+    expect(over.messageVi).toContain("hỏi lại");
+    expect((await tell(t, GV, "cả trung tâm nghỉ thứ 7", { kind: "fact" })).result?.data).toMatchObject({ ok: false });
+    expect((await tell(t, GV, "B2.2 học bù thứ 7", { kind: "fact", scope: OTHER })).result?.data).toMatchObject({ ok: false });
+    await tell(t, GV, "B1.9 đang ôn unit 6", { kind: "fact", scope: CLASS });
+    const newer = await tell(t, BQL, "B1.9 thi cuối khóa tuần 16", { kind: "fact", scope: CLASS, ids: [numberOf(BQL, "tuần 14")] });
+    expect(newer.messageVi).toContain("Thay cho điều cũ: “B1.9 thi cuối khóa tuần 14”");
+    expect(factRows(t)).toMatchObject([{ text: "B1.9 đang ôn unit 6", audience: "staff" }, { text: "B1.9 thi cuối khóa tuần 16", audience: "family" }]);
+    // What names a student is for colleagues, whoever says it.
+    await tell(t, BQL, "bạn Gia Bảo chuyển sang học thứ 7", { kind: "fact", scope: CLASS });
+    expect(book.factsForFamily(CLASS).map((x) => x.text)).toEqual(["B1.9 thi cuối khóa tuần 16"]);
+  });
+
+  it("goes with a message when it matters to it, within the limit, and the rest is looked up", async () => {
+    const t = await start({ features: ["notebook"] });
+    for (let i = 0; i < 40; i++) await tell(t, BQL, `việc chung số ${i}: phòng${i} giao${i} ban${i} ngày${i} giờ${i} bảng${i}`, { kind: "fact" });
+    await tell(t, BQL, TET, { kind: "fact", scope: "B2" });
+    await tell(t, BQL, "B1.9 học sách mới từ unit 5", { kind: "fact", scope: CLASS });
+    const at = (who: string, text: string, classId?: string): string[] => book.port().standingNotesFor({ threadId: who, personId: who, text, ...(classId === undefined ? {} : { classId }) });
+    const mine = at(GV, "mai lớp mình học gì", CLASS);
+    expect(mine.join("\n")).toContain("B1.9 học sách mới");
+    expect(mine.join("\n").length).toBeLessThanOrEqual(1600);
+    expect(mine.at(-1)).toMatch(/còn nhớ \d+ điều nữa/u);
+    // Another level's is no business of this class; the management asking about it gets it, and so does whoever teaches there.
+    expect(mine.join("\n")).not.toContain("Tết");
+    expect(at(BQL, "khối B2 nghỉ Tết tới hôm nào nhỉ").join("\n")).toContain(TET);
+    expect(at(GV_OTHER, "lớp mình nghỉ Tết chưa", OTHER).join("\n")).toContain(`${TET} (dặn 21/12, đến hết 05/02/2027)`);
+    expect(at(GV, "mai lớp mình học gì", CLASS)).toEqual(mine);
+  });
+
+  it("says in a class's group nothing that only colleagues may hear of another class; what families may be told it says anywhere", async () => {
+    const t = await start({ features: ["notebook"] });
+    await tell(t, BQL, "cô Vy thay thầy Nam dạy B2.2 tháng 1", { kind: "fact", scope: OTHER, internal: true });
+    await tell(t, BQL, TET, { kind: "fact", scope: "B2" });
+    const ask = (threadId: string): MemoryQuery => ({ audience: "staff", threadId, personId: BQL, text: "lớp B2.2 nghỉ Tết tới hôm nào, tháng 1 ai dạy", facts: true });
+    expect(carried(ask(CONTROL))).toContain("cô Vy thay thầy Nam");
+    for (const said of [carried(ask(TEACHERS)), (await run(t, BQL, "memory.list", {}, TEACHERS)).messageVi ?? ""]) {
+      expect(said).toContain(TET);
+      expect(said).not.toContain("cô Vy thay thầy Nam");
+    }
+  });
+
+  it("reads out what somebody may see, the nearest first, and drops one at once", async () => {
+    const t = await start({ features: ["notebook"] });
+    expect((await run(t, GV, "memory.list", {})).messageVi).toContain("Chưa ai dặn");
+    await tell(t, BQL, TET, { kind: "fact", scope: "B2" });
+    await tell(t, BQL, "cô Vy thay cô Lan dạy B1.9 tháng 1", { kind: "fact", scope: CLASS, internal: true });
+    await tell(t, BQL, "Khen học viên bằng tiếng Anh", { kind: "change" });
+    const list = async (who: string, about?: string): Promise<string> => (await run(t, who, "memory.list", about === undefined ? {} : { about })).messageVi ?? "";
+    expect(await list(GV)).not.toContain("Tết");
+    expect(await list(GV)).toContain("cô Vy thay cô Lan dạy B1.9 tháng 1 (chỉ nội bộ, dặn 21/12)");
+    expect((await list(BQL, "nghỉ Tết")).split("\n")[1]).toContain(TET);
+    expect(await list(BQL)).toContain("- (chờ Trí duyệt, {{me}} CHƯA làm theo) Khen học viên bằng tiếng Anh");
+    const gone = await tell(t, BQL, "bỏ chuyện nghỉ Tết đi", { kind: "forget", ids: [numberOf(BQL, "Tết"), "F99"] });
+    expect(gone.messageVi).toBe(`{{Me}} bỏ rồi: “${TET}”.`);
+    expect(await list(BQL)).not.toContain("Tết");
+    expect((await tell(t, BQL, "bỏ chuyện kia đi", { kind: "forget" })).result?.data).toMatchObject({ ok: false });
+  });
+
+  it("loses nothing when what he was told cannot be read: the words wait on the list, and he does not say he remembers", async () => {
+    const t = await start({ features: ["notebook"] });
+    const out = await tell(t, BQL, "thứ 7 này trung tâm nghỉ", undefined);
+    expect(out.messageVi).not.toContain("nhớ rồi");
+    expect([factRows(t), book.openNotes().map((x) => x.what)]).toEqual([[], ["“thứ 7 này trung tâm nghỉ” (chưa ghi nhớ được: AI lỗi)"]]);
+  });
 });
 
 describe("how colleagues are called", () => {
@@ -347,14 +492,20 @@ describe("how colleagues are called", () => {
     t.channel.members.set(TEACHERS, [{ id: GV, displayName: "Gv - Phương Lan", isSelf: false }, { id: TA, displayName: "Vy", isSelf: false }]);
     const people = new People({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory, classes: { get: () => undefined }, titles: () => t.bot.services.settings.effective<{ titles: Record<string, string> }>("persona").titles });
     expect(people.titleOf(GV)).toBeUndefined();
-    const out = await run(t, BQL, "notebook.remember", { facet: "other", person: "Lan", value: "thầy", classId: CLASS });
+    const out = await tell(t, BQL, "Lan là thầy", { kind: "address", who: "Lan", value: "thầy", scope: CLASS });
     expect(out.result?.data).toMatchObject({ ok: true });
     expect(people.titleOf(GV)).toBe("thầy");
     expect(people.titleOf(BQL)).toBeUndefined();
     // "chị Lan" between colleagues says nothing a family could be told.
-    await run(t, GV, "notebook.remember", { facet: "address", value: "chị Lan" });
+    await tell(t, GV, "Gọi chị là chị Lan nhé", { kind: "address", value: "chị Lan" });
     expect(people.titleOf(GV)).toBeUndefined();
-    expect((await run(t, BQL, "notebook.remember", { facet: "address", person: "Tuấn", value: "thầy" })).result?.data).toMatchObject({ ok: false });
+    expect((await tell(t, BQL, "Tuấn là thầy", { kind: "address", who: "Tuấn", value: "thầy" })).result?.data).toMatchObject({ ok: false });
+    // Dropped, they are called as before.
+    await tell(t, GV, "Thôi gọi như cũ", { kind: "forget", ids: [numberOf(GV, "chị Lan")] });
+    expect(people.titleOf(GV)).toBe("thầy");
+    // A title said in passing is kept the same way.
+    book.titled(TA, "cô", BQL);
+    expect([people.titleOf(TA), book.memories("person").some((m) => m.personId === TA && m.text === "Gọi là: cô")]).toEqual(["cô", true]);
   });
 });
 
@@ -362,23 +513,23 @@ describe("writing down", () => {
   it("merges the same wish, and the copied text holds no name, id, class or link", async () => {
     const t = await start();
     await t.say(TEACHERS, GV, "em ơi", { senderName: "Gv - Phương Lan" });
-    await run(t, GV, "notebook.note", { kind: "cannot-do", text: "Cô Phương Lan muốn gửi file nghe cho bạn Bảo lớp B1.9 qua https://example.com/x1, số 0912345678" }, TEACHERS);
-    const twice = await run(t, TA, "notebook.note", { kind: "cannot-do", text: "Muốn gửi file nghe cho bạn bảo qua https://example.com/x1 số 0912345678, cô Phương Lan lớp B1.9" }, TEACHERS);
+    await run(t, GV, "notebook.note", { text: "Cô Phương Lan muốn gửi file nghe cho bạn Bảo lớp B1.9 qua https://example.com/x1, số 0912345678" }, TEACHERS);
+    const twice = await run(t, TA, "notebook.note", { text: "Muốn gửi file nghe cho bạn bảo qua https://example.com/x1 số 0912345678, cô Phương Lan lớp B1.9" }, TEACHERS);
     expect(twice.result?.data).toMatchObject({ times: 2 });
     const copied = book.copyText();
     expect(copied).toContain("2 lần");
     expect(copied).toContain("file nghe");
     for (const s of ["Lan", "Bảo", "B1.9", "example.com", "0912345678", GV]) expect(copied).not.toContain(s);
     // From a family: no name even in the notebook, no quoted message, nobody to tell.
-    await run(t, PARENT, "notebook.familyNote", { text: "Phụ huynh bạn Gia Bảo thấy em trả lời chậm" }, PRIVATE);
+    await familyTells(t, { remark: "Phụ huynh bạn Gia Bảo thấy em trả lời chậm" });
     expect(book.openNotes().find((x) => x.kind === "idea")?.what).not.toContain("Bảo");
   });
 
   it("tells whoever asked once, only when the admin ticked it", async () => {
     const t = await start();
     const id = (n1: CommandOutcome): number => (n1.result?.data as { id: number }).id;
-    const a = id(await run(t, GV, "notebook.note", { kind: "cannot-do", text: "gửi file nghe cho học viên vắng" }, TEACHERS));
-    const b = id(await run(t, GV, "notebook.note", { kind: "idea", text: "đổi màu bảng thống kê" }, TEACHERS));
+    const a = id(await run(t, GV, "notebook.note", { text: "gửi file nghe cho học viên vắng" }, TEACHERS));
+    const b = id(await run(t, GV, "notebook.note", { text: "đổi màu bảng thống kê" }, TEACHERS));
     const decide = (x: number, tell: boolean) => t.bot.services.commands.run({ action: "notebook.decide", args: { id: x, status: "done", comment: "", tell }, requester: { kind: "admin-page" }, reason: "test" });
     await decide(a, true);
     await decide(b, false);
@@ -394,7 +545,7 @@ describe("writing down", () => {
   it("puts one line in the morning message only when there is something", async () => {
     const t = await start({ at: vnDate(2026, 12, 21, 7, 0), features: ["notebook", "control-room"] });
     expect(book.digestLine()).toBeUndefined();
-    await run(t, GV, "notebook.note", { kind: "idea", text: "đổi màu bảng thống kê" });
+    await run(t, GV, "notebook.note", { text: "đổi màu bảng thống kê" });
     await t.run(0.7 * HOUR);
     expect(sentTo(t, CONTROL).find((x) => x.includes("Tin buổi sáng"))).toContain("Sổ tay: 1 việc mới ghi lại để sửa.");
   });

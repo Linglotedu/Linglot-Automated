@@ -319,8 +319,9 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const sheetModeOf = (f: string, classId?: string): Mode =>
     f !== "weekly-stats" ? modeOf(f, classId) : platform.modes.get(f) === "off" || !platform.settings.effective<{ writeOwnTab: boolean }>(f, classId).writeOwnTab ? "off" : modeOf("submissions", classId);
   const startDeps = { modes: platform.modes, settings: platform.settings, directory: platform.directory, withdraw: (features: string[], threads?: string[]) => platform.outbox.cancelFeatures(features, "paused: back to drafts", threads) };
+  const notes = new NoteStore({ db: platform.db, clock: platform.clock, emit });
   const notebook = new Notebook({
-    db: platform.db, clock: platform.clock, directory: platform.directory, settings: platform.settings, classes, calendar, students, families, people, pinned: platform.pinned,
+    db: platform.db, clock: platform.clock, directory: platform.directory, settings: platform.settings, classes, calendar, students, families, people, notes, pinned: platform.pinned,
     mode: () => platform.modes.get("notebook"), run: (cmd) => platform.commands.run(cmd), emit, log: platform.log,
   });
   return {
@@ -339,7 +340,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     flags: new FlagStore({ db: platform.db, clock: platform.clock, emit }),
     attendance: new Attendance({ db: platform.db, clock: platform.clock, calendar, students, notices }),
     lapseDecisions: new LapseDecisions({ db: platform.db, clock: platform.clock, emit }),
-    notes: new NoteStore({ db: platform.db, clock: platform.clock, emit }),
+    notes,
     tests: new TestCycles({ db: platform.db, clock: platform.clock, classes, calendar, scores, students }),
     keys: new AnswerKeyStore({ db: platform.db, clock: platform.clock, emit }),
     solved: new SolvedKeys({ db: platform.db, clock: platform.clock, emit }),

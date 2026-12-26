@@ -13,7 +13,6 @@ import { grading } from "../features/grading/index.js";
 import { handoff } from "../features/handoff/index.js";
 import { groupRegistry, REGISTRY_DEFAULTS, registrySheets, type RegistrySettings } from "../features/group-registry/index.js";
 import { reminders } from "../features/reminders/index.js";
-import { knowledgeNotes } from "../features/knowledge-notes/index.js";
 import { lateStudents } from "../features/late-students/index.js";
 import { zoomAttendance } from "../features/zoom-attendance/index.js";
 import { makeUp } from "../features/make-up/index.js";
@@ -112,7 +111,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     services: (platform) => buildServices(platform, o, (classes) => registrySheets(platform.settings, classes)),
     // classes-timetable stays last: its free-form catch-all (a class code and timetable words) is the pack's last rule, and
     // the core takes the first rule that matches in this order. A new feature goes before it.
-    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, lateStudents, zoomAttendance, submissions, scoresCapture, nudges, fridayProgress, weeklyStats, resultsImport, answerKeys, grading, handMarked, riskFlags, testCycles, makeUp, lapsesLedger, knowledgeNotes, notebook, monthlyReport, handoff, familyQa, classInsight, classesTimetable],
+    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, lateStudents, zoomAttendance, submissions, scoresCapture, nudges, fridayProgress, weeklyStats, resultsImport, answerKeys, grading, handMarked, riskFlags, testCycles, makeUp, lapsesLedger, notebook, monthlyReport, handoff, familyQa, classInsight, classesTimetable],
     events: [...LINGLOT_EVENTS],
     // A chuyên môn granted a level ("B2") acts on its classes ("B2.2") under a plain role:chuyen_mon rule.
     classScopes: (classId) => {

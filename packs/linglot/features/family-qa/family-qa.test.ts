@@ -153,7 +153,7 @@ describe("child.open: the record of the family's own child, open before he answe
     notes.add({ text: "Khối B1 nghỉ Tết từ 1/2 đến 8/2", scope: { level: "B1" }, audience: "family", by: "bql-co-ha" });
     notes.add({ text: "Khối B2 nghỉ Tết từ 25/1 đến 5/2", scope: { level: "B2" }, audience: "family", by: "bql-co-ha" });
     notes.add({ text: "Học phí kỳ sau đóng trước 10/1", scope: {}, audience: "family", by: "bql-co-ha" });
-    expect((await ask(t, "child.open", PARENT_HIEN, PG_HIEN)).result?.data).toMatchObject({ centreSays: ["Khối B2 nghỉ Tết từ 25/1 đến 5/2"] });
+    expect((await ask(t, "child.open", PARENT_HIEN, PG_HIEN)).result?.data).toMatchObject({ centreSays: [expect.stringMatching(/^Khối B2 nghỉ Tết từ 25\/1 đến 5\/2 \(báo \d+\/\d+\)$/u)] });
   });
 });
 

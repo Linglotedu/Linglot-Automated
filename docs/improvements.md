@@ -10,7 +10,6 @@ The figures come from the live bot, 19 to 24/12/2026: one class, much of it test
 | [A record of every turn](#a-record-of-every-turn) | A wrong answer can be explained |
 | [Real conversations decide what is installed](#real-conversations-decide-what-is-installed) | He does not get worse overnight |
 | [He says only what he did](#he-says-only-what-he-did) | "Em ghi rồi" is true |
-| [One place for what he is told](#one-place-for-what-he-is-told) | What he is told is kept, and in the right place |
 | [An alarm from outside](#an-alarm-from-outside) | Tri hears when Vinh is down |
 | [Fewer features](#fewer-features) | Less that can go wrong |
 
@@ -55,18 +54,6 @@ stays.
 **Evidence.** Having to state a status before answering cut made-up answers from 14% to under 1% in
 [a test with 1,024 tool questions](https://neurips.cc/virtual/2026/179495). **Risk:** there the tools had failed, here they were
 never called, so it is tried on the real conversations first.
-
-## One place for what he is told
-
-**Now.** Memories, the problem list, knowledge notes, titles, staff names and settings each hold a part, behind 21 tools. Three of
-them (`notebook.adjust`, `notebook.learn`, `notebook.note`) mostly write to the same list, and he has to choose.
-
-**Change, in steps.** First what he is told about the centre and its classes also reaches him when a colleague asks (today only a family's
-question does), and stands on the page Sổ tay with a button to drop it. Then the same invented sentences are tried on today's tools and on one
-tool to note, one to look up and one to forget. The tools become fewer only if he picks at least as well; the data stays where it is.
-
-**Risk:** the cheap model leaves optional arguments out or sets them wrongly, so one tool with many arguments may do worse than several
-with a clear name. That is what the trial is for.
 
 ## An alarm from outside
 

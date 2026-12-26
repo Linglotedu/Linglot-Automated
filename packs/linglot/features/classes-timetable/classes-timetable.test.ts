@@ -169,6 +169,17 @@ describe("classes-timetable: a new timetable, on the management's word", () => {
     expect(previews[0]).toContain("Thứ 2 28/12/2026");
   });
 
+  it("told what the timetable says already, he changes nothing and says so; the hour and the length count when they are named", async () => {
+    const t = await start();
+    const rows = slotRows();
+    const say = (nonce: string, text: string, days?: string[]): Promise<string> => direct(t, BQL, { nonce, op: "slots", classId: "B2.2", text, ...(days ? { days } : {}) });
+    expect(await say("a", "B2.2 học thứ 2 với thứ 4 mà em")).toContain("vẫn ghi đúng như vậy ạ: Thứ 2 18:00 (90 phút), Thứ 4 18:00 (90 phút)");
+    expect(await say("b", "B2.2 học 18h thứ 2, 4 nhé", ["thứ 2 18h", "thứ 4 18h"])).toContain("KHÔNG có gì vừa đổi");
+    expect(slotRows()).toEqual(rows);
+    expect(await say("c", "B2.2 học 18h thứ 2, 4, mỗi buổi 105 phút", ["thứ 2 18h", "thứ 4 18h"])).toContain("Lịch mới: Thứ 2 18:00 (105 phút), Thứ 4 18:00 (105 phút)");
+    expect(slotRows()).not.toEqual(rows);
+  });
+
   it("applies the change from next Monday, regenerates the sessions and emits class.changed once; a late “ok” changes nothing", async () => {
     const t = await start();
     const seen = changedEvents(t);

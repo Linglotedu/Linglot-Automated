@@ -1,1 +1,0 @@
-Vâng, {{me}} nhớ rồi: “{{text}}”. {{Me}} dùng cho {{scope}}, {{audience}}; {{until}}. Cần đổi hay bỏ thì {{you}} bảo {{me}} (điều số {{id}}).

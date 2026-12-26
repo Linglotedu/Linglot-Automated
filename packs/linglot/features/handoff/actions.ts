@@ -12,6 +12,8 @@ import { audienceFor } from "../../src/domain/notes.js";
 import { saysSick } from "../../src/domain/notices.js";
 import { readDate } from "../../src/domain/when.js";
 import { findStudent } from "../../src/student-person.js";
+import { KEEP } from "../notebook/memory.js";
+import type { NotebookSettings } from "../notebook/settings.js";
 import { FEATURE_ID, STAFF_ROLES, WHAT, unansweredLines, type Ctx } from "./engine.js";
 import type { HandoffSettings } from "./settings.js";
 
@@ -256,14 +258,10 @@ async function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
 const relayedReply = (ctx: Ctx, out: { where: Bi; at?: Date | undefined }): ActionResult =>
   biMessage(ctx.templates.both("relayed", { where: out.where, later: out.at !== undefined, at: out.at === undefined ? "" : whenOf(out.at) }));
 
-/** The knowledge-notes action that keeps a relayed answer as a note for the class, after the person's "ok". */
-const KEEP_ACTION = "knowledge.keep";
-
 /**
- * After a person's answer to a family's question went out, Vinh asks that person once whether to keep it as a note for the
- * class (knowledge-notes). Only for a question or a watched message whose words were kept, never in
- * trial mode, never when the words are about fees, refunds, staff or complaints, and not while knowledge-notes is off or
- * its setting `offerAfterRelay` is off. The offer is an approval to that person only; nothing is stored before their "ok".
+ * After a person's answer to a family's question went out, Vinh asks that person once whether to keep it for the class (`KEEP`, notebook). Only for
+ * a question or a watched message whose words were kept, never in trial mode, never when the words are about fees, refunds, staff or complaints,
+ * and not while the notebook or its setting `offerAfterRelay` is off. The offer is an approval to that person only; nothing is stored before their "ok".
  */
 async function offerToKeep(ctx: Ctx, actx: ActionCtx, n: number, answerText: string): Promise<void> {
   const who = actx.requester;
@@ -273,23 +271,23 @@ async function offerToKeep(ctx: Ctx, actx: ActionCtx, n: number, answerText: str
   const what = (JSON.parse(row.what_json) as { vi?: string }).vi;
   if (what !== WHAT.question.vi && what !== WHAT.watch.vi) return;
   if (audienceFor(`${row.text} ${answerText}`) === "staff") return;
-  let days = 90;
+  let days: number;
   try {
-    if (ctx.pack.modeOf("knowledge-notes") === "off") return;
-    const s = ctx.pack.settings.effective<{ offerAfterRelay: boolean; keepDays: number }>("knowledge-notes", row.class_id);
+    if (ctx.pack.modeOf("notebook") === "off") return;
+    const s = ctx.pack.settings.effective<NotebookSettings>("notebook", row.class_id);
     if (!s.offerAfterRelay) return;
     days = s.keepDays;
   } catch {
-    // knowledge-notes is not loaded: nothing to offer.
+    // The notebook is not loaded: nothing to offer.
     return;
   }
   await ctx.pack.run({
-    action: KEEP_ACTION,
+    action: KEEP,
     // Whether to keep the answer for other families is asked on its own: the yes that sent the answer is not it.
     ownQuestion: true,
     args: { classId: row.class_id, question: row.text.trim().slice(0, 500), answer: answerText.trim().slice(0, 1500), code: codeOf(n), days, by: who.zaloId, nonce: `keep:${codeOf(n)}` },
     requester: who,
-    reason: `knowledge.keep ${codeOf(n)}`,
+    reason: `${KEEP} ${codeOf(n)}`,
   });
 }
 

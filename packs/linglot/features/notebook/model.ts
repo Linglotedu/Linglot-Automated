@@ -6,6 +6,7 @@ import type { ClassStore } from "../../src/domain/classes.js";
 import type { LinglotEmit } from "../../src/domain/events.js";
 import type { Families } from "../../src/domain/families.js";
 import { readDate } from "../../src/domain/when.js";
+import type { NoteStore } from "../../src/domain/notes.js";
 import type { People } from "../../src/domain/people.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { StudentStore } from "../../src/students.js";
@@ -43,6 +44,8 @@ export type NotebookDeps = {
   students: StudentStore;
   families: Families;
   people: People;
+  /** What is so at the centre and its classes: the facts he is told. */
+  notes: NoteStore;
   pinned: () => Pinned;
   mode: () => Mode;
   run: CommandBus["run"];
@@ -115,9 +118,8 @@ export const toQuestion = (r: QuestionRow): Question => ({
 // --- memories ----------------------------------------------------------------------------------------------------------------
 
 export type MemoryKind = "rule" | "person";
-export const FACETS = ["nickname", "address", "parent", "answers", "dialect", "away", "other"] as const;
 /** What is known of a person. `other`: anything else that helps recognise or talk to them (never shown in a family thread). */
-export type Facet = (typeof FACETS)[number];
+export type Facet = "nickname" | "address" | "parent" | "away" | "other";
 export type Stored = { change: Change; before?: unknown; had: boolean };
 type MemoryValue = { setting?: string; changes?: Stored[]; facet?: Facet; pausedStudent?: { classId: string; name: string }; };
 /** Who said it: the higher one wins. */
@@ -155,14 +157,18 @@ export const toMemory = (r: MemoryRow): Memory => ({
 });
 
 export type MemoryQuery = {
-  /** What the person wrote: classes named in it count, in staff threads. */
+  /** What the person wrote: a class named in it counts, in staff threads, and what shares its words comes first. */
   text?: string;
   threadId?: string;
   personId?: string;
   classId?: string;
   /** Who reads what is written with it, when there is no thread to tell by. Default: a family (the safe side). */
   audience?: "staff" | "family";
+  /** The facts he was told too, not only how to work and who people are. */
+  facts?: boolean;
 };
+/** One line of what he remembers. */
+export type Remembered = { kind: MemoryKind | "fact"; text: string };
 
 /** Said back to the person: what changed, or why nothing did. `silent`: it changes nothing they need to hear about. */
 export type Outcome = { ok: boolean; reply: Bi; id?: number; silent?: boolean; /** Not done, but written down to look at. */ noted?: boolean;

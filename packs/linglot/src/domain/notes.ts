@@ -70,10 +70,10 @@ export class NoteStore {
   }
 
   /**
-   * Stores a note and emits `note.saved`. The audience is forced to `staff` for fees, refunds, staff and complaints; a
-   * class scope wins over a level. An empty text or an end already past is refused.
+   * Stores a note, in place of those it makes untrue (`replaces`), and emits `note.saved`. The audience is forced to `staff` for fees, refunds,
+   * staff and complaints; a class scope wins over a level. An empty text or an end already past is refused.
    */
-  add(n: { text: string; scope: NoteScope; audience: NoteAudience; expiresAt?: Date; by: string }): Note {
+  add(n: { text: string; scope: NoteScope; audience: NoteAudience; expiresAt?: Date | undefined; by: string; replaces?: readonly number[] }): Note {
     const text = n.text.trim();
     if (text === "") throw new RangeError("A note needs text");
     const now = this.clock.now();
@@ -81,11 +81,13 @@ export class NoteStore {
     const audience = audienceFor(text, n.audience);
     const classId = n.scope.classId ?? null;
     const level = classId !== null ? (levelOf(classId) ?? n.scope.level ?? null) : (n.scope.level ?? null);
-    const id = Number(
-      this.db
+    const id = this.db.transaction((): number => {
+      const added = this.db
         .prepare('INSERT INTO p_linglot_notes (text, class_id, level, audience, expires_at, "by", created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(text, classId, level, audience, n.expiresAt?.toISOString() ?? null, n.by, now.toISOString()).lastInsertRowid,
-    );
+        .run(text, classId, level, audience, n.expiresAt?.toISOString() ?? null, n.by, now.toISOString()).lastInsertRowid;
+      for (const old of n.replaces ?? []) this.forget(old, n.by);
+      return Number(added);
+    })();
     this.emit("note.saved", { noteId: id, audience, ...(classId !== null ? { classId } : {}), ...(level !== null ? { level } : {}), by: n.by });
     return this.get(id) as Note;
   }
@@ -113,6 +115,11 @@ export class NoteStore {
       if (n.scope.level !== undefined) return n.scope.level === level;
       return true;
     });
+  }
+
+  /** Corrects the words (the dashboard), and with them who may hear it. False when it is unknown or no longer used. */
+  reword(id: number, text: string, audience: NoteAudience): boolean {
+    return this.db.prepare("UPDATE p_linglot_notes SET text = ?, audience = ? WHERE id = ? AND forgotten_at IS NULL").run(text, audienceFor(text, audience), id).changes > 0;
   }
 
   /** Stops using a note (kept with who and when). False when it is unknown or already forgotten. */

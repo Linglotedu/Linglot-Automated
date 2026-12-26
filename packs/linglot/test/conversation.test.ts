@@ -46,6 +46,9 @@ async function start(settings: Record<string, unknown> = {}): Promise<TestBot> {
 const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
 const count = (t: TestBot, sql: string): number => (t.bot.services.db.prepare(sql).get() as { n: number }).n;
 const down = (name = "Error"): Error => Object.assign(new Error("503 from the provider"), { name });
+/** What the small call makes of a sentence he passes on to `memory.update`. */
+const files = (t: TestBot, told: string, as: Record<string, unknown>): void =>
+  void t.ai.reply((i) => (i.text ?? "").endsWith(`\nTOLD:\n${told}`), { missed: "", told, wrong: false, kind: "", tool: "", setting: "", value: "", left: "", who: "", scope: "", until: "", internal: false, ids: [], ...as });
 
 describe("the conversation loop", () => {
   it("looks a thing up and answers from it in his own words, in one language", async () => {
@@ -61,7 +64,7 @@ describe("the conversation loop", () => {
 
   it("looks through the tools he has not seen before he says he cannot; what none of them does is written down", async () => {
     const t = await start();
-    const note = (text: string) => ({ tools: [{ action: "notebook.note", args: { kind: "cannot-do", text } }] });
+    const note = (text: string) => ({ tools: [{ action: "notebook.note", args: { text } }] });
     t.ai.reply(hears(/xem lai hom nay/), (i: AiInput) => {
       const done = resultsOf(i);
       if (done.some((r) => r.action === "zalo.sent")) return { reply: "Dạ hôm nay em chưa gửi tin nào ạ." };
@@ -168,16 +171,17 @@ describe("the conversation loop", () => {
     const read: string[] = [];
     t.ai.doubts = (x) => read.push(x) > 0 && /em ghi nhận rồi/u.test(x.split("ANSWER:")[1] ?? "");
     const rule = { text: "Bài đã chấm chỉ gửi vào nhóm giáo viên" };
+    files(t, rule.text, { kind: "change" });
     t.ai.reply(hears(/chi gui nhom giao vien/), (i: AiInput) => {
       if (resultsOf(i).length > 0) return { reply: "Dạ em ghi lại để anh Trí duyệt rồi ạ." };
-      return (i.text ?? "").includes("chưa công cụ nào làm") ? { tools: [{ action: "notebook.adjust", args: rule }] } : { reply: "Dạ em ghi nhận rồi ạ!" };
+      return (i.text ?? "").includes("chưa công cụ nào làm") ? { tools: [{ action: "memory.update", args: rule }] } : { reply: "Dạ em ghi nhận rồi ạ!" };
     });
     await t.say(CONTROL, BQL, "Vinh ơi kết quả chỉ gửi nhóm giáo viên thôi nhé");
     await t.flush();
     expect(textsTo(t, CONTROL)).toEqual(["Dạ em ghi lại để anh Trí duyệt rồi ạ."]);
     expect(count(t, "SELECT count(*) AS n FROM f_notebook_notes")).toBe(1);
     // Written down is not done: the second answer is read against what the tool said.
-    expect(read).toEqual([expect.stringMatching(/^KNOWN:\n.+\n\nCHAT:.*RESULTS:\n\(no tool was used\)/su) as string, expect.stringMatching(/RESULTS:\nnotebook\.adjust \(done\): .*không tự đổi/su) as string]);
+    expect(read).toEqual([expect.stringMatching(/^KNOWN:\n.+\n\nCHAT:.*RESULTS:\n\(no tool was used\)/su) as string, expect.stringMatching(/RESULTS:\nmemory\.update \(done\): .*không tự đổi/su) as string]);
 
     // He only looked, and says he did it; asked again, and then for a tool, he still says so: it goes out rather than round in circles.
     t.ai.reply(hears(/nhac cac ban chua/), calls("control.sentToday", {}, "Dạ em ghi nhận rồi, em nhắc rồi ạ."));
@@ -198,11 +202,11 @@ describe("the conversation loop", () => {
 
     // The setting is changed, what they said along with it is not: he may not promise that part.
     t.ai.doubts = (x) => /hôm lớp thi em không nhắc/u.test(x.split("ANSWER:")[1] ?? "");
-    t.ai.reply((i) => (i.text ?? "").startsWith("TOLD:"), { fits: true, left: "trừ hôm lớp thi" });
-    const eight = { text: "Nhắc bài lúc 20h, trừ hôm lớp thi", setting: "homework-reminder-time", value: "20:00" };
+    const eight = { text: "Nhắc bài lúc 20h, trừ hôm lớp thi" };
+    files(t, eight.text, { kind: "setting", setting: "homework-reminder-time", value: "20:00", left: "trừ hôm lớp thi" });
     t.ai.reply(hears(/nhac bai luc 20h/), (i: AiInput) => {
       if ((i.text ?? "").includes("chưa công cụ nào làm")) return { reply: "Dạ được ạ, riêng hôm lớp thi thì em chưa làm được." };
-      return resultsOf(i).length > 0 ? { reply: "Dạ, hôm lớp thi em không nhắc ạ." } : { tools: [{ action: "notebook.adjust", args: eight }] };
+      return resultsOf(i).length > 0 ? { reply: "Dạ, hôm lớp thi em không nhắc ạ." } : { tools: [{ action: "memory.update", args: eight }] };
     });
     await t.say(CONTROL, BQL, "Vinh, từ giờ nhắc bài lúc 20h, trừ hôm lớp thi nhé");
     await t.flush();
@@ -630,7 +634,8 @@ describe("whom a message is for", () => {
 
   it("said to the room: he speaks only when he did or looked up something for it", async () => {
     const t = await start();
-    t.ai.reply(hears(/nghi thu 5/), calls("notebook.adjust", { text: "Tuần sau các lớp nghỉ thứ 5." }, "Em ghi rồi cô, tuần sau các lớp nghỉ thứ 5."));
+    files(t, "Tuần sau các lớp nghỉ thứ 5.", { kind: "fact" });
+    t.ai.reply(hears(/nghi thu 5/), calls("memory.update", { text: "Tuần sau các lớp nghỉ thứ 5." }, "Em ghi rồi cô, tuần sau các lớp nghỉ thứ 5."));
     t.ai.reply(() => true, JOINS);
     await t.say(CONTROL, BQL, "hôm nay mệt quá cả nhà ơi");
     await t.say(CONTROL, BQL2, "con này trả lời chán ghê");
@@ -639,6 +644,18 @@ describe("whom a message is for", () => {
     await t.say(CONTROL, BQL, "tuần sau các lớp nghỉ thứ 5 nhé");
     await t.flush();
     expect(textsTo(t, CONTROL)).toEqual(["Em ghi rồi cô, tuần sau các lớp nghỉ thứ 5."]);
+  });
+
+  it("what he is told is kept without a word he added, and with what they said a message before", async () => {
+    const t = await start();
+    const his = "Học phí tháng 1 đóng trước 10/1 hằng năm, nộp qua cô Mai.";
+    files(t, his, { kind: "fact", internal: true, told: "Học phí tháng 1 đóng trước 10/1, nộp qua cô Mai." });
+    t.ai.reply(hears(/nho giup/), calls("memory.update", { text: his }, "Dạ em nhớ rồi ạ."));
+    t.ai.reply(() => true, JOINS);
+    await t.say(CONTROL, BQL, "học phí tháng 1 nộp qua cô Mai cả nhà nhé");
+    await t.say(CONTROL, BQL, "Vinh nhớ giúp chị, đóng trước 10/1");
+    await t.flush();
+    expect(t.bot.services.db.prepare("SELECT text, audience FROM p_linglot_notes").all()).toEqual([{ text: "Học phí tháng 1 đóng trước 10/1, nộp qua cô Mai", audience: "staff" }]);
   });
 });
 
@@ -655,7 +672,8 @@ describe("the control group", () => {
 
   it("is read whole: an instruction nobody addressed to him reaches him, small talk may stay silent, other groups wait for his name", async () => {
     const t = await start();
-    t.ai.reply((i) => hears(/nghi tet/)(i) && !(i.text ?? "").includes("Nhóm thử"), calls("notebook.adjust", { text: "Tuần sau các lớp nghỉ tết dương lịch thứ 5." }, "Dạ em nhận rồi cô, tuần sau các lớp nghỉ thứ 5."));
+    files(t, "Tuần sau các lớp nghỉ tết dương lịch thứ 5.", { kind: "fact" });
+    t.ai.reply((i) => hears(/nghi tet/)(i) && !(i.text ?? "").includes("Nhóm thử"), calls("memory.update", { text: "Tuần sau các lớp nghỉ tết dương lịch thứ 5." }, "Dạ em nhận rồi cô, tuần sau các lớp nghỉ thứ 5."));
     t.ai.reply(() => true, silent);
     await t.say(CONTROL, BQL, "Tuần sau các lớp nghỉ tết dương lịch 1 ngày nhé, thứ 5");
     await t.say("test", BQL, "Tuần sau các lớp nghỉ tết dương lịch 1 ngày nhé, thứ 5");

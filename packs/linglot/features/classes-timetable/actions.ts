@@ -5,7 +5,7 @@ import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
-import { alsoSaid, askFor, dateText, dropName, FEATURE_ID, findStaff, fromGiven, keepName, lessonsOn, mayAsk, OPS, prepare, previewOf, readWithAi, regenerate, sayDays, sessionsBetweenDays, sessionsOn, setTeacher, settingsOf, showText, submit, tellApplied, todayOf, upsertClass, zDate, zSlot, type ChangeAction, type Ctx, type Op } from "./engine.js";
+import { alsoSaid, asRecorded, askFor, dateText, dropName, FEATURE_ID, findStaff, fromGiven, keepName, lessonsOn, mayAsk, OPS, prepare, previewOf, readWithAi, regenerate, sayDays, sessionsBetweenDays, sessionsOn, setTeacher, settingsOf, showText, submit, tellApplied, todayOf, upsertClass, zDate, zSlot, type ChangeAction, type Ctx, type Op } from "./engine.js";
 import { foundText, readClassAction, readWholeClass } from "./read-class.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -298,6 +298,8 @@ export const requestAction = staffTool(defineAction({
   idempotencyKey: (a) => a.nonce,
   async run(actx, a) {
     const ctx = needCtx(actx);
+    const same = a.op === "slots" ? asRecorded(ctx, a.classId, a.text, a.days) : undefined;
+    if (same) return same;
     const refused = mayAsk(ctx, actx.requester, a);
     if (refused) return notDone(refused, NOT_THEIRS);
     const { defaultDurationMin } = settingsOf(ctx);

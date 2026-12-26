@@ -1,12 +1,12 @@
 import type { AiClient, Bi, FeatureCtx } from "@linglot/core";
-import { audienceFor, type Note } from "../domain/notes.js";
+import { factLine } from "../../features/notebook/facts.js";
+import type { Note } from "../domain/notes.js";
 import type { LinglotServices } from "../services.js";
 
 /**
- * Answers from the notes the management taught Vinh (Phase 4 plan, Task 6; feature architecture §6.6). The notes that may
- * answer (scope, audience, not expired, not forgotten: `NoteStore.inScope`) go to the fast tier as numbered options plus
- * "none" (`prompts/note-match.v1.md`); only a pick of `NOTE_MIN_CONFIDENCE` or more is used. The model only picks: the
- * answer is the note's own text.
+ * Answers to families from the facts the management told Vinh. Those a family of the class may hear (`Notebook.factsForFamily`) go to the fast tier
+ * as numbered options plus "none" (`prompts/note-match.v1.md`); only a pick of `NOTE_MIN_CONFIDENCE` or more is used. The model only picks: the
+ * answer is the fact's own text.
  */
 
 /** The prompt file (`prompts/note-match.v1.md`) the fast tier reads. */
@@ -16,17 +16,8 @@ const NOTE_MIN_CONFIDENCE = 0.8;
 /** At most this many notes are offered to the model at once. */
 const MAX_NOTE_OPTIONS = 30;
 const NONE = "none";
-/** The feature that keeps the notes; while it is off, no note answers anyone. */
-const NOTES_FEATURE = "knowledge-notes";
-
-/**
- * The notes offered to the matcher: the class's own first, then its level's, then the whole centre's; the newest first
- * within each; at most `MAX_NOTE_OPTIONS`.
- */
-function noteCandidates(notes: Note[]): Note[] {
-  const rank = (n: Note): number => (n.scope.classId !== undefined ? 0 : n.scope.level !== undefined ? 1 : 2);
-  return [...notes].sort((a, b) => rank(a) - rank(b) || b.id - a.id).slice(0, MAX_NOTE_OPTIONS);
-}
+/** The most characters of facts a family's record carries. */
+const CENTRE_SAYS_CHARS = 1200;
 
 /**
  * The note that answers `question`, or undefined: no notes, an empty question, "none", a pick below
@@ -40,7 +31,7 @@ export async function matchNote(
   log?: { warn(obj: Record<string, unknown>, msg?: string): void },
 ): Promise<Note | undefined> {
   const q = question.replace(/\s+/gu, " ").trim();
-  const list = noteCandidates(notes);
+  const list = notes.slice(0, MAX_NOTE_OPTIONS);
   if (q === "" || list.length === 0) return undefined;
   const options = [...list.map((_, i) => String(i + 1)), NONE];
   const text = ["NOTES:", ...list.map((n, i) => `${i + 1}. ${n.text.replace(/\s+/gu, " ")}`), "", `QUESTION:\n${q.slice(0, 500)}`].join("\n");
@@ -54,10 +45,10 @@ export async function matchNote(
   }
 }
 
-/** The notes a family of `classId` may be told at `at`: family notes in scope, never one about fees, refunds, staff or complaints, nor one that names a student. */
-export function familyNotes(ctx: FeatureCtx<LinglotServices>, classId: string, at: Date): Note[] {
-  // Checked again on the text, whatever audience is stored: such a note is never told to a family (plan decision 5).
-  return ctx.pack.notes.inScope({ classId, audience: "family", at }).filter((n) => n.audience === "family" && audienceFor(n.text) === "family" && !ctx.pack.students.namedIn(n.text));
+/** What the centre says that a family of this class may hear, beside its record: the class's own first, each with when it was said and until when it holds. */
+export function centreSays(ctx: FeatureCtx<LinglotServices>, classId: string): string[] {
+  let used = 0;
+  return ctx.pack.notebook.factsForFamily(classId).map((n) => factLine(n, "báo")).filter((x) => (used += x.length) <= CENTRE_SAYS_CHARS);
 }
 
 /**
@@ -68,11 +59,7 @@ export async function familyAnswerFromNotes(
   ctx: FeatureCtx<LinglotServices>,
   o: { question: string; classId: string; feature: string },
 ): Promise<{ note: Note; reply: Bi } | undefined> {
-  // Switching knowledge-notes off stops every answer from a note at once.
-  if (ctx.pack.modeOf(NOTES_FEATURE) === "off") return undefined;
-  const notes = familyNotes(ctx, o.classId, ctx.clock.now());
-  if (notes.length === 0) return undefined;
-  const note = await matchNote(ctx.ai, o.question, notes, o.feature, ctx.log);
+  const note = await matchNote(ctx.ai, o.question, ctx.pack.notebook.factsForFamily(o.classId), o.feature, ctx.log);
   if (!note) return undefined;
   const reply: Bi = {
     vi: `Dạ {{me}} gửi {{you}} thông tin của trung tâm: “${note.text}” ạ.`,

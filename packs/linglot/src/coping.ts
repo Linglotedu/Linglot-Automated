@@ -1,5 +1,5 @@
 import { biMessage, type ActionCtx, type ActionDef, type ActionResult, type Bi, type CommandOutcome, type FeatureCtx, type Requester } from "@linglot/core";
-import { isPossibleClass } from "./domain/classes.js";
+import { isPossibleClass, LEVELS } from "./domain/classes.js";
 import type { LinglotServices } from "./services.js";
 
 /**
@@ -44,8 +44,14 @@ function closestClasses(ctx: Ctx, code: string): string[] {
   return known.map((id) => ({ id, far: distance(code, id) })).filter((x) => x.far <= 2).sort((a, b) => a.far - b.far || a.id.localeCompare(b.id)).slice(0, 3).map((x) => x.id);
 }
 
-/** The one answer to a code no class can have. */
+/** The one answer to a code no class can have; a level (B2) is all its classes. */
 export function unknownClass(ctx: Ctx, code: string): ActionResult {
+  if (LEVELS.some((l) => l === code)) {
+    return notDone(
+      { vi: `${code} là cả khối ạ, {{you}} nói lớp nào ạ?`, en: `${code} is a whole level; which class do you mean?` },
+      { why: `${code} là cả khối, không phải một lớp`, need: "điều chung của cả khối thì ghi bằng memory.update; việc của một lớp thì mã lớp", keep: false },
+    );
+  }
   const close = closestClasses(ctx, code);
   const list = close.join(", ");
   return notDone(
@@ -108,7 +114,7 @@ export function hearClass(ctx: Ctx, actx: ActionCtx, classId: string): void {
 }
 
 /** The person's own message behind this run, from the archive; undefined when it was only a "đúng" to a question. */
-function messageOf(ctx: Ctx, actx: ActionCtx): string | undefined {
+export function messageOf(ctx: Ctx, actx: ActionCtx): string | undefined {
   if (actx.requester.kind !== "person" || actx.reason.startsWith("confirmed")) return undefined;
   const id = /\bmessage ([^\s,]+)/u.exec(actx.reason)?.[1];
   if (id === undefined) return undefined;

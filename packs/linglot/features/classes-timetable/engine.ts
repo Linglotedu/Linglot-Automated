@@ -435,6 +435,27 @@ function currentSlots(ctx: Ctx, classId: string, date: string): Slot[] {
   return out.sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
 }
 
+/**
+ * Told what the timetable says already ("B1.7 học tối thứ 3 mà em"): the answer that says so, and nothing is changed. The hour and the length count
+ * only when they are named, and a change that is still to come makes it a change.
+ */
+export function asRecorded(ctx: Ctx, classId: string, text: string, days: string[] | undefined): ActionResult | undefined {
+  const asked = (days ?? [text]).flatMap((said) => {
+    const { days: on, rest } = readWeekdays(foldVi(said));
+    return on.map((weekday) => ({ weekday, start: readTimes(rest)[0] ?? readClock(rest) }));
+  });
+  const length = readDuration(foldVi([text, ...(days ?? [])].join(" ")));
+  const fits = (slots: Slot[]): boolean =>
+    slots.length === asked.length && slots.every((s) => (length ?? s.durationMin) === s.durationMin && asked.some((x) => x.weekday === s.weekday && (x.start ?? s.start) === s.start));
+  const now = currentSlots(ctx, classId, todayOf(ctx));
+  if (now.length === 0 || !fits(now) || !fits(currentSlots(ctx, classId, addDays(todayOf(ctx), 60)))) return undefined;
+  const s = slotsText(now);
+  return {
+    ...biMessage({ vi: `Lịch lớp ${classId} {{me}} vẫn ghi đúng như vậy ạ: ${s.vi}.`, en: `The timetable of ${classId} says so already: ${s.en}.` }),
+    data: { ok: true, unchanged: "lịch đã ghi đúng như vậy từ trước, KHÔNG có gì vừa đổi", timetable: s.vi },
+  };
+}
+
 /** A staff member by name: the pack's one resolver (the staff, control and class teacher groups, and staff-role holders in the class's groups). */
 export async function findStaff(ctx: Ctx, classId: string, name: string): Promise<StaffFound> {
   return pickStaff(await staffCandidates(ctx, classId), name, {

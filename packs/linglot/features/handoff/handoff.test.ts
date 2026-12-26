@@ -146,7 +146,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
   });
 
   it("offers only the person who answered, once, to keep the answer for the class; their 'ok' stores a family note for 90 days", async () => {
-    const { t } = await start({ modes: { "knowledge-notes": "auto" } });
+    const { t } = await start({ modes: { notebook: "auto" } });
     await run(t, "family.notice", PARENT, PG, { kind: "question", text: QUESTION });
     await t.flush();
     const words = "Có nhé, thứ 6 lớp học bù lúc 20h";

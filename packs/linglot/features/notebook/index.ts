@@ -14,7 +14,7 @@ export { NOTEBOOK_DEFAULTS, notebookSettingsSchema, type NotebookSettings } from
 const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "ask.md")));
 
-/** The two questions about the notebook that work without the AI too. */
+/** What he can be asked about his notebook, as the help says it. */
 const intents: RuleIntent[] = [
   {
     action: "notebook.list",
@@ -24,16 +24,23 @@ const intents: RuleIntent[] = [
     command: () => ({ vi: "em đang vướng những gì", en: "what are you stuck on" }),
   },
   {
-    action: "notebook.recall",
+    action: "memory.update",
     feature: FEATURE_ID,
-    label: { vi: "Vinh nhớ gì về một lớp", en: "What I remember about a class" },
-    example: { vi: "em nhớ gì về lớp <mã lớp>", en: "what do you remember about <class>" },
-    command: (a) => ({ vi: `em nhớ gì về lớp ${typeof a.classId === "string" ? a.classId : ""}`, en: `what do you remember about ${typeof a.classId === "string" ? a.classId : ""}` }),
+    label: { vi: "Dặn Vinh nhớ, sửa hay bỏ một điều", en: "Tell me to remember, change or drop something" },
+    example: { vi: "ghi nhớ: <nội dung>", en: "remember: <what>" },
+    command: (a) => ({ vi: `ghi nhớ: ${typeof a.text === "string" ? a.text : ""}`, en: `remember: ${typeof a.text === "string" ? a.text : ""}` }),
+  },
+  {
+    action: "memory.list",
+    feature: FEATURE_ID,
+    label: { vi: "Những điều Vinh đang nhớ", en: "What I remember" },
+    example: { vi: "em đang nhớ những gì", en: "what do you remember" },
+    command: () => ({ vi: "em đang nhớ những gì", en: "what do you remember" }),
   },
 ];
 
 /**
- * Vinh's notebook: he asks and follows up, remembers what helps him with people, and keeps the list of
+ * Vinh's notebook: he asks and follows up, remembers what he is told (the centre and its classes, people, how to work), and keeps the list of
  * problems and wishes a person decides on. The store is `pack.notebook` (engine.ts), open to every feature.
  */
 export const notebook = defineFeature({
@@ -41,8 +48,8 @@ export const notebook = defineFeature({
   version: "1.0.0",
   title: { vi: "Sổ tay của Vinh", en: "Vinh's notebook" },
   description: {
-    vi: "Vinh hỏi thầy cô và ban quản lý khi chưa rõ, nhắc lại trong giờ làm việc rồi mới báo nhóm vận hành; đổi vài cài đặt theo lời dặn, bỏ đi được; nhớ biệt danh, cách xưng hô; lời dặn khác, lần bị sửa và việc chưa làm được thì ghi vào danh sách để Trí xem, duyệt rồi mới làm theo. Xem và sửa tất cả ở trang Sổ tay.",
-    en: "Vinh asks the teachers and the management when something is unclear, follows up in working hours and only then tells the operations group; changes a few settings on request and can undo them; remembers nicknames and forms of address; and puts other instructions, corrections and what he cannot do on a list for Tri, following them only once approved. See and change it all on the Notebook page.",
+    vi: "Vinh nhớ điều được dặn để trả lời các lần sau (“khối B2 nghỉ Tết từ 25/1 đến 5/2”), kèm phạm vi, ai được nghe và thời hạn; nhớ biệt danh, cách xưng hô; đổi vài cài đặt theo lời dặn, bỏ đi được. Lời dặn khác về cách làm, lần bị sửa và việc chưa làm được thì ghi vào danh sách để Trí xem, duyệt rồi mới làm theo. Chưa rõ thì Vinh hỏi thầy cô và ban quản lý, nhắc lại trong giờ làm việc rồi mới báo nhóm vận hành. Xem và sửa tất cả ở trang Sổ tay.",
+    en: "Vinh remembers what he is told, to answer from later (“B2 classes are off for Tết from 25/1 to 5/2”), with where it holds, who may hear it and until when; remembers nicknames and forms of address; changes a few settings on request and can undo them. Other instructions about how he works, corrections and what he cannot do go on a list for Tri, and he follows them only once approved. When something is unclear he asks the teachers and the management, follows up in working hours and only then tells the operations group. See and change it all on the Notebook page.",
   },
   source: ["Điều 9.3", "Điều 12.4"],
   // It writes only to colleagues, and only because one of them asked him to ask or to remind; groups nobody confirmed stay
@@ -58,6 +65,8 @@ export const notebook = defineFeature({
       escalateAfterMinutes: { labelVi: "Sau lần nhắc thứ hai bao nhiêu phút thì báo nhóm vận hành", labelEn: "Minutes after the second reminder before the operations group is told", edit: "page" },
       nightFrom: { labelVi: "Không hỏi ai từ lúc", labelEn: "Ask nobody from", edit: "confirm" },
       nightTo: { labelVi: "Không hỏi ai đến lúc", labelEn: "Ask nobody until", edit: "confirm" },
+      offerAfterRelay: { labelVi: "Sau khi thầy cô trả lời phụ huynh qua Vinh, hỏi có lưu câu trả lời cho lớp không", labelEn: "After a teacher answers a parent through Vinh, offer to keep the answer for the class", edit: "page" },
+      keepDays: { labelVi: "Câu trả lời được lưu như vậy dùng trong bấy nhiêu ngày", labelEn: "Days an answer kept that way is used", edit: "page" },
     },
   },
   actions: notebookActions,

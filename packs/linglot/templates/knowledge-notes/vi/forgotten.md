@@ -1,1 +1,0 @@
-{{Me}} đã bỏ ghi nhớ số {{id}}: “{{text}}”. Từ giờ {{me}} không dùng điều này để trả lời nữa.

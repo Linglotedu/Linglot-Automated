@@ -808,7 +808,7 @@ export class Pipeline {
       text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > opened ? { lostPhotos: photos.length - opened } : {}), ...(fileNotes.length > 0 ? { files: fileNotes } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : onlyReminds ? NO_ANSWER_SHEET : family ? familySheet(persona.studentSelf) : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
-      ...(family && !onlyReminds && o.stranger === undefined ? { familyRules: this.d.notebook?.familyRulesFor?.(o.group?.classId) ?? [] } : {}),
+      ...(family && !onlyReminds && o.stranger === undefined ? { familyRules: this.d.notebook?.familyRulesFor?.(o.group?.classId) ?? [], standingNotes: this.d.notebook?.familyNotesFor?.({ threadId: e.threadId, personId: e.senderId }) ?? [] } : {}),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(family || o.stranger !== undefined ? {} : { noteDown: () => this.d.notebook?.noteDown?.({ text: e.text ?? "", personId: e.senderId, threadId: e.threadId, ...(about !== undefined ? { classId: about } : {}) }) }),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && (o.facts.ownClass === true || rank === "admin" || rank === "bql"),
@@ -900,7 +900,7 @@ export class Pipeline {
     return `(của ${whose}${when}) «${text === "" ? "không đọc được nội dung" : text.slice(0, 1500)}»`;
   }
 
-  /** His notebook for this person here: never read by a turn with a family or with someone who has no role. */
+  /** His notebook for this colleague here: never read by a turn with a family or with someone who has no role. */
   private remembered(threadId: string, personId: string, classId: string | undefined, text: string): Pick<TurnInput, "openQuestions" | "standingNotes"> {
     const n = this.d.notebook ?? NO_NOTEBOOK;
     return { openQuestions: n.openQuestionsFor(threadId, personId), standingNotes: n.standingNotesFor({ threadId, personId, text, ...(classId !== undefined ? { classId } : {}) }) };

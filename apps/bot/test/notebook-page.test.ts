@@ -35,11 +35,16 @@ it("shows what he follows and what to fix, with undo, edit, status and a copy wi
   const s = tb.bot.services;
   s.directory.grantRole("bql-hoa", "bql");
   const run = (action: string, args: Record<string, unknown>) => s.commands.run({ action, args, requester: { kind: "person", zaloId: "bql-hoa", threadId: "control" }, reason: "test" });
-  await run("notebook.adjust", { text: "Nhắc bài lúc 20h", setting: "homework-reminder-time", value: "20:00" });
-  await run("notebook.adjust", { text: "Nhắn ngắn gọn thôi" });
+  const files = (text: string, as: Record<string, unknown>): Promise<unknown> => {
+    tb.ai.reply((i) => (i.text ?? "").endsWith(`TOLD:\n${text}`), { missed: "", told: text, wrong: false, kind: "", tool: "", setting: "", value: "", left: "", who: "", scope: "", until: "", internal: false, ids: [], ...as });
+    return run("memory.update", { text });
+  };
+  await files("Nhắc bài lúc 20h", { kind: "setting", setting: "homework-reminder-time", value: "20:00" });
+  await files("Nhắn ngắn gọn thôi", { kind: "change" });
+  await files("Khối B2 nghỉ Tết đến 5/2", { kind: "fact", scope: "B2" });
   expect(await get()).toContain("Cho Vinh làm theo");
   await post("lam-theo", { id: "1", nonce: "z", text: "Nhắn ngắn gọn thôi" });
-  await run("notebook.note", { kind: "cannot-do", text: "Gửi file nghe cho bạn Hoài An" });
+  await run("notebook.note", { text: "Gửi file nghe cho bạn Hoài An" });
   let page = await get();
   for (const x of ["Nhắc bài lúc 20h", "Trả về như trước", "Nhắn ngắn gọn thôi", "Gửi file nghe"]) expect(page).toContain(x);
 
@@ -55,4 +60,13 @@ it("shows what he follows and what to fix, with undo, edit, status and a copy wi
   expect(page).toContain("Nhắn ngắn, không biểu tượng");
   expect(page).toContain("đã thêm");
   expect(s.db.prepare("SELECT tell FROM f_notebook_note_people WHERE note_id = 2").get()).toEqual({ tell: "due" });
+
+  // What he was told of the centre stands there too: who may hear it can be changed, and it can be dropped.
+  const fact = () => s.db.prepare("SELECT text, audience, forgotten_by FROM p_linglot_notes").get();
+  expect(page).toContain("Khối B2 nghỉ Tết đến 5/2");
+  await post("sua", { id: "1", nonce: "d", text: "Khối B2 nghỉ Tết đến hết 5/2", fact: "staff" });
+  expect(fact()).toEqual({ text: "Khối B2 nghỉ Tết đến hết 5/2", audience: "staff", forgotten_by: null });
+  await post("bo", { id: "1", nonce: "e", fact: "yes" });
+  expect(fact()).toMatchObject({ forgotten_by: "admin-page" });
+  expect(await get()).not.toContain("Khối B2 nghỉ Tết");
 });

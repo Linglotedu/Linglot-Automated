@@ -4,7 +4,7 @@ import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyAct
 import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
-import { familyAnswerFromNotes, familyNotes } from "../../src/conversation/notes.js";
+import { centreSays, familyAnswerFromNotes } from "../../src/conversation/notes.js";
 import { classFactsForAll, studentRecord } from "../../src/records.js";
 import { FEATURE_ID, howtoOf, placeOf, type Ctx, type Place } from "./engine.js";
 
@@ -102,7 +102,7 @@ const childOpenAction = defineAction({
     if (classId === undefined) return Promise.resolve({});
     const child = place.kind === "family" ? studentRecord(ctx, classId, place.child.studentId, { forFamily: true }) : { student: "chưa rõ là bạn nào trong lớp: chuyện chung của lớp thì trả lời được, chuyện riêng của bạn thì chuyển thầy cô" };
     // The management's own word on a matter ("lớp B2 nghỉ Tết từ …") stands beside the record.
-    const notes = ctx.pack.modeOf("knowledge-notes") === "off" ? [] : familyNotes(ctx, classId, ctx.clock.now()).slice(0, 20).map((n) => n.text);
+    const notes = centreSays(ctx, classId);
     return Promise.resolve({ data: { class: classFactsForAll(ctx, classId), child, howToHandIn: howtoOf(ctx, classId) ?? HAND_IN.vi, ...(notes.length > 0 ? { centreSays: notes } : {}) } });
   },
 });

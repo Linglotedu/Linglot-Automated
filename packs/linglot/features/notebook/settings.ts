@@ -13,6 +13,10 @@ export const notebookSettingsSchema = z.object({
   /** Nobody is asked or reminded between these times. */
   nightFrom: zTime,
   nightTo: zTime,
+  /** After somebody answered a family's question through him, he offers to keep the answer for the class. */
+  offerAfterRelay: z.boolean(),
+  /** How many days an answer kept that way is used. */
+  keepDays: z.number().int().min(1).max(365),
 });
 
 export type NotebookSettings = z.infer<typeof notebookSettingsSchema>;
@@ -24,4 +28,6 @@ export const NOTEBOOK_DEFAULTS: NotebookSettings = {
   escalateAfterMinutes: 180,
   nightFrom: "22:30",
   nightTo: "07:00",
+  offerAfterRelay: true,
+  keepDays: 90,
 };

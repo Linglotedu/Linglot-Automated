@@ -62,10 +62,6 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "key.fix": { page: 24, book: "Mindset", exercise: "1", item: "2", change: "answers", answer: "seen" },
   "key.none": { page: 24, classId: "IE8" },
   "key.show": { page: 24, book: "IE8" },
-  "knowledge.ask": { question: "Tết lớp IE8 nghỉ khi nào?", classId: "IE8" },
-  "knowledge.forget": { about: "chuyện nghỉ Tết" },
-  "knowledge.list": {},
-  "knowledge.remember": { text: "IE8 dùng phòng Zoom riêng", classId: "IE8" },
   "lapse.confirm": { person: "cô Lan", date: "hôm qua" },
   "lapse.dismiss": { numbers: [2], reason: "mất điện" },
   "lapses.list": { person: "cô Lan" },
@@ -73,19 +69,16 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "makeup.done": { classId: "IE8", student: "An" },
   "makeup.list": { classId: "IE8" },
   "makeup.order": { student: "An", lessons: 1 },
-  "notebook.adjust": { text: "lớp IE8 nhắc bài lúc 8 rưỡi tối", classId: "IE8", setting: "homework-reminder-time", value: "8 rưỡi" },
+  "memory.list": { about: "chuyện nghỉ Tết" },
+  "memory.update": { text: "lớp IE8 nhắc bài lúc 8 rưỡi tối" },
   "notebook.answer": { questionId: 9, answer: "tuần sau thi" },
   "notebook.tell": { classId: "IE8", text: "Mai mình họp lúc 19h ạ." },
   "notebook.ask": { who: "giáo viên lớp IE8", text: "Tuần sau lớp có thi không?" },
-  "notebook.forget": { about: "chuyện nhắc bài" },
-  "notebook.learn": { misunderstood: "bài tuần này", meant: "bài tuần trước" },
   "notebook.list": {},
   "notebook.note": { text: "Chưa làm được slide" },
-  "notebook.recall": { about: "class", classId: "IE8" },
   "notebook.remind": { text: "gọi phụ huynh bạn Minh", at: "mai 8h sáng" },
   "notebook.reminders": {},
   "notebook.unremind": { about: "gọi phụ huynh" },
-  "notebook.remember": { facet: "nickname", value: "Bin", student: "Gia Bảo", classId: "IE8" },
   "progress.overview": {},
   "registry.addGroups": { classId: "IE8" },
   "registry.agreeGroups": {},
@@ -197,6 +190,8 @@ describe("every staff tool copes with a centre nobody has set up", () => {
       expect(o.messageVi, id).toContain("không có lớp Z1.9");
       expect(dataOf(o), id).toMatchObject({ ok: false, unknownClass: "Z1.9", closest: ["B1.9"] });
     }
+    // "Khóa mới của khối B2 học 26 buổi" is no class either: something to remember for the whole level.
+    expect(dataOf(await run(t, "class.request", { op: "length", classId: "B2", text: "khóa mới của khối B2 học 26 buổi", sessions: 26 }))).toMatchObject({ ok: false, need: expect.stringContaining("memory.update") as unknown });
     expect(rows(t, "SELECT id FROM p_linglot_classes")).toEqual([{ id: "B1.9" }]);
   });
 });
@@ -291,7 +286,8 @@ describe("students as teachers name them", () => {
     await run(t, "class.request", { op: "length", classId: "IE8", text: "IE8 có 28 buổi", sessions: 28 });
     const add = t.bot.services.db.prepare("INSERT INTO p_linglot_students (id, class_id, name, sheet_row, active, created_at, updated_at) VALUES (?, 'IE8', ?, ?, 1, '2026-12-21', '2026-12-21')");
     ["Nguyễn Gia Bảo", "Lê Minh Khôi", "Trần Hà An", "Phạm Bình An"].forEach((n, i) => add.run(`s${i}`, n, i + 2));
-    await run(t, "notebook.remember", { facet: "nickname", value: "Bin", student: "bạn Bảo", classId: "IE8" });
+    t.ai.reply(/\nTOLD:\n/u, { missed: "", told: "", wrong: false, kind: "nickname", tool: "", setting: "", value: "Bin", left: "", who: "bạn Bảo", scope: "IE8", until: "", internal: false, ids: [] });
+    await run(t, "memory.update", { text: "Bạn Bảo lớp IE8 ở nhà gọi là Bin" });
     const paused = async (student: string): Promise<CommandOutcome> => run(t, "student.pause", { classId: "IE8", student, until: "chủ nhật" });
     expect((await paused("bin")).messageVi).toContain("Nguyễn Gia Bảo");
     expect((await paused("em khoi")).messageVi).toContain("Lê Minh Khôi");

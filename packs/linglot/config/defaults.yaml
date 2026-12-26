@@ -336,13 +336,6 @@ lapses-ledger:
     weekly: "Chương VI (Điều 19, 20, 21, 22): sáng thứ 2 một tin ngắn cho nhóm điều hành, mỗi giáo viên mấy việc tuần trước; tuần không có việc thì không gửi"
     maxItems: "Giới hạn một danh sách; câu trả lời nói còn bao nhiêu việc nữa"
 
-knowledge-notes:
-  offerAfterRelay: true
-  keepDays: 90
-  _source:
-    offerAfterRelay: "Điều 9.3, Điều 12.4: trả lời PH kịp thời; Kế hoạch Giai đoạn 4, quyết định 6: sau khi người trả lời qua Vinh, Vinh hỏi có lưu không, 'ok' mới lưu"
-    keepDays: "Kế hoạch Giai đoạn 4, Task 6: câu trả lời lưu cho lớp đó, cho gia đình, dùng 90 ngày"
-
 notebook:
   batchMinutes: 2
   followUpAfterMinutes: 180
@@ -350,6 +343,8 @@ notebook:
   escalateAfterMinutes: 180
   nightFrom: "22:30"
   nightTo: "07:00"
+  offerAfterRelay: true
+  keepDays: 90
   _source:
     batchMinutes: "Gộp các câu hỏi cho cùng một người thành một tin"
     followUpAfterMinutes: "Điều 9.3: vài giờ trong giờ làm việc chưa trả lời thì nhắc lại"
@@ -357,6 +352,8 @@ notebook:
     escalateAfterMinutes: "Điều 12.4: vẫn không ai trả lời thì báo nhóm vận hành một lần"
     nightFrom: "Không hỏi lại giáo viên từ 22h30 đến 7h"
     nightTo: "Không hỏi lại giáo viên từ 22h30 đến 7h"
+    offerAfterRelay: "Điều 9.3, Điều 12.4: trả lời PH kịp thời; sau khi thầy cô trả lời qua Vinh, Vinh hỏi có lưu cho lớp không, 'ok' mới lưu"
+    keepDays: "Câu trả lời lưu cho lớp đó, gia đình nghe được, dùng 90 ngày"
 
 monthly-report:
   day: 1
