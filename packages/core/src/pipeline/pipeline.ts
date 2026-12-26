@@ -805,7 +805,7 @@ export class Pipeline {
     const quoted = this.quotedLine(e, history, (id, name) => label(name, rankOfLine(id)));
     const attached = attachmentNote(e);
     return {
-      text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > opened ? { lostPhotos: photos.length - opened } : {}), ...(fileNotes.length > 0 ? { files: fileNotes } : {}),
+      text: (e.text ?? "").normalize("NFC"), msgId: e.msgId, ...(attached !== "" ? { attached } : {}), images, ...(photos.length > opened ? { lostPhotos: photos.length - opened } : {}), ...(fileNotes.length > 0 ? { files: fileNotes } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : onlyReminds ? NO_ANSWER_SHEET : family ? familySheet(persona.studentSelf) : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family && !onlyReminds && o.stranger === undefined ? { familyRules: this.d.notebook?.familyRulesFor?.(o.group?.classId) ?? [], standingNotes: this.d.notebook?.familyNotesFor?.({ threadId: e.threadId, personId: e.senderId }) ?? [] } : {}),

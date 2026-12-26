@@ -109,6 +109,7 @@ that thread.
   small call (`told-to`): "em trả bài cho bạn ấy chưa" is a question, not an order.
 - A newer message from the same person replaces the turn being prepared and is told what is still unanswered; a waiting
   answer is replaced by the next, so several messages get one answer.
+- What he did in a turn, step by step, is [on record](server.md#why-an-answer-was-wrong-or-slow), without a word of what was said.
 
 **After a gap** (`packages/core/src/archive/catch-up.ts`) each active group is read back, at most 3 days. Messages older than 5 minutes
 are recorded (homework, absences) but get no answer; a family's question goes to a person, and a colleague who tagged

@@ -498,7 +498,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     });
     const commandSettings = (): CommandSettings => settings.effective<CommandSettings>("commands");
     const intents = new ActionNames();
-    const intentLog = new IntentLog(db, clock);
+    const intentLog = new IntentLog(db, clock, version);
     // Every message for the account that is no exact command: one conversation, with the person's own tools (conversation/turn.ts).
     // A feature that is not loaded must not cost him his voice: without its state he only knows a little less.
     const packState = (): string[] => {

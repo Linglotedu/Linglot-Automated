@@ -82,18 +82,28 @@ export function showsAll(sentence: string, t: Tool, args: Record<string, unknown
 
 // --- the log ---------------------------------------------------------------------------------------------------------------
 
-export type IntentLogRow = { kind: string; action?: string; outcome: string };
+/** What happened in a turn, in order: names, endings and milliseconds, never what was said, given or found. */
+export type TurnStep =
+  /** The model was asked. `as`: why no answer came. */
+  | { ai: number; as?: string }
+  /** A tool he called: the names of what he gave it, how it ended, how long it ran. */
+  | { tool: string; given?: string[]; as: string; ms?: number }
+  /** His answer went back to him or was put aside, and why. */
+  | { back: string };
 
-/** One row per conversation turn in `intent_log` (the tool used and how it ended; never the message text). */
+export type IntentLogRow = { kind: string; action?: string; outcome: string; msgId?: string; ms: number; steps: readonly TurnStep[] };
+
+/** One row per conversation turn in `intent_log`; how to read it back: docs/server.md. */
 export class IntentLog {
   constructor(
     private readonly db: Db,
     private readonly clock: Pick<Clock, "now">,
+    private readonly version: string,
   ) {}
 
   record(r: IntentLogRow): void {
     this.db
-      .prepare("INSERT INTO intent_log (at, correlation_id, kind, action, confidence, outcome) VALUES (?, ?, ?, ?, NULL, ?)")
-      .run(this.clock.now().toISOString(), currentCorrelationId() ?? null, r.kind, r.action ?? null, r.outcome);
+      .prepare("INSERT INTO intent_log (at, correlation_id, kind, action, outcome, msg_id, version, ms, steps_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(this.clock.now().toISOString(), currentCorrelationId() ?? null, r.kind, r.action ?? null, r.outcome, r.msgId ?? null, this.version, r.ms, JSON.stringify(r.steps));
   }
 }

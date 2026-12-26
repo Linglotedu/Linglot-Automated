@@ -12,7 +12,7 @@ import { aiTools, askedOf, FIND_ACTION, foundTools, guidesFor, OPEN_SKILL, JUST_
 import { sentencesOf, tidy } from "./checks.js";
 import type { Line } from "./memory.js";
 import { foldVi } from "../time/normalize-vi.js";
-import { commandOf, isVerbatim, NEVER_FROM_AI, runsAtOnce, showsAll, unquote, type IntentLogRow, type Tool } from "./tools.js";
+import { commandOf, isVerbatim, NEVER_FROM_AI, runsAtOnce, showsAll, unquote, type IntentLogRow, type Tool, type TurnStep } from "./tools.js";
 
 /**
  * One turn of conversation: the model reads the situation, calls the person's own tools by itself (looks,
@@ -59,6 +59,8 @@ export type FamilyCheckInput = {
 
 export type TurnInput = {
   text: string;
+  /** The message he answers, for the record of the turn. */
+  msgId?: string;
   /** What the message carries ("[1 ảnh]"), in words. */
   attached?: string;
   /** Local files of the photos the message is about. */
@@ -197,8 +199,8 @@ function sameCall(a: { action: string; args?: unknown }, b: { action: string; ar
 /** A tool that came back with nothing at all: left empty, he took it for an answer. */
 const NOTHING_KNOWN = "Không có dữ liệu nào về việc này: em chưa biết.";
 
-/** `open`: a record he had in front of him, not something he looked up. */
-type Result = { id?: string; action: string; status: string; text: string; data?: unknown; open?: true; images?: string[]; forFamily?: ActionResult["forFamily"]; piece?: string; anew?: string; final?: true; unlessPhotoWithin?: number };
+/** `open`: a record he had in front of him, not something he looked up. `as` (what `status` leaves open), `given` and `ms` are for the record of the turn. */
+type Result = { id?: string; action: string; status: string; as?: string; given?: string[]; ms?: number; text: string; data?: unknown; open?: true; images?: string[]; forFamily?: ActionResult["forFamily"]; piece?: string; anew?: string; final?: true; unlessPhotoWithin?: number };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 const DAYS = ["", "thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"];
@@ -211,6 +213,13 @@ const nowLine = (d: Date): string => {
   return `${clockOf(d)} ${DAYS[p.weekday]}, ${pad(p.d)}/${pad(p.m)}/${p.y} (giờ Việt Nam)`;
 };
 const cut = (s: string, max: number): string => (s.length <= max ? s : `${s.slice(0, max)}…`);
+
+/** The names of what a tool was given. */
+const namesOf = (args: Record<string, unknown>): string[] => Object.keys(args).filter((k) => !NEVER_FROM_AI.has(k));
+/** A tool he called, as the record of the turn keeps it. */
+const stepOf = (r: Result): TurnStep => ({ tool: r.action, ...(r.given?.length ? { given: r.given } : {}), as: r.as ?? (refused(r.data) ? "refused" : r.status), ...(r.ms !== undefined ? { ms: r.ms } : {}) });
+/** The tool that ended the turn: it waits for a yes, ran in the thread, or is asked for elsewhere. */
+const lastOf = (o: TurnOutcome | undefined): TurnStep[] => (o !== undefined && "tool" in o ? [{ tool: o.tool.info.id, ...("args" in o ? { given: namesOf(o.args) } : {}), as: o.kind }] : []);
 
 /** A result as the model reads it. */
 const resultText = (r: Result): string =>
@@ -282,10 +291,20 @@ export class Conversation {
   async turn(i: TurnInput): Promise<TurnOutcome> {
     const used: string[] = [];
     const results: Result[] = [];
-    const out = (await this.agreedTo(i)) ?? withMade(i, await this.loop(i, used, results), results);
-    const tool = out.kind === "confirm" || out.kind === "ran" || out.kind === "redirect" ? out.tool.info.id : used.at(-1);
+    const steps: TurnStep[] = [];
+    const began = this.now();
+    const record = (outcome: string, tool = used.at(-1)): void => this.d.record?.({ kind: "turn", ...(tool !== undefined ? { action: tool } : {}), outcome, ...(i.msgId !== undefined ? { msgId: i.msgId } : {}), ms: this.now() - began, steps });
+    let out: TurnOutcome;
+    try {
+      out = (await this.agreedTo(i)) ?? withMade(i, await this.loop(i, used, results, steps), results);
+    } catch (err) {
+      record("error");
+      throw err;
+    }
+    if (out.kind === "reply" && out.template === true) steps.push({ back: "tool-words" });
+    if (i.replaced?.() === true) steps.push({ back: "replaced" });
     const outcome = out.kind === "failed" ? `failed:${out.why}` : out.kind === "reply" ? (used.length > 0 ? "run" : "reply") : out.kind;
-    this.d.record?.({ kind: "turn", ...(tool !== undefined ? { action: tool } : {}), outcome });
+    record(outcome, "tool" in out ? out.tool.info.id : undefined);
     this.d.log.info({ outcome, tools: used }, "conversation turn");
     return out;
   }
@@ -309,8 +328,20 @@ export class Conversation {
     }
   }
 
-  private async loop(i: TurnInput, used: string[], results: Result[]): Promise<TurnOutcome> {
+  private now(): number {
+    return this.d.clock.now().getTime();
+  }
+
+  /** What a tool came back with, and how long it took. */
+  private async timed<T>(work: () => Promise<T>): Promise<[T, number]> {
+    const from = this.now();
+    const back = await work();
+    return [back, this.now() - from];
+  }
+
+  private async loop(i: TurnInput, used: string[], results: Result[], did: TurnStep[]): Promise<TurnOutcome> {
     results.push(...(await this.opened(i)));
+    did.push(...results.map(stepOf));
     const ran = new Set<string>();
     const steps: AiStep[] = [];
     let shown: Tool[] = toolsFor(i.tools, [[i.text, i.quoted ?? ""].join(" "), i.history.slice(-4).map((l) => l.text).join(" ")], this.d.skills);
@@ -323,7 +354,7 @@ export class Conversation {
     for (let round = 0; ; round++) {
       let answer: Step;
       try {
-        answer = await this.ask(i, shown, results, first, steps, mustCall === "now");
+        answer = await this.ask(i, shown, results, first, steps, did, mustCall === "now");
       } catch (err) {
         const why = errorKind(err);
         this.d.log[why === "failed" ? "warn" : "info"]({ err: err instanceof Error ? err.name : "Error" }, "conversation: the AI gave no answer");
@@ -337,14 +368,18 @@ export class Conversation {
       if (mustCall === "now") mustCall = "asked";
       const offered = i.offered;
       if (offered !== undefined && (answer.agreed || answer.asked.some((a) => sameCall(a, offered)))) return { kind: "agreed" };
-      const note = (text: string): void => void steps.push({ kind: "note", text: `LƯU Ý: ${text}` });
+      const note = (why: string, text: string): void => {
+        did.push({ back: why });
+        steps.push({ kind: "note", text: `LƯU Ý: ${text}` });
+      };
       if (answer.asked.length > 0) {
         if (round >= TOOL_ROUNDS + (refused ? 1 : 0)) return this.plain(i, results, used);
+        const from = results.length;
         const find = answer.asked.filter((a) => a.action === FIND_ACTION || a.action === OPEN_SKILL);
         for (const a of find) {
           const { found, text } = a.action === OPEN_SKILL ? openSkill(i.tools, this.d.skills, a.args.skill) : foundTools(i.tools, a.args.what);
           shown = [...shown, ...found.filter((t) => !shown.includes(t))];
-          results.push({ id: a.id, action: a.action, status: "đã tìm", text });
+          results.push({ id: a.id, action: a.action, status: "đã tìm", as: found.length === 0 ? "nothing" : a.action === OPEN_SKILL ? String(a.args.skill) : "found", text });
         }
         // About to say he cannot: the tools he has not seen are looked through first, once.
         for (const a of searched || round >= TOOL_ROUNDS - 1 ? [] : answer.asked) {
@@ -354,10 +389,11 @@ export class Conversation {
           searched = true;
           shown = [...shown, ...found];
           find.push(a);
-          results.push({ id: a.id, action: a.action, status: "chưa ghi", text: `Khoan nói là chưa làm được. ${text}. Cái nào làm đúng việc họ nhờ thì gọi luôn; không có cái nào thì gọi lại ${a.action}.` });
+          results.push({ id: a.id, action: a.action, status: "chưa ghi", as: "look-again", text: `Khoan nói là chưa làm được. ${text}. Cái nào làm đúng việc họ nhờ thì gọi luôn; không có cái nào thì gọi lại ${a.action}.` });
         }
         const before = results.length;
         const step = await this.use(i, await this.onlyTold(i, answer.asked.filter((a) => !find.includes(a)).slice(0, TOOLS_PER_ROUND), results), answer.reply, results, used, ran);
+        did.push(...results.slice(from).map(stepOf), ...lastOf(step));
         const undone = results.findLast((r) => r.final === true && r.text !== "");
         if (undone !== undefined) return { kind: "reply", text: undone.text, tools: [...used], template: true };
         const back = (): void => void steps.push(resultsStep(answer.calls, new Map(results.flatMap((r) => (r.id !== undefined ? [[r.id, resultText(r)] as const] : [])))));
@@ -365,7 +401,7 @@ export class Conversation {
           // He offered it without a sentence of his own: once more, so nobody is asked with the bare command.
           rephrased = true;
           back();
-          note(`Em định làm việc này: ${step.command.vi}. Gọi lại đúng công cụ đó, kèm trong "ask" một câu hỏi lại tự nhiên của em, nêu đủ nơi nhận hoặc đối tượng và nguyên văn lời sẽ gửi.`);
+          note("no-question", `Em định làm việc này: ${step.command.vi}. Gọi lại đúng công cụ đó, kèm trong "ask" một câu hỏi lại tự nhiên của em, nêu đủ nơi nhận hoặc đối tượng và nguyên văn lời sẽ gửi.`);
           continue;
         }
         if (step) return step;
@@ -374,28 +410,28 @@ export class Conversation {
         const read = results.slice(before).map(resultText).join("\n");
         shown = [...shown, ...i.tools.filter((t) => !shown.includes(t) && read.includes(t.info.id))];
         back();
-        if (round === TOOL_ROUNDS - 1) note("Đủ thông tin rồi, giờ trả lời, không gọi thêm công cụ.");
+        if (round === TOOL_ROUNDS - 1) note("last-round", "Đủ thông tin rồi, giờ trả lời, không gọi thêm công cụ.");
         continue;
       }
       if (answer.liked) return { kind: "like", tools: [...used] };
-      const said = (problem: string): void => {
+      const said = (why: string, problem: string): void => {
         // His own words go back with it; an empty step is no message a provider takes.
         if (answer.calls.length > 0) steps.push(resultsStep(answer.calls, new Map()));
-        note(problem);
+        note(why, problem);
       };
       const text = tidy(cut(answer.reply, 6_000), i.lang);
       if (answer.silent && !i.mustAnswer) return { kind: "silent" };
       if (text === "") {
         if (refused) return this.plain(i, results, used);
         refused = true;
-        said("Tin này nói với em, em phải trả lời một câu.");
+        said("empty", "Tin này nói với em, em phải trả lời một câu.");
         continue;
       }
       // A line that names one of his tools is a note to himself: it is written again, and what he cannot write goes out in the tools' own words.
       if (i.tools.some((t) => text.includes(t.info.id))) {
         if (refused) return this.plain(i, results, used);
         refused = true;
-        said("Câu em vừa viết là ghi chú của riêng em (có tên công cụ), không phải tin nhắn cho họ. Viết lại đúng câu em nói với họ.");
+        said("own-note", "Câu em vừa viết là ghi chú của riêng em (có tên công cụ), không phải tin nhắn cho họ. Viết lại đúng câu em nói với họ.");
         continue;
       }
       // Overheard talk moves him to speak only through something he did or looked up.
@@ -408,13 +444,13 @@ export class Conversation {
         // The tool for it may be one he has not seen: those that fit their words come along.
         const fit = searchTools(i.tools.filter((t) => !shown.includes(t)), [i.text, text], MAY_FIT);
         shown = [...shown, ...fit];
-        said(`${fit.length > 0 ? `Công cụ vừa thêm, có thể đúng việc này: ${fit.map((t) => t.info.id).join(", ")}. ` : ""}Câu em vừa viết (“${cut(text, 300)}”) không khớp việc thật: em nhận hay kể một việc mà lượt này chưa công cụ nào làm, hoặc nói chưa làm việc mà hồ sơ ghi đã làm. Trả lời xong là em dừng, nên chỉ hứa là việc bị bỏ quên. Đọc lại HỒ SƠ ĐANG MỞ: đã làm rồi thì nói đã làm, lúc nào. Chưa làm mà họ NHỜ, DẶN hay hẹn thì gọi NGAY công cụ làm đúng việc đó, dù chỉ làm được một phần; vừa nhờ làm vừa dặn cách làm thì làm việc được nhờ trước. Dặn cách làm, giờ nhắc thì đổi cài đặt; dặn cách gọi ai thì nhớ về người đó; hẹn thì đặt hẹn. Không công cụ nào làm được thì nói thật là chưa làm. Họ chỉ HỎI hay kể thì đừng tự làm: trả lời đúng điều họ hỏi, thấy nên làm thì hỏi họ có muốn không. Đã làm rồi hay chưa mà không rõ thì tra lại, đừng đoán. Viết lại thì đừng nói đã làm hay sẽ làm điều chưa có. Họ chưa thấy câu đó, và đây là máy soát câu của em, không phải họ sửa em: trả lời như lần đầu, đừng nói là sửa lại, đừng ghi lại lỗi này.`);
+        said(claim, `${fit.length > 0 ? `Công cụ vừa thêm, có thể đúng việc này: ${fit.map((t) => t.info.id).join(", ")}. ` : ""}Câu em vừa viết (“${cut(text, 300)}”) không khớp việc thật: em nhận hay kể một việc mà lượt này chưa công cụ nào làm, hoặc nói chưa làm việc mà hồ sơ ghi đã làm. Trả lời xong là em dừng, nên chỉ hứa là việc bị bỏ quên. Đọc lại HỒ SƠ ĐANG MỞ: đã làm rồi thì nói đã làm, lúc nào. Chưa làm mà họ NHỜ, DẶN hay hẹn thì gọi NGAY công cụ làm đúng việc đó, dù chỉ làm được một phần; vừa nhờ làm vừa dặn cách làm thì làm việc được nhờ trước. Dặn cách làm, giờ nhắc thì đổi cài đặt; dặn cách gọi ai thì nhớ về người đó; hẹn thì đặt hẹn. Không công cụ nào làm được thì nói thật là chưa làm. Họ chỉ HỎI hay kể thì đừng tự làm: trả lời đúng điều họ hỏi, thấy nên làm thì hỏi họ có muốn không. Đã làm rồi hay chưa mà không rõ thì tra lại, đừng đoán. Viết lại thì đừng nói đã làm hay sẽ làm điều chưa có. Họ chưa thấy câu đó, và đây là máy soát câu của em, không phải họ sửa em: trả lời như lần đầu, đừng nói là sửa lại, đừng ghi lại lỗi này.`);
         continue;
       }
       // Told that nothing was done, he promises it once more or only says that he heard it: an order of cô Hà's was lost so (25/12). Now words alone will not do.
       if (claim !== "fine" && (claim === "not_done" || doubted === "not_done") && i.audience === "staff" && mustCall === "no" && round < TOOL_ROUNDS - 1) {
         mustCall = "now";
-        said(`Em lại chỉ nói (“${cut(text, 300)}”), chưa công cụ nào làm gì. Bước này gọi công cụ: họ nhờ hay dặn thì công cụ làm đúng việc đó (việc nào phải hỏi họ trước thì công cụ tự hỏi), họ chỉ hỏi thì công cụ tra lại cho đúng. Đây vẫn là máy soát câu của em: đừng ghi lại lỗi này, đừng xin lỗi họ vì nó.`);
+        said(`${claim}, must-call`, `Em lại chỉ nói (“${cut(text, 300)}”), chưa công cụ nào làm gì. Bước này gọi công cụ: họ nhờ hay dặn thì công cụ làm đúng việc đó (việc nào phải hỏi họ trước thì công cụ tự hỏi), họ chỉ hỏi thì công cụ tra lại cho đúng. Đây vẫn là máy soát câu của em: đừng ghi lại lỗi này, đừng xin lỗi họ vì nó.`);
         continue;
       }
       // Twice he says that he wrote it down, and no tool did: then it is written down here.
@@ -423,7 +459,7 @@ export class Conversation {
       if (problem === undefined) return { kind: "reply", text, tools: [...used] };
       if (!refused) {
         refused = true;
-        said(`Câu em vừa viết (“${cut(text, 300)}”) chưa đúng: ${problem}. Gọi công cụ cần thiết trước, hoặc viết lại chỉ với điều đã có.`);
+        said("family-check", `Câu em vừa viết (“${cut(text, 300)}”) chưa đúng: ${problem}. Gọi công cụ cần thiết trước, hoặc viết lại chỉ với điều đã có.`);
         continue;
       }
       this.d.log.warn({ problem }, "conversation: the reply did not pass its check");
@@ -437,8 +473,8 @@ export class Conversation {
   private async opened(i: TurnInput): Promise<Result[]> {
     const read = async (o: { action: string; args: Record<string, unknown> }): Promise<Result[]> => {
       try {
-        const out = await i.run(o.action, o.args);
-        return out.status === "done" && out.result?.data !== undefined && !refused(out.result.data) ? [{ action: o.action, status: "done", text: "", data: out.result.data, open: true }] : [];
+        const [out, ms] = await this.timed(() => i.run(o.action, o.args));
+        return out.status === "done" && out.result?.data !== undefined && !refused(out.result.data) ? [{ action: o.action, status: "done", as: "open", given: namesOf(o.args), ms, text: "", data: out.result.data, open: true }] : [];
       } catch (err) {
         this.d.log.warn({ action: o.action, err: err instanceof Error ? err.message : "error" }, "conversation: a record could not be opened");
         return [];
@@ -474,7 +510,7 @@ export class Conversation {
       this.d.log.warn({ err: err instanceof Error ? err.name : "Error" }, "conversation: a step was not taken, its order went unread");
     }
     const not = steps.filter((_, n) => !told.includes(n + 1)).map((s) => s.a);
-    for (const a of not) results.push({ id: a.id, action: a.action, status: "chưa chạy", text: "Họ không bảo em làm việc này: họ hỏi, kể, hay nhờ việc khác. Em chưa làm, đừng nói là đã làm. Trả lời đúng điều họ hỏi; thấy nên làm thì hỏi họ có muốn không." });
+    for (const a of not) results.push({ id: a.id, action: a.action, status: "chưa chạy", as: "not-told", given: namesOf(a.args), text: "Họ không bảo em làm việc này: họ hỏi, kể, hay nhờ việc khác. Em chưa làm, đừng nói là đã làm. Trả lời đúng điều họ hỏi; thấy nên làm thì hỏi họ có muốn không." });
     return asked.filter((a) => !not.includes(a));
   }
 
@@ -521,7 +557,7 @@ export class Conversation {
     const reads = tools.some((x) => x.tool !== undefined && runsAtOnce(x.tool) && x.tool.where !== "redirect");
     for (const { a, tool } of tools) {
       if (!tool) {
-        results.push({ id: a.id, action: a.action, status: "không có", text: "Không có công cụ này, hoặc người này không được dùng ở đây." });
+        results.push({ id: a.id, action: a.action, status: "không có", as: "unknown", text: "Không có công cụ này, hoặc người này không được dùng ở đây." });
         continue;
       }
       if (tool.where === "redirect") return { kind: "redirect", tool };
@@ -529,21 +565,21 @@ export class Conversation {
       if (changes && reads) continue; // asked again once the look-ups are in
       const args = this.argsOf(i, tool, a.args);
       if (typeof args === "string") {
-        results.push({ id: a.id, action: a.action, status: "chưa chạy", text: args });
+        results.push({ id: a.id, action: a.action, status: "chưa chạy", as: "invalid", given: namesOf(a.args), text: args });
         continue;
       }
       // The same thing asked for twice in one turn is one thing: a page marked three times came back with three answers.
       const once = JSON.stringify([a.action, Object.fromEntries(Object.entries(args).filter(([k]) => !NEVER_FROM_AI.has(k)))]);
       if (!changes && ran.has(once)) {
-        results.push({ id: a.id, action: a.action, status: "đã làm", text: "Việc này em vừa làm ở trên rồi, không làm lại. Dùng kết quả đó, trả lời luôn." });
+        results.push({ id: a.id, action: a.action, status: "đã làm", as: "again", text: "Việc này em vừa làm ở trên rồi, không làm lại. Dùng kết quả đó, trả lời luôn." });
         continue;
       }
       if (!changes) {
         if (tool.info.readOnly !== true && i.replaced?.() === true) return { kind: "silent" };
         ran.add(once);
-        const o = await i.run(a.action, args);
+        const [o, ms] = await this.timed(() => i.run(a.action, args));
         used.push(a.action);
-        results.push({ id: a.id, action: a.action, status: o.status, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}), ...(o.result?.piece !== undefined ? { piece: o.result.piece } : {}), ...(o.result?.anew !== undefined ? { anew: o.result.anew } : {}), ...(o.result?.final === true ? { final: true as const } : {}), ...(o.result?.unlessPhotoWithin !== undefined ? { unlessPhotoWithin: o.result.unlessPhotoWithin } : {}) });
+        results.push({ id: a.id, action: a.action, status: o.status, given: namesOf(args), ms, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}), ...(o.result?.piece !== undefined ? { piece: o.result.piece } : {}), ...(o.result?.anew !== undefined ? { anew: o.result.anew } : {}), ...(o.result?.final === true ? { final: true as const } : {}), ...(o.result?.unlessPhotoWithin !== undefined ? { unlessPhotoWithin: o.result.unlessPhotoWithin } : {}) });
         continue;
       }
       // A slow connection does not keep a person waiting for a question: it goes on reading behind it.
@@ -552,9 +588,9 @@ export class Conversation {
       // The tool finds nothing to ask about: it changes nothing, and says why.
       if (own === undefined && tool.info.readBack !== undefined) {
         ran.add(once);
-        const o = await i.run(a.action, args);
+        const [o, ms] = await this.timed(() => i.run(a.action, args));
         used.push(a.action);
-        results.push({ id: a.id, action: a.action, status: o.status, text: i.fill(o.messageVi ?? NOTHING_KNOWN), ...(o.result?.data !== undefined ? { data: o.result.data } : {}) });
+        results.push({ id: a.id, action: a.action, status: o.status, given: namesOf(args), ms, text: i.fill(o.messageVi ?? NOTHING_KNOWN), ...(o.result?.data !== undefined ? { data: o.result.data } : {}) });
         continue;
       }
       if (own !== undefined) return { kind: "confirm", tool, args, command: commandOf(tool, args), text: i.fill(own[i.lang]) };
@@ -597,7 +633,7 @@ export class Conversation {
   }
 
   /** One step of the model, tried twice; a missing key or a spent budget is not tried again. What it asked for is kept in `steps`. */
-  private async ask(turn: TurnInput, shown: readonly Tool[], results: readonly Result[], first: readonly string[], steps: AiStep[], mustCall = false): Promise<Step> {
+  private async ask(turn: TurnInput, shown: readonly Tool[], results: readonly Result[], first: readonly string[], steps: AiStep[], did: TurnStep[], mustCall = false): Promise<Step> {
     // A tool looked at the pages and says what is on them: they are not sent (and paid for) again.
     const i = results.some((r) => r.images !== undefined) ? { ...turn, images: [] } : turn;
     const sent = i.images.length > 0;
@@ -610,9 +646,16 @@ export class Conversation {
     const opts = { tier: turn.images.length > 0 ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "low" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
     const once = async (): Promise<AiAnswer> => {
       const ms = this.d.timeoutMs();
-      const answer = await within(this.d.clock, ms, this.d.ai.converse(input, opts));
-      if (answer === TIMED_OUT) throw new TurnTimeoutError(ms);
-      return answer;
+      const from = this.now();
+      try {
+        const answer = await within(this.d.clock, ms, this.d.ai.converse(input, opts));
+        if (answer === TIMED_OUT) throw new TurnTimeoutError(ms);
+        did.push({ ai: this.now() - from });
+        return answer;
+      } catch (err) {
+        did.push({ ai: this.now() - from, as: err instanceof TurnTimeoutError ? "timeout" : errorKind(err) });
+        throw err;
+      }
     };
     let answer: AiAnswer;
     try {

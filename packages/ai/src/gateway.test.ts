@@ -56,7 +56,7 @@ function gateway(emit?: (e: AlertEvent) => Promise<void>): AiGateway {
 
 const useProviders = (list: ProviderConfig[]): void => settings.setOverride("ai", "providers", list, "test", "test");
 const callsOf = (host: string): Req[] => seen.filter((r) => r.url.startsWith(`https://${host}.test`));
-const rows = (): { provider: string; ok: number; feature: string; tier: string; prompt_id: string; prompt_version: number; cost_usd: number; input_tokens: number; output_tokens: number }[] =>
+const rows = (): { provider: string; ok: number; feature: string; tier: string; prompt_id: string; prompt_version: number; cost_usd: number; input_tokens: number; output_tokens: number; prompt_tokens: number | null; cached_tokens: number | null; ms: number }[] =>
   db.prepare("SELECT * FROM ai_calls ORDER BY id").all() as never;
 
 beforeEach(() => {
@@ -625,14 +625,15 @@ describe("converse: the model calls tools by itself", () => {
     const body = callsOf("claude")[0]!.json as unknown as { system: unknown; tools: { cache_control?: unknown }[] };
     expect(body.system).toEqual([{ type: "text", text: "SYS PROMPT", cache_control: { type: "ephemeral" } }]);
     expect(body.tools.at(-1)?.cache_control).toEqual({ type: "ephemeral" });
-    expect(rows()[0]?.input_tokens).toBe(200);
+    expect(rows()[0]).toMatchObject({ input_tokens: 200, prompt_tokens: 1100, cached_tokens: 1000 });
   });
 
-  it("discounts prompt_tokens_details.cached_tokens for OpenAI-compatible providers in the ledger", async () => {
-    useProviders([P("gemini")]);
-    routes.gemini = () => json({ choices: [{ message: { role: "assistant", content: "ok" } }], usage: { prompt_tokens: 1000, prompt_tokens_details: { cached_tokens: 800 }, completion_tokens: 20 } });
+  it("discounts prompt_tokens_details.cached_tokens for OpenAI-compatible providers in the ledger, which keeps what was counted and how long each call took", async () => {
+    useProviders([P("busy"), P("gemini")]);
+    routes.busy = async () => { await clock.advance(300); return json({}, 503); };
+    routes.gemini = async () => { await clock.advance(1_500); return json({ choices: [{ message: { role: "assistant", content: "ok" } }], usage: { prompt_tokens: 1000, prompt_tokens_details: { cached_tokens: 800 }, completion_tokens: 20 } }); };
     await gateway().converse({ text: "hi", tools, steps: [] }, OPTS);
-    expect(rows()[0]?.input_tokens).toBe(400);
+    expect(rows()).toMatchObject([{ provider: "busy", ok: 0, prompt_tokens: null, ms: 300 }, { provider: "gemini", ok: 1, input_tokens: 400, prompt_tokens: 1000, cached_tokens: 800, ms: 1_500 }]);
   });
 
   it("asks for no thinking only where the model allows it; another one gets its least, with room for it", async () => {

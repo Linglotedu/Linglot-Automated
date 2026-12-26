@@ -7,19 +7,10 @@ The figures come from the live bot, 19 to 24/12/2026: one class, much of it test
 
 | Change | What people notice |
 |---|---|
-| [A record of every turn](#a-record-of-every-turn) | A wrong answer can be explained |
 | [Real conversations decide what is installed](#real-conversations-decide-what-is-installed) | He does not get worse overnight |
 | [He says only what he did](#he-says-only-what-he-did) | "Em ghi rồi" is true |
 | [An alarm from outside](#an-alarm-from-outside) | Tri hears when Vinh is down |
 | [Fewer features](#fewer-features) | Less that can go wrong |
-
-## A record of every turn
-
-**Now.** `ai_calls` holds no time and no cached tokens, `intent_log` only one action per turn. When an answer is wrong or slow,
-nobody can see why.
-
-**Change.** One row per turn: version, model, milliseconds, tokens, cached tokens, each tool called and how it ended. No message
-text; kept 30 days. An entry on the problem list points to its turn.
 
 ## Real conversations decide what is installed
 
@@ -35,8 +26,6 @@ things that the tests and documents called done were wrong on the real AI.
   30 pass together only one time in five.
 - `release.yml` runs them after its self-test, when a prompt, a tool, `SKILLS` or a model changed since the last release. If they
   fail, nothing is published and Tri is told. This needs an AI key with its own small limit in GitHub, which Tri adds.
-- `linglot-update` remembers a version it rolled back and does not try it again the next night. This part needs no key, so it can
-  come first.
 
 **Costs** about 0.30 USD a run (0.01 USD a conversation), more than [AGENTS.md](../AGENTS.md#before-changing-how-he-thinks) allows for
 tests, so it waits until Tri agrees to the price.
@@ -68,8 +57,8 @@ never called, so it is tried on the real conversations first.
 
 ## Fewer features
 
-No new feature before the real conversations work. The log so far shows about 30 of his 136 actions in use. After a month of the
-record of turns, what nobody used is removed.
+No new feature before the real conversations work. The log so far shows about 30 of his 136 actions in use. After a month of
+[turns on record](server.md#why-an-answer-was-wrong-or-slow) (from the end of January 2027), what nobody used is removed.
 
 ## Looked at and dropped
 

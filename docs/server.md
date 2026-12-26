@@ -8,7 +8,7 @@ itself every night, and its dashboard opens at a web address behind Cloudflare's
 | | |
 |---|---|
 | Version, connection | `/srv/linglot/data/health.json` |
-| Update now | `linglot-update` (it goes back by itself when the new version does not run) |
+| Update now | `linglot-update` (it goes back by itself when the new version does not run, and leaves that one alone from then on) |
 | What it says | `docker logs --tail 50 linglot`, or `/srv/linglot/data/logs` |
 | Restart | `docker restart linglot` |
 | New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |
@@ -24,6 +24,27 @@ He writes down corrections, wishes and requests he could not carry out, and foll
 python3 -c "import sqlite3
 for r in sqlite3.connect('file:/srv/linglot/data/db/linglot.sqlite?mode=ro', uri=True).execute(\"SELECT id, kind, times, class_id, what FROM f_notebook_notes WHERE status <> 'done' ORDER BY kind = 'tool', times DESC\"): print(r)"
 ```
+
+## Why an answer was wrong or slow
+
+Every turn of conversation leaves a row in `intent_log`: the message it answered, the version, how long it took and what he did,
+in order. The times are milliseconds.
+
+| Step | Means |
+|---|---|
+| `{"ai": 1800}` | The model was asked; `as` says why no answer came |
+| `{"tool": "class.open", "given": ["classId"], "as": "open"}` | A tool and how it ended. `open`: read before he started; `invalid`, `not-told`, `unknown`, `again`: not run |
+| `{"back": "not_done"}` | His answer went back to him, and why |
+
+The last 20 turns, with the AI calls of each (what it was for, milliseconds, tokens, of which from the cache):
+
+```bash
+python3 -c "import sqlite3
+for r in sqlite3.connect('file:/srv/linglot/data/db/linglot.sqlite?mode=ro', uri=True).execute(\"SELECT datetime(t.at, '+7 hours'), t.version, t.outcome, t.ms, t.steps_json, (SELECT group_concat(a.prompt_id || ' ' || a.ms || ' ' || coalesce(a.prompt_tokens || '/' || a.cached_tokens, a.error, '?'), ', ') FROM ai_calls a WHERE a.correlation_id = t.correlation_id), t.msg_id, t.correlation_id FROM intent_log t ORDER BY t.id DESC LIMIT 20\"): print(r)"
+```
+
+`msg_id` is the message in `messages`, and `msg:<msg_id>` the `correlation_id` of its answer in `outbox`. What a tool was
+given and what it found is in `audit`, under the `correlation_id` of the turn. Turns are kept as long as the logs.
 
 ## Trying a version before installing it
 

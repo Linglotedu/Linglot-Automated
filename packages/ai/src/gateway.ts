@@ -213,6 +213,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       }
       tried++;
       const row = { at: deps.clock.now(), feature: o.feature, tier, provider: p.name, model: p.model, promptId: prompt.id, promptVersion: prompt.version };
+      const took = (): number => deps.clock.now().getTime() - row.at.getTime();
       const correlationId = currentCorrelationId();
       try {
         const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: roomFor(p, o, (o.maxTokens ?? s.maxTokens) * (json?.room ?? 1)), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl);
@@ -220,16 +221,17 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4) + imageCount * 1000;
         const outputTokens = r.outputTokens ?? Math.ceil((text.length + JSON.stringify(r.calls ?? "").length) / 4);
         const costUsd = cost(s, p, inputTokens, outputTokens);
+        const counted = { inputTokens, outputTokens, costUsd, ...(r.promptTokens !== undefined ? { promptTokens: r.promptTokens } : {}), ...(r.cachedTokens !== undefined ? { cachedTokens: r.cachedTokens } : {}), ms: took() };
         if (!text && !r.calls?.length) {
           // The provider still charged for the tokens it used.
           const msg = new ProviderError(p.name, 0, "empty answer").message;
           errors.push(msg);
           breaker.recordFailure(p.name);
-          ledger.record({ ...row, inputTokens, outputTokens, costUsd, ok: false, error: msg, ...(correlationId ? { correlationId } : {}) });
+          ledger.record({ ...row, ...counted, ok: false, error: msg, ...(correlationId ? { correlationId } : {}) });
           continue;
         }
         breaker.recordSuccess(p.name);
-        ledger.record({ ...row, inputTokens, outputTokens, costUsd, ok: true, ...(correlationId ? { correlationId } : {}) });
+        ledger.record({ ...row, ...counted, ok: true, ...(correlationId ? { correlationId } : {}) });
         await warnSafely(s, o.feature);
         if (r.cut === true) json?.onCut();
         return { ...r, text, api: apiOf(p) };
@@ -239,7 +241,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         // Refused: the key may have been changed since it was read.
         if (e instanceof ProviderError && (e.status === 401 || e.status === 403)) keys.delete(p.keyName);
         breaker.recordFailure(p.name);
-        ledger.record({ ...row, inputTokens: 0, outputTokens: 0, costUsd: 0, ok: false, error: msg.slice(0, 200), ...(correlationId ? { correlationId } : {}) });
+        ledger.record({ ...row, inputTokens: 0, outputTokens: 0, costUsd: 0, ms: took(), ok: false, error: msg.slice(0, 200), ...(correlationId ? { correlationId } : {}) });
         deps.log.warn({ provider: p.name, feature: o.feature }, "AI provider failed, trying the next one");
       }
     }

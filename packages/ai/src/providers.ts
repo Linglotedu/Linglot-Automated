@@ -19,7 +19,7 @@ export type Turn = { role: "user" | "assistant"; text: string; images?: Image[] 
 /** `json`: only a JSON object is wanted, of the form `schema`; a provider that can promise that is asked to. */
 type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number; json?: boolean; schema?: object; tools?: readonly AiTool[]; steps?: readonly AiStep[]; mustCall?: boolean };
 /** `cut`: the answer stopped because it ran out of room, not because it was finished. */
-export type Completion = { text: string; calls?: AiToolCall[]; /** The provider's own message, to be given back unchanged. */ message?: unknown; cut?: boolean; inputTokens?: number; outputTokens?: number };
+export type Completion = { text: string; calls?: AiToolCall[]; /** The provider's own message, to be given back unchanged. */ message?: unknown; cut?: boolean; /** What is paid for: the cached part of `promptTokens` at its lower price. */ inputTokens?: number; promptTokens?: number; cachedTokens?: number; outputTokens?: number };
 
 type Obj = Record<string, unknown>;
 
@@ -128,12 +128,11 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
     const calls = blocks.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: received(String(b.name)), args: argsFrom(b.input) }));
     const rawIn = num(usage.input_tokens);
     const cachedIn = num(usage.cache_read_input_tokens) ?? 0;
-    const effectiveIn = rawIn !== undefined ? rawIn + Math.round(cachedIn * 0.1) : undefined;
     return {
       ...(calls.length > 0 ? { calls, message: { role: "assistant", content: blocks } } : {}),
       ...(data.stop_reason === "max_tokens" ? { cut: true } : {}),
       text: blocks.filter((b) => b.type === "text").map((b) => typeof b.text === "string" ? b.text : "").join(""),
-      ...(effectiveIn !== undefined ? { inputTokens: effectiveIn } : {}),
+      ...(rawIn !== undefined ? { inputTokens: rawIn + Math.round(cachedIn * 0.1), promptTokens: rawIn + cachedIn, cachedTokens: cachedIn } : {}),
       ...(num(usage.output_tokens) !== undefined ? { outputTokens: num(usage.output_tokens)! } : {}),
     };
   }
@@ -173,12 +172,11 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
   const details = (usage.prompt_tokens_details ?? {}) as Obj;
   const cachedTokens = Math.min(promptTokens ?? 0, num(details.cached_tokens) ?? 0);
   // Cached prefix tokens are billed at ~10–25% of input price across Gemini/OpenAI/DeepSeek; count them at 25% conservatively.
-  const effectivePrompt = promptTokens !== undefined ? promptTokens - Math.round(cachedTokens * 0.75) : undefined;
   return {
     ...(calls.length > 0 ? { calls, message: { ...message, role: "assistant", tool_calls: asked } } : {}),
     ...(choice.finish_reason === "length" ? { cut: true } : {}),
     text: typeof content === "string" ? content : "",
-    ...(effectivePrompt !== undefined ? { inputTokens: effectivePrompt } : {}),
+    ...(promptTokens !== undefined ? { inputTokens: promptTokens - Math.round(cachedTokens * 0.75), promptTokens, cachedTokens } : {}),
     // Gemini leaves what it thought out of the answer's tokens and bills it all the same: it is in the total.
     ...(num(usage.completion_tokens) !== undefined ? { outputTokens: Math.max(num(usage.completion_tokens)!, (num(usage.total_tokens) ?? 0) - (promptTokens ?? 0)) } : {}),
   };

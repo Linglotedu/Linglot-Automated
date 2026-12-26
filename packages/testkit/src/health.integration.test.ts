@@ -167,6 +167,15 @@ describe("core maintenance", () => {
     expect(createCoreMaintenance().feature.jobs).toEqual([]);
   });
 
+  it("the purge drops the record of turns when the logs of that time go", async () => {
+    const turn = (days: number): void => void db.prepare("INSERT INTO intent_log (at, kind, outcome) VALUES (?, 'turn', ?)").run(new Date(clock.now().getTime() - days * 86_400_000).toISOString(), `${days} days`);
+    turn(91);
+    turn(89);
+    const job = maintenance(() => clock.now().toUTCString()).feature.jobs!.find((j) => j.id === "purge")!;
+    await job.run({ settings: { get: () => ({ archiveDays: 365, mediaDays: 120, logDays: 90 }) } } as never, { scheduledFor: clock.now(), late: false });
+    expect(db.prepare("SELECT outcome FROM intent_log").all()).toEqual([{ outcome: "89 days" }]);
+  });
+
   it("warns once per AI outage, however many daily checks fail, and again after the AI came back and failed anew", async () => {
     let ok = false;
     const m = maintenance(() => clock.now().toUTCString(), () => (ok ? Promise.resolve({ ok: true, detail: "fine" }) : Promise.reject(new Error("503"))));

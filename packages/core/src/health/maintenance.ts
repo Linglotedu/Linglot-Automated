@@ -28,7 +28,7 @@ const maintenanceSettingsSchema = z.object({
   archiveDays: z.number().int().min(1),
   /** Downloaded media retention. */
   mediaDays: z.number().int().min(1),
-  /** Log file retention. */
+  /** Retention of the log files and of the record of turns (`intent_log`). */
   logDays: z.number().int().min(1),
   /** Clock drift beyond this holds family sends and raises a warning. */
   maxClockDriftMinutes: z.number().positive(),
@@ -157,7 +157,8 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
           const kept = join(d.dataDir, "media", KEPT_MEDIA) + sep;
           const media = await purgeFilesOlderThan(join(d.dataDir, "media"), s.mediaDays, d.clock, (_, path) => !path.startsWith(kept));
           const logs = await purgeFilesOlderThan(join(d.dataDir, "logs"), s.logDays, d.clock, (n) => n.endsWith(".log"));
-          d.log.info({ messages, media, logs }, "retention purge done");
+          const turns = d.db.prepare("DELETE FROM intent_log WHERE at < ?").run(new Date(d.clock.now().getTime() - s.logDays * DAY_MS).toISOString()).changes;
+          d.log.info({ messages, media, logs, turns }, "retention purge done");
         },
       },
       {

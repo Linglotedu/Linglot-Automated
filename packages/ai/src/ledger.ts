@@ -11,6 +11,11 @@ type LedgerRow = {
   inputTokens: number;
   outputTokens: number;
   costUsd: number;
+  /** As the provider counted them, when it says so. */
+  promptTokens?: number;
+  cachedTokens?: number;
+  /** How long the call took. */
+  ms: number;
   ok: boolean;
   error?: string;
   correlationId?: string;
@@ -28,10 +33,10 @@ export class Ledger {
   record(r: LedgerRow): void {
     this.db
       .prepare(
-        `INSERT INTO ai_calls (at, feature, tier, provider, model, prompt_id, prompt_version, input_tokens, output_tokens, cost_usd, ok, error, correlation_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO ai_calls (at, feature, tier, provider, model, prompt_id, prompt_version, input_tokens, output_tokens, cost_usd, prompt_tokens, cached_tokens, ms, ok, error, correlation_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(r.at.toISOString(), r.feature, r.tier, r.provider, r.model, r.promptId, r.promptVersion, r.inputTokens, r.outputTokens, r.costUsd, r.ok ? 1 : 0, r.error ?? null, r.correlationId ?? null);
+      .run(r.at.toISOString(), r.feature, r.tier, r.provider, r.model, r.promptId, r.promptVersion, r.inputTokens, r.outputTokens, r.costUsd, r.promptTokens ?? null, r.cachedTokens ?? null, r.ms, r.ok ? 1 : 0, r.error ?? null, r.correlationId ?? null);
   }
 
   /** The current Vietnam day and month. */

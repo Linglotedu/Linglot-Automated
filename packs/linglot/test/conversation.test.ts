@@ -45,6 +45,8 @@ async function start(settings: Record<string, unknown> = {}): Promise<TestBot> {
 
 const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
 const count = (t: TestBot, sql: string): number => (t.bot.services.db.prepare(sql).get() as { n: number }).n;
+/** What the record of the last turn says he did, in order. */
+const stepsOf = (t: TestBot): unknown => JSON.parse((t.bot.services.db.prepare("SELECT steps_json AS s FROM intent_log ORDER BY id DESC LIMIT 1").get() as { s: string }).s);
 const down = (name = "Error"): Error => Object.assign(new Error("503 from the provider"), { name });
 /** What the small call makes of a sentence he passes on to `memory.update`. */
 const files = (t: TestBot, told: string, as: Record<string, unknown>): void =>
@@ -54,12 +56,13 @@ describe("the conversation loop", () => {
   it("looks a thing up and answers from it in his own words, in one language", async () => {
     const t = await start();
     t.ai.reply(hears(/gui may tin/), calls("control.sentToday", {}, "Hôm nay em chưa gửi tin nào đi đâu cô ạ."));
-    await t.say(CONTROL, BQL, "Vinh ơi hôm nay gửi mấy tin rồi");
+    await t.say(CONTROL, BQL, "Vinh ơi hôm nay gửi mấy tin rồi", { msgId: "m-asked" });
     await t.flush();
     expect(textsTo(t, CONTROL)).toEqual(["Hôm nay em chưa gửi tin nào đi đâu cô ạ."]);
     expect(t.ai.calls).toHaveLength(2);
     expect(resultsOf(t.ai.calls[1]!.input)[0]).toMatchObject({ action: "control.sentToday", status: "done" });
-    expect(t.bot.services.db.prepare("SELECT kind, action, outcome FROM intent_log").all()).toEqual([{ kind: "turn", action: "control.sentToday", outcome: "run" }]);
+    expect(t.bot.services.db.prepare("SELECT kind, action, outcome, msg_id, version, ms FROM intent_log").all()).toEqual([{ kind: "turn", action: "control.sentToday", outcome: "run", msg_id: "m-asked", version: expect.stringMatching(/./u) as string, ms: 0 }]);
+    expect(stepsOf(t)).toEqual([{ ai: 0 }, { tool: "control.sentToday", as: "done", ms: 0 }, { ai: 0 }]);
   });
 
   it("looks through the tools he has not seen before he says he cannot; what none of them does is written down", async () => {
@@ -74,7 +77,17 @@ describe("the conversation loop", () => {
     await t.flush();
     expect(textsTo(t, CONTROL)).toEqual(["Dạ hôm nay em chưa gửi tin nào ạ."]);
     expect(resultsOf(t.ai.calls[1]!.input)[0]!.text).toMatch(/Khoan nói là chưa làm được.*zalo\.sent/u);
+    expect(stepsOf(t)).toEqual([{ ai: 0 }, { tool: "notebook.note", as: "look-again" }, { ai: 0 }, { tool: "zalo.sent", as: "done", ms: 0 }, { ai: 0 }]);
     expect(count(t, "SELECT count(*) AS n FROM f_notebook_notes")).toBe(0);
+
+    // The tools that were found come to hand, not another one that the description of one of them names.
+    t.ai.reply(hears(/sua lai so bai/), (i: AiInput) => (resultsOf(i).length > 0 ? { reply: "Dạ cô cho em xin số đúng ạ." } : note("Sửa lại số bài đã nộp trong thống kê tuần")));
+    await t.say(CONTROL, BQL, "Vinh sửa lại số bài đã nộp trong thống kê tuần nhé");
+    await t.flush();
+    const next = t.ai.calls.filter((c) => isTurn(c.input)).at(-1)!.input;
+    expect(resultsOf(next)[0]!.text).toMatch(/stats\.correct \([^;]*scores\.enter/u);
+    expect(next.system).toContain("- stats.correct: ");
+    expect(next.system).not.toContain("- scores.enter: ");
 
     t.ai.reply(hears(/lam slide/), (i: AiInput) => (resultsOf(i).some((r) => r.status === "done") ? { reply: "Cái này em chưa làm được cô ạ, em ghi lại rồi." } : note("Làm slide bài giảng PowerPoint")));
     await t.say(CONTROL, BQL, "Vinh làm slide bài giảng cho cô nhé");
@@ -135,6 +148,7 @@ describe("the conversation loop", () => {
     await t.flush();
     expect(t.ai.calls.map((c) => c.tier)).toEqual(["vision", "vision", "writer"]);
     expect(t.ai.calls[2]!.input.text).toContain("Có 1 ảnh em không mở được: nói thật và nhờ gửi lại");
+    expect(stepsOf(t)).toEqual([{ ai: 0, as: "failed" }, { ai: 0, as: "failed" }, { ai: 0 }]);
     expect(textsTo(t, CONTROL)).toEqual(["Ảnh này em không mở được, cô gửi lại giúp em ạ."]);
   });
 
@@ -180,6 +194,8 @@ describe("the conversation loop", () => {
     await t.flush();
     expect(textsTo(t, CONTROL)).toEqual(["Dạ em ghi lại để anh Trí duyệt rồi ạ."]);
     expect(count(t, "SELECT count(*) AS n FROM f_notebook_notes")).toBe(1);
+    // The record of the turn: why his first answer went back, and the names of what a tool was given, never the words.
+    expect(stepsOf(t)).toEqual([{ ai: 0 }, { back: "not_done" }, { ai: 0 }, { tool: "memory.update", given: ["text"], as: "done", ms: 0 }, { ai: 0 }]);
     // Written down is not done: the second answer is read against what the tool said.
     expect(read).toEqual([expect.stringMatching(/^KNOWN:\n.+\n\nCHAT:.*RESULTS:\n\(no tool was used\)/su) as string, expect.stringMatching(/RESULTS:\nmemory\.update \(done\): .*không tự đổi/su) as string]);
 
