@@ -64,6 +64,12 @@ const firstLookFails = async (t: TestBot): Promise<void> => {
   await vi.waitFor(() => expect(t.bot.services.db.prepare("SELECT state, outcome FROM f_submissions_bursts").all()).toEqual([{ state: "open", outcome: "ai-failed" }]));
   expect(t.ai.calls).toHaveLength(1);
 };
+/** Moves on until `check` holds. The look that is going on ends first, each time: it reads the files in real time, and only a moving clock starts the next one. */
+const passUntil = (t: TestBot, m: number, check: () => void): Promise<void> =>
+  vi.waitFor(async () => {
+    await minutes(t, m);
+    await vi.waitFor(check, { timeout: 3_000 });
+  }, { timeout: 15_000 });
 const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
 const screenshots = (t: TestBot): LinglotEvents["screenshot.received"][] => {
   const got: LinglotEvents["screenshot.received"][] = [];
@@ -379,10 +385,7 @@ describe("submissions: what the work is", () => {
     await minutes(t, 10);
     await send(t, PG, STUDENT, 2);
     const states = (): unknown[] => t.bot.services.db.prepare("SELECT state, outcome FROM f_submissions_bursts ORDER BY last_at").all();
-    await vi.waitFor(async () => {
-      await minutes(t, 30);
-      expect(states()).toEqual([{ state: "open", outcome: "ai-away" }, { state: "open", outcome: "ai-away" }]);
-    });
+    await passUntil(t, 30, () => expect(states()).toEqual([{ state: "open", outcome: "ai-away" }, { state: "open", outcome: "ai-away" }]));
     expect(subs(t).unseen(hien)).toBe(true);
     t.ai.recover().reply(isVision, sorted(["a1", [1, 2], 0.9]));
     await minutes(t, 3);
@@ -396,10 +399,7 @@ describe("submissions: what the work is", () => {
     t.ai.failWith(away);
     await send(t, PG, STUDENT, 1);
     await minutes(t, 3 * 24 * 60);
-    await vi.waitFor(async () => {
-      await minutes(t, 5);
-      expect(t.bot.services.db.prepare("SELECT state, outcome FROM f_submissions_bursts").all()).toEqual([{ state: "done", outcome: "ai-away" }]);
-    });
+    await passUntil(t, 5, () => expect(t.bot.services.db.prepare("SELECT state, outcome FROM f_submissions_bursts").all()).toEqual([{ state: "done", outcome: "ai-away" }]));
     expect(subs(t).forWeek(CLASS, WEEK)).toMatchObject([{ classifiedBy: "rule" }]);
     expect(textsTo(t, PG)).toEqual([]);
   });
