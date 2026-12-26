@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { vnDate, type ActionInfo, type AiInput, type CommandOutcome, type Requester } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { normalClassId } from "../src/class-id.js";
-import { readClock, readDate } from "../src/domain/when.js";
+import { onlyMorning, readClock, readDate } from "../src/domain/when.js";
 import { readMoment } from "../features/notebook/reminders.js";
 import { createLinglotPack } from "../src/index.js";
 
@@ -354,6 +354,11 @@ describe("days, times and codes as people write them", () => {
   it.each([
     ["20h", "20:00"], ["20h30", "20:30"], ["8 rưỡi", "08:30"], ["8 rưỡi tối", "20:30"], ["tối 8h", "20:00"], ["8 giờ tối", "20:00"], ["8h kém 15 tối", "19:45"], ["8pm", "20:00"], ["2h chiều", "14:00"], ["25h", undefined], ["thứ 3", undefined],
   ])("reads the time “%s”", (typed, time) => expect(readClock(typed)).toBe(time));
+
+  it.each([
+    ["nhắc bài vào 9h sáng chủ nhật", true], ["sáng chủ nhật nhắc lúc 9h", true], ["9h sang chu nhat nhac bai", true], ["remind them at 9am on Sunday", true],
+    ["nhắc bài lúc 8h", false], ["đổi giờ nhắc sang 8h", false], ["8 rưỡi tối", false], ["từ 9h sáng đổi sang 8h tối", false], ["muộn hơn 1 giờ", false], ["nhắc bài sớm hơn", false],
+  ])("knows whether “%s” speaks of a morning only: %s", (typed, morning) => expect(onlyMorning(typed)).toBe(morning));
   it.each([["lớp b1.7", "B1.7"], ["B1 7", "B1.7"], ["b1,07", "B1.7"], ["ie 8", "IE8"], ["IELTS 8", "IE8"], ["Z9.99", "Z9.99"]])("reads the class “%s”", (typed, id) => expect(normalClassId(typed)).toBe(id));
 });
 

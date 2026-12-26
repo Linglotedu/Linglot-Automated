@@ -278,3 +278,7 @@ Chỗ nào BS-2 khác BS-1 thì theo BS-2.
 **BS-3. Câu hỏi của gia đình chưa ai trả lời** (thêm ngày 26/12/2026, theo yêu cầu của Trí)
 
 Quá 3 giờ chưa ai trả lời thì Vinh nhắc giáo viên chính của lớp.
+
+**BS-4. Nhắc bài sáng Chủ nhật** (thêm ngày 27/12/2026, theo yêu cầu của cô Hà)
+
+9h sáng Chủ nhật (thay cho 8h trong BS-1), bạn nào còn thiếu bài thì Vinh nhắn trong nhóm riêng: "Em còn thiếu các bài sau: … Hạn 20h tối nay, không nạp thì thầy không thể chấm được nhé!"

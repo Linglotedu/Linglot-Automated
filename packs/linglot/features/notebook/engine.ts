@@ -2,6 +2,7 @@ import { foldVi, PERSONA_SCOPE, personaOf, vnParts, type Bi, type NotebookPort, 
 import type { WorkingHours } from "../../src/domain/people.js";
 import { isPossibleClass, levelOf } from "../../src/domain/classes.js";
 import { audienceFor, type Note as Fact, type NoteScope } from "../../src/domain/notes.js";
+import { onlyMorning } from "../../src/domain/when.js";
 import { almostNamed, bareStudentName, matchStudent, resolveName } from "../../src/matching.js";
 import { ADJUSTABLE, PAUSE_STUDENT, type Change } from "./adjustable.js";
 import { audienceOf, audienceText, classesIn, covers, factLine, placed, scopeText, untilText } from "./facts.js";
@@ -426,7 +427,8 @@ export class Notebook {
     const base = { kind: "rule" as const, text: a.text, by, byRole: role, ...here, ...(classId !== undefined ? { classId } : {}), ...(until ? { until } : {}) };
     if (a.setting === PAUSE_STUDENT) return this.pauseStudent(r, a, base, now);
     const item = ADJUSTABLE[a.setting];
-    if (!item) return this.wish(r, { text: a.text, classId });
+    // "9h sáng chủ nhật" is not said of the evening message: it moved that one to 21:00 for every class (27/12).
+    if (!item || ((item.from ?? "") >= "12:00" && onlyMorning(a.text))) return this.wish(r, { text: a.text, classId });
 
     const scope: Bi = classId !== undefined ? { vi: `lớp ${classId}`, en: `class ${classId}` } : { vi: "mọi lớp", en: "every class" };
     const when: Bi = until === undefined ? { vi: "Từ giờ", en: "From now on" } : { vi: `Từ giờ đến hết ${lastDay(until)}`, en: `From now to the end of ${lastDay(until)}` };

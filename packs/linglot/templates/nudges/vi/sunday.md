@@ -1,1 +1,1 @@
-{{name}} ơi, {{#if seen}}em còn thiếu {{missing}}. Em bổ sung trước {{closes}} tối nay giúp {{me}} nhé, sau giờ đó là chốt tuần rồi.{{/if}}{{#if unseen}}bài tuần này có {{missing}}. Em còn bài nào chưa nộp thì gửi vào nhóm này trước {{closes}} tối nay giúp {{me}} nhé, sau giờ đó là chốt tuần rồi.{{/if}}
+{{name}} ơi, {{#if seen}}em còn thiếu các bài sau: {{missing}}. {{/if}}{{#if unseen}}bài tuần này có {{missing}}. Em còn bài nào chưa nạp thì gửi vào nhóm này. {{/if}}Hạn {{closes}} tối nay, không nạp thì {{me}} không thể chấm được nhé!

@@ -112,3 +112,14 @@ export function readClock(text: string): string | undefined {
   if ((part === "am" || part === "dem") && h === 12) h = 0;
   return `${pad(h)}:${pad(min)}`;
 }
+
+/** A time inside a sentence ("mai 8 rưỡi tối", "20h thứ 3", "chiều mai 3h"). */
+export const CLOCK = /(?<!\p{L})(?:(?:sáng|trưa|chiều|tối|sang|trua|chieu|toi)\s+)?\d{1,2}(?:\s*(?:h|g|giờ|gio|:)\s*(?:\d{2}|rưỡi|ruoi|kém\s*\d{1,2}|kem\s*\d{1,2})?|\s*(?:rưỡi|ruoi)|\s*(?=am\b|pm\b))(?:\s*(?:sáng|trưa|chiều|tối|đêm|sang|trua|chieu|toi|dem|am|pm)(?!\p{L}))?/iu;
+
+/** Does a sentence name times, and only of the morning ("9h sáng chủ nhật", "sáng chủ nhật lúc 9h")? A bare "8h" may be the evening's, and "sang 8h" is "to 8h". */
+export function onlyMorning(text: string): boolean {
+  const t = text.normalize("NFC");
+  const day = /(?<!\p{L})sáng(?!\p{L})/iu.test(t) && !/(?<!\p{L})(?:trưa|chiều|tối|đêm)(?!\p{L})/iu.test(t);
+  const times = [...t.matchAll(new RegExp(CLOCK.source, "giu"))].map((m) => m[0]);
+  return times.length > 0 && times.every((x) => (readClock(x) ?? "24:00") < "12:00" && (day || /(?:sáng|sang|am)\s*$/iu.test(x)));
+}

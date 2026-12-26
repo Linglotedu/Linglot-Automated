@@ -177,6 +177,19 @@ describe("how to work", () => {
     expect(evening(t, CLASS)).toBe("19:30");
   });
 
+  it("a time of the morning is not the evening message's: it is written down, and the evening stays as it was", async () => {
+    const t = await start();
+    // As it came from the small call on 27/12, and as the call may give it.
+    for (const [text, value] of [["Cố định giờ nhắc bài tập vào 9h sáng Chủ nhật", "09:00"], ["sáng chủ nhật em nhắc bài lúc 9h", "21:00"]] as const) {
+      const said = await tell(t, BQL, text, { ...EIGHT, value, scope: "" }, CONTROL);
+      expect(said.result?.data).toMatchObject({ ok: true, applied: false });
+    }
+    expect([evening(t, CLASS), evening(t, OTHER)]).toEqual(["19:30", "19:30"]);
+    // The same wish said twice is one line on the list.
+    expect(book.openNotes().map((x) => x.what)).toEqual(["Cố định giờ nhắc bài tập vào 9h sáng Chủ nhật"]);
+    expect((await tell(t, BQL, "đổi giờ nhắc bài sang 8h", { ...EIGHT, value: "08:00", scope: "" }, CONTROL)).messageVi).toContain("20:00");
+  });
+
   it("what they said along with a setting is written down, not promised; for a level or for several classes he asks, and changes none", async () => {
     const t = await start();
     const said = await tell(t, GV, "nhắc bài lúc 20h", { ...EIGHT, missed: "trừ hôm lớp thi" });
