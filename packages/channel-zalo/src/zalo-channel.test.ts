@@ -944,15 +944,13 @@ describe("send", () => {
     afterEach(() => rmSync(dir, { recursive: true, force: true }));
     const to = { threadId: "t", threadKind: "group" } as const;
 
-    it("sends the text first as its own message, then the files under their own names, pictures included", async () => {
+    it("sends the text as its own message, then the files under their own names, pictures included", async () => {
       const c = await ready();
       stub.sendImpl = (content) => Promise.resolve((content as { msg: string }).msg === "Đề tuần 3" ? { message: { msgId: 90 } } : { message: null, attachment: [{ msgId: 91 }, { msgId: 92 }, { msgId: 93 }] });
       const ref = await c.send({ ...to, text: "Đề tuần 3", files: [join(dir, "Đề tuần 3.pdf"), join(dir, "nghe.m4a")], images: [join(dir, "p1.png")] });
       expect(ref).toMatchObject({ msgId: "90", also: ["91", "92", "93"] });
-      expect(stub.calls.sendMessage).toHaveLength(2);
-      expect(stub.calls.sendMessage[0]?.[0]).toEqual({ msg: "Đề tuần 3" });
-      expect((stub.calls.sendMessage[1]?.[0] as { msg: string; attachments: { filename: string }[] }).attachments.map((a) => a.filename)).toEqual(["p1.png", "Đề tuần 3.pdf", "nghe.m4a"]);
-      expect((stub.calls.sendMessage[1]?.[0] as { msg: string }).msg).toBe("");
+      expect(stub.posted).toEqual(["Đề tuần 3", ["p1.png", "Đề tuần 3.pdf", "nghe.m4a"]]);
+      expect(stub.calls.sendMessage.map((x) => (x[0] as { msg: string }).msg).sort()).toEqual(["", "Đề tuần 3"]);
     });
 
     it("without text sends only the files", async () => {
@@ -966,9 +964,9 @@ describe("send", () => {
       const c = await ready();
       writeFileSync(join(dir, "empty.pdf"), "");
       for (const f of ["gone.pdf", "empty.pdf", "virus.exe"]) {
-        await expect(c.send({ ...to, files: [join(dir, f)] }), f).rejects.toMatchObject({ maybeSent: false });
+        await expect(c.send({ ...to, text: "Đề đây ạ", files: [join(dir, f)] }), f).rejects.toMatchObject({ maybeSent: false });
       }
-      expect(stub.calls.sendMessage.flatMap((c) => c[0] as { msg: string }).filter((m) => m.msg !== "")).toHaveLength(0);
+      expect(stub.posted).toEqual([]);
     });
 
     it("an upload Zalo never confirms times out and sent nothing, so it may be retried", async () => {
@@ -986,13 +984,27 @@ describe("send", () => {
       expect(await c.send({ ...to, files: [join(dir, "nghe.m4a")] })).toMatchObject({ msgId: "96" });
     });
 
-    it("a failure after the upload finished may have sent, and with the text already out it is never retried", async () => {
+    it("a failure after the upload finished may have sent and is never retried", async () => {
       const c = await ready();
       stub.sendImpl = () => Promise.reject(Object.assign(new ZaloApiError("denied"), { code: 114 }));
       await expect(c.send({ ...to, files: [join(dir, "nghe.m4a")] })).rejects.toMatchObject({ maybeSent: true });
-      stub.sendImpl = (content) => ((content as { msg: string }).msg === "Chào" ? Promise.resolve({ message: { msgId: 97 } }) : Promise.reject(new Error("socket hang up")));
-      stub.uploadImpl = () => Promise.reject(new Error("upload failed"));
+      stub.sendImpl = (content) => ((content as { msg: string }).msg === "Chào" ? Promise.resolve({ message: { msgId: 97 } }) : Promise.reject(Object.assign(new ZaloApiError("denied"), { code: 114 })));
       await expect(c.send({ ...to, text: "Chào", files: [join(dir, "nghe.m4a")] })).rejects.toMatchObject({ maybeSent: true });
+    });
+
+    it("the text waits for the upload: when that fails, or the text is refused, nothing went out and all of it may be sent again", async () => {
+      const c = await ready();
+      const m = { ...to, text: "Chào", files: [join(dir, "nghe.m4a")] };
+      stub.uploadImpl = () => Promise.reject(new Error("socket hang up"));
+      await expect(c.send(m)).rejects.toMatchObject({ maybeSent: false });
+      stub.uploadImpl = undefined;
+      expect(stub.posted).toEqual([]);
+      stub.sendImpl = () => Promise.reject(Object.assign(new ZaloApiError("denied"), { code: 114 }));
+      await expect(c.send(m)).rejects.toMatchObject({ maybeSent: false, refused: true });
+      expect(stub.posted).toEqual(["Chào"]);
+      // Nobody knows whether the text went out: not again.
+      stub.sendImpl = () => Promise.reject(new Error("socket hang up"));
+      await expect(c.send(m)).rejects.toMatchObject({ maybeSent: true });
     });
   });
 
@@ -1025,14 +1037,38 @@ describe("send", () => {
       expect(stub.calls.sendMessage[0]?.[0]).toMatchObject({ msg: "@Cô Lan Anh Bài đã chấm ạ", mentions: [{ uid: "9002002", len: 11, pos: 0 }] });
     });
 
-    it("names every message several pictures became, and never asks for a retry when one of them failed", async () => {
+    it("names every message several pictures became, and never asks for a retry when the pictures failed after the text", async () => {
       const c = await ready();
       const images = [join(dir, "p1.png"), join(dir, "p2.png")];
-      stub.sendImpl = () => Promise.resolve({ message: { msgId: 80 }, attachment: [{ msgId: 81 }, { msgId: 82 }] });
+      const text = (content: unknown): boolean => (content as { msg: string }).msg === "x";
+      stub.sendImpl = (content) => Promise.resolve(text(content) ? { message: { msgId: 80 } } : { message: null, attachment: [{ msgId: 81 }, { msgId: 82 }] });
       expect(await c.send({ threadId: "t", threadKind: "group", text: "x", images })).toMatchObject({ msgId: "80", also: ["81", "82"] });
-      stub.sendImpl = () => Promise.reject(Object.assign(new Error("connect"), { code: "ECONNREFUSED" }));
+      expect(stub.posted).toEqual(["x", ["p1.png", "p2.png"]]);
+      stub.sendImpl = (content) => (text(content) ? Promise.resolve({ message: { msgId: 83 } }) : Promise.reject(Object.assign(new Error("connect"), { code: "ECONNREFUSED" })));
       await expect(c.send({ threadId: "t", threadKind: "group", text: "x", images })).rejects.toMatchObject({ maybeSent: true });
+      // One picture with its caption is one message: refused, nothing is out.
+      stub.sendImpl = () => Promise.reject(Object.assign(new Error("connect"), { code: "ECONNREFUSED" }));
       await expect(c.send({ threadId: "t", threadKind: "group", text: "x", images: images.slice(0, 1) })).rejects.toMatchObject({ maybeSent: false });
+    });
+
+    it("an upload that hangs is given up after 45 seconds with nothing sent, not even the text, so the whole message is sent again", async () => {
+      const c = await ready();
+      for (const images of [["p1.png", "p2.png"], ["p1.png"]].map((l) => l.map((n) => join(dir, n)))) {
+        stub.posted.length = 0;
+        stub.uploads.length = 0;
+        stub.uploadImpl = () => new Promise<void>(() => {});
+        const seen = c.send({ threadId: "t", threadKind: "group", text: "Bài của em", images }).then(() => "sent", (e: unknown) => e);
+        await vi.waitFor(() => expect(stub.uploads).toHaveLength(1));
+        await clock.advance(44_000);
+        expect(await Promise.race([seen, Promise.resolve("waiting")])).toBe("waiting");
+        await clock.advance(2_000);
+        expect(await seen).toMatchObject({ name: "ChannelSendError", maybeSent: false });
+        expect(stub.posted).toEqual([]);
+        stub.uploadImpl = undefined;
+        stub.sendImpl = (content) => Promise.resolve((content as { attachments?: unknown[] }).attachments ? { message: null, attachment: [{ msgId: 98 }] } : { message: { msgId: 97 } });
+        await c.send({ threadId: "t", threadKind: "group", text: "Bài của em", images });
+        expect(stub.posted).toEqual(images.length > 1 ? ["Bài của em", ["p1.png", "p2.png"]] : [["p1.png"]]);
+      }
     });
 
     it("sends nothing when a picture is missing or is not a picture", async () => {

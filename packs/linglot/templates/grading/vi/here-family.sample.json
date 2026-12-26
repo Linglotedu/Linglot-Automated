@@ -8,10 +8,6 @@
   "right": 8,
   "graded": 10,
   "hasWrong": true,
-  "wrong": {
-    "vi": "bài 1 câu 3 “goed”, đúng là “went”",
-    "en": "exercise 1 item 3 “goed”, should be “went”"
-  },
   "own": true,
   "hasKey": false,
   "keyPages": "",

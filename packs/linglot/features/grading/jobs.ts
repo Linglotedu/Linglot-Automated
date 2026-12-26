@@ -1,6 +1,6 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
 import { sweepPages, tick, type Ctx } from "./engine.js";
-import { remindReturns, sendDue } from "./flow.js";
+import { remindReturns, sendDue, takeBackUndelivered } from "./flow.js";
 
 export const gradingJobs: JobDef[] = [
   {
@@ -13,6 +13,7 @@ export const gradingJobs: JobDef[] = [
     async run(c: FeatureCtx<unknown>) {
       const ctx = c as Ctx;
       await tick(ctx, () => sendDue(ctx));
+      takeBackUndelivered(ctx);
       remindReturns(ctx);
     },
   },

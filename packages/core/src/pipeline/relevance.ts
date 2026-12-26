@@ -1,4 +1,5 @@
 import type { IncomingEvent } from "../channel/channel.js";
+import { tagsHim } from "../conversation/addressee.js";
 import type { GroupRecord } from "../directory/directory.js";
 import { foldVi } from "../time/normalize-vi.js";
 
@@ -41,7 +42,7 @@ export function stripLeadingName(text: string, names: string[]): string {
 
 /**
  * Whether the bot should act on an event.
- * - addressed: a DM from staff, or an explicit address (mention, name prefix, quote of the bot) in a control, test, staff or teacher group.
+ * - addressed: a DM from staff, or an explicit address (`tagsHim`, name prefix) in a control, test, staff or teacher group.
  * - observe: everything else that is a real event (archived, seen by observers, never answered).
  * - ignore: the bot's own messages.
  * An ordinary message in the control or test group is `observe` here; the pipeline may still let him read it.
@@ -57,6 +58,6 @@ export function relevance(
   if (e.kind !== "message") return "observe";
   const cls = threadClassOf(e, group, pinned);
   if (cls === "dm") return opts.senderIsStaff ? "addressed" : "observe";
-  const explicit = e.mentions.includes(me.id) || e.quote?.senderId === me.id || leadingName(e.text, me.names) !== undefined;
+  const explicit = tagsHim(e, me.id) || leadingName(e.text, me.names) !== undefined;
   return explicit && (cls === "control" || cls === "test" || cls === "staff" || cls === "teachers") ? "addressed" : "observe";
 }

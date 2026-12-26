@@ -191,7 +191,7 @@ export function studentRecord(ctx: Ctx, classId: string, studentId: string, o: {
 const NOT_SEEN = "em chưa nhận được, mà đầu tuần đó em chưa vào nhóm nên có thể đã nộp rồi";
 
 /** What a member of staff is called: the management's word, else their Zalo name. */
-function shownName(ctx: Ctx, id: string): string {
+export function shownName(ctx: Ctx, id: string): string {
   const said = ctx.db.prepare("SELECT name FROM p_linglot_staff_names WHERE person_id = ?").get(id) as { name: string } | undefined;
   const zalo = said ?? (ctx.db.prepare("SELECT sender_name AS name FROM messages WHERE sender_id = ? AND sender_name <> '' ORDER BY at DESC LIMIT 1").get(id) as { name: string } | undefined);
   return zalo?.name ?? "có rồi, chưa rõ tên";
@@ -206,12 +206,41 @@ function statsInFile(ctx: Ctx, classId: string, week: string): string | undefine
   return at === undefined ? "chưa ghi lần nào (ghi bằng stats.file)" : `đã ghi vào tab "${ctx.pack.sheets.ownTab(classId)}", lần cuối ${moment(at)}`;
 }
 
+const WROTE_LINES = 8;
+const todayStart = (ctx: Ctx): string => new Date(`${vnDay(ctx.clock.now())}T00:00:00+07:00`).toISOString();
+
+/**
+ * What he wrote in the class's main and private groups today and whether it got there; the homework reminders are counted apart. Asked
+ * "em vừa nhắn gì cho các nhóm" with nothing of it before him, he said he had written nothing (26/12).
+ */
+function wroteToday(ctx: Ctx, classId: string): string[] {
+  const groups = new Map(ctx.directory.groupsOfClass(classId).filter((g) => g.kind !== "teachers").map((g) => [g.zaloId, g.name]));
+  const rows = ctx.db
+    .prepare(`SELECT thread_id AS id, message_json AS message, state, reason, COALESCE(sent_at, created_at) AS at FROM outbox
+              WHERE purpose = 'message' AND feature <> 'nudges' AND state IN ('queued', 'sending', 'sent', 'sent_unrecorded', 'failed') AND created_at >= ? ORDER BY seq`)
+    .all(todayStart(ctx)) as { id: string; message: string; state: string; reason: string | null; at: string }[];
+  // The same words to several families are one line.
+  const lines = new Map<string, { at: Date; to: string[] }>();
+  for (const r of rows) {
+    const name = groups.get(r.id);
+    if (name === undefined) continue;
+    const m = JSON.parse(r.message) as { text?: string; images?: unknown[]; files?: unknown[] };
+    const pages = (m.images?.length ?? 0) + (m.files?.length ?? 0);
+    const came = r.state.startsWith("sent") ? "" : r.state !== "failed" ? " (đang chờ gửi)" : r.reason === "uncertain delivery" ? " (không chắc đã tới)" : " (không gửi được)";
+    const what = `«${cut((m.text ?? "").replace(/\s+/gu, " "), 90)}»${pages > 0 ? ` kèm ${pages} ảnh` : ""}${came}`;
+    const line = lines.get(what) ?? { at: new Date(r.at), to: [] };
+    line.to.push(`“${name}”`);
+    lines.set(what, line);
+  }
+  return [...lines].slice(-WROTE_LINES).map(([what, l]) => `${clock(l.at)} ${l.to.length > 3 ? `${l.to.length} nhóm` : l.to.join(", ")}: ${what}`);
+}
+
 /** Today's homework reminders, as they were really sent: asked "em nhắc lớp chưa" he guessed (25/12). */
 function remindedToday(ctx: Ctx, classId: string): string {
   const private_ = new Set(ctx.directory.groupsOfClass(classId).filter((g) => g.kind === "private" || g.kind === "one_to_one").map((g) => g.zaloId));
   const sent = (ctx.db
     .prepare("SELECT thread_id AS id, MAX(sent_at) AS at FROM outbox WHERE feature = 'nudges' AND purpose = 'message' AND state IN ('sent', 'sent_unrecorded') AND sent_at >= ? GROUP BY thread_id")
-    .all(new Date(`${vnDay(ctx.clock.now())}T00:00:00+07:00`).toISOString()) as { id: string; at: string }[]).filter((r) => private_.has(r.id));
+    .all(todayStart(ctx)) as { id: string; at: string }[]).filter((r) => private_.has(r.id));
   const last = sent.map((r) => r.at).sort().at(-1);
   return last === undefined ? "hôm nay chưa nhắc bạn nào" : `hôm nay đã nhắc ${sent.length} bạn, lần cuối ${clock(new Date(last))}`;
 }
@@ -289,6 +318,7 @@ export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> 
       cameIn: cameIn(ctx, classId),
       whoHandedIn: homework,
       homeworkReminders: remindedToday(ctx, classId),
+      wroteToFamiliesToday: wroteToday(ctx, classId),
       statsOfLastWeek: ctx.pack.statsState(classId, weekBefore(week)),
       statsOfThisWeekInFile: statsInFile(ctx, classId, week),
       familyMessagesWaiting: waiting && waiting.waiting + waiting.openCases > 0 ? waiting.waiting + waiting.openCases : undefined,

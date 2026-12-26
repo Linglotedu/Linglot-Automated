@@ -1,16 +1,16 @@
 import type { FeatureCtx, IncomingEvent } from "@linglot/core";
-import { foldVi } from "@linglot/core";
+import { foldVi, tagsHim } from "@linglot/core";
 import type { LinglotServices } from "./services.js";
 
 type Ctx = FeatureCtx<LinglotServices>;
 
 /**
- * True when the message is put to Vinh himself (a tag, a quote of his message, his name first): the conversation answers it then.
+ * True when the message is put to Vinh himself (`tagsHim`, or his name first): the conversation answers it then.
  * An observer that reads it too writes down what it says and leaves the reply to the conversation, so nobody gets two answers.
  */
 export function saidToVinh(ctx: Ctx, e: IncomingEvent): boolean {
   const me = ctx.pack.channel.status().account?.id;
-  return (me !== undefined && (e.mentions.includes(me) || e.quote?.senderId === me)) || /^@?(?:vinh|linglot)\b/u.test(foldVi(e.text ?? ""));
+  return (me !== undefined && tagsHim(e, me)) || /^@?(?:vinh|linglot)\b/u.test(foldVi(e.text ?? ""));
 }
 
 /** The idempotency key (`part_group`: a long message is sent in parts) of a message Vinh sent, by Zalo's id, and of the last one he sent to a thread. */

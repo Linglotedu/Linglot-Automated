@@ -143,6 +143,22 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
     expect(await cameIn("2")).toEqual({ today: "chưa nhận được bài nào", yesterday: both });
   }, 120_000);
 
+  it("the class's record says what he wrote to its families today, and what may not have arrived; the homework reminders are counted, not listed", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    const { commands, outbox } = t.bot.services;
+    const wrote = async (nonce: string): Promise<unknown> => {
+      const out = await commands.run({ action: "class.open", args: { classId: "B2.2", nonce }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" });
+      return (out.result?.data as Record<string, unknown>).wroteToFamiliesToday;
+    };
+    expect(await wrote("1")).toBeUndefined();
+    const put = (threadId: string, text: string, feature: string, more: object = {}): string =>
+      outbox.enqueue({ threadId, threadKind: "group", text, ...more }, { priority: 1, idempotencyKey: `${threadId}:${text}`, feature, correlationId: "t" }).id;
+    const ids = [put(PG, "Thầy chấm xong bài của em rồi nhé: 8 điểm.", "grading", { images: ["a.png", "b.png"] }), put(PG, "Tối nay lớp mình học lúc 20h nhé.", "core-admin"), put(PG, "Em còn thiếu Workbook nhé.", "nudges"), put(CONTROL, "Dạ em gửi rồi ạ.", "core-pipeline")];
+    ids.forEach((id, n) => outbox.update(id, n === 0 ? { state: "failed", reason: "uncertain delivery" } : { state: "sent" }));
+    const name = t.bot.services.directory.group(PG)?.name;
+    expect(await wrote("2")).toEqual([`10:00 “${name}”: «Thầy chấm xong bài của em rồi nhé: 8 điểm.» kèm 2 ảnh (không chắc đã tới)`, `10:00 “${name}”: «Tối nay lớp mình học lúc 20h nhé.»`]);
+  }, 120_000);
+
   it("a GV asking for every class is refused (by the access table), and still sees their own class's week", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
     t.ai.reply(hears(/lop nao dang cham/), relays("progress.overview", { behindOnly: true }));

@@ -248,24 +248,27 @@ const MAX_UNSENT = 30;
 const SENT_LINES = 80;
 const SENT_DAYS = 14;
 
-/** One message Vinh sent: from the outbox (which knows what he said and Zalo's ids for it), else from Zalo's own history. */
-type Sent = { id?: number; msgId: string; cliMsgId: string; threadId: string; threadKind: "group"; at: Date; text: string; images: number; gone?: string };
+/** One message Vinh sent: from the outbox (which knows what he said and Zalo's ids for it), else from Zalo's own history. `unsure`: it was cut off, so nobody knows its ids or whether it came. */
+type Sent = { id?: number; msgId: string; cliMsgId: string; threadId: string; threadKind: "group"; at: Date; text: string; images: number; gone?: string; unsure?: true };
 
 function sentIn(ctx: Ctx, groups: readonly GroupRecord[]): Sent[] {
   const rows = ctx.db
     .prepare(
-      `SELECT o.seq, o.thread_id, o.message_json, o.sent_msg_id, o.sent_cli_msg_id, o.sent_at, t.at AS gone FROM outbox o
+      `SELECT o.seq, o.thread_id, o.message_json, o.sent_msg_id, o.sent_cli_msg_id, COALESCE(o.sent_at, o.created_at) AS sent_at, t.at AS gone FROM outbox o
        LEFT JOIN f_class_insight_taken_back t ON t.msg_id = o.sent_msg_id
-       WHERE o.state = 'sent' AND o.purpose = 'message' AND o.thread_kind = 'group' AND o.sent_msg_id IS NOT NULL AND o.sent_at > ?
-         AND o.thread_id IN (SELECT value FROM json_each(?)) ORDER BY o.sent_at DESC, o.seq DESC`,
+       WHERE (o.state = 'sent' AND o.sent_msg_id IS NOT NULL OR o.state = 'failed' AND o.reason = 'uncertain delivery') AND o.purpose = 'message' AND o.thread_kind = 'group'
+         AND COALESCE(o.sent_at, o.created_at) > ? AND o.thread_id IN (SELECT value FROM json_each(?)) ORDER BY COALESCE(o.sent_at, o.created_at) DESC, o.seq DESC`,
     )
     .all(new Date(ctx.clock.now().getTime() - SENT_DAYS * 86_400_000).toISOString(), JSON.stringify(groups.map((g) => g.zaloId))) as
-    { seq: number; thread_id: string; message_json: string; sent_msg_id: string; sent_cli_msg_id: string | null; sent_at: string; gone: string | null }[];
+    { seq: number; thread_id: string; message_json: string; sent_msg_id: string | null; sent_cli_msg_id: string | null; sent_at: string; gone: string | null }[];
   return rows.map((r) => {
     const m = JSON.parse(r.message_json) as { text?: string; images?: unknown[] };
-    return { id: r.seq, msgId: r.sent_msg_id, cliMsgId: r.sent_cli_msg_id ?? "", threadId: r.thread_id, threadKind: "group", at: new Date(r.sent_at), text: m.text ?? "", images: m.images?.length ?? 0, ...(r.gone !== null ? { gone: r.gone } : {}) };
+    const sent = { cliMsgId: r.sent_cli_msg_id ?? "", threadId: r.thread_id, threadKind: "group" as const, at: new Date(r.sent_at), text: m.text ?? "", images: m.images?.length ?? 0, ...(r.gone !== null ? { gone: r.gone } : {}) };
+    return r.sent_msg_id === null ? { ...sent, msgId: "", unsure: true } : { ...sent, id: r.seq, msgId: r.sent_msg_id };
   });
 }
+/** What can be taken back by the ids the outbox kept. */
+const withIds = (ctx: Ctx, groups: readonly GroupRecord[]): Sent[] => sentIn(ctx, groups).filter((m) => m.unsure !== true);
 const hm = (d: Date): string => { const p = vnParts(d); return `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")} ${p.d}/${p.m}`; };
 
 const zaloSent = defineAction({
@@ -284,7 +287,7 @@ const zaloSent = defineAction({
     const groups = (a.group === undefined ? open : near).filter((g) => a.kind === undefined || g.kind === a.kind);
     const name = new Map(groups.map((g) => [g.zaloId, g.name]));
     const all = sentIn(ctx, groups);
-    const messages = all.slice(0, SENT_LINES).map((m) => `id ${m.id} [${hm(m.at)}] ${name.get(m.threadId)}: ${m.text.slice(0, 300)}${m.images > 0 ? ` [${m.images} ảnh]` : ""}${m.gone !== undefined ? ` (đã thu hồi lúc ${hm(new Date(m.gone))})` : ""}`);
+    const messages = all.slice(0, SENT_LINES).map((m) => `${m.id === undefined ? "" : `id ${m.id} `}[${hm(m.at)}] ${name.get(m.threadId)}: ${m.text.slice(0, 300)}${m.images > 0 ? ` [${m.images} ảnh]` : ""}${m.unsure === true ? " (không chắc đã tới)" : ""}${m.gone !== undefined ? ` (đã thu hồi lúc ${hm(new Date(m.gone))})` : ""}`);
     return Promise.resolve({ data: { messages, ...(all.length > messages.length ? { olderNotShown: all.length - messages.length } : {}) } });
   },
 });
@@ -316,13 +319,13 @@ const zaloUnsend = defineAction({
     let meant: Sent[];
     if (a.ids !== undefined && a.ids.length > 0) {
       const ids = new Set(a.ids);
-      meant = sentIn(ctx, open).filter((m) => m.id !== undefined && ids.has(m.id));
+      meant = withIds(ctx, open).filter((m) => m.id !== undefined && ids.has(m.id));
       if (meant.length === 0) return say("Không có tin nào mang các id đó. Xem lại zalo.sent.");
     } else {
       const fit = a.group === undefined ? open.filter((g) => r.kind === "person" && g.zaloId === r.threadId) : near;
       const g = fit[0];
       if (g === undefined || fit.length > 1) return { data: { ok: false, why: "chưa rõ tin ở nhóm nào", whichGroup: (fit.length > 0 ? fit : open).slice(0, 60).map(groupLine) } };
-      const mine = sentIn(ctx, [g]);
+      const mine = withIds(ctx, [g]);
       // What a person typed on the account is not in the outbox: Zalo's own history has it.
       try {
         const known = new Set(mine.map((m) => m.msgId));

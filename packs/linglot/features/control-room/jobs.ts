@@ -2,6 +2,7 @@ import type { FeatureCtx, JobDef } from "@linglot/core";
 import { cronAt } from "../../src/domain/text.js";
 import { noteControlRoom, modeOf, releaseHeld, reportProgress, sendDigest, type Ctx } from "./engine.js";
 import type { ControlRoomSettings } from "./settings.js";
+import { tellUndelivered } from "./undelivered.js";
 
 const asCtx = (c: FeatureCtx<unknown>): Ctx => c as Ctx;
 
@@ -27,6 +28,17 @@ export const controlRoomJobs: JobDef[] = [
       // Held broadcasts are looked at even while the feature is off, so a stale one expires.
       releaseHeld(ctx);
       if (modeOf(ctx) !== "off") reportProgress(ctx);
+      return Promise.resolve();
+    },
+  },
+  {
+    // Every minute: a message somebody asked for that did not arrive.
+    id: "undelivered",
+    schedule: () => ({ cron: "* * * * *" }),
+    catchUpMinutes: 5,
+    run(c) {
+      const ctx = asCtx(c);
+      if (modeOf(ctx) !== "off") tellUndelivered(ctx);
       return Promise.resolve();
     },
   },

@@ -1,4 +1,4 @@
-import { biText, foldVi, mayAnswerIn, threadClassOf, vnParts, type Bi, type FeatureCtx, type IncomingEvent, type JobDef, type Observer, type PipelineSettings } from "@linglot/core";
+import { biText, foldVi, mayAnswerIn, tagsHim, threadClassOf, vnParts, type Bi, type FeatureCtx, type IncomingEvent, type JobDef, type Observer, type PipelineSettings } from "@linglot/core";
 import { inWorkingHours, workingMinutesBetween } from "../../src/conversation/handoff.js";
 import { tellTeachers } from "../../src/teachers.js";
 import { passOn } from "./actions.js";
@@ -145,7 +145,7 @@ async function readAnswer(ctx: Ctx, e: IncomingEvent): Promise<void> {
   if (open.length === 0) return;
   const me = ctx.pack.channel.status().account?.id;
   const name = foldVi(ctx.pack.settings.effective<{ name: string }>("persona").name);
-  if (voiced && ((me !== undefined && (e.mentions.includes(me) || e.quote?.senderId === me)) || foldVi(text).split(/[^\p{L}]+/u).includes(name))) return;
+  if (voiced && ((me !== undefined && tagsHim(e, me)) || foldVi(text).split(/[^\p{L}]+/u).includes(name))) return;
   const asked = [...open.map((q, i) => `${i + 1}. ${q.question}${q.options ? ` (${q.options.join(" / ")})` : ""}`), "", `MESSAGE:\n${text.slice(0, 500)}`].join("\n");
   const pick = await ctx.ai.classify([...open.map((_, i) => String(i + 1)), "none"], { text: `QUESTIONS:\n${asked}` }, { tier: "fast", feature: FEATURE_ID, prompt: MATCH_PROMPT, background: true, effort: "none", maxTokens: 128 });
   const q = pick.choice === "none" || pick.confidence < SURE ? undefined : open[Number(pick.choice) - 1];

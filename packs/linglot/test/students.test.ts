@@ -26,6 +26,17 @@ describe("diffRoster", () => {
     expect([two.renamed, two.added.length, two.removed.length]).toEqual([[], 2, 1]);
   });
 
+  it("knows a child whose family name is cut short in the file: the full name stays, and nobody is asked", () => {
+    const d = diffRoster([stu("a", "Nguyễn Thu Trang", 2), stu("b", "Trần Thu Trang", 3)], [row("Trần Thu Trang", 2), row("Ng Thu Trang", 3)], DEFAULT_THRESHOLDS);
+    expect(d).toEqual({ unchanged: 2, moved: [{ id: "b", row: 2 }, { id: "a", row: 3 }], added: [], renamed: [], removed: [], duplicates: [] });
+    // Written in full there one day, the full name is taken over like any spelling.
+    const full = diffRoster([stu("a", "Ng Thu Trang")], [row("Nguyễn Thu Trang")], DEFAULT_THRESHOLDS);
+    expect([full.renamed.map((r) => r.to), full.added, full.removed]).toEqual([["Nguyễn Thu Trang"], [], []]);
+    // Both on the list are two children.
+    const both = diffRoster([stu("a", "Nguyễn Thu Trang")], [row("Nguyễn Thu Trang"), row("Ng Thu Trang", 3)], DEFAULT_THRESHOLDS);
+    expect([both.unchanged, both.added.map((r) => r.name)]).toEqual([1, ["Ng Thu Trang"]]);
+  });
+
   it("does not rename when the given name differs only by a mark", () => {
     const d = diffRoster([stu("a", "Phạm Minh Hiền")], [row("Phạm Minh Hiển")], DEFAULT_THRESHOLDS);
     expect(d.renamed).toEqual([]);

@@ -35,6 +35,18 @@ describe("matchStudent", () => {
     for (const other of ["Trần Nhật Hảo", "Trần Thanh An", "Nguyễn Anh", "Hào"]) expect([other, matchStudent(other, short).score < 0.9]).toEqual([other, true]);
   });
 
+  it("applies a name with its first words cut to their first consonants, never one family name for another", () => {
+    const cls = mk(["Trần Thu Trang", "Nguyễn Thu Trang", "Hoàng Bảo An", "Phan Thị Hoa"]);
+    for (const [short, id] of [["Ng Thu Trang", "s1"], ["ng. thu trang", "s1"], ["Tr Thu Trang", "s0"], ["Ph. T. Hoa", "s3"], ["Phan T Hoa", "s3"]] as const) {
+      const m = matchStudent(short, cls);
+      expect([short, m.id, m.score >= 0.9]).toEqual([short, id, true]);
+    }
+    for (const other of ["Hồ Bảo An", "Ng Thu Trâng", "Ng Bảo An", "Ng Trang"]) expect([other, matchStudent(other, cls).score < 0.9]).toEqual([other, true]);
+    expect(matchStudent("Nguyễn Thu Trang", mk(["Ng Thu Trang", "Lê Bảo An"]))).toMatchObject({ id: "s0", score: 0.92 });
+    // Two it could be: a person decides.
+    expect(matchStudent("Ng Thu Trang", mk(["Ngô Thu Trang", "Nguyễn Thu Trang"])).score).toBeLessThan(0.9);
+  });
+
   it("asks about a given name alone", () => {
     const m = matchStudent("An", roster);
     expect(m.id).toBe("s2");

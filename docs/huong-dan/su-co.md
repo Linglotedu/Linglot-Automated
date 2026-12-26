@@ -59,6 +59,6 @@ Xem lần lượt:
 6. **Có đặt giờ im lặng hay chế độ thử không?** Mặc định không có giờ im lặng; chế độ thử thì nhờ Tri tắt.
 7. **Đồng hồ máy sai giờ?** Bot giữ tin gửi gia đình. Nhắn Tri.
 
-Bot dừng đúng lúc đang gửi thì không gửi lại tin đó, để tránh gửi trùng: vào nhóm xem, chưa có thì bảo lại Vinh.
+Tin cô nhờ mà Zalo lỗi thì Vinh nhắn lại ở nơi cô nhờ. Tin đứt giữa chừng thì Vinh không tự gửi lại, để tránh gửi trùng: vào nhóm xem, chưa có thì bảo lại Vinh.
 
 Vẫn không rõ vì sao: báo lỗi cho Tri, kể cô chờ tin gì, lúc nào.

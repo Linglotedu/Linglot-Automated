@@ -648,6 +648,46 @@ describe("whom a message is for", () => {
     expect(textsTo(t, CONTROL)).toHaveLength(1);
   });
 
+  it("an order put under a message of his with a colleague tagged is that colleague's, and so is what comes right after it", async () => {
+    const t = await start();
+    const d = t.bot.services.directory;
+    d.grantRole("gv-mai", "gv", { classId: "B1.1" });
+    d.upsertGroup({ zaloId: "g-teachers", name: "GV B1.1", memberCount: 4 });
+    d.classifyGroup("g-teachers", { kind: "teachers", classId: "B1.1", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    t.ai.reply(hears(/cho ca lop/), silent).reply(() => true, says("Dạ em gửi rồi ạ."));
+    const say = async (group: string, who: string, text: string, opts?: Partial<IncomingEvent>): Promise<void> => {
+      await t.say(group, who, text, opts);
+      await t.run(5_000);
+    };
+    const his = { quote: { msgId: "m-his", senderId: SELF, text: "Bài của Minh em chấm xong rồi ạ" } };
+    const read = (): string[] => t.ai.calls.filter((c) => isTurn(c.input)).map((c) => messageOf(c.input));
+    for (const group of ["g-teachers", CONTROL]) {
+      // He has just answered her, so without the tag the next lines would be for him.
+      await say(group, BQL, "Vinh ơi em làm được gì");
+      const before = read();
+      await say(group, BQL, "@Khoa", { ...his, ...at("gv-khoa") });
+      await say(group, BQL, "gửi lên cho học sinh");
+      await say(group, BQL, "gửi luôn nhé");
+      // Typed by hand, Zalo reports no tag.
+      await say(group, BQL, "@Khoa đâu rồi", his);
+      await say(group, BQL, "gửi bài đi em");
+      expect(read(), group).toEqual(before);
+    }
+    // The colleague has answered: her next line may be for either of them, so he reads it as said to the room.
+    await say("g-teachers", BQL, "Vinh ơi còn gì nữa không");
+    await say("g-teachers", BQL, "@Khoa gửi chưa", at("gv-khoa"));
+    await say("g-teachers", "gv-khoa", "dạ em gửi rồi");
+    await say("g-teachers", BQL, "gửi cho cả lớp nhé");
+    expect(read().at(-1)).toBe("gửi cho cả lớp nhé");
+    expect(t.ai.calls.findLast((c) => isTurn(c.input))!.input.text).toContain("KHÔNG AI GỌI EM");
+    // Quoted with nobody else called, or called himself beside a colleague, it is for him.
+    const so = t.bot.services.db.prepare("SELECT count(*) AS n FROM outbox WHERE thread_id = 'g-teachers'").get() as { n: number };
+    await t.run(20 * 60_000);
+    await say("g-teachers", BQL, "gửi giúp cô", his);
+    await say("g-teachers", BQL, "@Khoa xem nhé, Vinh ơi gửi đi", { ...his, ...at("gv-khoa") });
+    expect(count(t, "SELECT count(*) AS n FROM outbox WHERE thread_id = 'g-teachers'")).toBe(so.n + 2);
+  });
+
   it("said to the room: he speaks only when he did or looked up something for it", async () => {
     const t = await start();
     files(t, "Tuần sau các lớp nghỉ thứ 5.", { kind: "fact" });

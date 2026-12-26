@@ -94,6 +94,19 @@ describe("who left and who joined", () => {
     expect(names.filter((x) => x === "Ngô Gia Hân")).toHaveLength(1);
   });
 
+  it("finds the row of a student whose family name is cut short there, and moves nobody else", async () => {
+    const { sheets, names, run } = await start();
+    const tab = sheets.sheets.s1?.[LIST] as string[][];
+    (tab[4] as string[])[1] = "L. Bảo An";
+    await run("registry.changeStudents", { leave: ["Đức Minh"] });
+    expect(sheets.sheets.s1?.[LIST]?.slice(3, 5)).toEqual([["1", "L. Bảo An", "ok", "ok"], ["2", "Phạm Gia Khôi", "ok", "ok"]]);
+    expect((await run("registry.changeStudents", { leave: ["Bảo An"] })).messageVi).toContain("Giờ lớp có 1 bạn");
+    expect(sheets.sheets.s1?.[LIST]?.at(-2)).toEqual(["", "L. Bảo An (nghỉ từ 22/12)", "ok", "ok"]);
+    await run("registry.changeStudents", { join: ["Lê Bảo An"] });
+    expect(names()).toHaveLength(2);
+    expect(sheets.sheets.s1?.[LIST]?.slice(3, 5)).toEqual([["1", "Phạm Gia Khôi", "ok", "ok"], ["2", "Lê Bảo An", "ok", "ok"]]);
+  });
+
   it("brings a student back with everything on file", async () => {
     const { t, sheets, names, run } = await start();
     const id = t.bot.services.db.prepare("SELECT id FROM p_linglot_students WHERE name = 'Lê Bảo An'").get();

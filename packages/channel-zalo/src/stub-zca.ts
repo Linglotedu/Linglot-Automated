@@ -30,6 +30,8 @@ export class StubZca {
   /** Replaces the upload step: a file upload really waits for an event on the socket, so tests hold or lose it here. */
   uploadImpl: ((sources: { filename?: string }[]) => Promise<void>) | undefined;
   readonly uploads: string[][] = [];
+  /** What Zalo was asked to show, in order: the text of a message, or the names of its pictures and files. */
+  readonly posted: (string | string[])[] = [];
   reactImpl: (() => Promise<unknown>) | undefined;
   typingImpl: (() => Promise<unknown>) | undefined;
   /** What loginQR's callback does: emits these events in order, then resolves. */
@@ -77,6 +79,7 @@ export class StubZca {
       // Like zca-js: any attachment is uploaded through the api's own uploadAttachment before anything is posted.
       const attachments = (content as { attachments?: unknown[] }).attachments;
       if (attachments && attachments.length > 0) await (this.api.uploadAttachment as (a: unknown[], t: string, ty: number) => Promise<unknown>)(attachments, threadId, type ?? 0);
+      this.posted.push(attachments ? attachments.map((a) => (a as { filename: string }).filename) : (content as { msg: string }).msg);
       const res = this.sendImpl ? await this.sendImpl(content, threadId, type ?? 0) : { message: { msgId: this.nextMsgId++ }, attachment: [] };
       if (this.echo && res.message) this.emit("message", this.echoOf(content, threadId, type ?? 0, res.message.msgId));
       // Like Zalo: every picture comes back as its own message of the account.

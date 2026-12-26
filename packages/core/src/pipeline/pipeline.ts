@@ -7,7 +7,7 @@ import type { IntentInfo } from "../commands/intent.js";
 import type { ActionInfo, ActionSummary, Mode } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank } from "../commands/access.js";
 import { familySheet, NO_ANSWER_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
-import { Addressees, atSomebody } from "../conversation/addressee.js";
+import { Addressees, tagsHim } from "../conversation/addressee.js";
 import { attachmentNote, HISTORY_LINES, photosOf, ThreadMemory, type Line } from "../conversation/memory.js";
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
 import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
@@ -204,8 +204,6 @@ type Target = { id: string; kind: "user" | "group" };
 const threadOf = (e: IncomingEvent): Target => ({ id: e.threadId, kind: e.threadKind });
 /** Where the answer goes: the thread, or (a staff member writing in front of families) a direct message. */
 const answerPlace = (e: IncomingEvent, privately: boolean): Target => (privately ? { id: e.senderId, kind: "user" } : threadOf(e));
-/** The message tags him or quotes one of his. */
-const tagsHim = (e: IncomingEvent, meId: string): boolean => e.mentions.includes(meId) || e.quote?.senderId === meId;
 
 /** Everything the steps after the address check need about one message. */
 type Asked = {
@@ -458,18 +456,17 @@ export class Pipeline {
       ? this.memory.history(e.threadId, this.d.archive.recent?.(e.threadId, HISTORY_LINES + 5, new Date(now - 24 * 3_600_000)) ?? [], e.msgId)
       : [];
     const whom = e.threadKind === "group" && internal ? this.addressees.of(e, { id: meId, called: tagged || named }, before) : "me";
-    // Tagged or quoted at somebody else, it is surely not his.
-    if (whom === "others" && atSomebody(e)) return;
+    if (whom === "others") return;
     const answersPage = this.d.outbox.pageQuestionOpen?.(e.threadId, new Date(now - HISTORY_MS)) === true;
     // Teachers talk among themselves in their group. What comes right after a line of his own there (a question he passes on, a reminder) may
     // be the answer to it, untagged and hours later: he reads that one line and judges.
     const mine = cls === "teachers" ? before.at(-1) : undefined;
     const afterHim = mine?.mine === true && now - mine.at.getTime() <= HISTORY_MS;
-    const joins = afterHim || ((cls === "control" || cls === "test") && (recent || answersPage));
-    // He just answered this person, or is about to: what they write next continues it, with no tag.
+    const joins = afterHim || (internal && talking) || ((cls === "control" || cls === "test") && (recent || answersPage));
+    // He just answered this person, or is about to: what they write next continues it, with no tag, unless they talk with somebody else by now.
     // So does an answer to a question he asked them here, however long ago; the model judges whether it is one.
     const waiting = internal && (this.d.notebook?.openQuestionsFor(e.threadId, e.senderId).length ?? 0) > 0;
-    const continues = (internal || familyAsk) && (this.turns.has(key) || talking);
+    const continues = (internal || familyAsk) && (this.turns.has(key) || (talking && whom !== "talk"));
     const mode: AddressMode | undefined =
       cls === "dm" ? (level === "addressed" || outsiderDm ? "direct" : undefined) : tagged ? "direct" : named ? "named" : continues || waiting || joins ? "followup" : familyAsk ? "family" : undefined;
     // Elsewhere an untagged message without the name is not for the account at all; in the control or test group he
@@ -524,7 +521,7 @@ export class Pipeline {
       const works = colleague && (cls === "control" || cls === "test") && senderIsStaff && e.attachments.every((a) => a.kind === "link") && hasContent(e.text ?? "", me.names);
       const toHim = e.threadKind === "user" || tagged || named;
       // Said to somebody else, an "ok" is theirs: it never answers a question of his.
-      const open = isFamilyPlace(cls) || (whom === "others" && !waiting && !answersPage) ? undefined : offered !== undefined && offered.until > now && !this.pending.has(key) ? offered : this.offeredHere(e, cls, allowed, toHim) ?? this.approvalHere(e, toHim);
+      const open = isFamilyPlace(cls) || (whom === "talk" && !waiting && !answersPage) ? undefined : offered !== undefined && offered.until > now && !this.pending.has(key) ? offered : this.offeredHere(e, cls, allowed, toHim) ?? this.approvalHere(e, toHim);
       const said = mode ?? (works || open?.approval !== undefined ? "followup" : undefined);
       // Two people are talking: it may still be for him ("dừng gửi" in the middle of it), so he reads it as overheard and judges.
       // One message, one answer: what a feature took is answered; called by name he may add what is still open.

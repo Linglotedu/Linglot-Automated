@@ -17,7 +17,7 @@ import { recognizeGroup } from "../../src/recognition.js";
 import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
 import { answersOf, answersPageSchema, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, markedAlready, modeOf, readClosely, readWhole, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
 import { maySee, repliedTo } from "./corrections.js";
-import { markedData, noteReturned, toTeachers } from "./flow.js";
+import { markedData, noteReturned, passedKey, toTeachers } from "./flow.js";
 import { judged, judgeNew } from "./judge.js";
 import { checkWrong } from "./check.js";
 import type { GradingSettings } from "./settings.js";
@@ -636,7 +636,7 @@ export const sendMarkedAction = staffTool(defineAction({
     // Homework goes as it stands now: a teacher may have corrected it since it was shown here.
     const { images, forFamily } = graded !== undefined ? await markedBefore(ctx, graded) : (piece ?? {});
     if (images === undefined || forFamily === undefined) return no({ vi: `{{Me}} không còn giữ bài nào đã chấm của ${student} ạ. {{You}} gửi bài vào đây, {{me}} chấm rồi {{you}} bảo {{me}} gửi vào nhóm nhé.`, en: `I have no marked work of ${student} at hand. Send it here, I mark it, and then tell me to send it to the group.` }, "chưa có bài nào đã chấm của bạn này", "ảnh bài");
-    const sent = ctx.send({ threadId: group.id, threadKind: "group", ...biText(forFamily.text), images }, { idempotencyKey: `${FEATURE_ID}:passed:${a.nonce}`, asked: true, reader: { audience: "student" } });
+    const sent = ctx.send({ threadId: group.id, threadKind: "group", ...biText(forFamily.text), images }, { idempotencyKey: passedKey(graded?.id, a.nonce), asked: true, reader: { audience: "student" } });
     if (sent.dropped) {
       const why = sent.refused === undefined ? { vi: "phần chấm bài đang tắt", en: "marking is switched off" } : REFUSAL_TEXT[sent.refused];
       return no({ vi: `{{Me}} chưa gửi được vào nhóm “${group.name}” ạ: ${why.vi}.`, en: `I could not send it to the group “${group.name}”: ${why.en}.` }, `chưa gửi: ${why.vi}`);

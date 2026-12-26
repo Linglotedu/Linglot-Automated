@@ -1,4 +1,5 @@
 import { foldVi, normalizeVi, vnParts } from "@linglot/core";
+import { cutShort } from "../../src/matching.js";
 import { isLeft, isLeftTitle, LEFT_TITLE, listPlace, parseDanhSach, type RosterEntry } from "../../src/roster/danh-sach.js";
 import { a1Of, parseA1, type SheetStep } from "../../src/sheets/client.js";
 import { troubleOf, type SheetTrouble } from "../../src/sheets/errors.js";
@@ -29,7 +30,17 @@ export function planList(tab: string[][], formulas: ReadonlySet<string>, here: r
   const rows = tab.map((r) => [...r]);
   const col = at.column;
   const ours = new Set([...here.map((s) => s.name), ...leave.map((s) => s.name), ...join].map(normalizeVi));
-  const list = (): RosterEntry[] => parseDanhSach(rows).filter((e) => ours.has(normalizeVi(e.name)));
+  /** Which of ours stands there: "Ng Thu Trang" is our "Nguyễn Thu Trang". */
+  const whose = (cell: string): string | undefined => {
+    if (ours.has(normalizeVi(cell))) return normalizeVi(cell);
+    const cut = [...ours].filter((o) => cutShort(cell, o));
+    return cut.length === 1 ? cut[0] : undefined;
+  };
+  const list = (): (RosterEntry & { who: string })[] =>
+    parseDanhSach(rows).flatMap((e) => {
+      const who = whose(e.name);
+      return who === undefined ? [] : [{ ...e, who }];
+    });
   const name = (row: number): string => rows[row - 1]?.[col] ?? "";
   const move = (row: number, to: number): void => {
     while (rows.length < Math.max(row, to)) rows.push([]);
@@ -53,7 +64,11 @@ export function planList(tab: string[][], formulas: ReadonlySet<string>, here: r
   const title = (): number => rows.findIndex((r, i) => i > at.header && isLeftTitle(r[col] ?? "")) + 1;
   const end = (): number => list().reduce((n, e) => Math.max(n, e.row), at.header + 1);
 
-  const goneRow = (who: string): number => rows.findIndex((r, i) => i > at.header && foldVi(r[col] ?? "").startsWith(`${foldVi(who)} (nghi tu`)) + 1;
+  const goneRow = (who: string): number =>
+    rows.findIndex((r, i) => {
+      const [gone = "", since = ""] = normalizeVi(r[col] ?? "").split(" (");
+      return i > at.header && foldVi(since).startsWith("nghi tu") && (foldVi(gone) === foldVi(who) || cutShort(gone, who));
+    }) + 1;
   /** The row goes below the list, under `said`. */
   const down = (from: number, said: string): void => {
     if (title() === 0) {
@@ -80,13 +95,13 @@ export function planList(tab: string[][], formulas: ReadonlySet<string>, here: r
   };
 
   for (const s of leave) {
-    const e = list().find((x) => normalizeVi(x.name) === normalizeVi(s.name));
+    const e = list().find((x) => x.who === normalizeVi(s.name));
     if (e !== undefined) down(e.row, `${e.name} (nghỉ từ ${day})`);
     else if (goneRow(s.name) === 0) plan.missing.push(s.name);
   }
   for (let row = among(); row > 0; row = among()) down(row, name(row));
   // One or two standing under the line that closes the list ("Tổng", "Vắng"): back up, under the last student.
-  const closing = parseDanhSach(rows).filter((e) => !ours.has(normalizeVi(e.name))).at(-1)?.row ?? 0;
+  const closing = parseDanhSach(rows).filter((e) => whose(e.name) === undefined).at(-1)?.row ?? 0;
   const under = closing === 0 ? [] : list().filter((e) => e.row > closing);
   if (under.length > 0 && under.length <= 2 && list().length > 2 * under.length) {
     under.forEach((e, i) => {
@@ -110,7 +125,7 @@ export function planList(tab: string[][], formulas: ReadonlySet<string>, here: r
     } else if (used(rows[row - 1]) || (title() > 0 && row >= title() - GAP)) insert(row, 1, true);
     set(row, col, who);
   }
-  for (const e of list()) plan.rowOf.set(normalizeVi(e.name), e.row);
+  for (const e of list()) plan.rowOf.set(e.who, e.row);
   if (numbered) list().forEach((e, i) => (rows[e.row - 1]?.[numbers] ?? "") !== String(i + 1) && set(e.row, numbers, i + 1));
   return plan;
 }

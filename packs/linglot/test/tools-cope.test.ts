@@ -404,7 +404,9 @@ it("takes back messages picked by their id in several groups; asked again, says 
   await send("g-an", "An ơi, thầy chưa thấy vở ghi của em.");
   await send("g-an", "Dạ em thấy rồi ạ, em cảm ơn chị nhé!");
   await send("g-binh", "Em nhận được vở ghi rồi nhé ạ!");
-  const list = dataOf(await run(t, "zalo.sent", {})).messages as string[];
+  outbox.update(outbox.enqueue({ threadId: "g-an", threadKind: "group", text: "Bài của em đây nhé." }, { priority: 1, idempotencyKey: "lost", feature: "grading", correlationId: "t" }).id, { state: "failed", reason: "uncertain delivery" });
+  const [lost, ...list] = dataOf(await run(t, "zalo.sent", {})).messages as string[];
+  expect(lost).toMatch(/^\[[^\]]+\] IE8 An: Bài của em đây nhé\. \(không chắc đã tới\)$/u);
   const id = (words: string): number => Number(/^id (\d+)/u.exec(list.find((l) => l.includes(words)) ?? "")?.[1]);
   expect(list).toHaveLength(3);
   const ids = [id("cảm ơn chị"), id("nhận được vở ghi")];

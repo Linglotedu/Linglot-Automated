@@ -37,7 +37,8 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 
 **Trả bài**
 
-- Vinh gửi vào nhóm của gia đình khi được bảo (một câu là đủ, nhiều bạn một lần cũng được), hoặc khi nhờ ngay trong nhóm của chính em đó. Hỏi “trả bài chưa” thì Vinh trả lời, không gửi. Bài đã gửi rồi thì gửi nữa khi nghe “gửi lại”.
+- Vinh gửi vào nhóm của gia đình khi được bảo (một câu là đủ, nhiều bạn một lần cũng được), hoặc khi nhờ ngay trong nhóm của chính em đó. Hỏi “trả bài chưa” thì Vinh trả lời, không gửi. Bài đã gửi rồi thì gửi nữa khi nghe “gửi lại”. Zalo lỗi, bài chưa tới nhà em thì vẫn là bài chưa trả.
+- Tin cho em có điểm và số câu đúng; chỗ sai em xem trong ảnh.
 - Gia đình chỉ nghe điểm sau khi thầy cô đã chuyển bài. Gia đình nói bài chấm sai thì trang đó vào nhóm giáo viên. Hỏi “sao câu 3 em sai?” thì Vinh chỉ trả lời ở lớp được bật trả lời gia đình (`qa.answers`); lớp ấy còn được hỏi lại chữ khó đọc trước khi chấm (tối đa 3 câu, chờ 12 giờ).
 - “Cho xem lại bài của Minh”: đúng bản đã chấm. “Chấm lại”, “đọc lại bài”: Vinh đọc lại ảnh, vài phút sau bản mới vào nhóm giáo viên, điểm có thể khác. Bài đã trả cho em thì không chấm lại nữa, chỉ sửa từng câu.
 - AI lỗi khi thầy cô gửi ảnh vào nhóm riêng: coi mọi bài đang chờ của em là đã chuyển.

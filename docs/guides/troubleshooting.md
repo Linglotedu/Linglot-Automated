@@ -59,6 +59,6 @@ Check in this order:
 6. **Are quiet hours or test mode set?** There are no quiet hours by default; for test mode, ask Tri to switch it off.
 7. **Is the computer's clock wrong?** The bot holds messages to families. Message Tri.
 
-If the bot stops in the middle of sending, it does not send that message again, to avoid sending twice: look in the group, and ask Vinh again if it is not there.
+When Zalo fails on something you asked him to send, Vinh says so where you asked. A message cut off half-way he does not send again by himself, to avoid sending twice: look in the group, and ask Vinh again if it is not there.
 
 Still unclear: report a problem to Tri and say which message you expected, and when.

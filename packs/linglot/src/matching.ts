@@ -30,6 +30,16 @@ function differsOnlyByMarks(a: string, b: string): boolean {
   return ca !== cb && foldVi(ca) === foldVi(cb);
 }
 
+/**
+ * `short` is `full` with words before the given name cut to their first consonants ("Ng Thu Trang", "Ph. T. Hoa"). Every family name
+ * has a vowel, so one family name is never taken for another ("Hồ" for "Hoàng").
+ */
+export function cutShort(short: string, full: string): boolean {
+  const [a, b] = [nfcTokens(short), nfcTokens(full)];
+  const cut = (w: string, of: string): boolean => !/[aeiouy]/u.test(foldVi(w)) && foldVi(of).startsWith(foldVi(w));
+  return a.length > 1 && a.length === b.length && a.join() !== b.join() && a.every((w, i) => w === b[i] || (i < a.length - 1 && cut(w, b[i] as string)));
+}
+
 /** Dice coefficient of the two token sets: 2 |A ∩ B| / (|A| + |B|). Word order does not matter. */
 function tokenSetSimilarity(a: string[], b: string[]): number {
   const sa = new Set(a);
@@ -51,7 +61,8 @@ function tailLength(full: string[], cand: string[], compact: string): number {
  * How well a name from a group title (or a sheet) matches the students of a class. The score of a student is the highest of:
  * the token-set similarity of the folded names, 1 when the compact forms are equal ("NaUy" = "Na Uy"), and a bonus when the
  * candidate is the end of the student's name (given name, or middle and given name) and no other student's name ends the same way,
- * or the student's name as listed, two words or more, is the end of the candidate ("Nhật Hào" of "Trần Nhật Hào"; the longest such name).
+ * or the student's name as listed, two words or more, is the end of the candidate ("Nhật Hào" of "Trần Nhật Hào"; the longest such name),
+ * or one is the other cut short (`cutShort`).
  * Two students tied at the top make the match ambiguous: the score is held below `apply`, so a person decides.
  * `id` is set when the score reaches `confirm`.
  */
@@ -73,7 +84,7 @@ export function matchStudent(candidate: string, roster: RosterName[], th: MatchT
       if (compact !== "" && compactVi(r.name) === compact) score = 1;
       const tail = tailLength(tokens, ct, compact);
       if (sharing === 1 && tail > 0) score = Math.max(score, tail === 1 ? UNIQUE_GIVEN_NAME_SCORE : UNIQUE_SUFFIX_SCORE);
-      if (meant.length === 1 && meant[0]?.r === r) score = Math.max(score, UNIQUE_SUFFIX_SCORE);
+      if ((meant.length === 1 && meant[0]?.r === r) || cutShort(candidate, r.name) || cutShort(r.name, candidate)) score = Math.max(score, UNIQUE_SUFFIX_SCORE);
       if (differsOnlyByMarks(candidate, r.name)) score = Math.min(score, belowApply(th));
       return { id: r.id, score };
     })

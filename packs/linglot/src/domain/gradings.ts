@@ -360,6 +360,12 @@ export class GradingStore {
     return this.mustGet(gradingId);
   }
 
+  /** The pages sent to the student did not arrive: they wait to be passed on, as before. */
+  markNotReturned(gradingId: string): Grading {
+    this.db.prepare("UPDATE p_linglot_gradings SET state = 'sent', returned_at = NULL, updated_at = ? WHERE id = ? AND state = 'returned'").run(this.clock.now().toISOString(), gradingId);
+    return this.mustGet(gradingId);
+  }
+
   /** True once a teacher passed the page on: only then may the family hear the mark. */
   isReturned(gradingId: string): boolean {
     return this.get(gradingId)?.state === "returned";

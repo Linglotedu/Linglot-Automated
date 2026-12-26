@@ -77,7 +77,7 @@ Zalo -> channel-zalo -> Pipeline, in arrival order
 ```
 
 **Address.** A tag, a reply to Vinh or a staff direct message is for him; so is an untagged question in a family's group,
-after a short wait. A message that only names him, comes from the person he is talking with, or is the first after a message
+after a short wait. A message that tags somebody else is theirs, also when it replies to one of his, and so is what its writer adds within 2 minutes. A message that only names him, comes from the person he is talking with, or is the first after a message
 of his in a class's teacher group, goes to the model, which judges. He stays out for a while after a person typed on the account in
 that thread.
 
@@ -150,6 +150,7 @@ management; members of a private group are taken as student or parent only.
 | Broadcasts | Always previewed and approved |
 | Stop sending | "dừng gửi" in the control group holds everything but that group and staff direct messages |
 | Idempotency | Every command and send has a key; a send whose fate is unknown is never repeated: a loss beats a duplicate |
+| Failed sends | The text is posted only once its pictures and files are uploaded. Nothing posted: tried again after 1, 5 and 15 minutes. Given up: an alert, and [whoever asked for it is told](features/control-room.md#lưu-ý) |
 | Send limits | Per minute, day and thread, with random waits; when Zalo refuses sends, everything is held |
 | Quiet hours | For families none by default; two different times in `outbox.quietStart` and `quietEnd` hold sends to them in between. Teachers are not reminded at night ([teacher-watch](features/teacher-watch.md)) |
 | Test mode | `testMode` in `machine.yaml` limits sends to an allow-list |

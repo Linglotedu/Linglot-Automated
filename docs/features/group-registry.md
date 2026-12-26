@@ -24,7 +24,7 @@ Ban quản lý, trong nhóm điều hành:
 - Nhóm đổi tên sang lớp hay bạn khác: ngừng gửi và hỏi. Trả lời bằng lời hoặc "#G7 đúng / sai / là <tên> / giữ / đóng".
 - Tên học sinh khớp từ 90 % thì nhận, 60–90 % thì hỏi.
 - Vào nhóm giáo viên là giáo viên của lớp: xem [nhân viên và vai trò](staff.md).
-- Danh sách: lần đầu áp dụng ngay; lần tự đọc sau thấy khác thì chờ duyệt (#A).
+- Danh sách: lần đầu áp dụng ngay; lần tự đọc sau thấy khác thì chờ duyệt (#A). Họ, đệm viết tắt trong file (“Ng Gia Hân”) vẫn là bạn Nguyễn Gia Hân.
 - Bạn nghỉ chuyển xuống cuối tab, ghi ngày.
 
 ## Cài đặt

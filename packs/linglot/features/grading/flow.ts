@@ -115,6 +115,20 @@ export function noteReturned(ctx: Ctx, gradingId: string, at: Date): void {
   closeReturn(ctx, back);
 }
 
+/** The send that takes a marked piece to its family when somebody told him to. */
+export const passedKey = (gradingId: string | undefined, nonce: string): string => `${FEATURE_ID}:passed:${gradingId ?? ""}:${nonce}`;
+
+/** A marked piece on its way to its family counts as given back; when that send failed for good, it is waited for again. */
+export function takeBackUndelivered(ctx: Ctx): void {
+  const lost = ctx.db.prepare("SELECT idempotency_key AS k, updated_at AS at FROM outbox WHERE state = 'failed' AND idempotency_key LIKE ? AND updated_at > ?")
+    .all(`${FEATURE_ID}:passed:%`, new Date(ctx.clock.now().getTime() - 24 * HOUR).toISOString()) as { k: string; at: string }[];
+  for (const { k, at } of lost) {
+    const g = ctx.pack.gradings.get(k.split(":")[2] ?? "");
+    // Sent again since: that one counts.
+    if (g?.state === "returned" && (g.returnedAt?.getTime() ?? 0) <= new Date(at).getTime()) recordScore(ctx, ctx.pack.gradings.markNotReturned(g.id));
+  }
+}
+
 /** The marked pieces this class's teachers got in the last while. */
 const lately = (ctx: Ctx, classId: string, ms: number): Grading[] =>
   (ctx.db.prepare("SELECT grading_id AS id FROM f_grading_page_msgs WHERE send_key LIKE ? AND at >= ?").all(`${FEATURE_ID}:marked:${classId}:%`, new Date(ctx.clock.now().getTime() - ms).toISOString()) as { id: string }[])

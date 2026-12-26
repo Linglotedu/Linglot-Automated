@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { compactVi, foldVi, normalizeVi, type Clock, type Db } from "@linglot/core";
 import type { LinglotEmit } from "./domain/events.js";
-import { matchStudent, speaksOf, type MatchThresholds, type RosterName } from "./matching.js";
+import { cutShort, matchStudent, speaksOf, type MatchThresholds, type RosterName } from "./matching.js";
 import type { RosterEntry } from "./roster/danh-sach.js";
 
 export type StudentRecord = { id: string; classId: string; name: string; row: number | null; active: boolean };
@@ -37,16 +37,16 @@ export function diffRoster(existing: StudentRecord[], rows: RosterEntry[], th: M
   diff.duplicates = [...seen.values()].filter((names) => names.length > 1).map((names) => names[0] as string);
 
   const free = [...existing];
-  const rest: RosterEntry[] = [];
-  for (const r of rows) {
-    const i = free.findIndex((e) => normalizeVi(e.name) === normalizeVi(r.name));
-    if (i < 0) {
-      rest.push(r);
-      continue;
-    }
-    const [e] = free.splice(i, 1) as [StudentRecord];
+  const same = (e: StudentRecord, r: RosterEntry): void => {
+    free.splice(free.indexOf(e), 1);
     diff.unchanged++;
     if (e.row !== r.row) diff.moved.push({ id: e.id, row: r.row });
+  };
+  const rest: RosterEntry[] = [];
+  for (const r of rows) {
+    const e = free.find((x) => normalizeVi(x.name) === normalizeVi(r.name));
+    if (e) same(e, r);
+    else rest.push(r);
   }
   for (const r of rest) {
     // Marks added to a name written without any ("Nguyen Van An" -> "Nguyễn Văn An") is the same child, spelled properly.
@@ -62,7 +62,10 @@ export function diffRoster(existing: StudentRecord[], rows: RosterEntry[], th: M
     // different child (a new one and a leaver), because a student id carries a private group with it. So is a name that now stands
     // for two ("Thanh Mai", then "Trần Thanh Mai" and "Lê Thanh Mai"): which of them it was, nobody has said.
     const shared = e !== undefined && rest.some((x) => x !== r && matchStudent(x.name, [e], th).score >= th.apply);
-    if (e && !shared && m.score >= th.apply && givenName(e.name) === givenName(r.name)) {
+    const kept = e !== undefined && !shared && m.score >= th.apply && givenName(e.name) === givenName(r.name);
+    // Cut short in the file ("Ng Thu Trang"): the full name stays.
+    if (kept && cutShort(r.name, e.name)) same(e, r);
+    else if (kept) {
       free.splice(free.indexOf(e), 1);
       diff.renamed.push({ id: e.id, from: e.name, to: r.name, row: r.row, score: m.score });
     } else diff.added.push(r);
