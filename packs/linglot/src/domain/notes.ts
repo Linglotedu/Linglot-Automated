@@ -5,6 +5,9 @@ import type { LinglotEmit } from "./events.js";
 /** Who a note may answer: families (and staff), or staff only (fees, refunds, staff matters, complaints). */
 export type NoteAudience = "family" | "staff";
 
+/** The notebook's step that keeps an answer a person gave a family through him, after that person's "ok"; the hand-off offers it. */
+export const KEEP_ACTION = "memory.keep";
+
 /** Where a note holds: one class, one level ("B2"), or every class (both absent). */
 export type NoteScope = { classId?: string; level?: string };
 

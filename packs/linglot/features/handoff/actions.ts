@@ -8,12 +8,10 @@ import { answerCase, codeOf, handOff, lastMessagesOf, openCases, relay, tellPeop
 import { familyAnswerFromNotes } from "../../src/conversation/notes.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import { levelOf } from "../../src/domain/classes.js";
-import { audienceFor } from "../../src/domain/notes.js";
+import { audienceFor, KEEP_ACTION } from "../../src/domain/notes.js";
 import { saysSick } from "../../src/domain/notices.js";
 import { readDate } from "../../src/domain/when.js";
 import { findStudent } from "../../src/student-person.js";
-import { KEEP } from "../notebook/memory.js";
-import type { NotebookSettings } from "../notebook/settings.js";
 import { FEATURE_ID, STAFF_ROLES, WHAT, unansweredLines, type Ctx } from "./engine.js";
 import type { HandoffSettings } from "./settings.js";
 
@@ -259,7 +257,7 @@ const relayedReply = (ctx: Ctx, out: { where: Bi; at?: Date | undefined }): Acti
   biMessage(ctx.templates.both("relayed", { where: out.where, later: out.at !== undefined, at: out.at === undefined ? "" : whenOf(out.at) }));
 
 /**
- * After a person's answer to a family's question went out, Vinh asks that person once whether to keep it for the class (`KEEP`, notebook). Only for
+ * After a person's answer to a family's question went out, Vinh asks that person once whether to keep it for the class (`KEEP_ACTION`, notebook). Only for
  * a question or a watched message whose words were kept, never in trial mode, never when the words are about fees, refunds, staff or complaints,
  * and not while the notebook or its setting `offerAfterRelay` is off. The offer is an approval to that person only; nothing is stored before their "ok".
  */
@@ -274,7 +272,7 @@ async function offerToKeep(ctx: Ctx, actx: ActionCtx, n: number, answerText: str
   let days: number;
   try {
     if (ctx.pack.modeOf("notebook") === "off") return;
-    const s = ctx.pack.settings.effective<NotebookSettings>("notebook", row.class_id);
+    const s = ctx.pack.settings.effective<{ offerAfterRelay: boolean; keepDays: number }>("notebook", row.class_id);
     if (!s.offerAfterRelay) return;
     days = s.keepDays;
   } catch {
@@ -282,12 +280,12 @@ async function offerToKeep(ctx: Ctx, actx: ActionCtx, n: number, answerText: str
     return;
   }
   await ctx.pack.run({
-    action: KEEP,
+    action: KEEP_ACTION,
     // Whether to keep the answer for other families is asked on its own: the yes that sent the answer is not it.
     ownQuestion: true,
     args: { classId: row.class_id, question: row.text.trim().slice(0, 500), answer: answerText.trim().slice(0, 1500), code: codeOf(n), days, by: who.zaloId, nonce: `keep:${codeOf(n)}` },
     requester: who,
-    reason: `${KEEP} ${codeOf(n)}`,
+    reason: `${KEEP_ACTION} ${codeOf(n)}`,
   });
 }
 

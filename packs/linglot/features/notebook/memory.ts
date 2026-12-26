@@ -3,6 +3,7 @@ import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyAct
 import { normalClassId, zClassId } from "../../src/class-id.js";
 import { hearClass, messageOf, notDone, staffTool, unknownClass } from "../../src/coping.js";
 import { isPossibleClass, levelOf, LEVELS } from "../../src/domain/classes.js";
+import { KEEP_ACTION } from "../../src/domain/notes.js";
 import { pickStaff, staffCandidates } from "../../src/staff-person.js";
 import { contentWords } from "../../src/words.js";
 import { audienceText, classesIn, endAfterDays, endInWords, factLine, untilText } from "./facts.js";
@@ -244,11 +245,8 @@ const listAction = staffTool(defineAction({
 
 // --- an answer kept for the class (offered after it was passed on to a family) ------------------------------------------------------
 
-/** The step that keeps an answer a person gave a family through him, after that person's "ok" (handoff). */
-export const KEEP = "memory.keep";
-
 const keepAction = defineAction({
-  id: KEEP,
+  id: KEEP_ACTION,
   feature: FEATURE_ID,
   args: z.object({
     classId: zClassId,
