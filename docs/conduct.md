@@ -65,7 +65,7 @@ staff 60 (`conversation.staffPerHour`).
 
 | They say | What happens |
 |---|---|
-| Parent: "Con em còn thiếu bài gì không ạ?" | Nothing from him; the teachers answer |
+| Parent: "Con em còn thiếu bài gì không ạ?" | The teachers answer; when none has within 5 minutes, 👍 and passed on |
 | Parent: "Cháu nộp rồi mà sao vẫn báo thiếu?" | 👍, and that piece is not asked for again |
 | Parent: "Tối nay cháu ốm, xin nghỉ ạ." | 👍 and passed on; no chasing until the child is back |
 | Parent: "Cho cháu nộp muộn được không?" | 👍 and passed on; for exams and family matters he waits until Saturday evening, else the teacher decides |

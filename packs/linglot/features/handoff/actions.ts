@@ -257,15 +257,16 @@ const relayedReply = (ctx: Ctx, out: { where: Bi; at?: Date | undefined }): Acti
   biMessage(ctx.templates.both("relayed", { where: out.where, later: out.at !== undefined, at: out.at === undefined ? "" : whenOf(out.at) }));
 
 /**
- * After a person's answer to a family's question went out, Vinh asks that person once whether to keep it for the class (`KEEP_ACTION`, notebook). Only for
- * a question or a watched message whose words were kept, never in trial mode, never when the words are about fees, refunds, staff or complaints,
- * and not while the notebook or its setting `offerAfterRelay` is off. The offer is an approval to that person only; nothing is stored before their "ok".
+ * After a person's answer to a family's question went out, Vinh asks that person once whether to keep it for the class (`KEEP_ACTION`, notebook). Only in
+ * a class where he answers families, since a kept answer serves nothing else; only for a question or a watched message whose words were kept, never in
+ * trial mode, never when the words are about fees, refunds, staff or complaints, and not while the notebook or its setting `offerAfterRelay` is off. The
+ * offer is an approval to that person only; nothing is stored before their "ok".
  */
 async function offerToKeep(ctx: Ctx, actx: ActionCtx, n: number, answerText: string): Promise<void> {
   const who = actx.requester;
   if (actx.mode === "shadow" || who.kind !== "person") return;
   const row = ctx.db.prepare("SELECT class_id, text, what_json FROM f_handoff_cases WHERE n = ?").get(n) as { class_id: string; text: string | null; what_json: string } | undefined;
-  if (!row || row.text === null || row.text.trim() === "") return;
+  if (!row || row.text === null || row.text.trim() === "" || !talksWithFamilies(ctx.pack, row.class_id)) return;
   const what = (JSON.parse(row.what_json) as { vi?: string }).vi;
   if (what !== WHAT.question.vi && what !== WHAT.watch.vi) return;
   if (audienceFor(`${row.text} ${answerText}`) === "staff") return;

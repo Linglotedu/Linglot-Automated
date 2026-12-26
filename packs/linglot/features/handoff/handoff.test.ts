@@ -591,8 +591,8 @@ describe("the parent-response watch (§4.7)", () => {
     expect((await run(t, "watch.unanswered", PARENT, PARENT, { classId: CLASS })).status).toBe("denied");
   });
 
-  it("where he answers no family, a question is passed to the GV at once and liked, and not passed on again", async () => {
-    const { t } = await start({ settings: { "qa.answers": false } });
+  it("where he answers no family, a question is passed to the GV at once and liked, and not passed on again; keeping the answer is not offered", async () => {
+    const { t } = await start({ settings: { "qa.answers": false }, modes: { notebook: "auto" } });
     t.ai.reply((i) => isTurn(i) && messageOf(i).includes(QUESTION), calls("family.notice", { kind: "question", text: QUESTION }));
     await t.say(PG, PARENT, QUESTION);
     await t.run(15 * MIN);
@@ -602,6 +602,11 @@ describe("the parent-response watch (§4.7)", () => {
     await t.run(HOUR + 40 * MIN);
     await t.flush();
     expect(textsTo(t, GV)).toHaveLength(1);
+    await answerCase(t, GV, 1, "Có nhé, thứ 6 lớp học bù lúc 20h");
+    await t.flush();
+    expect(textsTo(t, PG)).toHaveLength(1);
+    // A kept answer is for answering families himself, which he does not do here.
+    expect(textsTo(t, GV).join("\n")).not.toContain("lưu câu này");
   });
 
   it("where he answers no family, a question he only liked, or passed over, still goes to the GV after 2 working hours, without a word in the family's group; the GV's answer is sent there", async () => {

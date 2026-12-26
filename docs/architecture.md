@@ -151,7 +151,7 @@ management; members of a private group are taken as student or parent only.
 | Stop sending | "dừng gửi" in the control group holds everything but that group and staff direct messages |
 | Idempotency | Every command and send has a key; a send whose fate is unknown is never repeated: a loss beats a duplicate |
 | Send limits | Per minute, day and thread, with random waits; when Zalo refuses sends, everything is held |
-| Quiet hours | None by default; two different times in `outbox.quietStart` and `quietEnd` hold sends to families in between |
+| Quiet hours | For families none by default; two different times in `outbox.quietStart` and `quietEnd` hold sends to them in between. Teachers are not reminded at night ([teacher-watch](features/teacher-watch.md)) |
 | Test mode | `testMode` in `machine.yaml` limits sends to an allow-list |
 | AI spending | `ai.dailyUsd` and `ai.monthlyUsd`; background work may use half of the day's, so chat keeps the rest |
 | Class files | `ClassSheets` writes only blocks it recognises and cells whose value is still its own; a person's edit stays. Statistics, colours and dropdowns only in his own tab |
@@ -169,7 +169,8 @@ Under `/srv/linglot/data` on the server:
 - **Message text** is stored for the control, test and staff groups and staff direct messages; families' only where
   `archive.familyText` is on. Archive 365 days, media 120, logs 90 days without text, names or tokens.
 - **Backups** nightly, integrity-checked, newest 30 kept; an encrypted copy goes to `backupCopyDir` when set.
-- **Alerts** by Telegram and e-mail and in the morning message; `health.json` carries the heartbeat.
+- **Alerts** by Telegram and e-mail and in the morning message, while he runs; `health.json` carries the heartbeat. Nobody is
+  told yet when he or the server stops ([improvements](improvements.md#an-alarm-from-outside)).
 
 ## 9. Dashboard, server, releases
 
