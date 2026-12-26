@@ -70,4 +70,12 @@ ALTER TABLE f_handoff_cases ADD COLUMN post_at TEXT;
 ALTER TABLE f_handoff_cases ADD COLUMN new_text TEXT;
 `,
   },
+  {
+    owner: "handoff",
+    id: "003_reminded",
+    sql: `
+-- When the class's main teacher was reminded of a question nobody had answered (once; set before the send).
+ALTER TABLE f_handoff_cases ADD COLUMN reminded_at TEXT;
+`,
+  },
 ];

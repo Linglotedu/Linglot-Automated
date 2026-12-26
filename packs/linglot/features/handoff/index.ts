@@ -21,7 +21,8 @@ const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here
  * tells Vinh (an absence, an excuse, a request for more time, "she did hand it in", a question no tool answers) is recorded
  * and passed to the class's TA and GV by direct message; a question gets a holding line and a code (#H3), and the answer is
  * relayed to the family in the person's own words. A family's question with no reply from staff or Vinh for 2 hours of
- * working time is handed to the TA and GV the same way; nobody answering for another 2 hours brings in the management.
+ * working time is handed to the TA and GV the same way; nobody answering for another 2 hours brings in the management, and
+ * after 3 hours the class's main teacher is reminded once.
  * Teachers send their own words to one family; staff see what is still waiting.
  */
 export const handoff = defineFeature({
@@ -29,8 +30,8 @@ export const handoff = defineFeature({
   version: "1.0.0",
   title: { vi: "Chuyển tin gia đình cho thầy cô", en: "Family messages to the teachers" },
   description: {
-    vi: "Gia đình báo con nghỉ, xin gia hạn, nói con đã nộp bài, hay hỏi điều Vinh không có dữ liệu để trả lời: Vinh ghi lại, thả like, báo nhóm giáo viên của lớp (không bao giờ tự cho phép hay hứa). Thầy cô trả lời ngay dưới tin đó thì Vinh gửi nguyên văn vào nhóm của gia đình. Tin phụ huynh hỏi trong nhóm riêng hay nhóm lớp mà 2 giờ làm việc chưa ai trả lời thì Vinh chuyển cho TA, GV; thêm 2 giờ nữa chưa ai trả lời thì hỏi ban quản lý. Con ốm thì thôi nhắc bài đến khi đi học lại. Tin buổi sáng ghi số tin phụ huynh chờ quá lâu theo từng lớp.",
-    en: "When a family reports an absence, asks for more time, says the work was handed in, or asks something Vinh has no records for, Vinh records it, likes it and tells the class's teacher group (never granting or promising anything). When a teacher replies to that message, Vinh sends the answer word for word to the family's group. A parent's question in a private or class group that nobody answered for 2 working hours goes to the TA and GV; 2 more hours without an answer and the management is asked. A sick child gets no homework nudges until they are back. The morning message counts the parent messages that waited too long, per class.",
+    vi: "Gia đình báo con nghỉ, xin gia hạn, nói con đã nộp bài, hay hỏi điều Vinh không có dữ liệu để trả lời: Vinh ghi lại, thả like, báo nhóm giáo viên của lớp (không bao giờ tự cho phép hay hứa). Thầy cô trả lời ngay dưới tin đó thì Vinh gửi nguyên văn vào nhóm của gia đình. Tin phụ huynh hỏi trong nhóm riêng hay nhóm lớp mà 2 giờ làm việc chưa ai trả lời thì Vinh chuyển cho TA, GV; thêm 2 giờ nữa chưa ai trả lời thì hỏi ban quản lý, quá 3 giờ thì nhắc giáo viên chính một lần. Con ốm thì thôi nhắc bài đến khi đi học lại. Tin buổi sáng ghi số tin phụ huynh chờ quá lâu theo từng lớp.",
+    en: "When a family reports an absence, asks for more time, says the work was handed in, or asks something Vinh has no records for, Vinh records it, likes it and tells the class's teacher group (never granting or promising anything). When a teacher replies to that message, Vinh sends the answer word for word to the family's group. A parent's question in a private or class group that nobody answered for 2 working hours goes to the TA and GV; 2 more hours without an answer and the management is asked, after 3 the main teacher is reminded once. A sick child gets no homework nudges until they are back. The morning message counts the parent messages that waited too long, per class.",
   },
   source: ["Điều 3.3", "Điều 9.3", "Điều 12.4"],
   defaultMode: "shadow",
@@ -40,6 +41,7 @@ export const handoff = defineFeature({
     fields: {
       watchAfterMinutes: { labelVi: "Tin phụ huynh chưa ai trả lời sau bao nhiêu phút làm việc thì chuyển cho TA, GV", labelEn: "Working minutes without a reply before a parent's message goes to the TA and GV", edit: "page" },
       escalateAfterMinutes: { labelVi: "Câu hỏi đã chuyển mà chưa ai trả lời sau bao nhiêu phút làm việc thì hỏi ban quản lý", labelEn: "Working minutes without an answer before a passed-on question goes to the management", edit: "page" },
+      remindAfterMinutes: { labelVi: "Câu hỏi đã chuyển mà chưa ai trả lời sau bao nhiêu phút làm việc thì nhắc giáo viên chính một lần", labelEn: "Working minutes without an answer before the class's main teacher is reminded once of a passed-on question", edit: "page" },
       contextMessages: { labelVi: "Số tin trước đó gửi kèm khi chuyển câu hỏi cho thầy cô", labelEn: "Earlier messages sent along with a passed-on question", edit: "page" },
     },
   },

@@ -9,10 +9,12 @@ export const handoffSettingsSchema = z.object({
   watchAfterMinutes: z.number().int().min(15).max(480),
   /** A handed-off question nobody answered for this long goes to the management, once. */
   escalateAfterMinutes: z.number().int().min(15).max(480),
+  /** The class's main teacher is reminded of one nobody answered for this long, once, by tag. */
+  remindAfterMinutes: z.number().int().min(15).max(480),
   /** How many earlier lines of the thread the person asked sees (only what the archive kept). */
   contextMessages: z.number().int().min(0).max(20),
 });
 
 export type HandoffSettings = z.infer<typeof handoffSettingsSchema>;
 
-export const HANDOFF_DEFAULTS: HandoffSettings = { watchAfterMinutes: 120, escalateAfterMinutes: 120, contextMessages: 10 };
+export const HANDOFF_DEFAULTS: HandoffSettings = { watchAfterMinutes: 120, escalateAfterMinutes: 120, remindAfterMinutes: 180, contextMessages: 10 };

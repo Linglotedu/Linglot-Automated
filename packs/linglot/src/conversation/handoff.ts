@@ -3,15 +3,16 @@ import { DEFAULT_HOURS, type RouteTopic, type WorkingHours } from "../domain/peo
 import { parseHm } from "../domain/text.js";
 import { talksWithFamilies } from "../common.js";
 import type { LinglotServices } from "../services.js";
-import { tellTeachers } from "../teachers.js";
+import { addressOf, teachersQuiet, tellTeachers } from "../teachers.js";
 
 /**
  * Handing a family's message to a person (scenarios §0.6, §8.A, §8.E; feature architecture §4.6–§4.7): one holding line
  * where Vinh may speak, a question to the class's teacher group, or to the operations group for anything that is not
  * teaching (fees, complaints, private matters), with the context and a code
- * (#H3), the answer relayed into the family's thread in that person's own words, and the management asked once when
- * nobody answered within the working time. The cases live in the `handoff` feature's tables (`f_handoff_cases`); only
- * that feature calls this library, with its own context, so every send follows its mode (drafts in shadow).
+ * (#H3), the answer relayed into the family's thread in that person's own words, and when nobody answered within the
+ * working time the management asked and the main teacher reminded, each once. The cases live in the `handoff` feature's
+ * tables (`f_handoff_cases`); only that feature calls this library, with its own context, so every send follows its mode
+ * (drafts in shadow).
  */
 
 type HandoffCtx = FeatureCtx<LinglotServices>;
@@ -65,6 +66,8 @@ type CaseRow = {
   asked_at: string;
   escalated_json: string | null;
   escalated_at: string | null;
+  /** When the class's main teacher was reminded of it. */
+  reminded_at: string | null;
   state: "open" | "answered";
   answered_by: string | null;
   answer_text: string | null;
@@ -378,33 +381,47 @@ function closeAnsweredInThread(ctx: HandoffCtx, r: CaseRow, hit: { by: string; a
 }
 
 /**
- * Asks the management once about every open case nobody answered within `afterMinutes` of working time (the hours of the
- * class's GV). A case someone from the centre answered in the family's thread, before that or after, is closed: nobody is
- * told "no answer yet". Returns how many were passed on.
+ * What becomes of the questions nobody answered, in working time since they were asked (the hours of the class's GV): the
+ * management is asked, and the class's main teacher reminded, each once. A case someone from the centre answered in the
+ * family's thread, before that or after, is closed: nobody is told "no answer yet".
  */
-export function escalateDue(ctx: HandoffCtx, afterMinutes: (classId: string) => number): number {
+export function followUp(ctx: HandoffCtx, limitsOf: (classId: string) => { escalateAfterMinutes: number; remindAfterMinutes: number }): void {
   const now = ctx.clock.now();
   const open = ctx.db.prepare("SELECT * FROM f_handoff_cases WHERE state = 'open' AND posts > 0 ORDER BY n").all() as CaseRow[];
-  let passed = 0;
   for (const r of open) {
     const hit = answeredInThread(ctx, r);
     if (hit !== undefined) {
       closeAnsweredInThread(ctx, r, hit);
       continue;
     }
-    if (r.escalated_at !== null) continue;
+    // What the management had from the start is theirs: no teacher is reminded of it.
+    const remind = r.reminded_at === null && r.escalated_at !== r.asked_at;
+    if (r.escalated_at !== null && !remind) continue;
     const hours = classHours(ctx, r.class_id);
     if (!inWorkingHours(now, hours)) continue;
-    if (workingMinutesBetween(new Date(r.asked_at), now, hours) < afterMinutes(r.class_id)) continue;
-    const asked = JSON.parse(r.asked_json) as string[];
-    const to = managementOf(ctx, r.class_id).filter((p) => !asked.includes(p));
-    // Marked first: a failure while sending never asks the management a second time (loss over a duplicate).
-    const changed = ctx.db.prepare("UPDATE f_handoff_cases SET escalated_json = ?, escalated_at = ? WHERE n = ? AND escalated_at IS NULL").run(JSON.stringify(to), now.toISOString(), r.n).changes;
-    if (changed === 0 || (to.length === 0 && ctx.pack.pinned().controlGroupId === undefined)) continue;
-    sendAsk(ctx, r, to, "escalate", { askedCount: asked.length });
-    passed++;
+    const waited = workingMinutesBetween(new Date(r.asked_at), now, hours);
+    const limits = limitsOf(r.class_id);
+    if (r.escalated_at === null && waited >= limits.escalateAfterMinutes) escalate(ctx, r, now);
+    if (remind && waited >= limits.remindAfterMinutes && !teachersQuiet(ctx, r.class_id)) remindTeacher(ctx, r, now);
   }
-  return passed;
+}
+
+function escalate(ctx: HandoffCtx, r: CaseRow, now: Date): void {
+  const asked = JSON.parse(r.asked_json) as string[];
+  const to = managementOf(ctx, r.class_id).filter((p) => !asked.includes(p));
+  // Marked first: a failure while sending never asks the management a second time (loss over a duplicate).
+  const changed = ctx.db.prepare("UPDATE f_handoff_cases SET escalated_json = ?, escalated_at = ? WHERE n = ? AND escalated_at IS NULL").run(JSON.stringify(to), now.toISOString(), r.n).changes;
+  if (changed === 0 || (to.length === 0 && ctx.pack.pinned().controlGroupId === undefined)) return;
+  sendAsk(ctx, r, to, "escalate", { askedCount: asked.length });
+}
+
+/** The question once more in the class's teacher group, tagging the main teacher; an answer to it goes to the family like one to the first message. */
+function remindTeacher(ctx: HandoffCtx, r: CaseRow, now: Date): void {
+  const teacher = ctx.pack.people.gvOf(r.class_id) ?? ctx.pack.people.route("homework", r.class_id)[0];
+  if (teacher === undefined) return;
+  // Marked first, as above.
+  if (ctx.db.prepare("UPDATE f_handoff_cases SET reminded_at = ? WHERE n = ? AND reminded_at IS NULL").run(now.toISOString(), r.n).changes === 0) return;
+  tellPeople(ctx, { key: `handoff:remind:${r.class_id}:${r.n}`, classId: r.class_id, to: [teacher], text: ctx.templates.both("remind", { ...askData(ctx, r), ...addressOf(ctx, teacher) }), place: "teachers" });
 }
 
 /**

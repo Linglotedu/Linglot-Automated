@@ -8,7 +8,9 @@ Quy định: Điều 3.3, 9.3, 12.4; BS-1 §2, §5.
 
 - Gia đình báo nghỉ, xin phép: báo ngay. Cùng một câu trong 3 ngày chỉ báo một lần.
 - Xin gia hạn, thắc mắc, hỏi: hỏi thầy cô sau 5 phút (`qa.pgAnswerAfterMinutes`; đang hay sắp vào học, hoặc là lời phàn nàn, thì báo ngay). Các tin trong lúc đó gộp làm một; nhắn tiếp khi câu trước chưa ai trả lời thì thành một dòng “nhắn thêm”. Thầy cô trả lời ngay trong nhóm em trước đó thì không hỏi nữa.
-- Câu hỏi Vinh bỏ sót, 120 phút làm việc chưa ai trả lời: chuyển giáo viên, trợ giảng; thêm 120 phút thì hỏi ban quản lý một lần. Trong nhóm của gia đình Vinh không nói gì, trừ lớp được bật trả lời (`qa.answers`): ở đó Vinh gửi thêm một câu chờ.
+- Câu hỏi Vinh bỏ sót, 120 phút làm việc chưa ai trả lời: chuyển giáo viên, trợ giảng.
+- Câu đã chuyển cho thầy cô mà chưa ai trả lời: sau 120 phút làm việc hỏi ban quản lý, sau 180 phút nhắc giáo viên chính (tag tên; không nhắc từ 22:30 đến 07:00), mỗi bên một lần.
+- Trong nhóm của gia đình Vinh không nói gì, trừ lớp được bật trả lời (`qa.answers`): ở đó Vinh gửi thêm một câu chờ.
 - Nhắc lại ai xin nghỉ ngay trước giờ học: [late-students](late-students.md).
 
 ## Lệnh
@@ -33,4 +35,5 @@ Quy định: Điều 3.3, 9.3, 12.4; BS-1 §2, §5.
 |---|---|---|
 | `watchAfterMinutes` | 120 | Chưa ai trả lời thì chuyển giáo viên |
 | `escalateAfterMinutes` | 120 | Vẫn chưa thì hỏi ban quản lý |
+| `remindAfterMinutes` | 180 | Vẫn chưa thì nhắc giáo viên chính |
 | `contextMessages` | 10 | Số tin trước gửi kèm |

@@ -315,6 +315,47 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(textsTo(t, PG).at(-1)).toMatch(/^Cô phụ trách nhắn .*“Dạ có ạ, thứ 6 lúc 20h\.”$/u);
   });
 
+  it("reminds the class's main teacher once, by tag, when nobody answered within 3 working hours; the answer to the reminder goes to the family", async () => {
+    const { t } = await start();
+    const TEACHERS = "g-gv-b2-2";
+    const d = t.bot.services.directory;
+    d.upsertGroup({ zaloId: TEACHERS, name: TEACHERS, memberCount: 3 });
+    d.classifyGroup(TEACHERS, { kind: "teachers", classId: CLASS, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    const there = () => t.channel.sent.filter((m) => m.threadId === TEACHERS);
+    await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
+    await t.run(2 * HOUR + 58 * MIN);
+    await t.flush();
+    expect(there()).toHaveLength(1);
+    await t.run(4 * MIN);
+    await t.flush();
+    expect(there().slice(1)).toMatchObject([
+      {
+        mentionIds: [GV],
+        text: `Cô (Thầy) ơi, nhóm riêng của Phạm Minh Hiền (lớp B2.2) nhắn lúc 10:00 22/12 mà em chưa thấy ai trả lời ạ:\n“${QUESTION}”\nThầy (cô) trả lời thẳng tin này giúp em nhé, em chuyển nguyên văn vào nhóm của gia đình.`,
+      },
+    ]);
+    await t.run(8 * HOUR);
+    await t.flush();
+    expect(there()).toHaveLength(2);
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
+    await run(t, "handoff.answer", GV, TEACHERS, { student: "Minh Hiền", text: "Có nhé, thứ 6 lúc 20h" });
+    await t.flush();
+    expect(textsTo(t, PG).at(-1)).toContain("“Có nhé, thứ 6 lúc 20h”");
+  });
+
+  it("reminds no teacher at night: what falls due then comes in the morning", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 22, 19, 45), settings: { "staff.defaultHours": { from: "06:00", to: "23:30" } } });
+    await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
+    // Due at 22:45; teachers are left alone from 22:30 to 07:00.
+    await t.run(11 * HOUR);
+    await t.flush();
+    expect(textsTo(t, GV)).toHaveLength(1);
+    await t.run(20 * MIN);
+    await t.flush();
+    expect(textsTo(t, GV)).toHaveLength(2);
+    expect(textsTo(t, GV)[1]).toContain("chưa thấy ai trả lời");
+  });
+
   it("closes a question a colleague answers in the family's group after the management was asked: it waits for nobody any more", async () => {
     const { t } = await start();
     const states = () => t.bot.services.db.prepare("SELECT state FROM f_handoff_cases").all();
@@ -340,7 +381,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await t.say(PG, GV, "Có chị nhé, thứ 6 lúc 20h ạ.");
     await t.run(3 * HOUR);
     await t.flush();
-    expect(textsTo(t, BQL)).toEqual([]);
+    expect([textsTo(t, BQL), textsTo(t, GV).length]).toEqual([[], 1]);
     // Then BQL (or the GV, out of habit) types an answer to the code: it is not relayed, and they are told why.
     await answerCase(t, BQL, 1, "Dạ không có buổi bù ạ.");
     await t.flush();
@@ -437,6 +478,19 @@ describe("family.notice", () => {
     await t.flush();
     expect(textsTo(t, CONTROL).join("\n")).toContain("“Tối nay cháu ốm, xin nghỉ buổi học ạ.”");
     expect(alerts).toContain("handoff:nobody:B1.1");
+  });
+
+  it("reminds no teacher of a question the management had from the start, because the class had none then", async () => {
+    const { t } = await start();
+    const s = t.bot.services;
+    await run(t, "family.notice", PARENT, classWithoutTeachers(t), { kind: "question", topic: "homework", text: QUESTION });
+    await t.run(4 * HOUR);
+    new ClassStore({ db: s.db, clock: t.clock, directory: s.directory, emit: () => {} }).upsert("B1.1", { gvId: GV }, "test");
+    await (s.events as unknown as { emit(name: "class.changed", e: LinglotEvents["class.changed"]): Promise<void> }).emit("class.changed", { classId: "B1.1", fields: ["gvId"], by: "test" });
+    await t.run(4 * HOUR);
+    await t.flush();
+    // The new teacher is asked, as before, and that is all.
+    expect(textsTo(t, GV)).toEqual([expect.stringContaining("trả lời thẳng tin này") as string]);
   });
 
   it("passes a family's words on by the class of their group when the class's list is not in, and says what is missing without a class", async () => {
@@ -592,7 +646,7 @@ describe("the parent-response watch (§4.7)", () => {
     expect(textsTo(t, PG)).toEqual(["Dạ thầy nhờ thầy cô của lớp kiểm tra lại ngay và sẽ báo lại gia đình ạ."]);
     const told = textsTo(t, GV).length;
     expect(told).toBe(1);
-    await t.run(3 * HOUR);
+    await t.run(2 * HOUR + 30 * MIN);
     await t.flush();
     expect(textsTo(t, PG)).toHaveLength(1);
     expect(textsTo(t, GV)).toHaveLength(told);

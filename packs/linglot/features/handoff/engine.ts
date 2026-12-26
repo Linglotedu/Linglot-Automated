@@ -2,8 +2,8 @@ import { biText, foldVi, type Bi, type CoreEvents, type FeatureCtx, type Incomin
 import {
   classHours,
   codeOf,
-  escalateDue,
   familySendAt,
+  followUp,
   handOff,
   inWorkingHours,
   lastMessagesOf,
@@ -179,8 +179,8 @@ export function onNeedsPerson(ctx: Ctx, e: CoreEvents["family.needs-person"]): v
 
 /**
  * Every minute: a waiting message someone replied to is closed; one left without a reply for `watchAfterMinutes` of
- * working time is handed to a person; handed-off questions nobody answered go to the management once. Nothing is handed
- * off outside the working hours of the class's GV.
+ * working time is handed to a person; of handed-off questions nobody answered the management hears once, and the class's
+ * main teacher is reminded once. Nothing is handed off outside the working hours of the class's GV.
  */
 export function tick(ctx: Ctx): void {
   const now = ctx.clock.now();
@@ -197,7 +197,7 @@ export function tick(ctx: Ctx): void {
     handWaiting(ctx, r, s);
   }
   postDue(ctx);
-  escalateDue(ctx, (classId) => settingsOf(ctx, classId).escalateAfterMinutes);
+  followUp(ctx, (classId) => settingsOf(ctx, classId));
 }
 
 // --- what is waiting (watch.unanswered, the morning message) ---------------------------------------------------------------------

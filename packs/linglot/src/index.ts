@@ -71,7 +71,7 @@ export { ExamStore, type Exam, type ExamKind } from "./domain/exams.js";
 export { SheetProblems, type SheetProblem } from "./domain/sheet-problems.js";
 export { tellTeachers, type TellTeachers, type ToldTeachers } from "./teachers.js";
 export { POST_ACTION, type AskedOperations, type AskOperations, type OperationsPost } from "./operations.js";
-export { answerCase, codeOf, escalateDue, handOff, inWorkingHours, relay, workingMinutesBetween, type Handoff, type HandoffInput } from "./conversation/handoff.js";
+export { answerCase, codeOf, handOff, inWorkingHours, relay, workingMinutesBetween, type Handoff, type HandoffInput } from "./conversation/handoff.js";
 export { checkFamilyReply, ungrounded, unsupported } from "./conversation/grounding.js";
 export { conversationState } from "./conversation/state.js";
 export {

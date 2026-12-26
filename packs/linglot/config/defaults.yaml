@@ -252,10 +252,12 @@ grading:
 handoff:
   watchAfterMinutes: 120
   escalateAfterMinutes: 120
+  remindAfterMinutes: 180
   contextMessages: 10
   _source:
     watchAfterMinutes: "Điều 3.3, Điều 9.3: trả lời tin nhắn PH kịp thời; Thiết kế §4.7: 2 giờ trong giờ làm việc"
     escalateAfterMinutes: "Điều 12.4: vấn đề vượt thẩm quyền chuyển GV/BQL; kịch bản §8.E: 2 giờ làm việc không ai trả lời thì hỏi BQL"
+    remindAfterMinutes: "Tri, 26/12/2026: quá 3 giờ chưa ai trả lời gia đình thì nhắc giáo viên chính của lớp"
     contextMessages: "Kịch bản §8.A: chuyển kèm 10 tin gần nhất"
 
 family-qa:
