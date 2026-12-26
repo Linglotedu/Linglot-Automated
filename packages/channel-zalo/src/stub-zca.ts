@@ -8,7 +8,7 @@ export const STUB_OWN_ID = "9000000";
 
 /** A stand-in for zca-js's `Zalo` class and `api`. Nothing here touches the network. */
 export class StubZca {
-  readonly calls = { login: 0, loginQR: 0, sendMessage: [] as unknown[][], addReaction: [] as unknown[][], undo: [] as unknown[][], typing: [] as unknown[][], getGroupInfo: [] as unknown[], listenerStart: 0, listenerStartOpts: [] as unknown[], listenerStop: 0 };
+  readonly calls = { recent: [] as string[], login: 0, loginQR: 0, sendMessage: [] as unknown[][], addReaction: [] as unknown[][], undo: [] as unknown[][], typing: [] as unknown[][], getGroupInfo: [] as unknown[], listenerStart: 0, listenerStartOpts: [] as unknown[], listenerStop: 0 };
   readonly listeners = new Map<string, Listener[]>();
   nextMsgId = 70001000;
   /** True: every send is echoed back as the account's own message (selfListen), before sendMessage resolves. */
@@ -38,6 +38,8 @@ export class StubZca {
   qrScript: (cb: (e: unknown) => unknown) => Promise<void> = async () => {};
   /** Pages of older group messages, by the message id they start before ("" is the newest). */
   oldPages: Record<string, Awaited<ReturnType<ZcaApiLike["getCloudMessage"]>>> = {};
+  /** What the open socket gives when asked for old messages or hearts, by event and thread type (0 direct, 1 group). None: no answer comes. */
+  readonly recent = new Map<string, unknown[]>();
   groupInfo = fixture<{ gridInfoMap: Record<string, ZcaGroupInfo> }>("group-info");
 
   readonly api: ZcaApiLike = {
@@ -61,6 +63,8 @@ export class StubZca {
         this.calls.listenerStop++;
         this.socketOpen = false;
       },
+      requestOldMessages: (type) => this.answer("old_messages", type),
+      requestOldReactions: (type) => this.answer("old_reactions", type),
     },
     // Like zca-js: checks the sources, then (for a file) waits for the socket's confirmation; nothing is posted yet.
     uploadAttachment: async (...args: never[]) => {
@@ -146,6 +150,12 @@ export class StubZca {
 
   emit(event: string, ...args: unknown[]): void {
     for (const fn of this.listeners.get(event) ?? []) fn(...args);
+  }
+
+  private answer(event: string, type: number): void {
+    this.calls.recent.push(`${event} ${type}`);
+    const raws = this.recent.get(`${event} ${type}`);
+    if (raws !== undefined) queueMicrotask(() => this.emit(event, raws));
   }
 
   private echoOf(content: { msg: string }, threadId: string, type: number, msgId: number): unknown {

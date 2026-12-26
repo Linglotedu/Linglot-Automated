@@ -8,6 +8,7 @@ import { vnDay } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { GradedPage, Grading } from "../../src/domain/gradings.js";
 import { annotate, type Corners } from "../../src/grading/annotate.js";
+import { placeAnswers } from "../../src/grading/answers-alone.js";
 import { countsOn } from "../../src/grading/one-page.js";
 import { distinctExercises, formatScore, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type KeyItem, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import { isToldOnly, type Submission } from "../../src/domain/submissions.js";
@@ -556,6 +557,14 @@ type ReadPage = { row: PageRow; key: AnswerKey; answers: ExtractedAnswer[] };
 /** The keyed pages of the work, in order, and the photos that match no key page. */
 function readPages(ctx: Ctx, rows: PageRow[], bookId: string, said: readonly Said[]): { keyed: ReadPage[]; unknown: { row: PageRow; answers: ExtractedAnswer[] }[]; unreadable: number[] } {
   const out = { keyed: [] as ReadPage[], unknown: [] as { row: PageRow; answers: ExtractedAnswer[] }[], unreadable: [] as number[] };
+  const keyed = (row: PageRow, key: AnswerKey, answers: readonly ExtractedAnswer[]): ReadPage => ({
+    row,
+    key,
+    answers: answers.map((a) => {
+      const own = said.find((s) => s.page === key.page && labelKey(s) === labelKey(a));
+      return own === undefined ? a : { exercise: a.exercise, item: a.item, answer: own.answer, confidence: 1, said: true, ...(a.box !== undefined ? { box: a.box } : {}) };
+    }),
+  });
   for (const r of rows) {
     if (!isOwn(r) || r.extraction_json === null) continue;
     if (unreadableRead(r)) {
@@ -565,16 +574,16 @@ function readPages(ctx: Ctx, rows: PageRow[], bookId: string, said: readonly Sai
     const answers = answersOf(answersPageSchema.parse(JSON.parse(r.extraction_json)));
     const key = r.read_page === null ? undefined : keyOf(ctx, bookId, r.read_page);
     if (key === undefined) out.unknown.push({ row: r, answers });
-    else {
-      out.keyed.push({
-        row: r,
-        key,
-        answers: answers.map((a) => {
-          const own = said.find((s) => s.page === key.page && labelKey(s) === labelKey(a));
-          return own === undefined ? a : { exercise: a.exercise, item: a.item, answer: own.answer, confidence: 1, said: true, ...(a.box !== undefined ? { box: a.box } : {}) };
-        }),
-      });
-    }
+    else out.keyed.push(keyed(r, key, answers));
+  }
+  if (out.unknown.some((u) => u.answers.length > 0)) {
+    const book = ctx.pack.keys.approvedPages(bookId).flatMap((page) => ctx.pack.keys.forPage(bookId, page) ?? []);
+    const found = placeAnswers(out.unknown.map((u) => u.answers), book);
+    out.unknown = out.unknown.flatMap(({ row }, i) => {
+      const { placed, rest } = found[i] ?? { placed: [], rest: [] };
+      out.keyed.push(...placed.map((p) => keyed(row, p.key, p.answers)));
+      return placed.length > 0 && rest.length === 0 ? [] : [{ row, answers: rest }];
+    });
   }
   return out;
 }
@@ -734,6 +743,8 @@ export async function drawGrading(ctx: Ctx, g: Grading): Promise<string[]> {
   const out: string[] = [];
   const failed: number[] = [];
   for (const [i, p] of g.pages.entries()) {
+    // Answers to two pages of the book on one sheet: it is drawn once, with all of them.
+    if (g.pages.findIndex((x) => x.path === p.path) < i) continue;
     const row = ctx.db.prepare("SELECT width, height, extraction_json FROM f_grading_pages WHERE path = ? AND removed_at IS NULL LIMIT 1").get(p.path) as { width: number; height: number; extraction_json: string | null } | undefined;
     if (row === undefined) continue;
     const first = out.length === 0;
@@ -742,7 +753,7 @@ export async function drawGrading(ctx: Ctx, g: Grading): Promise<string[]> {
     const score = first && g.score !== undefined ? formatScore(g.score, "vi") : undefined;
     try {
       const sheet = sheetOf(row.extraction_json === null ? undefined : answersPageSchema.safeParse(JSON.parse(row.extraction_json)).data);
-      await annotate({ page: { path: p.path, width: row.width, height: row.height }, items: p.items, sheet, name: nameOf(ctx, g.studentId), out: file, score, comment });
+      await annotate({ page: { path: p.path, width: row.width, height: row.height }, items: g.pages.flatMap((x) => (x.path === p.path ? x.items : [])), sheet, name: nameOf(ctx, g.studentId), out: file, score, comment });
       out.push(file);
     } catch (err) {
       ctx.log.warn({ err: msgOf(err), grading: g.id, page: i + 1 }, "graded page not drawn");
@@ -902,7 +913,8 @@ const marksOf = (pages: readonly GradedPage[]): string => JSON.stringify(pages.m
 async function rescoreChanged(ctx: Ctx): Promise<void> {
   const changes = ctx.db.prepare("SELECT key_id, book_id, page FROM f_grading_key_changes WHERE done_at IS NULL ORDER BY at").all() as { key_id: string; book_id: string; page: number }[];
   for (const c of changes) {
-    const subs = ctx.db.prepare("SELECT DISTINCT submission_id FROM f_grading_pages WHERE read_page = ?").all(c.page) as { submission_id: string }[];
+    // A sheet without a page of its own may hold answers to this one (`placeAnswers`).
+    const subs = ctx.db.prepare("SELECT DISTINCT submission_id FROM f_grading_pages WHERE read_page = ? OR (read_page IS NULL AND extraction_json IS NOT NULL)").all(c.page) as { submission_id: string }[];
     for (const { submission_id: id } of subs) {
       const g = ctx.pack.gradings.forSubmission(id);
       if ((g?.state !== "draft" && g?.state !== "sent") || ctx.pack.books.of(g.classId) !== c.book_id) continue;
@@ -910,8 +922,9 @@ async function rescoreChanged(ctx: Ctx): Promise<void> {
       if (touched(g) || !sub) continue;
       // The first real key of a page Vinh had solved himself may name items he did not have: the photo is read again against it.
       const key = ctx.pack.keys.forPage(c.book_id, c.page);
-      if (key !== undefined && g.keyVersions.some((v) => ctx.pack.solved.get(v) !== undefined)) {
-        const read = new Set(pageRows(ctx, id).flatMap((r) => (r.read_page !== c.page || r.extraction_json === null ? [] : answersOf(answersPageSchema.parse(JSON.parse(r.extraction_json))).map(labelKey))));
+      const photos = pageRows(ctx, id).filter((r) => r.read_page === c.page);
+      if (key !== undefined && photos.length > 0 && g.keyVersions.some((v) => ctx.pack.solved.get(v) !== undefined)) {
+        const read = new Set(photos.flatMap((r) => (r.extraction_json === null ? [] : answersOf(answersPageSchema.parse(JSON.parse(r.extraction_json))).map(labelKey))));
         if (key.items.some((i) => !read.has(labelKey(i)))) {
           ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL WHERE submission_id = ? AND read_page = ?").run(id, c.page);
           reopen(ctx, id, { byTeacher: true });

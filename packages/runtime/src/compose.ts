@@ -185,6 +185,7 @@ function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Chann
     listGroups: () => inner.listGroups(),
     groupMembers: (id) => inner.groupMembers(id),
     ...(inner.oldMessages ? { oldMessages: (id, from) => (inner.oldMessages as NonNullable<Channel["oldMessages"]>).call(inner, id, from) } satisfies Partial<Channel> : {}),
+    ...(inner.recent ? { recent: () => (inner.recent as NonNullable<Channel["recent"]>).call(inner) } satisfies Partial<Channel> : {}),
     downloadMedia: (a, max) => inner.downloadMedia(a, max),
     status: () => inner.status(),
     ...(inner.onStatus ? { onStatus: (fn: (s: ChannelStatus) => void) => (inner.onStatus as (f: typeof fn) => () => void).call(inner, fn) } : {}),
@@ -616,7 +617,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       waitMinutes: () => commandSettings().suggestionMinutes,
       ...(o.burstWaitMs !== undefined ? { burstWaitMs: o.burstWaitMs } : {}),
     });
-    const catchUp = new CatchUp({ link, clock, channel, groups: () => directory.activeGroups(), deliver: (events) => pipeline.catchUp(events), log: logger });
+    const catchUp = new CatchUp({ link, clock, channel, groups: () => directory.activeGroups(), deliver: (events) => pipeline.catchUp(events), known: (e) => archive.has(e.msgId), log: logger });
     let channelStart: Promise<void> | undefined;
     const services: BotServices = {
       db, machine, log: logger, events, settings, directory, archive, modes, outbox, dispatcher, broadcasts, drafts, commands, asks, workflows,

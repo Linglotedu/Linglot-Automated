@@ -31,11 +31,32 @@ describe("messages written while the bot was away", () => {
   it("reads nothing on a first install or while the connection holds", async () => {
     await start();
     await t.run(2 * HOUR);
+    expect([t.channel.historyReads, t.channel.recentReads]).toEqual([[], []]);
+  });
+
+  it("asks at once for the newest of all chats, direct ones and hearts too, and takes nothing twice when the groups are read", async () => {
+    await start();
+    t.bot.services.directory.grantRole("boss", "bql");
+    t.ai.reply(/mai lớp mình có học/u, { reply: "Dạ có ạ." });
+    await t.run(HOUR);
+    wrote("g1", "a", vnDate(2026, 12, 21, 22, 5));
+    t.channel.wrote({ threadId: "g2", msgId: "heart", kind: "reaction", reaction: { emoji: "❤️", targetMsgId: "x" }, at: vnDate(2026, 12, 21, 22, 6) });
+    t.channel.wrote({ threadId: "boss", threadKind: "user", senderId: "boss", msgId: "direct", text: "mai lớp mình có học không em", at: vnDate(2026, 12, 21, 22, 7) });
+    await off(20 * MIN);
+    await t.run(20_000);
+    expect(t.channel.recentReads).toHaveLength(1);
     expect(t.channel.historyReads).toEqual([]);
+    expect(seen).toEqual(["a", "heart", "direct"]);
+    await t.run(10 * MIN);
+    expect(t.channel.historyReads).toHaveLength(5);
+    expect(t.channel.recentReads).toHaveLength(1);
+    expect(seen).toEqual(["a", "heart", "direct"]);
+    expect(t.channel.sent.map((m) => [m.threadId, m.text])).toEqual([["boss", "Dạ có ạ."]]);
   });
 
   it("hands on what was missed since the last connection, once, oldest first, one group at a time with a pause", async () => {
     await start();
+    t.channel.recentMax = 0;
     await t.run(HOUR);
     wrote("g1", "before", vnDate(2026, 12, 21, 20, 0));
     wrote("g1", "a", vnDate(2026, 12, 21, 23, 0));
@@ -73,6 +94,7 @@ describe("messages written while the bot was away", () => {
     await start();
     await t.run(MIN);
     for (const g of ["g1", "g2", "g3"]) wrote(g, `m-${g}`, vnDate(2026, 12, 21, 23, 0));
+    t.channel.recentMax = 0;
     t.channel.historyRefused.add("g2");
     await off(9 * HOUR);
     await t.run(20 * MIN);

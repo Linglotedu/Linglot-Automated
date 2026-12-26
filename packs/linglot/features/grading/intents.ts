@@ -7,13 +7,11 @@ const inClass = (a: Record<string, unknown>, lang: "vi" | "en"): string => (a.cl
 
 export const gradingIntents: RuleIntent[] = [
   {
-    // "sửa bài chấm lớp B2.2: Minh câu 3 đúng" (any place staff talk to Vinh), and the short forms a GV writes in the direct
-    // message: "Minh câu 3 đúng, câu 5 sai; An 8,5", "An câu 5 sai, đáp án là went", "cho An 8,5".
+    // "Minh câu 3 đúng, câu 5 sai; An 8,5", "An câu 5 sai, đáp án là went", "cho An 8,5". It runs at once, so it is never read back.
     action: "grading.correct",
     feature: FEATURE_ID,
     label: { vi: "Sửa bài đã chấm", en: "Correct graded work" },
-    example: { vi: "<tên> câu <số> đúng/sai; <tên> <điểm>", en: "<name> câu <n> đúng/sai; <name> <score>" },
-    command: (a) => ({ vi: a.classId === undefined ? str(a.text) : `sửa bài chấm lớp ${str(a.classId)}: ${str(a.text)}`, en: a.classId === undefined ? str(a.text) : `sửa bài chấm lớp ${str(a.classId)}: ${str(a.text)}` }),
+    example: { vi: "<tên> bài <số> câu <số> đúng/sai; <tên> <điểm>", en: "<name> exercise <n> item <n> right/wrong; <name> <score>" },
   },
   {
     // "Nhận xét của Minh: chữ đẹp hơn rồi, cố lên"; "nhận xét: …" replying to a page.

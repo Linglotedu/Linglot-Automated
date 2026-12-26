@@ -7,7 +7,7 @@ import type { IntentInfo } from "../commands/intent.js";
 import type { ActionInfo, ActionSummary, Mode } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank } from "../commands/access.js";
 import { familySheet, NO_ANSWER_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
-import { Addressees, tagsHim } from "../conversation/addressee.js";
+import { Addressees, tagsHim, toAll } from "../conversation/addressee.js";
 import { attachmentNote, HISTORY_LINES, photosOf, ThreadMemory, type Line } from "../conversation/memory.js";
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
 import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
@@ -277,8 +277,8 @@ export class Pipeline {
   }
 
   /**
-   * What was written in one group while the bot was away, oldest first. What is already archived is not taken again. The
-   * features record all of it; only a message of the last minutes, or a colleague's recent one that tags him, is answered.
+   * What was written in one chat while the bot was away, oldest first. What is already archived is not taken again. The
+   * features record all of it; only a message of the last minutes, or a colleague's recent one for him, is answered.
    */
   async catchUp(events: IncomingEvent[]): Promise<void> {
     const meId = this.d.meId();
@@ -286,7 +286,7 @@ export class Pipeline {
     const lastWord = events.findLastIndex((e) => e.fromSelf === true || this.isStaff(e.senderId));
     await Promise.all(events.map((e, i) => {
       const age = now - e.at.getTime();
-      const forHim = meId !== undefined && tagsHim(e, meId) && this.isStaff(e.senderId);
+      const forHim = meId !== undefined && (e.threadKind === "user" || tagsHim(e, meId)) && this.isStaff(e.senderId);
       return this.follow(e, age > (forHim ? LATE_STAFF_MS : LATE_MS) ? { answered: i < lastWord } : undefined);
     }));
   }
@@ -464,11 +464,11 @@ export class Pipeline {
     const afterHim = mine?.mine === true && now - mine.at.getTime() <= HISTORY_MS;
     const joins = afterHim || (internal && talking) || ((cls === "control" || cls === "test") && (recent || answersPage));
     // He just answered this person, or is about to: what they write next continues it, with no tag, unless they talk with somebody else by now.
-    // So does an answer to a question he asked them here, however long ago; the model judges whether it is one.
+    // So does an answer to a question he asked them here, however long ago; the model judges whether it is one. "@All" calls him with the rest.
     const waiting = internal && (this.d.notebook?.openQuestionsFor(e.threadId, e.senderId).length ?? 0) > 0;
     const continues = (internal || familyAsk) && (this.turns.has(key) || (talking && whom !== "talk"));
     const mode: AddressMode | undefined =
-      cls === "dm" ? (level === "addressed" || outsiderDm ? "direct" : undefined) : tagged ? "direct" : named ? "named" : continues || waiting || joins ? "followup" : familyAsk ? "family" : undefined;
+      cls === "dm" ? (level === "addressed" || outsiderDm ? "direct" : undefined) : tagged ? "direct" : named ? "named" : continues || waiting || joins || (internal && toAll(e)) ? "followup" : familyAsk ? "family" : undefined;
     // Elsewhere an untagged message without the name is not for the account at all; in the control or test group he
     // may still read it (below).
     if (mode === undefined && cls !== "control" && cls !== "test") return;
@@ -822,7 +822,7 @@ export class Pipeline {
         // as if asked by direct message, so its answer stays out of the group.
         const attachments = family ? [] : this.memory.pieceFor(e, MAX_PIECE);
         try {
-          return await this.d.commands.run({ action, args, requester: privately && t?.where !== "run" ? apart : o.requester, reason: `conversation, message ${e.msgId}`, ...(agreed === true ? { agreed } : {}), ...(attachments.length > 0 ? { attachments } : {}) });
+          return await this.d.commands.run({ action, args, requester: privately && t?.where !== "run" ? apart : o.requester, reason: `conversation, message ${e.msgId}`, ...(agreed === true ? { agreed } : {}), ...(attachments.length > 0 ? { attachments } : {}), ...(family ? {} : { words: [...carried, o.rest ?? e.text ?? ""].join("\n").trim() }) });
         } finally {
           stop?.();
         }

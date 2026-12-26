@@ -31,6 +31,8 @@ export type ActionCtx = {
   feature?: FeatureCtx;
   /** The photos and PDF files the person's message is about (its own, the quoted ones, or their last ones); only in a conversation with staff. */
   attachments?: AttachmentRef[];
+  /** What the person wrote, word for word; only in a conversation with staff. */
+  words?: string;
 };
 
 /** What an approval text may read, so it is built from what will run and not from what the caller says. Read-only. */

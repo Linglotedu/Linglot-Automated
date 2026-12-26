@@ -10,7 +10,7 @@ import { seesAllClasses } from "../../src/visible-classes.js";
 import { changeStudents } from "./change-students.js";
 import { addGroups, classGroups, dropGroup, familyVoice, setGroup, type Said } from "./groups.js";
 import { readUnplaced } from "./read-names.js";
-import { agreeGuesses, applyRosterRows, controlRoom, exclusive, FEATURE_ID, importRoster, listUnmatched, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
+import { agreeGuesses, applyRosterRows, controlRoom, exclusive, FEATURE_ID, importRoster, listUnmatched, noteRosterAsk, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const zBi = z.object({ vi: z.string().min(1), en: z.string().min(1) });
@@ -113,6 +113,7 @@ const importRosterAction = staffTool(defineAction({
       const o = await ctx.pack.run({
         action: "registry.applyRoster", args: { classId: a.classId, gen: rosterGeneration(ctx, a.classId), rows: r.rows, summary: r.summary }, requester: actx.requester, agreed: decides(ctx, actx.requester), reason: `roster import ${a.classId}`,
       });
+      if (o.askId !== undefined) noteRosterAsk(ctx, a.classId, o.askId);
       return o.messageVi !== undefined ? saidBy(o) : biMessage(r.message);
     });
     return "busy" in out ? notDone(out.busy, { why: "đang đọc rồi", keep: false }) : out;

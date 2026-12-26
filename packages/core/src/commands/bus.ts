@@ -62,6 +62,8 @@ export type CommandInput = {
   ownQuestion?: boolean;
   /** The photos and files the person's message is about (`ActionCtx.attachments`). */
   attachments?: AttachmentRef[];
+  /** What they wrote (`ActionCtx.words`). */
+  words?: string;
 };
 
 type CommandStatus = "done" | "duplicate" | "denied" | "invalid" | "awaiting_confirmation" | "dropped" | "error";
@@ -440,6 +442,7 @@ export class CommandBus {
     const ctx: ActionCtx = {
       mode, requester: cmd.requester, correlationId, reason: cmd.reason, log: this.deps.log,
       ...(cmd.attachments ? { attachments: cmd.attachments } : {}),
+      ...(cmd.words !== undefined ? { words: cmd.words } : {}),
       ...(approvedBy !== undefined ? { approvedBy } : {}),
       send: (m, o) => {
         if (mode !== "shadow") sentTo.add(m.threadId);

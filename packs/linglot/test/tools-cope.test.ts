@@ -42,7 +42,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "flags.list": { classId: "IE8" },
   "grading.accuracy": {},
   "grading.comment": { classId: "IE8", student: "An", text: "Chữ đẹp hơn rồi" },
-  "grading.correct": { classId: "IE8", text: "An câu 3 đúng" },
+  "grading.correct": { classId: "IE8", changes: [{ student: "An", items: ["3"], is: "right" }] },
   "grading.here": {},
   "grading.sendMarked": { student: "An" },
   "grading.hold": { classId: "IE8", student: "An" },

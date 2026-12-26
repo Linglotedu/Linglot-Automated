@@ -122,7 +122,17 @@ export class FakeChannel implements Channel {
     return Promise.resolve({ messages: [...(this.history.get(groupId) ?? [])].reverse() });
   }
 
-  /** Somebody writes in a group while the account does not listen: no event, only in the group's history. */
+  /** When the newest of all chats were asked for. */
+  recentReads: Date[] = [];
+  /** How many of the newest `recent` gives. */
+  recentMax = 50;
+
+  recent(): Promise<IncomingEvent[]> {
+    this.recentReads.push(this.opts.clock?.now() ?? new Date(0));
+    return Promise.resolve([...this.history.values()].flat().sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, this.recentMax));
+  }
+
+  /** Somebody writes while the account does not listen: no event, only in the chat's history. */
   wrote(partial: Partial<IncomingEvent> & { threadId: string; at: Date }): void {
     this.history.set(partial.threadId, [...(this.history.get(partial.threadId) ?? []), this.event(partial)]);
   }

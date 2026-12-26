@@ -420,7 +420,11 @@ export class Conversation {
         note(why, problem);
       };
       const text = tidy(cut(answer.reply, 6_000), i.lang);
-      if (answer.silent && !i.mustAnswer) return { kind: "silent" };
+      if (answer.silent && !i.mustAnswer) {
+        // They answered a question of his: what a tool did with it, or still has to know, is said in its own words.
+        const acted = i.offered === undefined ? undefined : results.findLast((r) => r.open !== true && r.status === "done" && r.text !== "" && i.tools.some((t) => t.info.id === r.action && t.info.readOnly !== true));
+        return acted === undefined ? { kind: "silent" } : { kind: "reply", text: acted.text, tools: [...used], template: true };
+      }
       if (text === "") {
         if (refused) return this.plain(i, results, used);
         refused = true;
@@ -439,7 +443,12 @@ export class Conversation {
       // Nobody will read it: only what he did with the message counts.
       if (i.onlyReminds === true) return { kind: "reply", text, tools: used };
       const claim = await this.claimOf(text, i, results);
-      if (claim !== "fine" && doubted === "no" && round < TOOL_ROUNDS - 1) {
+      if (claim !== "fine" && doubted === "no" && round >= TOOL_ROUNDS - 1) {
+        doubted = claim;
+        said(claim, `Câu em vừa viết (“${cut(text, 300)}”) không khớp việc thật: chưa công cụ nào làm việc đó, và em hết lượt gọi công cụ cho tin này. Viết lại cho họ, chỉ kể điều em đã làm hay đã thấy; việc chưa làm thì nói thật là chưa làm được, đừng hứa.`);
+        continue;
+      }
+      if (claim !== "fine" && doubted === "no") {
         doubted = claim;
         // The tool for it may be one he has not seen: those that fit their words come along.
         const fit = searchTools(i.tools.filter((t) => !shown.includes(t)), [i.text, text], MAY_FIT);

@@ -14,7 +14,7 @@ Quy định: BS-1 (Workbook); BS-2; Điều 11.3, 14.3.
 
 Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng được):
 
-- "Minh câu 3 đúng, câu 5 sai; An 8,5" (item 3 right).
+- "Minh trang 24 bài 2 câu 3, 5 đúng; An 8,5" (items right, a score), nói kiểu nào cũng được.
 - "bài Minh để chị chấm tay", "B2.2 chấm xong chưa?" (grading status).
 - "chấm bài này" kèm ảnh, rồi "gửi vào nhóm phụ huynh bạn Minh".
 
@@ -23,7 +23,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 **Bài nào được chấm**
 
 - Bài được giao, nộp trước khi tuần chốt (sau đó thì khi thầy cô tính). Bài gửi trước khi Vinh vào nhóm riêng của em, hoặc lúc tính năng tắt, để thầy cô. Không chấm bài viết, bài tóm tắt, trang chỉ có bài đọc.
-- Kế hoạch không ghi trang vẫn chấm được: Vinh tìm trang trong Workbook của lớp theo số trang, đề bài in trên trang và ảnh trang sách. Không thấy thì hỏi thầy cô lớp có dùng sách khác không.
+- Kế hoạch không ghi trang vẫn chấm được: Vinh tìm trang trong Workbook của lớp theo số trang, đề bài in trên trang và ảnh trang sách; bài gõ hay chép ra giấy thì theo chính các câu trả lời, so với đáp án. Không thấy thì hỏi thầy cô lớp có dùng sách khác không.
 - Thiếu đáp án thì bài chờ: kế hoạch có ghi trang thì Vinh hỏi thầy cô đáp án trang đó; không ghi trang mà cả quyển chưa có đáp án thì báo Tri [nạp sách](../server.md#adding-a-book). Thầy cô nói không có đáp án thì Vinh tự giải từ phần in và nói rõ.
 - Bài không thấy em làm trong ảnh thì không tính điểm và hỏi thầy cô có giao không, mỗi bài hỏi một lần trong 7 ngày.
 
@@ -40,7 +40,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 - Vinh gửi vào nhóm của gia đình khi được bảo (một câu là đủ, nhiều bạn một lần cũng được), hoặc khi nhờ ngay trong nhóm của chính em đó. Hỏi “trả bài chưa” thì Vinh trả lời, không gửi. Bài đã gửi rồi thì gửi nữa khi nghe “gửi lại”. Zalo lỗi, bài chưa tới nhà em thì vẫn là bài chưa trả.
 - Tin cho em có điểm và số câu đúng; chỗ sai em xem trong ảnh.
 - Gia đình chỉ nghe điểm sau khi thầy cô đã chuyển bài. Gia đình nói bài chấm sai thì trang đó vào nhóm giáo viên. Hỏi “sao câu 3 em sai?” thì Vinh chỉ trả lời ở lớp được bật trả lời gia đình (`qa.answers`); lớp ấy còn được hỏi lại chữ khó đọc trước khi chấm (tối đa 3 câu, chờ 12 giờ).
-- “Cho xem lại bài của Minh”: đúng bản đã chấm. “Chấm lại”, “đọc lại bài”: Vinh đọc lại ảnh, vài phút sau bản mới vào nhóm giáo viên, điểm có thể khác. Bài đã trả cho em thì không chấm lại nữa, chỉ sửa từng câu.
+- “Cho xem lại bài của Minh”: đúng bản đã chấm. “Chấm lại”, “đọc lại bài” là nói bài nộp sau cùng: Vinh đọc lại ảnh, vài phút sau bản mới vào nhóm giáo viên, điểm có thể khác; bài đó chấm xong mà chưa gửi thì gửi luôn. Bài đã trả cho em thì không chấm lại nữa, chỉ sửa từng câu.
 - AI lỗi khi thầy cô gửi ảnh vào nhóm riêng: coi mọi bài đang chờ của em là đã chuyển.
 
 **Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 10 trang): trả ngay ở nơi được nhờ, không ghi điểm, chạy cả khi ở nháp. Bài lấy từ nhóm riêng của em thì Vinh nói rõ bài đó gửi lúc nào. Thiếu đề hay đáp án thì dùng Workbook, Student's Book đang giữ, và khi biết là trang nào thì đọc lại ảnh kỹ như bài nộp; không có thì tự giải và nói rõ, hoặc hỏi. Bài nào để trống cả thì không tính và nói rõ.

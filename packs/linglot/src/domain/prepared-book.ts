@@ -24,7 +24,10 @@ const zSheet = z.strictObject({
   pages: z.array(pageNumber).max(2),
   /** The instructions of its exercises, word for word, or the title of a page that is only a text: work without a page number is found by them. */
   tasks: z.string().max(4000),
-  /** The answers of the exercises on this page. []: in a workbook nothing is to be filled in there, elsewhere no book prints them. `open`: they are samples. */
+  /**
+   * The answers of the exercises on this page. []: in a workbook nothing is to be filled in there, elsewhere no book prints them. `open`: they are
+   * samples. Where mistakes are to be corrected: the whole sentence, and the shortest correction that will do ("taller, thinner").
+   */
   key: z.array(z.strictObject({ exercise: text(40), item: text(20), answers: z.array(text(400)).min(1).max(12), open: z.literal(true).optional() })).max(300),
 });
 

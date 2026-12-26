@@ -8,7 +8,7 @@ import type { Line } from "./memory.js";
  * - "others": it tags or quotes somebody else, or is what its writer adds right after such a line: he leaves it alone, whatever it
  *   is about;
  * - "talk": it answers the person who just tagged or quoted its writer, or goes on in a talk two people are having: hardly for him;
- * - "open": said to the room.
+ * - "open": said to the room, as with "@All".
  */
 type Addressee = "me" | "others" | "talk" | "open";
 
@@ -24,6 +24,9 @@ const typedTag = (e: IncomingEvent): boolean => /^\s*@\p{L}/u.test(e.text ?? "")
 /** The message tags him, or quotes one of his with nobody else called in it: "@Khoa" under a message of his is an order to Khoa. */
 export const tagsHim = (e: IncomingEvent, meId: string): boolean =>
   e.mentions.includes(meId) || (e.quote?.senderId === meId && !typedTag(e) && e.mentions.every((id) => id === "all"));
+
+/** "@All", tagged or typed, and nobody by name: said to the room, so to him as well. */
+export const toAll = (e: IncomingEvent): boolean => e.mentions.every((id) => id === "all") && (e.mentions.length > 0 || /(^|\s)@all(?!\p{L})/iu.test(e.text ?? ""));
 
 type Talk = { between: Set<string>; at: number };
 
@@ -48,6 +51,7 @@ export class Addressees {
       this.awaited.set(key, { by: e.senderId, who: to, at: now });
       this.talks.set(key, { between: new Set([e.senderId, ...to]), at: now });
     }
+    if (toAll(e)) return "open";
     const before = lines.at(-1);
     const goesOn = before !== undefined && before.senderId === e.senderId && before.msgId === this.toOthers.get(key) && now - before.at.getTime() <= GOES_ON_MS;
     if (to.size > 0 || typedTag(e) || goesOn) {

@@ -38,6 +38,10 @@ export type ZcaApiLike = {
     on(event: string, cb: (...args: never[]) => void): unknown;
     start(opts?: { retryOnClose?: boolean }): void;
     stop(): void;
+    /** Asks over the open socket; the answer is the event "old_messages". */
+    requestOldMessages(type: ThreadType): void;
+    /** As above: "old_reactions". */
+    requestOldReactions(type: ThreadType): void;
   };
   sendMessage(content: MessageContent, threadId: string, type?: ThreadType): Promise<{ message: { msgId: number | string } | null; attachment?: { msgId: number | string }[] }>;
   /** zca-js's own upload step, which `sendMessage` calls first for every attachment; the channel wraps it to see how far a send got. */
@@ -174,6 +178,7 @@ export function isLoginHttpStatusError(err: unknown): boolean {
 
 /** How long attach() waits for the account name before going on without it. */
 const ACCOUNT_INFO_TIMEOUT_MS = 30_000;
+const RECENT_TIMEOUT_MS = 15_000;
 
 export function classifyLoginError(err: unknown): "offline" | "refused" {
   if (err instanceof ZaloApiError && (REFUSED_LOGIN.test(err.message) || typeof err.code === "number")) return "refused";
@@ -823,6 +828,35 @@ export class ZaloChannel implements Channel {
     return { messages, ...(more ? { next: { before: page.lastMsgId, old: page.isOld === 1 } } : {}) };
   }
 
+  /** Takes Zalo's answers while `recent` waits for them. */
+  private onRecent: ((raws: unknown[]) => void) | undefined;
+
+  /** Four requests: messages and hearts, of direct chats and of groups. What has not come after 15 seconds is left out. */
+  async recent(): Promise<IncomingEvent[]> {
+    const { listener } = this.requireApi();
+    const found: IncomingEvent[] = [];
+    let open = 4;
+    const all = new Promise<void>((resolve) => {
+      this.onRecent = (raws) => {
+        for (const raw of raws) {
+          const event = this.read(raw);
+          if (event !== null) found.push(event);
+        }
+        if (--open === 0) resolve();
+      };
+    });
+    try {
+      for (const type of [ThreadType.User, ThreadType.Group]) {
+        listener.requestOldMessages(type);
+        listener.requestOldReactions(type);
+      }
+      await Promise.race([all, this.o.clock.sleep(RECENT_TIMEOUT_MS)]);
+    } finally {
+      this.onRecent = undefined;
+    }
+    return found;
+  }
+
   /** `only`: these members alone. */
   async groupMembers(groupId: string, only?: readonly string[]): Promise<MemberInfo[]> {
     const info = (await this.requireApi().getGroupInfo(groupId)).gridInfoMap[groupId];
@@ -1036,6 +1070,7 @@ export class ZaloChannel implements Channel {
     on("message", ingest);
     on("reaction", ingest);
     on("group_event", ingest);
+    for (const event of ["old_messages", "old_reactions"]) on(event, (raws: unknown[]) => this.onRecent?.(raws));
     on("connected", () => {
       this.reconnectAttempts = 0;
       this.setState({ ...(this.state.account ? { account: this.state.account } : {}), connected: true, since: this.o.clock.now() });
@@ -1082,16 +1117,20 @@ export class ZaloChannel implements Channel {
     this.o.log.warn({}, "Another session took over the Zalo account twice within 10 minutes; listener stopped");
   }
 
-  private ingest(raw: unknown): void {
-    let event: IncomingEvent | null;
+  private read(raw: unknown): IncomingEvent | null {
     try {
-      event = normalizeZca(raw, this.ownId, { selfNames: this.o.selfNames });
+      const event = normalizeZca(raw, this.ownId, { selfNames: this.o.selfNames });
+      if (event?.kind === "message") this.cache.put(event.msgId, (raw as { data: unknown }).data);
+      return event;
     } catch (err) {
       this.o.log.warn({ errName: errName(err) }, "Could not read a Zalo payload");
-      return;
+      return null;
     }
+  }
+
+  private ingest(raw: unknown): void {
+    const event = this.read(raw);
     if (event === null) return;
-    if (event.kind === "message") this.cache.put(event.msgId, (raw as { data: unknown }).data);
     try {
       this.onEvent?.(event);
     } catch (err) {

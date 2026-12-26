@@ -27,23 +27,31 @@ const quiet = (b: Said | undefined): ActionResult => (b === undefined ? {} : b.n
 
 // --- grading.correct, grading.comment, grading.hold, grading.regrade ---------------------------------------------------------
 
-const correctArgs = z.object({ classId: zSaidClass.optional(), text: z.string().min(1).max(600), nonce });
+const changeArgs = z.object({
+  student: z.string().max(100).optional(),
+  page: z.number().int().min(1).max(2000).optional(),
+  exercise: z.string().max(40).optional(),
+  items: z.array(z.string().max(20)).max(80).optional(),
+  is: z.enum(["right", "wrong", "set", "not_set"]).optional(),
+  key: z.string().max(300).optional(),
+  score: z.number().min(0).max(10).optional(),
+});
+const correctArgs = z.object({ classId: zSaidClass.optional(), changes: z.array(changeArgs).min(1).max(40), nonce });
 type CorrectArgs = z.infer<typeof correctArgs>;
 
 export const correctAction = staffTool(defineAction({
   id: "grading.correct",
   feature: FEATURE_ID,
   description: {
-    vi: "Giáo viên sửa bài {{me}} đã chấm: câu đúng hay sai (có thể kèm đáp án), bài có giao hay không, hoặc điểm của giáo viên; nhiều bạn trong một tin. {{Me}} sửa ngay và gửi lại ảnh mới vào nhóm giáo viên. text: nguyên văn tin, ví dụ “Minh câu 3 đúng, câu 5 sai; An 8,5”; classId (không bắt buộc): mã lớp.",
-    en: "The teacher corrects work I marked: an item right or wrong (optionally with the answer), an exercise that was or was not set, or a score of their own; several students in one message. I change it at once and send the new picture to the teacher group. text: the message word for word, e.g. “Minh câu 3 đúng, câu 5 sai; An 8,5”; classId (optional): a class code.",
+    vi: "Giáo viên sửa bài {{me}} đã chấm: câu đúng hay sai, bài có giao hay không, hoặc điểm của giáo viên. {{Me}} sửa ngay và gửi ảnh mới vào nhóm giáo viên. changes: mỗi bạn, mỗi bài một phần: student (bỏ trống khi họ trả lời vào ảnh bài đó); page; exercise (“4”, “Listening 1”); items: số các câu, bỏ trống là cả bài; is: right, wrong, set (có giao), not_set (không giao, không tính); key: đáp án đúng họ nói; hoặc score: điểm họ cho cả bài làm. classId (không bắt buộc): mã lớp.",
+    en: "The teacher corrects work I marked: items right or wrong, an exercise that was or was not set, or a score of their own. I change it at once and send the new picture to the teacher group. changes: one part for each student and exercise: student (left out when they reply to the picture of that work); page; exercise (“4”, “Listening 1”); items: the numbers, left out for the whole exercise; is: right, wrong, set, not_set (not counted); key: the right answer they give; or score: theirs for the whole work. classId (optional): a class code.",
   },
   examples: [
-    { vi: "Minh câu 3 đúng, câu 5 sai; An 8,5", en: "Minh item 3 right, item 5 wrong; An 8.5" },
+    { vi: "bài của Minh trang 24 bài 2 câu 3, 5 đúng nhé, còn An 8,5", en: "Minh page 24 exercise 2 items 3 and 5 are right, and An gets 8.5" },
     { vi: "An câu 5 sai, đáp án là went", en: "An item 5 wrong, answer went" },
     { vi: "cho An 8,5", en: "give An 8.5" },
     { vi: "Minh bài 3 không giao", en: "Minh exercise 3 not set" },
   ],
-  verbatim: ["text"],
   reach: "thread",
   quietInThread: true,
   args: correctArgs,

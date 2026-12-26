@@ -88,15 +88,15 @@ export function recordScore(ctx: Ctx, g: Grading): void {
 export const nameOf = (ctx: Ctx, studentId: string): string => ctx.pack.students.get(studentId)?.name ?? studentId;
 export type Located = { pageIndex: number; itemIndex: number; page?: number; item: Graded };
 
-/** The items of a grading a label names ("câu 3", "bài 2 câu 3"). */
-export function itemsAt(g: Pick<Grading, "pages">, exercise: string | undefined, item: string): Located[] {
-  const it = normalizeLabel(item);
-  const ex = exercise === undefined ? undefined : normalizeLabel(exercise);
-  return g.pages.flatMap((p, pageIndex) =>
-    p.items.flatMap((x, itemIndex) =>
-      normalizeLabel(x.item) === it && (ex === undefined || normalizeLabel(x.exercise) === ex) ? [{ pageIndex, itemIndex, ...(p.page !== undefined ? { page: p.page } : {}), item: x }] : [],
-    ),
+/** The items of a grading that a person names ("câu 3", "bài 2 câu 3", "Listening câu 3", "bài 2"): an exercise by its label, else by a word of it. A page he could not tell may be the `page` they name. */
+export function itemsAt(g: Pick<Grading, "pages">, exercise: string | undefined, item: string | undefined, page?: number): Located[] {
+  const all = g.pages.flatMap((p, pageIndex) =>
+    page !== undefined && p.page !== undefined && p.page !== page ? [] : p.items.flatMap((x, itemIndex): Located[] => (item === undefined || normalizeLabel(x.item) === normalizeLabel(item) ? [{ pageIndex, itemIndex, ...(p.page !== undefined ? { page: p.page } : {}), item: x }] : [])),
   );
+  if (exercise === undefined) return all;
+  const said = normalizeLabel(exercise);
+  const same = all.filter((l) => normalizeLabel(l.item.exercise) === said);
+  return same.length > 0 ? same : all.filter((l) => ` ${normalizeLabel(l.item.exercise)} `.includes(` ${said} `));
 }
 
 /** An exercise as a message names it: a key keeps its labels in small letters ("vocabulary 1"). */

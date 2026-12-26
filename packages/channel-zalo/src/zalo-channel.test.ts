@@ -1167,6 +1167,24 @@ describe("groups", () => {
     expect(events).toEqual([]);
   });
 
+  it("asks for the newest messages and hearts of all chats over the open connection, and leaves out what does not come", async () => {
+    const events: unknown[] = [];
+    const c = make();
+    await c.start((e) => void events.push(e));
+    await flush();
+    const answers: [string, unknown[]][] = [["old_messages 0", [fixture("user-text")]], ["old_reactions 0", []], ["old_messages 1", [fixture("group-text-mention-quote"), { odd: true }]], ["old_reactions 1", [fixture("reaction-like-on-own")]]];
+    for (const [k, v] of answers) stub.recent.set(k, v);
+    const kinds = (list: { kind: string; threadKind: string }[]): string[] => list.map((e) => `${e.kind} ${e.threadKind}`).sort();
+    expect(kinds(await c.recent())).toEqual(["message group", "message user", "reaction group"]);
+    expect(stub.calls.recent).toEqual(["old_messages 0", "old_reactions 0", "old_messages 1", "old_reactions 1"]);
+    expect(events).toEqual([]);
+
+    stub.recent.delete("old_reactions 1");
+    const late = c.recent();
+    await clock.advance(15_000);
+    expect(kinds(await late)).toEqual(["message group", "message user"]);
+  });
+
   it("derives members from memVerList (currentMems is empty on live groups) and marks the bot itself", async () => {
     const c = make();
     await c.start(() => {});

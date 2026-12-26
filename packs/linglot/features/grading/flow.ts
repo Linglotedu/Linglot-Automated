@@ -329,7 +329,7 @@ async function shownIn(ctx: Ctx, e: IncomingEvent, waiting: Grading[]): Promise<
     if (images.length === 0) return waiting;
     const lines = [`Giáo viên gửi / the teacher sent: ảnh / pictures 1-${images.length}${e.text ? `, “${e.text.slice(0, 300)}”` : ""}`, "Bài đã chấm đang chờ chuyển / marked work waiting to be passed on:"];
     waiting.forEach((g, i) => {
-      const paths = g.pages.map((p) => p.path).filter((p) => existsSync(p)).slice(0, WORK_PAGES);
+      const paths = [...new Set(g.pages.map((p) => p.path))].filter((p) => existsSync(p)).slice(0, WORK_PAGES);
       const from = images.length + 1;
       images.push(...paths);
       const sub = ctx.pack.submissions.get(g.submissionId);
@@ -345,10 +345,21 @@ async function shownIn(ctx: Ctx, e: IncomingEvent, waiting: Grading[]): Promise<
   }
 }
 
-/** Work marked again or taken over by a teacher since the reminder: nobody is asked to pass it on. */
+/** The same homework was handed in once more and that is marked: the newer one is what the child gets. */
+function overtaken(ctx: Ctx, g: Grading): boolean {
+  const work = (x: Grading) => ctx.pack.submissions.get(x.submissionId);
+  const old = work(g);
+  return old?.assignmentId !== undefined && ctx.pack.gradings.ofStudent(g.classId, g.studentId).some((x) => {
+    const w = work(x);
+    return (x.state === "sent" || x.state === "returned") && w !== undefined && w.assignmentId === old.assignmentId && w.receivedAt > old.receivedAt;
+  });
+}
+
+/** Work marked again, handed in again or taken over by a teacher since the reminder: nobody is asked to pass it on. */
 function closeStale(ctx: Ctx): void {
   for (const r of ctx.db.prepare("SELECT grading_id FROM f_grading_reminded").all() as { grading_id: string }[]) {
-    if (ctx.pack.gradings.get(r.grading_id)?.state !== "sent") closeReturn(ctx, { id: r.grading_id });
+    const g = ctx.pack.gradings.get(r.grading_id);
+    if (g?.state !== "sent" || overtaken(ctx, g)) closeReturn(ctx, { id: r.grading_id });
   }
 }
 
@@ -366,7 +377,7 @@ export function remindReturns(ctx: Ctx): void {
   const asked = new Set((ctx.db.prepare("SELECT grading_id FROM f_grading_reminded").all() as { grading_id: string }[]).map((r) => r.grading_id));
   const byClass = new Map<string, Grading[]>();
   for (const g of ctx.pack.gradings.waiting()) {
-    if (asked.has(g.id) || ctx.pack.families.familyOf(g.studentId) === undefined || ctx.pack.classes.get(g.classId)?.status !== "active") continue;
+    if (asked.has(g.id) || overtaken(ctx, g) || ctx.pack.families.familyOf(g.studentId) === undefined || ctx.pack.classes.get(g.classId)?.status !== "active") continue;
     byClass.set(g.classId, [...(byClass.get(g.classId) ?? []), g]);
   }
   for (const [classId, list] of byClass) {

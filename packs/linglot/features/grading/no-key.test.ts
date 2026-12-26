@@ -9,6 +9,7 @@ import { StudentStore } from "../../src/students.js";
 import { studentRecord } from "../../src/records.js";
 import { imageSize, samplePdf } from "../../src/media/pages.js";
 import { reopen } from "./engine.js";
+import { noteReturned } from "./flow.js";
 import { gradingMigrations } from "./migrations.js";
 
 /**
@@ -150,7 +151,7 @@ describe("the teachers say there is no key", () => {
     expect(texts.filter((x) => x.includes("Em giải: bài 1: 1 a1, 2 a2, 3 a3, 4 a4, 5 a5; bài 2: 1 b1, 2 b2, 3 b3, 4 zz, 5 b5. Sai câu nào"))).toHaveLength(1);
     expect([latest(m)?.score, ofAn(m)?.score]).toEqual([9, 9]);
     const quote = (m.t.bot.services.db.prepare("SELECT o.sent_msg_id AS id FROM outbox o JOIN f_grading_page_msgs p ON p.send_key = o.idempotency_key WHERE p.grading_id = ?").get(latest(m)?.id) as { id: string }).id;
-    m.t.ai.reply(hears(/^bai 2 cau 4 dung$/), calls("grading.correct", { text: "bài 2 câu 4 đúng" }));
+    m.t.ai.reply(hears(/^bai 2 cau 4 dung$/), calls("grading.correct", { changes: [{ exercise: "2", items: ["4"], is: "right" }] }));
     await m.t.say(TEACHERS, GV, "bài 2 câu 4 đúng", { quote: { msgId: quote, senderId: "fake-account" } });
     await until(m, 22, 11, 30);
     expect(textsTo(m.t, TEACHERS).some((x) => x.includes("Đáp án em tự giải cũng sửa theo rồi ạ"))).toBe(true);
@@ -561,6 +562,37 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(pictures(m, TEACHERS)[0]?.text ?? "").toContain("10 điểm");
   }, 60_000);
 
+  it("takes the page from the colleague's own words; told a page the work is not from, he says so and does not ask for the page again", async () => {
+    const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const { t, ctx } = m;
+    const lib = ctx.pack.library;
+    const id = lib.idFor(BOOK, "Workbook Prepare 5");
+    lib.put(id, { bookId: BOOK, title: "Workbook Prepare 5", by: GV, sheets: [{ pages: [36] }, { pages: [40] }] });
+    mkdirSync(lib.folderOf(id), { recursive: true });
+    for (const i of [0, 1]) writeFileSync(lib.sheetPath(id, i), await pagePhoto(440 + i));
+    const work = [{ exercise: "2", items: ["D", "B"].map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }];
+    const has = (i: AiInput, sheet: number): boolean => (i.images ?? []).includes(lib.sheetPath(id, sheet));
+    t.ai.reply((i) => isSolve(i) && has(i, 0), { pages: [{ image: 2, exercises: [{ exercise: "2", items: [["1", "D"], ["2", "B"]].map(([item, a]) => ({ item, answers: [a], sure: true })) }] }] })
+      .reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "2", items: ["1", "2"].map((item) => ({ item, answers: [], sure: false, lacks: "question" })) }] }] })
+      .reply((i) => (i.system ?? "").includes("Which book pages"), (i: AiInput) => ({ matches: has(i, 0) ? [{ book: 2, work: [1] }] : [] }))
+      .reply(isHereRead, { pages: [{ image: 1, exercises: work }] })
+      // He names the book and forgets the page he was told.
+      .reply(hears(/minh|trang/), calls("grading.here", { student: "Minh", which: "workbook", sentByFamily: true }));
+    t.channel.addMedia("vo-2", await pagePhoto(442), "image/jpeg");
+    t.channel.wrote({ threadId: MINH.group, threadKind: "group", senderId: MINH.zaloId, msgId: "vo-2", at: new Date(t.clock.now().getTime() - 3_600_000), attachments: [photo("vo-2")] });
+    const ask = async (text: string): Promise<string> => {
+      await t.say(TEACHERS, GV, `@Linglot ${text}`, { mentions: ["fake-account"] });
+      await t.flush();
+      return sentTo(t, TEACHERS).map((x) => x.text ?? "").filter((x) => x !== "").at(-1) ?? "";
+    };
+    expect(await ask("chấm bài của Minh nhé")).toContain("cho em số trang");
+    const wrong = await ask("bài đó trang 40 em nhé");
+    expect(wrong).toContain("tìm theo trang 40 trong sách mà không thấy khớp");
+    expect(wrong).not.toContain("cho em số trang");
+    expect(await ask("chị nhầm, trang 36 em nhé")).toContain("10 điểm");
+  }, 60_000);
+
   it("marks with the answers of the book the work is from, and solves only the rest", async () => {
     const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
     w = m;
@@ -892,6 +924,33 @@ describe("a piece a colleague shows him in a chat", () => {
     await m.t.flush();
     expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("9 điểm") as string }]);
     expect(latest(m)?.state).toBe("returned");
+  }, 60_000);
+
+  it("told to mark again what was just handed in, sends the new work at once when he has marked it, and leaves the older with them as it is", async () => {
+    const m = await homework();
+    const { t } = m;
+    await until(m, 22, 10, 32);
+    const old = latest(m);
+    expect(old?.state).toBe("sent");
+    // The older work belongs to no homework any more, so what comes now is a piece of its own.
+    t.bot.services.db.prepare("UPDATE p_linglot_submissions SET assignment_id = NULL WHERE id = ?").run(old?.submissionId);
+    await sendPhoto(t, MINH.group, MINH.zaloId, 2);
+    await until(m, 22, 10, 42);
+    const fresh = latest(m);
+    expect([fresh?.state, fresh?.submissionId === old?.submissionId, pictures(m, TEACHERS).length]).toEqual(["draft", false, 1]);
+    t.ai.reply(hears(/em cham lai nhe/), calls("grading.regrade", { student: "Minh" }));
+    await t.say(TEACHERS, GV, "@Linglot Minh vừa gửi bài mới, em chấm lại nhé", { mentions: ["fake-account"] });
+    await t.flush();
+    const of = (id: string | undefined) => m.ctx.pack.gradings.get(id ?? "")?.state;
+    expect([of(fresh?.id), of(old?.id), pictures(m, TEACHERS).length]).toEqual(["sent", "sent", 2]);
+    await until(m, 22, 11, 30);
+    expect(pictures(m, TEACHERS)).toHaveLength(2);
+    // The same homework after all: once the child has the newer one, nobody is asked to pass the older one on.
+    t.bot.services.db.prepare("UPDATE p_linglot_submissions SET assignment_id = (SELECT assignment_id FROM p_linglot_submissions WHERE id = ?) WHERE id = ?").run(fresh?.submissionId, old?.submissionId);
+    noteReturned(m.ctx, fresh?.id ?? "", t.clock.now());
+    await until(m, 22, 18, 0);
+    expect([of(fresh?.id), of(old?.id)]).toEqual(["returned", "sent"]);
+    expect(sentTo(t, TEACHERS).filter((x) => (x.text ?? "").includes("chưa thấy chuyển"))).toEqual([]);
   }, 60_000);
 
   it("turns a page lying on its side before he reads it, so that the marks stand upright on it", async () => {

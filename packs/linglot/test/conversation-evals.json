@@ -1033,7 +1033,7 @@
    "text": "Minh bài 2 câu 3 đúng",
    "expect": "grading.correct",
    "args": {
-    "text": "Minh bài 2 câu 3 đúng"
+    "changes": [{ "student": "Minh", "exercise": "2", "items": ["3"], "is": "right" }]
    }
   },
   {
@@ -1044,7 +1044,7 @@
    "text": "An câu 5 sai, đáp án là went",
    "expect": "grading.correct",
    "args": {
-    "text": "An câu 5 sai, đáp án là went"
+    "changes": [{ "student": "An", "items": ["5"], "is": "wrong", "key": "went" }]
    }
   },
   {
@@ -1055,7 +1055,7 @@
    "text": "cho An 8,5",
    "expect": "grading.correct",
    "args": {
-    "text": "cho An 8,5"
+    "changes": [{ "student": "An", "score": 8.5 }]
    }
   },
   {

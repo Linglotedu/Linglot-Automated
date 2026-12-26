@@ -688,6 +688,28 @@ describe("whom a message is for", () => {
     expect(count(t, "SELECT count(*) AS n FROM outbox WHERE thread_id = 'g-teachers'")).toBe(so.n + 2);
   });
 
+  it("“@All” is said to him as well, tagged or typed: in a teachers' group he reads it and judges, and what its writer adds is the room's", async () => {
+    const t = await start();
+    const d = t.bot.services.directory;
+    d.grantRole("gv-mai", "gv", { classId: "B1.1" });
+    d.upsertGroup({ zaloId: "g-teachers", name: "GV B1.1", memberCount: 4 });
+    d.classifyGroup("g-teachers", { kind: "teachers", classId: "B1.1", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    t.ai.reply(() => true, silent);
+    const read = async (text: string, opts?: Partial<IncomingEvent>): Promise<boolean> => {
+      await t.run(20 * 60_000);
+      const before = t.ai.calls.length;
+      await t.say("g-teachers", BQL, text, opts);
+      await t.run(5_000);
+      return t.ai.calls.slice(before).some((c) => isTurn(c.input) && messageOf(c.input) === text);
+    };
+    expect(await read("Minh nghỉ học từ hôm nay nhé @All", at("all"))).toBe(true);
+    expect(await read("@All Minh nghỉ học từ hôm nay nhé", at("all"))).toBe(true);
+    expect(await read("mai Minh nghỉ nhé @all")).toBe(true);
+    expect(t.ai.calls.findLast((c) => isTurn(c.input))!.input.text).toContain("KHÔNG AI GỌI EM");
+    expect(await read("@All @Khoa nhớ gửi bài nhé", { mentions: ["all", "gv-khoa"] })).toBe(false);
+    expect(await read("mai Minh nghỉ nhé")).toBe(false);
+  });
+
   it("said to the room: he speaks only when he did or looked up something for it", async () => {
     const t = await start();
     files(t, "Tuần sau các lớp nghỉ thứ 5.", { kind: "fact" });
@@ -877,6 +899,35 @@ describe("when he speaks", () => {
     await t.flush();
     expect(t.ai.calls.length).toBe(asked); // nothing is left to agree to
     expect(textsTo(t, MAIN)).toEqual([]);
+  });
+
+  it("an answer to a question of his is never met with silence: what a tool did with it, or still has to know, is said", async () => {
+    const t = await start();
+    const [unclear, clear] = ["gọi như cô nói nhé", "Tuần sau các lớp nghỉ thứ 5"];
+    files(t, unclear, { kind: "address", who: "người không có thật" });
+    files(t, clear, { kind: "fact" });
+    t.ai.reply(hears(/nhan lop/), { reply: `Em gửi nhóm chính lớp B1.1: "${BODY}" nhé cô?`, tools: [{ action: "control.broadcast", args: { targets: "B1.1", text: BODY } }] });
+    for (const [words, text] of [[/goi nhu co noi/, unclear], [/nghi thu 5/, clear]] as const) {
+      t.ai.reply(hears(words), (i: AiInput) => (resultsOf(i).length > 0 ? silent : { tools: [{ action: "memory.update", args: { text } }] }));
+      await t.say(CONTROL, BQL, `Vinh nhắn lớp B1.1 ${BODY}`);
+      await t.say(CONTROL, BQL, text);
+      await t.flush();
+    }
+    expect(textsTo(t, CONTROL)).toEqual([BODY, "người không có thật", BODY, "nghỉ thứ 5"].map((x) => expect.stringContaining(x) as string));
+  });
+
+  it("a promise in his last step goes back to him too, and he says what is true", async () => {
+    const t = await start();
+    t.ai.doubts = (x) => /em cập nhật ngay/u.test(x.split("ANSWER:")[1] ?? "");
+    const looks = ["control.sentToday", "control.status", "vinh.status", "control.sentToday", "control.status"];
+    t.ai.reply(hears(/nap roi ma/), (i: AiInput) => {
+      const n = resultsOf(i).length;
+      if (n < 5) return { tools: [{ action: looks[n], args: n < 3 ? {} : { classId: "B1.1" } }] };
+      return { reply: (i.text ?? "").includes("em hết lượt gọi công cụ") ? "Dạ em chưa thấy bài bạn ấy ạ." : "Dạ để em cập nhật ngay ạ." };
+    });
+    await t.say(CONTROL, BQL, "Vinh ơi bạn ấy nạp rồi mà");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ em chưa thấy bài bạn ấy ạ."]);
   });
 
   it("answers a follow-up of the same person without a tag, leaves what others say about him, and stays out of talk before he spoke", async () => {

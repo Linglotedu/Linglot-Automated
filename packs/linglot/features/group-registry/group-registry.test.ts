@@ -376,6 +376,21 @@ describe("group-registry: roster import", () => {
     expect(students("B2.2").find((s) => s.name === "Trần Gia Bảo")?.active).toBe(1);
   });
 
+  it("takes its question back by itself once the sheet and the list agree again", async () => {
+    const t = await start();
+    await seed(t);
+    const read = () => t.bot.services.commands.run({ action: "registry.importRoster", args: { classId: "B2.2" }, requester: { kind: "scheduler" }, reason: "test" });
+    const before = roster.lists["B2.2"];
+    roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Trần Gia Bảo");
+    await read();
+    expect(t.bot.services.asks.openAsks()).toHaveLength(1);
+    await read();
+    expect(t.bot.services.asks.openAsks()).toHaveLength(1);
+    roster.lists["B2.2"] = before ?? [];
+    await read();
+    expect(t.bot.services.asks.openAsks()).toEqual([]);
+  });
+
   it("does not ask when the sheet has not changed, and ignores a moved row", async () => {
     const t = await start();
     await seed(t);

@@ -46,6 +46,10 @@ export class Archive {
     return result.changes > 0;
   }
 
+  has(msgId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM messages WHERE msg_id = ?").get(msgId) !== undefined;
+  }
+
   /**
    * Stores a message the outbox sent. If the self-listen echo was archived first, the row is upgraded
    * to 'out' and linked to the outbox entry. Text is stored only when `storeText` is true.

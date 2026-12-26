@@ -68,12 +68,16 @@ describe("a night with the PC off", () => {
     expect(textsTo(PG)).toEqual([]);
   });
 
-  it("answers a colleague who tagged him within the last two hours, once, and nobody from the evening before", async () => {
+  it("answers a colleague who tagged him, or wrote to him alone, within the last two hours, once, and nobody from the evening before", async () => {
     await start();
     const tag = { threadId: "control", senderId: BQL, mentions: ["fake-account"] };
     t.channel.wrote({ ...tag, msgId: "t1", text: "@Linglot tối qua lớp nào nghỉ?", at: night(22, 30) });
     t.channel.wrote({ ...tag, msgId: "t2", text: "@Linglot sáng nay có lớp nào không?", at: night(6, 15) });
+    const alone = { threadId: GV, threadKind: "user" as const, senderId: GV };
+    t.channel.wrote({ ...alone, msgId: "d1", text: "tối qua ai chưa nộp bài em?", at: night(22, 40) });
+    t.channel.wrote({ ...alone, msgId: "d2", text: "sáng nay cô có lớp không em?", at: night(6, 20) });
     await nightOff();
+    expect(textsTo(GV)).toEqual(["Dạ em nghe: sáng nay"]);
     expect(textsTo("control").filter((x) => x.startsWith("Dạ em nghe"))).toEqual(["Dạ em nghe: sáng nay"]);
     await t.restart();
     await t.run(5 * MIN);

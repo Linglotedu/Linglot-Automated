@@ -5,10 +5,9 @@ import type { GradedPage, Grading, ItemCorrection } from "../../src/domain/gradi
 import { formatScore, normalizeLabel, scoreOf } from "../../src/domain/scoring.js";
 import { resolveName } from "../../src/matching.js";
 import { AFTER_MARKED, FEATURE_ID, reopen, stillMarking, type Ctx } from "./engine.js";
-import { markedData, noteSent, sendMarked } from "./flow.js";
-import { parseCorrections, type Change } from "./parse.js";
+import { markedData, noteSent, sendMarked, toTeachers } from "./flow.js";
 import { learnFrom, solvedKeysOf } from "./solve.js";
-import { itemsAt, itemsLine, labelOf, nameOf, type Located } from "./work.js";
+import { exerciseName, itemsAt, itemsLine, labelOf, nameOf, type Located } from "./work.js";
 
 /**
  * What a teacher changes on marked work: an item right, wrong or not counted, a score of their own, the comment; holding work to
@@ -156,9 +155,11 @@ const whoseWork = (): Said => unclear({ vi: "Bài của bạn nào ạ?", en: "W
 
 const recent = (ctx: Ctx, g: Grading): boolean => g.createdAt.getTime() >= ctx.clock.now().getTime() - RECENT_MS;
 
-/** The student's work a correction may change: what is in the teacher group first, then what was passed on in the last weeks. */
+const handedIn = (ctx: Ctx, g: Grading): number => ctx.pack.submissions.get(g.submissionId)?.receivedAt.getTime() ?? 0;
+
+/** The student's work a correction may change, handed in last first: what is in the teacher group, then what was passed on in the last weeks. */
 function candidates(ctx: Ctx, classId: string, studentId: string): Grading[] {
-  const all = ctx.pack.gradings.ofStudent(classId, studentId);
+  const all = ctx.pack.gradings.ofStudent(classId, studentId).sort((a, b) => handedIn(ctx, b) - handedIn(ctx, a));
   return [...all.filter((g) => g.state === "sent"), ...all.filter((g) => g.state === "returned" && recent(ctx, g))];
 }
 
@@ -182,49 +183,74 @@ function preview(g: Grading, ops: Op[]): { pages: GradedPage[]; score: number | 
 
 // --- corrections -------------------------------------------------------------------------------------------------------------
 
+/**
+ * One part of what a person changes, as he understood their words: questions of an exercise (all of it when they name none) that are right,
+ * wrong, set (what is left blank there is wrong) or not set (not counted); or their own score for the work.
+ */
+export type Change = {
+  student?: string | undefined;
+  page?: number | undefined;
+  exercise?: string | undefined;
+  items?: string[] | undefined;
+  is?: "right" | "wrong" | "set" | "not_set" | undefined;
+  key?: string | undefined;
+  score?: number | undefined;
+};
+const VERDICT_OF = { right: "right", wrong: "wrong", set: "wrong", not_set: "excluded" } as const;
+
 /** What a message changes, all of it clear; or what to say. */
 type Proposal = { ok: true; ops: Op[]; offers: Map<string, Bi[]>; lines: Map<string, Bi> } | { ok: false; why: Said };
 
-/** Reads a teacher's corrections; refused as a whole when any part is unclear (never half applied). */
-function proposeCorrections(ctx: Ctx, who: Who, text: string, namedClass: string | undefined): Proposal {
-  const parsed = parseCorrections(text);
-  if (!parsed.ok) {
-    return {
-      ok: false,
-      why: unclear({ vi: `Chỗ này {{me}} chưa hiểu ạ: “${parsed.bad.join("”, “")}”. Bạn nào, câu mấy, đúng hay sai ạ?`, en: `I did not understand “${parsed.bad.join("”, “")}”. Which student, which item, and is it right or wrong?` }, "chưa đọc ra chỗ cần sửa", "tên bạn, số câu, đúng hay sai hoặc điểm", { unread: parsed.bad }),
-    };
+const onPage = (page: number | undefined): Bi => (page === undefined ? { vi: "", en: "" } : { vi: `trang ${page} `, en: `page ${page} ` });
+/** "bài 2 câu 4, 5" / "bài 2". */
+const named = (exercise: string | undefined, items: readonly string[]): Bi => {
+  const ex = exercise === undefined ? "" : exerciseName(normalizeLabel(exercise));
+  return {
+    vi: [...(ex !== "" ? [`bài ${ex}`] : []), ...(items.length > 0 ? [`câu ${items.join(", ")}`] : [])].join(" "),
+    en: [...(ex !== "" ? [`exercise ${ex}`] : []), ...(items.length > 0 ? [`item ${items.join(", ")}`] : [])].join(" "),
+  };
+};
+/** "trang 24 bài 1, 2": what of the work was marked, for somebody who names what is not on it. */
+const markedOn = (g: Grading): Bi => {
+  const all = g.pages.map((p) => [onPage(p.page), [...new Set(p.items.map((i) => exerciseName(i.exercise)))].join(", ")] as const);
+  return { vi: all.map(([on, ex]) => `${on.vi}bài ${ex}`).join("; "), en: all.map(([on, ex]) => `${on.en}exercise ${ex}`).join("; ") };
+};
+
+/** What a teacher's words change; refused as a whole when any part is unclear (never half applied). */
+function proposeCorrections(ctx: Ctx, who: Who, changes: readonly Change[], namedClass: string | undefined): Proposal {
+  // A part that names nobody goes on with the student before it; the first one is about the page they reply to.
+  const parts: Change[] = [];
+  for (const c of changes) {
+    const student = c.student?.trim() ?? "";
+    parts.push({ ...c, student: student !== "" ? student : parts.at(-1)?.student });
   }
-  const nameless = parsed.entries.some((e) => e.name === undefined);
-  const bound = nameless ? boundGrading(ctx, who) : undefined;
+  const names = [...new Set(parts.flatMap((c) => c.student ?? []))];
+  const nameless = parts.some((c) => c.student === undefined);
+  // The page this message replies to says which work it is, also when it names the student.
+  const bound = nameless ? boundGrading(ctx, who) : repliedTo(ctx, who);
   if (nameless && !bound) return { ok: false, why: whoseWork() };
-  const names = parsed.entries.flatMap((e) => (e.name === undefined ? [] : [e.name]));
-  const cls = pickClass(ctx, who, { named: parsed.classId ?? namedClass, bound: names.length === 0 ? bound : undefined, names });
+  const cls = pickClass(ctx, who, { named: namedClass, bound: names.length === 0 ? bound : undefined, names });
   if (!cls.ok) return cls;
-  const roster = ctx.pack.students.list(cls.classId);
   const asks: Bi[] = [];
-  const byStudent = new Map<string, Change[]>();
-  for (const e of parsed.entries) {
-    let studentId: string | undefined;
-    if (e.name === undefined) studentId = bound?.classId === cls.classId ? bound.studentId : undefined;
-    else {
-      const r = resolveName(e.name, roster);
-      if (r.ok) studentId = r.student.id;
-      else if (r.options.length > 1) asks.push({ vi: `“${e.name}” là bạn nào: ${r.options.map((s) => s.name).join(" hay ")}?`, en: `which “${e.name}”: ${r.options.map((s) => s.name).join(" or ")}?` });
-      else asks.push({ vi: `không thấy bạn “${e.name}” trong lớp ${cls.classId}`, en: `no “${e.name}” in ${cls.classId}` });
-    }
-    if (studentId === undefined) {
-      if (e.name === undefined) asks.push({ vi: "ảnh {{you}} trả lời không phải bài của lớp này", en: "the page you replied to is not this class's" });
-      continue;
-    }
-    byStudent.set(studentId, [...(byStudent.get(studentId) ?? []), ...e.changes]);
+  const ids = new Map<string | undefined, string>();
+  if (nameless && bound?.classId === cls.classId) ids.set(undefined, bound.studentId);
+  else if (nameless) asks.push({ vi: "ảnh {{you}} trả lời không phải bài của lớp này", en: "the page you replied to is not this class's" });
+  for (const name of names) {
+    const r = resolveName(name, ctx.pack.students.list(cls.classId));
+    if (r.ok) ids.set(name, r.student.id);
+    else if (r.options.length > 1) asks.push({ vi: `“${name}” là bạn nào: ${r.options.map((s) => s.name).join(" hay ")}?`, en: `which “${name}”: ${r.options.map((s) => s.name).join(" or ")}?` });
+    else asks.push({ vi: `không thấy bạn “${name}” trong lớp ${cls.classId}`, en: `no “${name}” in ${cls.classId}` });
   }
   const ops: Op[] = [];
   const lines = new Map<string, Bi>();
   const offers = new Map<string, Bi[]>();
   const book = ctx.pack.books.of(cls.classId);
-  for (const [studentId, changes] of byStudent) {
+  for (const studentId of new Set(ids.values())) {
     const name = nameOf(ctx, studentId);
-    const pool = bound && bound.studentId === studentId && bound.classId === cls.classId ? [bound] : candidates(ctx, cls.classId, studentId);
+    const quoted = bound?.studentId === studentId && bound.classId === cls.classId ? bound : undefined;
+    // The work meant is the one he is at: an older one is not taken for it.
+    if ((quoted === undefined || quoted.state === "superseded") && ctx.pack.gradings.markedAgain({ classId: cls.classId, studentId }) !== undefined) return { ok: false, why: stillMarking(name) };
+    const pool = quoted !== undefined ? [quoted] : candidates(ctx, cls.classId, studentId);
     const [first] = pool;
     if (first === undefined) {
       asks.push({ vi: `${name} chưa có bài nào {{me}} chấm gần đây`, en: `${name} has no work I marked lately` });
@@ -232,44 +258,50 @@ function proposeCorrections(ctx: Ctx, who: Who, text: string, namedClass: string
     }
     const target = new Map<string, Op[]>();
     const add = (g: Grading, op: Op): void => void target.set(g.id, [...(target.get(g.id) ?? []), op]);
-    for (const c of changes) {
-      if (c.kind === "score") {
-        add(first, { kind: "score", gradingId: first.id, score: c.score });
+    for (const c of parts.filter((p) => ids.get(p.student) === studentId)) {
+      if (c.score !== undefined) add(first, { kind: "score", gradingId: first.id, score: c.score });
+      const items = (c.items ?? []).filter((i) => i.trim() !== "");
+      const what = named(c.exercise, items);
+      if (what.vi === "" && c.score !== undefined) continue;
+      if (what.vi === "" || c.is === undefined) {
+        asks.push({ vi: `${name}: ${what.vi === "" ? "câu nào, " : `${what.vi} `}đúng hay sai?`, en: `${name}: ${what.en === "" ? "which item, " : `${what.en} `}right or wrong?` });
         continue;
       }
-      if (c.kind === "exercise") {
-        const g = pool.find((x) => x.pages.some((p) => p.items.some((i) => normalizeLabel(i.exercise) === normalizeLabel(c.exercise))));
-        const blanks = (g?.pages ?? []).flatMap((p) => p.items.filter((i) => normalizeLabel(i.exercise) === normalizeLabel(c.exercise) && (!c.set || (i.verdict === "unsure" && i.answer.trim() === ""))).map((i) => ({ page: p.page, i })));
-        if (!g || blanks.length === 0) {
-          asks.push({ vi: `bài của ${name} không có bài ${c.exercise} nào còn để lại`, en: `${name}'s work has no exercise ${c.exercise} left open` });
+      const { is } = c;
+      const at = (g: Grading, i: string | undefined): Located[] => itemsAt(g, c.exercise, i, c.page);
+      const wanted = items.length > 0 ? items : [undefined];
+      const g = pool.find((x) => wanted.every((i) => at(x, i).length > 0)) ?? first;
+      const missing: string[] = [];
+      for (const i of wanted) {
+        const hits = at(g, i).filter((h) => is !== "set" || (h.item.verdict === "unsure" && h.item.answer.trim() === ""));
+        const [h] = hits;
+        if (h === undefined) {
+          missing.push(i ?? "");
           continue;
         }
-        for (const { page, i } of blanks) add(g, { kind: "item", gradingId: g.id, ...(page !== undefined ? { page } : {}), exercise: i.exercise, item: i.item, verdict: c.set ? "wrong" : "excluded" });
-        continue;
+        const places = [...new Map(hits.map((x) => [`${x.pageIndex}|${x.item.exercise}`, x])).values()];
+        if (places.length > 1) {
+          const which = (lang: "vi" | "en"): string => [...new Set(places.map((x) => `${onPage(x.page)[lang]}${named(x.item.exercise, i === undefined ? [] : [i])[lang]}`))].join(lang === "vi" ? " hay " : " or ");
+          asks.push({ vi: `${name}: ${which("vi")}?`, en: `${name}: ${which("en")}?` });
+          continue;
+        }
+        for (const x of hits) {
+          add(g, { kind: "item", gradingId: g.id, ...(x.page !== undefined ? { page: x.page } : {}), exercise: x.item.exercise, item: x.item.item, verdict: VERDICT_OF[is], ...(c.key !== undefined ? { key: c.key } : {}) });
+          // "thêm vào đáp án?": an answer the GV accepts that the key does not list, so the next student gets it right.
+          const ans = x.item.answer.trim();
+          if (is === "right" && x.item.verdict !== "right" && ans !== "" && x.page !== undefined && foldVi(ans) !== foldVi(x.item.key ?? "") && !solvedKeysOf(ctx, g).some((k) => k.page === x.page)) {
+            const where = {
+              vi: `trang ${x.page}${book !== undefined ? ` sách ${book}` : ""} ${labelOf(x.item).vi}`,
+              en: `page ${x.page}${book !== undefined ? ` book ${book}` : ""} ${labelOf(x.item).en}`,
+            };
+            offers.set(g.id, [...(offers.get(g.id) ?? []), { vi: `${where.vi} chấp nhận cả ${ans}`, en: `${where.en} also accept ${ans}` }]);
+          }
+        }
       }
-      const g = pool.find((x) => itemsAt(x, c.exercise, c.item).length > 0);
-      const hits = g ? itemsAt(g, c.exercise, c.item) : [];
-      if (!g || hits.length === 0) {
-        const want = labelOf({ exercise: c.exercise ?? "", item: c.item });
-        asks.push({ vi: `bài của ${name} không có ${want.vi}`, en: `${name}'s work has no ${want.en}` });
-        continue;
-      }
-      if (hits.length > 1) {
-        const opts = hits.map((h) => `${h.page !== undefined ? `trang ${h.page} ` : ""}${labelOf(h.item).vi}`).join(" hay ");
-        const optsEn = hits.map((h) => `${h.page !== undefined ? `page ${h.page} ` : ""}${labelOf(h.item).en}`).join(" or ");
-        asks.push({ vi: `${name}: ${opts}?`, en: `${name}: ${optsEn}?` });
-        continue;
-      }
-      const h = hits[0] as Located;
-      add(g, { kind: "item", gradingId: g.id, ...(h.page !== undefined ? { page: h.page } : {}), exercise: h.item.exercise, item: h.item.item, verdict: c.verdict, ...(c.key !== undefined ? { key: c.key } : {}) });
-      // "thêm vào đáp án?": an answer the GV accepts that the key does not list, so the next student gets it right.
-      const ans = h.item.answer.trim();
-      if (!solvedKeysOf(ctx, g).some((k) => k.page === h.page) && c.verdict === "right" && h.item.verdict !== "right" && ans !== "" && h.page !== undefined && foldVi(ans) !== foldVi(h.item.key ?? "")) {
-        const where = {
-          vi: `trang ${h.page}${book !== undefined ? ` sách ${book}` : ""} ${labelOf(h.item).vi}`,
-          en: `page ${h.page}${book !== undefined ? ` book ${book}` : ""} ${labelOf(h.item).en}`,
-        };
-        offers.set(g.id, [...(offers.get(g.id) ?? []), { vi: `${where.vi} chấp nhận cả ${ans}`, en: `${where.en} also accept ${ans}` }]);
+      if (missing.length > 0) {
+        const [no, on, has] = [named(c.exercise, missing.filter((i) => i !== "")), onPage(c.page), markedOn(g)];
+        if (is === "set") asks.push({ vi: `bài của ${name} không có ${on.vi}${no.vi} nào còn để lại`, en: `${name}'s work has no ${on.en}${no.en} left open` });
+        else asks.push({ vi: `bài của ${name} không có ${on.vi}${no.vi} (đã chấm: ${has.vi})`, en: `${name}'s work has no ${on.en}${no.en} (marked: ${has.en})` });
       }
     }
     for (const [gid, gops] of target) {
@@ -332,9 +364,9 @@ function answer(ctx: Ctx, who: Who, classIds: readonly string[], done: Bi, sent:
   return { vi: `Dạ {{me}} sửa rồi ạ: ${done.vi}. Ảnh mới {{me}} gửi cho thầy cô lớp ${classIds.join(", ")} rồi ạ.`, en: `Changed: ${done.en}. The new picture is with the teachers of ${classIds.join(", ")}.` };
 }
 
-export async function correctRequest(ctx: Ctx, who: Who, a: { text: string; classId?: string | undefined; nonce: string }, mode: Mode): Promise<Said | undefined> {
+export async function correctRequest(ctx: Ctx, who: Who, a: { changes: readonly Change[]; classId?: string | undefined; nonce: string }, mode: Mode): Promise<Said | undefined> {
   if (quietPlace(ctx, who)) return undefined;
-  const p = proposeCorrections(ctx, who, a.text, a.classId);
+  const p = proposeCorrections(ctx, who, a.changes, a.classId);
   if (!p.ok) return p.why;
   const line = (id: string, lang: "vi" | "en"): string => `${nameOf(ctx, ctx.pack.gradings.get(id)?.studentId ?? "")}: ${p.lines.get(id)?.[lang] ?? ""}`;
   const all: Bi = { vi: [...p.lines.keys()].map((id) => line(id, "vi")).join("; "), en: [...p.lines.keys()].map((id) => line(id, "en")).join("; ") };
@@ -358,7 +390,7 @@ export async function correctRequest(ctx: Ctx, who: Who, a: { text: string; clas
 // --- one student's comment, by hand, again -----------------------------------------------------------------------------------
 
 /** The work a request about one student means, or what to say. */
-function findOne(ctx: Ctx, who: Who, o: { student?: string; classId?: string | undefined }): { ok: true; g: Grading; name: string } | { ok: false; why: Said } {
+function findOne(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", o: { student?: string; classId?: string | undefined }): { ok: true; g: Grading; name: string } | { ok: false; why: Said } {
   const typed = o.student?.trim() ?? "";
   const bound = typed === "" ? boundGrading(ctx, who) : undefined;
   if (typed === "" && !bound) return { ok: false, why: whoseWork() };
@@ -374,13 +406,16 @@ function findOne(ctx: Ctx, who: Who, o: { student?: string; classId?: string | u
   }
   // The work meant is the one he is at: an older one is not taken for it.
   if (ctx.pack.gradings.markedAgain({ classId: cls.classId, studentId: r.student.id }) !== undefined) return { ok: false, why: stillMarking(r.student.name) };
-  const g = candidates(ctx, cls.classId, r.student.id)[0] ?? ctx.pack.gradings.ofStudent(cls.classId, r.student.id).find((x) => x.state === "draft");
+  const all = ctx.pack.gradings.ofStudent(cls.classId, r.student.id);
+  // To mark again or by hand is meant of what was handed in last, with them already or not; a comment, of pages they have seen.
+  const last = kind === "comment" ? undefined : all.filter((x) => x.state === "sent" || x.state === "draft").sort((a, b) => handedIn(ctx, b) - handedIn(ctx, a))[0];
+  const g = last ?? candidates(ctx, cls.classId, r.student.id)[0] ?? all.find((x) => x.state === "draft");
   return g ? { ok: true, g, name: r.student.name } : { ok: false, why: unclear({ vi: `${r.student.name} chưa có bài nào {{me}} chấm gần đây ạ.`, en: `${r.student.name} has no work I marked lately.` }, "bạn này chưa có bài nào em chấm gần đây", "bài nào") };
 }
 
 export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", a: { student?: string; classId?: string | undefined; comment?: string; nonce: string }, mode: Mode): Promise<Said | undefined> {
   if (quietPlace(ctx, who)) return undefined;
-  const found = findOne(ctx, who, a);
+  const found = findOne(ctx, who, kind, a);
   if (!found.ok) return found.why;
   const { g, name } = found;
   if (kind === "comment") {
@@ -401,6 +436,12 @@ export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | 
   }
   const b: Bi = { vi: `Dạ, {{me}} đọc và chấm lại bài của ${name} ngay ạ, vài phút nữa xong {{me}} gửi vào nhóm giáo viên.`, en: `I am reading and marking ${name}'s work again now; it comes to the teachers' group in a few minutes.` };
   if (mode === "shadow") return trial(b);
+  // Marked, and not with them yet: that marking is what they wait for.
+  if (g.state === "draft") {
+    await toTeachers(ctx, g);
+    if (groupClass(ctx, who.threadId) === g.classId) return undefined;
+    return { vi: `Dạ, bài ${name} vừa gửi {{me}} chấm xong rồi ạ, {{me}} vừa gửi vào nhóm giáo viên lớp ${g.classId}.`, en: `The work ${name} just handed in is marked; it is in the teachers' group of ${g.classId} now.` };
+  }
   ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL, found_json = NULL WHERE submission_id = ?").run(g.submissionId);
   reopen(ctx, g.submissionId, { byTeacher: true });
   // Photos of this homework that came after it was marked are taken in now.

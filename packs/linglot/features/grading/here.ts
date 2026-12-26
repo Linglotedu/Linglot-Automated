@@ -394,6 +394,14 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
   // Only the answers and not the questions, or nothing he could settle: a page of "?" helps nobody, so it goes nowhere and he says what he needs.
   const unanswered = keyed.flatMap((k) => k.items.filter((i) => i.lacks === "question"));
   if (unanswered.length > all.graded && book.length === 0 && booksFor(ctx, classId).length > 0) {
+    // Told the page already, he does not ask for it again: the work is not from there.
+    const told = workSetIn(said).map((p) => p.page).join(", ");
+    if (told !== "") {
+      return no(
+        { vi: `${piece.vi} {{me}} tìm theo trang ${told} trong sách mà không thấy khớp, nên chưa chấm được ạ. {{You}} xem giúp {{me}} có đúng bài này không, hoặc gửi {{me}} ảnh trang sách có đề nhé.`, en: `I looked for page ${told} of the book for ${piece.en} and it does not fit, so I cannot mark it. Is this the right work? Or send me a photo of the book page with the questions.` },
+        `bài chỉ có câu trả lời, không khớp trang ${told} trong sách`, "bài đúng cần chấm, hoặc ảnh trang sách có đề",
+      );
+    }
     return no(
       { vi: `${piece.vi} {{me}} xem rồi nhưng chưa chấm được ạ: ảnh chỉ có câu trả lời, mà {{me}} chưa rõ bài này trang mấy trong sách. {{You}} cho {{me}} số trang, {{me}} mở sách chấm luôn.`, en: `I looked at ${piece.en} but cannot mark it: it has only the answers, and I do not know which page of the book it is. Tell me the page and I open the book and mark it.` },
       "bài chỉ có câu trả lời, chưa rõ trang mấy trong sách", "số trang trong sách (gọi lại với which: “trang …”)", { vi: "số trang của bài trong sách", en: "the page of the book it is from" },
@@ -787,7 +795,7 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
     const before = markedAlready(ctx, pages);
     if (before !== undefined && r.kind === "person" && maySee(ctx, r.zaloId, before.classId)) return await showMarked(ctx, r, before);
     const family = place !== null && FAMILY_KINDS.has(place.kind);
-    const out = remember(ctx, r, await mark(ctx, pages, problems, { classId: a.classId ?? place?.classId, named: a.student !== undefined, group: family ? place.name : "", shown: book, sentAt, said: `${a.which ?? ""}. ${words}` }), { student: a.student, classId: a.classId ?? (homes.length === 1 && home !== undefined ? ctx.directory.group(home.id)?.classId : undefined) });
+    const out = remember(ctx, r, await mark(ctx, pages, problems, { classId: a.classId ?? place?.classId, named: a.student !== undefined, group: family ? place.name : "", shown: book, sentAt, said: [a.which ?? "", actx.words ?? "", words].join(". ") }), { student: a.student, classId: a.classId ?? (homes.length === 1 && home !== undefined ? ctx.directory.group(home.id)?.classId : undefined) });
     if (sentAt !== "" && home !== undefined && (out.data as { teachersKnow?: Bi } | undefined)?.teachersKnow !== undefined) return askTeachers(ctx, r, out, a.student ?? "", home, sentAt);
     // Another child's work asked for in front of this family, or of the whole class: the colleague alone gets it.
     return family && a.student !== undefined && thisOne.length === 0 ? alone(out) : out;

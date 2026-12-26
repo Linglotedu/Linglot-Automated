@@ -119,6 +119,8 @@ export interface Channel {
   groupMembers(groupId: string): Promise<MemberInfo[]>;
   /** What was written in a group earlier, newest page first, as far as the group shows it to this account. Read-only; never an event. */
   oldMessages?(groupId: string, from?: OldMessagesPage["next"]): Promise<OldMessagesPage>;
+  /** The newest messages and hearts of all chats together, direct ones too, as an app that opens asks for them. Read-only; never an event. */
+  recent?(): Promise<IncomingEvent[]>;
   /**
    * Fetches a photo or file a message carried. Read-only (no send, no outbox). At most `maxBytes` (`MAX_MEDIA_BYTES`); any failure
    * rejects with `MediaError`. Features never call it: they use `FeatureCtx.media.get`, which caches the file on disk.

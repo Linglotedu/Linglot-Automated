@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { vnDate } from "@linglot/core";
 import type { TestBot } from "@linglot/testkit/test-bot";
-import { CLASS, GV, isRead, markingBot, MINH, AN, recordEval, read24, sendPhoto, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
-import { parseCorrections } from "./parse.js";
+import { CLASS, GV, isRead, markingBot, MINH, AN, recordEval, read24, sendPhoto, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
 import { readAnswers, type Asked } from "./questions.js";
 
 /**
- * What staff ask about the marking (how far it is, how often the teachers keep the marks) and how typed words
- * are read: a teacher's corrections, a student's answer. The flow itself: `flow.test.ts`.
+ * What staff ask about the marking (how far it is, how often the teachers keep the marks), what a teacher's correction changes, and how a
+ * student's answer is read. The flow itself: `flow.test.ts`.
  */
 
 const BQL = "bql-co-ha";
@@ -57,24 +56,57 @@ describe("what staff can ask", () => {
   }, 60_000);
 });
 
-describe("a teacher's typed corrections", () => {
-  it("reads several in one message, a reply to a page, the class first, and refuses anything unclear as a whole", () => {
-    expect(parseCorrections("Minh câu 3 đúng, câu 5 sai; An 8,5")).toEqual({
-      ok: true,
-      entries: [
-        { name: "Minh", changes: [{ kind: "item", item: "3", verdict: "right" }, { kind: "item", item: "5", verdict: "wrong" }] },
-        { name: "An", changes: [{ kind: "score", score: 8.5 }] },
-      ],
-    });
-    expect(parseCorrections("An câu 5 sai, đáp án là went")).toMatchObject({ ok: true, entries: [{ name: "An", changes: [{ item: "5", verdict: "wrong", key: "went" }] }] });
-    expect(parseCorrections("B2.2: Đức Minh bài 2 câu 3 đúng")).toMatchObject({ ok: true, classId: "B2.2", entries: [{ name: "Đức Minh", changes: [{ exercise: "2", item: "3" }] }] });
-    expect(parseCorrections("Minh item 3 right; give An 8.5")).toMatchObject({ ok: true, entries: [{ name: "Minh" }, { name: "An", changes: [{ score: 8.5 }] }] });
-    expect(parseCorrections("bài 3 có giao nhé, câu 1 đúng")).toMatchObject({ ok: true, entries: [{ changes: [{ kind: "exercise", exercise: "3", set: true }, { item: "1" }] }] });
-    expect(parseCorrections("Minh bài 3 không giao")).toMatchObject({ ok: true, entries: [{ name: "Minh", changes: [{ kind: "exercise", set: false }] }] });
-    expect(parseCorrections("Minh câu 3 đúng, câu năm sai")).toEqual({ ok: false, bad: ["câu năm sai"] });
-    expect(parseCorrections("cho An 12")).toMatchObject({ ok: false });
-    expect(parseCorrections(`Minh câu 3 đúng ${"x".repeat(10_000)}`)).toMatchObject({ ok: false });
-  });
+describe("a teacher's corrections", () => {
+  const graded = (exercise: string, wrong: number[]) => [1, 2, 3, 4, 5].map((n) => ({ exercise, item: String(n), answer: `short ${n}`, verdict: wrong.includes(n) ? ("wrong" as const) : ("right" as const), confidence: 0.95 }));
+  /** Minh's work of two pages: 7 of 15 right; he handed in an older piece too, marked after it. */
+  const start = async () => {
+    w = await markingBot();
+    const { gradings, submissions } = w.ctx.pack;
+    const piece = (id: string, day: number, pages: { page: number; items: ReturnType<typeof graded> }[], score: number) => {
+      const sub = submissions.record({ studentId: w!.minh, classId: CLASS, isoWeek: WEEK, mediaIds: [], receivedAt: vnDate(2026, 12, day, 9, 0), sourceMsgId: id, classifiedBy: "rule", confidence: 1 });
+      const g = gradings.draft({ submissionId: sub.id, studentId: w!.minh, classId: CLASS, isoWeek: WEEK, pages: pages.map((x) => ({ ...x, hash: `${id}${x.page}`, path: `${id}${x.page}` })), score, comment: { vi: "", en: "" }, keyVersions: ["k"] });
+      gradings.markSent(g.id);
+      return g.id;
+    };
+    const last = piece("new", 22, [{ page: 24, items: [...graded("1", [1, 2]), ...graded("4", [1, 4, 5])] }, { page: 25, items: graded("listening 1", [1, 2, 3]) }], 4.7);
+    const older = piece("old", 21, [{ page: 24, items: graded("4", [1, 4, 5]) }], 4);
+    const wrong = (id = last): string => gradings.get(id)?.pages.flatMap((x) => x.items.filter((i) => i.verdict !== "right").map((i) => `${x.page}: ${i.exercise}/${i.item}${i.verdict === "excluded" ? " not counted" : ""}`)).join(", ") ?? "";
+    return { last, older, wrong, say: (...changes: Record<string, unknown>[]) => command(w!.t, "grading.correct", { changes }, GV) };
+  };
+
+  it("takes several questions at once, the page, an exercise by a word of its heading, a whole exercise, and means what was handed in last", async () => {
+    const { older, wrong, say } = await start();
+    expect(await say({ student: "Đức Minh", page: 24, exercise: "4", items: ["1", "4", "5"], is: "right" })).toContain("bài 4 câu 1, 4, 5 đúng, điểm 4,7 thành 6,7");
+    expect(wrong()).toBe("24: 1/1, 24: 1/2, 25: listening 1/1, 25: listening 1/2, 25: listening 1/3");
+    expect(wrong(older)).toBe("24: 4/1, 24: 4/4, 24: 4/5");
+    await say({ student: "Minh", exercise: "Listening", items: ["2"], is: "right" }, { exercise: "bài 1", is: "right" }, { exercise: "4", items: ["2"], is: "wrong", key: "a lamp" });
+    expect(wrong()).toBe("24: 4/2, 25: listening 1/1, 25: listening 1/3");
+    // "bài 1" is an exercise of page 24, but they say page 25.
+    await say({ student: "Minh", page: 25, exercise: "1", items: ["3"], is: "right" });
+    expect(wrong()).toBe("24: 4/2, 25: listening 1/1");
+    await say({ student: "Minh", exercise: "listening 1", is: "not_set" });
+    expect(wrong()).toMatch(/^24: 4\/2, 25: listening 1\/1 not counted, .*1\/5 not counted$/u);
+    expect(await say({ student: "Minh", score: 8.5 })).toContain("điểm 9 thành 8,5");
+  }, 60_000);
+
+  it("asks about what is unclear and changes nothing of that message", async () => {
+    const { wrong, say, ...ids } = await start();
+    const [before, at] = [wrong(), w!.t.clock.now().toISOString()];
+    const right = { student: "Minh", exercise: "4", items: ["1"], is: "right" };
+    expect(await say(right, { student: "Minh", items: ["2"], is: "right" })).toBe("Đỗ Đức Minh: trang 24 bài 1 câu 2 hay trang 24 bài 4 câu 2 hay trang 25 bài Listening 1 câu 2?");
+    expect(await say(right, { student: "Minh", exercise: "4", items: ["7", "8"], is: "right" })).toBe("bài của Đỗ Đức Minh không có bài 4 câu 7, 8 (đã chấm: trang 24 bài 1, 4; trang 25 bài Listening 1).");
+    expect(await say(right, { student: "Minh", exercise: "4", items: ["5"] })).toBe("Đỗ Đức Minh: bài 4 câu 5 đúng hay sai?");
+    expect(await say(right, { student: "Hoa", exercise: "4", items: ["5"], is: "right" })).toBe(`không thấy bạn “Hoa” trong lớp ${CLASS}.`);
+    expect(await say({ exercise: "4", items: ["5"], is: "right" })).toBe("Bài của bạn nào ạ?");
+    expect(wrong()).toBe(before);
+    // Being marked again: the older piece is not taken for it.
+    const { db } = w!.t.bot.services;
+    const last = w!.ctx.pack.gradings.get(ids.last)!;
+    db.prepare("INSERT INTO f_grading_queue (submission_id, student_id, class_id, state, grading_id, clock_at, created_at, updated_at) VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)").run(last.submissionId, w!.minh, CLASS, last.id, at, at, at);
+    db.prepare("UPDATE p_linglot_gradings SET state = 'superseded' WHERE id = ?").run(last.id);
+    expect(await say(right)).toContain("đang đọc và chấm lại, chưa xong");
+    expect(wrong(ids.older)).toBe("24: 4/1, 24: 4/4, 24: 4/5");
+  }, 60_000);
 });
 
 describe("a student's answer about unclear writing", () => {

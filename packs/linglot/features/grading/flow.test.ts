@@ -68,6 +68,26 @@ describe("marked pages go to the teacher group", () => {
     expect(pictures(w, MINH.group)).toEqual([]);
   }, 60_000);
 
+  it("answers typed on a sheet without the pages of the book are marked by what they say; the sheet goes out once with all its marks, and a corrected key counts for it too", async () => {
+    w = await markingBot({ title: "Workbook" });
+    const { t } = w;
+    const key = (exercise: string, ...answers: string[]) => answers.map((a, i) => ({ exercise, item: String(i + 1), answers: [a] }));
+    const typed = (exercise: string, y: number, ...answers: string[]) => ({ exercise, items: answers.map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { x: 0.1, y: y + 0.05 * i, w: 0.2, h: 0.03 } })) });
+    addKey(w, 30, key("1", "river", "window", "garden", "market"));
+    addKey(w, 31, key("vocabulary 1", "b", "a", "c"));
+    t.ai.reply(isRead, { page: null, exercises: [typed("1", 0.1, "river", "window", "garden", "market"), typed("Vocabulary", 0.5, "b", "a", "d")] });
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 32);
+    expect(latest(w, w.minh)?.pages.map((p) => [p.page, ...p.items.map((i) => i.verdict)])).toEqual([[30, "right", "right", "right", "right"], [31, "right", "right", "wrong"]]);
+    const [m] = pictures(w, TEACHERS);
+    expect(m?.images).toHaveLength(1);
+    expect(m?.text).toBe("Bài Workbook của Đỗ Đức Minh em chấm xong rồi ạ, 8,6 điểm. Thầy cô xem lại rồi chuyển vào nhóm riêng của Minh giúp em nhé.");
+    addKey(w, 31, key("vocabulary 1", "b", "a", "d"));
+    await until(w, 22, 10, 40);
+    expect(latest(w, w.minh)?.score).toBe(10);
+    expect(reads(t)).toBe(1);
+  }, 60_000);
+
   it("a teacher's picture passes on the piece it shows and leaves the rest; something else passes on nothing; the family hears where each piece is", async () => {
     w = await markingBot();
     const { t } = w;
@@ -458,9 +478,9 @@ describe("a teacher corrects", () => {
     await until(m, 22, 10, 32);
     return m;
   };
-  /** A teacher's word on the picture; the scripted AI takes it to the tool as the correction (the words as typed). */
-  const reply = (m: Marking, text: string): Promise<void> => {
-    m.t.ai.reply(hears(new RegExp(`^${text.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gu, "d").toLowerCase()}$`, "u")), does("grading.correct", { text }));
+  /** A teacher's word on the picture; the scripted AI hands over what is meant. */
+  const reply = (m: Marking, text: string, ...changes: Record<string, unknown>[]): Promise<void> => {
+    m.t.ai.reply(hears(new RegExp(`^${text.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gu, "d").toLowerCase()}$`, "u")), does("grading.correct", { changes }));
     return m.t.say(TEACHERS, GV, text, { quote: { msgId: lastPicture(m.t, TEACHERS), senderId: "fake-account" } });
   };
 
@@ -469,7 +489,8 @@ describe("a teacher corrects", () => {
     const { t } = w;
     await passOn(w, MINH, 50);
     expect(latest(w, w.minh)?.state).toBe("returned");
-    await reply(w, "bài 2 câu 4 đúng");
+    // He names the student beside the picture too: the picture says which work.
+    await reply(w, "bài 2 câu 4 đúng", { student: "Minh", exercise: "2", items: ["4"], is: "right" });
     await until(w, 22, 10, 35);
     const said = textsTo(t, TEACHERS).filter((x) => x !== NOD);
     expect(said).toHaveLength(2);
@@ -489,7 +510,7 @@ describe("a teacher corrects", () => {
     // Minh's page came as two photos, one exercise on each.
     const page = read24({ "2/4": { answer: "went" } }) as { exercises: unknown[] };
     t.ai.reply(isRead, () => (reads(t) > 2 ? page : { ...page, exercises: [page.exercises[reads(t) - 1]] }))
-      .reply(hears(/^bai 2 cau 4 dung$/u), does("grading.correct", { text: "bài 2 câu 4 đúng" }));
+      .reply(hears(/^bai 2 cau 4 dung$/u), does("grading.correct", { changes: [{ exercise: "2", items: ["4"], is: "right" }] }));
     for (const seed of [1, 2]) await sendPhoto(t, MINH.group, MINH.zaloId, seed);
     await sendPhoto(t, AN.group, AN.zaloId, 3);
     await until(w, 22, 10, 40);
@@ -509,7 +530,7 @@ describe("a teacher corrects", () => {
     await until(w, 22, 10, 34);
     expect(textsTo(t, TEACHERS)).toHaveLength(1);
     expect(latest(w, w.minh)?.score).toBe(10);
-    t.ai.reply(hears(/minh bai 1 cau 3 sai/), does("grading.correct", { text: "Minh bài 1 câu 3 sai, đáp án là ate" }));
+    t.ai.reply(hears(/minh bai 1 cau 3 sai/), does("grading.correct", { changes: [{ student: "Minh", exercise: "1", items: ["3"], is: "wrong", key: "ate" }] }));
     await t.say(TEACHERS, GV, "Minh bài 1 câu 3 sai, đáp án là ate", { mentions: ["fake-account"] });
     await until(w, 22, 10, 36);
     expect(textsTo(t, TEACHERS)[1]).toContain("bài 1 câu 3 sai (đáp án ate), điểm 10 thành 9.");
@@ -522,10 +543,10 @@ describe("a teacher corrects", () => {
     const { t } = w;
     expect(textsTo(t, TEACHERS)[0]).toContain("10 điểm. Bài 2 em không thấy bạn làm trong ảnh nên chưa tính");
     expect(textsTo(t, MINH.group)).toEqual([]);
-    await reply(w, "bài 2 có giao nhé");
+    await reply(w, "bài 2 có giao nhé", { exercise: "2", is: "set" });
     await until(w, 22, 10, 34);
     expect(latest(w, w.minh)).toMatchObject({ score: 5, unsure: 0 });
-    await reply(w, "bài 2 không giao");
+    await reply(w, "bài 2 không giao", { exercise: "2", is: "not_set" });
     await until(w, 22, 10, 36);
     expect(latest(w, w.minh)).toMatchObject({ score: 10, unsure: 0 });
   }, 60_000);

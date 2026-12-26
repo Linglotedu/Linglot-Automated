@@ -568,6 +568,9 @@ type RosterRun =
 /** How many roster changes of this class have been applied: part of the approval's key, so an old approval never blocks a new one. */
 export const rosterGeneration = (ctx: Ctx, classId: string): number => Number(storeOf(ctx).getState(`roster_gen:${classId}`) ?? "0");
 
+/** The question a changed list waits with: taken back once list and record agree again. */
+export const noteRosterAsk = (ctx: Ctx, classId: string, askId: string): void => storeOf(ctx).setState(`roster_ask:${classId}`, askId);
+
 function describeDiff(ctx: Ctx, classId: string, diff: RosterDiff, existing: Map<string, string>): Bi {
   return ctx.templates.both("registry-roster", {
     classId,
@@ -624,6 +627,8 @@ export async function importRoster(ctx: Ctx, classId: string): Promise<RosterRun
   }
   if (!rosterChanged(diff)) {
     if (diff.moved.length > 0) ctx.pack.students.apply(classId, { ...diff, added: [], renamed: [], removed: [] });
+    const asked = storeOf(ctx).getState(`roster_ask:${classId}`);
+    if (asked !== undefined) ctx.pack.closeAsk(asked);
     return { status: "same", message: also({ vi: `Danh sách lớp ${classId} không có gì thay đổi.`, en: `The list of class ${classId} has not changed.` }) };
   }
   const summary = describeDiff(ctx, classId, diff, new Map(existing.map((e) => [e.id, e.name])));

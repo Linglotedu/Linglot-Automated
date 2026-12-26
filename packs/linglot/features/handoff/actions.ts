@@ -407,8 +407,8 @@ const studentAbsentAction = staffTool(defineAction({
   reach: "class",
   permission: ["role:bql", "role:admin", "role:gv(own-class)", "role:ta(own-class)"],
   description: {
-    vi: "Nhân viên báo một học viên nghỉ một buổi (ốm, bận, đi xa): ghi là nghỉ có phép; bạn ốm thì thôi nhắc bài đến khi đi học lại. Cả lớp nghỉ thì class.request; chỉ muốn thôi nhắc bài một bạn thì student.pause. classId: mã lớp; student: tên học viên; date: ngày nghỉ bằng lời của họ (tối nay, mai, thứ 5), bỏ trống là hôm nay; sick: true khi bạn ốm; text: câu của người nói, nguyên văn.",
-    en: "A colleague says a student misses a lesson (ill, busy, away): recorded as excused; an ill child is not reminded of homework until they are back. The whole class off: class.request; only stopping the reminders of one student: student.pause. classId: the class code; student: the student's name; date: the day in their words (tối nay, mai, thứ 5), empty for today; sick: true when ill; text: the person's own sentence, word for word.",
+    vi: "Nhân viên báo một học viên nghỉ một buổi (ốm, bận, đi xa): ghi là nghỉ có phép; bạn ốm thì thôi nhắc bài đến khi đi học lại. Nghỉ hẳn, nghỉ từ nay về sau thì registry.changeStudents; cả lớp nghỉ thì class.request; chỉ muốn thôi nhắc bài một bạn thì student.pause. classId: mã lớp; student: tên học viên; date: ngày nghỉ bằng lời của họ (tối nay, mai, thứ 5), bỏ trống là hôm nay; sick: true khi bạn ốm; text: câu của người nói, nguyên văn.",
+    en: "A colleague says a student misses a lesson (ill, busy, away): recorded as excused; an ill child is not reminded of homework until they are back. Gone for good, or away from now on: registry.changeStudents; the whole class off: class.request; only stopping the reminders of one student: student.pause. classId: the class code; student: the student's name; date: the day in their words (tối nay, mai, thứ 5), empty for today; sick: true when ill; text: the person's own sentence, word for word.",
   },
   examples: [
     { vi: "bạn An lớp chị ốm nghỉ tối nay", en: "An in my class is ill and away tonight" },
