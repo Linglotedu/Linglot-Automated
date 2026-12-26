@@ -12,6 +12,7 @@ itself every night, and its dashboard opens at a web address behind Cloudflare's
 | What it says | `docker logs --tail 50 linglot`, or `/srv/linglot/data/logs` |
 | Restart | `docker restart linglot` |
 | New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |
+| The AI's money | Paid in advance at [Google AI Studio](https://aistudio.google.com/billing). Empty, every call fails with HTTP 402 and Vinh answers nobody; [auto-reload](https://ai.google.dev/gemini-api/docs/billing) there prevents it. A trial (below) spends from it too |
 
 ## Before changing Vinh: read his problem list
 
@@ -26,8 +27,8 @@ for r in sqlite3.connect('file:/srv/linglot/data/db/linglot.sqlite?mode=ro', uri
 
 ## Trying a version before installing it
 
-A released version can hold a conversation on the real AI without touching the live bot or Zalo. The script is a list
-of messages (`apps/bot/src/cli/talk.ts`), for example in `/tmp/talk/a.json`:
+A released version can hold a conversation on the real AI without touching the live bot or Zalo. It costs money: how much of it is
+allowed is in [AGENTS.md](../AGENTS.md#before-changing-how-he-thinks). The script is a list of messages (`apps/bot/src/cli/talk.ts`), for example in `/tmp/talk/a.json`:
 
 ```json
 {"messages": [{"from": "q", "role": "bql", "where": "test", "text": "thêm lịch thi B1.7 ngày 9/1", "tag": true}]}

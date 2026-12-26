@@ -39,7 +39,8 @@ things that the tests and documents called done were wrong on the real AI.
 - `linglot-update` remembers a version it rolled back and does not try it again the next night. This part needs no key, so it can
   come first.
 
-**Costs** under US$1 a run (estimate).
+**Costs** about 0.30 USD a run (0.01 USD a conversation), more than [AGENTS.md](../AGENTS.md#before-changing-how-he-thinks) allows for
+tests, so it waits until Tri agrees to the price.
 
 ## He says only what he did
 

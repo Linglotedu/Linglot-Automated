@@ -42,9 +42,12 @@ bureaucracy, defensive patches, or runaway AI spend:
 
 ## Before changing how he thinks
 
-CI answers with a scripted AI, so it stays green when Vinh gets worse. Any change to a prompt, `effort`, `maxTokens`, a
-model, `SKILLS` (`packs/linglot/src/conversation/skills.ts`) or a tool's description is tried on the real AI before it is
-installed ([how](docs/server.md#trying-a-version-before-installing-it)). What is easy to break:
+CI answers with a scripted AI, so it stays green when Vinh gets worse. A change to a prompt, `effort`, `maxTokens`, a
+model, `SKILLS` (`packs/linglot/src/conversation/skills.ts`) or a tool's description is therefore tried on the real AI
+before it is installed ([how](docs/server.md#trying-a-version-before-installing-it)), and **sparingly: one short talk, once,
+with the finished version, at most 0.05 USD a day**. It spends the prepaid money live Vinh answers with. No second run, no
+comparison with the version before, no polishing of a wording on the real AI; every other change goes out on the free
+tests alone. More than this only after Tri has agreed to the price. What is easy to break:
 
 - **`effort: "none"` is not for every model.** `gemini-3.8-flash` refuses the call (400). `effortFor` in
   `packages/ai/src/gateway.ts` sends "low" instead, unless the provider's own `reasoning_effort` in
@@ -55,7 +58,7 @@ installed ([how](docs/server.md#trying-a-version-before-installing-it)). What is
   that sound alike name each other: `class.request` is for the whole class, one
   student's leave is `student.absent`, an exam date is `exam.schedule`.
 
-Say at least these, each a few times since he does not always choose alike, and compare the tool he calls and his answer with the version before:
+In that one talk, say those of these that the change touches, and look at the tool he calls and at his answer:
 
 | Message | Right |
 |---|---|
@@ -107,7 +110,7 @@ Node 24.24.0 (`.nvmrc`); install with `npm ci`.
 | `node apps/bot/dist/main.js self-test --data <folder>` | Loads every feature, renders every template sample, validates `machine.yaml`, tries the migrations on a copy. |
 | `node apps/bot/dist/main.js features` | Every feature with its version and mode. Read-only. |
 | `node apps/bot/dist/main.js start --fake-channel` | The bot and its admin page without Zalo, for development. |
-| `node apps/bot/dist/main.js grading-eval --folder <path>` | Grades the eval set with the real vision tier ([grading](docs/features/grading.md)). Costs money; on the PC only, never with data in the repo. |
+| `node apps/bot/dist/main.js grading-eval --folder <path>` | Grades the eval set with the real vision tier ([grading](docs/features/grading.md)). Costs money: Tri agrees to the price first. On the PC only, never with data in the repo. |
 
 Agents do not run the commands that work on a real machine's data and Zalo (`start` without `--fake-channel`,
 `check`, `doctor`, `backup`, `restore`, `settings reset`).
