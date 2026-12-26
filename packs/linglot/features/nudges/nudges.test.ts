@@ -133,10 +133,14 @@ describe("nudges: the week", () => {
     for (const k of ["shadowing", "k12", "supplementary"] as const) got("hien", k);
     const saturday = textsTo(t, PG.hien).length;
 
-    // Sunday: only the one still missing something, and nothing in the evening.
+    // Sunday at nine: only the one still missing something, in cô Hà's words, and nothing in the evening.
+    await until(t, 27, 8, 55);
+    expect(textsTo(t, PG.an).at(-1)).toBe(SATURDAY);
+    await until(t, 27, 9, 10);
+    expect(textsTo(t, PG.an).at(-1)).toMatch(/^An ơi, em còn thiếu các bài sau: /u);
     await until(t, 27, 21, 0);
     expect(textsTo(t, PG.hien)).toHaveLength(saturday);
-    expect(textsTo(t, PG.an).at(-1)).toBe("An ơi, em còn thiếu vở ghi, Workbook, TAK12 và bài bổ trợ. Em bổ sung trước 20h tối nay giúp thầy nhé, sau giờ đó là chốt tuần rồi.");
+    expect(textsTo(t, PG.an).at(-1)).toBe("An ơi, em còn thiếu các bài sau: vở ghi, Workbook, TAK12 và bài bổ trợ. Hạn 20h tối nay, không nạp thì thầy không thể chấm được nhé!");
 
     expect(textsTo(t, PG.ha)).toEqual([]);
     expect(textsTo(t, PG.minh)).toEqual([]);
@@ -152,10 +156,10 @@ describe("nudges: the week", () => {
         ["Phạm Minh Hiền", "8.5", "Đã nộp", "Đã nộp", "Đã nộp"], ["Lê An", "Đã nộp", "", "Chưa làm", ""],
       ],
     });
-    await until(t, 27, 9, 0);
+    await until(t, 27, 9, 10);
     expect(textsTo(t, PG.hien)).toEqual([]);
-    expect(textsTo(t, PG.an)).toEqual([expect.stringContaining("em còn thiếu vở ghi, Shadowing và TAK12.")]);
-    expect(textsTo(t, PG.ha)).toEqual([expect.stringContaining("em còn thiếu vở ghi, Shadowing, Workbook và TAK12.")]);
+    expect(textsTo(t, PG.an)).toEqual([expect.stringContaining("em còn thiếu các bài sau: vở ghi, Shadowing và TAK12.")]);
+    expect(textsTo(t, PG.ha)).toEqual([expect.stringContaining("em còn thiếu các bài sau: vở ghi, Shadowing, Workbook và TAK12.")]);
   }, 120_000);
 
   it("a child excused for a good reason hears nothing until Saturday 19:30, then what is still missing", async () => {
@@ -201,8 +205,8 @@ describe("nudges: the week", () => {
     // A colleague who asks hears it too, and so does the one who has him remind the class.
     expect((await run(t, "homework.missing", GV, SG, { classId: CLASS })).result?.messageVi).toContain("không thấy bài cả lớp nộp trước đó");
     expect((await run(t, "homework.claim", CHILD, PG.an, { text: "em nộp rồi ạ", kinds: ["notebook"] })).result?.messageVi).not.toContain("chưa thấy ảnh");
-    await until(t, 27, 8, 10);
-    expect(textsTo(t, PG.hien).at(-1)).toMatch(/^Hiền ơi, bài tuần này có .*\. Em còn bài nào chưa nộp thì gửi vào nhóm này trước 20h tối nay giúp thầy nhé/u);
+    await until(t, 27, 9, 10);
+    expect(textsTo(t, PG.hien).at(-1)).toMatch(/^Hiền ơi, bài tuần này có .*\. Em còn bài nào chưa nạp thì gửi vào nhóm này\. Hạn 20h tối nay, không nạp thì thầy không thể chấm được nhé!$/u);
     expect(textsTo(t, PG.hien).join()).not.toContain("còn thiếu");
   }, 240_000);
 
@@ -220,9 +224,9 @@ describe("nudges: the week", () => {
     t.bot.services.directory.setMemberRole(PG.hien, "u-hien", { role: "hs", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
     const believed = await run(t, "homework.claim", "u-hien", PG.hien, { text: "em gửi vở ghi rồi mà thầy", kinds: ["notebook"] });
     expect(believed.result?.messageVi).toContain("ghi nhận em đã xong");
-    await until(t, 27, 8, 10);
+    await until(t, 27, 9, 10);
     expect(textsTo(t, PG.an).at(-1)).toContain("còn thiếu");
-    expect(textsTo(t, PG.hien).at(-1)).toMatch(/Em còn bài nào chưa nộp thì gửi/u);
+    expect(textsTo(t, PG.hien).at(-1)).toMatch(/Em còn bài nào chưa nạp thì gửi/u);
     expect(textsTo(t, PG.hien).at(-1)).not.toContain("vở ghi");
   }, 240_000);
 

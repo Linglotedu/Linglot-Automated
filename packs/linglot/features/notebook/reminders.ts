@@ -2,7 +2,7 @@ import { z } from "zod";
 import { biMessage, biText, defineAction, foldVi, vnDate, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { decides, notDone, staffTool } from "../../src/coping.js";
 import { addDays, vnDay, weekdayOf } from "../../src/domain/calendar.js";
-import { readClock, readDate } from "../../src/domain/when.js";
+import { CLOCK, readClock, readDate } from "../../src/domain/when.js";
 import { pickStaff, staffCandidates } from "../../src/staff-person.js";
 import { contentWords } from "../../src/words.js";
 import { ctxOf, DAY, dayMonth, FEATURE_ID, MIN, nonce, render, STAFF, type Ctx } from "./model.js";
@@ -27,8 +27,6 @@ const at = (date: string, hm: string): Date => {
   const [y, m, d] = date.split("-").map(Number) as [number, number, number];
   return vnDate(y, m, d, Number(hm.slice(0, 2)), Number(hm.slice(3)));
 };
-/** A time inside a sentence ("mai 8 rưỡi tối", "20h thứ 3", "chiều mai 3h"). */
-const CLOCK = /(?<!\p{L})(?:(?:sáng|trưa|chiều|tối|sang|trua|chieu|toi)\s+)?\d{1,2}(?:\s*(?:h|g|giờ|gio|:)\s*(?:\d{2}|rưỡi|ruoi|kém\s*\d{1,2}|kem\s*\d{1,2})?|\s*(?:rưỡi|ruoi)|\s*(?=am\b|pm\b))(?:\s*(?:sáng|trưa|chiều|tối|đêm|sang|trua|chieu|toi|dem|am|pm)(?!\p{L}))?/iu;
 const PART = /(?<!\p{L})(sáng|trưa|chiều|tối)(?!\p{L})/iu;
 
 /**
