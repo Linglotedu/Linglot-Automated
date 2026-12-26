@@ -911,15 +911,13 @@ describe("send", () => {
   });
 
   it("turns mentionIds into positioned mentions, prepending a name the text lacks", async () => {
-    stub.groupInfo.gridInfoMap["5500100"]!.currentMems = [
-      { id: "9002002", dName: "Cô Lan Anh" },
-      { id: "9003003", dName: "Bé Minh Khôi" },
-    ];
+    // A live group lists its members by ID only; 9999999 is not one of them.
+    stub.memberProfiles = { "9002002": { displayName: "Cô Lan Anh" }, "9003003": { zaloName: "Bé Minh Khôi" }, "9999999": { displayName: "Người ngoài" } };
     const c = await ready();
     await c.send({ threadId: "5500100", threadKind: "group", text: "Nhờ @Cô Lan Anh xem giúp", mentionIds: ["9002002"] });
     expect(stub.calls.sendMessage[0]?.[0]).toEqual({ msg: "Nhờ @Cô Lan Anh xem giúp", mentions: [{ uid: "9002002", len: 11, pos: 4 }] });
 
-    await c.send({ threadId: "5500100", threadKind: "group", text: "Xem giúp", mentionIds: ["9002002", "9999999"] });
+    await c.send({ threadId: "5500100", threadKind: "group", text: "Xem giúp", mentionIds: ["9002002", "9999999", "9002002"] });
     expect(stub.calls.sendMessage[1]?.[0]).toEqual({ msg: "@Cô Lan Anh Xem giúp", mentions: [{ uid: "9002002", len: 11, pos: 0 }] });
 
     // positions are computed where each token is placed, even when a prepended name also appears later
@@ -927,6 +925,10 @@ describe("send", () => {
     const sent = stub.calls.sendMessage[2]?.[0] as { msg: string; mentions: { uid: string; pos: number; len: number }[] };
     expect(sent.msg).toBe("@Cô Lan Anh Chào @Bé Minh Khôi");
     for (const m of sent.mentions) expect(sent.msg.slice(m.pos, m.pos + m.len)).toBe(m.uid === "9002002" ? "@Cô Lan Anh" : "@Bé Minh Khôi");
+
+    // Nobody it can name: the message goes out all the same.
+    await c.send({ threadId: "5500100", threadKind: "group", text: "Xem giúp", mentionIds: ["9999999"] });
+    expect(stub.calls.sendMessage[3]?.[0]).toEqual({ msg: "Xem giúp" });
   });
 
   describe("files", () => {
@@ -1013,6 +1015,14 @@ describe("send", () => {
       const sent = stub.calls.sendMessage[0]?.[0] as { msg: string; attachments: { filename: string; metadata: object }[] };
       expect(sent.msg).toBe("Bài của con ạ");
       expect(sent.attachments).toMatchObject([{ filename: "p1.png", metadata: { totalSize: 24, width: 40, height: 30 } }]);
+    });
+
+    it("tags in the caption too", async () => {
+      stub.memberProfiles = { "9002002": { displayName: "Cô Lan Anh" } };
+      const c = await ready();
+      stub.sendImpl = () => Promise.resolve({ message: null, attachment: [{ msgId: 72 }] });
+      await c.send({ threadId: "5500100", threadKind: "group", text: "Bài đã chấm ạ", images: [join(dir, "p1.png")], mentionIds: ["9002002"] });
+      expect(stub.calls.sendMessage[0]?.[0]).toMatchObject({ msg: "@Cô Lan Anh Bài đã chấm ạ", mentions: [{ uid: "9002002", len: 11, pos: 0 }] });
     });
 
     it("names every message several pictures became, and never asks for a retry when one of them failed", async () => {

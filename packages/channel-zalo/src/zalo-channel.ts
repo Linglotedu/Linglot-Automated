@@ -661,14 +661,8 @@ export class ZaloChannel implements Channel {
     if (api === undefined || !this.state.connected) throw new ChannelSendError("Zalo is not connected", false);
     if (msg.text === undefined || msg.text.length === 0) throw new ChannelSendError("Nothing to send", false);
 
-    const content: MessageContent = { msg: msg.text };
     const quote = msg.quote === undefined ? undefined : this.quoteFor(msg.quote);
-    if (quote !== undefined) content.quote = quote;
-    if (msg.threadKind === "group" && (msg.mentionIds?.length ?? 0) > 0) {
-      const withMentions = await this.withMentions(api, msg.text, msg.mentionIds ?? [], msg.threadId);
-      content.msg = withMentions.msg;
-      if (withMentions.mentions.length > 0) content.mentions = withMentions.mentions;
-    }
+    const content: MessageContent = { ...(await this.tagged(msg)), ...(quote !== undefined ? { quote } : {}) };
 
     let res: Awaited<ReturnType<ZcaApiLike["sendMessage"]>>;
     try {
@@ -692,9 +686,10 @@ export class ZaloChannel implements Channel {
     const api = this.api;
     if (api === undefined || !this.state.connected) throw new ChannelSendError("Zalo is not connected", false);
     const single = attachments.length === 1;
+    const written = await this.tagged(msg);
     let res: Awaited<ReturnType<ZcaApiLike["sendMessage"]>>;
     try {
-      res = await api.sendMessage({ msg: msg.text ?? "", attachments }, msg.threadId, msg.threadKind === "group" ? ThreadType.Group : ThreadType.User);
+      res = await api.sendMessage({ ...written, attachments }, msg.threadId, msg.threadKind === "group" ? ThreadType.Group : ThreadType.User);
     } catch (err) {
       const e = classifySendError(err);
       throw single || e.maybeSent ? e : new ChannelSendError(e.message, true, { cause: err });
@@ -848,11 +843,12 @@ export class ZaloChannel implements Channel {
     return { messages, ...(more ? { next: { before: page.lastMsgId, old: page.isOld === 1 } } : {}) };
   }
 
-  async groupMembers(groupId: string): Promise<MemberInfo[]> {
+  /** `only`: these members alone. */
+  async groupMembers(groupId: string, only?: readonly string[]): Promise<MemberInfo[]> {
     const info = (await this.requireApi().getGroupInfo(groupId)).gridInfoMap[groupId];
     if (info === undefined) return [];
     if (info.hasMoreMember) this.o.log.warn({ groupId }, "Zalo returned only part of this group's member list (paging comes later)");
-    const members = memberList(info, this.ownId);
+    const members = memberList(info, this.ownId).filter((m) => only === undefined || only.includes(m.id));
     // Live groups list only member IDs (currentMems is empty), so the names come from a second lookup.
     const nameless = members.filter((m) => m.displayName === "").map((m) => m.id);
     if (nameless.length > 0) {
@@ -1169,15 +1165,17 @@ export class ZaloChannel implements Channel {
     return { content: m.content, msgType: m.msgType, propertyExt: m.propertyExt, uidFrom: m.uidFrom, msgId: m.msgId, cliMsgId: m.cliMsgId, ts: m.ts, ttl: m.ttl } as SendMessageQuote;
   }
 
-  /** Zalo mentions are positions inside the text, so each "@Name" must be in the message: missing ones are prepended. */
-  private async withMentions(api: ZcaApiLike, text: string, ids: string[], groupId: string): Promise<{ msg: string; mentions: { pos: number; uid: string; len: number }[] }> {
+  /** The text of a message with its tags. Zalo tags are positions inside the text, so each "@Name" must be in it: missing ones are prepended. */
+  private async tagged(o: OutgoingMessage): Promise<Pick<MessageContent, "msg" | "mentions">> {
+    const text = o.text ?? "";
+    const ids = o.threadKind === "group" ? [...new Set(o.mentionIds ?? [])] : [];
+    if (text === "" || ids.length === 0) return { msg: text };
     let names: Map<string, string>;
     try {
-      const info = (await api.getGroupInfo(groupId)).gridInfoMap[groupId];
-      names = new Map((info?.currentMems ?? []).map((m) => [m.id, m.dName || m.zaloName || ""]));
+      names = new Map((await this.withTimeout(this.groupMembers(o.threadId, ids), ACCOUNT_INFO_TIMEOUT_MS)).map((m) => [m.id, m.displayName]));
     } catch (err) {
       this.o.log.warn({ errName: errName(err) }, "Could not look up names for mentions, sending without them");
-      return { msg: text, mentions: [] };
+      return { msg: text };
     }
     const wanted = ids.flatMap((uid) => {
       const name = names.get(uid);
@@ -1193,7 +1191,7 @@ export class ZaloChannel implements Channel {
     const msg = prefix + text;
     const mentions = [...prefixed, ...inText];
     if (wanted.length < ids.length) this.o.log.warn({ unknown: ids.length - wanted.length }, "Some mentioned members are not in the group");
-    return { msg, mentions };
+    return { msg, ...(mentions.length > 0 ? { mentions } : {}) };
   }
 }
 
