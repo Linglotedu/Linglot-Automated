@@ -225,7 +225,9 @@ export class RemoteZaloChannel implements Channel {
     this.attempts = 0;
     // Every line is a connection of its own: what came before it stood is asked for, also when Zalo was connected all the time.
     const since = status.since && this.lineSince && this.lineSince > status.since ? this.lineSince : status.since;
-    this.set({ ...status, ...(since ? { since } : {}) });
+    // Who the account is stays known while the program stops or signs in afresh; only a QR sign-in can bring another one.
+    const account = status.account ?? (status.needsQr ? undefined : this.state.account);
+    this.set({ ...(account ? { account } : {}), ...status, ...(since ? { since } : {}) });
     this.started?.();
   }
 }

@@ -370,7 +370,22 @@ describe("a line or a call that breaks", () => {
     await until(() => channel.status().connected);
   });
 
-  const standing = (): string => `${encode({ state: { status: { connected: true, since: clock.now() }, signInAgain: "connected", qrSignIn: "connected" } })}\n`;
+  const says = (status: ChannelStatus): string => `${encode({ state: { status, signInAgain: "connected", qrSignIn: "connected" } })}\n`;
+  const standing = (): string => says({ connected: true, since: clock.now() });
+
+  it("still knows who the account is while the program stops or signs in afresh; only a QR sign-in can bring another one", async () => {
+    let line: ServerResponse | undefined;
+    await broken((path, res) => void (path === "/events" && (line = res).write(says({ connected: true, account: { id: "me", name: "Vinh" } }))));
+    const { channel } = await bot();
+    const accountAfter = async (status: ChannelStatus): Promise<string | undefined> => {
+      line?.write(says(status));
+      await until(() => channel.status().reason === status.reason);
+      return channel.status().account?.id;
+    };
+    expect(await accountAfter({ connected: false, reason: CHANNEL_REASONS.disconnected })).toBe("me");
+    expect(await accountAfter({ connected: false, reason: CHANNEL_REASONS.connecting })).toBe("me");
+    expect(await accountAfter({ connected: false, needsQr: true, reason: CHANNEL_REASONS.waitingQr })).toBeUndefined();
+  });
 
   it("takes the line for lost as well when a call finds nobody there", async () => {
     await broken((path, res) => void (path === "/events" && res.write(standing())));
