@@ -14,6 +14,8 @@ export type TellTeachers = {
    * another person ("ta": the assistant); false tags nobody (a message to the whole group).
    */
   tag?: false | "gv" | "ta" | (string & {});
+  /** Tagged before the one asked: the colleague the management gave the work to meanwhile. */
+  colleague?: string;
   images?: string[];
   files?: string[];
   deadline?: Date;
@@ -44,12 +46,13 @@ export function tellTeachers(ctx: Ctx, o: TellTeachers): ToldTeachers {
   const cls = ctx.pack.classes.get(o.classId);
   const asked = o.tag === false ? undefined : o.tag === undefined || o.tag === "gv" ? cls?.gvId : o.tag === "ta" ? (cls?.ta === "bot" ? undefined : cls?.ta) : o.tag;
   const direct = to.threadKind === "user";
+  const tagged = direct ? [] : [o.colleague, asked].filter((id) => id !== undefined);
   const message: OutgoingMessage = {
     threadId: to.groupId,
     threadKind: to.threadKind,
     text: o.text.vi,
     textEn: o.text.en,
-    ...(asked !== undefined && !direct ? { mentionIds: [asked] } : {}),
+    ...(tagged.length > 0 ? { mentionIds: tagged } : {}),
     ...(o.images ? { images: o.images } : {}),
     ...(o.files ? { files: o.files } : {}),
   };

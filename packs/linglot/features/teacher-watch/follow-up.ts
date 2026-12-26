@@ -1,9 +1,8 @@
-import type { Bi, IncomingEvent } from "@linglot/core";
+import { foldVi, type Bi, type IncomingEvent } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import type { TeacherTask, TeacherTaskStep } from "../../src/domain/teacher-tasks.js";
 import { addressOf } from "../../src/teachers.js";
 import { FEATURE_ID, isQuiet, MIN, modeOf, ownTask, tell, type Ctx } from "./engine.js";
-import { readHanded, talkSince } from "./handed-on.js";
 import type { WatchSettings } from "./settings.js";
 import { sheetComplete } from "./sheet-check.js";
 
@@ -49,12 +48,38 @@ async function doneMeanwhile(ctx: Ctx, t: TeacherTask): Promise<boolean> {
   }
 }
 
-type DueStep = { task: TeacherTask; step: LadderStep; /** When he last wrote about it. */ since: Date };
-type Due = { classId: string; personId?: string; tasks: DueStep[] };
+/**
+ * Whom the management tagged first in the class's teacher group after the request, and when: that is how they give the work to a colleague
+ * ("@Lan gửi lại cho HS nhé"). Undefined when it was the one asked. Taken from the tag, not from the words, so the one asked stays in the
+ * reminder: a tag about something else only puts one more name in it.
+ */
+function givenTo(ctx: Ctx, t: TeacherTask, from: Date): { id: string; at: Date } | undefined {
+  const to = ctx.pack.classes.teacherGroupOf(t.classId);
+  if (!to.ok || to.threadKind !== "group") return undefined;
+  const people = ctx.pack.people.membersOf(to.groupId).map((p) => ({ id: p.id, tag: `@${foldVi(p.name.trim())}` })).filter((p) => p.tag !== "@");
+  const said = ctx.db
+    .prepare("SELECT sender_id AS by, text, at FROM messages WHERE thread_id = ? AND direction = 'in' AND kind = 'message' AND text LIKE '%@%' AND at > ? ORDER BY at, id")
+    .all(to.groupId, from.toISOString()) as { by: string; text: string; at: string }[];
+  for (const s of said.filter((x) => ctx.directory.hasRole(x.by, "bql") || ctx.directory.hasRole(x.by, "admin"))) {
+    const line = foldVi(s.text);
+    // The first tag of the line; of names that begin alike the longer.
+    const first = people.filter((p) => p.id !== s.by && line.includes(p.tag)).sort((x, y) => line.indexOf(x.tag) - line.indexOf(y.tag) || y.tag.length - x.tag.length)[0];
+    if (first !== undefined) return first.id === t.personId ? undefined : { id: first.id, at: new Date(s.at) };
+  }
+  return undefined;
+}
 
-/** What is due now, of every open task whichever feature opened it; what is done meanwhile is closed. */
-async function dueNow(ctx: Ctx, now: Date): Promise<DueStep[]> {
-  const due: DueStep[] = [];
+type Due = { classId: string; personId?: string; colleague?: string; tasks: { task: TeacherTask; step: LadderStep }[] };
+
+/**
+ * Once a minute: the follow-ups of every open task, whichever feature opened it. What is due for one teacher of a class goes in
+ * one message; a reminder stands in for "đã nhận được tin nhắn chưa". Nothing from 22:30 to 07:00: what falls due then goes at
+ * 07:00. Each step is written down as it is sent, so a restart repeats nothing.
+ */
+export async function followUp(ctx: Ctx): Promise<void> {
+  if (modeOf(ctx) === "off") return;
+  const now = ctx.clock.now();
+  const due = new Map<string, Due>();
   for (const task of ctx.pack.teacherTasks.openTasks()) {
     if (ctx.pack.classes.get(task.classId)?.status !== "active") continue;
     const set = ctx.settings.get<WatchSettings>(task.classId);
@@ -75,56 +100,17 @@ async function dueNow(ctx: Ctx, now: Date): Promise<DueStep[]> {
       continue;
     }
     if (step === "reminded" && seenIsEnough(task)) step = "seen-asked";
-    due.push({ task, step, since: new Date(Math.max(...[from, task.seenAskedAt, task.remindedAt].map((d) => d?.getTime() ?? 0))) });
-  }
-  return due;
-}
-
-/** Work going round among colleagues is not reminded of for ever: after the second reminder the operations group hears when it is time. */
-const MAX_REMINDERS = 2;
-const reminders = (ctx: Ctx, key: string): number =>
-  (ctx.db.prepare("SELECT COUNT(*) AS n FROM p_linglot_teacher_task_links l JOIN outbox o ON o.id = l.outbox_id WHERE l.key = ? AND o.idempotency_key LIKE ?").get(key, `${FEATURE_ID}:remind:%`) as { n: number }).n;
-
-/**
- * Before anybody is asked again, or the operations group told: what the class's teachers said since he last wrote about it. Work the
- * management or a colleague gave to somebody there, or somebody took on, is theirs. True when the talk was read, which takes a
- * moment. Without an answer from the model the one asked before is asked again.
- */
-async function handOver(ctx: Ctx, classId: string, due: DueStep[]): Promise<boolean> {
-  const talk = talkSince(ctx, classId, new Date(Math.min(...due.map((d) => d.since.getTime()))));
-  if (talk === undefined) return false;
-  try {
-    for (const h of await readHanded(ctx.ai, { asked: due.map((d) => d.task.text.vi), people: talk.people.map((p) => p.name), said: talk.said })) {
-      const [task, to] = [due[h.task]?.task, talk.people[h.to]?.id];
-      if (task !== undefined && to !== undefined && to !== task.personId) ctx.pack.teacherTasks.handOver(task.key, to, reminders(ctx, task.key) < MAX_REMINDERS);
+    const given = step === "again" ? undefined : givenTo(ctx, task, from);
+    if (given !== undefined && step === "seen-asked") {
+      // That was an answer: nobody is asked whether the message was seen.
+      ctx.pack.teacherTasks.mark(task.key, "seen-asked");
+      continue;
     }
-  } catch (err) {
-    ctx.log.warn({ classId, err: msgOf(err) }, "what the teachers said about a request could not be read; the one asked is asked again");
-  }
-  return true;
-}
-
-/**
- * Once a minute: the follow-ups. What is due for one teacher of a class goes in one message; a reminder stands in for "đã nhận được
- * tin nhắn chưa". Nothing from 22:30 to 07:00: what falls due then goes at 07:00. Each step is written down as it is sent, so a
- * restart repeats nothing.
- */
-export async function followUp(ctx: Ctx): Promise<void> {
-  if (modeOf(ctx) === "off") return;
-  const now = ctx.clock.now();
-  let steps = await dueNow(ctx, now);
-  let read = false;
-  for (const classId of new Set(steps.map((d) => d.task.classId))) {
-    const ladder = steps.filter((d) => d.task.classId === classId && d.step !== "again");
-    if (ladder.length > 0 && (await handOver(ctx, classId, ladder))) read = true;
-  }
-  if (read) steps = await dueNow(ctx, now);
-  const due = new Map<string, Due>();
-  for (const s of steps) {
-    const { classId, personId } = s.task;
-    const id = `${classId}|${personId ?? ""}`;
-    const d = due.get(id) ?? { classId, ...(personId !== undefined ? { personId } : {}), tasks: [] };
-    d.tasks.push(s);
+    // Given away after the reminder: whoever has it now is reminded once before the operations group hears of it.
+    if (given !== undefined && step === "escalated" && given.at.getTime() > (task.remindedAt?.getTime() ?? 0)) step = "reminded";
+    const id = `${task.classId}|${task.personId ?? ""}|${given?.id ?? ""}`;
+    const d = due.get(id) ?? { classId: task.classId, ...(task.personId !== undefined ? { personId: task.personId } : {}), ...(given !== undefined ? { colleague: given.id } : {}), tasks: [] };
+    d.tasks.push({ task, step });
     due.set(id, d);
   }
   for (const d of due.values()) {
@@ -141,9 +127,10 @@ function send(ctx: Ctx, d: Due, now: Date): void {
   const of = (step: LadderStep): TeacherTask[] => d.tasks.filter((x) => x.step === step).map((x) => x.task);
   // A teacher who has left the class is not asked any more: whoever has it now is.
   const asked = d.personId === undefined || people.isStaffOf(d.personId, d.classId) ? d.personId : people.gvOf(d.classId);
-  const who = addressOf(ctx, asked);
+  const colleague = d.colleague === asked ? undefined : d.colleague;
+  const who = colleague !== undefined && asked !== undefined ? { teacher: "Thầy cô", addr: { vi: "thầy cô", en: "you" }, Addr: { vi: "Thầy cô", en: "you" } } : addressOf(ctx, colleague ?? asked);
   const ask = (key: string, text: Bi, tasks: TeacherTask[], step: TeacherTaskStep): void => {
-    const told = tell(ctx, { key, classId: d.classId, text, tag: asked ?? false });
+    const told = tell(ctx, { key, classId: d.classId, text, tag: asked ?? false, ...(colleague !== undefined ? { colleague } : {}) });
     for (const t of tasks) {
       if (told.ok && told.send.id !== "") teacherTasks.sent(t.key, told.send.id);
       teacherTasks.mark(t.key, step);
@@ -156,8 +143,7 @@ function send(ctx: Ctx, d: Due, now: Date): void {
   const seen = of("seen-asked");
   if (remind.length > 0) {
     const b = ctx.templates.both("watch-again", { ...who, one: remind.length === 1, many: remind.length > 1, tasks: remind.map((t) => t.text) });
-    // Whoever has it by now is reminded once: the key names them.
-    ask(`${FEATURE_ID}:remind:${(remind[0] as TeacherTask).key}:${asked ?? ""}`, b, remind, "reminded");
+    ask(`${FEATURE_ID}:remind:${(remind[0] as TeacherTask).key}${colleague === undefined ? "" : `:${colleague}`}`, b, remind, "reminded");
     for (const t of seen) teacherTasks.mark(t.key, "seen-asked");
   } else if (seen.length > 0) {
     ask(`${FEATURE_ID}:seen:${(seen[0] as TeacherTask).key}`, ctx.templates.both("watch-seen", who), seen, "seen-asked");
@@ -165,9 +151,8 @@ function send(ctx: Ctx, d: Due, now: Date): void {
 
   const late = of("escalated");
   if (late.length > 0) {
-    const named = asked === undefined ? "" : people.nameOf(asked);
-    const teacher = named === "" ? "giáo viên" : named.replace(/^(?:Cô|Thầy)(?= )/u, (x) => x.toLocaleLowerCase("vi"));
-    const text = ctx.templates.both("watch-escalate", { classId: d.classId, teacher, tasks: late.map((t) => t.text) });
+    const names = [colleague, asked].map((id) => people.nameOf(id ?? "").replace(/^(?:Cô|Thầy)(?= )/u, (x) => x.toLocaleLowerCase("vi"))).filter((n) => n !== "");
+    const text = ctx.templates.both("watch-escalate", { classId: d.classId, teacher: names.length === 0 ? "giáo viên" : names.join(" và "), twice: colleague === undefined, tasks: late.map((t) => t.text) });
     ctx.pack.askOperations({ key: `${FEATURE_ID}:escalate:${(late[0] as TeacherTask).key}`, feature: FEATURE_ID, classId: d.classId, text });
     for (const t of late) teacherTasks.mark(t.key, "escalated");
   }
