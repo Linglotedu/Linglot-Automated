@@ -22,7 +22,8 @@ plan in its Google Sheets file: reminders, homework, marking, tables, results, e
 | Teachers, assistants, curriculum staff | `gv`, `ta`, `chuyen_mon`, `staff` | their class's teacher group, direct message |
 | Parents, students | `ph`, `hs` | their own private group |
 
-One bot runs per Zalo account, never two: on a server in Docker ([server](server.md)).
+One bot runs per Zalo account, never two: on a server in Docker ([server](server.md)), beside a small program that holds its [Zalo
+connection](#the-zalo-connection).
 
 ## 2. Parts
 
@@ -31,15 +32,22 @@ Import boundaries are enforced by `test/repo/boundaries.test.ts`.
 | Part | What it is | Boundary |
 |---|---|---|
 | `packages/core` | Pipeline, command bus, access table, outbox, approvals, scheduler, settings, directory, archive, alerts, backups | Imports no pack; time only through `Clock`; only the outbox calls `channel.send` |
-| `packages/channel-zalo` | Zalo through `zca-js`: session, sign-in, events | The only place that imports `zca-js` |
+| `packages/channel-zalo` | Zalo through `zca-js`: session, sign-in, events; in `bridge/` the same channel over a socket | The only place that imports `zca-js` |
 | `packages/ai` | AI gateway: tiers `fast` and `writer` (the cheap model) and `vision` (the only one that sees pictures); circuit breaker, cost ledger, prompts | The core uses it by interface |
 | `packages/host` | The machine: secrets store, disk check (server or development) | No Zalo, no features |
 | `packages/runtime` | `compose`: wires everything into a running bot; the bot lock | Wiring only |
 | `packages/admin` | The dashboard; its texts in `strings.ts` | Through core services only |
 | `packages/testkit` | `createTestBot`, fake channel, fake clock | Tests only |
-| `apps/bot` | The command line | Entry of the bundle |
+| `apps/bot` | The command line, and `zalo-bridge`, which holds the Zalo connection | Entries of the two bundles |
 | `packs/linglot` | The centre's services, group recognition, `config/defaults.yaml`, the features | A feature never imports another |
 | `deploy/server` | Set-up and nightly Docker updates on the server | |
+
+### The Zalo connection
+
+On the server the program `linglot-zalo` holds it (`packages/channel-zalo/src/bridge/`), so an update restarts the bot and is no new
+sign-in. It knows no database, no AI and no class, and is replaced only when its own code changes. It signs in when the bot opens its line,
+stays signed in when the bot goes, and serves one bot at a time. A move or a restore has it leave the account. Without
+`LINGLOT_ZALO_BRIDGE=1` the bot holds the connection itself.
 
 ## 3. What every feature shares
 
@@ -111,8 +119,9 @@ that thread.
   answer is replaced by the next, so several messages get one answer.
 - What he did in a turn, step by step, is [on record](server.md#why-an-answer-was-wrong-or-slow), without a word of what was said.
 
-**After a gap** (`packages/core/src/archive/catch-up.ts`) he asks at once for the newest messages and hearts of all chats, direct ones too
-(four requests over the open connection), then reads each active group back, at most 3 days. Messages older than 5 minutes are recorded
+**After a gap** (`packages/core/src/archive/catch-up.ts`) he takes what `linglot-zalo` kept, its last 2,000 events; when Zalo was connected all the
+time, that is all there is. Otherwise he asks Zalo at once for the newest messages and hearts of all chats, direct ones too (four requests
+over the open connection), then reads each active group back, at most 3 days. Messages older than 5 minutes are recorded
 (homework, absences) but get no answer; a family's question goes to a person, and a colleague who tagged him or wrote to him alone in the
 last 2 hours is still answered.
 

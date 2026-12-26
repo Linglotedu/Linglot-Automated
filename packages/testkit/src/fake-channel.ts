@@ -18,6 +18,7 @@ import {
   type MessageRef,
   type OldMessagesPage,
   type OutgoingMessage,
+  type RecentEvents,
   type SentRef,
 } from "@linglot/core";
 
@@ -127,9 +128,9 @@ export class FakeChannel implements Channel {
   /** How many of the newest `recent` gives. */
   recentMax = 50;
 
-  recent(): Promise<IncomingEvent[]> {
+  recent(): Promise<RecentEvents> {
     this.recentReads.push(this.opts.clock?.now() ?? new Date(0));
-    return Promise.resolve([...this.history.values()].flat().sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, this.recentMax));
+    return Promise.resolve({ events: [...this.history.values()].flat().sort((a, b) => b.at.getTime() - a.at.getTime()).slice(0, this.recentMax), whole: false });
   }
 
   /** Somebody writes while the account does not listen: no event, only in the chat's history. */
@@ -265,7 +266,7 @@ export class FakeChannel implements Channel {
     return Promise.resolve();
   }
 
-  /** A login hung for 10 minutes: the Zalo channel's `loginStuck` status (the bot alerts and restarts itself). */
+  /** A login hung for 10 minutes: the Zalo channel's `loginStuck` status (the bot alerts, and the process that holds the connection ends). */
   loginStuck(): void {
     this.setStatus({ connected: false, ...(this.current.account ? { account: this.current.account } : {}), reason: CHANNEL_REASONS.loginStuck });
   }

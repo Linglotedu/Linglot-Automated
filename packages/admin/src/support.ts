@@ -4,7 +4,7 @@ import type { Clock, DoctorLine } from "@linglot/core";
 import { makeZip, type ZipEntry } from "./zip.js";
 
 const LOG_DAYS = 3;
-const LOG_RE = /^bot-(\d{4}-\d{2}-\d{2})\.log$/;
+const LOG_RE = /^(?:bot|zalo)-(\d{4}-\d{2}-\d{2})\.log$/;
 const VN_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" });
 
 /** `2026-12-18`, the Vietnam calendar day of `d`. */

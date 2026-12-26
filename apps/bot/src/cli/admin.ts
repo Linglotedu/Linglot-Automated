@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { backupName, copyOffsite, createBackup, EmailSink, isMoved, isEncryptedBackup, prepareMove, restoreBackup, runDoctor, runSelfTest, type Channel, type Clock, type LoadPackOptions, type MachineConfig, type PackDef } from "@linglot/core";
 import { readFileSync } from "node:fs";
 import { AdminBindRefusedError, createQrHolder, passwordProblem, PasswordStore, startAdmin, type AdminDeps, type AdminLog, type AdminServer, type QrHolder } from "@linglot/admin";
+import { bridgeSocket, signOutBridge } from "@linglot/channel-zalo";
 import type { Host } from "@linglot/host";
 import { acquireBotLock, type Bot } from "@linglot/runtime";
 import { moveHost, stamp } from "./common.js";
@@ -59,6 +60,11 @@ export function initialPassword(configDir: string, env: Record<string, string | 
 export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick<AdminServer, "close" | "port">> {
   const { bot, host, machine, dataDir, clock } = o;
   const s = bot.services;
+  /** The bot, and with it the use of the Zalo account, also when another program holds the connection. */
+  const stopAll = async (): Promise<void> => {
+    await bot.stop();
+    await signOutBridge({ socketPath: bridgeSocket(dataDir), clock });
+  };
   const email = new EmailSink({
     getSecret: (n) => host.secrets.get(n),
     getRecipients: () => s.settings.effective<{ emailTo: string[] }>("alerts").emailTo,
@@ -100,7 +106,7 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
       let sessionDropped = false;
       await createBackup({ dataDir, outFile: join(dataDir, "backups", kept), includeMedia: false, db: s.db, clock, version: o.version, host: machine.host });
       try {
-        await bot.stop();
+        await stopAll(); // the restored session is read at the next sign-in, and nobody writes over it before
         const lock = acquireBotLock(dataDir, { startedAt: clock.now().toISOString() });
         try {
           sessionDropped = (await restoreBackup({ clock, file: path, dataDir, force: true, host: moveHost(host), ...(secured && passphrase ? { passphrase } : {}) })).sessionDropped;
@@ -126,7 +132,7 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
       // Once MOVED.txt exists this bot must not keep working, even when something failed after it.
       if (isMoved(dataDir)) {
         try {
-          await bot.stop();
+          await stopAll();
         } catch (err) {
           // The move's own result or error stays what the page reports; this one needs Tri at once.
           s.log.error({ err: err instanceof Error ? err.message : String(err) }, "the bot could not be stopped after the move was marked");

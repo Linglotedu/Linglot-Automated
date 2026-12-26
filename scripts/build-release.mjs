@@ -4,7 +4,9 @@
 // manifest.json. A plain .mjs on purpose: it runs with the repo's Node and esbuild, with no compile step of its own.
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -28,6 +30,7 @@ export const EXTERNALS = ["better-sqlite3", "zca-js", "nodemailer", "@napi-rs/ca
 
 const MARKER = ".linglot-release-out";
 const BANNER = 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);';
+const BUNDLE = { bundle: true, platform: "node", format: "esm", target: "node24", banner: { js: BANNER }, legalComments: "none", logLevel: "warning" };
 
 function run(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { stdio: "inherit", shell: false, ...opts });
@@ -123,6 +126,22 @@ function installExternals(stage) {
   rmSync(join(stage, "node_modules", ".package-lock.json"), { force: true });
 }
 
+/**
+ * `zalo-bridge.mjs`, the program that holds the Zalo connection (`linglot-zalo`), and `zalo.hash`, which names it: its code, the Zalo client
+ * as locked, and Node. The server replaces that program only when the hash is another one (deploy/server/update.sh), so it carries no
+ * version, and the build fails when more than the Zalo client comes in from outside: then it would change with things it does not need.
+ */
+export async function buildZaloBridge(stage) {
+  const outfile = join(stage, "zalo-bridge.mjs");
+  const { metafile } = await build({ ...BUNDLE, absWorkingDir: repo, entryPoints: [join(repo, "apps", "bot", "src", "zalo-bridge.ts")], outfile, external: EXTERNALS, metafile: true });
+  const outside = Object.values(metafile.outputs).flatMap((o) => o.imports).filter((i) => i.external && !isBuiltin(i.path)).map((i) => i.path);
+  const extra = outside.filter((path) => path !== "zca-js");
+  if (extra.length > 0) throw new Error(`zalo-bridge.mjs must need nothing but zca-js, but it loads ${extra.join(", ")}`);
+  const hash = createHash("sha256").update(readFileSync(outfile)).update(JSON.stringify(lockSubset(json(join(repo, "package-lock.json")), ["zca-js"]))).update(NODE_VERSION).digest("hex");
+  writeFileSync(join(stage, "zalo.hash"), `${hash}\n`);
+  return { hash, metafile };
+}
+
 /** Copies a folder tree and fails the build when a file would replace one already there (two features sharing a template name). */
 function copyNoOverwrite(from, to) {
   if (!existsSync(from)) return;
@@ -202,8 +221,8 @@ async function buildRelease(o = {}) {
 
   if (!o.skipTsc) run(process.execPath, [join(repo, "node_modules", "typescript", "bin", "tsc"), "-b"], { cwd: repo });
 
-  const common = { bundle: true, platform: "node", format: "esm", target: "node24", banner: { js: BANNER }, legalComments: "none", logLevel: "warning" };
-  await build({ ...common, entryPoints: [join(repo, "apps", "bot", "src", "main.ts")], outfile: join(stage, "bot.mjs"), external: EXTERNALS });
+  await build({ ...BUNDLE, entryPoints: [join(repo, "apps", "bot", "src", "main.ts")], outfile: join(stage, "bot.mjs"), external: EXTERNALS });
+  await buildZaloBridge(stage);
 
   installExternals(stage);
   const assets = copyAssets(stage);

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadMachineConfig, vnDate, type IncomingEvent, type MachineConfig, type Mode, type PackDef } from "@linglot/core";
+import { loadMachineConfig, vnDate, type Channel, type IncomingEvent, type MachineConfig, type Mode, type PackDef } from "@linglot/core";
 import { createHost } from "@linglot/host";
 import { compose, type Bot } from "@linglot/runtime";
 import { echoPack } from "./echo-pack.js";
@@ -40,6 +40,8 @@ export type TestBotOptions = {
   assetsRoot?: string;
   /** Posts to a class's main group go out as if the management had said "duyệt" at once: for tests about when a post is made. */
   approveMainPosts?: boolean;
+  /** What each start of the bot gets in place of the pretended channel itself: a line to a program that holds it. */
+  lineTo?: (channel: FakeChannel, clock: FakeClock) => Channel;
   /** Called with the new data folder before the bot is built (the command `talk` copies a database into it). */
   prepare?: (dir: string) => Promise<void>;
 };
@@ -97,7 +99,7 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
 
   const build = async (): Promise<Bot> => {
     const bot = await compose({
-      dataDir: dir, host: hostOf(), channel, ai, clock, dryRun: false, pack,
+      dataDir: dir, host: hostOf(), channel: o.lineTo?.(channel, clock) ?? channel, ai, clock, dryRun: false, pack,
       ...(o.enabled ? { enabled: o.enabled } : {}), assetsRoot, fetchImpl: o.fetchImpl ?? fakeFetch, random: () => 0.5,
       ...(o.heartbeatMs !== undefined ? { heartbeatMs: o.heartbeatMs } : {}),
       ...(o.settings?.["pipeline.burstWaitMs"] === undefined ? { burstWaitMs: 0 } : {}),

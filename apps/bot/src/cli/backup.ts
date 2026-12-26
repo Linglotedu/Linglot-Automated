@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createBackup, DB_FILE, isEncryptedBackup, loadMachineConfig, openDatabase, prepareMove, restoreBackup } from "@linglot/core";
+import { bridgeSocket, signOutBridge } from "@linglot/channel-zalo";
 import { acquireBotLock, BotLockedError } from "@linglot/runtime";
 import { moveHost, stamp, type Command } from "./common.js";
 
@@ -24,6 +25,12 @@ export const backup: Command = async (env, { flags, dataDir }) => {
       const file = await prepareMove({ dataDir, db, host: moveHost(host), passphrase, includeMedia: flags.media !== false, clock: env.clock, version: env.version, hostName: machine.host });
       env.out(`Đã tạo bản chuyển máy: ${file}`);
       env.out("Thư mục dữ liệu ở máy này đã được đánh dấu MOVED; bot sẽ không chạy lại ở đây.");
+      try {
+        await signOutBridge({ socketPath: bridgeSocket(dataDir), clock: env.clock });
+      } catch {
+        env.err("Chưa chắc chương trình linglot-zalo đã rời tài khoản Zalo: dừng nó trước khi chạy bot ở máy mới.");
+        return 1;
+      }
       return 0;
     }
     mkdirSync(join(dataDir, "backups"), { recursive: true });
@@ -55,6 +62,8 @@ export const restore: Command = async (env, { flags, positionals, dataDir }) => 
     throw err;
   }
   try {
+    // The restored session is read at the next sign-in; a program that is still signed in would write over it.
+    await signOutBridge({ socketPath: bridgeSocket(dataDir), clock: env.clock });
     const machine = loadMachineConfig(dataDir);
     const host = env.createHost(machine);
     const passphrase = (await isEncryptedBackup(file)) ? await env.askSecret("Mật khẩu của bản sao lưu: ") : undefined;

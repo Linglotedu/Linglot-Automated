@@ -2,15 +2,16 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { foldVi, sessionTryLimitFile, SignInLimit, signInLimitFile, systemClock } from "@linglot/core";
+import { foldVi, systemClock } from "@linglot/core";
 import { createQrHolder } from "@linglot/admin";
-import { ZaloChannel } from "@linglot/channel-zalo";
+import { bridgeSocket, RemoteZaloChannel, ZaloChannel } from "@linglot/channel-zalo";
 import { createHost } from "@linglot/host";
 import { pack } from "@linglot/pack-linglot";
 import { httpAdminClient } from "./cli/admin-client.js";
 import type { CliEnv } from "./cli/env.js";
 import { resolvePaths } from "./cli/env.js";
 import { runCli } from "./cli/run.js";
+import { zaloOptions } from "./zalo.js";
 
 /** The entry point (`node bot.mjs <command>`): builds the real environment and runs the command line. */
 const paths = resolvePaths({ scriptDir: dirname(fileURLToPath(import.meta.url)), cwd: process.cwd(), env: process.env });
@@ -49,6 +50,9 @@ async function askHidden(question: string): Promise<string> {
 }
 
 const qr = createQrHolder(systemClock);
+const onQr = (png: Buffer): void => qr.set(png);
+/** On the server `linglot-zalo` holds the connection (docs/server.md). */
+const bridged = process.env.LINGLOT_ZALO_BRIDGE === "1";
 
 const env: CliEnv = {
   qr,
@@ -59,20 +63,14 @@ const env: CliEnv = {
   fetchImpl: fetch,
   pack,
   createHost: (machine) => createHost(machine),
+  bridged,
   createChannel: ({ machine, log, clock, allowProductionInDev }) =>
-    new ZaloChannel({
-      sessionFile: join(machine.dataDir, "zalo", "session.json"),
-      selfNames: ["Linglot"],
-      onQr: (png) => qr.set(png),
-      clock,
-      log,
-      host: machine.host,
-      allowProductionInDev,
-      // Shared with the admin page's "Đăng nhập lại": every fresh QR sign-in counts, across restarts.
-      signInLimit: new SignInLimit({ file: signInLimitFile(machine.dataDir), clock }),
-      sessionTryLimit: new SignInLimit({ file: sessionTryLimitFile(machine.dataDir), clock, perHour: Infinity }),
-      ...(machine.productionAccountId !== undefined ? { productionAccountId: machine.productionAccountId } : {}),
-    }),
+    bridged
+      ? new RemoteZaloChannel({ socketPath: bridgeSocket(machine.dataDir), clock, log, onQr })
+      : new ZaloChannel({
+        ...zaloOptions(machine.dataDir, clock), onQr, log, host: machine.host, allowProductionInDev,
+        ...(machine.productionAccountId !== undefined ? { productionAccountId: machine.productionAccountId } : {}),
+      }),
   adminClient: (machine) => httpAdminClient({ port: machine.adminPort, tokenFile: join(machine.dataDir, "config", "admin-token"), fetchImpl: fetch }),
   confirm: async (q) => ["co", "yes", "y"].includes(foldVi(await ask(q)).trim()),
   askSecret: (q) => (process.stdin.isTTY ? askHidden(q) : Promise.resolve("")),

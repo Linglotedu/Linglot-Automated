@@ -103,6 +103,9 @@ export type SignInRefusal = "connected" | "not-started" | "reconnecting" | "qr-l
 /** One page of a group's older messages, and where the next (older) one starts; no `next` at the beginning. */
 export type OldMessagesPage = { messages: IncomingEvent[]; next?: { before: string; old: boolean } | undefined };
 
+/** What came since a moment. `whole`: this is all of it, nothing else has to be read. */
+export type RecentEvents = { events: IncomingEvent[]; whole: boolean };
+
 export interface Channel {
   start(onEvent: (e: IncomingEvent) => void): Promise<void>;
   /** Only the outbox calls this. */
@@ -119,8 +122,8 @@ export interface Channel {
   groupMembers(groupId: string): Promise<MemberInfo[]>;
   /** What was written in a group earlier, newest page first, as far as the group shows it to this account. Read-only; never an event. */
   oldMessages?(groupId: string, from?: OldMessagesPage["next"]): Promise<OldMessagesPage>;
-  /** The newest messages and hearts of all chats together, direct ones too, as an app that opens asks for them. Read-only; never an event. */
-  recent?(): Promise<IncomingEvent[]>;
+  /** The newest messages and hearts of all chats together, direct ones too, as an app that opens asks for them: at least what came since `since`, as far as it can be had. Read-only; never an event. */
+  recent?(since: Date): Promise<RecentEvents>;
   /**
    * Fetches a photo or file a message carried. Read-only (no send, no outbox). At most `maxBytes` (`MAX_MEDIA_BYTES`); any failure
    * rejects with `MediaError`. Features never call it: they use `FeatureCtx.media.get`, which caches the file on disk.

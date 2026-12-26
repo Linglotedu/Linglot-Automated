@@ -11,10 +11,10 @@ import {
   type IncomingEvent,
   type DownloadedMedia,
   MAX_MEDIA_BYTES,
-  MediaError,
   type MemberInfo,
   type MessageRef,
   type OutgoingMessage,
+  type RecentEvents,
   type SentRef,
   CHANNEL_REASONS,
   SignInRefusedError,
@@ -24,9 +24,9 @@ import {
   TAKEOVER_REASON,
 } from "@linglot/core";
 import { DestType, LoginQRCallbackEventType, ThreadType, Zalo, ZaloApiError, type API, type LoginQRCallbackEvent, type MessageContent, type Reactions, type SendMessageQuote } from "zca-js";
+import { downloadMedia, type DownloadOptions } from "./download.js";
 import { imageSize } from "./image-size.js";
 import { LoginGate } from "./login-gate.js";
-import { defaultLookup, MAX_MEDIA_REDIRECTS, refuseMediaUrl, type LookupAll } from "./media-guard.js";
 import { normalizeZca } from "./normalize.js";
 import { RawMessageCache } from "./raw-cache.js";
 import { emojiToIcon } from "./reactions.js";
@@ -86,7 +86,7 @@ type ChannelLog = {
   error(obj: Record<string, unknown>, msg: string): void;
 };
 
-export type ZaloChannelOptions = {
+export type ZaloChannelOptions = DownloadOptions & {
   sessionFile: string;
   selfNames: string[];
   /** Receives the QR code as PNG bytes. The channel never opens or displays it. */
@@ -112,14 +112,8 @@ export type ZaloChannelOptions = {
   isZaloReachable?: () => Promise<boolean>;
   /** How often the session file is rewritten. Default 30 minutes. */
   sessionRefreshMs?: number;
-  /** The HTTP client for downloading photos and files (default: global fetch). */
-  fetchImpl?: typeof fetch;
   /** How long the upload of one message's pictures and files may take before the send is given up. Default 45 seconds, 90 with files. */
   uploadTimeoutMs?: number;
-  /** How long one download may take. Default 60 seconds. */
-  downloadTimeoutMs?: number;
-  /** Resolves a media host to its addresses, to refuse private ones (default: the system resolver). */
-  lookupImpl?: LookupAll;
 };
 
 const DEV_PRODUCTION_REASON = CHANNEL_REASONS.devProduction;
@@ -342,10 +336,11 @@ export class ZaloChannel implements Channel {
     this.reconnectAttempts = 0;
     this.qrExpiries = 0;
     this.api = undefined;
+    // Also after a stop, which leaves the state as it was: a new start is a new connection.
+    this.setState({ ...(this.state.account ? { account: this.state.account } : {}), connected: false, reason: CHANNEL_REASONS.connecting });
     // An earlier login (before a stop) may still be running: never a second one beside it. Wait for it; if it
     // signs in meanwhile, that sign-in counts.
     if (this.gate.busy) {
-      this.setState({ ...(this.state.account ? { account: this.state.account } : {}), connected: false, reason: CHANNEL_REASONS.connecting });
       const epoch = this.epoch;
       await this.gate.whenFree();
       if (epoch !== this.epoch || this.stopped || this.state.connected) return;
@@ -621,10 +616,10 @@ export class ZaloChannel implements Channel {
 
   /**
    * A login has hung for 10 minutes: zca-js ignores aborts, so only a fresh process ends it. The status says so (the
-   * bot raises one critical alert and restarts itself); the saved session stays for the next start.
+   * bot raises one critical alert, and the program that holds the connection ends); the saved session stays for the next start.
    */
   private loginStuck(): void {
-    this.o.log.error({}, "A Zalo login has made no progress for 10 minutes; the bot must restart");
+    this.o.log.error({}, "A Zalo login has made no progress for 10 minutes; only a fresh process ends it");
     this.setState({ ...(this.state.account ? { account: this.state.account } : {}), connected: false, reason: CHANNEL_REASONS.loginStuck });
   }
 
@@ -831,8 +826,8 @@ export class ZaloChannel implements Channel {
   /** Takes Zalo's answers while `recent` waits for them. */
   private onRecent: ((raws: unknown[]) => void) | undefined;
 
-  /** Four requests: messages and hearts, of direct chats and of groups. What has not come after 15 seconds is left out. */
-  async recent(): Promise<IncomingEvent[]> {
+  /** Four requests: messages and hearts, of direct chats and of groups. What has not come after 15 seconds is left out; how far back Zalo's answer reaches is not known. */
+  async recent(): Promise<RecentEvents> {
     const { listener } = this.requireApi();
     const found: IncomingEvent[] = [];
     let open = 4;
@@ -854,7 +849,7 @@ export class ZaloChannel implements Channel {
     } finally {
       this.onRecent = undefined;
     }
-    return found;
+    return { events: found, whole: false };
   }
 
   /** `only`: these members alone. */
@@ -881,82 +876,9 @@ export class ZaloChannel implements Channel {
     return members;
   }
 
-  /**
-   * Downloads a photo, file, video or voice message from the address Zalo gave with it (HTTPS only, at most
-   * `MAX_MEDIA_BYTES`, read in pieces so a bigger one is cut off early). Read-only: it signs nothing in and sends nothing.
-   * The address comes inside a message, so it is fetched only from a Zalo media host that resolves to public addresses;
-   * redirects are followed by hand, each hop checked the same way.
-   */
-  async downloadMedia(att: AttachmentRef, maxBytes = MAX_MEDIA_BYTES): Promise<DownloadedMedia> {
-    if (att.kind === "link") throw new MediaError("unsupported", "A link is not downloaded");
-    if (att.url === undefined) throw new MediaError("no-link", `The ${att.kind} came without an address`);
-    let url: URL;
-    try {
-      url = new URL(att.url);
-    } catch (err) {
-      throw new MediaError("no-link", `The ${att.kind} address is not valid`, { cause: err });
-    }
-    // Never fetched in the clear: a plain address is asked for over HTTPS.
-    if (url.protocol === "http:" && url.port === "") url.protocol = "https:";
-    if (url.protocol !== "https:") throw new MediaError("no-link", `The ${att.kind} address is not HTTPS`);
-    if (att.size !== undefined && att.size > maxBytes) throw new MediaError("too-large", `The ${att.kind} is ${att.size} bytes`);
-    const resolve = this.o.lookupImpl ?? defaultLookup;
-    const signal = AbortSignal.timeout(this.o.downloadTimeoutMs ?? (maxBytes > MAX_MEDIA_BYTES ? 15 * 60_000 : 60_000));
-    let res: Response;
-    for (let hop = 0; ; hop++) {
-      const refused = await refuseMediaUrl(url, resolve);
-      if (refused !== undefined) throw new MediaError("no-link", `The ${att.kind} address is refused: ${refused}`);
-      try {
-        res = await (this.o.fetchImpl ?? fetch)(url, { signal, redirect: "manual", headers: { referer: "https://chat.zalo.me/", accept: "*/*" } });
-      } catch (err) {
-        throw new MediaError("failed", `Download of the ${att.kind} failed: ${errName(err)}`, { cause: err });
-      }
-      if (res.status < 300 || res.status >= 400 || res.status === 304) break;
-      await res.body?.cancel().catch(() => {});
-      const location = res.headers.get("location");
-      if (location === null || hop >= MAX_MEDIA_REDIRECTS) throw new MediaError("failed", `Download of the ${att.kind} failed: too many or empty redirects`);
-      try {
-        url = new URL(location, url);
-        if (url.protocol === "http:" && url.port === "") url.protocol = "https:";
-      } catch (err) {
-        throw new MediaError("failed", `Download of the ${att.kind} failed: a redirect to an invalid address`, { cause: err });
-      }
-    }
-    if (res.status === 404 || res.status === 410) throw new MediaError("not-found", `Zalo no longer has the ${att.kind} (HTTP ${res.status})`);
-    if (!res.ok) throw new MediaError("failed", `Download of the ${att.kind} failed: HTTP ${res.status} (${url.hostname.slice(0, 80)})`);
-    const declared = Number(res.headers.get("content-length") ?? NaN);
-    if (declared > maxBytes) {
-      await res.body?.cancel().catch(() => {});
-      throw new MediaError("too-large", `The ${att.kind} is ${declared} bytes`);
-    }
-    const mime = res.headers.get("content-type") ?? "application/octet-stream";
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    try {
-      const reader = (res.body as ReadableStream<Uint8Array> | null)?.getReader();
-      if (reader) {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          total += value.byteLength;
-          if (total > maxBytes) {
-            await reader.cancel().catch(() => {});
-            throw new MediaError("too-large", `The ${att.kind} is over ${maxBytes} bytes`);
-          }
-          chunks.push(value);
-        }
-      }
-    } catch (err) {
-      if (err instanceof MediaError) throw err;
-      throw new MediaError("failed", `Download of the ${att.kind} broke off: ${errName(err)}`, { cause: err });
-    }
-    const bytes = new Uint8Array(total);
-    let at = 0;
-    for (const c of chunks) {
-      bytes.set(c, at);
-      at += c.byteLength;
-    }
-    return { bytes, mime };
+  /** A plain fetch: it signs nothing in and sends nothing, so any program may do it. */
+  downloadMedia(att: AttachmentRef, maxBytes = MAX_MEDIA_BYTES): Promise<DownloadedMedia> {
+    return downloadMedia(att, maxBytes, this.o);
   }
 
   private requireApi(): ZcaApiLike {
@@ -1070,7 +992,7 @@ export class ZaloChannel implements Channel {
     on("message", ingest);
     on("reaction", ingest);
     on("group_event", ingest);
-    for (const event of ["old_messages", "old_reactions"]) on(event, (raws: unknown[]) => this.onRecent?.(raws));
+    for (const event of ["old_messages", "old_reactions"]) on(event, (raws: unknown) => this.onRecent?.(Array.isArray(raws) ? raws : []));
     on("connected", () => {
       this.reconnectAttempts = 0;
       this.setState({ ...(this.state.account ? { account: this.state.account } : {}), connected: true, since: this.o.clock.now() });

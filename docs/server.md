@@ -1,16 +1,21 @@
 # Running on a server
 
 For Tri or whoever looks after the server. The bot runs in Docker on a small Ubuntu 24.04 server (2 GB of memory), updates
-itself every night, and its dashboard opens at a web address behind Cloudflare's sign-in. No port is open except SSH.
+itself every night, and its dashboard opens at a web address behind Cloudflare's sign-in. No port is open except SSH. Beside the bot
+(`linglot`) a small container, `linglot-zalo`, holds its [Zalo connection](architecture.md#the-zalo-connection).
 
 ## Day to day
 
 | | |
 |---|---|
 | Version, connection | `/srv/linglot/data/health.json` |
-| Update now | `linglot-update` (it goes back by itself when the new version does not run, and leaves that one alone from then on) |
-| What it says | `docker logs --tail 50 linglot`, or `/srv/linglot/data/logs` |
-| Restart | `docker restart linglot` |
+| Update now | `linglot-update` (it goes back by itself when the new version does not run or does not reach Zalo, and leaves that one alone from then on) |
+| What it says | `docker logs --tail 50 linglot`, or `/srv/linglot/data/logs` (`bot-…`; `zalo-…` for the connection) |
+| Restart | `docker restart linglot`; Zalo stays signed in |
+| Sign in to Zalo afresh, with the saved session | `docker restart linglot-zalo` |
+| Start by hand | Always with a name: `docker compose up -d linglot`. Without one, `linglot-zalo` is replaced as well |
+| A file in `deploy/server` changed | An update does not bring it. Run `setup.sh` again ([step 1](#1-prepare-the-server)), then in `/srv/linglot` first `docker compose up -d zalo`, then `docker compose up -d linglot` |
+| The bot holds the connection itself again | Take `LINGLOT_ZALO_BRIDGE` out of `/srv/linglot/docker-compose.yml`, `docker compose stop zalo`, `docker compose up -d linglot` |
 | New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |
 | The AI's money | Paid in advance at [Google AI Studio](https://aistudio.google.com/billing). Empty, every call fails with HTTP 402 and Vinh answers nobody; [auto-reload](https://ai.google.dev/gemini-api/docs/billing) there prevents it. A trial (below) spends from it too |
 

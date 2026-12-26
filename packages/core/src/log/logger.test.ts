@@ -105,6 +105,19 @@ describe("createLogger", () => {
     expect(readdirSync(dir).sort()).toEqual(["bot-2026-09-19.log", "bot-2026-09-20.log", "bot-2026-12-17.log", "notes.txt"]);
   });
 
+  it("keeps the log of the program that holds Zalo in files of its own, and each program clears only its own", async () => {
+    mkdirSync(dir, { recursive: true });
+    for (const f of ["bot-2026-09-01.log", "zalo-2026-09-01.log"]) writeFileSync(join(dir, f), "x\n");
+    const clock = fakeClock(vnDate(2026, 12, 18, 10));
+    const zalo = createLogger({ dir, clock, program: "zalo" });
+    zalo.info({}, "ready");
+    await zalo.close();
+    expect(readdirSync(dir).sort()).toEqual(["bot-2026-09-01.log", "zalo-2026-12-18.log"]);
+    expect(lines("zalo-2026-12-18.log").map((l) => l.msg)).toEqual(["ready"]);
+    handle = createLogger({ dir, clock });
+    expect(readdirSync(dir)).toEqual(["zalo-2026-12-18.log"]);
+  });
+
   it("creates the directory when it does not exist and appends to an existing file", async () => {
     const nested = join(dir, "a", "b");
     const clock = fakeClock(vnDate(2026, 12, 18, 10));

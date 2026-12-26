@@ -13,6 +13,8 @@ interface LoggerOptions {
   /** Log files older than this many days are deleted at start. Default 90. */
   retentionDays?: number;
   clock?: Clock;
+  /** Whose log this is; it names the files. Default "bot". */
+  program?: "bot" | "zalo";
 }
 
 const REDACT_KEYS = ["text", "content", "token", "apiKey", "cookie", "password", "session"];
@@ -41,7 +43,7 @@ function serializeEvent(value: unknown): Record<string, unknown> {
  * sanitizer only inspects the object, not the `msg` line.
  */
 export function createLogger(opts: LoggerOptions): ClosableLogger {
-  const stream = new DailyFileStream(opts.dir, opts.retentionDays ?? 90, opts.clock ?? systemClock);
+  const stream = new DailyFileStream(opts.dir, opts.retentionDays ?? 90, opts.clock ?? systemClock, opts.program);
   const logger = pino(
     {
       level: opts.level ?? "info",

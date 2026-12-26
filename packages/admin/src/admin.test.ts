@@ -880,12 +880,13 @@ describe("support bundle", () => {
     mkdirSync(join(dir, "logs"), { recursive: true });
     // the test clock is Monday 2026-12-21, Vietnam time
     for (const d of ["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21"]) writeFileSync(join(dir, "logs", `bot-${d}.log`), `log ${d}\n`);
+    for (const d of ["2026-12-18", "2026-12-21"]) writeFileSync(join(dir, "logs", `zalo-${d}.log`), "of the program that holds Zalo");
     writeFileSync(join(dir, "logs", "notes.txt"), "not a log");
     mkdirSync(join(dir, "config"), { recursive: true });
     writeFileSync(join(dir, "config", "secrets.enc"), "SECRET");
     const r = buildSupportZip({ dataDir: dir, clock: tb.clock, version: "1.2.3", doctor: [{ status: "warn", textVi: "Chưa có khoá AI.", fixVi: "Nhập khoá." }] });
     const files = readZip(readFileSync(r.file));
-    expect([...files.keys()].sort()).toEqual(["doctor.txt", "health.json", "logs/bot-2026-12-19.log", "logs/bot-2026-12-20.log", "logs/bot-2026-12-21.log", "thong-tin.txt"]);
+    expect([...files.keys()].sort()).toEqual(["doctor.txt", "health.json", "logs/bot-2026-12-19.log", "logs/bot-2026-12-20.log", "logs/bot-2026-12-21.log", "logs/zalo-2026-12-21.log", "thong-tin.txt"]);
     expect(files.get("doctor.txt")?.toString()).toContain("Chưa có khoá AI.");
     expect(files.get("logs/bot-2026-12-20.log")?.toString()).toBe("log 2026-12-20\n");
     for (const content of files.values()) expect(content.toString()).not.toContain("SECRET");

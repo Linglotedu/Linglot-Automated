@@ -4,7 +4,7 @@ services:
     image: ${LINGLOT_IMAGE:-ghcr.io/linglotedu/linglot-automated:latest}
     container_name: linglot
     restart: unless-stopped
-    # Time to finish what is being sent; the old one is always gone before the new one signs in to Zalo.
+    # Time to finish what is being sent; the old one is always gone before the new one starts.
     stop_grace_period: 60s
     volumes:
       - ./data:/data
@@ -12,8 +12,28 @@ services:
       TZ: Asia/Ho_Chi_Minh
       LINGLOT_ADMIN_HOSTS: ${LINGLOT_ADMIN_HOSTS:-app.linglot.vn}
       LINGLOT_TRUSTED_PROXIES: 172.30.47.3
+      LINGLOT_ZALO_BRIDGE: "1" # `zalo` below holds the connection
     networks:
       inside: { ipv4_address: 172.30.47.2 }
+    logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+  # Holds the Zalo connection while the bot is updated. It signs in only when the bot asks for its line, over a socket in ./data/run.
+  zalo:
+    image: ${LINGLOT_IMAGE:-ghcr.io/linglotedu/linglot-automated:latest}
+    container_name: linglot-zalo
+    restart: unless-stopped
+    stop_grace_period: 30s
+    entrypoint: [node, /app/zalo-bridge.mjs]
+    command: []
+    volumes:
+      - ./data:/data
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+    healthcheck:
+      test: [CMD, node, -e, "require('http').get({ socketPath: '/data/run/zalo.sock', path: '/health' }, (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 60s
+      timeout: 10s
+      start_period: 30s
     logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
 
   # The dashboard's only way in: an outgoing Cloudflare Tunnel, behind the sign-in of Cloudflare Access. No open port.

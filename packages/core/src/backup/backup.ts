@@ -7,6 +7,7 @@ import { parse, stringify } from "yaml";
 import { integrityCheck, openDatabase, type Db } from "../db/database.js";
 import type { Clock } from "../time/clock.js";
 import { writeRestoredMarker } from "./after-restore.js";
+import { MOVED_FILE } from "./moved.js";
 import { rebaseStoredPaths } from "./rebase-paths.js";
 import { decryptFile, encryptFile, isEncryptedBackup } from "./crypto.js";
 
@@ -46,7 +47,6 @@ async function keepMachineKeys(restored: string, live: string): Promise<void> {
   }
   await writeFile(restored, stringify(theirs));
 }
-const MOVED_FILE = "MOVED.txt";
 
 type BackupManifest = {
   createdAt: string;
@@ -126,11 +126,6 @@ function exclusive<T>(fn: () => Promise<T>): Promise<T> {
   const run = chain.then(fn, fn);
   chain = run.catch(() => undefined);
   return run;
-}
-
-/** True while `data/MOVED.txt` exists: the bot must not start. */
-export function isMoved(dataDir: string): boolean {
-  return existsSync(join(dataDir, MOVED_FILE));
 }
 
 /** Packs the database (a consistent online copy), config, Zalo session and optionally media into a `.tar.gz`. */

@@ -1,21 +1,27 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { HEARTBEAT_STALE_MS, heartbeatAgeMs, isMoved, writeFailedHeartbeat, type Channel, type MachineConfig } from "@linglot/core";
+import { bridgeHealth, bridgeSocket, takeAccount } from "@linglot/channel-zalo";
 import { acquireBotLock, BotLockedError, compose, type BotLock, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_EN, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureEn, startFailureVi } from "@linglot/runtime";
 import { createQrHolder, startAdminForBot, startMovedAdmin } from "./admin.js";
 import { startAdminWithRetry } from "./admin-retry.js";
 import { fileLog, loadOptions, type Command } from "./common.js";
 
 export const DRY_RUN_REFUSED_VI = "Bot thật đang chạy — dừng bot trước khi chạy thử, hoặc dùng --fake-channel";
+export const ACCOUNT_HELD_VI = "Tài khoản Zalo đang được chương trình linglot-zalo giữ (hoặc không hỏi được nó), nên bot không tự đăng nhập. Chạy bot với LINGLOT_ZALO_BRIDGE=1, hoặc dừng linglot-zalo trước.";
+const ACCOUNT_HELD_EN = "The program linglot-zalo holds the Zalo account (or could not be asked), so the bot does not sign in itself. Run the bot with LINGLOT_ZALO_BRIDGE=1, or stop linglot-zalo first.";
 
 /**
  * `start [--dry-run] [--fake-channel] [--i-stopped-production]`: runs the bot until it is told to stop.
- * Exit codes: 2 the data folder was moved, 3 another bot holds the lock, 1 any other start-up failure (`health.json` says why, in Vietnamese).
+ * Exit codes: 2 the data folder was moved, 3 another bot holds the lock or the Zalo account, 1 any other start-up failure (`health.json` says why, in Vietnamese).
  * `--dry-run` always runs on a throwaway copy of the data folder: the live folder is never written, except that a dry
  * run on the real channel holds the live `bot.lock` until it ends, so the real bot cannot sign in beside it.
+ * Never two sign-ins: beside a `zalo-bridge` that uses the account there is no dry run on the real channel, and a bot that holds
+ * its connection itself first has it leave the account.
  */
 export const start: Command = async (env, { flags, dataDir: liveDir }) => {
   const dryRun = flags["dry-run"] === true;
+  const zalo = { socketPath: bridgeSocket(liveDir), clock: env.clock };
   if (isMoved(liveDir)) {
     env.err(MOVED_MESSAGE_VI);
     if (dryRun) return 2;
@@ -49,7 +55,8 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
     // the live lock for its whole run, so a real bot started meanwhile is refused with exit 3 instead of signing in to the same account.
     const now = env.clock.now();
     const age = heartbeatAgeMs(join(liveDir, "health.json"), now);
-    if (lockHolder(liveDir, { now }) || (age !== undefined && age < HEARTBEAT_STALE_MS)) {
+    const held = env.bridged === true || (await bridgeHealth(zalo).then((h) => h?.signedIn === true, () => true));
+    if (held || lockHolder(liveDir, { now }) || (age !== undefined && age < HEARTBEAT_STALE_MS)) {
       env.err(DRY_RUN_REFUSED_VI);
       return 3;
     }
@@ -109,7 +116,9 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
     channelUsed = channel;
     bot = await compose({
       dataDir, host, channel, clock: env.clock, dryRun, pack: env.pack, assetsRoot: env.assetsRoot,
-      version: env.version, fetchImpl: env.fetchImpl, log, requestExit: (code) => exitNow(code),
+      version: env.version, fetchImpl: env.fetchImpl, log,
+      // A hung sign-in ends with the process that holds it.
+      ...(env.bridged ? {} : { requestExit: (code: number) => exitNow(code) }),
       ...(env.ai ? { ai: env.ai } : {}),
     });
   } catch (err) {
@@ -117,6 +126,14 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
     env.err(startFailureVi(err));
     await cleanup();
     return startExitCode(err);
+  }
+  if (!env.bridged && !dryRun && !flags["fake-channel"] && !(await takeAccount(zalo).catch(() => false))) {
+    log.error({}, "another program holds the Zalo account; not signing in");
+    env.err(ACCOUNT_HELD_VI);
+    await bot.stop();
+    writeFailedHeartbeat(join(dataDir, "health.json"), { at: env.clock.now(), reasonVi: ACCOUNT_HELD_VI, reasonEn: ACCOUNT_HELD_EN, version: env.version });
+    await cleanup();
+    return 3;
   }
   await bot.start();
   const s = bot.status();

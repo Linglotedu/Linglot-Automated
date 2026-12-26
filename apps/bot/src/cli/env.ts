@@ -22,6 +22,8 @@ export type CliEnv = {
   createHost(machine: MachineConfig): Host;
   /** The real Zalo channel. Only `start` (without --fake-channel) and `check --allow-signin` call it. */
   createChannel(o: { machine: MachineConfig; log: ClosableLogger; clock: Clock; allowProductionInDev: boolean }): Channel;
+  /** The channel is only the bot's line to another program that holds the Zalo connection (`zalo-bridge`). */
+  bridged?: boolean;
   adminClient(machine: MachineConfig): AdminClient;
   /** Asks a yes/no question on the terminal. False when nobody can answer. */
   confirm(questionVi: string): Promise<boolean>;

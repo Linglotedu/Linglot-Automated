@@ -185,7 +185,7 @@ function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Chann
     listGroups: () => inner.listGroups(),
     groupMembers: (id) => inner.groupMembers(id),
     ...(inner.oldMessages ? { oldMessages: (id, from) => (inner.oldMessages as NonNullable<Channel["oldMessages"]>).call(inner, id, from) } satisfies Partial<Channel> : {}),
-    ...(inner.recent ? { recent: () => (inner.recent as NonNullable<Channel["recent"]>).call(inner) } satisfies Partial<Channel> : {}),
+    ...(inner.recent ? { recent: (since) => (inner.recent as NonNullable<Channel["recent"]>).call(inner, since) } satisfies Partial<Channel> : {}),
     downloadMedia: (a, max) => inner.downloadMedia(a, max),
     status: () => inner.status(),
     ...(inner.onStatus ? { onStatus: (fn: (s: ChannelStatus) => void) => (inner.onStatus as (f: typeof fn) => () => void).call(inner, fn) } : {}),
@@ -207,10 +207,10 @@ const TAKEOVER_TITLE_EN = "The bot's Zalo has stopped: the account is in use som
 const TAKEOVER_DETAIL_EN =
   "Another session (another computer or browser) took over the bot's Zalo account twice in 10 minutes, so the bot disconnected to keep the account from being locked. " +
   "The bot neither receives nor sends until it signs in again: sign Zalo out elsewhere, then open the dashboard, Zalo, press “Sign in again” and scan the QR code.";
-const LOGIN_STUCK_TITLE_VI = "Đăng nhập Zalo bị treo; bot sẽ tự khởi động lại";
-const LOGIN_STUCK_TITLE_EN = "Zalo sign-in is stuck; the bot will restart itself";
-const LOGIN_STUCK_DETAIL_EN = "A Zalo sign-in made no progress for more than 10 minutes. The bot restarts itself to drop the stuck sign-in; the saved session is kept. If this keeps happening, tell Tri.";
-const LOGIN_STUCK_DETAIL_VI = "Một lần đăng nhập Zalo không có tiến triển hơn 10 phút. Bot tự khởi động lại để bỏ lần đăng nhập bị treo; phiên đăng nhập đã lưu được giữ. Nếu lặp lại nhiều lần, báo Tri.";
+const LOGIN_STUCK_TITLE_VI = "Đăng nhập Zalo bị treo; kết nối sẽ tự khởi động lại";
+const LOGIN_STUCK_TITLE_EN = "Zalo sign-in is stuck; the connection will restart itself";
+const LOGIN_STUCK_DETAIL_EN = "A Zalo sign-in made no progress for more than 10 minutes. The program that holds the connection restarts itself to drop the stuck sign-in; the saved session is kept. If this keeps happening, tell Tri.";
+const LOGIN_STUCK_DETAIL_VI = "Một lần đăng nhập Zalo không có tiến triển hơn 10 phút. Chương trình giữ kết nối tự khởi động lại để bỏ lần đăng nhập bị treo; phiên đăng nhập đã lưu được giữ. Nếu lặp lại nhiều lần, báo Tri.";
 /** Channel states that mean "no connection to Zalo" (not a sign-in a person must do): after 20 minutes, one alert. */
 const NETWORK_DOWN = new Set<string>([CHANNEL_REASONS.offline, CHANNEL_REASONS.reconnecting, CHANNEL_REASONS.connecting, CHANNEL_REASONS.needsSignIn, CHANNEL_REASONS.disconnected]);
 const DOWN_ALERT_AFTER_MS = 20 * 60_000;
@@ -649,7 +649,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       // A hung zca-js login cannot be cancelled: one critical alert, then a fresh process (the session file stays).
       if (s.reason === CHANNEL_REASONS.loginStuck && !stuckHandled) {
         stuckHandled = true;
-        logger.error({}, "Zalo sign-in is stuck; restarting the bot");
+        logger.error({}, "Zalo sign-in is stuck; a fresh process is needed");
         alerts.raise({ level: "critical", key: "channel.login-stuck", titleVi: LOGIN_STUCK_TITLE_VI, detailVi: LOGIN_STUCK_DETAIL_VI, titleEn: LOGIN_STUCK_TITLE_EN, detailEn: LOGIN_STUCK_DETAIL_EN });
         o.requestExit?.(1);
         return;
@@ -658,6 +658,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       // reassuring line when it is back. The keys carry the outage's start, so the hour-long dedupe never swallows the
       // next outage's alert (down → back → down gives three lines).
       if (s.connected) {
+        stuckHandled = false; // when another program held the sign-in, this one lives on
         cancelDownTimer?.();
         cancelDownTimer = undefined;
         downSince = undefined;

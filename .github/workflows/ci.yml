@@ -56,6 +56,18 @@ jobs:
           docker exec linglot-ci sh -c 'ls -l /data/config && stat -c "%a %U" /data/config/admin-password'
           docker rm -f linglot-ci
           [ "$ok" = 1 ]
+      - name: The program that holds Zalo starts signed out, answers, and stops in order
+        env:
+          LINGLOT_IMAGE: linglot:ci
+        run: |
+          install -d -m 777 deploy/server/data
+          zalo() { docker compose -f deploy/server/docker-compose.yml "$@"; }
+          zalo up -d --wait zalo || { docker logs linglot-zalo; exit 1; }
+          docker exec linglot-zalo node -e "require('http').get({ socketPath: '/data/run/zalo.sock', path: '/health' }, (r) => r.on('data', (d) => { console.log(String(d)); process.exit(JSON.parse(d).signedIn === false ? 0 : 1); }))"
+          docker exec linglot-zalo cat /app/zalo.hash
+          zalo stop zalo
+          [ "$(docker inspect -f '{{.State.ExitCode}}' linglot-zalo)" = 0 ]
+          zalo down
       - name: The server's files are sound
         run: |
           docker compose -f deploy/server/docker-compose.yml --profile web config -q

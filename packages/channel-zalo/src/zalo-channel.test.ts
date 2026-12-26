@@ -721,7 +721,7 @@ describe("one login gate for every Zalo login", () => {
     expect(stub.calls.loginQR).toBe(1);
   });
 
-  it("a login that makes no progress for 10 minutes says the bot must restart (once)", async () => {
+  it("a login that makes no progress for 10 minutes says that only a fresh process helps (once)", async () => {
     stub.qrScript = () => new Promise<void>(() => {});
     const c = make();
     await c.start(() => {});
@@ -1175,14 +1175,15 @@ describe("groups", () => {
     const answers: [string, unknown[]][] = [["old_messages 0", [fixture("user-text")]], ["old_reactions 0", []], ["old_messages 1", [fixture("group-text-mention-quote"), { odd: true }]], ["old_reactions 1", [fixture("reaction-like-on-own")]]];
     for (const [k, v] of answers) stub.recent.set(k, v);
     const kinds = (list: { kind: string; threadKind: string }[]): string[] => list.map((e) => `${e.kind} ${e.threadKind}`).sort();
-    expect(kinds(await c.recent())).toEqual(["message group", "message user", "reaction group"]);
+    expect(kinds((await c.recent()).events)).toEqual(["message group", "message user", "reaction group"]);
     expect(stub.calls.recent).toEqual(["old_messages 0", "old_reactions 0", "old_messages 1", "old_reactions 1"]);
     expect(events).toEqual([]);
 
     stub.recent.delete("old_reactions 1");
     const late = c.recent();
     await clock.advance(15_000);
-    expect(kinds(await late)).toEqual(["message group", "message user"]);
+    expect(kinds((await late).events)).toEqual(["message group", "message user"]);
+    expect((await late).whole).toBe(false);
   });
 
   it("derives members from memVerList (currentMems is empty on live groups) and marks the bot itself", async () => {
@@ -1396,6 +1397,15 @@ describe("takeover protection and reconnection", () => {
     expect(stub.calls.listenerStart).toBe(2);
     expect(c.status().connected).toBe(true);
     expect(logged.some((l) => l.msg === "Status callback threw")).toBe(true);
+  });
+
+  it("a start after a stop is a new connection: nothing says that it stands before it does, also when no session is saved", async () => {
+    const c = await ready();
+    c.stop();
+    rmSync(sessionFile);
+    const again = c.start(() => {});
+    expect(c.status().connected).toBe(false);
+    await again;
   });
 
   it("start() again resets a takeover halt and leaves one live listener", async () => {

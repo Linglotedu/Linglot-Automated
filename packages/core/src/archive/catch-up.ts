@@ -28,8 +28,8 @@ type Deps = {
 };
 
 /**
- * Reads what was written while the bot was off or Zalo was disconnected: at once the newest of all chats in one go, then the groups one
- * after the other. Nothing is read on a first install (there is no last connection), and the first refusal ends the reading of the
+ * Reads what was written while the bot was off or Zalo was disconnected: at once the newest of all chats in one go, then, unless that was
+ * all there is, the groups one after the other. Nothing is read on a first install (there is no last connection), and the first refusal ends the reading of the
  * groups; it is tried again half an hour later without that group, at most three times.
  */
 export class CatchUp {
@@ -42,6 +42,8 @@ export class CatchUp {
   private unwatch: (() => void) | undefined;
   /** The connection the newest messages were asked for in. */
   private askedIn: number | undefined;
+  /** The same while the answer is still to come: it may leave nothing to read in the groups. */
+  private asking: number | undefined;
 
   constructor(private readonly d: Deps) {}
 
@@ -62,30 +64,37 @@ export class CatchUp {
   private askSoon(): void {
     const connection = this.d.channel.status().since?.getTime();
     if (!this.ready() || !this.d.channel.recent || connection === undefined || connection === this.askedIn) return;
-    this.askedIn = connection;
+    this.askedIn = this.asking = connection;
     this.cancelAsk?.();
     this.cancelAsk = this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + ASK_AFTER_MS), () => {
-      void this.askRecent().catch((err: unknown) => this.d.log.warn({ err: err instanceof Error ? err.message : String(err) }, "Zalo did not give the newest messages"));
+      void this.askRecent()
+        .catch((err: unknown) => this.d.log.warn({ err: err instanceof Error ? err.message : String(err) }, "Zalo did not give the newest messages"))
+        .finally(() => {
+          if (this.asking === connection) this.asking = undefined;
+        });
     });
   }
 
-  /** How far back Zalo's answer reaches is not known yet, so the groups are read as well; both say what they found. */
+  /** How far back Zalo's own answer reaches is not known, so the groups are read as well; both say what they found. */
   private async askRecent(): Promise<void> {
     const missed = this.d.link.missedSince();
     if (missed === undefined || !this.ready() || !this.d.channel.recent) return;
-    const got = (await this.d.channel.recent()).sort((a, b) => a.at.getTime() - b.at.getTime());
+    const now = this.d.clock.now();
     const from = this.since(missed);
-    const found = got.filter((e) => e.at.getTime() >= from.getTime());
+    const { events, whole } = await this.d.channel.recent(from);
+    const got = events.sort((a, b) => a.at.getTime() - b.at.getTime());
+    const found = whole ? got : got.filter((e) => e.at.getTime() >= from.getTime());
     const inGroups = got.filter((e) => e.kind === "message" && e.threadKind === "group");
     const unknown = (kind: IncomingEvent["kind"]): number => found.filter((e) => e.kind === kind && !this.d.known(e)).length;
     this.d.log.info(
-      { missedSince: missed.toISOString(), got: got.length, found: found.length, groupMessages: inGroups.length, oldestInGroups: inGroups[0]?.at.toISOString(), unknownMessages: unknown("message"), unknownHearts: unknown("reaction") },
-      "Zalo gave the newest messages of all chats",
+      { missedSince: missed.toISOString(), whole, got: got.length, found: found.length, groupMessages: inGroups.length, oldestInGroups: inGroups[0]?.at.toISOString(), unknownMessages: unknown("message"), unknownHearts: unknown("reaction") },
+      "the newest messages of all chats",
     );
-    for (const events of Map.groupBy(found, (e) => e.threadId).values()) {
+    for (const chat of Map.groupBy(found, (e) => e.threadId).values()) {
       if (this.stopped) return;
-      await this.d.deliver(events);
+      await this.d.deliver(chat);
     }
+    if (whole && this.ready()) this.finish(now);
   }
 
   private arm(): void {
@@ -101,7 +110,7 @@ export class CatchUp {
   private readonly ready = (): boolean => !this.stopped && this.d.channel.status().connected;
 
   private async look(): Promise<void> {
-    if (!this.ready() || !this.d.channel.oldMessages) return;
+    if (!this.ready() || this.asking !== undefined || !this.d.channel.oldMessages) return;
     const now = this.d.clock.now();
     if (this.lastReading !== undefined && now.getTime() - this.lastReading.getTime() < BETWEEN_READINGS_MS) return;
     const missed = this.d.link.missedSince();
