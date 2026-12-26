@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { vnDate, type CommandOutcome, type Requester } from "@linglot/core";
 import { passTo } from "@linglot/testkit/simulate";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, StudentStore } from "../../src/index.js";
+import { ClassStore, createLinglotPack, ScoreStore, StudentStore, SubmissionStore, WeekStore } from "../../src/index.js";
+import { vnDay } from "../../src/domain/calendar.js";
 import { parseDanhSach } from "../../src/roster/danh-sach.js";
 import type { LinglotServices } from "../../src/services.js";
 import { SheetError } from "../../src/sheets/errors.js";
@@ -22,6 +23,8 @@ const plan = (first: number): string[][] => [
   ["", "KẾ HOẠCH TUẦN 1 LỚP B1.9 (21/12 - 27/12)"], ["", "Ngày", "Nhiệm vụ HS"],
   ["", "Thứ 2", ""], ["", "Thứ 3", `HỌC BUỔI ${first} lúc 20h`], ["", "Thứ 4", ""], ["", "Thứ 5", ""], ["", "Thứ 6", `HỌC BUỔI ${first + 1} lúc 20h`], ["", "Thứ 7", ""], ["", "CN", ""],
 ];
+const weekAfter = (first: number): string[][] => plan(first).map((r) => r.map((c) => c.replace("TUẦN 1", "TUẦN 2").replace("21/12 - 27/12", "28/12 - 03/01")));
+const on = (label: string, text: string) => (r: string[]): string[] => (r[1] === label ? ["", label, text] : r);
 const list = (...names: string[]): string[][] => [["STT", "Họ tên"], ...names.map((n, i) => [String(i + 1), n])];
 
 let t: TestBot;
@@ -50,6 +53,8 @@ const run = (action: string, args: Record<string, unknown>): Promise<CommandOutc
 const link = (id: string): Promise<CommandOutcome> => run("class.request", { op: "sheet", classId: CLASS, text: "file lớp B1.9 đây em", link: `https://docs.google.com/spreadsheets/d/${id}/edit` });
 const row = (sql: string): unknown => t.bot.services.db.prepare(sql).get();
 const names = (): string[] => new StudentStore(t.bot.services.db, t.clock).list(CLASS).map((s) => s.name).sort();
+const deps = () => ({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+const work = (week: string): string[] => new WeekStore(deps()).assignments(CLASS, week).map((a) => `${a.kind} ${vnDay(a.dueAt)}`).sort();
 const classes = (): ClassStore => new ClassStore({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
 
 describe("a class's link", () => {
@@ -106,6 +111,38 @@ describe("a class's link", () => {
     expect(row("SELECT COUNT(*) AS n FROM p_linglot_plan_days WHERE date >= '2026-12-21'")).toEqual({ n: 0 });
     expect(row("SELECT start_date FROM p_linglot_classes")).toEqual({ start_date: null });
     expect(row("SELECT typed FROM f_classes_timetable_names WHERE role = 'gv'")).toEqual({ typed: "cô Hoa" });
+  });
+
+  it("replaced by another with the same week: what was handed in and marked stays on its homework; a week only the old file had has none any more", async () => {
+    await start();
+    sheets.sheets.one!["KẾ HOẠCH"] = [...plan(1), ...weekAfter(3)].map(on("Thứ 4", "Nạp BT wb"));
+    sheets.sheets.two!["KẾ HOẠCH"] = plan(1).map(on("Thứ 5", "Nạp BT wb")).map(on("Thứ 4", "Nộp Shadowing"));
+    await link("one");
+    const [weeks, submissions, scores] = [new WeekStore(deps()), new SubmissionStore(deps()), new ScoreStore(deps())];
+    expect([work("2026-W52"), work("2026-W53")]).toEqual([["workbook 2026-12-23"], ["workbook 2026-12-30"]]);
+    const [workbook] = weeks.assignments(CLASS, "2026-W52");
+    const who = { studentId: new StudentStore(t.bot.services.db, t.clock).list(CLASS)[0]!.id, classId: CLASS, isoWeek: "2026-W52", assignmentId: workbook!.id };
+    submissions.record({ ...who, mediaIds: ["p1"], receivedAt: t.clock.now(), sourceMsgId: "m1", classifiedBy: "ai", confidence: 0.9 });
+    scores.record({ ...who, kind: "workbook", value: 8.5, source: "gv" });
+    await link("two");
+    expect([work("2026-W52"), work("2026-W53")]).toEqual([["shadowing 2026-12-23", "workbook 2026-12-24"], []]);
+    expect(submissions.bySource("m1")).toMatchObject({ assignmentId: workbook!.id });
+    expect(scores.forWeek(CLASS, "2026-W52")).toMatchObject([{ assignmentId: workbook!.id, value: 8.5 }]);
+    expect(weeks.assignments(CLASS, "2026-W52").map((a) => a.id)).toContain(workbook!.id);
+  });
+
+  it("replaced by another that he can read only in the week after: the week that is over keeps its homework", async () => {
+    await start();
+    sheets.sheets.one!["KẾ HOẠCH"] = plan(1).map(on("Thứ 4", "Nạp BT wb"));
+    sheets.sheets.two!["KẾ HOẠCH"] = weekAfter(3).map(on("Thứ 5", "Nạp BT wb"));
+    await link("one");
+    await passTo(t, vnDate(2026, 12, 27, 22, 0), 240);
+    sheets.failing = new SheetError("no-access", "403");
+    await link("two");
+    await passTo(t, vnDate(2026, 12, 28, 0, 30), 30);
+    sheets.failing = undefined;
+    await passTo(t, vnDate(2026, 12, 28, 1, 0));
+    expect([work("2026-W52"), work("2026-W53")]).toEqual([["workbook 2026-12-23"], ["workbook 2026-12-31"]]);
   });
 });
 

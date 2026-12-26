@@ -6,6 +6,7 @@ import { vnDay } from "../../src/domain/calendar.js";
 import type { Graded, Grading } from "../../src/domain/gradings.js";
 import { formatScore } from "../../src/domain/scoring.js";
 import { isPage, pagesOf } from "../../src/media/pages.js";
+import type { LinglotServices } from "../../src/services.js";
 import { addressOf, awakeSince, teachersQuiet, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
 import { backoff, blankExercises, drawGrading, FEATURE_ID, isPhotoOrFile, isStaff, labelKey, MAX_ATTEMPTS, modeOf, noteFailure, settingsOf, unreadPages, type Ctx } from "./engine.js";
 import { answersLine, lacksLine, solvedKeysOf, untoldKeys } from "./solve.js";
@@ -277,6 +278,17 @@ function closeReturn(ctx: Ctx, g: Pick<Grading, "id">): void {
 }
 
 const RETURNED_PROMPT = "returned-work";
+/** The last look at a picture still going on in each group. */
+const looking = new WeakMap<LinglotServices, Map<string, Promise<void>>>();
+
+/** Pictures sent this close to marked work being passed on go with it. */
+const PASSED_MS = 5 * MIN;
+
+/** The management may be the parent: what they put into a student's own group is that student's work, unless it goes with marked work passed on. */
+export const handsIn = (ctx: Ctx, e: Pick<IncomingEvent, "senderId" | "at">, child: { studentId: string; classId: string }): boolean =>
+  ctx.pack.people.onlyManages(e.senderId, child.classId) &&
+  !ctx.pack.gradings.ofStudent(child.classId, child.studentId).some((g) => g.returnedAt !== undefined && Math.abs(g.returnedAt.getTime() - e.at.getTime()) < PASSED_MS);
+
 /** Pictures of what a teacher sent, and of each waiting piece, that are compared. */
 const SENT_PAGES = 4;
 const WORK_PAGES = 3;
@@ -284,14 +296,26 @@ const WORK_PAGES = 3;
 /**
  * A picture from staff in a student's private group may be the marked work passed on, or something else: which waiting pieces it
  * shows is for the vision tier to see. A forwarded picture arrives as a new one, so when nobody can look any picture counts.
+ * One that shows none of them may be the child's own work (`handsIn`). Pictures in one group are looked at one after another: the second
+ * page of marked work must find the first one settled.
  */
 export async function onStaffPicture(ctx: Ctx, e: IncomingEvent): Promise<void> {
   if (modeOf(ctx) === "off" || e.fromSelf === true || !e.attachments.some(isPhotoOrFile)) return;
   const child = ctx.pack.families.childOf(e.threadId);
   if (!child || !FAMILY_KINDS.has(ctx.directory.group(e.threadId)?.kind ?? "") || !isStaff(ctx, e.senderId, child.classId)) return;
-  const waiting = ctx.pack.gradings.waiting(child.classId).filter((g) => g.studentId === child.studentId && (g.sentAt?.getTime() ?? Infinity) <= e.at.getTime());
-  if (waiting.length === 0) return;
-  for (const g of await shownIn(ctx, e, waiting)) noteReturned(ctx, g.id, e.at);
+  const threads = looking.get(ctx.pack) ?? new Map<string, Promise<void>>();
+  looking.set(ctx.pack, threads);
+  const turn = (threads.get(e.threadId) ?? Promise.resolve()).then(async () => {
+    const waiting = ctx.pack.gradings.waiting(child.classId).filter((g) => g.studentId === child.studentId && (g.sentAt?.getTime() ?? Infinity) <= e.at.getTime());
+    const shown = waiting.length === 0 ? [] : await shownIn(ctx, e, waiting);
+    for (const g of shown) noteReturned(ctx, g.id, e.at);
+    if (shown.length === 0 && handsIn(ctx, e, child)) ctx.pack.emit("work.given", { ...child, event: e });
+  });
+  const over = turn.catch(() => undefined);
+  threads.set(e.threadId, over);
+  await turn.finally(() => {
+    if (threads.get(e.threadId) === over) threads.delete(e.threadId);
+  });
 }
 
 async function shownIn(ctx: Ctx, e: IncomingEvent, waiting: Grading[]): Promise<Grading[]> {

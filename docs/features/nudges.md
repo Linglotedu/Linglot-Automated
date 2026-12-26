@@ -25,7 +25,7 @@ Giáo viên, trợ giảng của lớp và ban quản lý; chuyên môn chỉ đ
 ## Lưu ý
 
 - Không nhắn: nhóm riêng chưa xác nhận hoặc gia đình chưa bật; bạn đang tạm dừng; bạn vừa gửi ảnh trong 24 giờ chưa rõ bài nào, hoặc có ảnh Vinh chưa đọc được vì AI ngừng.
-- Em báo đã nộp thì thôi nhắc bài đó: xem [nhận bài nộp](submissions.md). Ai được nộp muộn: xem [chuyển lời](handoff.md).
+- Em báo, hoặc thầy cô ghi trong file lớp, là đã nộp thì thôi nhắc bài đó: xem [nhận bài nộp](submissions.md). Ai được nộp muộn: xem [chuyển lời](handoff.md).
 - Nhờ ngay trong nhóm riêng của bạn thì nhắc cả khi bạn đang tạm dừng; nhắc cả lớp thì không.
 - Tạm dừng không ghi ngày thì kéo đến khi thầy cô báo đi học lại; có ngày thì tối đa 60 ngày.
 - Ở "nháp" tin tự nhắc là bản nháp; lệnh đã được đồng ý thì gửi thật.

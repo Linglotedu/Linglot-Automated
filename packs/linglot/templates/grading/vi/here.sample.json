@@ -1,4 +1,5 @@
 {
+  "who": { "vi": "{{Me}}", "en": "I" },
   "hasScore": true,
   "noScore": false,
   "score": {

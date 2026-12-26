@@ -140,7 +140,13 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
     const both = ["Ngô Thảo: 10:00 Workbook", "Bùi Khánh: 10:00 Workbook"];
     expect(await cameIn("1")).toEqual({ today: both, yesterday: "chưa nhận được bài nào" });
     await until(t, 24, 9, 0);
+    // Handed in by a teacher's word: nothing came to him, so no hour is named.
+    const { students, weeks, subs } = stores(t);
+    const child = students.list("B1.7").find((s) => !both.some((x) => x.startsWith(s.name)))!;
+    subs.mark({ studentId: child.id, classId: "B1.7", isoWeek: WEEK, assignmentId: weeks.assignments("B1.7", WEEK)[0]!.id, by: GV_B17 });
     expect(await cameIn("2")).toEqual({ today: "chưa nhận được bài nào", yesterday: both });
+    const record = await t.bot.services.commands.run({ action: "student.open", args: { student: child.name, classId: "B1.7" }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" });
+    expect(JSON.stringify(record.result?.data)).toContain("Workbook: đã nộp, theo lời thầy cô");
   }, 120_000);
 
   it("the class's record says what he wrote to its families today, and what may not have arrived; the homework reminders are counted, not listed", async () => {

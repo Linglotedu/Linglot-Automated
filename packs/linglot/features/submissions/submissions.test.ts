@@ -214,6 +214,28 @@ describe("submissions: photos become one submission per burst", () => {
     expect(subs(t).forWeek(CLASS, WEEK)).toEqual([]);
   });
 
+  it("homework taken out of the plan and set again later has the work back that came for it, never another homework of that kind", async () => {
+    const { t, workbook, k12 } = await start();
+    const w = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    await send(t, PG, STUDENT, 1, "workbook ạ");
+    await send(t, PG, STUDENT, 2, "K12 ạ");
+    await minutes(t, 5);
+    const placed = (): (string | undefined)[] => ["m1", "m2"].map((id) => subs(t).bySource(id)?.assignmentId);
+    expect(placed()).toEqual([workbook, k12]);
+    // The Workbook goes out of the plan; a second TAK12 stands beside the first, and the first goes.
+    const k12Again = { kind: "k12" as const, title: "K12 buổi 13", dueAt: vnDate(2026, 12, 26, 23, 59) };
+    w.addAssignment({ classId: CLASS, isoWeek: WEEK, ...k12Again });
+    w.replaceAssignments(CLASS, WEEK, [k12Again], "test");
+    t.bot.services.db.prepare("UPDATE p_linglot_assignments SET created_at = '2026-12-22T00:00:00.000Z'").run();
+    await minutes(t, 5);
+    expect(placed()).toEqual([undefined, undefined]);
+    const dueAt = vnDate(2026, 12, 26, 23, 59);
+    w.replaceAssignments(CLASS, WEEK, [k12Again, { kind: "workbook", title: "Workbook 12", dueAt }, { kind: "k12", title: "K12 buổi 14", dueAt }], "test");
+    await minutes(t, 2);
+    expect(placed()).toEqual([w.assignments(CLASS, WEEK).find((a) => a.kind === "workbook")?.id, undefined]);
+    expect(subs(t).bySource("m1")).toMatchObject({ classifiedBy: "rule", late: false });
+  });
+
   it("marks work after the Saturday deadline late", async () => {
     const { t, workbook } = await start();
     await t.run(vnDate(2026, 12, 27, 9, 0).getTime() - t.clock.now().getTime());

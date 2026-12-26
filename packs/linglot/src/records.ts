@@ -4,7 +4,7 @@ import type { AssignmentKind } from "./domain/events.js";
 import type { Grading } from "./domain/gradings.js";
 import type { Score } from "./domain/scores.js";
 import { formatScore, scoreOf } from "./domain/scoring.js";
-import { missingFor, nextIsoWeek, sawWeek } from "./domain/submissions.js";
+import { isToldOnly, missingFor, nextIsoWeek, sawWeek } from "./domain/submissions.js";
 import { mondayOfIsoWeek, workName } from "./domain/weeks.js";
 import type { LinglotServices } from "./services.js";
 
@@ -158,8 +158,10 @@ export function studentRecord(ctx: Ctx, classId: string, studentId: string, o: {
       const item = left?.items.find((i) => i.assignment.id === a.id);
       lacking ||= seen && item !== undefined && mine.length === 0;
       const due = moment(item?.dueAt ?? a.dueAt);
-      const state = mine[0] !== undefined
-        ? `đã nộp lúc ${moment(mine[0].receivedAt)}${mine.every((s) => s.late) ? " (muộn)" : ""}`
+      const came = mine.find((s) => !isToldOnly(s));
+      const state = came !== undefined
+        ? `đã nộp lúc ${moment(came.receivedAt)}${mine.every((s) => s.late) ? " (muộn)" : ""}`
+        : mine.length > 0 ? "đã nộp, theo lời thầy cô"
         : left?.claimed.some((i) => i.assignment.id === a.id) ? "gia đình báo đã làm, chưa kiểm tra"
           : item === undefined ? "đã có kết quả" : `${seen ? "chưa thấy nộp" : NOT_SEEN}, hạn ${due}${item.extended ? " (đã được gia hạn)" : ""}${item.dueAt > now ? ", còn trong hạn" : ""}`;
       return `${workName(a, KINDS[a.kind])}: ${state}`;
@@ -252,7 +254,7 @@ function cameIn(ctx: Ctx, classId: string): Record<string, unknown> {
   const roster = ctx.pack.students.list(classId);
   const came = [weekBefore(week), week].flatMap((w) => {
     const work = ctx.pack.weeks.assignments(classId, w);
-    return ctx.pack.submissions.forWeek(classId, w, { closed: true }).map((s) => {
+    return ctx.pack.submissions.forWeek(classId, w, { closed: true }).filter((s) => !isToldOnly(s)).map((s) => {
       const a = work.find((x) => x.id === s.assignmentId);
       return { studentId: s.studentId, date: vnDay(s.receivedAt), what: `${clock(s.receivedAt)} ${a ? workName(a, KINDS[a.kind]) : "chưa rõ bài nào"}` };
     });

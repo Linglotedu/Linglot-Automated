@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { vnDate } from "@linglot/core";
 import type { AiInput } from "@linglot/core";
 import { hears, resultsOf } from "@linglot/testkit/test-bot";
 
-import { AN, addKey, CLASS, GV, idle, isRead, KEY_24, lastPicture, markingBot, MINH, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
+import { AN, addKey, CLASS, GV, idle, isRead, KEY_24, lastPicture, markingBot, MINH, photo, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
 
 /**
  * A marked page goes to the teacher group 30 minutes after the last photo, answer or key, never to a private group; a family hears
@@ -98,6 +99,44 @@ describe("marked pages go to the teacher group", () => {
     const said = await ask(w, MINH.group, MINH.zaloId, "Em được mấy điểm ạ?");
     expect(said).toContain("Workbook tuần này của Minh được 10/10");
     expect(said).toContain("bổ trợ tuần này của Minh thầy cô đang xem");
+  }, 60_000);
+
+  it("a page the management puts into a child's own group is that child's work, unless it is marked work passed on; a class teacher's never is", async () => {
+    w = await markingBot();
+    const { t } = w;
+    const MOTHER = "bql-me-minh";
+    t.bot.services.directory.grantRole(MOTHER, "bql");
+    t.ai.reply(isRead, read24()).reply((i) => (i.system ?? "").includes("Giáo viên gửi"), (i: { system?: string }) => ({ works: (i.system ?? "").includes("“mặt trước”") ? ["w1"] : [] }));
+    const handedIn = (): string[] => (w as Marking).ctx.pack.submissions.forWeek(CLASS, WEEK).filter((s) => s.studentId === w?.minh).map((s) => s.sourceMsgId);
+    await sendPhoto(t, MINH.group, GV, 1, "Workbook trang 24");
+    const work = await sendPhoto(t, MINH.group, MOTHER, 2, "Workbook trang 24 ạ");
+    await vi.waitFor(() => expect(handedIn()).toEqual([work]));
+    await until(w, 22, 10, 33);
+    expect(t.channel.reactions.map((r) => r.ref.msgId)).toEqual([work]);
+    expect(pictures(w, TEACHERS)).toMatchObject([{ text: expect.stringContaining("Bài Workbook của Đỗ Đức Minh em chấm xong rồi ạ, 10 điểm.") as string }]);
+
+    // The marked work, passed on in two pictures at once, the first one slower to load; then, while nothing waits any more, the next piece.
+    const load = t.channel.downloadMedia.bind(t.channel);
+    vi.spyOn(t.channel, "downloadMedia").mockImplementationOnce(async (a) => {
+      await new Promise((r) => setTimeout(r, 500));
+      return load(a);
+    });
+    await sendPhoto(t, MINH.group, MOTHER, 50, "mặt trước");
+    await sendPhoto(t, MINH.group, MOTHER, 51, "mặt sau");
+    await vi.waitFor(() => expect(gradings(w as Marking).waiting(CLASS)).toEqual([]), { timeout: 15_000 });
+    await until(w, 22, 11, 0);
+    expect(handedIn()).toEqual([work]);
+    const next = await sendPhoto(t, MINH.group, MOTHER, 3, "Workbook trang 25 ạ");
+    await vi.waitFor(() => expect(handedIn()).toEqual([work, next]));
+
+    // The marked page once more, much later: a repeat of what he has marked, so it is not marked again.
+    await until(w, 22, 12, 0);
+    const [before, asked] = [pictures(w, TEACHERS).length, reads(t)];
+    t.channel.addMedia("tra-lai", readFileSync(pictures(w, TEACHERS)[0]?.images?.[0] as string), "image/jpeg");
+    await t.say(MINH.group, MOTHER, "Workbook của con ạ", { msgId: "tra-lai", attachments: [photo("tra-lai")] });
+    await vi.waitFor(() => expect(handedIn()).toEqual([work, next, "tra-lai"]));
+    await until(w, 22, 12, 45);
+    expect([pictures(w, TEACHERS).length, reads(t)]).toEqual([before, asked]);
   }, 60_000);
 
   it("says what the teachers have to do with the first of several pieces, and asks about an exercise nobody did once", async () => {

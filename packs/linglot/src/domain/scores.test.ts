@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
 import { k12Level, ScoreStore, type Score } from "./scores.js";
+import { WeekStore } from "./weeks.js";
 
 describe("k12Level (BS-1 §10)", () => {
   it("every boundary of a paper of 20 questions", () => {
@@ -74,6 +75,18 @@ describe("ScoreStore", () => {
     scores.record(k12({ correct: 20, source: "screenshot" }));
     expect(scores.forWeek("B2.2", "2026-W52")[0]).toMatchObject({ level: "Hoàn thành", source: "gv", reviewedBy: "gv-lan" });
     expect(t.emitted).toHaveLength(3);
+  });
+
+  it("a result of homework that is no longer on the plan counts only while there is none for homework of that kind that is", () => {
+    const weeks = new WeekStore({ db: t.db, clock: t.clock, emit: () => {} });
+    const due = { classId: "B2.2", isoWeek: "2026-W52", kind: "workbook" as const, dueAt: new Date("2026-12-24T16:59:00Z") };
+    const mark = (assignmentId: string, value: number): void => scores.record({ classId: "B2.2", isoWeek: "2026-W52", studentId: "st-minh", kind: "workbook", assignmentId, value, source: "gv" });
+    const old = weeks.addAssignment({ ...due, title: "Workbook 12" });
+    mark(old, 8);
+    weeks.replaceAssignments("B2.2", "2026-W52", [], "test");
+    expect(scores.forWeek("B2.2", "2026-W52").map((s) => s.value)).toEqual([8]);
+    mark(weeks.addAssignment({ ...due, title: "Workbook 12" }), 9);
+    expect(scores.forWeek("B2.2", "2026-W52").map((s) => s.value)).toEqual([9]);
   });
 
   it("keeps numbers as numbers and one row per kind", () => {

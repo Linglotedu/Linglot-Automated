@@ -57,6 +57,13 @@ export class People {
     return this.directory.rolesOf(zaloId).some((r) => STAFF_EVERYWHERE.has(r.role)) || this.inTeacherGroup(zaloId, classId);
   }
 
+  /** One of the management who does not teach the class: in a student's own group that may be the parent. */
+  onlyManages(zaloId: string, classId: string): boolean {
+    const c = this.classes.get(classId);
+    const teaches = c?.gvId === zaloId || c?.ta === zaloId || this.directory.hasRole(zaloId, "gv", classId) || this.directory.hasRole(zaloId, "ta", classId);
+    return !teaches && this.directory.rolesOf(zaloId).some((r) => r.role === "bql" || r.role === "admin");
+  }
+
   /** In the class's confirmed teacher group, and not known as family. */
   inTeacherGroup(zaloId: string, classId: string): boolean {
     const groups = this.directory.groupsOfClass(classId).filter((g) => g.active && g.confirmed && g.kind === "teachers");

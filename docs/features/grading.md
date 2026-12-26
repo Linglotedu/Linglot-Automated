@@ -43,7 +43,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 - “Cho xem lại bài của Minh”: đúng bản đã chấm. “Chấm lại”, “đọc lại bài”: Vinh đọc lại ảnh, vài phút sau bản mới vào nhóm giáo viên, điểm có thể khác. Bài đã trả cho em thì không chấm lại nữa, chỉ sửa từng câu.
 - AI lỗi khi thầy cô gửi ảnh vào nhóm riêng: coi mọi bài đang chờ của em là đã chuyển.
 
-**Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 10 trang): trả ngay ở nơi được nhờ, không ghi điểm, chạy cả khi ở nháp. Thiếu đề hay đáp án thì dùng Workbook, Student's Book đang giữ, và khi biết là trang nào thì đọc lại ảnh kỹ như bài nộp; không có thì tự giải và nói rõ, hoặc hỏi. Bài nào để trống cả thì không tính và nói rõ.
+**Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 10 trang): trả ngay ở nơi được nhờ, không ghi điểm, chạy cả khi ở nháp. Bài lấy từ nhóm riêng của em thì Vinh nói rõ bài đó gửi lúc nào. Thiếu đề hay đáp án thì dùng Workbook, Student's Book đang giữ, và khi biết là trang nào thì đọc lại ảnh kỹ như bài nộp; không có thì tự giải và nói rõ, hoặc hỏi. Bài nào để trống cả thì không tính và nói rõ.
 
 **Bộ chấm thử**: `node apps/bot/dist/main.js grading-eval --folder <thư mục>`; mỗi trang một thư mục gồm ảnh sạch và `truth.json` (`level`, `page`, `items`: `exercise`, `item`, `answers`, `verdict`).
 

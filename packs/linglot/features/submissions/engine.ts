@@ -239,9 +239,9 @@ type Said = { msgId: string; senderId: string; at: Date; words: string; files: b
 const saidBy = new WeakMap<LinglotServices, Map<string, Said[]>>();
 const saidIn = (ctx: Ctx, threadId: string): Said[] => saidBy.get(ctx.pack)?.get(threadId) ?? [];
 
-function remember(ctx: Ctx, e: IncomingEvent): void {
+function remember(ctx: Ctx, e: IncomingEvent, given = false): void {
   const g = ctx.directory.group(e.threadId);
-  if (g?.classId === undefined || isStaff(ctx, e.senderId, g.classId)) return;
+  if (g?.classId === undefined || (!given && isStaff(ctx, e.senderId, g.classId))) return;
   const threads = saidBy.get(ctx.pack) ?? new Map<string, Said[]>();
   saidBy.set(ctx.pack, threads);
   const recent = saidIn(ctx, e.threadId).filter((s) => s.msgId !== e.msgId && e.at.getTime() - s.at.getTime() < WORDS_KEPT_MS);
@@ -290,11 +290,12 @@ function openBurst(ctx: Ctx, r: Omit<BurstRow, "state" | "outcome">): void {
  * reading (photos within `burstMinutes` of the last one are one submission, unless a caption names another kind), with 👍 on the
  * first message where the family may see it. Once the burst has been quiet the tick looks at all of it together and files each
  * page under its own assignment. Every mode but off records; in shadow the reaction is a draft. `later`: read again days after (`readBack`), so not liked.
+ * `given`: the student whose work the management put into their group (`work.given`); what it is gets looked at unless its words say so.
  */
-export function onMedia(ctx: Ctx, e: IncomingEvent, later = false): void {
+export function onMedia(ctx: Ctx, e: IncomingEvent, o: { later?: boolean; given?: Child } = {}): void {
   if (modeOf(ctx) === "off") return;
-  remember(ctx, e);
-  const src = sourceOf(ctx, e);
+  remember(ctx, e, o.given !== undefined);
+  const src = o.given === undefined ? sourceOf(ctx, e) : { ...o.given, react: true, mayWrite: true };
   if (!src) return;
   const cls = ctx.pack.classes.get(src.classId);
   if (cls?.status !== "active") return;
@@ -332,13 +333,13 @@ export function onMedia(ctx: Ctx, e: IncomingEvent, later = false): void {
     classifiedBy: "rule",
     confidence: g.confidence,
   });
-  const settled = g.kindNamed ? namesOne && g.assignment !== undefined : words === "" && (atts.every(isLink) || (g.confidence >= set.minConfidence && g.mayBeScreen !== true));
+  const settled = g.kindNamed ? namesOne && g.assignment !== undefined : words === "" && o.given === undefined && (atts.every(isLink) || (g.confidence >= set.minConfidence && g.mayBeScreen !== true));
   openBurst(ctx, {
     submission_id: sub.id, student_id: src.studentId, class_id: src.classId, thread_id: e.threadId, first_msg_id: e.msgId,
     kind: g.kind ?? null, kind_named: g.kindNamed ? 1 : 0, needs_vision: settled ? 0 : 1, may_write: src.mayWrite ? 1 : 0, last_at: e.at.toISOString(),
   });
   keepMedia(ctx, e.msgId, sub.id, atts, e.at.toISOString());
-  if (src.react && !later) ctx.react(e.ref, "👍", { idempotencyKey: `${FEATURE_ID}:react:${src.classId}:${e.msgId}` });
+  if (src.react && o.later !== true) ctx.react(e.ref, "👍", { idempotencyKey: `${FEATURE_ID}:react:${src.classId}:${e.msgId}` });
 }
 
 const keepMedia = (ctx: Ctx, msgId: string, submissionId: string, atts: AttachmentRef[], at: string): void =>
@@ -682,6 +683,23 @@ export async function tick(ctx: Ctx): Promise<void> {
   ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'done', outcome = 'interrupted' WHERE state = 'reading'").run();
   await finishQuiet(ctx);
   await readBack(ctx);
+  placeAgain(ctx);
+}
+
+/**
+ * Homework taken out of the plan leaves its work without a place. Set again later, it is new homework, and what he had seen to be of that kind
+ * goes to it; homework that stood beside it all along gets none of it, and with two of the kind in the week nobody can say which.
+ */
+function placeAgain(ctx: Ctx): void {
+  const found = ctx.db
+    .prepare(
+      `SELECT s.id, s.iso_week AS isoWeek, s.classified_by AS classifiedBy, s.confidence, MIN(a.id) AS assignmentId FROM p_linglot_submissions s
+       JOIN f_submissions_bursts b ON b.submission_id = s.id AND b.state = 'done' AND b.outcome IN ('ai', 'rule')
+       JOIN p_linglot_assignments a ON a.class_id = s.class_id AND a.iso_week = s.iso_week AND a.kind = b.kind
+       WHERE s.assignment_id IS NULL GROUP BY s.id HAVING COUNT(*) = 1 AND MIN(a.created_at) > s.received_at`,
+    )
+    .all() as { id: string; isoWeek: string; classifiedBy: "rule" | "ai"; confidence: number; assignmentId: string }[];
+  for (const { id, ...place } of found) ctx.pack.submissions.reclassify(id, place);
 }
 
 /** The photos of a student that have been quiet for `burstMinutes` are finished, oldest first; `threadId`: only those of one group. */
@@ -744,7 +762,7 @@ async function readBack(ctx: Ctx): Promise<void> {
       // As they came: photos close together are looked at together, with the words said around them.
       const gap = settingsOf(ctx, g.classId).burstMinutes * MIN;
       for (const [i, e] of sent.entries()) {
-        if (filesOf(e).length > 0) onMedia(ctx, e, true);
+        if (filesOf(e).length > 0) onMedia(ctx, e, { later: true });
         else remember(ctx, e);
         const next = sent[i + 1];
         if (next === undefined || next.at.getTime() - e.at.getTime() > gap) await finishQuiet(ctx, g.threadId);

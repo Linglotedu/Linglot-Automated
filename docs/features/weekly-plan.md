@@ -21,6 +21,7 @@ Quy định: BS-1 §11, §14.
 - Không được ghi vào tab KẾ HOẠCH thì chép vào tab riêng đó.
 - Câu hỏi về file gộp một tin, mỗi điều một lần, không gửi từ 22:30 đến 07:00.
 - Không mở được file 6 lần liền thì báo ban quản lý và theo kế hoạch đọc lần trước.
+- Lớp đổi sang file khác: bài tập giữ nguyên đến khi đọc được file mới. Tuần có trong cả hai file thì bài đã nộp và điểm vẫn ở đúng bài tập đó.
 - Ở "nháp": việc ghi file và tin nhắn chỉ là bản nháp.
 
 ## Cài đặt

@@ -495,6 +495,24 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(t.ai.calls.find((c) => isHereRead(c.input))?.input.images).toEqual([older]);
   }, 60_000);
 
+  it("told to mark a child's work, counts what the management put into the child's own group, and says which piece he looked at", async () => {
+    const m = await start(["B", "goed", "True", "saw", "x"]);
+    const { t } = m;
+    const MOTHER = "bql-me-minh";
+    t.bot.services.directory.grantRole(MOTHER, "bql");
+    t.ai.reply(isPick, { choice: "1", confidence: 0.9 });
+    await twoPieces(m);
+    for (const n of [1, 2]) {
+      t.channel.addMedia(`me-${n}`, await pagePhoto(80 + n), "image/jpeg");
+      t.channel.wrote({ threadId: MINH.group, threadKind: "group", senderId: MOTHER, msgId: `me-${n}`, at: new Date(t.clock.now().getTime() - 3_600_000), attachments: [photo(`me-${n}`)] });
+    }
+    t.ai.reply(hears(/bai cua minh/), calls("grading.here", { student: "Minh", classId: CLASS, sentByFamily: true }));
+    await t.say(STAFF_GROUP, GV, "Vinh chấm bài của Minh đi");
+    await t.flush();
+    expect(t.channel.downloads.map((d) => d.refId)).toEqual(expect.arrayContaining(["me-1", "me-2"]));
+    expect(pictures(m, STAFF_GROUP)).toMatchObject([{ text: expect.stringContaining("Bài gửi lúc 09:00 22/12 em chấm xong rồi ạ: 7,5 điểm") as string }]);
+  }, 60_000);
+
   it("speaks to the student as the teacher, names the book's pages and gives them back in its order", async () => {
     const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
     w = m;

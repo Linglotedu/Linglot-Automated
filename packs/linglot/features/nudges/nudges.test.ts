@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, Families, NO_END, SessionCalendar, StudentStore, SubmissionStore, WeekStore, type AssignmentKind, type LinglotEvents } from "../../src/index.js";
+import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
 import { lastDayOf } from "./actions.js";
 import { nudgesMigrations } from "./migrations.js";
 
@@ -34,13 +35,13 @@ const PLAN: [AssignmentKind, number][] = [["notebook", 22], ["shadowing", 23], [
 const TITLES: Partial<Record<AssignmentKind, string>> = { notebook: "Vở ghi", summary: "Letter", supplementary: "Bài bổ trợ" };
 
 /** `known`: when the class came to him; Monday morning, so he saw its whole week. */
-async function start(o: { mode?: Mode; at: Date; known?: Date; joined?: Partial<Record<Kid, Date>>; plan?: [AssignmentKind, number][]; modes?: Record<string, Mode> }): Promise<World> {
-  tb = await createTestBot({ pack: createLinglotPack(), start: o.at, modes: { [FEATURE]: o.mode ?? "auto", submissions: "auto", ...o.modes }, heartbeatMs: 3_600_000 });
+async function start(o: { mode?: Mode; at: Date; known?: Date; joined?: Partial<Record<Kid, Date>>; plan?: [AssignmentKind, number][]; modes?: Record<string, Mode>; /** The statistics tab of the class's file. */ stats?: string[][] }): Promise<World> {
+  tb = await createTestBot({ pack: createLinglotPack(o.stats === undefined ? {} : { sheets: new FakeSheets({ s: { "THỐNG KÊ BÀI TẬP": o.stats } }) }), start: o.at, modes: { [FEATURE]: o.mode ?? "auto", submissions: "auto", ...o.modes }, heartbeatMs: 3_600_000 });
   const t = tb;
   const db = t.bot.services.db;
   const d = t.bot.services.directory;
   const emit = (): void => {};
-  new ClassStore({ db, clock: t.clock, directory: d, emit }).upsert(CLASS, { gvId: GV, startDate: "2026-09-07" }, "test");
+  new ClassStore({ db, clock: t.clock, directory: d, emit }).upsert(CLASS, { gvId: GV, startDate: "2026-09-07", ...(o.stats === undefined ? {} : { sheetId: "s" }) }, "test");
   d.grantRole(GV, "gv", { classId: CLASS });
   const names = ["Phạm Minh Hiền", "Lê An", "Trần Thu Hà", "Đỗ Đức Minh"];
   const [hien, an, ha, minh] = new StudentStore(db, { now: () => o.known ?? vnDate(2026, 12, 21, 8, 0) }).addMany(CLASS, names.map((name, i) => ({ name, row: i + 1 }))).map((s) => s.id) as [string, string, string, string];
@@ -141,6 +142,21 @@ describe("nudges: the week", () => {
     expect(textsTo(t, PG.minh)).toEqual([]);
     expect(textsTo(t, MG)).toEqual([]);
   }, 240_000);
+
+  it("asks for nothing the teachers wrote in the class's file as handed in or marked, though none of it reached him", async () => {
+    const { t } = await start({
+      at: vnDate(2026, 12, 27, 7, 50),
+      plan: [["notebook", 22], ["shadowing", 23], ["workbook", 24], ["k12", 25]],
+      stats: [
+        ["Họ Tên", "Tuần 16 (21/12 - 27/12)"], ["", "Workbook", "Shadowing", "K12", "Vở ghi"],
+        ["Phạm Minh Hiền", "8.5", "Đã nộp", "Đã nộp", "Đã nộp"], ["Lê An", "Đã nộp", "", "Chưa làm", ""],
+      ],
+    });
+    await until(t, 27, 9, 0);
+    expect(textsTo(t, PG.hien)).toEqual([]);
+    expect(textsTo(t, PG.an)).toEqual([expect.stringContaining("em còn thiếu vở ghi, Shadowing và TAK12.")]);
+    expect(textsTo(t, PG.ha)).toEqual([expect.stringContaining("em còn thiếu vở ghi, Shadowing, Workbook và TAK12.")]);
+  }, 120_000);
 
   it("a child excused for a good reason hears nothing until Saturday 19:30, then what is still missing", async () => {
     const { t, ids } = await start({ at: vnDate(2026, 12, 26, 18, 0) });

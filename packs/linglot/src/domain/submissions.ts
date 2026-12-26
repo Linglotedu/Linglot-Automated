@@ -31,6 +31,10 @@ export type Submission = {
   onTimeBy?: string;
 };
 
+const TOLD = "mark:";
+/** Handed in by a teacher's word only (in a chat, in the class's file): nothing of it reached him, and nobody said when. */
+export const isToldOnly = (s: Pick<Submission, "sourceMsgId">): boolean => s.sourceMsgId.startsWith(TOLD);
+
 /** The times that close a week (Vietnam time): homework is late after `saturdayDeadline`, and counts as not done from Sunday `weekClosesAt`. */
 export type WeekTimes = { saturdayDeadline: string; weekClosesAt: string };
 
@@ -271,7 +275,7 @@ export class SubmissionStore {
         ...(m.assignmentId === undefined ? {} : { assignmentId: m.assignmentId }),
         mediaIds: [],
         receivedAt: this.clock.now(),
-        sourceMsgId: `mark:${m.classId}:${m.isoWeek}:${m.studentId}:${m.assignmentId ?? ""}`,
+        sourceMsgId: `${TOLD}${m.classId}:${m.isoWeek}:${m.studentId}:${m.assignmentId ?? ""}`,
         classifiedBy: "person",
         confidence: 1,
       });

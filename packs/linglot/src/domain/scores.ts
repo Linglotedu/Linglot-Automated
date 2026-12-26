@@ -128,9 +128,12 @@ export class ScoreStore {
     });
   }
 
-  /** The scores of a class's week, by student then kind. */
+  /** The scores of a class's week, by student then kind. One of homework that is no longer on the plan counts only while there is none of homework of that kind that is. */
   forWeek(classId: string, isoWeek: string): Score[] {
-    const rows = this.db.prepare("SELECT * FROM p_linglot_scores WHERE class_id = ? AND iso_week = ? ORDER BY student_id, kind, assignment_id").all(classId, isoWeek) as ScoreRow[];
-    return rows.map(toScore);
+    const rows = this.db
+      .prepare("SELECT s.*, a.id AS planned FROM p_linglot_scores s LEFT JOIN p_linglot_assignments a ON a.id = s.assignment_id WHERE s.class_id = ? AND s.iso_week = ? ORDER BY s.student_id, s.kind, s.assignment_id")
+      .all(classId, isoWeek) as (ScoreRow & { planned: string | null })[];
+    const replaced = (r: (typeof rows)[number]): boolean => r.assignment_id !== "" && r.planned === null && rows.some((x) => x.planned !== null && x.student_id === r.student_id && x.kind === r.kind);
+    return rows.filter((r) => !replaced(r)).map(toScore);
   }
 }

@@ -7,7 +7,7 @@ import { parsePlanTab, statsHeaderProblems, type PlanWeek } from "../../src/shee
 import { tellTeachers } from "../../src/teachers.js";
 import { calledOff, copyNextWeek, copyWindow, render } from "./copy.js";
 import { atTime, copyKey, FEATURE_ID, ledgerOf, modeOf, PLAN_TAB, settingsOf, thisMonday, type Ctx } from "./engine.js";
-import { follow, hashOf } from "./follow.js";
+import { dropOldWeeks, follow, hashOf } from "./follow.js";
 import { readPictures } from "./posted.js";
 
 /** The statistics tab goes by one of these names. */
@@ -125,6 +125,7 @@ async function readClass(ctx: Ctx, cls: ClassRecord, s: Seen): Promise<void> {
   }
 
   for (const w of weeks) if (w.monday >= thisMonday(now)) await follow(ctx, cls, w, weeks);
+  dropOldWeeks(ctx, cls.id);
   await copyNextWeek(ctx, cls, weeks, people.weeks.at(-1)?.col);
 }
 

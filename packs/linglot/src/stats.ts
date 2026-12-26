@@ -6,6 +6,7 @@ import { msgOf } from "./common.js";
 import { addDays } from "./domain/calendar.js";
 import type { ClassRecord } from "./domain/classes.js";
 import { buildTable, isStatKind, STAT_NAMES, type FileWeek, type StatKind, type StatsTable } from "./domain/stats-table.js";
+import { missingFor } from "./domain/submissions.js";
 import { mondayOfIsoWeek } from "./domain/weeks.js";
 import { resolveName } from "./matching.js";
 import { renderTable } from "./media/table-image.js";
@@ -21,16 +22,25 @@ export const ddmmOf = (date: string): string => `${date.slice(8, 10)}/${date.sli
 export const spanOf = (week: string): { from: string; to: string } => ({ from: ddmmOf(mondayOfIsoWeek(week)), to: ddmmOf(addDays(mondayOfIsoWeek(week), 6)) });
 const depsOf = (ctx: Ctx, classId: string): StatsTabDeps => ({ sheets: ctx.pack.sheets, roster: ctx.pack.students.list(classId), now: ctx.clock.now() });
 
-/** The week's table of a class, with what people wrote in its file. A file that cannot be read now is left out, and the log says so. */
-export async function loadTable(ctx: Ctx, classId: string, week: string, o: { final: boolean; kinds: Partial<Record<StatKind, boolean>>; staffOnly?: boolean }): Promise<StatsTable | undefined> {
+/** Reads what people wrote about a week in the class's file; from then on their marks, and what they say is handed in, count as theirs. Undefined when it cannot be read now, and the log says so. */
+export async function readStats(ctx: Ctx, classId: string, week: string): Promise<FileWeek | undefined> {
   const planned = ctx.pack.weeks.assignments(classId, week).map((a) => a.kind).filter(isStatKind);
   let file: FileWeek | undefined;
   try {
     file = await statsTab.read(depsOf(ctx, classId), classId, week, planned);
   } catch (err) {
-    ctx.log.warn({ classId, week, err: msgOf(err) }, "the class's statistics tab could not be read; the table is made without it");
+    ctx.log.warn({ classId, week, err: msgOf(err) }, "the class's statistics tab could not be read");
   }
-  if (file) keepMarks(ctx, classId, week, file);
+  if (file) {
+    keepMarks(ctx, classId, week, file);
+    keepHandedIn(ctx, classId, week, file);
+  }
+  return file;
+}
+
+/** The week's table of a class, with what people wrote in its file; without it when it cannot be read now. */
+export async function loadTable(ctx: Ctx, classId: string, week: string, o: { final: boolean; kinds: Partial<Record<StatKind, boolean>>; staffOnly?: boolean }): Promise<StatsTable | undefined> {
+  const file = await readStats(ctx, classId, week);
   return buildTable(ctx.pack, classId, week, ctx.clock.now(), { ...o, file });
 }
 
@@ -58,6 +68,15 @@ function keepMarks(ctx: Ctx, classId: string, week: string, file: FileWeek): voi
         ...(w.value === undefined ? {} : { value: w.value }), ...(level === undefined ? {} : { level }), ...(w.k12 ?? {}),
         ...(w.lacks === undefined ? {} : { remark: `thiếu ${w.lacks} bài` }),
       });
+    }
+  }
+}
+
+/** Work a teacher wrote there as handed in is handed in, though it never reached Vinh: nobody is asked for it any more. When it came, the file does not say. */
+function keepHandedIn(ctx: Ctx, classId: string, week: string, file: FileWeek): void {
+  for (const m of missingFor(ctx.pack, classId, week, ctx.clock.now(), { upcoming: true })) {
+    for (const { assignment: a } of [...m.items, ...m.claimed]) {
+      if (isStatKind(a.kind) && file.cells.get(m.studentId)?.[a.kind]?.state === "done") ctx.pack.submissions.mark({ studentId: m.studentId, classId, isoWeek: week, assignmentId: a.id, onTime: true, by: FROM_FILE });
     }
   }
 }

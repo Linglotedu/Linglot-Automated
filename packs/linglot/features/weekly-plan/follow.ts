@@ -17,8 +17,11 @@ export type FollowedDay = { date: string; text: string; lessons: PlannedLesson[]
 
 type Row = { hash: string; days_json: string; pending: string | null };
 
+/** The hash of a week read from the class's old file: it counts as never read. */
+const OLD_FILE = "";
+
 const rowOf = (ctx: Ctx, classId: string, monday: string): Row | undefined =>
-  ctx.db.prepare("SELECT hash, days_json, pending FROM f_weekly_plan_file WHERE class_id = ? AND monday = ?").get(classId, monday) as Row | undefined;
+  ctx.db.prepare("SELECT hash, days_json, pending FROM f_weekly_plan_file WHERE class_id = ? AND monday = ? AND hash <> ?").get(classId, monday, OLD_FILE) as Row | undefined;
 
 /** The days of a class's week as Vinh follows them now; undefined when its plan was never read. */
 export function followed(ctx: Ctx, classId: string, monday: string): FollowedDay[] | undefined {
@@ -265,21 +268,29 @@ export async function follow(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: 
   save({ hash, days: JSON.stringify(next), pending: null });
 }
 
-/** The class has another file: what the old one planned from now on counts no more, neither its lessons nor its homework. */
+/**
+ * The class has another file: what the old one planned from now on counts no more. Its lessons go at once; its homework when the new file is
+ * read (`follow`, `dropOldWeeks`), so what was handed in and marked for a week both files have stays on that week's homework.
+ */
 export function dropFile(ctx: Ctx, classId: string): void {
   const now = ctx.clock.now();
   const today = vnDay(now);
   const last = ctx.pack.calendar.plannedDays(classId, today).at(-1);
-  const weeks = ctx.db.prepare("SELECT monday FROM f_weekly_plan_file WHERE class_id = ? AND monday >= ?").all(classId, thisMonday(now)) as { monday: string }[];
-  for (const { monday } of weeks) {
-    ctx.pack.weeks.replaceAssignments(classId, isoWeekOf(monday), [], FEATURE_ID);
-    ctx.pack.weeks.upsert(classId, isoWeekOf(monday), { planText: "" }, FEATURE_ID);
-  }
-  ctx.db.prepare("DELETE FROM f_weekly_plan_file WHERE class_id = ? AND monday >= ?").run(classId, thisMonday(now));
+  ctx.db.prepare("UPDATE f_weekly_plan_file SET hash = ?, days_json = '[]', pending = NULL WHERE class_id = ? AND monday >= ?").run(OLD_FILE, classId, thisMonday(now));
   ctx.pack.sheetProblems.dropUnsaid(classId);
   if (last === undefined) return;
   ctx.pack.calendar.dropPlan(classId, today);
   ctx.pack.calendar.generate(classId, today, Math.round((Date.parse(last) - Date.parse(today)) / 86_400_000) + 1);
+}
+
+/** The class's new file has been read: weeks that only the old one had have no homework any more. A week that is over by then keeps it. */
+export function dropOldWeeks(ctx: Ctx, classId: string): void {
+  const weeks = ctx.db.prepare("SELECT monday FROM f_weekly_plan_file WHERE class_id = ? AND hash = ? AND monday >= ?").all(classId, OLD_FILE, thisMonday(ctx.clock.now())) as { monday: string }[];
+  for (const { monday } of weeks) {
+    ctx.pack.weeks.replaceAssignments(classId, isoWeekOf(monday), [], FEATURE_ID);
+    ctx.pack.weeks.upsert(classId, isoWeekOf(monday), { planText: "" }, FEATURE_ID);
+  }
+  ctx.db.prepare("DELETE FROM f_weekly_plan_file WHERE class_id = ? AND hash = ?").run(classId, OLD_FILE);
 }
 
 const lastCycle = (ctx: Ctx, classId: string): number => {

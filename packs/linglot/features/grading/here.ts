@@ -17,7 +17,7 @@ import { recognizeGroup } from "../../src/recognition.js";
 import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
 import { answersOf, answersPageSchema, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, markedAlready, modeOf, readClosely, readWhole, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
 import { maySee, repliedTo } from "./corrections.js";
-import { markedData, noteReturned, passedKey, toTeachers } from "./flow.js";
+import { handsIn, markedData, noteReturned, passedKey, toTeachers } from "./flow.js";
 import { judged, judgeNew } from "./judge.js";
 import { checkWrong } from "./check.js";
 import type { GradingSettings } from "./settings.js";
@@ -301,19 +301,21 @@ type Request = { classId: string | undefined; named: boolean; group: string; sho
 
 async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, named, group, shown, sentAt, said }: Request): Promise<ActionResult> {
   const { pages, read } = inBookOrder(await readUpright(ctx, sent));
+  // Taken from the child's group, the piece is named by its time: whoever asks may have meant another one.
+  const piece: Bi = sentAt === "" ? { vi: "Bài này", en: "this work" } : { vi: `Bài gửi lúc ${sentAt}`, en: `the work sent at ${sentAt}` };
   const first = read.map((r) => answersOf(r));
   read.forEach((r, i) => {
     if (r.unreadable === true && r.exercises.length === 0) problems.push({ vi: `trang ${i + 1} mờ hoặc tối quá, {{me}} không đọc được`, en: `page ${i + 1} is too blurred or dark to read` });
   });
   if (first.every((a) => a.length === 0) && read.some((r) => r.writing === true)) {
     return no(
-      { vi: "Đây là bài viết ạ. Bài viết và tóm tắt thầy cô chấm trên web, {{me}} chỉ chấm phần bài tập có đáp án đúng sai.", en: "This is a piece of writing. Teachers mark writing and summaries on the web; I only mark exercises with right and wrong answers." },
+      { vi: `${piece.vi} là bài viết ạ. Bài viết và tóm tắt thầy cô chấm trên web, {{me}} chỉ chấm phần bài tập có đáp án đúng sai.`, en: `I looked at ${piece.en}: it is a piece of writing. Teachers mark writing and summaries on the web; I only mark exercises with right and wrong answers.` },
       "bài viết và tóm tắt do thầy cô chấm trên web, theo quy định của cô Hà",
     );
   }
   if (first.every((a) => a.length === 0)) {
     const why = problems.length > 0 ? ending(joined(problems)) : { vi: "", en: "" };
-    return no({ vi: `{{Me}} không thấy câu nào để chấm trong bài này ạ. ${why.vi}`.trim(), en: `I found no question to mark on these pages. ${why.en}`.trim() }, "không thấy câu nào để chấm", "ảnh rõ bài đã làm");
+    return no({ vi: `${piece.vi} {{me}} không thấy câu nào để chấm ạ. ${why.vi}`.trim(), en: `I found no question to mark in ${piece.en}. ${why.en}`.trim() }, "không thấy câu nào để chấm", "ảnh rõ bài đã làm");
   }
   const written = begunIn(first).answers.map((a) => a.length > 0);
   const stored = read.map((r, i) => (written[i] === true ? storedKey(ctx, r, first[i] ?? [], classId) : undefined));
@@ -332,7 +334,7 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
   const { begun, answers } = begunIn(seen, known);
   if (answers.every((a) => a.length === 0)) {
     return {
-      ...biMessage({ vi: "Bài này còn trống ạ, {{me}} chưa thấy câu trả lời nào của học sinh nên chưa chấm được. {{You}} cần thì {{me}} giải luôn cho.", en: "This exercise is still blank: I see no student's answer, so there is nothing to mark. I can solve it if you like." }),
+      ...biMessage({ vi: `${piece.vi} còn trống ạ, {{me}} chưa thấy câu trả lời nào của học sinh nên chưa chấm được. {{You}} cần thì {{me}} giải luôn cho.`, en: `I looked at ${piece.en}: it is still blank, I see no student's answer, so there is nothing to mark. I can solve it if you like.` }),
       data: { ok: false, blank: true },
     };
   }
@@ -393,20 +395,20 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
   const unanswered = keyed.flatMap((k) => k.items.filter((i) => i.lacks === "question"));
   if (unanswered.length > all.graded && book.length === 0 && booksFor(ctx, classId).length > 0) {
     return no(
-      { vi: "{{Me}} xem bài rồi nhưng chưa chấm được ạ: ảnh chỉ có câu trả lời, mà {{me}} chưa rõ bài này trang mấy trong sách. {{You}} cho {{me}} số trang, {{me}} mở sách chấm luôn.", en: "I looked at the work but cannot mark it: it has only the answers, and I do not know which page of the book it is. Tell me the page and I open the book and mark it." },
+      { vi: `${piece.vi} {{me}} xem rồi nhưng chưa chấm được ạ: ảnh chỉ có câu trả lời, mà {{me}} chưa rõ bài này trang mấy trong sách. {{You}} cho {{me}} số trang, {{me}} mở sách chấm luôn.`, en: `I looked at ${piece.en} but cannot mark it: it has only the answers, and I do not know which page of the book it is. Tell me the page and I open the book and mark it.` },
       "bài chỉ có câu trả lời, chưa rõ trang mấy trong sách", "số trang trong sách (gọi lại với which: “trang …”)", { vi: "số trang của bài trong sách", en: "the page of the book it is from" },
     );
   }
   if (unanswered.length > all.graded) {
     return no(
-      { vi: "{{Me}} xem bài rồi nhưng chưa chấm được ạ: ảnh chỉ có câu trả lời, không có đề. {{You}} gửi {{me}} ảnh trang sách có đề, {{me}} chấm luôn.", en: "I looked at the work but cannot mark it: it has only the answers, not the questions. Send me a photo of the book page with the questions and I will mark it." },
+      { vi: `${piece.vi} {{me}} xem rồi nhưng chưa chấm được ạ: ảnh chỉ có câu trả lời, không có đề. {{You}} gửi {{me}} ảnh trang sách có đề, {{me}} chấm luôn.`, en: `I looked at ${piece.en} but cannot mark it: it has only the answers, not the questions. Send me a photo of the book page with the questions and I will mark it.` },
       "bài chỉ có câu trả lời, không có đề", "ảnh trang sách có đề của bài này", { vi: "ảnh trang sách có đề", en: "a photo of the book page with the questions" },
     );
   }
   if (all.graded === 0 && named) {
     const missing = lacksLine(keyed.flatMap((k) => k.items));
     return no(
-      { vi: `{{Me}} xem bài rồi nhưng chưa chấm được câu nào ạ${missing.vi === "" ? ", {{me}} không chắc đáp án" : `: ảnh không có ${missing.vi}`}.`, en: `I looked at the work but could settle none of it${missing.en === "" ? ": I am not sure of the answers" : `: the pictures do not have ${missing.en}`}.` },
+      { vi: `${piece.vi} {{me}} xem rồi nhưng chưa chấm được câu nào ạ${missing.vi === "" ? ", {{me}} không chắc đáp án" : `: ảnh không có ${missing.vi}`}.`, en: `I looked at ${piece.en} but could settle none of it${missing.en === "" ? ": I am not sure of the answers" : `: the pictures do not have ${missing.en}`}.` },
       "không chấm được câu nào", missing.vi === "" ? "đáp án" : missing.vi, missing.vi === "" ? { vi: "đáp án", en: "the answers" } : missing,
     );
   }
@@ -420,7 +422,7 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
   const blurred = read.flatMap((r, i) => (r.unreadable === true && r.exercises.length === 0 ? [i + 1] : [])).join(", ");
   const data = hereData(marked, keyed.flatMap((k) => k.items.filter((i) => i.unsure === true)), total, problems);
   return {
-    ...biMessage(ctx.templates.both("here", data)),
+    ...biMessage(ctx.templates.both("here", { ...data, who: sentAt === "" ? { vi: "{{Me}}", en: "I" } : { vi: `${piece.vi} {{me}}`, en: `The work sent at ${sentAt}: I` } })),
     data: { ok: true, ...(total.score !== undefined ? { score: total.score } : {}), right: total.right, counted: total.graded, noKey: marked.some((m) => m.key.own), ...(data.hasBook === true ? { answersPrintedIn: data.bookTitles } : {}), recorded: false },
     images,
     forFamily: { text: ctx.templates.both("here-family", { ...data, comment, hasComment: data.hasScore === true && comment.vi !== "", hasBlurred: blurred !== "", blurred }), note: ctx.templates.both("here-note", { ...data, group, sentAt }) },
@@ -661,13 +663,15 @@ type Piece = { refs: AttachmentRef[]; at: Date; words: string };
 /** The pieces of work the family sent in the student's private group, newest first, read from Zalo itself: they may have come before Vinh knew the group. */
 async function worksIn(ctx: Ctx, groupId: string): Promise<Piece[]> {
   const classId = ctx.directory.group(groupId)?.classId;
+  const child = ctx.pack.families.childOf(groupId);
+  const theirs = (e: IncomingEvent): boolean => classId === undefined || !isStaff(ctx, e.senderId, classId) || (child !== undefined && handsIn(ctx, e, child));
   const since = ctx.clock.now().getTime() - WORK_BACK_MS;
   const sent: IncomingEvent[] = [];
   let next: { before: string; old: boolean } | undefined;
   for (let i = 0; i < HISTORY_PAGES; i++) {
     if (!ctx.pack.channel.oldMessages) throw new Error("this channel cannot read earlier messages");
     const page = await ctx.pack.channel.oldMessages(groupId, next);
-    sent.push(...page.messages.filter((e) => e.fromSelf !== true && e.at.getTime() >= since && !(classId !== undefined && isStaff(ctx, e.senderId, classId))));
+    sent.push(...page.messages.filter((e) => e.fromSelf !== true && e.at.getTime() >= since && theirs(e)));
     next = page.next;
     if (next === undefined || page.messages.some((e) => e.at.getTime() < since)) break;
   }
@@ -713,7 +717,7 @@ function askTeachers(ctx: Ctx, r: ActionCtx["requester"], out: ActionResult, stu
   const sent = ctx.send({ threadId: to.groupId, threadKind: "group", ...biText(text) }, { idempotencyKey: `${FEATURE_ID}:here-ask:${home.id}:${sentAt}`, priority: 1, asked: true });
   if (sent.dropped || sent.refused !== undefined || sent.held === true) return out;
   return {
-    ...biMessage({ vi: `{{Me}} chưa chấm được bài của ${student} ạ, còn thiếu ${what.vi}. {{Me}} hỏi thầy cô trong nhóm “${name}” rồi.`, en: `I cannot mark ${student}'s work yet: I need ${what.en}. I have asked the teachers in “${name}”.` }),
+    ...biMessage({ vi: `{{Me}} chưa chấm được bài ${student} gửi lúc ${sentAt} ạ, còn thiếu ${what.vi}. {{Me}} hỏi thầy cô trong nhóm “${name}” rồi.`, en: `I cannot mark ${student}'s work sent at ${sentAt} yet: I need ${what.en}. I have asked the teachers in “${name}”.` }),
     data: out.data,
   };
 }
@@ -784,7 +788,7 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
     if (before !== undefined && r.kind === "person" && maySee(ctx, r.zaloId, before.classId)) return await showMarked(ctx, r, before);
     const family = place !== null && FAMILY_KINDS.has(place.kind);
     const out = remember(ctx, r, await mark(ctx, pages, problems, { classId: a.classId ?? place?.classId, named: a.student !== undefined, group: family ? place.name : "", shown: book, sentAt, said: `${a.which ?? ""}. ${words}` }), { student: a.student, classId: a.classId ?? (homes.length === 1 && home !== undefined ? ctx.directory.group(home.id)?.classId : undefined) });
-    if (a.sentByFamily && home !== undefined && (out.data as { teachersKnow?: Bi } | undefined)?.teachersKnow !== undefined) return askTeachers(ctx, r, out, a.student ?? "", home, sentAt);
+    if (sentAt !== "" && home !== undefined && (out.data as { teachersKnow?: Bi } | undefined)?.teachersKnow !== undefined) return askTeachers(ctx, r, out, a.student ?? "", home, sentAt);
     // Another child's work asked for in front of this family, or of the whole class: the colleague alone gets it.
     return family && a.student !== undefined && thisOne.length === 0 ? alone(out) : out;
   } catch (err) {

@@ -1,4 +1,4 @@
-import type { AttachmentRef } from "@linglot/core";
+import type { AttachmentRef, IncomingEvent } from "@linglot/core";
 
 /** Events the Linglot pack emits on the platform's bus; its features' observers may subscribe to them. */
 export const LINGLOT_EVENTS = [
@@ -12,6 +12,7 @@ export const LINGLOT_EVENTS = [
   "assignment.created",
   "lapse.observed",
   "submission.recorded",
+  "work.given",
   "screenshot.received",
   "score.recorded",
   "notice.added",
@@ -113,6 +114,8 @@ export type LinglotEvents = {
   "stats.friday": { classId: string; isoWeek: string; at: Date };
   /** A teacher said a sick student is back in class: their homework is asked for again. */
   "child.back": { studentId: string; classId: string; by: string; at: Date };
+  /** One of the management put the student's own work into their group, as a parent does: it counts as the family's. */
+  "work.given": { event: IncomingEvent; studentId: string; classId: string };
   /** A knowledge note was stored. */
   "note.saved": { noteId: number; audience: "family" | "staff"; classId?: string; level?: string; by: string };
   /** Someone answered a question a feature asked through `pack.notebook.ask` (`key` is the asker's). */

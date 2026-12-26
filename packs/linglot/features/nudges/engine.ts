@@ -5,6 +5,7 @@ import { addDays, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import type { AssignmentKind, LinglotEvents } from "../../src/domain/events.js";
 import { StepLedger } from "../../src/domain/steps.js";
 import { missingFor, openWeekAt, sawWeek, SITE_KINDS, weekClosesAt, type Missing, type MissingItem } from "../../src/domain/submissions.js";
+import { readStats } from "../../src/stats.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek, workName } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
@@ -230,7 +231,10 @@ async function runStep(ctx: Ctx, classId: string, w: Window): Promise<void> {
   const key = stepKey(classId, w.date, w.step);
   if (ledger.claim(key, { dueAt: w.dueAt, until: w.until, now }) !== "run") return;
   try {
-    const list = messagesOf(ctx, w.step, classId, now, modeOf(ctx) === "shadow");
+    const due = (): Message[] => messagesOf(ctx, w.step, classId, now, modeOf(ctx) === "shadow");
+    // Nobody is asked for what a teacher wrote in the class's file meanwhile.
+    if (due().length > 0) await readStats(ctx, classId, isoWeekVn(now));
+    const list = due();
     if (list.length === 0) {
       ledger.finish(key, "done", "nobody to write to");
       return;

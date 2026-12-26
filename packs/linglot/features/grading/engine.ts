@@ -10,7 +10,7 @@ import type { GradedPage, Grading } from "../../src/domain/gradings.js";
 import { annotate, type Corners } from "../../src/grading/annotate.js";
 import { countsOn } from "../../src/grading/one-page.js";
 import { distinctExercises, formatScore, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type KeyItem, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
-import type { Submission } from "../../src/domain/submissions.js";
+import { isToldOnly, type Submission } from "../../src/domain/submissions.js";
 import { isPage, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
@@ -214,12 +214,12 @@ export function noteFailure(ctx: Ctx, submissionId: string, attempts: number, st
 
 /**
  * `submission.recorded`: the submission is queued; the tick grades it once its burst of photos is over. Not what a student sent before he was
- * in their group (read back later): the teachers had that work, and ask him when they want it marked.
+ * in their group (read back later), nor what a teacher only told him of: the teachers have that work, and ask him when they want it marked.
  */
 export function onRecorded(ctx: Ctx, e: LinglotEvents["submission.recorded"]): void {
   if (modeOf(ctx) === "off") return;
-  const [came, since] = [ctx.pack.submissions.get(e.id)?.receivedAt, ctx.pack.families.readSince(e.studentId)];
-  if (came !== undefined && since !== undefined && came.getTime() < since.getTime()) return;
+  const [sub, since] = [ctx.pack.submissions.get(e.id), ctx.pack.families.readSince(e.studentId)];
+  if (sub === undefined || isToldOnly(sub) || (since !== undefined && sub.receivedAt.getTime() < since.getTime())) return;
   const at = nowIso(ctx);
   ctx.db
     .prepare("INSERT OR IGNORE INTO f_grading_queue (submission_id, student_id, class_id, state, created_at, updated_at) VALUES (?, ?, ?, 'pending', ?, ?)")

@@ -7,6 +7,7 @@ Quy định: BS-1 §7, §9; BS-2; Điều 14; Quy trình trợ giảng 3, 6.
 ## Khi nào chạy
 
 - Người không phải nhân viên gửi ảnh, file hoặc link (Drive, Docs, Google Photos, OneDrive, Dropbox) trong lớp đang học. Không nhận video, âm thanh.
+- Người trong ban quản lý không dạy lớp đó có thể là phụ huynh: ảnh họ gửi trong nhóm riêng của một bạn là bài của bạn ấy, trừ khi là [bài đã chấm chuyển lại](grading.md).
 - Tin gửi liền nhau trong 2 phút tính là một lần nộp.
 
 ## Lệnh
@@ -20,9 +21,10 @@ Quy định: BS-1 §7, §9; BS-2; Điều 14; Quy trình trợ giảng 3, 6.
 - Nơi nhận: nhóm riêng đã xác nhận và nhóm lớp 1-1 (👍 ở tin đầu). Nhóm chưa xác nhận chỉ ghi nội bộ. Ở nhóm chính chỉ nhận khi người gửi thuộc đúng một gia đình của lớp, và chỉ có một con ở lớp đó; link không kèm gì thì bỏ qua.
 - Xếp bài theo chú thích trước, rồi theo bài đến hạn gần nhất; khi cần thì đọc ảnh, một lần cho cả đợt, kèm lời nhắn 5 phút trước đó. Ảnh chụp TAK12, Shadowing chuyển sang [ghi điểm](scores-capture.md).
 - "Em nộp rồi" được tin, cả bài giấy: thả 👍 và thôi nhắc bài đó. Bảng của thầy cô vẫn cho thấy bài giấy chưa có ảnh; TAK12, bài web thì [danh sách đủ cả lớp](results-import.md) gửi sau đó quyết định.
+- Thầy cô ghi "Đã nộp" ở tab thống kê trong file lớp thì bài đó là đã nộp. Vinh đọc tab này ngay trước khi nhắc ai.
 - Ảnh mờ hoặc không tải được: báo nhóm giáo viên để thầy cô nhờ em chụp lại. AI không đọc được thì đọc lại một lần, vẫn không được thì giữ cách xếp theo chú thích và hạn. AI ngừng hẳn (hết tiền, mất kết nối) thì ảnh chờ tới 3 ngày, có AI lại là đọc.
 - Muộn: sau thứ 7 23:59 (hoặc hạn riêng). Sau chủ nhật 20:00 vẫn lưu nhưng tính là chưa làm. Vinh không tự gia hạn.
-- Bạn vào lớp sau không nợ bài đến hạn trước ngày vào. Thầy cô bỏ một bài khỏi kế hoạch: ảnh đã nộp cho bài đó thành "chưa xếp được vào bài nào", thầy cô vẫn thấy.
+- Bạn vào lớp sau không nợ bài đến hạn trước ngày vào. Thầy cô bỏ một bài khỏi kế hoạch: ảnh đã nộp cho bài đó thành "chưa xếp được vào bài nào", thầy cô vẫn thấy; sau đó kế hoạch lại có bài loại ấy thì ảnh được xếp vào.
 - **Tuần mới nhận lớp** (có danh sách lớp, hoặc vào nhóm riêng của bạn, khi tuần đã bắt đầu): có danh sách lớp và kế hoạch tuần rồi thì Vinh đọc lại một lần tin tuần này trong nhóm riêng của từng bạn để ghi bài đã nộp, không thả like, không nhắn gì. Nhận từ thứ 4 trở đi thì tuần đó Vinh chỉ nói "chưa nhận được", không nói thiếu; bảng thống kê để trống ô đó; tuần đó không tính vào [dấu hiệu cần theo dõi](risk-flags.md).
 - Lớp được bật trả lời gia đình (`qa.answers`): Vinh tự nhờ em chụp lại ảnh mờ, nhắc gửi ảnh bài giấy, hỏi vở không rõ của môn nào, và khen vở sạch tối đa một lần một tuần cho mỗi quyển.
 - Ở "nháp": vẫn ghi nhận; 👍 và tin gửi gia đình là bản nháp; việc nhân viên nhờ thì làm thật.
