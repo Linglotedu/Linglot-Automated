@@ -11,7 +11,7 @@ Khi có báo cáo buổi học, khi chốt tuần (chủ nhật 20:00), khi có 
 | Dấu hiệu | Điều kiện |
 |---|---|
 | Vắng | ít nhất 3 trong 4 buổi gần nhất, tính cả nghỉ có phép |
-| Thiếu bài | 2 tuần đã chốt liền nhau còn thiếu |
+| Thiếu bài | ít nhất 2 trong 4 tuần đã chốt gần nhất còn thiếu |
 | Điểm giảm | Workbook giảm 3 tuần liền, tổng từ 1 điểm, hoặc TAK12 tụt từ 1 mức |
 | Không làm bài | một tuần đã chốt không nộp gì; tuần sau vẫn vậy thì báo quản lý lần nữa |
 | Cần giáo viên tự kiểm tra | bài ở nhà cao hơn hẳn trên lớp, hoặc giống bạn khác cả câu sai |
@@ -35,7 +35,7 @@ Giáo viên, trợ giảng (lớp mình), chuyên môn, ban quản lý.
 
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
-| `window` | 4 | Số buổi hoặc tuần nhìn lại |
+| `window` | 4 | Số tuần đã chốt nhìn lại |
 | `absent.lastSessions` / `min` / `countExcused` | 4 / 3 / true | Vắng |
 | `missingWork.min` / `excuseNotices` | 2 / true | Thiếu bài |
 | `falling.weeks` / `minDrop` / `minLevels` | 3 / 1 / 1 | Điểm giảm |

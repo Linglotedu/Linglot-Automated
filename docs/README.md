@@ -17,7 +17,7 @@
 - [AGENTS.md](../AGENTS.md): how to change anything here. Read first.
 - [Architecture](architecture.md): the parts, how messages and timed work flow, safety, data, releases.
 - [Conduct](conduct.md): who may ask what where, and how he talks.
-- [The centre's rules](reference/quy-che-chuyen-mon-linglot.md): what the features follow (BS-1 and the articles).
+- [The centre's rules](reference/quy-che-chuyen-mon-linglot.md): what the features follow: the articles, and BS-1 to BS-3 added since.
 - [Open questions](open-questions.md): what still needs an answer, with the default until then.
 - [Improvements](improvements.md): what to change next and why, and ideas that were dropped.
 - [Change notes](../changes/README.md): optional, for a change worth explaining.

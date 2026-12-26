@@ -23,7 +23,7 @@ Ban quản lý, trong nhóm điều hành:
 - Nhận theo tên ngay: `<lớp> NHÓM CHÍNH`, `GV <lớp>`, `<lớp>. <tên>` (riêng), `1-1`. "GV LINGLOT ONLINE": Vinh không tự nhắn (trừ tin điểm danh). Lời người nói thắng tên.
 - Nhóm đổi tên sang lớp hay bạn khác: ngừng gửi và hỏi. Trả lời bằng lời hoặc "#G7 đúng / sai / là <tên> / giữ / đóng".
 - Tên học sinh khớp từ 90 % thì nhận, 60–90 % thì hỏi.
-- Người trong nhóm giáo viên tính là người của lớp; vai trò nhân viên do ban quản lý gán.
+- Vào nhóm giáo viên là giáo viên của lớp: xem [nhân viên và vai trò](staff.md).
 - Danh sách: lần đầu áp dụng ngay; lần tự đọc sau thấy khác thì chờ duyệt (#A).
 - Bạn nghỉ chuyển xuống cuối tab, ghi ngày.
 

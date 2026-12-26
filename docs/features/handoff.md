@@ -2,7 +2,7 @@
 
 Điều Vinh không biết thì chuyển đúng người, rồi gửi lại gia đình câu trả lời nguyên văn. Chuyện học vào nhóm giáo viên của lớp; học phí, đổi lớp, khiếu nại vào nhóm điều hành; thiếu nhóm mới nhắn riêng.
 
-Quy định: Điều 3.3, 9.3, 12.4; BS-1 §2, §5.
+Quy định: Điều 3.3, 9.3, 12.4; BS-1 §2, §5; BS-2, BS-3.
 
 ## Khi nào chạy
 
@@ -10,7 +10,7 @@ Quy định: Điều 3.3, 9.3, 12.4; BS-1 §2, §5.
 - Xin gia hạn, thắc mắc, hỏi: hỏi thầy cô sau 5 phút (`qa.pgAnswerAfterMinutes`; đang hay sắp vào học, hoặc là lời phàn nàn, thì báo ngay). Các tin trong lúc đó gộp làm một; nhắn tiếp khi câu trước chưa ai trả lời thì thành một dòng “nhắn thêm”. Thầy cô trả lời ngay trong nhóm em trước đó thì không hỏi nữa.
 - Câu hỏi Vinh bỏ sót, 120 phút làm việc chưa ai trả lời: chuyển giáo viên, trợ giảng.
 - Câu đã chuyển cho thầy cô mà chưa ai trả lời: sau 120 phút làm việc hỏi ban quản lý, sau 180 phút nhắc giáo viên chính (tag tên; không nhắc từ 22:30 đến 07:00), mỗi bên một lần.
-- Trong nhóm của gia đình Vinh không nói gì, trừ lớp được bật trả lời (`qa.answers`): ở đó Vinh gửi thêm một câu chờ.
+- Vào nhóm của gia đình Vinh chỉ gửi lời thầy cô trả lời; lớp được bật trả lời (`qa.answers`) thì gửi thêm một câu chờ.
 - Nhắc lại ai xin nghỉ ngay trước giờ học: [late-students](late-students.md).
 
 ## Lệnh

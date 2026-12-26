@@ -7,7 +7,7 @@ Quy định: Điều 7.4, 7.5.
 ## Khi nào chạy
 
 - Thứ 2, 08:00–12:00: báo trong nhóm giáo viên, gắn thẻ giáo viên chính (chưa có nhóm thì nhắn riêng). Tuần không có buổi học thì thôi.
-- Xong khi giáo viên, trợ giảng nhập điểm, gửi ảnh vào nhóm riêng của bạn, hoặc nói đã chấm. Chưa xong thì
+- Xong khi giáo viên, trợ giảng nhập điểm hoặc gửi ảnh vào nhóm riêng của bạn, hoặc giáo viên nói đã chấm. Chưa xong thì
   [teacher-watch](teacher-watch.md) nhắc.
 
 ## Lệnh
@@ -20,7 +20,7 @@ Quy định: Điều 7.4, 7.5.
 - Chọn bạn ít lượt nhất, ưu tiên bạn mới; bỏ qua bạn tạm dừng.
 - Đổi người thì ghi ngay và báo lại một lần.
 - Bài nộp trước giờ báo có thể đã được Vinh chấm: nói "bài Minh để chị chấm tay" ([grading](grading.md)).
-- Ở nháp không lưu lượt, Vinh vẫn chấm mọi bài.
+- Ở nháp: lượt Vinh chọn không được lưu, nên Vinh vẫn chấm mọi bài; lượt thầy cô nói thì vẫn lưu.
 
 ## Cài đặt
 

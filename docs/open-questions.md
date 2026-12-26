@@ -10,10 +10,9 @@ the dashboard or into Tri's private notes.
 | Each new class's THEO DÕI HỌC TẬP file: its link in the control room, shared as editor with the address on the Status page | Plan, chasing, statistics | Timetable by command; no chasing from the plan |
 | The account "Linglot" in each new class's main, teacher and private groups | Every message there | He writes only in the groups he is in |
 | About 30 Workbook papers a teacher has marked, clean photos and verdicts ([grading](features/grading.md)) | Knowing how well he marks | The teacher checks every marked page |
-| Screenshots of the K12 result list and the LINGLOT web marks, names hidden; or an official export | Reading results by himself | Marks typed by the teacher, or students' own screenshots |
-| Per level, how to hand in and where the books are | Families' "how do I…" questions | Passed to the teacher |
+| Screenshots of the K12 result list and the LINGLOT web marks, names hidden; or an official export | Testing how well he reads them ([results-import](features/results-import.md)) | He reads what he is sent; hardly any has come yet |
+| Per level, how to hand in and where the books are | Only a class where he is to [answer families](features/family-qa.md) | The teachers answer |
 | Zalo ids in `results-import.coordinatorId` and `ownerId` | Tags on the K12 and web reminders | The reminders go untagged |
-| A heart on one of his messages, tried once in the test group | Knowing that a teacher has read it | A written reply counts |
 
 ## Questions for cô Hà
 
@@ -22,7 +21,7 @@ the dashboard or into Tri's private notes.
 | Lessons at 20:00: may the report reminder go at 22:45? | Yes, once; repeats wait for 07:00 |
 | TAK12 not of 20 questions, or several exercises in a week? | The same shares over all questions done, plus "thiếu N bài" |
 | Marking: do spelling, capital letters and full stops count? | Spelling only |
-| When is a student a worry? | 2 of the last 4 lessons missed, 2 weeks with work missing, or marks falling 3 weeks running |
+| When is a student a worry? | 3 of the last 4 lessons missed, 2 of the last 4 weeks with work missing, or marks falling 3 weeks running ([risk-flags](features/risk-flags.md)) |
 | A teacher who misses the weekly hand-marked student: also a lapse? | Only a reminder |
 | 1-1 classes, and other subjects? | English group classes only |
 

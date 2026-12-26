@@ -24,7 +24,7 @@ Loại: Workbook và bài viết (thang 10), TAK12, Shadowing (thang 100), bài 
 - Không rõ tên hoặc điểm ngoài thang thì hỏi lại và không ghi cả danh sách đó. Con số phải do chính người nhắn nói.
 - Không nêu tuần thì là tuần gần nhất có loại bài đó. Gửi lại thì ghi đè.
 - Điểm gõ không bao giờ bị điểm đọc từ ảnh thay.
-- Mức TAK12 đọc từ ảnh: từ 18 Rất tốt, 15 Tốt, 10 Khá, 7 Đạt.
+- Mức TAK12 (trên 20 câu, bài khác theo tỷ lệ): từ 18 Rất tốt, 15 Tốt, 10 Khá, 7 Đạt.
 - Bài nộp sau khi tuần đã chốt không được tính điểm.
 - Ảnh không đọc được thì không ghi gì và chưa báo ai. AI ngừng hẳn thì ảnh chờ tới 3 ngày.
 - Ghi điểm cả ở "nháp".
@@ -33,4 +33,4 @@ Loại: Workbook và bài viết (thang 10), TAK12, Shadowing (thang 100), bài 
 
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
-| `visionPages` | 2 | Số trang tối đa đọc trong một ảnh chụp (theo lớp) |
+| `visionPages` | 2 | Số ảnh kết quả tối đa đọc mỗi lần nộp (theo lớp) |

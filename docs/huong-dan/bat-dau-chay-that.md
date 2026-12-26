@@ -40,7 +40,7 @@ Vinh đọc lại tên Zalo tìm thấy để cô xem đúng người chưa.
 Vinh bắt đầu đi với lớp B1.9
 ```
 
-Vinh xem lớp đó trước, nói còn thiếu gì, rồi hỏi lại một lần. Cô đồng ý là mọi việc của lớp chạy; lớp khác vẫn là nháp. Không nêu lớp thì bắt đầu mọi lớp. Nút **Bắt đầu** ở trang **Tính năng** làm đúng việc này.
+Vinh xem lớp đó trước, nói còn thiếu gì, rồi hỏi lại một lần. Cô đồng ý là mọi việc của lớp chạy; lớp khác vẫn là nháp. Vinh đang làm với lớp khác rồi thì việc nào đang để nháp vẫn để nháp. Không nêu lớp thì bắt đầu mọi lớp. Nút **Bắt đầu** ở trang **Tính năng** làm đúng việc này.
 
 Ba thứ không tự bật: **Báo cáo tháng**, **Chuyển tin điểm danh Zoom**, và tính năng cô đã tắt. Muốn dùng thì bật ở trang **Tính năng**.
 

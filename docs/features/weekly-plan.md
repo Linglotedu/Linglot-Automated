@@ -8,7 +8,7 @@ Quy định: BS-1 §11, §14.
 
 - Đọc file mỗi 10 phút.
 - Chủ nhật 08:00 (lỡ thì đến 13:30): chép tuần bình thường gần nhất sang tuần mới (số bài tăng 1) và báo nhóm giáo viên kèm link, nhờ đăng lên nhóm chính trước 13:30.
-- Khi giáo viên đăng kế hoạch: so với file một lần, khác thì hỏi.
+- Khi giáo viên đăng kế hoạch: so với file một lần, khác thì hỏi. Chưa thấy đăng thì [nhắc tiếp](teacher-watch.md) giáo viên chính.
 
 ## Lưu ý
 
@@ -16,7 +16,7 @@ Quy định: BS-1 §11, §14.
 - Buổi không ghi giờ thì theo buổi trước hoặc lịch lớp, và Vinh hỏi. Chữ lạ được AI đọc, chỉ nhận khi từ đó có trong ô.
 - Hạn nộp: 23:59 ngày đó; thứ 7 theo `saturdayDeadline`; chủ nhật theo giờ chốt của [thống kê tuần](weekly-stats.md).
 - Lời nói trong chat được ưu tiên hơn file, cho đến khi ô đó được sửa.
-- Thay đổi lớn (buổi biến mất, đổi ngày, đổi hơn 2 giờ, ngày bị xóa trống) chỉ theo khi lần đọc sau vẫn vậy, rồi hỏi. File không còn buổi nào trong khi lịch có thì giữ lịch và hỏi.
+- Thay đổi lớn (buổi biến mất, đổi ngày, đổi hơn 2 giờ, ngày bị xóa trống) chỉ theo khi lần đọc sau vẫn vậy, rồi hỏi. Tuần mà file không ghi buổi nào, cũng không ghi nghỉ, trong khi lịch có thì giữ lịch và hỏi.
 - Tuần nghỉ cả thì không chép; tuần có lễ thì hỏi lớp có nghỉ không; đã đăng rồi thì không mời đăng.
 - Không được ghi vào tab KẾ HOẠCH thì chép vào tab riêng đó.
 - Câu hỏi về file gộp một tin, mỗi điều một lần, không gửi từ 22:30 đến 07:00.

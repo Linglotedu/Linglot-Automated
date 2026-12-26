@@ -48,6 +48,7 @@ Write as you would to a person: with or without accents, in Vietnamese or Englis
 - **Work inside the centre** (timetable, who teaches, class lists, marks, exam dates): Vinh does it at once and tells you. One sentence changes it back.
 - **A message to someone else, or dropping something for good**: Vinh reads back the target and the exact words, and sends only when you agree.
 - **Reminders and instructions**: "remind me at 8 tomorrow to call the parents", "don't chase An this week".
+- **Changing how Vinh works**: "next time, don't…" is written on the **Notebook** page; he follows it from then on only once somebody approves it there.
 - **Sent by mistake**: tell Vinh to take back the message he just sent.
 
 The management may change any class; a teacher, their own class. Money, rights and what needs approval cannot be changed by talking.
@@ -67,17 +68,17 @@ This is the management's Zalo group; the dashboard calls it the **Control group*
 
 **K12 and LINGLOT web results.** Vinh cannot open these, so he reminds the person in charge on Friday at 19:30, Sunday at 20:00 and Monday at 05:30. Send screenshots, a pasted table, or an Excel or CSV file to the group; Vinh says what he recorded. Until they come he reminds every 10 minutes, for 2 hours at most.
 
-**Fees.** From session 23 of a course Vinh reminds every 5 days until you say the class has paid. Families hear nothing about fees from him.
+**Fees.** From the last session but one of a course Vinh reminds every 5 days until you say the class has paid. Families hear nothing about fees from him.
 
 **Make-up lessons and students to watch.** When a student misses two lessons in a row, Vinh asks here; you set the number of lessons and he hands them to the teacher group. He also reports here on many absences, work long missing or falling marks.
 
 ## The teacher group
 
-Teachers just answer in the "GV <class>" group, no codes. A heart or a reply tells Vinh the message was seen; without one he asks again after 1 hour. Undone work: a reminder after 8 hours, and 2 hours later the operations group is told. Vinh repeats nothing from 22:30 to 07:00.
+Teachers just answer in the "GV <class>" group, no codes. A heart or a reply tells Vinh the message was seen; without one he asks again after 1 hour. Undone work: a reminder after 8 hours, and 2 hours later the operations group is told. Whoever the management tags to do it is reminded too. Vinh repeats nothing from 22:30 to 07:00.
 
 **Timetable and weekly plan.** Vinh reads the KẾ HOẠCH tab every ten minutes; work not written there is not asked for. To move or call off a lesson, tell Vinh and he also corrects the file. The new week's plan: teachers check it, change it and post it in the main group themselves before 13:30 on Sunday. He never writes over a cell a teacher typed.
 
-**Workbook.** Thirty minutes after a student's last photo, Vinh sends the marked work to the teacher group. The teacher checks it and passes it on, or tells Vinh: “send the marked work to Minh's and An's own groups”. He does not send it by himself; asked whether it was given back, he only answers. He writes no comment under the work: the teacher does, or tells him “nhận xét của Minh: …”. Asked about work he has marked, he shows the same marking again; say “chấm lại” to have it read afresh.
+**Workbook.** Thirty minutes after a student's last photo, Vinh sends the marked work to the teacher group. The teacher checks it and passes it on, or tells Vinh: “send the marked work to Minh's and An's own groups”. He does not send it by himself; asked whether it was given back, he only answers. After 2 hours he reminds once of what was not passed on. He writes no comment under the work: the teacher does, or tells him “nhận xét của Minh: …”. Asked about work he has marked, he shows the same marking again; say “chấm lại” to have it read afresh.
 
 - **Wrong mark**: reply to the picture and say which items are right or wrong. Vinh sends a new picture.
 - **New book**: send it to Tri, not to Vinh. Vinh can mark with it once Tri has prepared it.
@@ -90,9 +91,9 @@ Teachers just answer in the "GV <class>" group, no codes. A heart or a reply tel
 
 Private groups are on from the moment Vinh starts. In each one he talks only about that group's student. In his first week in a class or a group he does not know what was handed in before, so he only says “send whatever you have not handed in yet”.
 
-**He only sends and likes there; the teachers answer.** Whatever a family writes or asks, he writes nothing back. What they report he records, likes and passes to the teacher group. A question no teacher answered within 5 minutes he puts to the teacher group: reply right under it, and he sends your words to the family. For a class where he should answer families himself, tell him “lớp B2.2 phụ huynh hỏi thì em trả lời nhé”.
+**He only sends and likes there; the teachers answer.** Whatever a family writes or asks, he writes nothing back. What they report he records, likes and passes to the teacher group. A question no teacher answered within 5 minutes he puts to the teacher group: reply right under it, and he sends your words to the family. Still unanswered: the management hears after 2 working hours, and the main teacher is tagged after 3. For a class where he should answer families himself, the management tells him “lớp B2.2 phụ huynh hỏi thì em trả lời nhé”.
 
-- **Work handed in**: Vinh records each piece; one he cannot read he puts to the teacher group, so that you ask for a new photo. Each child gets at most one reminder a day, naming only what is missing. When a student says that something is done or handed in, he stops reminding about it; for TAK12 and web work the result list decides later, and work on paper stays marked as not seen in your table.
+- **Work handed in**: Vinh records each piece; one he cannot read he puts to the teacher group, so that you ask for a new photo. Each child gets at most one reminder a day, naming only what is missing (a Saturday-evening class is also told of the Workbook due on Sunday). When a student says that something is done or handed in, he stops reminding about it; for TAK12 and web work the result list decides later, and work on paper stays marked as not seen in your table.
 - **Late work** because of an exam or a family matter: Vinh likes it, tells the teachers once, and reminds only on Saturday at 19:30. He gives no extra time for other reasons.
 - **Absences**: Vinh tells the teacher group. For an ill student he stops homework reminders until a teacher says the student is back.
 - **Absent or late and nobody answers** within 10 minutes: Vinh tells the teacher group once.

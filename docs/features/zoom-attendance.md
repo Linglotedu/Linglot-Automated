@@ -12,7 +12,7 @@ Mỗi khi công cụ gửi tin.
 
 - Có công tắc riêng: nút "bắt đầu" chung không bật tính năng này; "tạm dừng" chung đưa nó về "nháp".
 - Chỉ "tự động" mới gửi thật. Tin nháp không được gửi lại khi bật.
-- Chỉ tính năng này được viết vào nhóm nhân viên chung; cần đúng một nhóm đang hoạt động và đã xác nhận.
+- Nhóm nhân viên chung chỉ nhận tin này và tin người của trung tâm tự gửi ở trang **Zalo**; cần đúng một nhóm đang hoạt động và đã xác nhận.
 - Tin quá `expiresAt` thì bỏ.
 - Khóa: tạo trên bảng điều khiển (Cài đặt, Keys), chỉ hiện một lần; khóa mới làm khóa cũ hết hiệu lực.
 - Đường này không qua đăng nhập; máy chủ cần một ngoại lệ, xem [cài máy chủ](../server.md).

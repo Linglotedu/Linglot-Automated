@@ -265,3 +265,16 @@ Ví dụ bài đã chấm (ảnh mẫu do BQL gửi): điểm "8,5" góc trên, 
 **BS-1. Yêu cầu vận hành Vinh trợ giảng** (thêm ngày 21/12/2026, theo yêu cầu của cô Hà, bản ngày 15/12/2026)
 
 Văn bản của cô Hà về cách Vinh làm việc (các nhóm, quyền nhắn tin, lịch trong tuần, đòi bài, chấm Workbook, thống kê, nhắc giáo viên, kèm bù, mẫu tin). Trí giữ bản đầy đủ ở ngoài kho mã vì kho mã này công khai. Trong tài liệu và cài đặt, ghi "BS-1 (§số mục)" là nói tới mục đó của văn bản. Chỗ nào BS-1 khác các điều ở trên thì theo BS-1. Kế hoạch làm từng mục cũng do Trí giữ.
+
+**BS-2. Vinh trong nhóm của gia đình, và bài đã chấm** (thêm ngày 25/12/2026, theo yêu cầu của cô Hà)
+
+1. Trong nhóm của học viên, phụ huynh, Vinh chỉ gửi tin và thả like, không trả lời. Câu hỏi và báo nghỉ thì chuyển vào nhóm giáo viên của lớp. Không "dạ" với học viên.
+2. Nhắc bài theo kế hoạch tuần, mỗi ngày một lần. Xem bài đã nộp trước rồi mới nhắc: bài nộp rồi thì không nhắc, bài còn thiếu của những ngày trước thì nhắc cả.
+3. Workbook nộp lên thì Vinh chấm rồi gửi vào nhóm giáo viên của lớp. Giáo viên xem lại, tự viết nhận xét và gửi cho học viên.
+4. Thống kê bài tập ghi vào tab THỬ NGHIỆM TRỢ GIẢNG của file lớp.
+
+Chỗ nào BS-2 khác BS-1 thì theo BS-2.
+
+**BS-3. Câu hỏi của gia đình chưa ai trả lời** (thêm ngày 26/12/2026, theo yêu cầu của Trí)
+
+Quá 3 giờ chưa ai trả lời thì Vinh nhắc giáo viên chính của lớp.

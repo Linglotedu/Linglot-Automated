@@ -21,7 +21,7 @@ Quy định: BS-1 §4.
 - **Bắt đầu**: hỏi lại một lần rồi các tính năng gửi gia đình, giáo viên sang tự động (trừ zoom-attendance, công tắc riêng). Nêu lớp thì chỉ lớp đó. Đang chạy mà thêm lớp thì việc nào đang để nháp vẫn để nháp. Lớp nào Vinh còn chưa biết gì (danh sách, lịch, người dạy) thì nói cả trước và sau khi bắt đầu, và xin link file của lớp. Nút **Bắt đầu** ở trang Tính năng cũng vậy.
 - **Tạm nghỉ**: về nháp (cả zoom-attendance), bỏ giới hạn lớp và tin đang chờ.
 - **Thông báo**: đúng nguyên văn, sau khi duyệt bản xem trước.
-- **Nhóm chính**: chỉ [reminders](reminders.md), [friday-progress](friday-progress.md), [weekly-stats](weekly-stats.md) tự đăng. Tin khác hỏi ở nhóm điều hành: "duyệt", "sửa: …", "không".
+- **Nhóm chính**: chỉ [reminders](reminders.md), [friday-progress](friday-progress.md), [weekly-stats](weekly-stats.md) tự đăng. Tin khác hỏi ở nhóm điều hành: "duyệt" (hoặc thả 👍, tim), "sửa: …", "không".
 - **Dừng gửi**: không cần duyệt; chỉ còn nhóm điều hành và tin riêng nhân viên nhận tin.
 - Người lạ nhắn riêng: không nghe gì về lớp.
 

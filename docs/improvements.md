@@ -3,12 +3,12 @@
 What to change next, in this order, and why. Nothing here is built yet. Once an item is built, its facts move to the page it
 concerns and it leaves this list. All of them are proposals.
 
-The figures come from the live bot, 19 to 24/12/2026: one class, much of it testing. They show a direction, no more.
+The figures come from the live bot, 19 to 26/12/2026: one class, two since 25/12, much of it testing. They show a direction,
+no more.
 
 | Change | What people notice |
 |---|---|
 | [Real conversations decide what is installed](#real-conversations-decide-what-is-installed) | He does not get worse overnight |
-| [He says only what he did](#he-says-only-what-he-did) | "Em ghi rồi" is true |
 | [An alarm from outside](#an-alarm-from-outside) | Tri hears when Vinh is down |
 | [Fewer features](#fewer-features) | Less that can go wrong |
 
@@ -30,20 +30,6 @@ things that the tests and documents called done were wrong on the real AI.
 **Costs** about 0.30 USD a run (0.01 USD a conversation), more than [AGENTS.md](../AGENTS.md#before-changing-how-he-thinks) allows for
 tests, so it waits until Tri agrees to the price.
 
-## He says only what he did
-
-**Now.** In trials he said "em nhớ rồi" and "để thầy chuyển" without calling a tool, and nothing catches that. The check of
-family replies (`grounding.ts`) finds promises by word lists, which [AGENTS.md](../AGENTS.md) rules out; staff replies are not
-checked.
-
-**Change.** Before the text of his last reply he names what he did in this turn, or "nothing". Code compares that with the calls
-that succeeded, and a mismatch gets one more try. The word lists go; comparing dates, times, amounts and links with the facts
-stays.
-
-**Evidence.** Having to state a status before answering cut made-up answers from 14% to under 1% in
-[a test with 1,024 tool questions](https://neurips.cc/virtual/2026/179495). **Risk:** there the tools had failed, here they were
-never called, so it is tried on the real conversations first.
-
 ## An alarm from outside
 
 **Now.** The bot sends its own alerts. If the bot or the server stops, nobody is told.
@@ -57,8 +43,12 @@ never called, so it is tried on the real conversations first.
 
 ## Fewer features
 
-No new feature before the real conversations work. The log so far shows about 30 of his 136 actions in use. After a month of
+No new feature before the real conversations work. The log so far shows 56 of his 143 actions in use. After a month of
 [turns on record](server.md#why-an-answer-was-wrong-or-slow) (from the end of January 2027), what nobody used is removed.
+
+Unused today as well: answering families himself. No class is switched on for it ([conduct](conduct.md#in-families-groups)), and
+its check of what he promises (`grounding.ts`) goes by word lists, which [AGENTS.md](../AGENTS.md) rules out. Before a class is
+switched on, the lists go; comparing dates, times, amounts and links with the facts stays.
 
 ## Looked at and dropped
 
@@ -66,5 +56,5 @@ No new feature before the real conversations work. The log so far shows about 30
 |---|---|
 | Paying the provider to keep the start of the prompt ready | Saves under US$0.20 on the busiest day so far (estimate). The free kind comes with [no guarantee](https://ai.google.dev/gemini-api/docs/caching): a bonus, nothing to build on |
 | Zalo's official account for the class groups | It works only in [groups it owns](https://docs.zaloplatforms.com/docs/OA/phu-luc/ma-loi) (error -403) and needs [a paid package](https://docs.zaloplatforms.com/docs/OA/nhom-chat-gmf/general), so every class would have to move to a new group. Zalo locking the personal account stays the biggest risk |
-| A second model that checks his replies | Slower, dearer and [poor at it](https://arxiv.org/abs/2606.09863) |
+| A second model that checks his replies | Slower, dearer and [poor at it](https://arxiv.org/abs/2606.09863). The one narrow question that is asked, whether he did what he says, is [built](architecture.md#4-how-a-message-flows) |
 | A vector store, separate services | One centre, one small database |

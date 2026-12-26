@@ -2,7 +2,7 @@
 
 Vinh ghi thống kê bài tập tuần vào file lớp, chốt tuần, lập bảng điểm, cho thầy cô xem rồi đăng lên nhóm chính.
 
-Quy định: BS-1 §5, §6, §9–§11, §14; Điều 14.4, 19 b; Quy trình trợ giảng 7, 8.
+Quy định: BS-1 §5, §6, §9–§11, §14; BS-2; Điều 14.4, 19 b; Quy trình trợ giảng 7, 8.
 
 ## Khi nào chạy
 

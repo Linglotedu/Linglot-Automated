@@ -1,6 +1,6 @@
 # Báo cáo tháng / Monthly report (monthly-report)
 
-Báo cáo đếm từ những gì Vinh đã ghi nhận, gửi nhóm điều hành. Từng giáo viên: buổi dạy và hủy, việc trễ (đã xác nhận, còn chờ), lượt duyệt bài và thời gian trung bình. Trung tâm: đợt kiểm tra, học viên được theo dõi, tin phụ huynh còn chờ, phần trăm giới hạn AI. Không bao giờ có số tiền.
+Báo cáo đếm từ những gì Vinh đã ghi nhận, gửi nhóm điều hành. Từng giáo viên: buổi dạy và hủy, việc trễ (đã xác nhận, còn chờ), lượt duyệt bài và thời gian trung bình, đợt kiểm tra, học viên được theo dõi, tin phụ huynh còn chờ. Trung tâm: các số tổng và phần trăm giới hạn AI. Không bao giờ có số tiền.
 
 Quy định: Điều 17, 18; Chương VI.
 

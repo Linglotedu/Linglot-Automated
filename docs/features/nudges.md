@@ -2,7 +2,7 @@
 
 Vinh nhắc trong nhóm riêng của từng bạn đúng những bài còn thiếu theo kế hoạch tuần; nộp rồi thì thôi. Không đăng gì ở nhóm chính.
 
-Quy định: BS-1 §6, §7, §9, §13, §14; Điều 11.2, 14.2.
+Quy định: BS-1 §6, §7, §9, §13, §14; BS-2; Điều 11.2, 14.2.
 
 ## Khi nào chạy
 
@@ -16,7 +16,7 @@ Quy định: BS-1 §6, §7, §9, §13, §14; Điều 11.2, 14.2.
 
 ## Lệnh
 
-Giáo viên, trợ giảng của lớp và ban quản lý (chuyên môn chỉ được nhắc cả lớp).
+Giáo viên, trợ giảng của lớp và ban quản lý; chuyên môn chỉ được nhờ nhắc, không tạm dừng.
 
 - "nhắc lớp B2.2 nộp bài" (remind B2.2): Vinh đọc lại ai được nhắc, chờ "ok". Bạn đã có tin hôm đó thì bỏ qua; thầy cô gọi đích danh thì Vinh hỏi lại và nói rõ đó là lần thứ hai.
 - Trong nhóm riêng: "Vinh nhắc bạn nộp bài nhé" (please remind them).
@@ -25,8 +25,8 @@ Giáo viên, trợ giảng của lớp và ban quản lý (chuyên môn chỉ đ
 ## Lưu ý
 
 - Không nhắn: nhóm riêng chưa xác nhận hoặc gia đình chưa bật; bạn đang tạm dừng; bạn vừa gửi ảnh trong 24 giờ chưa rõ bài nào, hoặc có ảnh Vinh chưa đọc được vì AI ngừng.
-- Vinh tin lời em với bài TAK12, bài web: xem [nhận bài nộp](submissions.md). Ai được nộp muộn: xem [chuyển lời](handoff.md).
-- Giáo viên nhờ nhắc một bạn thì nhắc cả khi bạn đang tạm dừng.
+- Em báo đã nộp thì thôi nhắc bài đó: xem [nhận bài nộp](submissions.md). Ai được nộp muộn: xem [chuyển lời](handoff.md).
+- Nhờ ngay trong nhóm riêng của bạn thì nhắc cả khi bạn đang tạm dừng; nhắc cả lớp thì không.
 - Tạm dừng không ghi ngày thì kéo đến khi thầy cô báo đi học lại; có ngày thì tối đa 60 ngày.
 - Ở "nháp" tin tự nhắc là bản nháp; lệnh đã được đồng ý thì gửi thật.
 

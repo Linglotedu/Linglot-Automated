@@ -13,11 +13,10 @@ Bot chạy trên máy chủ; Tri lo phần máy, ổ đĩa và khởi động l�
 | Cô thấy | Cô làm |
 |---|---|
 | Bảng điều khiển không mở được, hoặc "Bot đang khởi động" | Đợi 5 phút rồi mở lại; bot tự chạy lại. Quá 10 phút: nhắn Tri. |
-| "Bot cần được xem", "Bot Linglot liên tục bị lỗi" | Báo lỗi cho Tri |
+| "Bot cần được xem" | Báo lỗi cho Tri |
 | Quên mật khẩu Bảng điều khiển | Nhờ Tri đặt lại |
-| "Cập nhật không thành công, đã quay lại bản cũ" | Bot vẫn chạy bản cũ, dữ liệu còn nguyên. Nhắn Tri, đừng cập nhật lại |
-| "Sau lần cập nhật gần đây có lỗi" | Nhắn Tri. |
-| "Không có bản tốt nào đang chạy", "Không dừng được bot cũ" | Nhắn Tri **ngay** |
+
+Bản mới không chạy được thì máy chủ tự quay lại bản trước; dữ liệu còn nguyên.
 
 ## Zalo
 
@@ -32,7 +31,7 @@ Bot chạy trên máy chủ; Tri lo phần máy, ổ đĩa và khởi động l�
 
 ## AI
 
-Khi AI hỏng, tin theo lịch vẫn chạy, nhưng Vinh không trò chuyện, đọc ảnh hay chấm bài được.
+Khi AI hỏng, tin theo lịch vẫn chạy, nhưng Vinh không trò chuyện, đọc ảnh hay chấm bài được. Ảnh và kết quả gửi trong lúc đó chờ tối đa ba ngày, Workbook chờ tới khi AI có lại; bạn nào còn ảnh đang chờ thì không bị nhắc bài. Việc đã nhờ Vinh thì phải nhắn lại.
 
 | Cô thấy | Cô làm |
 |---|---|

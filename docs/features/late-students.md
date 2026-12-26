@@ -1,6 +1,6 @@
 # Nhắc học sinh vắng, vào muộn / Late and absent students (late-students)
 
-Giáo viên nhắn em nào vắng hoặc vào muộn, Vinh nhắn vào nhóm riêng của em kèm link học hôm nay. Vinh đọc nhóm GV LINGLOT ONLINE (không viết vào đó) và nhóm giáo viên của lớp. Điểm danh từ Zoom: [zoom-attendance](zoom-attendance.md).
+Giáo viên nhắn em nào vắng hoặc vào muộn, Vinh nhắn vào nhóm riêng của em kèm link học hôm nay. Vinh đọc nhóm GV LINGLOT ONLINE (không tự nhắn vào đó) và nhóm giáo viên của lớp. Điểm danh từ Zoom: [zoom-attendance](zoom-attendance.md).
 
 Quy định: BS-1 §6, §12.
 

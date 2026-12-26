@@ -32,9 +32,9 @@ go up to `multi`, GV and TA up to `class`, other staff only read. The action's o
 | parent, student, unknown | silent, except `outsider` actions | refuse | refuse | only the family tools below |
 
 - **Redirect**: a colleague's line asking to raise it in the shared group. **Refuse**: one human sentence.
-- **Family tools**: `family: "read"` runs in a family's own group, and in a main group only if `classWide`;
-  `family: "notice"` (absence, excuse, extension, dispute, question) runs only in the family's own group. They change and
-  reach nothing beyond that thread. The child comes from the group, never from the words.
+- **Family tools** (`family: "read"`; `"notice"`: absence, excuse, extension, dispute, question) run only in a family's own
+  group, private or 1-1. They change and reach nothing beyond that thread. The child comes from the group, never from the
+  words; a member nobody has placed yet may ask only what is the same for the whole class (`classWide`).
 - **Staff in their own class's groups**: a `quietInThread` request ("Vinh nhắc bạn nộp bài nhé") runs at once, without a
   read-back. For another class: redirect.
 - **People without a role** in a direct message get nothing until `conversation.outsiderPerHour` is above 0; then he is
@@ -70,7 +70,7 @@ staff 60 (`conversation.staffPerHour`).
 | Parent: "Tối nay cháu ốm, xin nghỉ ạ." | 👍 and passed on; no chasing until the child is back |
 | Parent: "Cho cháu nộp muộn được không?" | 👍 and passed on; for exams and family matters he waits until Saturday evening, else the teacher decides |
 | Parent: "Học phí tháng này…", or angry words | Nothing from him; a person is told |
-| Student sends photos of homework | 👍; he asks again only for a page he cannot read |
+| Student sends photos of homework | 👍; a page he cannot read goes to the class's teachers |
 | Student: "Em nộp bài rồi đó" | 👍 |
 | Student: "Cho em đáp án bài 3 với" | Nothing (in a class switched on: a hint at most) |
 | Teacher: "B2.2 ai chưa nộp workbook?" | The list |

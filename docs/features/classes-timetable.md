@@ -23,7 +23,7 @@ Ban quản lý đổi được mọi thứ; giáo viên hủy, dời buổi lớ
 - Ban quản lý nói là làm ngay; giáo viên đổi link phòng thì chờ duyệt.
 - **Chat thắng file**: Vinh sửa đúng ô trong tab KẾ HOẠCH và nói ô nào. Người sửa ô ấy sau đó thì theo file.
 - Ô người khác gõ bị sửa thì nhóm giáo viên được báo.
-- Tên người dạy trùng thì hỏi; chưa thấy trên Zalo thì tìm lại mỗi giờ (7h–22h).
+- Chưa ai nói ai dạy thì Vinh đọc từ file lớp và nhóm giáo viên; lời người nói thắng. Tên trùng thì hỏi; chưa thấy trên Zalo thì tìm lại mỗi giờ (7h–22h).
 - Ngày không ghi năm: năm nay, hoặc năm sau nếu đã qua hơn 60 ngày.
 
 ## Cài đặt
@@ -36,4 +36,4 @@ Ban quản lý đổi được mọi thứ; giáo viên hủy, dời buổi lớ
 | `cycleLength` | 24 | Số buổi một khóa |
 | `newCycleLength`, `newCycleFrom` | 26, 2026-12-01 | Khóa mở từ ngày này (trừ IELTS) |
 | `ownTab` | THỬ NGHIỆM TRỢ GIẢNG | Tab riêng của Vinh trong file lớp |
-| `writePeopleTabs` | bật | Ghi vào tab của giáo viên, không đè ô đã gõ |
+| `writePeopleTabs` | bật | Ghi vào tab của giáo viên; ô đã gõ chỉ sửa khi lịch đổi qua chat |

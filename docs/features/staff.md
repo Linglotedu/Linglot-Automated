@@ -21,7 +21,7 @@ Ban quản lý hoặc người quản trị, nhắn cho Vinh.
 
 - Thay đổi được đọc lại để xác nhận; ban quản lý tự đồng ý là đủ, người khác thì chờ duyệt (#A) trong nhóm vận hành, hết hạn sau 24 giờ. Đổi ngay cả khi tính năng ở "nháp".
 - Vai trò quản lý không giao bằng tin nhắn (đặt trên trang Cài đặt). Giáo viên, trợ giảng của lớp đặt ở [lớp và lịch](classes-timetable.md).
-- Người đã xác nhận trong nhóm giáo viên của lớp được coi là giáo viên lớp đó.
+- Ai ở trong nhóm giáo viên đã xác nhận của lớp được coi là giáo viên lớp đó, cho đến khi rời nhóm.
 - Tìm tên trong nhóm nhân viên, nhóm vận hành và nhóm giáo viên của lớp được nêu; trùng tên thì hỏi, kèm 4 số cuối mã Zalo. Trong nhóm gia đình chỉ tìm người đã là nhân viên.
 - Chuyên môn của một lớp: xét theo lớp, rồi khối, rồi "tất cả", không có thì ban quản lý.
 - Việc bài tập giao trợ giảng rồi giáo viên; giảng dạy, tiến độ giao giáo viên rồi chuyên môn; học phí, phàn nàn, nội quy giao ban quản lý.

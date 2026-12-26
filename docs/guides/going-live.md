@@ -40,7 +40,7 @@ Vinh reads back the Zalo names he found so you can check them.
 Vinh bắt đầu đi với lớp B1.9
 ```
 
-Vinh looks at that class first, says what is still missing, then asks back once. Agree and everything runs for that class; other classes stay at drafts. Name no class and every class starts. The **Start** button on the **Features** page does the same.
+Vinh looks at that class first, says what is still missing, then asks back once. Agree and everything runs for that class; other classes stay at drafts. If he already works for another class, what is kept at drafts stays at drafts. Name no class and every class starts. The **Start** button on the **Features** page does the same.
 
 Three things do not switch on by themselves: the **Monthly report**, the **Zoom attendance relay**, and any feature you switched off. To use them, switch them on, on the **Features** page.
 

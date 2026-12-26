@@ -33,7 +33,7 @@ Làm xong em giải thích: đã đổi gì, cô sẽ thấy gì, và cách bậ
 ## Sau đó
 
 1. Trợ lý nhắc lại yêu cầu. Đúng ý thì cô xác nhận.
-2. Trợ lý sửa bot, chạy thử không dùng Zalo thật, viết ghi chú thay đổi rồi đưa bản mới lên.
+2. Trợ lý sửa bot, chạy thử không dùng Zalo thật rồi đưa bản mới lên.
 3. Bot tự cập nhật lúc 03:00 đêm đó. Muốn ngay: nhờ Tri.
 4. Tính năng mới gửi cho gia đình hay thầy cô bắt đầu ở mức **nháp**. Đọc các bản nháp ở trang **Tính năng** vài ngày; đúng thì chuyển lên **tự động**.
 

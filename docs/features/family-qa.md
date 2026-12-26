@@ -5,7 +5,7 @@
 Trả lời phụ huynh, học viên từ dữ liệu, chỉ trong nhóm riêng (hoặc 1-1) của nhà đó: bài đã nộp, còn thiếu, lịch học, kế hoạch tuần,
 cách nộp bài, file sách, điểm đã trả hoặc đã công bố. Không trả lời trong nhóm chính.
 
-Quy định: Điều 9.3, 10.2, 12.4, 14.
+Quy định: BS-2; Điều 9.3, 10.2, 12.4, 14.
 
 ## Khi nào chạy
 

@@ -13,11 +13,10 @@ The bot runs on a server; Tri looks after the machine, the disk and restarts.
 | You see | Do this |
 |---|---|
 | The dashboard does not open, or "The bot is starting" | Wait 5 minutes and open it again; the bot restarts by itself. After 10 minutes: message Tri. |
-| "The bot needs checking", "The Linglot bot keeps crashing" | Report a problem to Tri |
+| "The bot needs checking" | Report a problem to Tri |
 | Forgotten dashboard password | Ask Tri to set a new one |
-| "The update failed; the old version is back" | The bot runs the old version and no data is lost. Message Tri; do not update again |
-| "Errors after the recent update" | Message Tri. |
-| "No good version is running", "The old bot could not be stopped" | Message Tri **at once** |
+
+When a new version does not run, the server goes back to the one before by itself; no data is lost.
 
 ## Zalo
 
@@ -32,7 +31,7 @@ Do not press or scan again and again: the bot makes one QR code every 2 minutes,
 
 ## AI
 
-When AI fails, scheduled messages still go out, but Vinh cannot chat, read photos or mark work. Photos, results and Workbooks sent meanwhile wait up to three days and are read once it works again; nobody is reminded of work while their photos wait. Requests to Vinh have to be sent again.
+When AI fails, scheduled messages still go out, but Vinh cannot chat, read photos or mark work. Photos and results sent meanwhile wait up to three days, Workbooks until AI is back; nobody is reminded of work while their photos wait. Requests to Vinh have to be sent again.
 
 | You see | Do this |
 |---|---|

@@ -1,6 +1,6 @@
 # Sổ việc chưa làm đúng quy chế / Lapses ledger (lapses-ledger)
 
-Các tính năng khác ghi việc giáo viên, trợ giảng chưa làm đúng quy chế (link Zoom, báo cáo buổi học, kế hoạch tuần, thống kê, chấm bài muộn, lượt chấm tay, họp). Ban quản lý xem, xác nhận hoặc bỏ. Vinh chỉ ghi sự việc, không tính tiền, không đánh giá người.
+Các tính năng khác ghi việc giáo viên, trợ giảng chưa làm đúng quy chế (link Zoom muộn, báo cáo buổi học muộn, thống kê muộn, lượt chấm tay bị sót). Ban quản lý xem, xác nhận hoặc bỏ. Vinh chỉ ghi sự việc, không tính tiền, không đánh giá người.
 
 Quy định: Điều 19–22.
 

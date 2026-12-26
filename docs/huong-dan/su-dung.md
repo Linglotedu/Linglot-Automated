@@ -48,6 +48,7 @@ Cứ nhắn như nói với người: có dấu hay không, tiếng Việt hay t
 - **Việc trong trung tâm** (lịch học, ai dạy, danh sách lớp, điểm, ngày thi): Vinh làm ngay rồi báo lại. Cần đổi lại thì bảo một câu.
 - **Tin gửi cho người khác, hoặc hủy hẳn một việc**: Vinh đọc lại nơi nhận và nguyên văn, cô đồng ý mới gửi.
 - **Nhắc việc, dặn cách làm**: "mai 8h nhắc cô gọi phụ huynh", "tuần này đừng nhắc bạn An".
+- **Sửa cách làm của Vinh**: "lần sau em đừng…" được ghi vào trang **Sổ tay**; có người duyệt ở đó thì về sau Vinh mới theo.
 - **Gửi nhầm**: bảo Vinh thu hồi tin Vinh vừa gửi.
 
 Ban quản lý đổi được mọi lớp; giáo viên đổi được việc của lớp mình. Tiền, quyền và việc phải duyệt không đổi được bằng lời nói.
@@ -67,17 +68,17 @@ Ban quản lý đổi được mọi lớp; giáo viên đổi được việc c
 
 **Kết quả K12 và web LINGLOT.** Vinh không tự mở được, nên nhắc người phụ trách vào thứ 6 lúc 19h30, Chủ nhật lúc 20h và thứ 2 lúc 5h30. Gửi ảnh chụp, bảng dán, file Excel hoặc CSV vào nhóm; Vinh báo lại đã ghi được những gì. Chưa có thì Vinh nhắc 10 phút một lần, tối đa 2 giờ.
 
-**Học phí.** Từ buổi 23 của khóa, Vinh nhắc 5 ngày một lần tới khi cô báo lớp đã thu xong. Gia đình không nghe về học phí từ Vinh.
+**Học phí.** Từ buổi áp chót của khóa, Vinh nhắc 5 ngày một lần tới khi cô báo lớp đã thu xong. Gia đình không nghe về học phí từ Vinh.
 
 **Kèm bù và học sinh cần chú ý.** Bạn nghỉ 2 buổi liền thì Vinh hỏi ở đây; cô chốt số buổi, Vinh giao cho nhóm giáo viên. Bạn vắng nhiều, thiếu bài lâu hay điểm giảm: Vinh cũng báo ở đây.
 
 ## Nhóm giáo viên
 
-Thầy cô cứ trả lời ngay trong nhóm "GV <lớp>", không cần mã. Thả tim hay trả lời là Vinh biết đã đọc; không thì 1 giờ sau Vinh hỏi lại. Việc chưa làm: nhắc sau 8 giờ, thêm 2 giờ nữa thì báo nhóm vận hành. Vinh không nhắc lại từ 22h30 đến 7h.
+Thầy cô cứ trả lời ngay trong nhóm "GV <lớp>", không cần mã. Thả tim hay trả lời là Vinh biết đã đọc; không thì 1 giờ sau Vinh hỏi lại. Việc chưa làm: nhắc sau 8 giờ, thêm 2 giờ nữa thì báo nhóm vận hành. Ban quản lý gắn thẻ ai để giao việc đó thì Vinh nhắc cả người ấy. Vinh không nhắc lại từ 22h30 đến 7h.
 
 **Lịch và kế hoạch tuần.** Vinh đọc tab KẾ HOẠCH mười phút một lần; bài không ghi ở đó thì không đòi. Đổi hay hủy buổi thì nói với Vinh, Vinh sửa luôn trong file. Kế hoạch tuần mới: thầy cô xem, sửa và tự đăng lên nhóm chính trước 13h30 Chủ nhật. Vinh không ghi đè ô thầy cô đã gõ.
 
-**Bài Workbook.** 30 phút sau ảnh cuối của một bạn, Vinh gửi bài đã chấm vào nhóm giáo viên. Thầy cô xem rồi chuyển cho bạn đó, hoặc bảo Vinh: “gửi bài đã chấm vào nhóm riêng của Minh và An nhé”. Vinh không tự gửi; hỏi “trả bài chưa” thì Vinh chỉ trả lời. Dưới bài không có lời nhận xét, thầy cô tự viết; muốn Vinh ghi vào thì nhắn “nhận xét của Minh: …”.
+**Bài Workbook.** 30 phút sau ảnh cuối của một bạn, Vinh gửi bài đã chấm vào nhóm giáo viên. Thầy cô xem rồi chuyển cho bạn đó, hoặc bảo Vinh: “gửi bài đã chấm vào nhóm riêng của Minh và An nhé”. Vinh không tự gửi; hỏi “trả bài chưa” thì Vinh chỉ trả lời. Sau 2 giờ bài chưa được chuyển thì Vinh nhắc một lần. Dưới bài không có lời nhận xét, thầy cô tự viết; muốn Vinh ghi vào thì nhắn “nhận xét của Minh: …”. Hỏi về bài đã chấm thì Vinh đưa lại đúng bản đó; muốn đọc lại từ đầu thì nhắn “chấm lại”.
 
 - **Chấm sai**: trả lời vào ảnh, nói câu nào đúng, câu nào sai. Vinh gửi ảnh mới.
 - **Sách mới**: gửi cho Tri, không gửi cho Vinh. Tri chuẩn bị xong thì Vinh có sách để chấm.
@@ -90,9 +91,9 @@ Thầy cô cứ trả lời ngay trong nhóm "GV <lớp>", không cần mã. Th�
 
 Nhóm riêng bật sẵn khi Vinh bắt đầu. Trong mỗi nhóm, Vinh chỉ nói về bạn của nhóm đó. Tuần đầu ở một lớp hay một nhóm, Vinh chưa biết bạn đã nộp gì trước đó, nên chỉ nhắn “em còn bài nào chưa nộp thì gửi”.
 
-**Ở đó Vinh chỉ gửi và thả like; thầy cô trả lời.** Gia đình nhắn hay hỏi gì, Vinh cũng không viết câu trả lời. Điều họ báo thì Vinh ghi lại, thả 👍 và báo nhóm giáo viên. Họ hỏi mà 5 phút chưa thầy cô nào trả lời thì Vinh chuyển câu hỏi vào nhóm giáo viên: thầy cô trả lời ngay dưới tin đó, Vinh gửi nguyên văn cho gia đình. Lớp nào muốn Vinh tự trả lời gia đình thì bảo “lớp B2.2 phụ huynh hỏi thì em trả lời nhé”.
+**Ở đó Vinh chỉ gửi và thả like; thầy cô trả lời.** Gia đình nhắn hay hỏi gì, Vinh cũng không viết câu trả lời. Điều họ báo thì Vinh ghi lại, thả 👍 và báo nhóm giáo viên. Họ hỏi mà 5 phút chưa thầy cô nào trả lời thì Vinh chuyển câu hỏi vào nhóm giáo viên: thầy cô trả lời ngay dưới tin đó, Vinh gửi nguyên văn cho gia đình. Vẫn chưa ai trả lời: sau 2 giờ làm việc Vinh báo ban quản lý, sau 3 giờ gắn thẻ nhắc giáo viên chính. Lớp nào muốn Vinh tự trả lời gia đình thì ban quản lý bảo “lớp B2.2 phụ huynh hỏi thì em trả lời nhé”.
 
-- **Nộp bài**: Vinh ghi nhận từng bài; ảnh mờ thì báo nhóm giáo viên để thầy cô nhờ chụp lại. Mỗi bạn nhận nhiều nhất một tin nhắc bài một ngày, chỉ nêu bài còn thiếu. Bạn nói đã làm, đã nộp bài nào thì Vinh thôi nhắc bài đó; TAK12 và bài trên web thì sau này theo danh sách kết quả, còn bài giấy thì bảng của thầy cô vẫn ghi là chưa thấy.
+- **Nộp bài**: Vinh ghi nhận từng bài; ảnh mờ thì báo nhóm giáo viên để thầy cô nhờ chụp lại. Mỗi bạn nhận nhiều nhất một tin nhắc bài một ngày, chỉ nêu bài còn thiếu (lớp học tối thứ 7 được báo thêm bài Workbook hạn Chủ nhật). Bạn nói đã làm, đã nộp bài nào thì Vinh thôi nhắc bài đó; TAK12 và bài trên web thì sau này theo danh sách kết quả, còn bài giấy thì bảng của thầy cô vẫn ghi là chưa thấy.
 - **Nộp muộn** vì thi hay việc nhà: Vinh thả 👍, báo thầy cô một lần, và chỉ nhắc lại lúc 19h30 thứ 7. Vinh không tự gia hạn vì lý do khác.
 - **Báo nghỉ**: Vinh báo nhóm giáo viên. Bạn ốm thì Vinh thôi nhắc bài tới khi thầy cô báo bạn đi học lại.
 - **Vắng hay muộn mà không ai trả lời** trong 10 phút: Vinh báo nhóm giáo viên một lần.
