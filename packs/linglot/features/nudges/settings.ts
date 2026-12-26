@@ -42,7 +42,7 @@ export const NUDGES_DEFAULTS: NudgesSettings = {
   again: { weekdays: [], at: "21:30", until: "22:30" },
   friday: { at: "21:00", until: "23:00" },
   saturday: { at: "08:00", until: "11:00" },
-  sunday: { at: "08:00", until: "12:00" },
+  sunday: { at: "09:00", until: "12:00" },
   saturdayClassFrom: "17:00",
   kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true, supplementary: true, test: false },
 };

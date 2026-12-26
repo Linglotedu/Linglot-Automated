@@ -30,7 +30,8 @@ While something is at **drafts**, Vinh only writes it; nobody receives it.
 | Monday to Friday 19:30 | One short message naming all the missing work | Private groups |
 | Friday 20:30 | Posts the provisional table; reminds students with missing work who were not reminded that evening | Main group; private groups |
 | Saturday | 08:00: general reminder to finish the week's work; 21:30: reminds about unmarked work | Private groups; teacher group |
-| Sunday 08:00 | Names the missing work; copies the new week's plan | Private groups; teacher group |
+| Sunday 08:00 | Copies the new week's plan | Teacher group |
+| Sunday 09:00 | Names the missing work, due by 20:00 that evening | Private groups |
 | Sunday 20:00 | The week closes: work handed in later counts as not done | |
 | Monday 08:00 | The week before an exam week: asks whether the exam stays as planned or moves. In the exam week: reminds to prepare the paper. Says whose Workbook the teacher marks by hand this week | Teacher group |
 | Monday 09:00 | Shows last week's table in advance, reminds about unmarked work | Teacher group, operations group |

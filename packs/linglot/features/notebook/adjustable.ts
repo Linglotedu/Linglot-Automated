@@ -13,6 +13,8 @@ type Adjustable = {
   who: "class" | "management";
   /** What the model writes in `value`, for its description. */
   takes: string;
+  /** A time: the earliest it may be. */
+  from?: string;
   /** The changes for `value`, read against the settings in force; or why it cannot be. */
   build(value: string, now: (scope: string) => Record<string, unknown>): { ok: true; changes: Change[]; said: Bi } | { ok: false; reply: Bi };
 };
@@ -22,7 +24,7 @@ const hmOf = (m: number): string => `${String(Math.floor(m / 60)).padStart(2, "0
 
 function time(label: Bi, who: Adjustable["who"], from: string, to: string, changes: (at: string, until: string, now: (scope: string) => Record<string, unknown>) => Change[], windowMin: number): Adjustable {
   return {
-    label, who, takes: `a time HH:mm, ${from} to ${to}`,
+    label, who, from, takes: `a time HH:mm, ${from} to ${to}`,
     build(value, now) {
       // A time of the evening said the short way ("8 rưỡi", for a setting that only takes 16:00 to 21:00) has one meaning.
       const said = readClock(value);

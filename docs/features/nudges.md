@@ -2,7 +2,7 @@
 
 Vinh nhắc trong nhóm riêng của từng bạn đúng những bài còn thiếu theo kế hoạch tuần; nộp rồi thì thôi. Không đăng gì ở nhóm chính.
 
-Quy định: BS-1 §6, §7, §9, §13, §14; BS-2; Điều 11.2, 14.2.
+Quy định: BS-1 §6, §7, §9, §13, §14; BS-2; BS-4; Điều 11.2, 14.2.
 
 ## Khi nào chạy
 
@@ -10,7 +10,7 @@ Quy định: BS-1 §6, §7, §9, §13, §14; BS-2; Điều 11.2, 14.2.
 - Mỗi bạn một tin nhắc bài một ngày: hôm đó thầy cô đã nhờ Vinh nhắc rồi thì Vinh không tự nhắc nữa.
 - Thứ 6, sau bảng tạm thời (muộn nhất 21:00): bạn còn thiếu mà chưa được nhắc hôm đó.
 - Thứ 7, 08:00: một câu chung cho mọi bạn. 19:30: bạn đã được cho nộp muộn.
-- Chủ nhật, 08:00: bài còn thiếu và giờ chốt.
+- Chủ nhật, 09:00: bài còn thiếu và hạn chốt tối đó.
 - [Tuần mới nhận lớp hoặc mới vào nhóm của bạn đó](submissions.md#lưu-ý): chỉ hỏi vào thứ 6 và chủ nhật, "em còn bài nào chưa nộp thì gửi", không nói là thiếu.
 - Lớp tối thứ 7: khi báo cáo buổi học lên, nhắc nộp Workbook trong chủ nhật.
 
@@ -39,7 +39,7 @@ Giáo viên, trợ giảng của lớp và ban quản lý; chuyên môn chỉ đ
 | `daily` | thứ 2–6, 19:30–21:00 | Nhắc trong ngày |
 | `again` | không ngày nào, 21:30–22:30 | Hỏi lại TAK12, bài web |
 | `friday` | 21:00–23:00 | Nhắc thứ 6 |
-| `saturday` / `sunday` | 08:00–11:00 / 08:00–12:00 | Cuối tuần |
+| `saturday` / `sunday` | 08:00–11:00 / 09:00–12:00 | Cuối tuần |
 | `saturdayClassFrom` | 17:00 | Từ giờ này là lớp tối |
 | `kinds.<loại>` | bật, trừ `test` | Loại bài được nhắc |
 

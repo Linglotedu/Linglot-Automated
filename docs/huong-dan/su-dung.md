@@ -30,7 +30,8 @@ Việc nào còn ở mức **nháp** thì Vinh chỉ soạn, không ai nhận.
 | Thứ 2 đến thứ 6, 19h30 | Một tin ngắn nêu mọi bài còn thiếu | Nhóm riêng |
 | Thứ 6, 20h30 | Đăng bảng thống kê tạm thời; nhắc bạn còn thiếu bài mà tối đó chưa được nhắc | Nhóm chính; nhóm riêng |
 | Thứ 7 | 8h: nhắc chung làm xong bài trong tuần; 21h30: nhắc bài chưa chấm | Nhóm riêng; nhóm giáo viên |
-| Chủ nhật, 8h | Nêu bài còn thiếu; chép kế hoạch tuần mới | Nhóm riêng; nhóm giáo viên |
+| Chủ nhật, 8h | Chép kế hoạch tuần mới | Nhóm giáo viên |
+| Chủ nhật, 9h | Nêu bài còn thiếu, hạn 20h tối đó | Nhóm riêng |
 | Chủ nhật, 20h | Chốt tuần: bài nộp sau giờ này coi như không làm | |
 | Thứ 2, 8h | Trước tuần thi: hỏi thi đúng kế hoạch hay dời. Tuần thi: nhắc chuẩn bị đề. Báo tuần này thầy cô chấm tay Workbook của bạn nào | Nhóm giáo viên |
 | Thứ 2, 9h | Gửi trước bảng thống kê tuần trước, nhắc bài chưa chấm | Nhóm giáo viên, nhóm vận hành |

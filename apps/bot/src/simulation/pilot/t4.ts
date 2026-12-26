@@ -78,7 +78,7 @@ export const t4: PilotPart = {
     {
       at: "Sun 10:00",
       do(w) {
-        w.check("Thứ 7 không nhắc lúc 19:30; 08:00 chủ nhật chỉ nêu bài còn thiếu", only(heard(w, CLAIMS, at(26, 12, 0)), "vở ghi", "Workbook", "TAK12"));
+        w.check("Thứ 7 không nhắc lúc 19:30; 09:00 chủ nhật chỉ nêu bài còn thiếu", only(heard(w, CLAIMS, at(26, 12, 0)), "vở ghi", "Workbook", "TAK12"));
       },
     },
     { at: "Sun 19:55", do: (w) => hand(w, CLAIMS, "t4-kip", "vở ghi ạ") },
