@@ -124,6 +124,13 @@ export class TeacherTasks {
     return keys.filter((k) => st.run(this.at(), by, k).changes > 0).map((k) => this.get(k) as TeacherTask);
   }
 
+  /** Somebody else has it now: they are the one asked from here on, and it counts as seen. `remind`: they get a reminder of their own before the operations group hears. */
+  handOver(key: string, to: string, remind: boolean): void {
+    this.o.db
+      .prepare("UPDATE p_linglot_teacher_tasks SET person_id = ?, acked_at = coalesce(acked_at, ?), acked_by = coalesce(acked_by, ?), reminded_at = CASE WHEN ? THEN NULL ELSE reminded_at END WHERE key = ? AND done_at IS NULL")
+      .run(to, this.at(), to, remind ? 1 : 0, key);
+  }
+
   /** A follow-up was sent. */
   mark(key: string, step: TeacherTaskStep): void {
     this.o.db.prepare(`UPDATE p_linglot_teacher_tasks SET ${COLUMN[step]} = ? WHERE key = ?`).run(this.at(), key);

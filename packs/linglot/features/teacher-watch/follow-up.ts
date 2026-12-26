@@ -3,6 +3,7 @@ import { msgOf } from "../../src/common.js";
 import type { TeacherTask, TeacherTaskStep } from "../../src/domain/teacher-tasks.js";
 import { addressOf } from "../../src/teachers.js";
 import { FEATURE_ID, isQuiet, MIN, modeOf, ownTask, tell, type Ctx } from "./engine.js";
+import { readHanded, talkSince } from "./handed-on.js";
 import type { WatchSettings } from "./settings.js";
 import { sheetComplete } from "./sheet-check.js";
 
@@ -48,24 +49,20 @@ async function doneMeanwhile(ctx: Ctx, t: TeacherTask): Promise<boolean> {
   }
 }
 
-type Due = { classId: string; personId?: string; tasks: { task: TeacherTask; step: LadderStep }[] };
+type DueStep = { task: TeacherTask; step: LadderStep; /** When he last wrote about it. */ since: Date };
+type Due = { classId: string; personId?: string; tasks: DueStep[] };
 
-/**
- * Once a minute: the follow-ups of every open task, whichever feature opened it. What is due for one teacher of a class goes in
- * one message; a reminder stands in for "đã nhận được tin nhắn chưa". Nothing from 22:30 to 07:00: what falls due then goes at
- * 07:00. Each step is written down as it is sent, so a restart repeats nothing.
- */
-export async function followUp(ctx: Ctx): Promise<void> {
-  if (modeOf(ctx) === "off") return;
-  const now = ctx.clock.now();
-  const due = new Map<string, Due>();
+/** What is due now, of every open task whichever feature opened it; what is done meanwhile is closed. */
+async function dueNow(ctx: Ctx, now: Date): Promise<DueStep[]> {
+  const due: DueStep[] = [];
   for (const task of ctx.pack.teacherTasks.openTasks()) {
     if (ctx.pack.classes.get(task.classId)?.status !== "active") continue;
     const set = ctx.settings.get<WatchSettings>(task.classId);
     if (isQuiet(now, set)) continue;
     const sent = ctx.pack.teacherTasks.delivery(task.key);
     if (sent.state === "waiting") continue;
-    let step = nextStep(task, (sent.state === "sent" ? sent.at : undefined) ?? task.openedAt, now, set);
+    const from = (sent.state === "sent" ? sent.at : undefined) ?? task.openedAt;
+    let step = nextStep(task, from, now, set);
     // A request that never reached the group: "đã nhận được tin nhắn chưa" would make no sense.
     if (step === undefined || (step === "seen-asked" && sent.state === "lost")) continue;
     try {
@@ -78,9 +75,56 @@ export async function followUp(ctx: Ctx): Promise<void> {
       continue;
     }
     if (step === "reminded" && seenIsEnough(task)) step = "seen-asked";
-    const id = `${task.classId}|${task.personId ?? ""}`;
-    const d = due.get(id) ?? { classId: task.classId, ...(task.personId !== undefined ? { personId: task.personId } : {}), tasks: [] };
-    d.tasks.push({ task, step });
+    due.push({ task, step, since: new Date(Math.max(...[from, task.seenAskedAt, task.remindedAt].map((d) => d?.getTime() ?? 0))) });
+  }
+  return due;
+}
+
+/** Work going round among colleagues is not reminded of for ever: after the second reminder the operations group hears when it is time. */
+const MAX_REMINDERS = 2;
+const reminders = (ctx: Ctx, key: string): number =>
+  (ctx.db.prepare("SELECT COUNT(*) AS n FROM p_linglot_teacher_task_links l JOIN outbox o ON o.id = l.outbox_id WHERE l.key = ? AND o.idempotency_key LIKE ?").get(key, `${FEATURE_ID}:remind:%`) as { n: number }).n;
+
+/**
+ * Before anybody is asked again, or the operations group told: what the class's teachers said since he last wrote about it. Work the
+ * management or a colleague gave to somebody there, or somebody took on, is theirs. True when the talk was read, which takes a
+ * moment. Without an answer from the model the one asked before is asked again.
+ */
+async function handOver(ctx: Ctx, classId: string, due: DueStep[]): Promise<boolean> {
+  const talk = talkSince(ctx, classId, new Date(Math.min(...due.map((d) => d.since.getTime()))));
+  if (talk === undefined) return false;
+  try {
+    for (const h of await readHanded(ctx.ai, { asked: due.map((d) => d.task.text.vi), people: talk.people.map((p) => p.name), said: talk.said })) {
+      const [task, to] = [due[h.task]?.task, talk.people[h.to]?.id];
+      if (task !== undefined && to !== undefined && to !== task.personId) ctx.pack.teacherTasks.handOver(task.key, to, reminders(ctx, task.key) < MAX_REMINDERS);
+    }
+  } catch (err) {
+    ctx.log.warn({ classId, err: msgOf(err) }, "what the teachers said about a request could not be read; the one asked is asked again");
+  }
+  return true;
+}
+
+/**
+ * Once a minute: the follow-ups. What is due for one teacher of a class goes in one message; a reminder stands in for "đã nhận được
+ * tin nhắn chưa". Nothing from 22:30 to 07:00: what falls due then goes at 07:00. Each step is written down as it is sent, so a
+ * restart repeats nothing.
+ */
+export async function followUp(ctx: Ctx): Promise<void> {
+  if (modeOf(ctx) === "off") return;
+  const now = ctx.clock.now();
+  let steps = await dueNow(ctx, now);
+  let read = false;
+  for (const classId of new Set(steps.map((d) => d.task.classId))) {
+    const ladder = steps.filter((d) => d.task.classId === classId && d.step !== "again");
+    if (ladder.length > 0 && (await handOver(ctx, classId, ladder))) read = true;
+  }
+  if (read) steps = await dueNow(ctx, now);
+  const due = new Map<string, Due>();
+  for (const s of steps) {
+    const { classId, personId } = s.task;
+    const id = `${classId}|${personId ?? ""}`;
+    const d = due.get(id) ?? { classId, ...(personId !== undefined ? { personId } : {}), tasks: [] };
+    d.tasks.push(s);
     due.set(id, d);
   }
   for (const d of due.values()) {
@@ -112,7 +156,8 @@ function send(ctx: Ctx, d: Due, now: Date): void {
   const seen = of("seen-asked");
   if (remind.length > 0) {
     const b = ctx.templates.both("watch-again", { ...who, one: remind.length === 1, many: remind.length > 1, tasks: remind.map((t) => t.text) });
-    ask(`${FEATURE_ID}:remind:${(remind[0] as TeacherTask).key}`, b, remind, "reminded");
+    // Whoever has it by now is reminded once: the key names them.
+    ask(`${FEATURE_ID}:remind:${(remind[0] as TeacherTask).key}:${asked ?? ""}`, b, remind, "reminded");
     for (const t of seen) teacherTasks.mark(t.key, "seen-asked");
   } else if (seen.length > 0) {
     ask(`${FEATURE_ID}:seen:${(seen[0] as TeacherTask).key}`, ctx.templates.both("watch-seen", who), seen, "seen-asked");

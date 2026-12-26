@@ -14,7 +14,7 @@ Quy định: BS-1 §6, §11–§14; Điều 19 b, 22; Quy trình giáo viên 1, 
 
 ## Lưu ý
 
-- Theo tiếp việc đã nhờ (của mọi tính năng): 1 giờ chưa thả tim hay trả lời thì hỏi "nhận được chưa"; 8 giờ chưa làm thì nhắc; thêm 2 giờ thì báo nhóm vận hành.
+- Theo tiếp việc đã nhờ (của mọi tính năng): 1 giờ chưa thả tim hay trả lời thì hỏi "nhận được chưa"; 8 giờ chưa làm thì nhắc; thêm 2 giờ thì báo nhóm vận hành. Trước mỗi bước ấy Vinh đọc những gì nhóm giáo viên đã nói từ tin trước của mình: việc đã giao cho người khác, hoặc có người nhận làm, thì coi như đã nhận và từ đó nhắc người ấy. Giao sau lần nhắc thì người ấy được nhắc trước, 2 giờ sau mới báo nhóm vận hành.
 - Không nhắc lại từ 22:30 đến 07:00. Tin đầu đi đúng giờ; nếu trễ hơn 30 phút vào ban đêm (bot vừa tắt) thì chờ sáng.
 - Báo cáo nhận ra theo tiêu đề hoặc ít nhất 4 trong 5 mục; đọc được cả báo cáo dạng bảng hoặc ảnh.
 - Link muộn và báo cáo muộn hơn 3 giờ được ghi vào [sổ vi phạm](lapses-ledger.md) như một sự việc, không tính tiền.

@@ -371,6 +371,67 @@ describe("the follow-ups", () => {
     expect(tasks(t).get("other:key:B1.9:12")?.ackedBy).toBe(TA);
   });
 
+  describe("when the work was given to somebody else in the group", () => {
+    const BOSS = "u-bql";
+    const reads = (t: TestBot): string[] => t.ai.calls.map((c) => c.input.text ?? "").filter((x) => x.startsWith("ASKED:"));
+    const tagged = (t: TestBot): (string[] | undefined)[] => t.channel.sent.filter((m) => m.threadId === TEACHERS).map((m) => m.mentionIds);
+    async function asked(): Promise<TestBot> {
+      const t = await start({ ...quietWeek, ta: true });
+      const add = t.bot.services.db.prepare("INSERT INTO p_linglot_group_members (group_id, person_id, name) VALUES (?, ?, ?)");
+      for (const [id, name] of [[BOSS, "Nguyễn Hoa"], [GV, "Lan Trần"], [TA, "Mai"]] as const) add.run(TEACHERS, id, name);
+      ask(t);
+      await t.flush();
+      return t;
+    }
+    const AGAIN_MAI = "Cô (Thầy) ơi, em nhắc lại việc này với ạ: gửi đáp án trang 12. Thầy (cô) làm sớm giúp em nhé.";
+
+    it("nobody is asked whether they saw it, and that colleague is the one reminded, by tag", async () => {
+      const t = await asked();
+      t.ai.reply(/@Mai gui giup/u, { handed: [{ task: 1, to: 3 }] });
+      await t.say(TEACHERS, BOSS, "@Mai gui giup co Lan nha", { senderName: "Nguyễn Hoa" });
+      await until(t, 23, 16, 55);
+      expect(toTeachers(t)).toHaveLength(1);
+      expect(reads(t)).toEqual(["ASKED:\n1. gửi đáp án trang 12\n\nPEOPLE:\n1. Nguyễn Hoa\n2. Lan Trần (Cô Lan)\n3. Mai\n\nSAID:\nNguyễn Hoa: @Mai gui giup co Lan nha"]);
+      await until(t, 23, 17, 3);
+      expect(toTeachers(t).slice(1)).toEqual([AGAIN_MAI]);
+      expect(tagged(t).at(-1)).toEqual([TA]);
+      // Two hours later the operations group hears whose it is; nobody wrote since the reminder, so nothing is read again.
+      await until(t, 23, 19, 6);
+      expect(sentTo(t, CONTROL).filter((x) => x.includes("hai lần"))).toEqual([expect.stringContaining("em đã nhắc Mai hai lần")]);
+      expect(reads(t)).toHaveLength(2);
+    });
+
+    it("after the reminder: the colleague is reminded before the operations group hears of it; given back again, it hears in time", async () => {
+      const t = await asked();
+      await until(t, 23, 17, 3);
+      expect(toTeachers(t).slice(1)).toEqual([SEEN, "Cô Lan ơi, em nhắc lại việc này với ạ: gửi đáp án trang 12. Cô làm sớm giúp em nhé."]);
+      expect(reads(t)).toEqual([]);
+      t.ai.reply(/để em gửi/u, { handed: [{ task: 1, to: 3 }] });
+      await t.say(TEACHERS, TA, "để em gửi thay cô Lan ạ");
+      await until(t, 23, 19, 6);
+      expect(toTeachers(t).slice(3)).toEqual([AGAIN_MAI]);
+      expect(sentTo(t, CONTROL).filter((x) => x.includes("hai lần"))).toEqual([]);
+      t.ai.reply(/Cô Lan\)\n[^]*nhờ cô Lan/u, { handed: [{ task: 1, to: 2 }] });
+      await t.say(TEACHERS, TA, "em bận rồi, nhờ cô Lan gửi giúp ạ");
+      await until(t, 23, 21, 8);
+      expect(sentTo(t, CONTROL).filter((x) => x.includes("hai lần"))).toEqual([expect.stringContaining("em đã nhắc cô Lan hai lần")]);
+      expect(toTeachers(t)).toHaveLength(4);
+    });
+
+    it("talk about something else, or no model to read it: the one asked is asked again", async () => {
+      const t = await asked();
+      t.ai.reply(/họp lúc 8 giờ/u, { handed: [] });
+      await t.say(TEACHERS, BOSS, "tối mai cả nhà họp lúc 8 giờ nhé");
+      await until(t, 23, 10, 3);
+      expect(toTeachers(t).slice(1)).toEqual([SEEN]);
+      t.ai.failWith(new Error("AI off"));
+      await t.say(TEACHERS, BOSS, "@Mai gửi giúp nhé");
+      await until(t, 23, 17, 3);
+      expect(tagged(t).at(-1)).toEqual([GV]);
+      expect(tasks(t).get("other:key:B1.9:12")?.personId).toBe(GV);
+    });
+  });
+
   it("sending stopped: nothing is followed up while the request itself still waits", async () => {
     const t = await start(quietWeek);
     t.bot.services.settings.setOverride("outbox", "paused", true, "test", "test");
