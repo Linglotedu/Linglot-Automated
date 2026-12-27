@@ -420,9 +420,10 @@ describe("results-import: files and pictures", () => {
   });
 
   it("asks for every field of a page: one that may be left out gets lost (a child's exercises done, the class code)", () => {
-    const form = z.toJSONSchema(pageSchema, { io: "output" }) as { required: string[]; properties: Record<string, unknown> & { rows: { items: { required: string[]; properties: object } } } };
-    const line = form.properties.rows.items;
-    expect([form.required, line.required].map((x) => x.toSorted())).toEqual([Object.keys(form.properties).toSorted(), Object.keys(line.properties).toSorted()]);
+    type Form = { required: string[]; properties: Record<string, { items?: Form }> };
+    const form = z.toJSONSchema(pageSchema, { io: "output" }) as unknown as Form;
+    const line = form.properties.rows?.items as Form;
+    expect([form.required, line.required].map((x) => x.toSorted())).toEqual([form, line].map((x) => Object.keys(x.properties).toSorted()));
   });
 
   it("tells the sender when a picture cannot be read now, and records nothing", async () => {
