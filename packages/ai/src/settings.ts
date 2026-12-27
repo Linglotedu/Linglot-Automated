@@ -11,7 +11,7 @@ function isSafeBaseUrl(v: string): boolean {
   }
 }
 
-const zTier = z.enum(["fast", "vision", "writer"]);
+const zTier = z.enum(["fast", "writer", "look", "vision"]);
 
 const zProvider = z.object({
   name: z.string().min(1),
@@ -23,10 +23,10 @@ const zProvider = z.object({
   model: z.string(),
   /** Secret name (for example `AI_GEMINI_KEY`); empty for a keyless local provider. */
   keyName: z.string(),
-  /** Extra fields copied into every request body. */
+  /** Extra fields copied into every request body; `null` leaves out one that is always sent (some models take no `temperature`). */
   extra: z.record(z.string(), z.unknown()),
   tiers: z.array(zTier).min(1),
-  /** USD per million tokens. Absent means `ai.defaultPrice` is used and `status()` says so. */
+  /** USD per million tokens, for a provider that does not say itself what a call cost. Absent means `ai.defaultPrice` is used and `status()` says so. */
   price: z.object({ inputPerM: z.number().min(0), outputPerM: z.number().min(0) }).optional(),
 });
 
@@ -48,13 +48,19 @@ export const aiSettingsSchema = z.object({
 export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export type ProviderConfig = AiSettings["providers"][number];
 
+/** One key for models of many makers. Only hosts that keep nothing of what they are sent and take every field of the request; of those the cheapest. */
+const OPENROUTER = {
+  enabled: true, type: "openai", baseUrl: "https://openrouter.ai/api/v1", keyName: "AI_OPENROUTER_KEY",
+  extra: { provider: { zdr: true, data_collection: "deny", require_parameters: true, sort: "price" } },
+} as const;
+
 export const AI_SETTINGS_DEFAULTS: AiSettings = {
   providers: [
     {
       // The only one that looks at pictures: a child's handwriting is never left to a weaker reader. When it does not answer, the
       // reading waits. Low reasoning by default; hard tasks (solving) opt into medium.
       name: "gemini-vision", enabled: true, type: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-      model: "gemini-3.8-flash", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "low" }, tiers: ["vision"],
+      model: "gemini-3.8-flash", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "low" }, tiers: ["vision", "look"],
       // The price from 01/01/2027 (half of it until then), so the budget never counts too little.
       price: { inputPerM: 1.5, outputPerM: 7.5 },
     },
@@ -69,18 +75,17 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
       name: "groq", enabled: true, type: "openai", baseUrl: "https://api.groq.com/openai/v1",
       model: "openai/gpt-oss-20b", keyName: "AI_GROQ_KEY", extra: { reasoning_effort: "low" }, tiers: ["fast", "writer"],
     },
-    {
-      name: "openrouter", enabled: true, type: "openai", baseUrl: "https://openrouter.ai/api/v1",
-      model: "", keyName: "AI_OPENROUTER_KEY", extra: {}, tiers: ["fast"],
-    },
+    // No model yet, so neither is asked: each gets one, and its place in this list, once it did as well as the ones above on our own trials.
+    { ...OPENROUTER, name: "openrouter", model: "", tiers: ["fast", "writer", "look"] },
+    { ...OPENROUTER, name: "openrouter-eyes", model: "", tiers: ["vision"] },
     {
       name: "deepseek", enabled: true, type: "openai", baseUrl: "https://api.deepseek.com",
       model: "deepseek-flash", keyName: "AI_DEEPSEEK_KEY", extra: { thinking: { type: "disabled" } }, tiers: ["fast", "writer"],
     },
     {
       name: "claude", enabled: true, type: "anthropic", baseUrl: "https://api.anthropic.com",
-      model: "claude-haiku-5-5", keyName: "AI_CLAUDE_KEY", extra: {}, tiers: ["fast", "vision", "writer"],
-      price: { inputPerM: 1, outputPerM: 5 },
+      model: "claude-haiku-5-5", keyName: "AI_CLAUDE_KEY", extra: { temperature: null }, tiers: ["fast", "writer", "look", "vision"],
+      price: { inputPerM: 0.1, outputPerM: 0.5 },
     },
     {
       name: "ollama", enabled: false, type: "openai", baseUrl: "http://localhost:11434/v1",

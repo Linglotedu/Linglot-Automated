@@ -74,7 +74,7 @@ describe("scores-capture: result screenshots", () => {
     await minutes(t, 3);
     await vi.waitFor(() => expect(scores(t)).toHaveLength(1));
     expect(scores(t)[0]).toMatchObject({ studentId: hien, kind: "k12", assignmentId: k12, correct: 18, assigned: 20, level: "Rất tốt", source: "screenshot" });
-    expect(t.ai.calls.map((c) => [c.method, c.tier])).toEqual([["extract", "vision"]]);
+    expect(t.ai.calls.map((c) => [c.method, c.tier])).toEqual([["extract", "look"]]);
     expect(unread(t)).toEqual([]);
     // Nothing is said to the family: the 👍 from submissions is all they see.
     expect(textsTo(t, PG)).toEqual([]);

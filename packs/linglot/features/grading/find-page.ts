@@ -45,7 +45,7 @@ async function sameAs(ctx: Ctx, picture: Page, pages: readonly { page: number; p
   const got = await ctx.ai.classify(
     [...pages.map((p) => String(p.page)), "none"],
     { images: [picture.path, ...pages.map((p) => p.path)], system: `Ảnh 1 là bài của học sinh / picture 1 is the homework; ${list}.` },
-    { tier: "vision", feature: FEATURE_ID, prompt: SAME_PROMPT },
+    { tier: "look", feature: FEATURE_ID, prompt: SAME_PROMPT },
   );
   return pages.find((p) => String(p.page) === got.choice)?.page;
 }

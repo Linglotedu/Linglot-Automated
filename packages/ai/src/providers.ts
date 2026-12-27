@@ -8,6 +8,8 @@ export class ProviderError extends Error {
     readonly provider: string,
     readonly status: number,
     detail: string,
+    /** What the call cost all the same, when the provider says so. */
+    readonly costUsd = 0,
   ) {
     super(`${provider}: ${status ? `HTTP ${status}` : "error"}${detail ? ` ${detail}` : ""}`);
     this.name = "ProviderError";
@@ -19,7 +21,7 @@ export type Turn = { role: "user" | "assistant"; text: string; images?: Image[] 
 /** `json`: only a JSON object is wanted, of the form `schema`; a provider that can promise that is asked to. */
 type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number; json?: boolean; schema?: object; tools?: readonly AiTool[]; steps?: readonly AiStep[]; mustCall?: boolean };
 /** `cut`: the answer stopped because it ran out of room, not because it was finished. */
-export type Completion = { text: string; calls?: AiToolCall[]; /** The provider's own message, to be given back unchanged. */ message?: unknown; cut?: boolean; /** What is paid for: the cached part of `promptTokens` at its lower price. */ inputTokens?: number; promptTokens?: number; cachedTokens?: number; outputTokens?: number };
+export type Completion = { text: string; calls?: AiToolCall[]; /** The provider's own message, to be given back unchanged. */ message?: unknown; cut?: boolean; /** What is paid for: the cached part of `promptTokens` at its lower price. */ inputTokens?: number; promptTokens?: number; cachedTokens?: number; outputTokens?: number; /** What the provider itself says it took for this call. */ costUsd?: number };
 
 type Obj = Record<string, unknown>;
 
@@ -46,8 +48,18 @@ async function request(fetchImpl: typeof fetch, name: string, url: string, init:
 }
 
 const base = (p: ProviderConfig): string => p.baseUrl.replace(/\/$/, "");
-/** The models behind one address take each other's messages: another one there can go on with a talk. */
-export const apiOf = (p: ProviderConfig): string => `${p.type} ${base(p)}`;
+const GOOGLE = "generativelanguage.googleapis.com";
+const OPENROUTER = "openrouter.ai";
+const hostOf = (p: ProviderConfig): string => new URL(p.baseUrl).hostname;
+/**
+ * The models behind one address take each other's messages, signatures and all: another one there can go on with a talk. At OpenRouter they come
+ * from many makers, so there each takes only its own.
+ */
+export const apiOf = (p: ProviderConfig): string => `${p.type} ${base(p)}${hostOf(p) === OPENROUTER ? ` ${p.model}` : ""}`;
+/** Google refuses a call without the signature it gave, also one another maker's model asked for; this one, by its own rules, stands in for it. */
+const UNSIGNED = { extra_content: { google: { thought_signature: "skip_thought_signature_validator" } } };
+/** `null` in `extra` takes a field out. */
+const withExtra = (p: ProviderConfig, body: Obj): Obj => Object.fromEntries(Object.entries({ ...body, ...p.extra }).filter(([, v]) => v !== null));
 
 function openAiContent(t: Turn): unknown {
   if (!t.images?.length) return t.text;
@@ -82,12 +94,13 @@ function argsFrom(v: unknown): Record<string, unknown> {
   return typeof x === "object" && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : {};
 }
 
-function openAiSteps(api: string, steps: readonly AiStep[]): unknown[] {
+function openAiSteps(p: ProviderConfig, steps: readonly AiStep[]): unknown[] {
   return steps.flatMap((s): unknown[] => {
     if (s.kind === "note") return [{ role: "user", content: s.text }];
     if (s.kind === "results") return s.results.map((r) => ({ role: "tool", tool_call_id: r.id, content: r.text }));
-    if (s.raw?.api === api) return [s.raw.message];
-    return [{ role: "assistant", content: s.text, ...(s.calls.length > 0 ? { tool_calls: s.calls.map((c) => ({ id: c.id, type: "function", function: { name: sent(c.name), arguments: JSON.stringify(c.args) } })) } : {}) }];
+    if (s.raw?.api === apiOf(p)) return [s.raw.message];
+    const unsigned = (i: number): object => (i === 0 && hostOf(p) === GOOGLE ? UNSIGNED : {});
+    return [{ role: "assistant", content: s.text, ...(s.calls.length > 0 ? { tool_calls: s.calls.map((c, i) => ({ id: c.id, type: "function", function: { name: sent(c.name), arguments: JSON.stringify(c.args) }, ...unsigned(i) })) } : {}) }];
   });
 }
 
@@ -103,7 +116,7 @@ function anthropicSteps(api: string, steps: readonly AiStep[]): unknown[] {
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
 /** One chat completion against `p`. `key` is undefined for a keyless provider. */
-export async function complete(p: ProviderConfig, key: string | undefined, system: string, turns: Turn[], s: CallSettings, fetchImpl: typeof fetch): Promise<Completion> {
+export async function complete(p: ProviderConfig, key: string | undefined, system: string, turns: Turn[], s: CallSettings, fetchImpl: typeof fetch, notTaken = new Set<string>()): Promise<Completion> {
   if (p.type === "anthropic") {
     const cacheable = (s.tools?.length ?? 0) > 0;
     const tools = s.tools?.map((t, i) => ({
@@ -113,15 +126,14 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
     const data = await request(fetchImpl, p.name, `${base(p)}/v1/messages`, {
       method: "POST",
       headers: { "x-api-key": key ?? "", "anthropic-version": "2023-06-01" },
-      body: {
+      body: withExtra(p, {
         model: p.model,
         max_tokens: s.maxTokens,
         temperature: s.temperature,
         ...(system ? { system: cacheable ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : system } : {}),
         messages: [...turns.map((t) => ({ role: t.role, content: anthropicContent(t) })), ...anthropicSteps(apiOf(p), s.steps ?? [])],
         ...(tools?.length ? { tools, ...(s.mustCall === true ? { tool_choice: { type: "any" } } : {}) } : {}),
-        ...p.extra,
-      },
+      }),
     }, s.timeoutMs);
     const blocks = Array.isArray(data.content) ? (data.content as Obj[]) : [];
     const usage = (data.usage ?? {}) as Obj;
@@ -136,27 +148,42 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
       ...(num(usage.output_tokens) !== undefined ? { outputTokens: num(usage.output_tokens)! } : {}),
     };
   }
-  const strict = s.json === true && new URL(p.baseUrl).hostname === "generativelanguage.googleapis.com";
-  const ask = (format: object | undefined): Promise<Obj> => request(fetchImpl, p.name, `${base(p)}/chat/completions`, {
-    method: "POST",
-    headers: key ? { authorization: `Bearer ${key}` } : {},
-    body: {
-      model: p.model,
-      messages: [...(system ? [{ role: "system", content: system }] : []), ...turns.map((t) => ({ role: t.role, content: openAiContent(t) })), ...openAiSteps(apiOf(p), s.steps ?? [])],
-      ...(s.tools?.length ? { tools: s.tools.map((t) => ({ type: "function", function: { name: sent(t.name), description: t.description, parameters: t.parameters } })), ...(s.mustCall === true ? { tool_choice: "required" } : {}) } : {}),
-      max_tokens: s.maxTokens,
-      temperature: s.temperature,
-      ...(format ? { response_format: format } : {}),
-      ...p.extra,
-    },
-  }, s.timeoutMs);
-  let data: Obj;
-  try {
-    data = await ask(!strict ? undefined : s.schema ? { type: "json_schema", json_schema: { name: "answer", schema: s.schema } } : { type: "json_object" });
-  } catch (e) {
-    // A form the provider does not take: any JSON then, checked here as always.
-    if (!(strict && s.schema && e instanceof ProviderError && e.status === 400)) throw e;
-    data = await ask({ type: "json_object" });
+  const ask = async (format: object | undefined): Promise<Obj> => {
+    const reply = await request(fetchImpl, p.name, `${base(p)}/chat/completions`, {
+      method: "POST",
+      headers: key ? { authorization: `Bearer ${key}` } : {},
+      body: withExtra(p, {
+        model: p.model,
+        messages: [...(system ? [{ role: "system", content: system }] : []), ...turns.map((t) => ({ role: t.role, content: openAiContent(t) })), ...openAiSteps(p, s.steps ?? [])],
+        ...(s.tools?.length ? { tools: s.tools.map((t) => ({ type: "function", function: { name: sent(t.name), description: t.description, parameters: t.parameters } })), ...(s.mustCall === true ? { tool_choice: "required" } : {}) } : {}),
+        max_tokens: s.maxTokens,
+        temperature: s.temperature,
+        ...(format ? { response_format: format } : {}),
+      }),
+    }, s.timeoutMs);
+    // OpenRouter says 200 as soon as a host takes the call. What goes wrong after that stands in the reply, beside the half of an answer there was.
+    const failed = (reply.error ?? (Array.isArray(reply.choices) ? (reply.choices[0] as Obj | undefined)?.error : undefined)) as Obj | null | undefined;
+    if (failed) throw new ProviderError(p.name, num(failed.code) ?? 0, "stopped while answering", num((reply.usage as Obj | undefined)?.cost));
+    return reply;
+  };
+  const router = hostOf(p) === OPENROUTER;
+  const named = (form: { type: string }): string => `${apiOf(p)} ${form.type}`;
+  const forms: ({ type: string } | undefined)[] = s.json !== true || !(router || hostOf(p) === GOOGLE)
+    ? [undefined]
+    : [...[...(s.schema ? [{ type: "json_schema", json_schema: { name: "answer", schema: s.schema } }] : []), { type: "json_object" }].filter((f) => !notTaken.has(named(f))), ...(router ? [undefined] : [])];
+  let data: Obj = {};
+  const refused: string[] = [];
+  for (const [i, form] of forms.entries()) {
+    try {
+      data = await ask(form);
+      // A looser one was taken, so it was the form and not the call: the stricter one is not asked for again.
+      for (const f of refused) notTaken.add(f);
+      break;
+    } catch (e) {
+      // A form the provider does not take (OpenRouter says 404: no host of this model takes it): the next looser one, checked here as always.
+      if (i === forms.length - 1 || !(e instanceof ProviderError && (e.status === 400 || (router && e.status === 404)))) throw e;
+      if (form && e.status === 404) refused.push(named(form));
+    }
   }
   const choice = Array.isArray(data.choices) ? ((data.choices[0] ?? {}) as Obj) : {};
   const message = (choice.message ?? {}) as Obj;
@@ -177,6 +204,7 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
     ...(choice.finish_reason === "length" ? { cut: true } : {}),
     text: typeof content === "string" ? content : "",
     ...(promptTokens !== undefined ? { inputTokens: promptTokens - Math.round(cachedTokens * 0.75), promptTokens, cachedTokens } : {}),
+    ...(num(usage.cost) !== undefined ? { costUsd: num(usage.cost)! } : {}),
     // Gemini leaves what it thought out of the answer's tokens and bills it all the same: it is in the total.
     ...(num(usage.completion_tokens) !== undefined ? { outputTokens: Math.max(num(usage.completion_tokens)!, (num(usage.total_tokens) ?? 0) - (promptTokens ?? 0)) } : {}),
   };

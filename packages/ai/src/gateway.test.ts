@@ -10,7 +10,7 @@ import { AiBudgetError, AiPromptError, AiSchemaError, AiUnavailableError } from 
 import { createAiGateway, type AiGateway } from "./gateway.js";
 import { registerAiSettings, type ProviderConfig } from "./settings.js";
 
-type Body = { model: string; system?: string; top_k?: number; reasoning_effort?: string; messages: { role: string; content: unknown }[] };
+type Body = { model: string; system?: string; top_k?: number; reasoning_effort?: string; reasoning?: unknown; temperature?: number; provider?: unknown; response_format?: { type: string }; messages: { role: string; content: unknown }[] };
 type Req = { url: string; headers: Record<string, string>; json: Body };
 type Handler = (req: Req) => Response | Promise<Response>;
 
@@ -56,7 +56,7 @@ function gateway(emit?: (e: AlertEvent) => Promise<void>): AiGateway {
 
 const useProviders = (list: ProviderConfig[]): void => settings.setOverride("ai", "providers", list, "test", "test");
 const callsOf = (host: string): Req[] => seen.filter((r) => r.url.startsWith(`https://${host}.test`));
-const rows = (): { provider: string; ok: number; feature: string; tier: string; prompt_id: string; prompt_version: number; cost_usd: number; input_tokens: number; output_tokens: number; prompt_tokens: number | null; cached_tokens: number | null; ms: number }[] =>
+const rows = (): { provider: string; ok: number; feature: string; tier: string; prompt_id: string; prompt_version: number; cost_usd: number; input_tokens: number; output_tokens: number; prompt_tokens: number | null; cached_tokens: number | null; ms: number; error: string | null }[] =>
   db.prepare("SELECT * FROM ai_calls ORDER BY id").all() as never;
 
 beforeEach(() => {
@@ -135,6 +135,11 @@ describe("fallback and provider selection", () => {
     ]);
     expect(rows().at(-1)!.tier).toBe("vision");
     await expect(gw.write({ text: "x" }, { ...OPTS, tier: "writer" })).rejects.toThrow(AiUnavailableError);
+    // A picture anybody reads at a glance has a level of its own.
+    routes.glance = () => chat("a screen");
+    useProviders([P("glance", { tiers: ["look"] }), P("seer", { tiers: ["vision"] })]);
+    expect(await gw.write({ images: [img] }, { ...OPTS, tier: "look" })).toBe("a screen");
+    expect(await gw.write({ images: [img] }, OPTS)).toBe("saw it");
   });
 
   it("sends Anthropic requests with their own headers, system field, image blocks and text-only answer", async () => {
@@ -184,7 +189,19 @@ describe("fallback and provider selection", () => {
     expect(alerts).toEqual([]);
     routes.unpaid = () => json({}, 402);
     for (let n = 0; n < 2; n++) await expect(gateway().write({ text: "x" }, OPTS)).rejects.toMatchObject({ name: "AiUnavailableError", called: true });
-    expect(alerts).toMatchObject([{ level: "critical", key: "ai-refused", titleVi: "Tài khoản AI cần thanh toán" }]);
+    expect(alerts).toMatchObject([{ level: "critical", key: "ai-unpaid", titleVi: "Tài khoản AI “unpaid” cần thanh toán" }]);
+  });
+
+  it("names the account that is refused also while another one does its work, so that it does not stay unseen", async () => {
+    useProviders([P("unpaid"), P("good")]);
+    routes.unpaid = () => json({}, 402);
+    routes.good = () => chat("ok");
+    for (let n = 0; n < 2; n++) expect(await gateway().write({ text: "x" }, OPTS)).toBe("ok");
+    expect(alerts).toMatchObject([{ level: "warn", key: "ai-unpaid:unpaid", titleVi: "Tài khoản AI “unpaid” cần thanh toán", detailVi: expect.stringContaining("Vinh đang chạy bằng “good”") as string }]);
+    // The other one is refused too: now he stands still, which is another message.
+    routes.good = () => json({}, 401);
+    await expect(gateway().write({ text: "x" }, OPTS)).rejects.toThrow(AiUnavailableError);
+    expect(alerts.map((a) => [a.level, a.key])).toEqual([["warn", "ai-unpaid:unpaid"], ["critical", "ai-unpaid"]]);
   });
 
   it("tells an AI that is away from one that could not answer this", async () => {
@@ -554,6 +571,63 @@ describe("settings", () => {
   });
 });
 
+describe("one address with models of many makers", () => {
+  const ROUTER = "https://openrouter.ai/api/v1";
+  const schema = z.object({ name: z.string() });
+
+  it("sends each model's own fields, thinks as hard as asked, and counts what the call really cost", async () => {
+    useProviders([P("router", { baseUrl: ROUTER, extra: { temperature: null, reasoning: { effort: "none" }, provider: { zdr: true } }, price: { inputPerM: 100, outputPerM: 100 } })]);
+    routes.openrouter = () => json({ choices: [{ message: { role: "assistant", content: "ok" } }], usage: { prompt_tokens: 1000, completion_tokens: 10, cost: 0.00015 } });
+    await gateway().write({ text: "x" }, { ...OPTS, effort: "none" });
+    await gateway().write({ text: "x" }, { ...OPTS, effort: "low" });
+    expect(seen.map((r) => [r.json.temperature, r.json.reasoning, r.json.reasoning_effort, r.json.provider])).toEqual([
+      [undefined, { effort: "none" }, undefined, { zdr: true }],
+      [undefined, { effort: "low" }, undefined, { zdr: true }],
+    ]);
+    expect(rows()[0]!.cost_usd).toBe(0.00015);
+  });
+
+  it("takes half an answer with an error beside it for none, and asks the next model", async () => {
+    useProviders([P("router", { baseUrl: ROUTER }), P("next")]);
+    routes.openrouter = () => json({ choices: [{ message: { role: "assistant", content: "Dạ, lịch học" }, finish_reason: "error", error: { code: 502, message: "x" } }], usage: { cost: 0.002 } });
+    routes.next = () => chat("Dạ, lịch học là 20h.");
+    expect(await gateway().write({ text: "x" }, OPTS)).toBe("Dạ, lịch học là 20h.");
+    // The half is paid for, so it counts against the day.
+    expect(rows().map((r) => [r.provider, r.ok, r.error, r.cost_usd])).toEqual([["router", 0, "router: HTTP 502 stopped while answering", 0.002], ["next", 1, null, expect.any(Number)]]);
+    // The error alone: an AI that is away, so what was sent waits for it.
+    useProviders([P("router", { baseUrl: ROUTER })]);
+    routes.openrouter = () => json({ error: { code: 429, message: "x" } });
+    await expect(gateway().write({ text: "x" }, OPTS)).rejects.toMatchObject({ away: true });
+  });
+
+  it("asks for a looser form of answer when no host of the model takes the strict one", async () => {
+    useProviders([P("router", { baseUrl: ROUTER })]);
+    const forms: (string | undefined)[] = [];
+    routes.openrouter = (r) => {
+      forms.push(r.json.response_format?.type);
+      return forms.length < 3 ? json({}, 404) : chat('{"name":"Mai"}');
+    };
+    const gw = gateway();
+    expect(await gw.extract(schema, { text: "x" }, OPTS)).toEqual({ name: "Mai" });
+    expect(forms).toEqual(["json_schema", "json_object", undefined]);
+    // From then on it is asked in the form it takes.
+    expect(await gw.extract(schema, { text: "x" }, OPTS)).toEqual({ name: "Mai" });
+    expect(forms).toEqual(["json_schema", "json_object", undefined, undefined]);
+    // With no form taken at all it was not the form: nothing is remembered.
+    forms.length = 0;
+    routes.openrouter = (r) => (forms.push(r.json.response_format?.type), json({}, 404));
+    const other = gateway();
+    await expect(other.extract(schema, { text: "x" }, OPTS)).rejects.toThrow(/404/);
+    await expect(other.extract(schema, { text: "x" }, OPTS)).rejects.toThrow(/404/);
+    expect(forms).toEqual(["json_schema", "json_object", undefined, "json_schema", "json_object", undefined]);
+    // Any other refusal is one.
+    forms.length = 0;
+    routes.openrouter = (r) => (forms.push(r.json.response_format?.type), json({}, 402));
+    await expect(gateway().extract(schema, { text: "x" }, OPTS)).rejects.toThrow(/402/);
+    expect(forms).toEqual(["json_schema"]);
+  });
+});
+
 describe("prompts", () => {
   it("loads the highest version of a prompt file and rejects unknown or unsafe ids", () => {
     const gw = gateway();
@@ -604,6 +678,23 @@ describe("converse: the model calls tools by itself", () => {
     expect((await ai.converse({ text: "trong ảnh có gì", tools, steps }, { ...OPTS, tier: "writer" })).text).toBe("xong");
     expect(callsOf("one").map((c) => c.json.model)).toEqual(["big", "small"]);
     expect(callsOf("one")[1]!.json.messages.at(-2)).toEqual(asked);
+  });
+
+  it("goes on after another maker's model: its message is written anew, and Google gets the stand-in for the signature it asks for", async () => {
+    const google = "https://generativelanguage.googleapis.com/v1beta/openai";
+    const steps = (api: string) => [{ kind: "asked" as const, text: "", calls: [{ id: "a1", name: "class.open", args: { classId: "C1.3" } }, { id: "a2", name: "class.open", args: { classId: "C1.4" } }], raw: { api, message: { role: "assistant", reasoning: "of its own" } } }];
+    const plain = (id: string, classId: string) => ({ id, type: "function", function: { name: "class__open", arguments: JSON.stringify({ classId }) } });
+    routes.openrouter = () => chat("ok");
+    routes.generativelanguage = () => chat("ok");
+    const last = () => seen.at(-1)!.json.messages.at(-1);
+    useProviders([P("router", { baseUrl: "https://openrouter.ai/api/v1", model: "small" })]);
+    await gateway().converse({ text: "x", tools, steps: steps("openai https://openrouter.ai/api/v1 small") }, OPTS);
+    expect(last()).toEqual({ role: "assistant", reasoning: "of its own" });
+    await gateway().converse({ text: "x", tools, steps: steps("openai https://openrouter.ai/api/v1 big") }, OPTS);
+    expect(last()).toEqual({ role: "assistant", content: "", tool_calls: [plain("a1", "C1.3"), plain("a2", "C1.4")] });
+    useProviders([P("google", { baseUrl: google })]);
+    await gateway().converse({ text: "x", tools, steps: steps("openai https://openrouter.ai/api/v1 small") }, OPTS);
+    expect(last()).toEqual({ role: "assistant", content: "", tool_calls: [{ ...plain("a1", "C1.3"), extra_content: { google: { thought_signature: "skip_thought_signature_validator" } } }, plain("a2", "C1.4")] });
   });
 
   it("goes on with another provider in that provider's own form when the first one fails halfway", async () => {

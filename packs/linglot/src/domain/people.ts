@@ -242,7 +242,7 @@ export class People {
   }
 
   /** Holders of a role with exactly this scope ("" = every class), longest held first. */
-  private holders(role: string, classId: string): string[] {
+  holders(role: string, classId: string): string[] {
     return (
       this.db.prepare("SELECT person_zalo_id FROM dir_roles WHERE role = ? AND class_id = ? ORDER BY granted_at, person_zalo_id").all(role, classId) as { person_zalo_id: string }[]
     ).map((r) => r.person_zalo_id);

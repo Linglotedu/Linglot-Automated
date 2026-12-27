@@ -303,7 +303,7 @@ describe("submissions: what the work is", () => {
     await minutes(t, 3);
     // The photo is downloaded to disk first: wait for the real file system, not the bot's clock.
     await vi.waitFor(() => expect(got).toHaveLength(1));
-    expect(t.ai.calls.map((c) => c.tier)).toEqual(["vision"]);
+    expect(t.ai.calls.map((c) => c.tier)).toEqual(["look"]);
     expect(t.ai.calls[0]?.input.system).toContain("a1: K12 buổi 12 (21/12) (k12");
     expect(subs(t).forWeek(CLASS, WEEK)[0]).toMatchObject({ assignmentId: k12, classifiedBy: "ai", confidence: 0.92 });
     expect(got.map((e) => e.kind)).toEqual(["k12"]);
@@ -318,7 +318,7 @@ describe("submissions: what the work is", () => {
     expect(subs(t).forWeek(CLASS, WEEK)[0]?.confidence).toBeLessThan(0.7);
     await minutes(t, 3);
     await vi.waitFor(() => expect(got).toHaveLength(1));
-    expect(t.ai.calls.map((c) => c.tier)).toEqual(["vision"]);
+    expect(t.ai.calls.map((c) => c.tier)).toEqual(["look"]);
     expect(subs(t).forWeek(CLASS, WEEK)[0]).toMatchObject({ assignmentId: k12, classifiedBy: "ai" });
     expect(got.map((e) => e.kind)).toEqual(["k12"]);
   });

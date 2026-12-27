@@ -18,7 +18,7 @@ itself every night, and its dashboard opens at a web address behind Cloudflare's
 | The bot holds the connection itself again | Take `LINGLOT_ZALO_BRIDGE` out of `/srv/linglot/docker-compose.yml`, `docker compose stop zalo`, `docker compose up -d linglot` |
 | A setting the dashboard does not offer, or for one class only | `docker exec linglot node /app/bot.mjs settings set teacher-watch.asked <Zalo id> --class B1.9`; `settings reset teacher-watch.asked --class B1.9` takes it back. Checked and written to the log of changes; Vinh keeps running |
 | New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |
-| The AI's money | Paid in advance at [Google AI Studio](https://aistudio.google.com/billing). Empty, every call fails with HTTP 402 and Vinh answers nobody; [auto-reload](https://ai.google.dev/gemini-api/docs/billing) there prevents it. A trial (below) spends from it too |
+| The AI's money | Paid in advance at [Google AI Studio](https://aistudio.google.com/billing). Empty, every call fails with HTTP 402: Vinh answers nobody, keeps the homework for later and writes the admin one private message that day; [auto-reload](https://ai.google.dev/gemini-api/docs/billing) there prevents it. A trial (below) spends from it too |
 
 ## Before changing Vinh: read his problem list
 

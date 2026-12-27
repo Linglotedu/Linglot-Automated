@@ -188,6 +188,19 @@ describe("control-room: AI spending", () => {
     expect(textsTo(t, BQL).at(-1)).toContain("Chi phí AI tháng 12/2026");
   });
 
+  it("tells whoever looks after him, and nobody else, once a day when the AI's money is gone", async () => {
+    const t = await start();
+    const alert = (key: string) => t.bot.services.events.emit("alert.raised", { level: "critical", key, titleVi: "Tài khoản AI “gemini” cần thanh toán", detailVi: "x", titleEn: "The AI account “gemini” needs a payment", detailEn: "x" });
+    const told = () => t.channel.sent.filter((m) => m.threadKind === "user").map((m) => [m.threadId, m.text]);
+    for (const key of ["ai-refused", "ai-unpaid:gemini", "ai-unpaid", "ai-unpaid"]) await alert(key);
+    await t.run(5 * 60_000);
+    expect(told()).toEqual([[ADMIN, expect.stringMatching(/^Tài khoản AI “gemini” cần thanh toán ạ, nên em đang chưa trả lời tin/u)]]);
+    await t.clock.leap(24 * 3_600_000);
+    await alert("ai-unpaid");
+    await t.run(5 * 60_000);
+    expect(told().map(([to]) => to)).toEqual([ADMIN, ADMIN]);
+  });
+
   it("refuses someone who is not BQL", async () => {
     const t = await start();
     dir().grantRole(OUTSIDER, "staff");
@@ -1092,12 +1105,14 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
     // a draft: nothing is told yet
     expect(countRows("SELECT COUNT(*) AS n FROM f_control_room_state WHERE key = 'skipped_reported'")).toBe(0);
     t.bot.services.modes.set(FEATURE, "auto", { kind: "admin-page" }, "test");
-    await t.run(24 * 3_600_000);
+    await t.clock.leap(23 * 3_600_000);
+    await t.run(3_600_000);
     await t.flush();
     const sent = digestsOf(t);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("B1.7: nhắc hạn nộp bài thứ Bảy, đáng lẽ lúc 17:00 19/12");
-    await t.run(24 * 3_600_000);
+    await t.clock.leap(23 * 3_600_000);
+    await t.run(3_600_000);
     await t.flush();
     expect(digestsOf(t)).toHaveLength(2);
     expect(digestsOf(t)[1]).not.toContain("nhắc hạn nộp bài");

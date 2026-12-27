@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type IncomingEvent, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, SessionCalendar, StudentStore, WeekStore, type Slot } from "../../src/index.js";
@@ -326,7 +326,8 @@ describe("the lesson report", () => {
       const t = await away();
       t.ai.recover();
       await until(t, 23, 9, 2);
-      expect(calendar(t).reportOf(TUE)).toMatchObject({ receivedAt: vnDate(2026, 12, 22, 21, 50), fields: { content: "Unit 9 - Reading" } });
+      // The job reads the photo's file on its own time, which the test's clock does not wait for.
+      await vi.waitFor(() => expect(calendar(t).reportOf(TUE)).toMatchObject({ receivedAt: vnDate(2026, 12, 22, 21, 50), fields: { content: "Unit 9 - Reading" } }), 10_000);
       await until(t, 23, 9, 5);
       expect(toTeachers(t)).toEqual([RECORD_ASK.replace("hôm nay", "hôm qua")]);
       expect(lapses(t, REPORT_RULE)).toEqual([]);

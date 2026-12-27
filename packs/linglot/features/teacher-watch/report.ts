@@ -231,7 +231,7 @@ async function readPictures(ctx: Ctx, cls: ClassRecord, photos: AttachmentRef[],
   try {
     const images: string[] = [];
     for (const p of photos.slice(0, MAX_PICTURES)) images.push((await ctx.media.get(p)).path);
-    const a = await ctx.ai.extract(pictureSchema, { images, ...(words.trim() === "" ? {} : { text: words }) }, { tier: "vision", feature: FEATURE_ID, prompt: PICTURE_PROMPT, effort: "none", maxTokens: 2048 });
+    const a = await ctx.ai.extract(pictureSchema, { images, ...(words.trim() === "" ? {} : { text: words }) }, { tier: "look", feature: FEATURE_ID, prompt: PICTURE_PROMPT, effort: "none", maxTokens: 2048 });
     if (!a.report || a.confidence < MIN_CONFIDENCE || !a.text) return undefined;
     return a.text.replace(/https?:\/\/\S+/gu, "").trim();
   } catch (err) {

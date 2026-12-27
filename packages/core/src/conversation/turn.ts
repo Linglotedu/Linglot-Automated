@@ -721,7 +721,7 @@ export class Conversation {
     };
     // One model from the first step to the last, also when a tool looked at the pages: given what the good one saw in words, the
     // cheap one answered wrongly. Low reasoning keeps chat fast and cheap while picking tools reliably.
-    const opts = { tier: turn.images.length > 0 ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "low" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
+    const opts = { tier: turn.images.length > 0 ? ("look" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "low" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
     const once = async (): Promise<AiAnswer> => {
       const ms = this.d.timeoutMs();
       const from = this.now();

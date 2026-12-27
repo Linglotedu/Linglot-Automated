@@ -89,6 +89,8 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   /** Keys read lately. On Windows each reading starts a program that unlocks the key, which on a busy computer takes too long. */
   const keys = new Map<string, { value: string; at: number }>();
   const KEY_FRESH_MS = 10 * 60_000;
+  /** Forms of answer a model turned out not to take (providers.ts): found out once, not with every call. */
+  const notTaken = new Set<string>();
 
   async function secret(name: string): Promise<string | undefined> {
     if (name === "") return undefined;
@@ -162,20 +164,23 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     }
   }
 
-  /** The account itself is refused (not paid, or a bad key): nothing gets better by itself, so a person hears it at once, once a day. */
-  async function warnRefused(errors: readonly string[]): Promise<void> {
-    const status = errors.map((e) => /HTTP (401|402|403)\b/u.exec(e)?.[1]).find((x) => x !== undefined);
-    const period = `refused:${status ?? ""}:${ledger.periods().day.key}`;
-    if (status === undefined || ledger.alertRaised(period)) return;
+  /**
+   * An account is refused (not paid, or a bad key): nothing gets better by itself, so a person hears it at once, once a day. `other`: the
+   * provider that answered instead, so that he still works and it can wait for the morning.
+   */
+  async function warnRefused(errors: readonly string[], other?: string): Promise<void> {
+    const [name, status] = errors.map((e) => /^(.+): HTTP (401|402|403)\b/u.exec(e)?.slice(1)).find((x) => x !== undefined) ?? [];
+    const period = `refused:${other === undefined ? "" : `${name}:`}${status}:${ledger.periods().day.key}`;
+    if (name === undefined || ledger.alertRaised(period)) return;
     const unpaid = status === "402";
     try {
       await deps.events.emit("alert.raised", {
-        level: "critical",
-        key: "ai-refused",
-        titleVi: unpaid ? "Tài khoản AI cần thanh toán" : "Khoá AI bị từ chối",
-        detailVi: `Nhà cung cấp AI từ chối mọi yêu cầu (HTTP ${status}), nên Vinh chưa trả lời hay đọc ảnh được. ${unpaid ? "Kiểm tra phần thanh toán của tài khoản AI." : "Kiểm tra khoá AI trong mục Cài đặt."}`,
-        titleEn: unpaid ? "The AI account needs a payment" : "The AI key is refused",
-        detailEn: `The AI provider refuses every request (HTTP ${status}), so Vinh cannot answer or read pictures. ${unpaid ? "Check the billing of the AI account." : "Check the AI key under Settings."}`,
+        level: other === undefined ? "critical" : "warn",
+        key: `${unpaid ? "ai-unpaid" : "ai-refused"}${other === undefined ? "" : `:${name}`}`,
+        titleVi: unpaid ? `Tài khoản AI “${name}” cần thanh toán` : `Khoá AI “${name}” bị từ chối`,
+        detailVi: `Nhà cung cấp AI từ chối mọi yêu cầu (HTTP ${status}), ${other === undefined ? "nên Vinh chưa trả lời hay đọc ảnh được" : `Vinh đang chạy bằng “${other}”`}. ${unpaid ? "Kiểm tra phần thanh toán của tài khoản AI." : "Kiểm tra khoá AI trong mục Cài đặt."}`,
+        titleEn: unpaid ? `The AI account “${name}” needs a payment` : `The AI key “${name}” is refused`,
+        detailEn: `The AI provider refuses every request (HTTP ${status}), ${other === undefined ? "so Vinh cannot answer or read pictures" : `and Vinh runs on “${other}”`}. ${unpaid ? "Check the billing of the AI account." : "Check the AI key under Settings."}`,
       });
       ledger.markAlertRaised(period);
     } catch (e) {
@@ -183,10 +188,16 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     }
   }
 
-  /** The provider asked to think as hard as this call needs, when it is one that can be told. */
+  /** How hard it thinks when nobody says: `reasoning_effort` in its settings, or OpenRouter's `reasoning.effort`; undefined for one that cannot be told. */
+  const ownEffort = (p: ProviderConfig): unknown => p.extra.reasoning_effort ?? (p.extra.reasoning as { effort?: unknown } | undefined)?.effort;
   /** "none" goes only to a model set up with it: the others refuse the whole call, so they get their own least ("low"). */
-  const effortFor = (p: ProviderConfig, effort: AiCallOpts["effort"]): AiCallOpts["effort"] => (effort === "none" && p.extra.reasoning_effort !== "none" ? "low" : effort);
-  const thinking = (p: ProviderConfig, effort: AiCallOpts["effort"]): ProviderConfig => (effort === undefined || p.extra.reasoning_effort === undefined ? p : { ...p, extra: { ...p.extra, reasoning_effort: effortFor(p, effort) } });
+  const effortFor = (p: ProviderConfig, effort: AiCallOpts["effort"]): AiCallOpts["effort"] => (effort === "none" && ownEffort(p) !== "none" ? "low" : effort);
+  /** The provider asked to think as hard as this call needs, when it is one that can be told. */
+  const thinking = (p: ProviderConfig, asked: AiCallOpts["effort"]): ProviderConfig => {
+    if (asked === undefined || ownEffort(p) === undefined) return p;
+    const effort = effortFor(p, asked);
+    return { ...p, extra: { ...p.extra, ...(p.extra.reasoning_effort !== undefined ? { reasoning_effort: effort } : { reasoning: { ...(p.extra.reasoning as object), effort } }) } };
+  };
   /** A small answer asked for without thinking needs room for the little a model thinks all the same. */
   const roomFor = (p: ProviderConfig, o: AiCallOpts, max: number): number => (o.effort !== effortFor(p, o.effort) ? max + THINKS_ANYWAY : max);
 
@@ -216,11 +227,11 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       const took = (): number => deps.clock.now().getTime() - row.at.getTime();
       const correlationId = currentCorrelationId();
       try {
-        const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: roomFor(p, o, (o.maxTokens ?? s.maxTokens) * (json?.room ?? 1)), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl);
+        const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: roomFor(p, o, (o.maxTokens ?? s.maxTokens) * (json?.room ?? 1)), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl, notTaken);
         const text = r.text.trim();
         const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4) + imageCount * 1000;
         const outputTokens = r.outputTokens ?? Math.ceil((text.length + JSON.stringify(r.calls ?? "").length) / 4);
-        const costUsd = cost(s, p, inputTokens, outputTokens);
+        const costUsd = r.costUsd ?? cost(s, p, inputTokens, outputTokens);
         const counted = { inputTokens, outputTokens, costUsd, ...(r.promptTokens !== undefined ? { promptTokens: r.promptTokens } : {}), ...(r.cachedTokens !== undefined ? { cachedTokens: r.cachedTokens } : {}), ms: took() };
         if (!text && !r.calls?.length) {
           // The provider still charged for the tokens it used.
@@ -233,6 +244,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         breaker.recordSuccess(p.name);
         ledger.record({ ...row, ...counted, ok: true, ...(correlationId ? { correlationId } : {}) });
         await warnSafely(s, o.feature);
+        await warnRefused(errors, p.name);
         if (r.cut === true) json?.onCut();
         return { ...r, text, api: apiOf(p) };
       } catch (e) {
@@ -241,7 +253,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         // Refused: the key may have been changed since it was read.
         if (e instanceof ProviderError && (e.status === 401 || e.status === 403)) keys.delete(p.keyName);
         breaker.recordFailure(p.name);
-        ledger.record({ ...row, inputTokens: 0, outputTokens: 0, costUsd: 0, ms: took(), ok: false, error: msg.slice(0, 200), ...(correlationId ? { correlationId } : {}) });
+        ledger.record({ ...row, inputTokens: 0, outputTokens: 0, costUsd: e instanceof ProviderError ? e.costUsd : 0, ms: took(), ok: false, error: msg.slice(0, 200), ...(correlationId ? { correlationId } : {}) });
         deps.log.warn({ provider: p.name, feature: o.feature }, "AI provider failed, trying the next one");
       }
     }
@@ -256,7 +268,8 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     const system = [prompt.text, input.system, ...extraSystem].filter((x): x is string => !!x).join("\n\n");
     const text = input.text ?? "";
     const turns: Turn[] = [{ role: "user", text: text === "" && images.length === 0 ? "(empty)" : text, ...(images.length ? { images } : {}) }];
-    return { prompt, system, turns, tier: images.length ? ("vision" as const) : o.tier };
+    // A picture never goes to a model that only reads.
+    return { prompt, system, turns, tier: images.length > 0 && o.tier !== "look" ? ("vision" as const) : o.tier };
   }
 
   async function structured<T>(schema: z.ZodType<T>, input: AiInput, o: AiCallOpts, hint: string): Promise<T> {

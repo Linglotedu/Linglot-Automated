@@ -24,6 +24,7 @@ Quy định: BS-1 §4.
 - **Nhóm chính**: chỉ [reminders](reminders.md), [friday-progress](friday-progress.md), [weekly-stats](weekly-stats.md) tự đăng. Tin khác hỏi ở nhóm điều hành: "duyệt" (hoặc thả 👍, tim), "sửa: …", "không".
 - **Dừng gửi**: không cần duyệt; chỉ còn nhóm điều hành và tin riêng nhân viên nhận tin.
 - **Tin không tới**: tin ai đó nhờ gửi mà Zalo lỗi thì Vinh báo lại một lần ở nơi đã nhờ, nhiều nhóm gộp một câu. Nhờ trong nhóm gia đình thì báo riêng người nhờ.
+- **AI hết tiền**: Vinh nhắn riêng quản trị viên (vai trò admin), mỗi ngày nhiều nhất một tin.
 - Người lạ nhắn riêng: không nghe gì về lớp.
 
 ## Cài đặt

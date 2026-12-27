@@ -50,8 +50,8 @@ comparison with the version before, no polishing of a wording on the real AI; ev
 tests alone. More than this only after Tri has agreed to the price. What is easy to break:
 
 - **`effort: "none"` is not for every model.** `gemini-3.8-flash` refuses the call (400). `effortFor` in
-  `packages/ai/src/gateway.ts` sends "low" instead, unless the provider's own `reasoning_effort` in
-  `packages/ai/src/settings.ts` is `"none"`. Before changing a model there, ask it once with each effort.
+  `packages/ai/src/gateway.ts` sends "low" instead, unless the provider's own `reasoning_effort` (at OpenRouter
+  `reasoning.effort`) in `packages/ai/src/settings.ts` is `"none"`. Before changing a model there, ask it once with each effort.
 - **At "low" he takes a tool he sees over opening a part.** What people report every day must be in `SKILLS.always`;
   otherwise he uses the nearest wrong tool, or says "đã ghi" with nothing recorded.
 - **A description opens with the request it answers**, in the words people use ("Lịch thi của lớp: thêm, đổi…"), and tools

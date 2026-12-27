@@ -762,7 +762,7 @@ async function meantPiece(ctx: Ctx, pieces: readonly Piece[], asked: string): Pr
   }
   if (seen.length < 2) return seen[0]?.piece ?? newest;
   const list = seen.map((s, i) => `${i + 1}: gửi lúc / sent at ${dayOf(s.piece.at)}${s.piece.words === "" ? "" : `, kèm lời / with the words “${short(s.piece.words)}”`}`).join("; ");
-  const got = await ctx.ai.classify(seen.map((_, i) => String(i + 1)), { images: seen.map((s) => s.path), system: `Đồng nghiệp nhờ chấm bài nào? / Which piece does the colleague want marked? Lời nhờ / the request: “${asked}”. Các bài / the pieces: ${list}.` }, { tier: "vision", feature: FEATURE_ID, prompt: PICK_PROMPT, effort: "none", maxTokens: 128 });
+  const got = await ctx.ai.classify(seen.map((_, i) => String(i + 1)), { images: seen.map((s) => s.path), system: `Đồng nghiệp nhờ chấm bài nào? / Which piece does the colleague want marked? Lời nhờ / the request: “${asked}”. Các bài / the pieces: ${list}.` }, { tier: "look", feature: FEATURE_ID, prompt: PICK_PROMPT, effort: "none", maxTokens: 128 });
   return seen[Number(got.choice) - 1]?.piece ?? newest;
 }
 

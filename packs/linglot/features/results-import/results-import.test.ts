@@ -344,7 +344,7 @@ describe("results-import: files and pictures", () => {
     let seen: unknown = { otherPicture: true };
     t.ai.reply(seesPicture, () => seen);
     await send(t, OWNER, "", [photo(t)]);
-    expect(t.ai.calls.map((c) => c.tier)).toEqual(["vision"]);
+    expect(t.ai.calls.map((c) => c.tier)).toEqual(["look"]);
     expect(reports(t)).toEqual([]);
     await send(t, OWNER, "K12 B1.9 đây em", [photo(t)]);
     expect(reports(t)).toHaveLength(1);
@@ -362,7 +362,7 @@ describe("results-import: files and pictures", () => {
       rows: [{ name: "Phạm Minh Khôi", correct: 18, assigned: 20, handedIn: "26/12/2026 10:00" }, { name: "Trần Gia Hân", correct: 7, assigned: 20, handedIn: "26/12/2026 11:00", unsure: true }, { name: "Nguyễn Bảo An", notDone: true, handedIn: "" }],
     });
     await send(t, OWNER, "K12", [photo(t)]);
-    expect(t.ai.calls.map((c) => c.tier)).toEqual(["vision"]);
+    expect(t.ai.calls.map((c) => c.tier)).toEqual(["look"]);
     expect(scoresOf(t).map((s) => s.studentId)).toEqual([ids["Phạm Minh Khôi"]]);
     expect(reports(t)[0]).toContain("Trần Gia Hân (ảnh không rõ)");
   });

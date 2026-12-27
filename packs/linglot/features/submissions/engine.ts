@@ -468,7 +468,7 @@ async function look(ctx: Ctx, rows: BurstRow[], pieces: Piece[], words: Said[]):
     ].join("\n");
     let reply: z.infer<ReturnType<typeof zLook>>;
     try {
-      reply = await ctx.ai.extract(zLook([...labels, ...(books ? ["which-book"] : []), "unreadable", "none"]), { ...(seen.length > 0 ? { images: seen.map((s) => s.path) } : {}), system }, { tier: "vision", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT, effort: "none", maxTokens: 1024 });
+      reply = await ctx.ai.extract(zLook([...labels, ...(books ? ["which-book"] : []), "unreadable", "none"]), { ...(seen.length > 0 ? { images: seen.map((s) => s.path) } : {}), system }, { tier: "look", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT, effort: "none", maxTokens: 1024 });
     } catch (err) {
       const away = aiIsAway(err);
       if (!away || row.outcome !== AWAY) ctx.log.warn({ err: msgOf(err), submission: row.submission_id }, away ? "the AI is away: the photos wait for it" : "burst not read by the vision tier; the rules' reading stays");

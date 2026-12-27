@@ -33,7 +33,7 @@ Import boundaries are enforced by `test/repo/boundaries.test.ts`.
 |---|---|---|
 | `packages/core` | Pipeline, command bus, access table, outbox, approvals, scheduler, settings, directory, archive, alerts, backups | Imports no pack; time only through `Clock`; only the outbox calls `channel.send` |
 | `packages/channel-zalo` | Zalo through `zca-js`: session, sign-in, events; in `bridge/` the same channel over a socket | The only place that imports `zca-js` |
-| `packages/ai` | AI gateway: tiers `fast` and `writer` (the cheap model) and `vision` (the only one that sees pictures); circuit breaker, cost ledger, prompts | The core uses it by interface |
+| `packages/ai` | AI gateway: four tiers, `fast` (small questions in words), `writer` (the conversation), `look` (a picture anybody reads at a glance) and `vision` (handwriting, marking); which model does which stands in `settings.ts`, tried from the top. Circuit breaker, cost ledger, prompts | The core uses it by interface |
 | `packages/host` | The machine: secrets store, disk check (server or development) | No Zalo, no features |
 | `packages/runtime` | `compose`: wires everything into a running bot; the bot lock | Wiring only |
 | `packages/admin` | The dashboard; its texts in `strings.ts` | Through core services only |

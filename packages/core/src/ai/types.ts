@@ -1,6 +1,7 @@
 import type { z } from "zod";
 
-export type Tier = "fast" | "vision" | "writer";
+/** `fast`: small questions in words; `writer`: the conversation; `look`: a picture anybody reads at a glance, and a chat about one; `vision`: handwriting, and whatever is marked by it. */
+export type Tier = "fast" | "writer" | "look" | "vision";
 
 export type AiInput = { text?: string; images?: string[]; system?: string };
 

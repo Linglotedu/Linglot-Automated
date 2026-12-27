@@ -166,7 +166,7 @@ export async function readPictures(ctx: Ctx, cls: ClassRecord): Promise<void> {
       if (f.mime.startsWith("image/")) images.push(f.path);
     }
     if (images.length === 0) return;
-    got = await ctx.ai.extract(pictureSchema, { images, system: `Tuần / week: ${weekSpan(row.monday)}` }, { tier: "vision", feature: FEATURE_ID, prompt: PICTURE_PROMPT, background: true, effort: "none", maxTokens: 1024 });
+    got = await ctx.ai.extract(pictureSchema, { images, system: `Tuần / week: ${weekSpan(row.monday)}` }, { tier: "look", feature: FEATURE_ID, prompt: PICTURE_PROMPT, background: true, effort: "none", maxTokens: 1024 });
   } catch (err) {
     // Nobody looked at it: it waits for the AI.
     if (aiIsAway(err)) end("new");

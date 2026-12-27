@@ -329,7 +329,7 @@ async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: Impo
     }
     try {
       const system = `Ảnh danh sách kết quả của một lớp trên K12 hoặc web LINGLOT / a picture of one class's result list from K12 or the LINGLOT web page.${hint ? ` The sender says it is ${hint === "k12" ? "K12" : "the LINGLOT web page"}.` : ""}`;
-      const page = await ctx.ai.extract(pageSchema, { images: [path], system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, effort: "none", maxTokens: 2048 });
+      const page = await ctx.ai.extract(pageSchema, { images: [path], system }, { tier: "look", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, effort: "none", maxTokens: 2048 });
       if (page.otherPicture === true || namesOnly(page)) {
         // Only who said K12 or the web is waiting to hear of it: with other words it is something else, which the conversation answers.
         if (hint !== undefined) out.notes.push(note(`${label}: {{me}} không thấy danh sách kết quả nào trong ảnh nên chưa ghi gì.`, `${labelEn}: {{me}} saw no list of results in it, so I recorded nothing.`));
