@@ -5,6 +5,7 @@ import { defineFeature } from "@linglot/core";
 import { riskFlagsActions } from "./actions.js";
 import { FEATURE_ID } from "./engine.js";
 import { riskFlagsIntents } from "./intents.js";
+import { riskFlagsJobs } from "./jobs.js";
 import { riskFlagsMigrations } from "./migrations.js";
 import { riskFlagsObservers } from "./observers.js";
 import { RISK_FLAGS_DEFAULTS, riskFlagsSettingsSchema } from "./settings.js";
@@ -50,7 +51,7 @@ export const riskFlags = defineFeature({
   },
   actions: riskFlagsActions,
   observers: riskFlagsObservers,
-  jobs: [],
+  jobs: riskFlagsJobs,
   intents: riskFlagsIntents,
   templatesDir: devTemplates ?? `templates/${FEATURE_ID}`,
   migrations: riskFlagsMigrations,

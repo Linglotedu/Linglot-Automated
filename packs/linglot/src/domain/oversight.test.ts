@@ -82,7 +82,7 @@ describe("FlagStore", () => {
     expect(missingWorkRule([wk("2026-W50", "2026-12-07", ["Workbook"]), wk("2026-W51", "2026-12-14", ["K12"], true)], { min: 2 })).toBeUndefined();
     expect(missingWorkRule([wk("2026-W50", "2026-12-07", ["Workbook"]), wk("2026-W51", "2026-12-14", ["K12"])], { min: 2 })).toHaveLength(2);
 
-    const series = (values: number[]) => values.map((value, i) => ({ isoWeek: `2026-W${49 + i}`, monday: `2026-12-0${1 + i}`, value, shown: String(value) }));
+    const series = (values: number[]) => values.map((value, i) => ({ isoWeek: `2026-W${49 + i}`, monday: `2026-12-0${1 + i}`, value, shown: { vi: String(value), en: String(value) } }));
     const what = { vi: "Workbook", en: "Workbook" };
     expect(fallingRule(series([9, 8, 6.5]), { weeks: 3, minDrop: 1, what })).toHaveLength(3);
     expect(fallingRule(series([9, 8.5, 8.5]), { weeks: 3, minDrop: 1, what })).toBeUndefined();

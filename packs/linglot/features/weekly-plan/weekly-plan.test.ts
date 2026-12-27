@@ -120,6 +120,19 @@ describe("weekly-plan: the file is followed", () => {
     expect(said()[1]).toContain("buổi học Thứ 3 (22/12) chuyển sang Thứ 4 (23/12) lúc 20:00, đúng không ạ?");
   });
 
+  it("a second question waits an hour after the first (BS-8)", async () => {
+    await start();
+    await until(21, 9, 2);
+    edit("Thứ 3", "HỌC BUỔI 12 lúc 17h");
+    await until(21, 9, 30);
+    expect(said()).toHaveLength(1);
+    edit("Thứ 5", "");
+    await until(21, 10, 0);
+    expect(said()).toHaveLength(1);
+    await until(21, 10, 40);
+    expect(said()).toEqual([expect.stringContaining("sang 17:00"), expect.stringContaining("Thứ 5 (24/12)")]);
+  });
+
   it("a break week has no lesson and nothing is asked", async () => {
     await start({ plan: [...w51, ...block("KẾ HOẠCH TUẦN 12 LỚP B1.9 (21/12 - 27/12)", { 3: "Nghỉ học (cả lớp đi dã ngoại)" })] });
     await until(21, 10);
@@ -397,6 +410,9 @@ describe("weekly-plan: the teachers' post in the main group", () => {
     await until(27, 8, 30);
     expect(openTasks()).toBe(0);
     expect(weeks().get(CLASS, W53)).toMatchObject({ status: "posted", postedByPerson: { by: GV } });
+    // The question waits an hour after the copy's message (BS-8).
+    expect(said()).toHaveLength(1);
+    await until(27, 9, 5);
     expect(said().slice(1)).toEqual(["Thầy cô ơi, em xem file lớp B1.9: bản kế hoạch tuần 28/12 - 03/01 trên nhóm chính khác file: Thứ 5 (31/12) trên nhóm ghi “Nộp TAK12”, trong file ghi “Nạp BT wb”. Em theo bên nào ạ?"]);
   });
 

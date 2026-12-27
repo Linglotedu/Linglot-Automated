@@ -2,7 +2,7 @@ import type { IncomingEvent } from "@linglot/core";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import { namesWorkbook, workbookSetIn, type SetPage } from "../../src/grading/work-set.js";
-import { addressOf, teachersOff, tellTeachers } from "../../src/teachers.js";
+import { addressOf, calmNow, tellTeachers } from "../../src/teachers.js";
 import { FEATURE_ID, modeOf, unitOf, type Ctx } from "./engine.js";
 
 /**
@@ -80,8 +80,8 @@ export function closeAsks(ctx: Ctx): void {
 }
 
 /**
- * Once a minute: one message per class with every page noted and not asked for yet, and the question about its book; a class that
- * is off is asked on its first morning back. A page is asked for once, ever; in trial mode the message is a draft and the question
+ * Once a minute: one message per class with every page noted and not asked for yet, and the question about its book, when it is a
+ * good moment (`calmNow`). A page is asked for once, ever; in trial mode the message is a draft and the question
  * stays open. A page whose key came meanwhile, or a class whose book is known by now, is dropped.
  */
 export function askMissing(ctx: Ctx): void {
@@ -106,7 +106,7 @@ export function askMissing(ctx: Ctx): void {
     else slot(r.class_id).book = true;
   }
   for (const [classId, s] of byClass) {
-    if (ctx.pack.classes.get(classId)?.status !== "active" || teachersOff(ctx, classId)) continue;
+    if (ctx.pack.classes.get(classId)?.status !== "active" || !calmNow(ctx, classId)) continue;
     const units = new Set(s.pages.map((p) => unitOf(ctx, p.book_id, p.page)).filter((u) => u !== undefined));
     const pages = s.pages.map((p) => p.page).join(", ");
     const both = (send: string[], name: string[]): string[] => [...(pages === "" ? [] : send), ...(s.book ? name : [])];

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { foldVi, type Clock, type Db } from "@linglot/core";
+import { foldVi, type Bi, type Clock, type Db } from "@linglot/core";
 import type { LinglotEmit } from "./events.js";
 import type { Graded } from "./scoring.js";
 
@@ -213,14 +213,14 @@ export const LEVEL_STEPS: Record<string, number> = { "Không đạt": 0, "Chưa 
  * `falling` (Điều 12.2): the last `weeks` (3) closed weeks' results going down each week, by at least `minDrop` in total
  * (1.0 point, or one level). `series` is oldest first, one value per week. Equal weeks are not a fall.
  */
-export function fallingRule(series: { isoWeek: string; monday: string; value: number; shown: string }[], o: { weeks: number; minDrop: number; what: { vi: string; en: string } }): Evidence[] | undefined {
+export function fallingRule(series: { isoWeek: string; monday: string; value: number; shown: Bi }[], o: { weeks: number; minDrop: number; what: { vi: string; en: string } }): Evidence[] | undefined {
   if (series.length < o.weeks || o.weeks < 2) return undefined;
   const last = series.slice(-o.weeks);
   for (let i = 1; i < last.length; i++) if (!((last[i] as { value: number }).value < (last[i - 1] as { value: number }).value)) return undefined;
   const first = last[0] as { value: number };
   const end = last[last.length - 1] as { value: number };
   if (first.value - end.value < o.minDrop - 1e-9) return undefined;
-  return last.map((w) => ({ date: w.monday, vi: `${o.what.vi} tuần ${ddmm(w.monday)}: ${w.shown}`, en: `${o.what.en} week of ${ddmm(w.monday)}: ${w.shown}` }));
+  return last.map((w) => ({ date: w.monday, vi: `${o.what.vi} tuần ${ddmm(w.monday)}: ${w.shown.vi}`, en: `${o.what.en} week of ${ddmm(w.monday)}: ${w.shown.en}` }));
 }
 
 /** A result on one scale of four steps (0…3), for comparing homework with class work: a mark /10 or stars /5. */
@@ -231,12 +231,12 @@ export const stepOfStars = (stars: number): number => (stars >= 5 ? 3 : stars >=
  * `check-own-work` (Điều 3.2), first form: homework results `gap` (2) or more steps above the student's in-class stars and
  * test results. Needs both sides; a question for the GV only, never a judgement.
  */
-export function aboveClassRule(o: { homework: { step: number; shown: string; date: string } | undefined; inClass: { step: number; shown: string; date: string } | undefined; gap: number }): Evidence[] | undefined {
+export function aboveClassRule(o: { homework: { step: number; shown: Bi; date: string } | undefined; inClass: { step: number; shown: Bi; date: string } | undefined; gap: number }): Evidence[] | undefined {
   if (!o.homework || !o.inClass) return undefined;
   if (o.homework.step - o.inClass.step < o.gap) return undefined;
   return [
-    { date: o.homework.date, vi: `bài về nhà ${o.homework.shown}`, en: `homework ${o.homework.shown}` },
-    { date: o.inClass.date, vi: `trên lớp ${o.inClass.shown}`, en: `in class ${o.inClass.shown}` },
+    { date: o.homework.date, vi: `bài về nhà ${o.homework.shown.vi}`, en: `homework ${o.homework.shown.en}` },
+    { date: o.inClass.date, vi: `trên lớp ${o.inClass.shown.vi}`, en: `in class ${o.inClass.shown.en}` },
   ];
 }
 

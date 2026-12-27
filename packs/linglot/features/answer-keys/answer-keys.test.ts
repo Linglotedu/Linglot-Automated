@@ -388,6 +388,24 @@ describe("answer-keys: asking for what is missing", () => {
     expect(textsTo(t, TEACHERS)).toEqual([expect.stringContaining("trang 24")]);
   });
 
+  it("does not ask again within an hour of its last message to the group; what was noted meanwhile goes together (BS-8)", async () => {
+    const t = await start();
+    groups(t);
+    const missing = async (page: number) => bus(t).emit("key.missing", { classId: "B2.2", bookId: BOOK, page });
+    await missing(24);
+    await t.run(60_000);
+    await t.flush();
+    expect(textsTo(t, TEACHERS)).toHaveLength(1);
+    await missing(26);
+    await t.run(20 * 60_000);
+    await missing(28);
+    await t.run(38 * 60_000);
+    expect(textsTo(t, TEACHERS)).toHaveLength(1);
+    await t.run(3 * 60_000);
+    await t.flush();
+    expect(textsTo(t, TEACHERS)).toEqual([expect.stringContaining("trang 24"), expect.stringContaining("trang 26, 28")]);
+  });
+
   it("asks which book a class uses when its level has none, and stores the answer at once", async () => {
     const t = await start("auto", {});
     (t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx).pack.classes.upsert("IE8", { gvId: GV }, "test");

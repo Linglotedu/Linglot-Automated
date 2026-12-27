@@ -80,30 +80,48 @@ export function addressOf(ctx: Ctx, personId: string | undefined): { teacher: st
   return { teacher, addr: { vi, en: "you" }, Addr: { vi: vi.charAt(0).toLocaleUpperCase("vi") + vi.slice(1), en: "you" } };
 }
 
-/** The hours when teachers are not reminded (settings `teacher-watch.quietFrom` and `quietUntil`, 22:30 to 07:00), in minutes of the day. */
-function quietHours(ctx: Ctx, classId: string): { from: number; until: number } {
-  let set = { quietFrom: "22:30", quietUntil: "07:00" };
+/**
+ * When teachers are left alone (settings `teacher-watch.quietFrom` and `quietUntil`, 22:30 to 07:00, in minutes of the day) and
+ * how long after a message they are not approached again (`seenAfterMin`).
+ */
+function manners(ctx: Ctx, classId: string): { from: number; until: number; apart: number } {
+  let set = { quietFrom: "22:30", quietUntil: "07:00", seenAfterMin: 60 };
   try {
     set = ctx.pack.settings.effective<typeof set>("teacher-watch", classId);
   } catch {
-    // The teacher-watch feature is not loaded: the built-in hours stand in.
+    // The teacher-watch feature is not loaded: the built-in values stand in.
   }
   const minutes = (hm: string): number => parseHm(hm).h * 60 + parseHm(hm).m;
-  return { from: minutes(set.quietFrom), until: minutes(set.quietUntil) };
+  return { from: minutes(set.quietFrom), until: minutes(set.quietUntil), apart: set.seenAfterMin };
 }
 
 /** Inside those hours now, or a day the class is off: its teachers are reminded of nothing. */
 export function teachersQuiet(ctx: Ctx, classId: string): boolean {
   if (ctx.pack.classes.offOn(classId)) return true;
-  const { from, until } = quietHours(ctx, classId);
+  const { from, until } = manners(ctx, classId);
   const p = vnParts(ctx.clock.now());
   const at = p.hh * 60 + p.mm;
   return from <= until ? at >= from && at < until : at >= from || at < until;
 }
 
+/**
+ * BS-8: whether he may bring up something himself with a class's teachers now. Not while they are left alone, nor soon after the
+ * last message to the place where they are written to (an answer counts too, and one still waiting to go out). With nobody to
+ * write to it is the management that hears of it, so only the hours hold.
+ */
+export function calmNow(ctx: Ctx, classId: string): boolean {
+  if (teachersQuiet(ctx, classId)) return false;
+  const to = ctx.pack.classes.teacherGroupOf(classId);
+  if (!to.ok) return true;
+  const last = ctx.db
+    .prepare("SELECT MAX(sent_at) AS at, SUM(state IN ('queued', 'sending')) AS waiting FROM outbox WHERE thread_id = ? AND purpose = 'message'")
+    .get(to.groupId) as { at: string | null; waiting: number | null };
+  return !last.waiting && (last.at === null || ctx.clock.now().getTime() - new Date(last.at).getTime() >= manners(ctx, classId).apart * 60_000);
+}
+
 /** When those hours last ended: what came to the teachers before is theirs to look at only since then. */
 export function awakeSince(ctx: Ctx, classId: string): Date {
-  const { from, until } = quietHours(ctx, classId);
+  const { from, until } = manners(ctx, classId);
   if (from === until) return new Date(0);
   const p = vnParts(ctx.clock.now());
   return vnDate(p.y, p.m, p.hh * 60 + p.mm >= until ? p.d : p.d - 1, Math.floor(until / 60), until % 60);

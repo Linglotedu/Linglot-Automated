@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, says, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, ScoreStore, SessionCalendar, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import { riskFlagsMigrations } from "./migrations.js";
 
@@ -8,7 +8,7 @@ import { riskFlagsMigrations } from "./migrations.js";
  * Risk flags (BS-1 §12): three absences of the last four → one flag, told once to the operations group and to nobody else; a paused
  * week is not missing work; a fall of three weeks is a flag and a flat week is not; nothing handed in is no message to the family
  * (the Monday note is the weekly table's); the own-work question goes to the teacher group only, with what was seen and no
- * verdict; shadow stores shadow flags and sends nothing. Invented names and ids.
+ * verdict, at a good moment (BS-8); shadow stores shadow flags and sends nothing. Invented names and ids.
  */
 
 const FEATURE = "risk-flags";
@@ -166,6 +166,8 @@ describe("risk-flags: the weeks (Điều 7.1, 11.5)", () => {
     mark(ha, "2026-W51", 9.5);
     mark(ha, "2026-W51", 5, "test");
     await closeWeek(t, "2026-W51");
+    await t.run(60_000);
+    await t.flush();
     const flags = flagsOf(t);
     expect(flags.filter((f) => f.student_id === an).map((f) => f.type)).toEqual(["falling"]);
     expect(flags.filter((f) => f.student_id === minh)).toEqual([]);
@@ -173,16 +175,83 @@ describe("risk-flags: the weeks (Điều 7.1, 11.5)", () => {
 
     const asked = textsTo(t, TEACHERS);
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toContain("Workbook 9.5/10");
+    expect(asked[0]).toContain("Workbook 9,5/10");
     expect(asked[0]).toContain("có tự làm không");
     expect(asked[0]).toContain("chưa kết luận gì");
     expect(t.channel.sent.find((m) => m.threadId === TEACHERS)?.mentionIds).toEqual([GV]);
     expect(textsTo(t, GV)).toEqual([]);
     const control = textsTo(t, CONTROL).join("\n");
-    expect(control).toContain("Workbook tuần 30/11: 9; Workbook tuần 07/12: 8; Workbook tuần 14/12: 6.5");
+    expect(control).toContain("Workbook tuần 30/11: 9; Workbook tuần 07/12: 8; Workbook tuần 14/12: 6,5");
     expect(control).not.toContain("Trần Thu Hà");
     expect(textsTo(t, PG_HA)).toEqual([]);
   }, 120_000);
+});
+
+describe("risk-flags: the question about own work waits for a good moment (BS-8)", () => {
+  /** Homework 9.2 and a test of 5 for each, raised when the week is closed now. */
+  async function raise(t: TestBot, ...students: string[]): Promise<void> {
+    for (const studentId of students) {
+      for (const [kind, value] of [["workbook", 9.2], ["test", 5]] as const) stores(t).scores.record({ classId: CLASS, isoWeek: "2026-W51", studentId, kind, value, source: "gv" });
+    }
+    await closeWeek(t, "2026-W51");
+  }
+  /** Cô Lan writes to him in the teachers' group, and he answers there. */
+  async function greet(t: TestBot): Promise<void> {
+    t.ai.reply(hears(/chao em/), says("Dạ em chào cô ạ."));
+    await t.say(TEACHERS, GV, "chào em", TAG);
+    await t.flush();
+    expect(textsTo(t, TEACHERS).at(-1)).toBe("Dạ em chào cô ạ.");
+  }
+  const questions = (t: TestBot) => textsTo(t, TEACHERS).filter((x) => x.includes("có tự làm không"));
+
+  it("raised at 03:44 right after another message: asked at 07:00, the second of the class an hour later, marks with a comma", async () => {
+    const { t, minh, ha } = await start();
+    await until(t, 22, 3, 43);
+    await greet(t);
+    await until(t, 22, 3, 44);
+    await raise(t, ha, minh);
+    await until(t, 22, 6, 59);
+    expect(questions(t)).toEqual([]);
+    await until(t, 22, 7, 1);
+    expect(questions(t)).toEqual([expect.stringContaining("Workbook 9,2/10")]);
+    await until(t, 22, 7, 59);
+    expect(questions(t)).toHaveLength(1);
+    await until(t, 22, 8, 2);
+    expect(questions(t)).toHaveLength(2);
+  }, 240_000);
+
+  it("something else was just sent when the hours end: an hour after that", async () => {
+    const { t, ha } = await start();
+    await until(t, 22, 3, 44);
+    await raise(t, ha);
+    await until(t, 22, 6, 59);
+    await greet(t);
+    await until(t, 22, 7, 58);
+    expect(questions(t)).toEqual([]);
+    await until(t, 22, 8, 1);
+    expect(questions(t)).toHaveLength(1);
+  }, 240_000);
+
+  it("on a quiet afternoon it is asked within a minute, and not again after a restart", async () => {
+    const { t, ha } = await start();
+    await until(t, 21, 15, 0);
+    await raise(t, ha);
+    await until(t, 21, 15, 1);
+    expect(questions(t)).toHaveLength(1);
+    await t.restart();
+    await until(t, 21, 17, 0);
+    expect(questions(t)).toHaveLength(1);
+  }, 240_000);
+
+  it("a flag closed while it waits is not asked about", async () => {
+    const { t, ha } = await start();
+    await until(t, 22, 3, 44);
+    await raise(t, ha);
+    expect(flagsOf(t)).toHaveLength(1);
+    t.bot.services.db.prepare("UPDATE p_linglot_flags SET state = 'closed', closed_at = ?").run(t.clock.now().toISOString());
+    await until(t, 22, 9, 0);
+    expect(questions(t)).toEqual([]);
+  }, 240_000);
 });
 
 describe("risk-flags: who may see flags", () => {

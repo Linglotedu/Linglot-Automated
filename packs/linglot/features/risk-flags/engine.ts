@@ -19,11 +19,12 @@ import {
 } from "../../src/domain/flags.js";
 import type { GradedPage } from "../../src/domain/gradings.js";
 import { k12Level, onlyLacks } from "../../src/domain/scores.js";
+import { formatScore } from "../../src/domain/scoring.js";
 import { nextIsoWeek, sawWeek, weekClosesAt } from "../../src/domain/submissions.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
-import { addressOf, tellTeachers } from "../../src/teachers.js";
+import { addressOf, calmNow, tellTeachers } from "../../src/teachers.js";
 import type { RiskFlagsSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -194,7 +195,8 @@ function weeksOf(ctx: Ctx, classId: string, studentId: string, now: Date, set: R
     .map((w) => studentWeek(ctx, classId, studentId, w, set));
 }
 
-const fmt = (x: number): string => String(Math.round(x * 100) / 100);
+const mark = (x: number): Bi => ({ vi: formatScore(x, "vi"), en: formatScore(x, "en") });
+const both = (x: string): Bi => ({ vi: x, en: x });
 
 // --- raising and telling ---------------------------------------------------------------------------------------------------
 
@@ -205,19 +207,31 @@ const joinEvidence = (ev: Evidence[]): Bi => ({ vi: ev.map((e) => e.vi).join("; 
 const tellOperations = (ctx: Ctx, classId: string, key: string, text: Bi): void => void ctx.pack.askOperations({ key: `${FEATURE_ID}:${key}`, feature: FEATURE_ID, classId, text });
 
 /**
- * Tells a new flag at once: the operations group. Whether homework is the student's own is a question only the teacher
- * can answer: it goes to the class's teacher group, with what Vinh saw and no verdict, and never to a family.
+ * Tells a new flag at once to the operations group. Whether homework is the student's own is a question only the teacher can
+ * answer: `askOwnWork` puts it to them.
  */
 function tellNew(ctx: Ctx, f: Flag): void {
-  const name = nameOf(ctx, f.studentId);
-  const data = { classId: f.classId, name, evidence: joinEvidence(f.evidence) };
-  if (f.type !== "check-own-work") {
-    tellOperations(ctx, f.classId, `flag:${f.classId}:${f.id}`, ctx.templates.both("flag-bql", { ...data, what: TYPE_TEXT[f.type] }));
-    return;
+  if (f.type === "check-own-work") return;
+  const data = { classId: f.classId, name: nameOf(ctx, f.studentId), evidence: joinEvidence(f.evidence) };
+  tellOperations(ctx, f.classId, `flag:${f.classId}:${f.id}`, ctx.templates.both("flag-bql", { ...data, what: TYPE_TEXT[f.type] }));
+}
+
+/**
+ * Once a minute: each open question about own work that was never put (no send under its key) goes to the class's teacher group,
+ * with what Vinh saw and no verdict, never to a family; one a class at a time, when it is a good moment (`calmNow`).
+ */
+export function askOwnWork(ctx: Ctx): void {
+  const mode = modeOf(ctx);
+  if (mode === "off") return;
+  const put = ctx.db.prepare("SELECT 1 FROM outbox WHERE part_group = ? LIMIT 1");
+  for (const f of ctx.pack.flags.open({ shadow: mode === "shadow" })) {
+    const key = `${FEATURE_ID}:ask:${f.classId}:${f.id}`;
+    if (f.type !== "check-own-work" || ctx.pack.classes.get(f.classId)?.status !== "active" || put.get(key) || !calmNow(ctx, f.classId)) continue;
+    const data = { classId: f.classId, name: nameOf(ctx, f.studentId), evidence: joinEvidence(f.evidence) };
+    const text = ctx.templates.both("check-own-work", { ...data, ...addressOf(ctx, ctx.pack.people.askedOf(f.classId)) });
+    const told = tellTeachers(ctx, { key, classId: f.classId, text });
+    if (!told.ok) tellOperations(ctx, f.classId, `nobody:${f.classId}`, told.reason);
   }
-  const text = ctx.templates.both("check-own-work", { ...data, ...addressOf(ctx, ctx.pack.people.askedOf(f.classId)) });
-  const told = tellTeachers(ctx, { key: `${FEATURE_ID}:ask:${f.classId}:${f.id}`, classId: f.classId, text });
-  if (!told.ok) tellOperations(ctx, f.classId, `nobody:${f.classId}`, told.reason);
 }
 
 /** Raises a flag when the rule gave evidence, and tells it when it is new. */
@@ -254,23 +268,23 @@ function checkWeeks(ctx: Ctx, classId: string, studentId: string, now: Date, sha
 
   const fallAfter = sinceClosed(ctx, studentId, "falling", shadow);
   const recent = weeks.filter((w) => w.closesAt.getTime() > fallAfter);
-  const wb = recent.filter((w) => w.workbook !== undefined).map((w) => ({ isoWeek: w.isoWeek, monday: w.monday, value: w.workbook as number, shown: fmt(w.workbook as number) }));
+  const wb = recent.filter((w) => w.workbook !== undefined).map((w) => ({ isoWeek: w.isoWeek, monday: w.monday, value: w.workbook as number, shown: mark(w.workbook as number) }));
   const k12 = recent
     .filter((w) => w.k12 !== undefined && LEVEL_STEPS[w.k12] !== undefined)
-    .map((w) => ({ isoWeek: w.isoWeek, monday: w.monday, value: LEVEL_STEPS[w.k12 as string] as number, shown: w.k12 as string }));
+    .map((w) => ({ isoWeek: w.isoWeek, monday: w.monday, value: LEVEL_STEPS[w.k12 as string] as number, shown: { vi: w.k12 as string, en: LEVEL_EN[w.k12 as string] ?? (w.k12 as string) } }));
   const ev =
     fallingRule(wb, { weeks: set.falling.weeks, minDrop: set.falling.minDrop, what: KIND_NAMES.workbook }) ??
-    fallingRule(k12, { weeks: set.falling.weeks, minDrop: set.falling.minLevels, what: KIND_NAMES.k12 })?.map((e) => ({ ...e, en: e.en.replace(/: (.+)$/u, (_, l: string) => `: ${LEVEL_EN[l] ?? l}`) }));
+    fallingRule(k12, { weeks: set.falling.weeks, minDrop: set.falling.minLevels, what: KIND_NAMES.k12 });
   tryRaise(ctx, { classId, studentId, type: "falling", evidence: ev, shadow });
 }
 
 /** The student's in-class result: the latest test score and the latest stars of a lesson report, in the window. */
-function inClassOf(ctx: Ctx, classId: string, studentId: string, weeks: string[]): { step: number; shown: string; date: string } | undefined {
-  const found: { step: number; shown: string; date: string }[] = [];
+function inClassOf(ctx: Ctx, classId: string, studentId: string, weeks: string[]): { step: number; shown: Bi; date: string } | undefined {
+  const found: { step: number; shown: Bi; date: string }[] = [];
   for (const w of [...weeks].reverse()) {
     const t = ctx.pack.scores.forWeek(classId, w).find((s) => s.studentId === studentId && s.kind === "test" && s.value !== undefined && s.value >= 0 && s.value <= 10);
     if (t) {
-      found.push({ step: stepOfMark(t.value as number), shown: `${KIND_NAMES.test.vi} ${fmt(t.value as number)}/10`, date: mondayOfIsoWeek(w) });
+      found.push({ step: stepOfMark(t.value as number), shown: { vi: `${KIND_NAMES.test.vi} ${formatScore(t.value as number, "vi")}/10`, en: `${KIND_NAMES.test.en} ${formatScore(t.value as number, "en")}/10` }, date: mondayOfIsoWeek(w) });
       break;
     }
   }
@@ -278,7 +292,7 @@ function inClassOf(ctx: Ctx, classId: string, studentId: string, weeks: string[]
   for (const s of [...ctx.pack.attendance.lastHeld(classId, 8)].reverse()) {
     const r = ctx.pack.calendar.reportOf(s.id)?.ratings.find((x) => x.stars !== undefined && absenteeOf(x.name, roster) === studentId);
     if (r?.stars !== undefined) {
-      found.push({ step: stepOfStars(r.stars), shown: `${r.stars}★ (${ddmmOfDate(s.date)})`, date: s.date });
+      found.push({ step: stepOfStars(r.stars), shown: both(`${r.stars}★ (${ddmmOfDate(s.date)})`), date: s.date });
       break;
     }
   }
@@ -298,9 +312,9 @@ function checkOwnWork(ctx: Ctx, classId: string, studentId: string, now: Date, s
   const w = studentWeek(ctx, classId, studentId, last, set);
   const homework =
     w.workbook !== undefined
-      ? { step: stepOfMark(w.workbook), shown: `Workbook ${fmt(w.workbook)}/10 (${ddmmOfDate(w.monday)})`, date: w.monday }
+      ? { step: stepOfMark(w.workbook), shown: { vi: `Workbook ${formatScore(w.workbook, "vi")}/10 (${ddmmOfDate(w.monday)})`, en: `Workbook ${formatScore(w.workbook, "en")}/10 (${ddmmOfDate(w.monday)})` }, date: w.monday }
       : w.k12 !== undefined && LEVEL_STEPS[w.k12] !== undefined
-        ? { step: LEVEL_STEPS[w.k12] as number, shown: `K12 ${w.k12} (${ddmmOfDate(w.monday)})`, date: w.monday }
+        ? { step: LEVEL_STEPS[w.k12] as number, shown: { vi: `K12 ${w.k12} (${ddmmOfDate(w.monday)})`, en: `K12 ${LEVEL_EN[w.k12] ?? w.k12} (${ddmmOfDate(w.monday)})` }, date: w.monday }
         : undefined;
   const ev = aboveClassRule({ homework, inClass: inClassOf(ctx, classId, studentId, weeks), gap: set.checkOwnWork.gapSteps }) ?? sameAnswersEvidence(ctx, classId, studentId, last, set);
   tryRaise(ctx, { classId, studentId, type: "check-own-work", evidence: ev, shadow });

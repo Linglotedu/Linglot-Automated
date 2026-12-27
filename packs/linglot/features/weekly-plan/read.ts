@@ -4,7 +4,7 @@ import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { correctPlan } from "../../src/plan-file.js";
 import { inFewLines, parsePlanTab, statsHeaderProblems, type PlanWeek } from "../../src/sheets/plan-tab.js";
-import { tellTeachers } from "../../src/teachers.js";
+import { calmNow, tellTeachers } from "../../src/teachers.js";
 import { calledOff, copyNextWeek, copyWindow, render } from "./copy.js";
 import { atTime, copyKey, FEATURE_ID, ledgerOf, modeOf, PLAN_TAB, settingsOf, thisMonday, type Ctx } from "./engine.js";
 import { dropOldWeeks, follow, followed, hashOf, stillOpen } from "./follow.js";
@@ -150,8 +150,8 @@ function isPast(key: string, today: string): boolean {
 
 /**
  * What looks wrong or unclear in the class's file, all in one message to its teachers, each thing once ever, and only when the next
- * reading of the file (`read`) still shows it: a teacher may be in the middle of writing. Not between 22:30 and 07:00, nor on a
- * day the class is off.
+ * reading of the file (`read`) still shows it: a teacher may be in the middle of writing. Only within its own hours and at a good
+ * moment (`calmNow`); what is found meanwhile joins the same message.
  */
 function ask(ctx: Ctx, cls: ClassRecord, read: Seen | undefined): void {
   const now = ctx.clock.now();
@@ -161,7 +161,7 @@ function ask(ctx: Ctx, cls: ClassRecord, read: Seen | undefined): void {
   const open = ctx.pack.sheetProblems.unsaid(cls.id).filter((p) => (p.notedAt.getTime() < read.at || p.key.startsWith("plan-change:")) && !isPast(p.key, today));
   const lines = inFewLines(open);
   const first = lines[0];
-  if (!first || ctx.pack.classes.offOn(cls.id)) return;
+  if (!first || !calmNow(ctx, cls.id)) return;
   const set = settingsOf(ctx, cls.id);
   if (now.getTime() < atTime(today, set.askFrom).getTime() || now.getTime() >= atTime(today, set.askUntil).getTime()) return;
   const many = lines.length > 1;

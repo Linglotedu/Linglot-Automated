@@ -7,7 +7,8 @@ Quy định: BS-1 (Workbook, Đáp án), Điều 11.3, 14.3.
 
 ## Khi nào chạy
 
-- Trang được giao chưa có đáp án: hỏi nhóm giáo viên của lớp, mỗi trang một lần.
+- Trang được giao chưa có đáp án: hỏi nhóm giáo viên của lớp, mỗi trang một lần; ngoài giờ yên lặng và ngày nghỉ, cách tin gần
+  nhất vào nhóm ít nhất 1 giờ (BS-8).
 - Khi có người gửi đáp án của một trang (ảnh hoặc gõ tay).
 
 ## Lệnh
