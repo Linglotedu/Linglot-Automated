@@ -1,8 +1,8 @@
 import { foldVi, type Bi, type IncomingEvent } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import type { TeacherTask, TeacherTaskStep } from "../../src/domain/teacher-tasks.js";
-import { addressOf } from "../../src/teachers.js";
-import { FEATURE_ID, isQuiet, MIN, modeOf, ownTask, tell, type Ctx } from "./engine.js";
+import { addressOf, teachersQuiet } from "../../src/teachers.js";
+import { FEATURE_ID, MIN, modeOf, ownTask, tell, type Ctx } from "./engine.js";
 import type { WatchSettings } from "./settings.js";
 import { sheetComplete } from "./sheet-check.js";
 
@@ -73,8 +73,8 @@ type Due = { classId: string; personId?: string; colleague?: string; tasks: { ta
 
 /**
  * Once a minute: the follow-ups of every open task, whichever feature opened it. What is due for one teacher of a class goes in
- * one message; a reminder stands in for "đã nhận được tin nhắn chưa". Nothing from 22:30 to 07:00: what falls due then goes at
- * 07:00. Each step is written down as it is sent, so a restart repeats nothing.
+ * one message; a reminder stands in for "đã nhận được tin nhắn chưa". Nothing from 22:30 to 07:00, nor on a day the class is off:
+ * what falls due then goes at 07:00. Each step is written down as it is sent, so a restart repeats nothing.
  */
 export async function followUp(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off") return;
@@ -83,7 +83,7 @@ export async function followUp(ctx: Ctx): Promise<void> {
   for (const task of ctx.pack.teacherTasks.openTasks()) {
     if (ctx.pack.classes.get(task.classId)?.status !== "active") continue;
     const set = ctx.settings.get<WatchSettings>(task.classId);
-    if (isQuiet(now, set)) continue;
+    if (teachersQuiet(ctx, task.classId)) continue;
     const sent = ctx.pack.teacherTasks.delivery(task.key);
     if (sent.state === "waiting") continue;
     const from = (sent.state === "sent" ? sent.at : undefined) ?? task.openedAt;

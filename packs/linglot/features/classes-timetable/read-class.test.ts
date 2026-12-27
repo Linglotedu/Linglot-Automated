@@ -131,6 +131,19 @@ describe("a class's link", () => {
     expect(weeks.assignments(CLASS, "2026-W52").map((a) => a.id)).toContain(workbook!.id);
   });
 
+  it("replaced by another without the coming week, once he has made that week's plan: he still knows the days, and says which week is missing", async () => {
+    await start();
+    await passTo(t, vnDate(2026, 12, 27, 9, 0), 240);
+    sheets.sheets.one!["KẾ HOẠCH"] = [...plan(1), ...weekAfter(3)];
+    sheets.sheets.two!["KẾ HOẠCH"] = plan(1);
+    expect((await link("one")).messageVi).not.toContain("kế hoạch tuần");
+    const said = (await link("two")).messageVi ?? "";
+    expect(said).toContain("học thứ 3 lúc 20:00, thứ 6 lúc 20:00");
+    expect(said).toMatch(/còn chưa biết: (?:[^.]*, )?kế hoạch tuần 28\/12 - 03\/01 \(trong file chưa có\)\./u);
+    classes().addBreak(CLASS, "2026-12-28", "2027-01-03", "nghỉ lễ", "test");
+    expect((await run("class.read", { classId: CLASS })).messageVi).not.toContain("kế hoạch tuần");
+  });
+
   it("replaced by another that he can read only in the week after: the week that is over keeps its homework", async () => {
     await start();
     sheets.sheets.one!["KẾ HOẠCH"] = plan(1).map(on("Thứ 4", "Nạp BT wb"));

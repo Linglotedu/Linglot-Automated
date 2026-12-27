@@ -74,6 +74,39 @@ describe("ClassStore", () => {
     expect(classes.breaksOf("B2.2")).toEqual([{ from: "2026-12-24", to: "2026-12-31", reason: "Nghỉ Tết" }]);
   });
 
+  it("keeps one break for days that meet: the first or last day said again gives it new dates, one day in it changes nothing", () => {
+    classes.upsert("B2.2", {}, "bql-1");
+    const after = (from: string, to: string, reason = ""): unknown => {
+      classes.addBreak("B2.2", from, to, reason, "bql-1");
+      return classes.breaksOf("B2.2");
+    };
+    expect(after("2026-12-31", "2027-01-03", "Tết Dương lịch")).toEqual([{ from: "2026-12-31", to: "2027-01-03", reason: "Tết Dương lịch" }]);
+    // "chỉ nghỉ đến hết 2/1 thôi"
+    expect(after("2026-12-31", "2027-01-02")).toEqual([{ from: "2026-12-31", to: "2027-01-02", reason: "Tết Dương lịch" }]);
+    // "thứ 6 này lớp nghỉ", said within it
+    expect(after("2027-01-01", "2027-01-01", "GV ốm")).toEqual([{ from: "2026-12-31", to: "2027-01-02", reason: "Tết Dương lịch" }]);
+    // Days that reach out of it on one side
+    expect(after("2027-01-01", "2027-01-05")).toEqual([{ from: "2026-12-31", to: "2027-01-05", reason: "Tết Dương lịch" }]);
+    // Days that touch none
+    expect(after("2027-02-14", "2027-02-20", "Tết")).toEqual([{ from: "2026-12-31", to: "2027-01-05", reason: "Tết Dương lịch" }, { from: "2027-02-14", to: "2027-02-20", reason: "Tết" }]);
+    expect(() => classes.addBreak("B2.2", "2027-03-02", "2027-03-01", "", "bql-1")).toThrow();
+  });
+
+  it("takes days out of a break: at its end, in its middle, or all of it", () => {
+    classes.upsert("B2.2", {}, "bql-1");
+    classes.addBreak("B2.2", "2026-12-24", "2026-12-31", "Nghỉ lễ", "bql-1");
+    classes.endBreak("B2.2", "2026-12-28", "2026-12-28", "bql-1");
+    expect(classes.breaksOf("B2.2")).toEqual([{ from: "2026-12-24", to: "2026-12-27", reason: "Nghỉ lễ" }, { from: "2026-12-29", to: "2026-12-31", reason: "Nghỉ lễ" }]);
+    expect(["2026-12-23", "2026-12-24", "2026-12-28", "2026-12-31", "2027-01-01"].map((d) => classes.offOn("B2.2", d))).toEqual([false, true, false, true, false]);
+    classes.endBreak("B2.2", "2026-12-30", "2027-01-02", "bql-1");
+    expect(classes.breaksOf("B2.2").at(-1)).toEqual({ from: "2026-12-29", to: "2026-12-29", reason: "Nghỉ lễ" });
+    const told = t.emitted.length;
+    classes.endBreak("B2.2", "2027-02-01", "2027-02-02", "bql-1");
+    expect(t.emitted).toHaveLength(told);
+    classes.endBreak("B2.2", "2026-12-01", "2026-12-31", "bql-1");
+    expect(classes.breaksOf("B2.2")).toEqual([]);
+  });
+
   it("gives the slots in force on a date, and a new timetable from its first day", () => {
     classes.upsert("B2.2", {}, "bql-1");
     classes.setSlots("B2.2", [{ weekday: 1, start: "20:00", durationMin: 105 }, { weekday: 4, start: "20:00", durationMin: 105 }], "2026-12-01", "bql-1");

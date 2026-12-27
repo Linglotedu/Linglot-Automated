@@ -1,4 +1,5 @@
 import { biMessage, type ActionCtx, type ActionDef, type ActionResult, type Bi, type CommandOutcome, type FeatureCtx, type Requester } from "@linglot/core";
+import { saysEveryClass } from "./class-id.js";
 import { isPossibleClass, LEVELS } from "./domain/classes.js";
 import type { LinglotServices } from "./services.js";
 
@@ -140,8 +141,11 @@ function kept(ctx: Ctx, actx: ActionCtx, d: Pick<ActionDef<unknown>, "id" | "des
   };
 }
 
-/** An action the staff reach in plain words, made to cope (see the top of this file). `classId` in its arguments is `zSaidClass`. */
-export function staffTool<A>(d: ActionDef<A>): ActionDef<A> {
+/**
+ * An action the staff reach in plain words, made to cope (see the top of this file). `classId` in its arguments is `zSaidClass`.
+ * `everyClass`: the tool takes the word for all classes itself (`saysEveryClass`).
+ */
+export function staffTool<A>(d: ActionDef<A>, o: { everyClass?: true } = {}): ActionDef<A> {
   return {
     ...d,
     async run(actx, a): Promise<ActionResult> {
@@ -149,7 +153,8 @@ export function staffTool<A>(d: ActionDef<A>): ActionDef<A> {
       if (!ctx) return d.run(actx, a);
       const said = plainOf(a)?.classId;
       const classId = typeof said === "string" ? said : undefined;
-      if (classId !== undefined && !isPossibleClass(classId) && !ctx.pack.classes.get(classId)) {
+      const all = o.everyClass === true && classId !== undefined && saysEveryClass(classId);
+      if (classId !== undefined && !all && !isPossibleClass(classId) && !ctx.pack.classes.get(classId)) {
         const unknown = unknownClass(ctx, classId);
         return d.readOnly === true ? unknown : kept(ctx, actx, d as ActionDef<unknown>, a, undefined, unknown);
       }

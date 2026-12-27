@@ -230,6 +230,11 @@ async function runStep(ctx: Ctx, classId: string, w: Window): Promise<void> {
   const now = ctx.clock.now();
   const key = stepKey(classId, w.date, w.step);
   if (ledger.claim(key, { dueAt: w.dueAt, until: w.until, now }) !== "run") return;
+  // On a day off the families are left alone, and nothing of it is caught up later.
+  if (ctx.pack.classes.offOn(classId, w.date)) {
+    ledger.finish(key, "done", "the class is off");
+    return;
+  }
   try {
     const due = (): Message[] => messagesOf(ctx, w.step, classId, now, modeOf(ctx) === "shadow");
     // Nobody is asked for what a teacher wrote in the class's file meanwhile.

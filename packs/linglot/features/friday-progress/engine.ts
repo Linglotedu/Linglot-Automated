@@ -1,6 +1,6 @@
 import { isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
-import { addDays } from "../../src/domain/calendar.js";
+import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { StepLedger } from "../../src/domain/steps.js";
 import { parseHm } from "../../src/domain/text.js";
@@ -85,7 +85,8 @@ async function tableStep(ctx: Ctx, cls: ClassRecord, set: FridayProgressSettings
   for (const week of new Set([isoWeekVn(now), isoWeekVn(new Date(now.getTime() - 7 * 24 * HOUR))])) {
     const { dueAt, until } = tableWindow(set, week);
     if (now.getTime() < dueAt.getTime() || now.getTime() >= until.getTime() + SKIP_LOOKBACK_MS) continue;
-    // A week without homework (a break) has no table to miss.
+    // A day off, or a week without homework, has no table to miss.
+    if (ctx.pack.classes.offOn(cls.id, vnDay(dueAt))) continue;
     if (ctx.pack.weeks.assignments(cls.id, week).length === 0 && ctx.pack.scores.forWeek(cls.id, week).length === 0) continue;
     const key = tableKey(cls.id, week);
     if (ledger.claim(key, { dueAt, until, now }) !== "run") continue;

@@ -1,8 +1,8 @@
 import { foldVi, vnParts, type Bi } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
-import type { SessionRecord } from "../../src/domain/calendar.js";
+import { addDays, vnDay, type SessionRecord } from "../../src/domain/calendar.js";
 import { addressOf } from "../../src/teachers.js";
-import { DAY_MS, dayWord, ddmm, modeOf, ownKey, tell, type Ctx } from "./engine.js";
+import { dayWord, ddmm, modeOf, ownKey, tell, type Ctx } from "./engine.js";
 
 /**
  * The teacher writes the lesson's report in GV CHÍNH and the attendance in the lesson's date column of DANH SÁCH. The morning
@@ -49,6 +49,9 @@ async function missingIn(ctx: Ctx, s: SessionRecord): Promise<Bi[]> {
 
 export const sheetComplete = async (ctx: Ctx, s: SessionRecord): Promise<boolean> => (await missingIn(ctx, s)).length === 0;
 
+/** 00:00 in Vietnam on that day. */
+const startOf = (day: string): Date => new Date(`${day}T00:00:00+07:00`);
+
 /** One line for the morning digest when a lesson's sheet could not be checked (info alerts go to the digest only). */
 function digestLine(ctx: Ctx, s: SessionRecord, why: Bi): void {
   const date = ddmm(s.startAt);
@@ -64,13 +67,18 @@ function digestLine(ctx: Ctx, s: SessionRecord, why: Bi): void {
 
 /**
  * The morning check: every lesson of the day before `scheduledFor` that has a report on Zalo (one without is already being asked
- * for). A class with no sheet, or a sheet that cannot be read, gets one line in the digest and nothing else.
+ * for). On a day off a class's teachers are left alone: its last lesson is checked on the first day back. A class with no sheet, or
+ * a sheet that cannot be read, gets one line in the digest and nothing else.
  */
 export async function sheetCheck(ctx: Ctx, scheduledFor: Date): Promise<void> {
   if (modeOf(ctx) === "off") return;
-  for (const s of ctx.pack.calendar.today(new Date(scheduledFor.getTime() - DAY_MS))) {
-    const cls = ctx.pack.classes.get(s.classId);
-    if (!ctx.pack.calendar.reportOf(s.id) || cls?.status !== "active") continue;
+  const today = vnDay(scheduledFor);
+  const open = ctx.pack.classes.list({ status: "active" }).filter((c) => !ctx.pack.classes.offOn(c.id, today));
+  // After a pause of more than a month nobody is asked about the lesson before it.
+  const since = (id: string, day = addDays(today, -1), left = 30): string => (left > 0 && ctx.pack.classes.offOn(id, day) ? since(id, addDays(day, -1), left - 1) : day);
+  const lessons = open.flatMap((c) => ctx.pack.calendar.list(c.id, startOf(since(c.id)), startOf(today), { status: ["planned", "held"] }).map((s) => ({ cls: c, s })));
+  for (const { cls, s } of lessons) {
+    if (!ctx.pack.calendar.reportOf(s.id)) continue;
     if (cls.sheetId === undefined || cls.sheetId === "") {
       digestLine(ctx, s, {
         vi: `Lớp ${s.classId} chưa có liên kết bảng tính, nên Linglot không xem được GV đã ghi báo cáo và điểm danh chưa.`,

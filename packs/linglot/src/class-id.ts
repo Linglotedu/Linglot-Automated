@@ -1,3 +1,4 @@
+import { foldVi } from "@linglot/core";
 import { z } from "zod";
 
 /** A Linglot class code: level A1-C2 plus a number ("B1.10"), or an IELTS class ("IE9"). Always upper case. */
@@ -15,6 +16,12 @@ export function normalClassId(typed: string): string {
   const ielts = /^IE(?:LTS)?\s*[.,\-_]?\s*0*(\d+)$/u.exec(s);
   return ielts ? `IE${ielts[1] as string}` : s.replace(/\s+/gu, " ");
 }
+
+/** What stands for all classes where a tool takes that. */
+export const EVERY_CLASS = "tất cả";
+
+/** The word for all classes, however it was filled in: "tất cả", "tất cả các lớp", "cả trung tâm", "all". */
+export const saysEveryClass = (said: string): boolean => /^(?:(?:tat ca|moi|ca|toan|toan bo)(?: cac)?(?: (?:lop|trung tam))?|cac lop|trung tam|all|every class|all classes)$/u.test(foldVi(said).trim());
 
 /**
  * A class as a person or the conversation says it, for the tools of the staff: written any way, never refused here. A code that

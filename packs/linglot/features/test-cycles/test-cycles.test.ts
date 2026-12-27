@@ -105,6 +105,15 @@ describe("test-cycles: the exam follows the teachers", () => {
     expect(await gvSays(t, "đúng rồi em")).toContain("thi giữa kỳ thứ 3 ngày 19/01");
   }, 300_000);
 
+  it("asks nothing on a Monday the class is off, but the next day", async () => {
+    const { t } = await start(vnDate(2026, 12, 21, 7, 50), { n: 11 });
+    new ClassStore({ db: db(t), clock: t.clock, directory: t.bot.services.directory, emit: () => {} }).addBreak(CLASS, "2026-12-21", "2026-12-21", "nghỉ lễ", "test");
+    await at(t, 2026, 12, 21);
+    expect(to(t, TEACHERS)).toEqual([]);
+    await at(t, 2026, 12, 22);
+    expect(to(t, TEACHERS)).toEqual(["Cô (Thầy) ơi, tuần sau lớp B1.9 tới buổi 12 rồi, mình thi giữa kỳ luôn hay dời ạ?"]);
+  });
+
   it("the plan in the class file goes before the guess", async () => {
     const { t, exams } = await start(vnDate(2026, 12, 21, 7, 50), { n: 11 });
     exams.set({ classId: CLASS, cycle: 1, kind: "midterm", date: "2027-01-12", source: "plan", by: "weekly-plan" });

@@ -125,6 +125,27 @@ describe("results-import: asking", () => {
     expect(asks(t)[0]).toMatch(/lấy kết quả web LINGLOT của tuần 21\/12–27\/12/u);
   });
 
+  it("asks nobody while the whole centre is off, and on Monday for all that waited; one class at work is enough to ask", async () => {
+    const { t } = await start();
+    const { db, directory } = t.bot.services;
+    const classes = new ClassStore({ db, clock: t.clock, directory, emit: () => {} });
+    for (const id of [CLASS, OTHER_CLASS]) classes.addBreak(id, "2026-12-25", id === CLASS ? "2026-12-27" : "2026-12-26", "nghỉ lễ", "test");
+    await minutes(t, 5);
+    expect(asks(t)).toEqual([]);
+    classes.addBreak(OTHER_CLASS, "2026-12-27", "2026-12-27", "nghỉ lễ", "test");
+    await t.clock.leap(vnDate(2026, 12, 27, 19, 59).getTime() - t.clock.now().getTime());
+    await minutes(t, 5);
+    expect(asks(t)).toEqual([]);
+    await t.clock.leap(vnDate(2026, 12, 28, 5, 29).getTime() - t.clock.now().getTime());
+    await minutes(t, 2);
+    expect(asks(t)).toEqual([expect.stringMatching(/lấy kết quả K12 và web LINGLOT của tuần 21\/12–27\/12/u)]);
+    // Next Friday one of the two is off.
+    classes.addBreak(CLASS, "2027-01-01", "2027-01-01", "nghỉ lễ", "test");
+    await t.clock.leap(vnDate(2027, 1, 1, 19, 29).getTime() - t.clock.now().getTime());
+    await minutes(t, 2);
+    expect(asks(t)).toHaveLength(2);
+  });
+
   it("the ladder stops at the first picture: later reminders ask only for what is still missing", async () => {
     const { t } = await start();
     t.ai.reply(seesPicture, { source: "k12", classId: CLASS, rows: [{ name: "Phạm Minh Khôi", correct: 18, assigned: 20, handedIn: "25/12/2026 19:10" }] });

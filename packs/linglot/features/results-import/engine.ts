@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { biText, foldVi, isoWeekVn, MediaError, vnDate, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode, takeMessage } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
-import { addDays } from "../../src/domain/calendar.js";
+import { addDays, vnDay } from "../../src/domain/calendar.js";
 import { parseHm } from "../../src/domain/text.js";
 import { parseHandIn, readK12Cell, readTable, readWebCell, splitTable, timeVerdict, weekCutoff, type ImportRow, type ImportSource, type WebKind } from "../../src/domain/imports.js";
 import type { Score } from "../../src/domain/scores.js";
@@ -79,9 +79,15 @@ function say(ctx: Ctx, key: string, template: string, data: Record<string, unkno
 type AskRow = { key: string; iso_week: string; wave: string; asked_sources: string; open_sources: string; started_at: string; last_at: string; reminders: number; owner_told: number; state: string };
 const sourcesOf = (csv: string): ImportSource[] => csv.split(",").filter((x): x is ImportSource => x === "k12" || x === "web");
 
-const hasStudents = (ctx: Ctx): boolean => ctx.pack.classes.list({ status: "active" }).some((c) => ctx.pack.students.list(c.id).length > 0);
+const withStudents = (ctx: Ctx): string[] => activeClassIds(ctx).filter((id) => ctx.pack.students.list(id).length > 0);
 
-/** The three fixed asks of the week: Friday (both), Sunday (K12), Monday (the web page, for the week that ended). */
+/** The whole centre is off that day (yyyy-mm-dd): nobody is asked for results. */
+const closed = (ctx: Ctx, day: string): boolean => withStudents(ctx).every((id) => ctx.pack.classes.offOn(id, day));
+
+/**
+ * The three fixed asks of the week: Friday (both), Sunday (K12), Monday (the web page, for the week that ended; K12 too when the
+ * centre was off on Sunday). None on a day the whole centre is off.
+ */
 function startAsks(ctx: Ctx): void {
   const set = settingsOf(ctx);
   const now = ctx.clock.now();
@@ -90,7 +96,7 @@ function startAsks(ctx: Ctx): void {
   const waves: { wave: string; weekday: number; at: string; sources: ImportSource[]; week: string }[] = [
     { wave: "fri", weekday: 5, at: set.fridayAt, sources: ["k12", "web"], week: here },
     { wave: "sun", weekday: 7, at: set.sundayAt, sources: ["k12"], week: here },
-    { wave: "mon", weekday: 1, at: set.mondayAt, sources: ["web"], week: weekBefore(here) },
+    { wave: "mon", weekday: 1, at: set.mondayAt, sources: closed(ctx, addDays(vnDay(now), -1)) ? ["k12", "web"] : ["web"], week: weekBefore(here) },
   ];
   for (const w of waves) {
     if (p.weekday !== w.weekday) continue;
@@ -98,7 +104,7 @@ function startAsks(ctx: Ctx): void {
     const due = vnDate(p.y, p.m, p.d, h, m).getTime();
     if (now.getTime() < due || now.getTime() >= due + set.giveUpMinutes * MIN) continue;
     const key = `${w.week}:${w.wave}`;
-    if (ctx.db.prepare("SELECT 1 FROM f_results_import_asks WHERE key = ?").get(key) !== undefined || !hasStudents(ctx)) continue;
+    if (ctx.db.prepare("SELECT 1 FROM f_results_import_asks WHERE key = ?").get(key) !== undefined || closed(ctx, vnDay(now))) continue;
     ctx.db
       .prepare("INSERT INTO f_results_import_asks (key, iso_week, wave, asked_sources, open_sources, started_at, last_at, reminders, owner_told, state) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 'open')")
       .run(key, w.week, w.wave, w.sources.join(","), w.sources.join(","), now.toISOString(), now.toISOString());

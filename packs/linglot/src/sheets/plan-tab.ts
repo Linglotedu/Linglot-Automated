@@ -437,8 +437,8 @@ const CELL_DATE = /(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/gu;
 
 /**
  * The block of the week that starts on `monday`, copied from the last normal week before it: the week number and the session
- * numbers go on, the dates are the real ones. A lesson called off did not use its number; past the last session of the course a
- * new stage starts at week 1, session 1. Undefined when no earlier week can be copied.
+ * numbers go on, the dates are the real ones. A lesson called off, before or in the new week, does not use its number; past the
+ * last session of the course a new stage starts at week 1, session 1. Undefined when no earlier week can be copied.
  */
 export function nextWeekOf(weeks: PlanWeek[], monday: string, o: NextWeekOptions): NextWeek | undefined {
   const before = weeks.filter((w) => w.monday < monday).sort((a, b) => b.monday.localeCompare(a.monday));
@@ -457,7 +457,7 @@ export function nextWeekOf(weeks: PlanWeek[], monday: string, o: NextWeekOptions
   let n = newStage ? 0 : lastN;
   const shift = Math.round((Date.parse(monday) - Date.parse(from.monday)) / 86_400_000);
   for (const d of from.days) {
-    if (o.off(addDays(d.date, shift)) !== undefined) continue;
+    if (o.off(addDays(d.date, shift)) !== undefined || o.cancelled(addDays(d.date, shift))) continue;
     for (const l of d.lessons) if (l.n !== undefined && n !== undefined) numbers.set(l.n, ++n);
   }
   const first = [...numbers.entries()][0];

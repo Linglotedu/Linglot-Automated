@@ -10,7 +10,7 @@ Quy định: BS-1 §8, §10, §15.
 - Chủ nhật 20:00: K12, số chốt tuần này.
 - Thứ 2 05:30: web, tuần trước.
 - Chưa có thì hỏi lại mỗi 10 phút, tối đa 120 phút, tới khi đủ danh sách của mọi lớp có bài đó trong tuần; còn thiếu lớp nào thì nêu tên lớp ấy. Sau 10 phút đầu báo chủ trung tâm một lần. Hết giờ thì thôi chờ; gửi muộn vẫn đọc.
-- Chỉ hỏi khi có lớp đang học đã có danh sách học viên.
+- Chỉ hỏi khi có lớp đang học đã có danh sách học viên và [không nghỉ](../architecture.md#3-what-every-feature-shares) hôm đó. Chủ nhật cả trung tâm nghỉ thì thứ 2 hỏi cả K12.
 
 ## Lưu ý
 

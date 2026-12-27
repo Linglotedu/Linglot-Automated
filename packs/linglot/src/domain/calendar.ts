@@ -287,6 +287,24 @@ export class SessionCalendar {
     return rows.map((r) => ({ date: r.date, lessons: JSON.parse(r.lessons_json) as PlannedLesson[], texts: JSON.parse(r.texts_json) as string[], reason: r.reason, by: r.said_by, ...(r.to_file === 0 ? { keepFile: true as const } : {}) }));
   }
 
+  /** Nobody says any more that the day is off: its lessons go as the timetable and the plan have them. False when nobody had said so. */
+  giveBack(classId: string, date: string): boolean {
+    const words = this.db.prepare("DELETE FROM p_linglot_day_words WHERE class_id = ? AND date = ? AND lessons_json = '[]'").run(classId, date).changes;
+    const lessons = this.db.prepare("UPDATE p_linglot_sessions SET status = 'superseded', cancel_reason = NULL WHERE class_id = ? AND date = ? AND status = 'cancelled' AND start_at > ?").run(classId, date, this.clock.now().toISOString()).changes;
+    this.generate(classId, date, 1);
+    return words + lessons > 0;
+  }
+
+  /**
+   * The lessons of this day were called off and none is given: its number is used again. So it is when that was said before the
+   * lesson was in the calendar; a lesson moved to another day is not called off (its row stays, superseded).
+   */
+  calledOff(classId: string, date: string): boolean {
+    const states = (this.db.prepare("SELECT status FROM p_linglot_sessions WHERE class_id = ? AND date = ?").all(classId, date) as { status: string }[]).map((r) => r.status);
+    if (states.length === 0) return this.words(classId, date).some((w) => w.date === date && w.lessons.length === 0);
+    return states.includes("cancelled") && !states.includes("planned") && !states.includes("held");
+  }
+
   /** The file is left as it is for everything said so far: what was said still counts, its cells are not corrected later. */
   keepFile(classId: string): void {
     this.db.prepare("UPDATE p_linglot_day_words SET to_file = 0 WHERE class_id = ? AND to_file = 1").run(classId);
@@ -304,8 +322,8 @@ export class SessionCalendar {
   }
 
   /**
-   * The days and hours the class meets: its timetable, else as its lessons of the two weeks around now go (the plan in its file
-   * gives them). Empty while neither says.
+   * The days and hours the class meets: its timetable, else as its lessons and the plan in its file go in the weeks around now (a
+   * class he has just come to has a plan of last week and no lesson yet). Empty while none of them says.
    */
   usual(classId: string): Slot[] {
     const today = vnDay(this.clock.now());
@@ -313,6 +331,10 @@ export class SessionCalendar {
     const slots = new Map<string, Slot>();
     if (week.length > 0) for (const s of week) slots.set(`${s.weekday} ${s.start}`, s);
     else {
+      for (const [date, lessons] of this.planDays(classId)) {
+        if (date < addDays(today, -7) || date > addDays(today, 14)) continue;
+        for (const l of lessons) slots.set(`${weekdayOf(date)} ${l.start}`, { weekday: weekdayOf(date), start: l.start, durationMin: this.durationOn(classId, date) });
+      }
       const now = this.clock.now().getTime();
       for (const s of this.list(classId, new Date(now - 7 * DAY_MS), new Date(now + 14 * DAY_MS), { status: ["planned", "held"] })) {
         const p = vnParts(s.startAt);

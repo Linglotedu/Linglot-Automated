@@ -343,9 +343,9 @@ export function reportTick(ctx: Ctx): void {
   }
 }
 
-/** One request to the class's teachers about a lesson, once, with its task; held until the morning when it comes late at night. */
+/** One request to the class's teachers about a lesson, once, with its task; held until the morning when it comes late at night, and over a day off. */
 function request(ctx: Ctx, s: SessionRecord, o: { step: string; dueAt: Date; what: "report" | "recording"; template: string; task: Bi }, set: WatchSettings, now: Date): void {
-  if (now.getTime() < o.dueAt.getTime() || waitsForMorning(now, o.dueAt, set)) return;
+  if (now.getTime() < o.dueAt.getTime() || waitsForMorning(now, o.dueAt, set) || ctx.pack.classes.offOn(s.classId)) return;
   const ledger = ledgerOf(ctx);
   if (ledger.claim(o.step, { dueAt: o.dueAt, until: new Date(o.dueAt.getTime() + CLOSES_AFTER_MIN * MIN), now }) !== "run") return;
   try {

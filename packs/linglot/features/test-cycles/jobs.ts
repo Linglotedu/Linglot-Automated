@@ -26,7 +26,7 @@ function closeStep(ctx: Ctx, classId: string, cycle: number, today: string): voi
   });
 }
 
-/** Once a minute, in the daytime: each class's exam questions and reminders, and the fees. */
+/** Once a minute, in the daytime: each class's exam questions and reminders, and the fees. Nothing of a class that is off that day. */
 export function tick(ctx: Ctx): void {
   const mode = modeOf(ctx);
   if (mode === "off") return;
@@ -40,7 +40,7 @@ export function tick(ctx: Ctx): void {
     }
   };
   attempt("follow-ups", undefined, () => settleSeen(ctx));
-  const classIds = ctx.pack.classes.list({ status: "active" }).map((c) => c.id).filter((id) => inHours(now, ctx.settings.get<TestCyclesSettings>(id).askAt));
+  const classIds = ctx.pack.classes.list({ status: "active" }).map((c) => c.id).filter((id) => inHours(now, ctx.settings.get<TestCyclesSettings>(id).askAt) && !ctx.pack.classes.offOn(id, today));
   for (const id of classIds) {
     for (const cycle of cyclesOf(ctx, id)) {
       attempt("midterm", id, () => examStep(ctx, id, cycle, "midterm", today));

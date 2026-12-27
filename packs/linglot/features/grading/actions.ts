@@ -132,8 +132,8 @@ const regradeAction = studentAction(
   "grading.regrade",
   "regrade",
   {
-    vi: "Đọc lại ảnh và chấm lại từ đầu bài tập về nhà {{me}} đã chấm của một bạn, chưa chuyển cho bạn ấy; bản mới vào nhóm giáo viên sau vài phút. Dùng khi họ bảo chấm lại, đọc lại, làm lại bài đó; họ chỉ hỏi về điểm, về cách chấm thì không. student: tên học viên, nguyên văn; classId (không bắt buộc).",
-    en: "Reads the photos again and marks a student's homework I had marked from the start, when it was not passed on yet; the new marking comes to the teachers' group in a few minutes. When they tell me to mark it, read it or do it again; not when they only ask about the score or how I marked. student: the student's name, word for word; classId (optional).",
+    vi: "Đọc lại ảnh và chấm lại từ đầu bài tập về nhà {{me}} đã chấm của một bạn, chưa chuyển cho bạn ấy; bản mới vào nhóm giáo viên sau vài phút. Dùng khi họ bảo chấm lại, đọc lại, làm lại bài đó; không dùng khi họ chỉ hỏi về điểm, về cách chấm, hay khi họ nói câu nào đúng, sai, cho điểm bao nhiêu (đó là grading.correct). student: tên học viên, nguyên văn; classId (không bắt buộc).",
+    en: "Reads the photos again and marks a student's homework I had marked from the start, when it was not passed on yet; the new marking comes to the teachers' group in a few minutes. When they tell me to mark it, read it or do it again; not when they only ask about the score or how I marked, nor when they say which items are right or wrong or give a score (that is grading.correct). student: the student's name, word for word; classId (optional).",
   },
   [{ vi: "chấm lại bài của Hà", en: "grade Ha's work again" }, { vi: "em đọc lại ảnh bài Minh đi, sai nhiều quá", en: "read Minh's photos again, there are many mistakes" }],
 );

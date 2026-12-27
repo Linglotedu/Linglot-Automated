@@ -106,7 +106,10 @@ function announce(ctx: Ctx, cls: ClassRecord, week: string, turns: HandMarkedTur
  */
 function classStep(ctx: Ctx, cls: ClassRecord, set: HandMarkedSettings, now: Date, mode: Mode): void {
   const week = isoWeekVn(now);
-  const day = addDays(mondayOfIsoWeek(week), set.weekday - 1);
+  const monday = mondayOfIsoWeek(week);
+  // A class that is off that day hears it on its first day back in the week.
+  const day = ctx.pack.classes.firstDayOn(cls.id, addDays(monday, set.weekday - 1), addDays(monday, 6));
+  if (day === undefined) return;
   const dueAt = atTime(day, set.at);
   const end = atTime(day, set.until);
   const until = end.getTime() > dueAt.getTime() ? end : new Date(dueAt.getTime() + MIN);

@@ -18,6 +18,6 @@ describe("the book library", () => {
     ctx.pack.library.put(ctx.pack.library.idFor(BOOK, "Workbook Prepare 5"), { bookId: BOOK, title: "Workbook Prepare 5", by: "library", sheets: [{ pages: [24] }, { pages: [25] }] });
     const said = await ask();
     expect(said.messageVi).toMatch(/Workbook Prepare 5 \(2 trang\).*gửi cho Trí/u);
-    expect(said.result?.data).toMatchObject({ classes: { [CLASS]: BOOK, "C1.2": "Prepare 8", IE8: "chưa biết" } });
+    expect(said.result?.data).toMatchObject({ classes: { [CLASS]: `${BOOK}: em có rồi, không cần ai gửi`, "C1.2": "Prepare 8: em chưa có, gửi cho Trí", IE8: "chưa biết dùng sách nào" } });
   });
 });

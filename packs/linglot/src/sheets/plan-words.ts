@@ -21,6 +21,9 @@ export const saysHours = (text: string, starts: readonly string[]): boolean => {
   return now.length === starts.length && now.every((s, i) => s === starts[i]);
 };
 
+/** The homework a cell names. */
+const work = (text: string): string => readCell(text).work.map((w) => foldVi(w.title)).sort().join("|");
+
 const isLesson = (line: string): boolean => readCell(line).lessons.length > 0;
 const isOff = (line: string): boolean => readCell(line).off;
 
@@ -36,9 +39,12 @@ const withTime = (line: string, start: string): string => (TIME.test(line) ? lin
 /**
  * The new texts of the days whose lessons should be other than their cells say. `want`: the hours of each day ([] for none);
  * `why`: what stands in a day that is off now ("Nghỉ học (ốm)"). A lesson moved to another day keeps its own line ("Học buổi
- * 15"), with the new hour. A day that cannot be written so that it reads right is left out: its cell stays as it is.
+ * 15"), with the new hour. `was`: what the cell said before; when it gave these very hours it is put back word for word. A day
+ * that cannot be written so that it reads right is left out: its cell stays as it is.
  */
-export function changedDays(days: readonly { date: string; text: string }[], want: ReadonlyMap<string, readonly string[]>, why: ReadonlyMap<string, string> = new Map()): Map<string, string> {
+export function changedDays(
+  days: readonly { date: string; text: string }[], want: ReadonlyMap<string, readonly string[]>, why: ReadonlyMap<string, string> = new Map(), was: ReadonlyMap<string, readonly string[]> = new Map(),
+): Map<string, string> {
   const out = new Map<string, string>();
   const taken: string[] = [];
   const open: { date: string; starts: readonly string[]; lines: string[] }[] = [];
@@ -46,6 +52,11 @@ export function changedDays(days: readonly { date: string; text: string }[], wan
     const starts = want.get(d.date);
     if (starts === undefined) continue;
     if (saysHours(d.text, starts)) continue;
+    const former = starts.length === 0 ? undefined : was.get(d.date)?.find((t) => saysHours(t, starts) && work(t) === work(d.text));
+    if (former !== undefined) {
+      out.set(d.date, former);
+      continue;
+    }
     const now = startsIn(d.text);
     const lines = d.text.split("\n");
     if (now.length === 1 && starts.length === 1) {
@@ -64,7 +75,6 @@ export function changedDays(days: readonly { date: string; text: string }[], wan
     else open.push({ date: d.date, starts, lines: kept });
   }
   for (const d of open) out.set(d.date, [...d.starts.map((s) => withTime(taken.shift() ?? "Học", s)), ...d.lines].join("\n"));
-  const work = (t: string): string => readCell(t).work.map((w) => foldVi(w.title)).sort().join("|");
   for (const [date, text] of [...out]) {
     const starts = want.get(date) as readonly string[];
     const before = days.find((d) => d.date === date)?.text ?? "";

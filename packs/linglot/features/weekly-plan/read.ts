@@ -80,8 +80,8 @@ async function readOne(ctx: Ctx, cls: ClassRecord, mine: Map<string, Seen>): Pro
     s.failures++;
     ctx.log.warn({ classId: cls.id, err: msgOf(err), failures: s.failures }, "the class's file could not be read or followed");
     // The copy whose time passed meanwhile is recorded as skipped, so the morning message names it.
-    const w = copyWindow(settingsOf(ctx, cls.id), now);
-    if (now.getTime() >= w.until.getTime()) ledgerOf(ctx).claim(copyKey(cls.id, w.week), { dueAt: w.dueAt, until: w.until, now });
+    const w = copyWindow(ctx, cls.id);
+    if (w !== undefined && now.getTime() >= w.until.getTime()) ledgerOf(ctx).claim(copyKey(cls.id, w.week), { dueAt: w.dueAt, until: w.until, now });
     if (s.failures !== FAILURES_TOLD || modeOf(ctx) === "shadow") return false;
     ctx.pack.alert({
       level: "warn",
@@ -138,14 +138,14 @@ function isPast(key: string, today: string): boolean {
 
 /**
  * What looks wrong or unclear in the class's file, all in one message to its teachers, each thing once ever. Not between 22:30
- * and 07:00.
+ * and 07:00, nor on a day the class is off.
  */
 function ask(ctx: Ctx, cls: ClassRecord): void {
   const now = ctx.clock.now();
   const today = vnDay(now);
   const open = ctx.pack.sheetProblems.unsaid(cls.id).filter((p) => !isPast(p.key, today));
   const first = open[0];
-  if (!first) return;
+  if (!first || ctx.pack.classes.offOn(cls.id)) return;
   const set = settingsOf(ctx, cls.id);
   if (now.getTime() < atTime(today, set.askFrom).getTime() || now.getTime() >= atTime(today, set.askUntil).getTime()) return;
   const many = open.length > 1;

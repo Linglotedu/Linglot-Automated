@@ -28,7 +28,8 @@ let t: TestBot;
 let sheets: FakeSheets;
 afterEach(() => t.close());
 
-async function start(mode: Mode = "auto"): Promise<void> {
+/** `typed: false`: nobody said when the class meets; its lessons are those of the plan. */
+async function start(mode: Mode = "auto", o: { typed?: false } = {}): Promise<void> {
   sheets = new FakeSheets({ [SHEET]: { [PLAN]: week(), [TRIAL]: week() } });
   t = await createTestBot({
     pack: createLinglotPack({ sheets }), start: vnDate(2026, 12, 21, 9, 0),
@@ -39,7 +40,7 @@ async function start(mode: Mode = "auto"): Promise<void> {
   const classes = new ClassStore({ db, clock: t.clock, directory: d, emit: () => {} });
   classes.upsert(CLASS, { gvId: GV, sheetId: SHEET }, "test");
   d.grantRole(GV, "gv", { classId: CLASS });
-  classes.setSlots(CLASS, [{ weekday: 2, start: "20:00", durationMin: 105 }, { weekday: 5, start: "20:00", durationMin: 105 }], "2026-11-01", "test");
+  if (o.typed !== false) classes.setSlots(CLASS, [{ weekday: 2, start: "20:00", durationMin: 105 }, { weekday: 5, start: "20:00", durationMin: 105 }], "2026-11-01", "test");
   d.upsertGroup({ zaloId: TEACHERS, name: "GV B1.9", memberCount: 3 });
   d.classifyGroup(TEACHERS, { kind: "teachers", classId: CLASS, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
   await until(9, 15);
@@ -99,6 +100,55 @@ describe("a lesson changed in the chat", () => {
     await until(9, 40);
     expect(lessons()).toEqual(["2026-12-23-1800 12", "2026-12-25-2000 13"]);
     expect(cell("Thứ 4")).toBe("HỌC BUỔI 12 lúc 18h");
+  });
+});
+
+describe("days off that are corrected or taken back", () => {
+  const breaks = (): unknown[] => t.bot.services.db.prepare("SELECT from_date AS f, to_date AS t FROM p_linglot_class_breaks ORDER BY 1").all();
+
+  it("a break said with a later end than meant: the plan gets its very line back, and the lesson its number", async () => {
+    await start("auto", { typed: false });
+    const whole = await say("Trung tâm nghỉ từ 23/12 đến 27/12", { op: "break", classId: "tất cả", date: "23/12", to: "27/12", reason: "nghỉ lễ" });
+    expect(whole).toContain("Lớp B1.9: Em sửa luôn ô Thứ 6 25/12/2026 trong tab KẾ HOẠCH");
+    expect(lessons()).toEqual(["2026-12-22-2000 12"]);
+    expect([cell("Thứ 5"), cell("Thứ 6")]).toEqual(["Nạp BT wb", "Nghỉ học (nghỉ lễ)"]);
+    await until(9, 40);
+    const shorter = await say("Trung tâm chỉ nghỉ đến hết 24/12 thôi em", { op: "break", classId: "tất cả", date: "23/12", to: "24/12" });
+    expect(shorter).toContain("Buổi học lại như thường: B1.9 Thứ 6 25/12 lúc 20h.");
+    expect(cell("Thứ 6")).toBe("HỌC BUỔI 13 lúc 20h");
+    expect(breaks()).toEqual([{ f: "2026-12-23", t: "2026-12-24" }]);
+    await until(10, 20);
+    expect(lessons()).toEqual(["2026-12-22-2000 12", "2026-12-25-2000 13"]);
+  });
+
+  it("one lesson called off is no break, also while the timetable stands only in the file, and comes back as it was", async () => {
+    await start("auto", { typed: false });
+    await say("B1.9 nghỉ thứ 3 tuần này", { op: "cancel", date: "thứ 3 tuần này", reason: "GV ốm" }, GV);
+    expect(breaks()).toEqual([]);
+    expect(lessons()).toEqual(["2026-12-25-2000 13"]);
+    expect(cell("Thứ 3")).toBe("Nghỉ học (GV ốm)\nNộp vở ghi");
+    await until(9, 40);
+    await say("B1.9 thứ 3 tuần này vẫn học nhé", { op: "cancel", date: "thứ 3 tuần này", remove: true }, GV);
+    expect(cell("Thứ 3")).toBe("HỌC BUỔI 12 lúc 20h\nNộp vở ghi");
+    expect(lessons()).toEqual(["2026-12-22-2000 12", "2026-12-25-2000 13"]);
+  });
+
+  it("the homework a teacher added to a day off stays when the lesson comes back", async () => {
+    await start();
+    await say("B1.9 nghỉ thứ 3 tuần này", { op: "cancel", date: "thứ 3 tuần này", reason: "GV ốm" });
+    type("Thứ 3", "Nghỉ học (GV ốm)\nNộp vở ghi\nNộp Shadowing");
+    await until(9, 40);
+    await say("B1.9 thứ 3 tuần này vẫn học nhé", { op: "cancel", date: "thứ 3 tuần này", remove: true });
+    expect(cell("Thứ 3")).toBe("Học lúc 20h\nNộp vở ghi\nNộp Shadowing");
+    expect(lessons().map((l) => l.split(" ")[0])).toEqual(["2026-12-22-2000", "2026-12-25-2000"]);
+  });
+
+  it("a day called off stays off when the class gets new hours", async () => {
+    await start();
+    await say("B1.9 nghỉ thứ 6 tuần này", { op: "cancel", date: "thứ 6 tuần này" });
+    await say("B1.9 học thứ 5, thứ 6 lúc 19h từ hôm nay", { op: "slots", days: ["thứ 5 19h", "thứ 6 19h"], date: "hôm nay" });
+    expect(lessons().map((l) => l.split(" ")[0])).toEqual(["2026-12-24-1900"]);
+    expect(cell("Thứ 6")).toContain("Nghỉ học");
   });
 });
 

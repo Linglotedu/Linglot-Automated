@@ -375,6 +375,19 @@ describe("answer-keys: asking for what is missing", () => {
     expect(tasks(t)).toEqual([]);
   });
 
+  it("asks a class that is off on its first morning back, never at midnight", async () => {
+    const t = await start();
+    groups(t);
+    const { db, directory } = t.bot.services;
+    new ClassStore({ db, clock: t.clock, directory, emit: () => {} }).addBreak("B2.2", "2026-12-22", "2026-12-22", "nghỉ lễ", "test");
+    await bus(t).emit("key.missing", { classId: "B2.2", bookId: BOOK, page: 24 });
+    await t.run(vnDate(2026, 12, 23, 6, 58).getTime() - t.clock.now().getTime());
+    expect(textsTo(t, TEACHERS)).toEqual([]);
+    await t.run(4 * 60_000);
+    await t.flush();
+    expect(textsTo(t, TEACHERS)).toEqual([expect.stringContaining("trang 24")]);
+  });
+
   it("asks which book a class uses when its level has none, and stores the answer at once", async () => {
     const t = await start("auto", {});
     (t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx).pack.classes.upsert("IE8", { gvId: GV }, "test");

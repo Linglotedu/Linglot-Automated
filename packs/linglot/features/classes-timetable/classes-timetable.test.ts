@@ -292,6 +292,93 @@ describe("classes-timetable: cancelled lessons and breaks", () => {
   });
 });
 
+describe("classes-timetable: the whole centre off, and days off corrected or taken back", () => {
+  const HOLIDAY = { op: "break", classId: "tất cả", date: "tối 23/12", to: "hết 28/12", reason: "nghỉ lễ" };
+  const breaks = (t: TestBot): unknown[] => ["B1.7", "B2.2"].map((id) => classes(t).breaksOf(id).map((b) => `${b.from} ${b.to} ${b.reason}`));
+  const states = (t: TestBot): string[] => ["B1.7-2026-12-24-2000", "B1.7-2026-12-28-2000", "B2.2-2026-12-23-1800", "B2.2-2026-12-28-1800"].map((id) => `${session(t, id)?.status} ${session(t, id)?.n ?? "-"}`);
+  const said = async (t: TestBot, who: string, text: string, args: Record<string, unknown>): Promise<string> => {
+    await tell(t, who, text, args);
+    await t.flush();
+    return textsTo(t, CONTROL).at(-1) ?? "";
+  };
+
+  it("one sentence of the management closes every class, with one answer: which classes, which lessons, and that he leaves people alone", async () => {
+    const t = await start();
+    const before = states(t);
+    const answer = await said(t, BQL, "Trung tâm nghỉ lễ từ tối 23/12 đến hết 28/12, em đừng nhắc ai nhé", HOLIDAY);
+    expect(answer).toContain("Cả trung tâm nghỉ từ Thứ 4 23/12/2026 đến Thứ 2 28/12/2026");
+    expect(answer).toContain("Các lớp: B1.7, B2.2.");
+    expect(answer).toContain("Buổi được nghỉ: B1.7 Thứ 5 24/12 lúc 20h, Thứ 2 28/12 lúc 20h; B2.2 Thứ 4 23/12 lúc 18h, Thứ 2 28/12 lúc 18h.");
+    expect(answer).toContain("Những ngày đó em không nhắc bài học viên, cũng không giục thầy cô.");
+    expect(openAsks()).toBe(0);
+    expect(breaks(t)).toEqual([["2026-12-23 2026-12-28 nghỉ lễ"], ["2026-12-23 2026-12-28 nghỉ lễ"]]);
+    expect(states(t)).toEqual(["cancelled -", "cancelled -", "cancelled -", "cancelled -"]);
+    expect(db().prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'class.addBreak'").get()).toEqual({ n: 1 });
+
+    // "chỉ nghỉ đến hết 27/12 thôi": the lessons of the 28th are given again, with the numbers they have now.
+    const shorter = await said(t, BQL, "Em ơi trung tâm chỉ nghỉ đến hết 27/12 thôi", { op: "break", classId: "tất cả các lớp", date: "23/12", to: "27/12" });
+    expect(shorter).toContain("Trước đó em ghi nghỉ từ Thứ 4 23/12/2026 đến Thứ 2 28/12/2026, giờ là từ Thứ 4 23/12/2026 đến Chủ nhật 27/12/2026.");
+    expect(shorter).toContain("Buổi học lại như thường: B1.7 Thứ 2 28/12 lúc 20h; B2.2 Thứ 2 28/12 lúc 18h.");
+    expect(breaks(t)).toEqual([["2026-12-23 2026-12-27 nghỉ lễ"], ["2026-12-23 2026-12-27 nghỉ lễ"]]);
+    expect(states(t).map((s) => s.split(" ")[0])).toEqual(["cancelled", "planned", "cancelled", "planned"]);
+
+    // All of it taken back: as if it had never been said.
+    const back = await said(t, BQL, "Trung tâm không nghỉ nữa nhé, học bình thường", { op: "break", classId: "tất cả", date: "23/12", to: "27/12", remove: true });
+    expect(back).toContain("Cả trung tâm không nghỉ từ Thứ 4 23/12/2026 đến Chủ nhật 27/12/2026 nữa");
+    expect(back).not.toContain("không nhắc bài");
+    expect(breaks(t)).toEqual([[], []]);
+    expect(states(t)).toEqual(before);
+  });
+
+  it("counts the lessons when they are many, also those further on than the calendar goes, and gives them back later", async () => {
+    const t = await start();
+    const answer = await said(t, BQL, "Trung tâm nghỉ Tết từ 8/2 đến 21/2", { op: "break", classId: "tất cả", date: "8/2", to: "21/2", reason: "Tết" });
+    expect(answer).toContain("Buổi được nghỉ: B1.7 Thứ 2 08/02 lúc 20h");
+    expect(session(t, "B1.7-2027-02-15-2000")?.status).toBe("cancelled");
+    expect(await said(t, BQL, "Tết thì trung tâm nghỉ từ 8/2 đến 28/2 em nhé", { op: "break", classId: "tất cả", date: "8/2", to: "28/2", reason: "Tết" })).toContain("Buổi được nghỉ: B1.7 6 buổi; B2.2 6 buổi.");
+    const back = await said(t, BQL, "B1.7 thứ 2 ngày 22/2 học lại bình thường nhé", { op: "cancel", classId: "B1.7", date: "22/2", remove: true });
+    expect(back).toContain("Lớp B1.7 không nghỉ Thứ 2 22/02/2027 nữa");
+    expect(back).toContain("Vẫn nghỉ từ Thứ 2 08/02/2027 đến Chủ nhật 21/02/2027, từ Thứ 3 23/02/2027 đến Chủ nhật 28/02/2027 như đã ghi.");
+    expect(session(t, "B1.7-2027-02-22-2000")?.status).toBe("planned");
+    expect(session(t, "B2.2-2027-02-22-1800")?.status).toBe("cancelled");
+  });
+
+  it("leaves a class its own longer break when the centre is off for a day in it", async () => {
+    const t = await start();
+    classes(t).addBreak("B2.2", "2026-12-21", "2026-12-31", "thi học kỳ", "test");
+    const answer = await said(t, BQL, "Thứ 5 này cả trung tâm nghỉ", { op: "cancel", classId: "cả trung tâm", date: "thứ 5 này", reason: "mất điện" });
+    expect(answer).toContain("Cả trung tâm nghỉ Thứ 5 24/12/2026");
+    expect(answer).toContain("Lớp B2.2: Vẫn nghỉ từ Thứ 2 21/12/2026 đến Thứ 5 31/12/2026 như đã ghi.");
+    expect(breaks(t)).toEqual([["2026-12-24 2026-12-24 mất điện"], ["2026-12-21 2026-12-31 thi học kỳ"]]);
+  });
+
+  it("a lesson called off is no day off for the class, and is given back by its own teacher; nobody else's class is theirs", async () => {
+    const t = await start();
+    await said(t, BQL, "B1.7 nghỉ thứ 5 tuần này", { op: "cancel", classId: "B1.7", date: "thứ 5 tuần này" });
+    expect(classes(t).breaksOf("B1.7")).toEqual([]);
+    const back = await said(t, GV_B17, "B1.7 thứ 5 tuần này vẫn học nhé", { op: "cancel", classId: "B1.7", date: "thứ 5 tuần này", remove: true });
+    expect(back).toContain("Lớp B1.7 không nghỉ Thứ 5 24/12/2026 nữa");
+    expect(back).toContain("Buổi học lại như thường: Thứ 5 24/12 lúc 20h.");
+    expect(session(t, "B1.7-2026-12-24-2000")).toMatchObject({ status: "planned" });
+    expect(openAsks()).toBe(0);
+    expect(await direct(t, GV_B17, { op: "cancel", classId: "B2.2", date: "thứ 4 tuần này", text: "B2.2 thứ 4 vẫn học", remove: true })).toContain('"status":"denied"');
+    expect(await direct(t, GV_B17, { nonce: "n2", ...HOLIDAY, text: "cả trung tâm nghỉ" })).toMatch(/"status":"denied"|chỉ ban quản lý làm được/u);
+    // Several days are the management's: they hear that, never nothing.
+    expect(await direct(t, GV_B17, { nonce: "n3", op: "cancel", classId: "B1.7", date: "24/12", to: "28/12", text: "B1.7 nghỉ 24/12 đến 28/12" })).toContain("chỉ ban quản lý làm được");
+    expect(breaks(t)).toEqual([[], []]);
+  });
+
+  it("says so when nothing was off, asks for the day when none is given, and takes no other change for all classes", async () => {
+    const t = await start();
+    expect(await said(t, BQL, "B1.7 thứ 5 này học lại nhé", { op: "cancel", classId: "B1.7", date: "thứ 5 này", remove: true })).toContain("Em có ghi nghỉ Thứ 5 24/12/2026 đâu ạ");
+    expect(await said(t, BQL, "Trung tâm học lại rồi em nhé", { op: "break", classId: "tất cả", remove: true })).toContain("Hôm nào lớp học lại như thường ạ?");
+    expect(await said(t, BQL, "Trung tâm nghỉ lễ nhé em", { op: "break", classId: "tất cả" })).toContain("Lớp nghỉ từ hôm nào đến hôm nào ạ?");
+    expect(await said(t, BQL, "Tất cả các lớp học thứ 3 lúc 20h", { op: "slots", classId: "tất cả", days: ["thứ 3 20h"] })).toContain("nói lớp nào ạ");
+    expect(breaks(t)).toEqual([[], []]);
+    expect(classes(t).get("TẤT CẢ")).toBeUndefined();
+  });
+});
+
 describe("classes-timetable: shadow mode", () => {
   it("keeps what the management says all the same: trial mode holds back messages, not what he is told", async () => {
     const t = await start({ mode: "shadow" });

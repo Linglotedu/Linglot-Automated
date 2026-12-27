@@ -11,7 +11,7 @@ import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { StatsWritten } from "../../src/sheets/stats-tab.js";
 import { drawTable, loadTable, spanOf, writeTable } from "../../src/stats.js";
-import { addressOf, tellTeachers, type TellTeachers } from "../../src/teachers.js";
+import { addressOf, teachersOff, tellTeachers, type TellTeachers } from "../../src/teachers.js";
 import { pickBest } from "./notebook.js";
 import type { WeeklyStatsSettings } from "./settings.js";
 
@@ -609,7 +609,10 @@ async function writeFiles(ctx: Ctx): Promise<void> {
   }
 }
 
-/** Once a minute, class by class: the Sunday close, then last week's table from Monday 09:00 on, and what came in into the files. */
+/**
+ * Once a minute, class by class: the Sunday close, then last week's table from Monday 09:00 on, and what came in into the files. On a
+ * day the class is off nobody hears of the table: neither its teachers nor its families.
+ */
 export async function tick(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off") return;
   const now = ctx.clock.now();
@@ -622,9 +625,10 @@ export async function tick(ctx: Ctx): Promise<void> {
       closeStep(ctx, cls, set, now);
       newWeekStep(ctx, cls, set, now);
       if (now.getTime() >= t.end.getTime()) closeTasks(ctx, cls.id, week);
-      else if (now.getTime() >= t.draftAt.getTime()) {
+      else if (now.getTime() >= t.draftAt.getTime() && !teachersOff(ctx, cls.id)) {
         const l = await mondayStep(ctx, cls, week, set, now);
-        if (l && (modeOf(ctx) === "shadow" || modeOf(ctx, cls.id) !== "shadow")) late.push(l);
+        // Off on that Monday: there was no hour to be late for.
+        if (l && !ctx.pack.classes.offOn(cls.id, statsDay(week)) && (modeOf(ctx) === "shadow" || modeOf(ctx, cls.id) !== "shadow")) late.push(l);
       }
     } catch (err) {
       ctx.log.error({ classId: cls.id, week, err: msgOf(err) }, "weekly-stats step failed");

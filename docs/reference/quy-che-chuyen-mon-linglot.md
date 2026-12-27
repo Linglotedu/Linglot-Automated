@@ -282,3 +282,7 @@ Quá 3 giờ chưa ai trả lời thì Vinh nhắc giáo viên chính của lớ
 **BS-4. Nhắc bài sáng Chủ nhật** (thêm ngày 27/12/2026, theo yêu cầu của cô Hà)
 
 9h sáng Chủ nhật (thay cho 8h trong BS-1), bạn nào còn thiếu bài thì Vinh nhắn trong nhóm riêng: "Em còn thiếu các bài sau: … Hạn 20h tối nay, không nạp thì thầy không thể chấm được nhé!"
+
+**BS-5. Ngày nghỉ** (thêm ngày 27/12/2026, theo yêu cầu của cô Hà)
+
+Các dịp lễ, Tết trung tâm nghỉ thì những ngày đó Vinh không nhắc: không nhắc bài học viên, không giục giáo viên.

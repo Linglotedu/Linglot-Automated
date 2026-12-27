@@ -97,6 +97,15 @@ describe("hand-marked: Monday's message", () => {
     expect(textsTo(t, "gv-b18")).toEqual([]);
   }, 120_000);
 
+  it("a class that is off on Monday hears it on its first day back", async () => {
+    const { t } = await start(vnDate(2026, 12, 21, 7, 58));
+    new ClassStore({ db: db(t), clock: t.clock, directory: t.bot.services.directory, emit: () => {} }).addBreak(CLASS, "2026-12-19", "2026-12-21", "nghỉ lễ", "test");
+    await until(t, 22, 7, 59);
+    expect(textsTo(t, TEACHERS)).toEqual([]);
+    await until(t, 22, 8, 5);
+    expect(textsTo(t, TEACHERS)).toEqual([expect.stringContaining("Lê An")]);
+  }, 120_000);
+
   it("(trial mode) the message is a draft and nothing is stored", async () => {
     const { t } = await start(vnDate(2026, 12, 21, 7, 58), { mode: "shadow" });
     await until(t, 21, 8, 5);

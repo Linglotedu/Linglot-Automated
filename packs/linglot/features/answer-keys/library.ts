@@ -29,10 +29,13 @@ const listAction = staffTool(defineAction({
   run(actx): Promise<ActionResult> {
     const { library: lib, books, classes } = needCtx(actx).pack;
     const ready = lib.ready().map((b) => `${b.title} (${lib.pageCount(b.id)} trang)`);
+    // Said class by class: from two lists of names he once asked a teacher for the book he had.
+    const need = (bookId: string | undefined): string =>
+      bookId === undefined ? "chưa biết dùng sách nào" : lib.ready(bookId).length > 0 ? `${bookId}: em có rồi, không cần ai gửi` : `${bookId}: em chưa có, gửi cho Trí`;
     const have = ready.length === 0 ? { vi: "{{Me}} chưa có quyển nào ạ.", en: "I have no book yet." } : { vi: `{{Me}} đang có: ${ready.join(", ")}.`, en: `I have: ${ready.join(", ")}.` };
     return Promise.resolve({
       ...biMessage({ vi: `${have.vi} Sách mới thì {{you}} gửi cho Trí, chuẩn bị xong là {{me}} có.`, en: `${have.en} A new book goes to Trí; I have it once it is prepared.` }),
-      data: { ok: true, ready, classes: Object.fromEntries(classes.list({ status: "active" }).map((c) => [c.id, books.of(c.id) ?? "chưa biết"])), newBooks: "gửi cho Trí, em không nhận" },
+      data: { ok: true, ready, classes: Object.fromEntries(classes.list({ status: "active" }).map((c) => [c.id, need(books.of(c.id))])), newBooks: "gửi cho Trí, em không nhận" },
     });
   },
 }));

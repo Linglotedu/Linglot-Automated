@@ -40,7 +40,7 @@ function unmarkedWork(ctx: Ctx, classId: string, isoWeek: string): boolean {
   return ctx.pack.submissions.forWeek(classId, isoWeek).some((s) => s.assignmentId !== undefined && workbooks.has(s.assignmentId) && !marked(s.studentId, "workbook"));
 }
 
-/** Saturday 21:30, to each class with work still unmarked. The human assistant marks; a class without one, its main teacher. */
+/** Saturday 21:30, to each class with work still unmarked that is not off. The human assistant marks; a class without one, its main teacher. */
 export function markingTick(ctx: Ctx): void {
   if (modeOf(ctx) === "off") return;
   const now = ctx.clock.now();
@@ -50,7 +50,7 @@ export function markingTick(ctx: Ctx): void {
       const { markingAt } = ctx.settings.get<WatchSettings>(cls.id);
       const dueAt = atVn(addDays(mondayOfIsoWeek(week), markingAt.weekday - 1), markingAt.at);
       const until = new Date(dueAt.getTime() + OPEN_MIN * MIN);
-      if (now.getTime() < dueAt.getTime() || now.getTime() >= until.getTime()) continue;
+      if (now.getTime() < dueAt.getTime() || now.getTime() >= until.getTime() || ctx.pack.classes.offOn(cls.id)) continue;
       const ledger = ledgerOf(ctx);
       const key = `marking:${cls.id}:${week}`;
       if (ledger.claim(key, { dueAt, until, now }) !== "run") continue;

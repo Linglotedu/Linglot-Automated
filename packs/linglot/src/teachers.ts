@@ -1,4 +1,5 @@
 import { vnDate, vnParts, type Bi, type EnqueueResult, type FeatureCtx, type OutgoingMessage } from "@linglot/core";
+import { vnDay } from "./domain/calendar.js";
 import { parseHm } from "./domain/text.js";
 import type { LinglotServices } from "./services.js";
 
@@ -90,8 +91,9 @@ function quietHours(ctx: Ctx, classId: string): { from: number; until: number } 
   return { from: minutes(set.quietFrom), until: minutes(set.quietUntil) };
 }
 
-/** Inside those hours now. */
+/** Inside those hours now, or a day the class is off: its teachers are reminded of nothing. */
 export function teachersQuiet(ctx: Ctx, classId: string): boolean {
+  if (ctx.pack.classes.offOn(classId)) return true;
   const { from, until } = quietHours(ctx, classId);
   const p = vnParts(ctx.clock.now());
   const at = p.hh * 60 + p.mm;
@@ -105,3 +107,6 @@ export function awakeSince(ctx: Ctx, classId: string): Date {
   const p = vnParts(ctx.clock.now());
   return vnDate(p.y, p.m, p.hh * 60 + p.mm >= until ? p.d : p.d - 1, Math.floor(until / 60), until % 60);
 }
+
+/** The class is off, or was until this night: what its teachers are to be asked for waits for their first morning back. */
+export const teachersOff = (ctx: Ctx, classId: string): boolean => ctx.pack.classes.offOn(classId) || ctx.pack.classes.offOn(classId, vnDay(awakeSince(ctx, classId)));

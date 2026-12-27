@@ -80,6 +80,33 @@ describe("SessionCalendar", () => {
     expect(cal.get("B2.2-2026-12-28-2000")?.cancelReason).toBe("Nghỉ lễ");
   });
 
+  it("gives a day's lesson back with its number, whether a break or somebody's word had called it off", () => {
+    cal.generate("B2.2", "2026-12-21", 21);
+    classes.addBreak("B2.2", "2026-12-28", "2026-12-29", "Nghỉ lễ", "bql-1");
+    cal.generate("B2.2", "2026-12-21", 21);
+    expect(cal.calledOff("B2.2", "2026-12-28")).toBe(true);
+    classes.endBreak("B2.2", "2026-12-28", "2026-12-29", "bql-1");
+    expect(cal.giveBack("B2.2", "2026-12-28")).toBe(true);
+    const asBefore = [["B2.2-2026-12-21-2000", "planned", 1], ["B2.2-2026-12-28-2000", "planned", 2], ["B2.2-2027-01-04-2000", "planned", 3]];
+    expect(all().map((s) => [s.id, s.status, s.n ?? null])).toEqual(asBefore);
+    expect(cal.giveBack("B2.2", "2026-12-28")).toBe(false);
+
+    cal.cancel("B2.2-2026-12-28-2000", "GV ốm", "bql-1");
+    cal.says("B2.2", { date: "2026-12-28", lessons: [], texts: [], reason: "GV ốm", by: "bql-1" });
+    expect(cal.giveBack("B2.2", "2026-12-28")).toBe(true);
+    expect(all().map((s) => [s.id, s.status, s.n ?? null])).toEqual(asBefore);
+    expect(cal.calledOff("B2.2", "2026-12-28")).toBe(false);
+  });
+
+  it("knows a day called off before its lesson was in the calendar, and one whose lesson only moved away", () => {
+    cal.says("B2.2", { date: "2027-02-01", lessons: [], texts: [], reason: "", by: "bql-1" });
+    expect(cal.calledOff("B2.2", "2027-02-01")).toBe(true);
+    cal.generate("B2.2", "2026-12-21", 14);
+    cal.says("B2.2", { date: "2026-12-28", lessons: [], texts: [], reason: "học vào Thứ 3 29/12/2026", by: "bql-1" });
+    cal.says("B2.2", { date: "2026-12-29", lessons: [{ start: "19:30" }], texts: [], reason: "", by: "bql-1" });
+    expect([cal.calledOff("B2.2", "2026-12-28"), cal.calledOff("B2.2", "2026-12-29"), cal.calledOff("B2.2", "2026-12-30")]).toEqual([false, false, false]);
+  });
+
   it("marks sessions of the old timetable superseded (rows kept) and plans the new ones", () => {
     cal.generate("B2.2", "2026-12-21", 21);
     classes.setSlots("B2.2", [{ weekday: 4, start: "19:30", durationMin: 90 }], "2026-12-31", "bql-1");

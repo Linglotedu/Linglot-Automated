@@ -281,9 +281,10 @@ export async function tick(ctx: Ctx): Promise<void> {
   for (const t of ctx.pack.teacherTasks.openTasks()) if (t.key.startsWith(`${FEATURE_ID}:give:`) && t.ackedAt !== undefined) ctx.pack.teacherTasks.done(t.key);
   for (const { id } of ctx.pack.classes.list({ status: "active" })) {
     try {
-      remindLessons(ctx, id, today);
+      const off = ctx.pack.classes.offOn(id, today);
+      if (!off) remindLessons(ctx, id, today);
       const key = `check:${id}:${today}`;
-      if (claimToday(ctx, key, ctx.settings.get<MakeUpSettings>(id).checkAt)) {
+      if (!off && claimToday(ctx, key, ctx.settings.get<MakeUpSettings>(id).checkAt)) {
         await readFile(ctx, id, today);
         for (const st of ctx.pack.students.list(id)) {
           const run = newlyMissed(ctx, st.id, id, today);

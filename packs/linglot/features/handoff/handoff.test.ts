@@ -356,6 +356,21 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(textsTo(t, GV)[1]).toContain("chưa thấy ai trả lời");
   });
 
+  it("on a day the class is off a question still reaches its teacher and the management, and the teacher is reminded only when it is over", async () => {
+    const { t } = await start();
+    const { db, directory } = t.bot.services;
+    new ClassStore({ db, clock: t.clock, directory, emit: () => {} }).addBreak(CLASS, "2026-12-22", "2026-12-22", "nghỉ lễ", "test");
+    await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
+    await t.run(12 * HOUR);
+    await t.flush();
+    expect(textsTo(t, GV)).toHaveLength(1);
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
+    await t.run(10 * HOUR);
+    await t.flush();
+    expect(textsTo(t, GV)).toHaveLength(2);
+    expect(textsTo(t, GV)[1]).toContain("chưa thấy ai trả lời");
+  });
+
   it("closes a question a colleague answers in the family's group after the management was asked: it waits for nobody any more", async () => {
     const { t } = await start();
     const states = () => t.bot.services.db.prepare("SELECT state FROM f_handoff_cases").all();

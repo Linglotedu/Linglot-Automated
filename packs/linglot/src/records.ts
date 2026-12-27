@@ -63,7 +63,8 @@ function nearDays(ctx: Ctx, classId: string): Record<string, unknown> {
   const now = ctx.clock.now();
   const today = vnDay(now);
   const usual = ctx.pack.calendar.usual(classId);
-  const breaks = ctx.pack.classes.breaksOf(classId);
+  // A break, or one day somebody called off before its lesson was in the calendar.
+  const calledOff = new Set(ctx.pack.calendar.words(classId, today).filter((w) => w.lessons.length === 0).map((w) => w.date));
   const dated = ctx.pack.calendar
     .list(classId, new Date(now.getTime() - DAY), new Date(now.getTime() + 14 * DAY), { status: ["planned", "held", "cancelled"] })
     .filter((s) => s.date >= today);
@@ -72,7 +73,7 @@ function nearDays(ctx: Ctx, classId: string): Record<string, unknown> {
   const lastDated = dated.at(-1)?.date ?? "";
   const startsOn = (date: string): string[] =>
     date <= lastDated ? dated.filter((s) => s.date === date && s.status !== "cancelled").map((s) => clock(s.startAt))
-    : breaks.some((b) => b.from <= date && date <= b.to) ? [] : usual.filter((s) => s.weekday === weekdayOf(date)).map((s) => s.start);
+    : calledOff.has(date) || ctx.pack.classes.offOn(classId, date) ? [] : usual.filter((s) => s.weekday === weekdayOf(date)).map((s) => s.start);
   const say = (date: string): string => `${day(date)}: ${startsOn(date).length > 0 ? `học ${startsOn(date).join(", ")}` : "không có buổi học"}`;
   const next = Array.from({ length: 15 }, (_, i) => addDays(today, i))
     .flatMap((date) => startsOn(date).map((start) => ({ date, start })))

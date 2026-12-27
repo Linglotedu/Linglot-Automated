@@ -194,6 +194,17 @@ describe("weekly-plan: the new week on Sunday", () => {
     expect(said()[0]).toContain("ở tab KẾ HOẠCH");
   });
 
+  it("leaves out what was called off by word before, and asks nothing about a holiday the class is off for", async () => {
+    await start({ at: vnDate(2026, 12, 27, 7, 30) });
+    classes().addBreak(CLASS, "2026-12-31", "2027-01-03", "nghỉ lễ", "test");
+    t.bot.services.directory.grantRole("bql-ha", "bql");
+    await t.bot.services.commands.run({ action: "class.cancelSession", args: { classId: CLASS, date: "2026-12-29", reason: "GV bận" }, requester: { kind: "person", zaloId: "bql-ha", threadId: "control" }, reason: "test" });
+    await until(27, 8, 12);
+    expect(tab(OWN).map((r) => r[1])).toEqual([undefined, "Nhiệm vụ HS", "Nộp Shadowing", "Nghỉ học (GV bận)\nNhận BT Workbook 12 + Nộp vở ghi", "", ...Array<string>(4).fill("Nghỉ học (nghỉ lễ)")]);
+    expect(said()).toEqual([expect.stringContaining("em lên kế hoạch tuần 28/12 - 03/01 cho lớp B1.9 rồi ạ")]);
+    expect(said()[0]).not.toContain("Tết Dương lịch");
+  });
+
   it("leaves a week the teachers already wrote, and only invites them", async () => {
     const w53 = block("KẾ HOẠCH TUẦN 13 LỚP B1.9 (28/12 - 3/1)", { ...USUAL, 3: "HỌC BUỔI 13 lúc 20h" });
     await start({ at: vnDate(2026, 12, 27, 7, 55), plan: [...w51, ...w52, ...w53] });

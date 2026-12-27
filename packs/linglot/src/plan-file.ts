@@ -93,6 +93,7 @@ export async function correctPlan(ctx: Ctx, classId: string, given?: Tabs): Prom
     [...placed.values()].map((p) => ({ date: p.day.date, text: p.day.text })),
     new Map(mine.map((w) => [w.date, w.lessons.map((l) => l.start)])),
     new Map(mine.filter((w) => w.lessons.length === 0).map((w) => [w.date, offLine(w.reason)])),
+    new Map(mine.map((w) => [w.date, w.texts])),
   );
   out.waiting = mine.filter((w) => !saysHours(placed.get(w.date)?.day.text ?? "", w.lessons.map((l) => l.start))).map((w) => w.date);
   if (mode === "shadow") return out;

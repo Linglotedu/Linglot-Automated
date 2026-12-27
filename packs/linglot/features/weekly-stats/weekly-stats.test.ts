@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore, type LinglotEmit, type LinglotEvents } from "../../src/index.js";
+import { ClassStore, createLinglotPack, DigestReads, ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore, type LinglotEmit, type LinglotEvents } from "../../src/index.js";
 import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
 import { parseCorrection, parseEdit } from "./edits.js";
 import { weeklyStatsMigrations } from "./migrations.js";
@@ -160,6 +160,19 @@ describe("weekly-stats: a complete table", () => {
     await until(t, 28, 13, 0);
     expect([sent(t, MG).length, sent(t, PG_HA).length, texts(t, TEACHERS).filter((x) => x.includes("ơi,")).length]).toEqual([1, 1, 0]);
   }, 240_000);
+
+  it("a class that is off on Monday hears nothing of it, neither teachers nor families; the next day its teachers are asked for what is left", async () => {
+    const { t } = await start({ marked: false });
+    const { db, directory } = t.bot.services;
+    new ClassStore({ db, clock: t.clock, directory, emit: () => {} }).addBreak(CLASS, "2026-12-26", "2026-12-28", "nghỉ lễ", "test");
+    await until(t, 29, 6, 58);
+    for (const g of [TEACHERS, MG, PG_AN, PG_HA]) expect(texts(t, g)).toEqual([]);
+    await until(t, 29, 7, 35);
+    expect(texts(t, TEACHERS)).toEqual([expect.stringContaining("chưa chấm")]);
+    for (const g of [MG, PG_AN, PG_HA]) expect(texts(t, g)).toEqual([]);
+    // Left out on purpose: the morning report does not name it as missed.
+    expect(new DigestReads({ db }).skippedSince(vnDate(2026, 12, 28))).toEqual([]);
+  }, 120_000);
 
   it("somebody says “không”: it is not posted, the operations group hears why, and a corrected one goes out", async () => {
     const { t, posted } = await start();

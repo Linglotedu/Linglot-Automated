@@ -65,6 +65,8 @@ In that one talk, say those of these that the change touches, and look at the to
 | "thêm lịch thi B1.7 ngày 9/1" | `exam.schedule`, then asks: midterm or final |
 | "bạn … lớp B1.7 xin nghỉ tối thứ 3" | `student.absent`, never `class.request` |
 | "lớp B1.7 thứ 3 tuần sau nghỉ nhé" | `class.request`, `cancel`, that day only |
+| "trung tâm nghỉ Tết từ 31/12 đến hết 3/1 nhé" | `class.request`, `break`, class "tất cả", both dates |
+| "bài … trang 58 bài 4 câu 1 đúng, câu 2 sai; cho 9,4" | `grading.correct`, never `grading.regrade` |
 | "B1.7 đã thu học phí xong rồi nhé" | `fees.collected` |
 | "cô chấm xong vở ghi của bạn … rồi" | `handmarked.done` |
 | "nhắn nhóm chính B1.7 là …", then "ừ gửi đi" | `control.broadcast` with his question first, then done |

@@ -2,7 +2,7 @@
 
 Vinh nhắc trong nhóm riêng của từng bạn đúng những bài còn thiếu theo kế hoạch tuần; nộp rồi thì thôi. Không đăng gì ở nhóm chính.
 
-Quy định: BS-1 §6, §7, §9, §13, §14; BS-2; BS-4; Điều 11.2, 14.2.
+Quy định: BS-1 §6, §7, §9, §13, §14; BS-2; BS-4; BS-5; Điều 11.2, 14.2.
 
 ## Khi nào chạy
 
@@ -24,7 +24,7 @@ Giáo viên, trợ giảng của lớp và ban quản lý; chuyên môn chỉ đ
 
 ## Lưu ý
 
-- Không nhắn: nhóm riêng chưa xác nhận hoặc gia đình chưa bật; bạn đang tạm dừng; bạn vừa gửi ảnh trong 24 giờ chưa rõ bài nào, hoặc có ảnh Vinh chưa đọc được vì AI ngừng.
+- Không nhắn: lớp [đang nghỉ](../architecture.md#3-what-every-feature-shares); nhóm riêng chưa xác nhận hoặc gia đình chưa bật; bạn đang tạm dừng; bạn vừa gửi ảnh trong 24 giờ chưa rõ bài nào, hoặc có ảnh Vinh chưa đọc được vì AI ngừng.
 - Em báo, hoặc thầy cô ghi trong file lớp, là đã nộp thì thôi nhắc bài đó: xem [nhận bài nộp](submissions.md). Ai được nộp muộn: xem [chuyển lời](handoff.md).
 - Nhờ ngay trong nhóm riêng của bạn thì nhắc cả khi bạn đang tạm dừng; nhắc cả lớp thì không.
 - Tạm dừng không ghi ngày thì kéo đến khi thầy cô báo đi học lại; có ngày thì tối đa 60 ngày.

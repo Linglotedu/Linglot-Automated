@@ -1,5 +1,5 @@
 import type { Bi, Clock, Db, Directory, VnWeekday } from "@linglot/core";
-import { addDays, assertDate, DEFAULT_CYCLE_LENGTH, weekdayOf } from "./calendar.js";
+import { addDays, assertDate, DEFAULT_CYCLE_LENGTH, vnDay, weekdayOf } from "./calendar.js";
 import type { LinglotEmit } from "./events.js";
 import { parseHm } from "./text.js";
 
@@ -267,19 +267,53 @@ export class ClassStore {
     this.emit("class.changed", { classId: id, fields: ["slots"], by });
   }
 
-  /** A holiday or pause from `from` to `to` (both days included). The same break twice is kept once. */
+  /**
+   * A holiday or pause from `from` to `to` (both days included). Several days with the first or the last day of a recorded break
+   * are that break with its new dates ("chỉ nghỉ đến hết 2/1 thôi"); otherwise the days come together, and one that is off
+   * already stays off.
+   */
   addBreak(id: string, from: string, to: string, reason: string, by: string): void {
+    if (to < from) throw new Error(`A break cannot end (${to}) before it starts (${from})`);
+    this.writeBreaks(id, from, to, by, (old) => {
+      const all = [{ from, to, reason }, ...old.filter((b) => from === to || (b.from !== from && b.to !== to))];
+      const said = (from === to ? [...old, ...all] : [...all, ...old]).find((b) => b.reason !== "")?.reason ?? "";
+      return [{ from: all.map((b) => b.from).sort()[0] as string, to: all.map((b) => b.to).sort().at(-1) as string, reason: said }];
+    });
+  }
+
+  /** The class is not off on these days after all: they are taken out of its breaks. */
+  endBreak(id: string, from: string, to: string, by: string): void {
+    this.writeBreaks(id, from, to, by, (old) => old.flatMap((b) => [{ ...b, to: addDays(from, -1) }, { ...b, from: addDays(to, 1) }].filter((x) => x.from <= x.to)));
+  }
+
+  /** Writes the breaks anew that touch these days. */
+  private writeBreaks(id: string, from: string, to: string, by: string, next: (old: ClassBreak[]) => ClassBreak[]): void {
     this.require(id);
     assertDate(from);
     assertDate(to);
-    if (to < from) throw new Error(`A break cannot end (${to}) before it starts (${from})`);
-    const exists = this.db.prepare("SELECT 1 FROM p_linglot_class_breaks WHERE class_id = ? AND from_date = ? AND to_date = ?").get(id, from, to);
-    if (exists) return;
+    const old = this.breaksOf(id).filter((b) => b.from <= to && from <= b.to);
+    const now = next(old);
+    if (JSON.stringify(now) === JSON.stringify(old)) return;
     this.db.transaction(() => {
-      this.db.prepare("INSERT INTO p_linglot_class_breaks (class_id, from_date, to_date, reason) VALUES (?, ?, ?, ?)").run(id, from, to, reason);
+      for (const b of old) this.db.prepare("DELETE FROM p_linglot_class_breaks WHERE class_id = ? AND from_date = ? AND to_date = ?").run(id, b.from, b.to);
+      for (const b of now) this.db.prepare("INSERT INTO p_linglot_class_breaks (class_id, from_date, to_date, reason) VALUES (?, ?, ?, ?)").run(id, b.from, b.to, b.reason);
       this.touch(id);
     })();
     this.emit("class.changed", { classId: id, fields: ["breaks"], by });
+  }
+
+  /**
+   * Is the class off on this day (default: today), by a break somebody told him of? He then reminds no family of it and asks its
+   * teachers for nothing of his own accord. A single lesson called off is no such day: the homework goes on.
+   */
+  offOn(id: string, date: string = vnDay(this.clock.now())): boolean {
+    return this.db.prepare("SELECT 1 FROM p_linglot_class_breaks WHERE class_id = ? AND from_date <= ? AND to_date >= ? LIMIT 1").get(id, date, date) !== undefined;
+  }
+
+  /** The first day from `from` to `to` (both included) on which the class is not off. */
+  firstDayOn(id: string, from: string, to: string): string | undefined {
+    for (let d = from; d <= to; d = addDays(d, 1)) if (!this.offOn(id, d)) return d;
+    return undefined;
   }
 
   breaksOf(id: string): ClassBreak[] {

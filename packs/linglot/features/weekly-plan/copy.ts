@@ -3,56 +3,64 @@ import { msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { dayName, nextWeekOf, parsePlanTab, weekSpan, type NextWeek, type PlanWeek } from "../../src/sheets/plan-tab.js";
-import { changedDays } from "../../src/sheets/plan-words.js";
+import { changedDays, offLine } from "../../src/sheets/plan-words.js";
 import { tellTeachers } from "../../src/teachers.js";
 import { atTime, copyKey, ddmmOf, FEATURE_ID, isoWeekOf, ledgerOf, modeOf, PLAN_TAB, postTaskKey, settingsOf, thisMonday, type Ctx } from "./engine.js";
 import { follow, followed } from "./follow.js";
 import type { WeeklyPlanSettings } from "./settings.js";
 
-/** The coming week at `now` (it starts on the next Monday) and the window in which its plan is made. */
-export function copyWindow(set: WeeklyPlanSettings, now: Date): { monday: string; week: string; dueAt: Date; until: Date } {
-  const monday = addDays(thisMonday(now), 7);
-  const day = addDays(monday, set.copyAt.weekday - 8);
+/**
+ * The week whose plan is made next, and when: on the Sunday before it, or on the class's first day back when it is off that Sunday,
+ * so perhaps in the week itself (by Saturday). Undefined while the class is off all that time.
+ */
+export function copyWindow(ctx: Ctx, classId: string): { monday: string; week: string; dueAt: Date; until: Date } | undefined {
+  const set = settingsOf(ctx, classId);
+  const now = ctx.clock.now();
+  const dayOf = (monday: string): string | undefined => ctx.pack.classes.firstDayOn(classId, addDays(monday, set.copyAt.weekday - 8), addDays(monday, 5));
+  const mine = thisMonday(now);
+  const late = dayOf(mine);
+  const monday = late !== undefined && late >= mine && vnDay(now) <= late ? mine : addDays(mine, 7);
+  const day = dayOf(monday);
+  if (day === undefined) return undefined;
   const dueAt = atTime(day, set.copyAt.at);
   const until = atTime(day, set.postBefore);
   return { monday, week: isoWeekOf(monday), dueAt, until: until.getTime() > dueAt.getTime() ? until : new Date(dueAt.getTime() + 3_600_000) };
 }
 
-/** The holidays (setting `holidays`) that touch the week of `monday`: "Tết Dương lịch (01/01)". */
-function holidaysIn(set: WeeklyPlanSettings, monday: string): string[] {
+/** The holidays (setting `holidays`) that touch the week of `monday`: "Tết Dương lịch (01/01)". Not one the class is said to be off for. */
+function holidaysIn(ctx: Ctx, classId: string, set: WeeklyPlanSettings, monday: string): string[] {
   const sunday = addDays(monday, 6);
   return set.holidays.flatMap((h) => {
     const [d, m, y] = h.from.split("/") as [string, string, string?];
     // A holiday of every year: the week may reach into the next one.
     const starts = (y === undefined ? [monday.slice(0, 4), sunday.slice(0, 4)] : [y]).map((yy) => `${yy}-${m}-${d}`);
     const hit = starts.find((from) => from <= sunday && addDays(from, h.days - 1) >= monday);
-    return hit === undefined ? [] : [`${h.name} (${ddmmOf(hit < monday ? monday : hit)})`];
+    if (hit === undefined) return [];
+    const [from, to] = [hit < monday ? monday : hit, addDays(hit, h.days - 1)];
+    return ctx.pack.classes.firstDayOn(classId, from, to > sunday ? sunday : to) === undefined ? [] : [`${h.name} (${ddmmOf(from)})`];
   });
 }
 
-/** True when that day's lesson was called off and none took its place: its number is used again. */
-export const calledOff = (ctx: Ctx, classId: string) => (date: string): boolean => {
-  const day = ctx.pack.calendar.list(classId, atTime(date, "00:00"), atTime(addDays(date, 1), "00:00"), { status: ["planned", "held", "cancelled"] });
-  return day.length > 0 && day.every((s) => s.status === "cancelled");
-};
+/** True when that day's lesson was called off and none took its place: its number is used by the next one. */
+export const calledOff = (ctx: Ctx, classId: string) => (date: string): boolean => ctx.pack.calendar.calledOff(classId, date);
 
 /**
- * Sunday 08:00, once per class and week: the new week's plan. The teachers may have written it already; else it is copied from
+ * Sunday 08:00 (`copyWindow`), once per class and week: the new week's plan. The teachers may have written it already; else it is copied from
  * the last normal week into the class's file (KẾ HOẠCH, or Vinh's own tab when he is kept out of it). Then the teachers are
  * told in their group, with the link: look, change it there, and post it before 13:30.
  */
 export async function copyNextWeek(ctx: Ctx, cls: ClassRecord, weeks: PlanWeek[], planCol: number | undefined): Promise<void> {
   const now = ctx.clock.now();
   const set = settingsOf(ctx, cls.id);
-  const w = copyWindow(set, now);
-  if (now.getTime() < w.dueAt.getTime()) return;
+  const w = copyWindow(ctx, cls.id);
+  if (w === undefined || now.getTime() < w.dueAt.getTime()) return;
   const ledger = ledgerOf(ctx);
   const key = copyKey(cls.id, w.week);
   if (ledger.claim(key, { dueAt: w.dueAt, until: w.until, now }) !== "run") return;
   try {
     const breaks = ctx.pack.classes.breaksOf(cls.id);
     const off = (date: string): string | undefined => breaks.find((b) => b.from <= date && date <= b.to)?.reason;
-    if ([0, 1, 2, 3, 4, 5, 6].every((i) => off(addDays(w.monday, i)) !== undefined)) {
+    if (ctx.pack.classes.firstDayOn(cls.id, w.monday, addDays(w.monday, 6)) === undefined) {
       ledger.finish(key, "done", "the class is off all week");
       return;
     }
@@ -92,7 +100,7 @@ export async function copyNextWeek(ctx: Ctx, cls: ClassRecord, weeks: PlanWeek[]
     tell(
       ctx, cls, "plan-ready",
       {
-        span: weekSpan(w.monday), existing: written !== undefined, made: written === undefined, newStage, holidays: holidaysIn(set, w.monday).join(", "),
+        span: weekSpan(w.monday), existing: written !== undefined, made: written === undefined, newStage, holidays: holidaysIn(ctx, cls.id, set, w.monday).join(", "),
         lessons: lessons.length === 0 ? "" : { vi, en }, tab, written: done, waiting: !done, link: await ctx.pack.sheets.linkTo(cls.id, tab), postBefore: set.postBefore,
       },
       postTaskKey(cls.id, w.week),
@@ -111,14 +119,15 @@ function asSaid(ctx: Ctx, cls: ClassRecord, next: NextWeek): void {
   const days = next.dates.flatMap((date, i) => (date === undefined ? [] : [{ date, i, text: next.rows[i]?.[1] ?? "" }]));
   const first = days[0]?.date;
   if (first === undefined) return;
-  const words = new Map(ctx.pack.calendar.words(cls.id, first).map((w) => [w.date, w.lessons.map((l) => l.start)]));
+  const said = ctx.pack.calendar.words(cls.id, first);
+  const words = new Map(said.map((w) => [w.date, w.lessons.map((l) => l.start)]));
   const want = new Map(
     days.flatMap(({ date, text }) => {
-      const said = words.get(date) ?? (newer && !text.startsWith("Nghỉ học") ? ctx.pack.classes.slotsOn(cls.id, date).map((s) => s.start) : undefined);
-      return said === undefined ? [] : [[date, said] as const];
+      const starts = words.get(date) ?? (newer && !text.startsWith("Nghỉ học") ? ctx.pack.classes.slotsOn(cls.id, date).map((s) => s.start) : undefined);
+      return starts === undefined ? [] : [[date, starts] as const];
     }),
   );
-  const changed = changedDays(days, want);
+  const changed = changedDays(days, want, new Map(said.filter((w) => w.lessons.length === 0).map((w) => [w.date, offLine(w.reason)])));
   for (const { date, i } of days) {
     const row = next.rows[i];
     const text = changed.get(date);

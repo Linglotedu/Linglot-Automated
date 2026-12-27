@@ -1,7 +1,9 @@
-import type { Bi } from "@linglot/core";
+import { vnParts, type Bi } from "@linglot/core";
 import { CLASS_ID_PATTERN } from "./class-id.js";
 import type { Ctx } from "./common.js";
+import { addDays, vnDay } from "./domain/calendar.js";
 import { recognizeGroup, type RecognitionConfig } from "./recognition.js";
+import { weekSpan } from "./sheets/plan-tab.js";
 
 /** The class code anywhere in a group's name ("GV Dạy B1.9"): enough to ask about the group, not to settle what it is. */
 const CODE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${CLASS_ID_PATTERN.source.slice(1, -1)})(?![\p{L}\p{N}])`, "iu");
@@ -33,6 +35,19 @@ export type ClassPicture = {
   noFile: boolean;
 };
 
+/**
+ * The week whose plan is not in the class's file though it is needed by now: this week's, and on a Sunday from 08:00, when he has
+ * made the next one himself (`weekly-plan`), that one: so it is when the class got another file since.
+ */
+function weekWithoutPlan(ctx: Ctx, classId: string): string | undefined {
+  const now = ctx.clock.now();
+  const p = vnParts(now);
+  const monday = addDays(vnDay(now), p.weekday === 7 && p.hh >= 8 ? 1 : 1 - p.weekday);
+  const sunday = addDays(monday, 6);
+  if (ctx.pack.calendar.plannedDays(classId, monday).some((d) => d <= sunday) || ctx.pack.classes.firstDayOn(classId, monday, sunday) === undefined) return undefined;
+  return weekSpan(monday);
+}
+
 /** What Vinh knows of a class now, from his own tables: the students, the days, who teaches, and its Zalo groups. */
 export function pictureOf(ctx: Ctx, classId: string): ClassPicture {
   const c = ctx.pack.classes.view(classId);
@@ -58,6 +73,8 @@ export function pictureOf(ctx: Ctx, classId: string): ClassPicture {
     const student = g.kind === "private" && g.subjectId !== undefined ? ctx.pack.students.get(g.subjectId)?.name : undefined;
     return student === undefined ? [] : [{ id: g.zaloId, name: g.name, kind: "private", student }];
   });
+  const noFile = (c.sheetId ?? "") === "";
+  const week = noFile ? undefined : weekWithoutPlan(ctx, classId);
   return {
     classId, students,
     ...(slots.length > 0 ? { days: { vi: say(DAYS_VI, "lúc"), en: say(DAYS_EN, "at") } } : {}),
@@ -70,8 +87,9 @@ export function pictureOf(ctx: Ctx, classId: string): ClassPicture {
       ...(students > 0 ? [] : [{ vi: "danh sách học viên", en: "the student list" }]),
       ...(slots.length > 0 ? [] : [{ vi: "lịch học", en: "the days and times" }]),
       ...(teacher !== undefined ? [] : [{ vi: "ai dạy chính", en: "who the main teacher is" }]),
+      ...(week === undefined ? [] : [{ vi: `kế hoạch tuần ${week} (trong file chưa có)`, en: `the plan of ${week} (not in the file yet)` }]),
     ],
-    noFile: (c.sheetId ?? "") === "",
+    noFile,
   };
 }
 
