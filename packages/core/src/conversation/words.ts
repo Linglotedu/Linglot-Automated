@@ -31,7 +31,7 @@ const YES = new Set([
   "làm đi", "gửi đi", "làm luôn đi", "gửi luôn đi", "làm luôn", "gửi luôn", "cứ làm đi", "cứ gửi đi", "go ahead", "do it", "send it", "ừm", "ừ", "ờ", "uhm", "uh", "um", "ừa", "ok làm đi", "ok gửi đi", "oke gửi đi", "oke làm đi",
   "bắt đầu", "bắt đầu đi", "bắt đầu luôn đi", "ừ bắt đầu đi", "ok bắt đầu đi", "start",
 ]);
-/** The same typed without accents, only where no other reading says no. */
+/** The same typed without accents or with a wrong one ("đòng ý"), only where no other reading says no. */
 const YES_FOLDED = new Set(["chuan", "duoc", "lam di", "gui di", "lam luon di", "gui luon di", "dong y", "chinh xac"]);
 /** Explicit enough to count even after someone else spoke in between. */
 const PLAIN_YES = new Set(["đúng", "correct", "làm đi", "gửi đi", "làm luôn đi", "gửi luôn đi", "go ahead", "send it", "do it"]);
@@ -63,7 +63,7 @@ export function isYesAnswer(text: string, names: string[], plainOnly = false): b
   if (plainOnly) return PLAIN_YES.has(said);
   if (said === "") return words.some((w) => BARE_YES.has(w));
   // "đi" is dropped by nobody; "ok đúng rồi", "ừm chuẩn": every part is a yes of its own.
-  return YES.has(said) || YES_FOLDED.has(said) || core.every((w) => YES.has(w));
+  return YES.has(said) || YES_FOLDED.has(foldVi(said)) || core.every((w) => YES.has(w));
 }
 
 /** True when `text` has a word that says something: not only particles, forms of address, his name, emoji or "ok". */

@@ -262,8 +262,9 @@ export class Asks implements AskPort {
   /**
    * Called by the pipeline before anything answers. True when the event answered an open ask (it is then
    * consumed); false when it is not an answer, or comes from someone who may not answer (it then flows on).
+   * `askedAt`: since when he waits here for a yes of his own. A bare word answers the newest question: an approval from before is not meant.
    */
-  tryConsume(e: IncomingEvent): boolean {
+  tryConsume(e: IncomingEvent, askedAt?: Date): boolean {
     if (e.fromSelf) return false;
     if (e.kind === "reaction") {
       if (!isYesReaction(e.reaction?.emoji)) return false;
@@ -301,7 +302,7 @@ export class Asks implements AskPort {
       }
       return this.answer(ask, text, e);
     }
-    return this.answerUnnamed(text, e);
+    return this.answerUnnamed(text, e, askedAt);
   }
 
   /**
@@ -326,12 +327,12 @@ export class Asks implements AskPort {
   // --- matching -----------------------------------------------------------------------------------------------
 
   /** A bare approve/reject word that names no code and quotes nothing. Everything else needs a code or a quote. */
-  private answerUnnamed(text: string, e: IncomingEvent): boolean {
+  private answerUnnamed(text: string, e: IncomingEvent, askedAt?: Date): boolean {
     const word = decisionWord(stripPoliteness(text, this.names()));
     const edit = REVISE.exec(text.normalize("NFC").trim())?.[1];
     const approve = APPROVE_WORDS.has(word);
     if (!approve && !REJECT_WORDS.has(word) && edit === undefined) return false;
-    const open = this.openApprovals(e);
+    const open = this.openApprovals(e, edit === undefined ? askedAt : undefined);
     const only = open.length === 1 ? (open[0] as Row) : undefined;
     if (only && edit !== undefined) {
       // Ordinary talk may start with "sửa: …" too: in a group it counts only for a text that can be changed.
@@ -343,7 +344,7 @@ export class Asks implements AskPort {
       this.resolve(only, { outcome: approve ? "approved" : "rejected" }, e);
       return true;
     }
-    if (open.length === 0) return edit === undefined && (e.threadKind === "user" || GROUP_WORDS.has(word)) && this.overturnLatest(approve ? "approved" : "rejected", e);
+    if (open.length === 0) return askedAt === undefined && edit === undefined && (e.threadKind === "user" || GROUP_WORDS.has(word)) && this.overturnLatest(approve ? "approved" : "rejected", e);
     if (open.length >= 2) {
       this.reply(e, UNCLEAR, `ask-unclear:${e.threadId}:${e.senderId}:${open.map((a) => a.id).join(",")}`);
       return true;
@@ -351,11 +352,11 @@ export class Asks implements AskPort {
     return false;
   }
 
-  /** The approvals sent into this thread that wait and this person may answer, oldest first. */
-  private openApprovals(e: IncomingEvent): Row[] {
+  /** The approvals sent into this thread (`after` a time) that wait and this person may answer, oldest first. */
+  private openApprovals(e: IncomingEvent, after?: Date): Row[] {
     return (this.d.db
       .prepare("SELECT a.* FROM asks a WHERE a.state = 'open' AND a.kind = 'approval' AND EXISTS (SELECT 1 FROM ask_targets t WHERE t.ask_id = a.id AND t.thread_id = ?) ORDER BY a.created_at")
-      .all(e.threadId) as Row[]).filter((a) => this.isAllowed(a, e.senderId, e.threadId));
+      .all(e.threadId) as Row[]).filter((a) => (after === undefined || new Date(a.created_at) > after) && this.isAllowed(a, e.senderId, e.threadId));
   }
 
   private answer(ask: Row, text: string, e: IncomingEvent): boolean {

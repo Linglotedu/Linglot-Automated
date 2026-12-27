@@ -564,11 +564,13 @@ describe("commands that change something", () => {
     await t.say(CONTROL, BQL, "ok");
     await t.flush();
     expect(stopped()).toBe(false);
+    await t.run(11 * 60_000); // each question is over before the next
     await t.say(CONTROL, BQL, "Vinh bỏ hết tin đang giữ đi");
     await t.say(CONTROL, BQL, "mà khoan để cô hỏi đã");
     await t.say(CONTROL, BQL, "đúng");
     await t.flush();
     expect(stopped()).toBe(false);
+    await t.run(11 * 60_000);
     await t.say(CONTROL, BQL, "Vinh bỏ hết tin đang giữ đi");
     await t.say(CONTROL, BQL, "đúng rồi em");
     await t.flush();
@@ -912,6 +914,7 @@ describe("when he speaks", () => {
       await t.say(CONTROL, BQL, `Vinh nhắn lớp B1.1 ${BODY}`);
       await t.say(CONTROL, BQL, text);
       await t.flush();
+      await t.run(11 * 60_000); // the question is over before he is asked again
     }
     expect(textsTo(t, CONTROL)).toEqual([BODY, "người không có thật", BODY, "nghỉ thứ 5"].map((x) => expect.stringContaining(x) as string));
   });

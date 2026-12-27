@@ -44,7 +44,8 @@ type PipelineDeps = {
   events: Pick<EventBus<CoreEvents>, "emit">;
   /** Answers an open ask before observers and intents see the message. */
   asks: {
-    tryConsume(e: IncomingEvent): boolean;
+    /** `askedAt`: since when he waits here for a yes of his own; a bare yes or no is for that, not for an approval from before. */
+    tryConsume(e: IncomingEvent, askedAt?: Date): boolean;
     /** An approval this message is about whose answer is no plain yes or no, and how it is carried out once judged a yes. */
     unsettled?(e: IncomingEvent, toHim: boolean): { id: string; code: string; asked: string } | undefined;
     settle?(id: string, e: IncomingEvent): void;
@@ -189,10 +190,11 @@ const SEEN_AS_IS = /^image\/(?:jpeg|png|webp|gif)$/u;
 const WANTS_FILE = /\b(?:gui (?:lai|anh|file|tep|bai|vao|giup|cho|em)|chup)\b/u;
 
 /**
- * A command waiting for its yes, by thread and sender. `interrupted`: someone else wrote in the thread since, so a bare
- * "ok" may be meant for them and only an explicit yes counts.
+ * A command waiting for its yes since `at`, by thread and sender. `interrupted`: someone else wrote in the thread since, so a bare
+ * "ok" may be meant for them and only an explicit yes counts. `aside`: they wrote about something else since, so whether a later
+ * message is its yes is his to judge, with that talk before him.
  */
-type PendingCommand = { asked?: string; action: string; args: unknown; until: number; interrupted?: boolean; interruptedBy?: string; /** Whose command it is, when a colleague answers for them. */ by?: string; /** An approval (workflows/ask.ts) instead of a command. */ approval?: string };
+type PendingCommand = { asked: string; action: string; args: unknown; at: number; until: number; aside?: boolean; interrupted?: boolean; interruptedBy?: string; /** Whose command it is, when a colleague answers for them. */ by?: string; /** An approval (workflows/ask.ts) instead of a command. */ approval?: string };
 
 /** The key of what is kept per person in a thread. */
 const keyOf = (threadId: string, senderId: string): string => `${threadId}\u0000${senderId}`;
@@ -337,7 +339,7 @@ export class Pipeline {
     if (e.kind === "message") this.listen(e, cls);
 
     // 3. an answer to an open ask is consumed before anything else sees it (a late one approves nothing: it is hours old)
-    if (!late && await this.stage("asks", e, () => this.d.asks.tryConsume(e), true)) return undefined;
+    if (!late && await this.stage("asks", e, () => this.d.asks.tryConsume(e, this.askedAt(e.threadId)), true)) return undefined;
 
     // 4. observers (the bus isolates each handler)
     await this.stage("observers", e, () => this.d.events.emit(e.kind === "group" ? "group.changed" : "message.received", e), true);
@@ -410,6 +412,13 @@ export class Pipeline {
     // Only where the account speaks: nothing of other threads is kept, not even in memory.
     if (mayAnswerIn(cls, e.threadId, this.d.settings.effective<PipelineSettings>("pipeline"), this.d.directory)) this.memory.hear(e);
     else if (isFamilyPlace(cls)) this.memory.see(e); // a colleague may ask him to mark it
+  }
+
+  /** When he asked the newest question here that still waits for its yes, whoever it was put to. */
+  private askedAt(threadId: string): Date | undefined {
+    const now = this.d.clock.now().getTime();
+    const at = Math.max(0, ...[...this.pending].filter(([k, p]) => k.startsWith(keyOf(threadId, "")) && p.until > now).map(([, p]) => p.at));
+    return at === 0 ? undefined : new Date(at);
   }
 
   private async respond(e: IncomingEvent, cls: ThreadClass, senderIsStaff: boolean, pinned: Pinned, taken?: { said: string[] }): Promise<void> {
@@ -501,7 +510,8 @@ export class Pipeline {
       return;
     }
     try {
-      const offered = this.pending.get(key);
+      const waits = this.pending.get(key);
+      const offered = waits && { ...waits }; // as it stood when this message came
       const confirmed = this.takePending(e, text, me.names);
       if (confirmed === "keep") return;
       const seconded = confirmed ? undefined : this.takeSeconded(e, text, me.names, cls, allowed);
@@ -521,7 +531,7 @@ export class Pipeline {
       const works = colleague && (cls === "control" || cls === "test") && senderIsStaff && e.attachments.every((a) => a.kind === "link") && hasContent(e.text ?? "", me.names);
       const toHim = e.threadKind === "user" || tagged || named;
       // Said to somebody else, an "ok" is theirs: it never answers a question of his.
-      const open = isFamilyPlace(cls) || (whom === "talk" && !waiting && !answersPage) ? undefined : offered !== undefined && offered.until > now && !this.pending.has(key) ? offered : this.offeredHere(e, cls, allowed, toHim) ?? this.approvalHere(e, toHim);
+      const open = isFamilyPlace(cls) || (whom === "talk" && !waiting && !answersPage) ? undefined : offered !== undefined && offered.until > now ? offered : this.offeredHere(e, cls, allowed, toHim) ?? this.approvalHere(e, toHim);
       const said = mode ?? (works || open?.approval !== undefined ? "followup" : undefined);
       // Two people are talking: it may still be for him ("dừng gửi" in the middle of it), so he reads it as overheard and judges.
       // One message, one answer: what a feature took is answered; called by name he may add what is still open.
@@ -628,7 +638,7 @@ export class Pipeline {
       if (o.called && !(isFamily && this.onlyReminds(o))) o.startTyping();
       const base = await this.turnInput(o, effective, privately, () => void (recorded = turn.recorded = true), carried);
       const input: TurnInput = isFamily ? base : { ...base, replaced: () => !mine() };
-      const out = await this.d.conversation.turn(o.offered === undefined ? input : { ...input, offered: { action: o.offered.action, args: o.offered.args, asked: o.offered.asked ?? o.offered.action } });
+      const out = await this.d.conversation.turn(o.offered === undefined ? input : { ...input, offered: { action: o.offered.action, args: o.offered.args, asked: o.offered.asked, ...(o.offered.aside === true ? { aside: true } : {}) } });
       // Replaced while the model was writing: the newer turn has this message in its history and answers both. A notice
       // that was already recorded for a family is still confirmed.
       if (!mine() && !recorded) return;
@@ -644,13 +654,18 @@ export class Pipeline {
         const f = o.offered;
         if (f?.approval !== undefined) this.d.asks.settle?.(f.approval, e);
         else if (f) {
-          // Settled by somebody else while he was thinking: once is enough.
-          if (f.by !== undefined && !this.pending.delete(keyOf(e.threadId, f.by))) return;
+          // Settled while he was thinking, by somebody else or a newer message of theirs: once is enough.
+          if (!this.close(keyOf(e.threadId, f.by ?? e.senderId), f)) return;
           await this.runCommand(f.by === undefined ? o : { ...o, requester: { kind: "person", zaloId: f.by, threadId: e.threadId } }, f.action, f.args, `agreed in message ${e.msgId}`);
         }
-        if (mine()) rest = out.more;
+        // What they wrote just before their yes, and he has not answered, is left to do as well.
+        if (mine()) rest = [...carried.filter((x) => hasContent(x, o.names) && !isYesAnswer(x, o.names)), ...(out.more === undefined ? [] : [out.more])].join("\n") || undefined;
       } else if (out.kind === "failed" && (isFamily || o.stranger === "outsider")) this.familyFailed(o, out.why, turn.texts.join("\n"));
-      else this.deliver(o, out, to, privately, isFamily);
+      else {
+        // His question goes on waiting while he does or looks up something else, is asked something, or is not spoken to. Answered in words alone it is closed: that is how a no ends.
+        if (o.offered !== undefined && o.offered.by === undefined && out.kind === "reply" && out.tools.length === 0 && !(e.text ?? "").includes("?")) this.close(key, o.offered);
+        this.deliver(o, out, to, privately, isFamily);
+      }
     } finally {
       if (mine()) this.turns.delete(key);
     }
@@ -697,9 +712,11 @@ export class Pipeline {
         if (isFamily || o.stranger === "outsider") return;
         const { images } = this.intoGroup(o, out, privately);
         if (privately && o.voiced) this.speak(o, this.core("access-private", {}));
-        this.pending.set(keyOf(to.id, e.senderId), { ...(out.text !== undefined ? { asked: out.text } : {}), action: out.tool.info.id, args: out.args, until: this.d.clock.now().getTime() + (this.d.waitMinutes?.() ?? WAIT_MINUTES) * 60_000 });
         const plain = privately ? this.core("access-private-confirm", { group: o.group?.name ?? e.threadId, command: out.command }) : this.core("suggest-confirm", { command: out.command });
-        this.answerTo(o, to, out.text ?? this.oneLanguage(plain, o), "confirm", true, images);
+        const text = out.text ?? this.oneLanguage(plain, o);
+        this.answerTo(o, to, text, "confirm", true, images);
+        const at = this.lastAnswer.get(to.id)?.at ?? this.d.clock.now().getTime();
+        this.pending.set(keyOf(to.id, e.senderId), { asked: text, action: out.tool.info.id, args: out.args, at, until: at + (this.d.waitMinutes?.() ?? WAIT_MINUTES) * 60_000 });
         return;
       }
     }
@@ -943,29 +960,43 @@ export class Pipeline {
 
   /**
    * The command this message says yes to, removed; "keep" when the text says nothing ("dạ", "cô ơi") while one waits.
-   * Anything else the person writes closes it: the conversation goes on from there.
+   * Anything else the person writes puts it aside: whether it goes on waiting, the turn that answers says (`converse`).
    */
   private takePending(e: IncomingEvent, text: string, names: string[]): PendingCommand | "keep" | undefined {
     const key = keyOf(e.threadId, e.senderId);
     const open = this.pending.get(key);
     if (!open) return undefined;
-    if (open.until > this.d.clock.now().getTime()) {
-      // After other people's talk an "ok" may be meant for them, unless it is said straight to him.
-      const toHim = e.threadKind === "user" || e.mentions.length > 0 || e.quote !== undefined;
-      if (!this.aboutAnother(e, open) && isYesAnswer(text, names, open.interrupted === true && !toHim)) {
-        this.pending.delete(key);
-        return open;
-      }
-      // With others talking in between, whom an "ok" is for is his to judge.
-      if (e.text && open.interrupted !== true && !hasContent(text, names)) return "keep";
+    if (open.until <= this.d.clock.now().getTime()) {
+      this.pending.delete(key);
+      return undefined;
     }
-    this.pending.delete(key);
+    if (open.aside === true && !this.onIt(e, open)) return undefined;
+    // After other people's talk an "ok" may be meant for them, unless it is said straight to him.
+    const toHim = e.threadKind === "user" || e.mentions.length > 0 || e.quote !== undefined;
+    if (!this.aboutAnother(e, open) && isYesAnswer(text, names, open.interrupted === true && !toHim)) {
+      this.pending.delete(key);
+      return open;
+    }
+    // With others talking in between, whom an "ok" is for is his to judge.
+    if (e.text && open.interrupted !== true && !hasContent(text, names)) return "keep";
+    open.aside = true;
     return undefined;
+  }
+
+  /** Takes back a question of his; false when it was settled or replaced meanwhile. */
+  private close(key: string, f: PendingCommand): boolean {
+    return this.pending.get(key)?.at === f.at && this.pending.delete(key);
+  }
+
+  /** Put on his question itself, as a reply or a heart: it is about that one, whatever was said since. */
+  private onIt(e: IncomingEvent, open: PendingCommand): boolean {
+    if (e.quote === undefined || e.quote.senderId !== this.d.meId()) return false;
+    return e.quote.text === undefined ? this.lastAnswer.get(e.threadId)?.at === open.at : e.quote.text.trim() !== "" && !this.aboutAnother(e, open);
   }
 
   /** A yes put on another, older message of his is about that one, not about what he offered last. */
   private aboutAnother(e: IncomingEvent, open: PendingCommand): boolean {
-    return open.asked !== undefined && e.quote?.senderId === this.d.meId() && e.quote?.text !== undefined && !foldVi(open.asked).includes(foldVi(e.quote.text).slice(0, 40));
+    return e.quote?.senderId === this.d.meId() && e.quote?.text !== undefined && !foldVi(open.asked).includes(foldVi(e.quote.text).slice(0, 40));
   }
 
   /**
@@ -988,14 +1019,17 @@ export class Pipeline {
 
   private approvalHere(e: IncomingEvent, toHim: boolean): PendingCommand | undefined {
     const a = this.d.asks.unsettled?.(e, toHim);
-    return a && { action: "approval", args: {}, asked: a.asked, approval: a.id, until: Number.MAX_SAFE_INTEGER };
+    return a && { action: "approval", args: {}, asked: a.asked, approval: a.id, at: 0, until: Number.MAX_SAFE_INTEGER };
   }
 
-  /** Is a question of his open here that this person may say yes to: their own, or a colleague's they have the same right to? */
+  /** Is the last thing he said here a question that this person may say yes to: their own, or a colleague's they have the same right to? */
   private mayAgree(e: IncomingEvent, cls: ThreadClass): boolean {
-    if (this.pending.has(keyOf(e.threadId, e.senderId))) return true;
+    const said = this.lastAnswer.get(e.threadId)?.at;
+    const own = this.pending.get(keyOf(e.threadId, e.senderId));
+    if (said === undefined) return false;
+    if (own?.at === said && own.until > this.d.clock.now().getTime()) return true;
     const mine = this.d.commands.summaries({ kind: "person", zaloId: e.senderId, threadId: e.threadId });
-    return this.openForManagement(e, cls, mine) !== undefined;
+    return this.openForManagement(e, cls, mine)?.open.at === said;
   }
 
   /**
@@ -1007,7 +1041,7 @@ export class Pipeline {
     const hit = this.openForManagement(e, cls, allowed);
     if (!hit) return undefined;
     const toHim = tagsHim(e, this.d.meId() ?? "");
-    if (this.aboutAnother(e, hit.open) || !isYesAnswer(text, names, !toHim && hit.open.interruptedBy !== e.msgId)) return undefined;
+    if ((hit.open.aside === true && !this.onIt(e, hit.open)) || this.aboutAnother(e, hit.open) || !isYesAnswer(text, names, !toHim && hit.open.interruptedBy !== e.msgId)) return undefined;
     this.pending.delete(keyOf(e.threadId, hit.by));
     return { ...hit.open, by: hit.by };
   }

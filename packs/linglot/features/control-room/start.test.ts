@@ -127,6 +127,53 @@ describe("“Vinh bắt đầu đi”", () => {
     expect(modes(t).get("nudges")).toBe("auto");
   });
 
+  /** A question about a class that waits in the control room for somebody of the management, whatever is talked about there later. */
+  const waitsSince = async (t: TestBot): Promise<() => string> => {
+    await t.bot.services.commands.run({ action: "class.request", args: { op: "zoom", classId: "B1.9", text: "B1.9 link phòng học https://zoom.us/j/123456" }, requester: { kind: "person", zaloId: TEACHER, threadId: TEACHER }, reason: "conversation, message m-1" });
+    await t.flush();
+    await t.run(60_000);
+    return () => (t.bot.services.db.prepare("SELECT state FROM asks WHERE code = '#A1'").get() as { state: string }).state;
+  };
+
+  it("a bare yes, also a mistyped one, is for what he asked last: an older question in the room stays open, and gets the next yes once that talk is over", async () => {
+    const t = await start();
+    const older = await waitsSince(t);
+    expect(older()).toBe("open");
+    t.ai.reply(hears(/lam viec o lop b2\.2/), calls("vinh.start", { classes: ["B2.2"] }));
+    expect(await say(t, "Vinh làm việc ở lớp B2.2 nhé")).toContain("đồng ý thì em bắt đầu ạ?");
+    expect(await say(t, "đòng ý")).toContain("bắt đầu rồi");
+    expect(older()).toBe("open");
+    await t.run(11 * 60_000);
+    await say(t, "đồng ý");
+    await t.bot.services.asks.idle();
+    expect(older()).toBe("approved");
+  });
+
+  it("a question of his waits while they have him do something else first; the yes after that starts it, and nobody is asked twice", async () => {
+    const t = await start();
+    const older = await waitsSince(t);
+    t.ai.reply(hears(/lam viec o lop/), calls("vinh.start", { classes: ["B1.9", "B2.2"] }))
+      .reply(hears(/nhac co goi/), calls("notebook.remind", { text: "gọi cô Lan", at: "mai 8h sáng" }, "Vâng, 8h sáng mai em nhắc cô nhé. Còn hai lớp kia cô duyệt giúp em ạ!"))
+      .reply(hears(/co, lam luon nhe o 2 lop do/), () => ({ agreed: true }))
+      // The very same start asked for once more, the classes in another order, is that yes too.
+      .reply(hears(/bat dau 2 lop ay di/), calls("vinh.start", { classes: ["B2.2", "B1.9"] }));
+    for (const yes of ["Có, làm luôn nhé ở 2 lớp đó", "bắt đầu 2 lớp ấy đi em"]) {
+      await t.bot.services.commands.run({ action: "vinh.pause", args: {}, requester: { kind: "admin-page" }, reason: "test" });
+      await say(t, "Vinh làm việc ở lớp B1.9 và B2.2 nhé");
+      expect(await say(t, "mai 8h sáng nhắc cô gọi cô Lan nhé")).toContain("8h sáng mai em nhắc cô");
+      // A heart on that answer is for that answer.
+      const thought = t.ai.calls.length;
+      const { id: targetMsgId } = t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE thread_id = ? AND state = 'sent' ORDER BY seq DESC LIMIT 1").get(CONTROL) as { id: string };
+      t.channel.deliver({ threadId: CONTROL, senderId: BOSS, kind: "reaction", reaction: { emoji: "❤", targetMsgId } });
+      await t.run(60_000);
+      expect(t.ai.calls.length, yes).toBe(thought);
+      expect(modes(t).get("nudges"), yes).toBe("shadow");
+      expect(await say(t, yes)).toContain("bắt đầu rồi");
+      expect(modes(t).get("nudges"), yes).toBe("auto");
+    }
+    expect(older()).toBe("open");
+  });
+
   it("is the management's to say", async () => {
     const t = await start();
     t.ai.reply(hears(/bat dau di/), calls("vinh.start"));

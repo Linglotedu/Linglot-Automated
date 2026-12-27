@@ -62,7 +62,7 @@ Ban quản lý đổi được mọi lớp; giáo viên đổi được việc c
 
 **Duyệt tin.** Tin khác vào nhóm chính, thông báo cho nhiều nhóm, hay việc giáo viên xin mà ban quản lý quyết: Vinh đưa lên đây trước. Cô đồng ý thì Vinh làm, bảo sửa thì Vinh đưa bản mới, chưa trả lời thì không gửi.
 
-- **#A** là mã của việc chờ duyệt. Trả lời thẳng tin đó, hoặc nhắn `#A1 ok`. "Ok nhưng đổi giờ" không tính là đồng ý. Sau 24 giờ thì hết hạn.
+- **#A** là mã của việc chờ duyệt. Trả lời thẳng tin đó, hoặc nhắn `#A1 ok`; "đồng ý" không kèm mã là cho câu Vinh hỏi sau cùng. "Ok nhưng đổi giờ" không tính là đồng ý. Sau 24 giờ thì hết hạn.
 - **#G** là nhóm Vinh chưa biết của ai. Vinh hỏi gộp lúc 18h, nhiều nhất mỗi tuần một lần. Cô trả lời bình thường; trong lúc chờ, Vinh không gửi gì vào nhóm đó.
 
 **Câu hỏi của gia đình** về học phí, khiếu nại, đổi lớp, chuyện riêng: Vinh chuyển lên đây. Cô trả lời thẳng tin đó, Vinh gửi nguyên lời cô cho gia đình.
