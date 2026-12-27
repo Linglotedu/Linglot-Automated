@@ -98,6 +98,17 @@ describe("pagesOf: photos", () => {
     expect(page && isPage(page) && [page.width, page.height]).toEqual([1500, 2000]);
   });
 
+  it("enlarges a small photo until its short side has 1000 px, never past the longest side", async () => {
+    const sizeOf = async (name: string, w: number, h: number): Promise<unknown> => {
+      const path = await save(`${name}.jpg`, await workbookPage(7, w, h).encode("jpeg", 90));
+      const [page] = await pagesOf([{ path, mime: "image/jpeg" }], { outDir: join(dir, "out") });
+      return page && isPage(page) && [page.width, page.height];
+    };
+    expect(await sizeOf("cut-out", 516, 444)).toEqual([1162, 1000]);
+    expect(await sizeOf("strip", 600, 60)).toEqual([2000, 200]);
+    expect(await sizeOf("phone", 1080, 1440)).toEqual([1080, 1440]);
+  });
+
   it("recognises the same photo sent twice, even re-encoded smaller, and tells two pages apart", async () => {
     const a = await save("a.jpg", await workbookPage(3).encode("jpeg", 92));
     const smaller = createCanvas(900, 1200);
@@ -128,7 +139,7 @@ describe("pagesOf: photos", () => {
 
   it("names a corrupt, a too small and an unsupported file instead of a page", async () => {
     const corrupt = await save("corrupt.jpg", Buffer.from("not a photo at all"));
-    const tiny = await save("tiny.jpg", await workbookPage(6, 300, 400).encode("jpeg", 90));
+    const tiny = await save("tiny.jpg", await workbookPage(6, 90, 120).encode("jpeg", 90));
     const doc = await save("notes.docx", Buffer.from("PK\u0003\u0004"));
     const missing = join(dir, "gone.jpg");
     const got = await pagesOf(

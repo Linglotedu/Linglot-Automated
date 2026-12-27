@@ -423,7 +423,7 @@ describe("grading: a submission becomes a draft scored in code", () => {
     const { t } = w;
     t.ai.reply(isAnswersRead, READ_24);
     await sendPhoto(t, "p1", 1, "m1");
-    t.channel.addMedia("tiny", await createCanvas(200, 200).encode("jpeg", 80), "image/jpeg");
+    t.channel.addMedia("tiny", await createCanvas(120, 90).encode("jpeg", 80), "image/jpeg");
     await t.say(PG, STUDENT, "", { msgId: "m2", attachments: [photo("tiny")] });
     await minutes(t, 4);
     expect(allGradings(t)).toHaveLength(1);

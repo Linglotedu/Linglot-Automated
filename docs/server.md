@@ -2,8 +2,7 @@
 
 For Tri or whoever looks after the server. The bot runs in Docker on a small Ubuntu 24.04 server (2 GB of memory), updates
 itself every night, and its dashboard opens at a web address behind Cloudflare's sign-in. No port is open except SSH. Beside the bot
-(`linglot`) a small container, `linglot-zalo`, holds its [Zalo connection](architecture.md#the-zalo-connection). The running server gets that
-one on 29/12/2026; until then the bot holds the connection itself, and restarting it signs in again.
+(`linglot`) a small container, `linglot-zalo`, holds its [Zalo connection](architecture.md#the-zalo-connection).
 
 ## Day to day
 

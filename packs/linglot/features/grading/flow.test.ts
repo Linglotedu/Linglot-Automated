@@ -383,6 +383,26 @@ describe("work whose photos were deleted after 30 days", () => {
   }, 60_000);
 });
 
+describe("a small photo", () => {
+  it("is marked like any other; one refused in its time is opened again when a teacher has the work marked again", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24({ "2/1": { answer: "sai" } }));
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1, "", 330);
+    await until(w, 22, 10, 33);
+    expect(pictures(w, TEACHERS)).toHaveLength(1);
+    expect(textsTo(t, TEACHERS)[0]).toContain("9 điểm");
+    expect(textsTo(t, TEACHERS)[0]).not.toMatch(/ảnh/u);
+    t.bot.services.db.prepare("UPDATE f_grading_pages SET path = NULL, width = NULL, height = NULL, hash = NULL, error_json = ?").run(JSON.stringify({ code: "too-small", index: 1, vi: "ảnh nhỏ quá", en: "too small", file: false }));
+    t.ai.reply(hears(/cham lai bai nay/), does("grading.regrade", { student: "Minh" }));
+    await t.say(TEACHERS, GV, "chấm lại bài này", { quote: { msgId: lastPicture(t, TEACHERS), senderId: "fake-account" } });
+    await until(w, 22, 10, 45);
+    expect(reads(t)).toBe(2);
+    expect(pictures(w, TEACHERS)).toHaveLength(2);
+    expect(textsTo(t, TEACHERS).at(-1)).toContain("9 điểm");
+  }, 60_000);
+});
+
 describe("photos nobody can read, from a family not told about Vinh", () => {
   it("are the teachers' to look at: the student is not written to", async () => {
     w = await markingBot();

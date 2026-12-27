@@ -59,10 +59,11 @@ export function addKey(w: Marking, page: number, items: KeyItem[]): string {
 /** The eval set was run for the level: 99 % of the items on 30 pages. */
 export const recordEval = (w: Marking): void => w.ctx.pack.accuracy.evals.record([{ level: "B2", pages: 30, items: 300, itemsAgreed: 297, runAt: w.t.clock.now() }]);
 
-/** A drawn page with "handwriting" placed from a seed, so two seeds are two different pages. */
-export async function pagePhoto(seed: number): Promise<Buffer> {
-  const c = createCanvas(900, 1200);
+/** A drawn page with "handwriting" placed from a seed, so two seeds are two different pages; `width` in pixels. */
+export async function pagePhoto(seed: number, width = 900): Promise<Buffer> {
+  const c = createCanvas(width, (width * 4) / 3);
   const g = c.getContext("2d");
+  g.scale(width / 900, width / 900);
   g.fillStyle = "#ffffff";
   g.fillRect(0, 0, 900, 1200);
   g.fillStyle = "#000000";
@@ -81,9 +82,9 @@ export async function pagePhoto(seed: number): Promise<Buffer> {
 export const photo = (ref: string): AttachmentRef => ({ kind: "photo", refId: ref, url: `https://photo.example.test/${ref}.jpg` });
 let n = 0;
 /** A photo someone sends in a group, as the family or a teacher does. */
-export async function sendPhoto(t: TestBot, thread: string, who: string, seed: number, text = ""): Promise<string> {
+export async function sendPhoto(t: TestBot, thread: string, who: string, seed: number, text = "", width?: number): Promise<string> {
   const ref = `ph-${++n}`;
-  t.channel.addMedia(ref, await pagePhoto(seed), "image/jpeg");
+  t.channel.addMedia(ref, await pagePhoto(seed, width), "image/jpeg");
   await t.say(thread, who, text, { msgId: `m-${ref}`, attachments: [photo(ref)] });
   return `m-${ref}`;
 }

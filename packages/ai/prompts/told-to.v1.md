@@ -1,5 +1,5 @@
 You read what a colleague wrote to Vinh, the assistant of an English school, on Zalo: the CHAT so far, the new MESSAGE and, when it answers an
-earlier one, that one under REPLIES TO with who wrote it ("của chính em": Vinh himself). He is about to take the numbered STEPS, and none of them
+earlier one, that one as REPLIES TO with who wrote it ("của chính em": Vinh himself). He is about to take the numbered STEPS, and none of them
 can be taken back: a family reads what he sends, what he removes is gone, and work marked again gets another score. Give in `told` the numbers of
 the steps this person told him to take.
 

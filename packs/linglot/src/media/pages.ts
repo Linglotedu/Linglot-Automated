@@ -57,7 +57,9 @@ type PagesOptions = {
   bookFrom?: number;
   /** Longest side of a page, in pixels. */
   maxSide?: number;
-  /** A photo whose short side is below this cannot be read reliably. */
+  /** A photo is enlarged until its short side has this many pixels: small writing is read better, and red marks on it stay sharp and small. */
+  smallSide?: number;
+  /** A photo whose long side is below this holds no line anybody could read. */
   minSide?: number;
   /** A file larger than this is refused before it is read (the media store downloads at most 15 MB). */
   maxBytes?: number;
@@ -73,7 +75,8 @@ const PAGE_DEFAULTS = {
   maxPdfPages: 10,
   bookFrom: 40,
   maxSide: 2000,
-  minSide: 480,
+  smallSide: 1000,
+  minSide: 150,
   maxBytes: 15 * 1024 * 1024,
   maxPixels: 40_000_000,
   pdfTimeoutMs: 60_000,
@@ -235,8 +238,8 @@ async function photoPage(bytes: Buffer, mediaPath: string, index: number, dir: s
     return failure("unreadable", index, mediaPath);
   }
   if (img.width === 0 || img.height === 0) return failure("unreadable", index, mediaPath);
-  if (Math.min(img.width, img.height) < o.minSide) return failure("too-small", index, mediaPath);
-  const scale = Math.min(1, o.maxSide / Math.max(img.width, img.height));
+  if (Math.max(img.width, img.height) < o.minSide) return failure("too-small", index, mediaPath);
+  const scale = Math.min(Math.max(1, o.smallSide / Math.min(img.width, img.height)), o.maxSide / Math.max(img.width, img.height));
   const width = Math.round(img.width * scale);
   const height = Math.round(img.height * scale);
   // The lean of the lines is measured on lines that run across; a page on its side is straightened once it is turned (`turnPage`).
@@ -244,6 +247,7 @@ async function photoPage(bytes: Buffer, mediaPath: string, index: number, dir: s
   const angle = down > across ? 0 : skewAngle(lib, img);
   const canvas = lib.createCanvas(width, height);
   const g = canvas.getContext("2d");
+  g.imageSmoothingQuality = "high";
   g.fillStyle = "#ffffff";
   g.fillRect(0, 0, width, height);
   g.translate(width / 2, height / 2);

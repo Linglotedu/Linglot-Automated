@@ -41,7 +41,7 @@ describe("photos in every format", () => {
     g.drawImage(img, 0, 0);
     expect(g.getImageData(50, 50, 1, 1).data[0]).toBeLessThan(60);
     expect(g.getImageData(400, 300, 1, 1).data[0]).toBeGreaterThan(200);
-    expect((await open(bytes())).map((x) => isPage(x) && [x.width, x.height])).toEqual([[600, 500]]);
+    expect((await open(bytes())).map((x) => isPage(x) && [x.width, x.height])).toEqual([[1200, 1000]]); // small, so enlarged
   });
 
   it("gives every page of a scan, and leaves what everything opens alone", async () => {
@@ -107,7 +107,7 @@ describe("documents", () => {
 
   it("a zip gives the pages of everything in it; a zip in a zip is not opened", async () => {
     const both = zip({ "bai/2.heic": fixture("photo.heic"), "bai/1.docx": fixture("homework.docx"), "__MACOSX/._x": "x", "bai/3.pdf": samplePdf(2) });
-    expect((await open(both)).filter(isPage).map((x) => x.width)).toEqual([1240, 600, expect.any(Number), expect.any(Number)]);
+    expect((await open(both)).filter(isPage).map((x) => x.width)).toEqual([1240, 1200, expect.any(Number), expect.any(Number)]);
     expect(await why(zip({ "a.zip": both }))).toBe("empty");
   });
 
