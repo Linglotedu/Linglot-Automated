@@ -68,7 +68,7 @@ Each call asks the first model of its row, and the next one by itself when that 
   began, which they solve themselves, and in putting a child's mistake right without a word. So handwriting has a model of its own, and the
   code compares its two looks at each page (`packs/linglot/features/grading/look-again.ts`, [what comes of it](features/grading.md)).
 - A name with a date is the version that was tried. A newer one is another model and takes a trial of its own.
-- The hosts behind OpenRouter are asked cheapest first, and only those that learn nothing from what they are sent.
+- The hosts behind OpenRouter are asked cheapest first, and only those that keep nothing of what they are sent and learn nothing from it.
 
 ## Trying a version before installing it
 
