@@ -101,6 +101,8 @@ that thread.
 - Read-only and `bookkeeping` tools run at once. A tool that changes or sends something ends the turn with a read-back that
   names every target and holds the exact words; it runs on that person's yes. The answer to such a question is read by a small call of
   its own (`agreed`): is it a yes, and what else does the message ask for? That rest is answered in a second turn that sees nothing else.
+  The question waits 10 minutes, also while he does something else for them first; a later yes is then read in the turn itself, with that
+  talk before him. A bare "đồng ý" is for what he asked last: an approval (`#A…`) that waits since before is not meant.
 - **Photos** are those sent with the message or replied to, the writer's own from the last 10 minutes, or the last ones a colleague
   showed within the hour. One he has answered no longer goes along with what they write next (every later message then costs as
   much as the first look): he opens it again himself (`look_again`) when they still speak of it. A file over 40 pages is not opened.

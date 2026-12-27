@@ -62,7 +62,7 @@ This is the management's Zalo group; the dashboard calls it the **Control group*
 
 **Approving messages.** Any other message to a main group, an announcement to many groups, or a teacher's request that the management decides comes here first. Agree and Vinh does it; ask for a change and he shows a new version; without an answer nothing is sent.
 
-- **#A** is the code of something waiting for approval. Reply to that message, or write `#A1 ok`. "Ok but change the time" is not a yes. It expires after 24 hours.
+- **#A** is the code of something waiting for approval. Reply to that message, or write `#A1 ok`; a plain "đồng ý" is for what Vinh asked last. "Ok but change the time" is not a yes. It expires after 24 hours.
 - **#G** is a group Vinh cannot place. He asks about them together at 18:00, at most once a week. Answer normally; until then he sends nothing to that group.
 
 **Families' questions** about fees, complaints, changing class or private matters: Vinh brings them here. Reply to that message and he passes your exact words to the family.

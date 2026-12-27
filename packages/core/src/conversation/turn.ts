@@ -106,7 +106,7 @@ export type TurnInput = {
   /** Set when a person was already told about this message: he only says so. */
   note?: string;
   /** What he asked this person to agree to, when their answer is no plain yes or no: he judges it, and agreed it runs as it was asked. */
-  offered?: { action: string; args: unknown; asked: string };
+  offered?: { action: string; args: unknown; asked: string; /** Other things were said since: only the whole talk tells whether this is its yes. */ aside?: true };
   /** `agreed`: the person asked for exactly this, in words that leave nothing open. */
   run: (action: string, args: unknown, agreed?: boolean) => Promise<CommandOutcome>;
   /** Writes the message down for the people who look after him, when he said that he had. */
@@ -195,9 +195,10 @@ function chosenIn(i: TurnInput): string[] {
 /** What they wrote, for the two small calls, which see only the beginning of a long post. */
 const saidBy = (i: TurnInput): string => [i.text, ...chosenIn(i)].join("\n");
 
-/** The same thing asked for again, spelling aside: nobody is asked twice about it. */
+/** The same thing asked for again, spelling and the order of a list aside: nobody is asked twice about it. */
 function sameCall(a: { action: string; args?: unknown }, b: { action: string; args: unknown }): boolean {
-  const plain = (x: unknown): string => foldVi(JSON.stringify(Object.entries((x ?? {}) as Record<string, unknown>).filter(([k, v]) => !NEVER_FROM_AI.has(k) && v !== null && v !== undefined).sort(([p], [q]) => (p < q ? -1 : 1))));
+  const plain = (x: unknown): string => foldVi(JSON.stringify(Object.entries((x ?? {}) as Record<string, unknown>).filter(([k, v]) => !NEVER_FROM_AI.has(k) && v !== null && v !== undefined)
+    .map(([k, v]) => [k, Array.isArray(v) ? v.map((y) => foldVi(JSON.stringify(y))).sort() : v] as const).sort(([p], [q]) => (p < q ? -1 : 1))));
   return a.action === b.action && plain(a.args) === plain(b.args);
 }
 /** A tool that came back with nothing at all: left empty, he took it for an answer. */
@@ -319,7 +320,7 @@ export class Conversation {
    * no clear yes, the turn judges it as any other message.
    */
   private async agreedTo(i: TurnInput): Promise<TurnOutcome | undefined> {
-    if (i.offered === undefined || i.text.trim() === "") return undefined;
+    if (i.offered === undefined || i.offered.aside === true || i.text.trim() === "") return undefined;
     // Put on another message, it is about that one.
     if (i.quoted !== undefined && !foldVi(i.quoted).includes(foldVi(i.offered.asked).slice(0, 40))) return undefined;
     try {
