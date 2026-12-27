@@ -1,4 +1,4 @@
-import { compactVi, type Bi, type FeatureCtx } from "@linglot/core";
+import { compactVi, foldVi, type Bi, type FeatureCtx } from "@linglot/core";
 import { almostNamed, DEFAULT_THRESHOLDS, matchStudent, resolveName } from "./matching.js";
 import { staffNameOf } from "./member-roles.js";
 import type { LinglotServices } from "./services.js";
@@ -93,6 +93,17 @@ export function pickStaff(candidates: Map<string, StaffCandidate>, typed: string
     return { ok: false, options: near, reply: { vi: `{{Me}} chưa chắc “${typed}” là ai, có phải ${listOf(near)} không ạ?`, en: `I am not sure who “${typed}” is. Is it ${listOf(near)}?` } };
   }
   return { ok: false, options: [], reply: { vi: `{{Me}} chưa thấy ai tên “${typed}” trong ${where.vi} ạ. Tên Zalo của người đó là gì ạ?`, en: `I see nobody called “${typed}” in ${where.en}. What is their name on Zalo?` } };
+}
+
+/** "cô", "chị", "me", or nobody named: the one who speaks. */
+export const namesSpeaker = (typed: string): boolean => /^(?:toi|minh|co|thay|chi|anh|em|me|myself|nguoi noi)?$/u.test(foldVi(typed).trim());
+
+/** The colleague a request names, where the one who speaks is meant when two have the name and they are one of them: that is how people speak of themselves. */
+export async function staffMeant(ctx: Ctx, speakerId: string, typed: string): Promise<StaffFound> {
+  const everyone = await staffCandidates(ctx);
+  const found = pickStaff(everyone, typed, { vi: "các nhóm nhân viên", en: "the staff groups" });
+  const speaker = found.ok ? undefined : found.options.find((o) => o.id === speakerId && compactVi(bareName(o.name)).endsWith(compactVi(bareName(typed))));
+  return speaker === undefined ? found : { ok: true, ...speaker };
 }
 
 /** The approval line that says which account a name stands for. */

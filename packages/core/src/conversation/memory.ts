@@ -18,7 +18,7 @@ const LAST_SHOWN_MS = 3_600_000;
 
 /** One earlier message as Vinh reads it. `senderId` is undefined for his own. */
 export type Line = { at: Date; msgId?: string; senderId?: string; senderName: string; text: string; mine: boolean };
-type Photo = { at: number; msgId: string; cliMsgId: string; senderId: string; refs: AttachmentRef[]; words: boolean };
+type Photo = { at: number; msgId: string; cliMsgId: string; senderId: string; refs: AttachmentRef[]; words: boolean; answered?: true };
 
 const isPhoto = (a: AttachmentRef): boolean => a.kind === "photo" || (a.kind === "file" && /\.(?:jpe?g|jfif|png|webp|gif|bmp|heic|heif|avif|jxl|tiff?)$/iu.test(a.name ?? ""));
 /** What he looks at: photos, and every file, whose pages are drawn as pictures (`PackDef.conversation.pages`). What it is, its content says. */
@@ -94,16 +94,25 @@ export class ThreadMemory {
   }
 
   /**
-   * The photos this message is about: its own, the ones it quotes, and the same person's of the last 10 minutes (newest kept).
-   * `others`: with none of these, the last piece somebody else showed within the hour.
+   * The photos this message is about: the ones it quotes, else its own and the same person's of the last 10 minutes (newest kept) that he has
+   * not answered yet. `others`: with none of these, the last piece somebody else showed within the hour. `before`: those he has answered. A turn
+   * that sees a photo costs many times what one of words does, so they do not go along with everything that is written after them.
    */
-  photosFor(e: IncomingEvent, others = false): AttachmentRef[] {
+  photosFor(e: IncomingEvent, others = false): { photos: AttachmentRef[]; before: AttachmentRef[] } {
     const all = this.photos.get(e.threadId) ?? [];
+    const refs = (of: readonly Photo[]): AttachmentRef[] => [...of].sort((a, b) => a.at - b.at).flatMap((p) => p.refs).slice(-MAX_PHOTOS);
     const quoted = all.filter((p) => isQuoted(p, e.quote));
+    if (quoted.length > 0) return { photos: refs(quoted), before: [] };
+    const old = quotedPhotos(e);
+    if (old.length > 0) return { photos: old, before: [] };
     const own = all.filter((p) => p.senderId === e.senderId && Math.abs(e.at.getTime() - p.at) <= PHOTO_WINDOW_MS);
-    const old = quoted.length === 0 ? quotedPhotos(e) : [];
-    const mine = quoted.length > 0 ? quoted : own;
-    return old.length > 0 ? old : (mine.length === 0 && others ? this.lastPiece(e, all, LAST_SHOWN_MS) : mine).flatMap((p) => p.refs).slice(-MAX_PHOTOS);
+    const near = others && own.every((p) => p.answered) ? [...new Set([...own, ...this.lastPiece(e, all, LAST_SHOWN_MS)])] : own;
+    return { photos: refs(near.filter((p) => !p.answered)), before: refs(near.filter((p) => p.answered)) };
+  }
+
+  /** The people of this thread have had his answer to these photos. */
+  answered(threadId: string, refs: readonly AttachmentRef[]): void {
+    for (const p of this.photos.get(threadId) ?? []) if (p.refs.some((r) => refs.includes(r))) p.answered = true;
   }
 
   /**

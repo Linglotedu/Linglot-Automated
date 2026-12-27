@@ -198,7 +198,7 @@ const sheetEdit = defineAction({
 // --- Zalo ---------------------------------------------------------------------------------------------------------------------
 
 const MESSAGES = 40;
-const KIND_VI: Record<string, string> = { main: "nhóm chính", teachers: "nhóm giáo viên", private: "nhóm riêng", one_to_one: "nhóm 1-1", staff: "nhóm nhân viên", unknown: "chưa rõ nhóm gì" };
+const KIND_VI: Record<string, string> = { main: "nhóm chính", teachers: "nhóm giáo viên", private: "nhóm riêng", one_to_one: "nhóm 1-1", staff: "nhóm nhân viên", control: "nhóm vận hành", test: "nhóm thử", unknown: "chưa rõ nhóm gì" };
 
 /** The groups this person may read, and those a name fits: exactly, else by its words. */
 function groupsFor(ctx: Ctx, r: ActionCtx["requester"], classId: string | undefined, name: string | undefined): { open: GroupRecord[]; near: GroupRecord[] } {
@@ -209,6 +209,13 @@ function groupsFor(ctx: Ctx, r: ActionCtx["requester"], classId: string | undefi
   const want = foldVi(name).trim();
   const hits = open.filter((g) => foldVi(g.name) === want);
   return { open, near: hits.length > 0 ? hits : open.filter((g) => want.split(/\s+/u).every((w) => foldVi(g.name).includes(w))) };
+}
+/** Each kind with its number and names: he counted a long list himself, and named five of eight. */
+function byKind(groups: readonly GroupRecord[]): Record<string, { count: number; names: string[] }> {
+  const out: Record<string, { count: number; names: string[] }> = {};
+  for (const g of groups) (out[KIND_VI[g.kind] ?? g.kind] ??= { count: 0, names: [] }).names.push(`${g.name}${g.confirmed || g.kind === "unknown" ? "" : " (chưa chắc)"}`);
+  for (const k of Object.values(out)) k.count = k.names.length;
+  return out;
 }
 const groupLine = (g: GroupRecord): string => `${g.name}: ${KIND_VI[g.kind] ?? g.kind}${g.classId !== undefined ? ` lớp ${g.classId}` : ""}${g.confirmed || g.kind === "unknown" ? "" : " (chưa chắc)"}`;
 
@@ -226,7 +233,10 @@ const zaloOpen = defineAction({
   async run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const { open, near } = groupsFor(ctx, actx.requester, a.classId, a.group);
-    if (a.group === undefined) return { data: { groups: open.map(groupLine) } };
+    if (a.group === undefined) {
+      const none = open.filter((g) => g.classId === undefined);
+      return { data: { ...(a.classId !== undefined ? { classId: a.classId } : {}), groups: byKind(open.filter((g) => g.classId !== undefined)), ...(none.length > 0 ? { ofNoClass: byKind(none) } : {}) } };
+    }
     const g = near[0];
     if (g === undefined || near.length > 1) return { data: { whichGroup: (near.length > 0 ? near : open).slice(0, 60).map(groupLine) } };
     let members: string[] | undefined;

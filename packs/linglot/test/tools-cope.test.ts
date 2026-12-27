@@ -320,6 +320,27 @@ describe("reminders colleagues ask for", () => {
     expect(texts(t, "control")).toHaveLength(2);
   }, 60_000);
 
+  it("whoever says “nhắc cô Lan” and is called Lan is the one, also when somebody else has the name; what is said does not begin with “nhắc” twice", async () => {
+    const t = await emptyCentre(["notebook"]);
+    t.channel.members.set("control", [{ id: BOSS, displayName: "Nguyễn Lan", isSelf: false }, { id: "lan-khac", displayName: "Nguyễn Lan", isSelf: false }, { id: TEACHER, displayName: "Gv - Phạm Hoa", isSelf: false }]);
+    const here: Requester = { kind: "person", zaloId: BOSS, threadId: "control" };
+    expect((await say(t, "notebook.remind", { text: "nhắc cô Lan gọi phụ huynh", at: "mai 8h sáng", whom: "cô Lan" }, here)).messageVi).toContain("nhắc {{you}}: gọi phụ huynh.");
+    // Asked for by somebody else: it says by whom.
+    t.bot.services.settings.setOverride("persona", `titles.${BOSS}`, "cô Lan", "test", "test");
+    await say(t, "notebook.remind", { text: "Nhớ nhắc cô Hoa là nộp bảng điểm", at: "mai 8h sáng", whom: "cô Hoa" }, here);
+    expect(rows(t, "SELECT person_id, text FROM f_notebook_reminders ORDER BY id")).toEqual([{ person_id: BOSS, text: "gọi phụ huynh" }, { person_id: TEACHER, text: "nộp bảng điểm" }]);
+    await t.run(23 * 3_600_000);
+    const said = t.channel.sent.filter((m) => m.threadId === "control").map((m) => m.text ?? "");
+    expect(said.some((x) => /em nhắc: gọi phụ huynh\./u.test(x) && !x.includes("nhờ"))).toBe(true);
+    expect(said.some((x) => x.includes("cô Lan nhờ em nhắc: nộp bảng điểm."))).toBe(true);
+  });
+
+  it("a lesson's number is no day: nothing is set, and he is told where the fees belong", async () => {
+    const t = await emptyCentre(["notebook"]);
+    expect((await say(t, "notebook.remind", { text: "thu tiền", at: "đến buổi thứ 24" })).result?.data).toMatchObject({ ok: false, need: expect.stringContaining("memory.update") as string });
+    expect(rows(t, "SELECT id FROM f_notebook_reminders")).toEqual([]);
+  });
+
   it("lists them and drops one by how it is described", async () => {
     const t = await emptyCentre();
     await say(t, "notebook.remind", { text: "gọi phụ huynh bạn Minh", at: "mai 8h sáng" });
@@ -336,6 +357,7 @@ describe("reminders colleagues ask for", () => {
     ["mai 8h sáng", vnDate(2026, 12, 22, 8, 0)], ["20h", vnDate(2026, 12, 21, 20, 0)], ["9h", vnDate(2026, 12, 21, 21, 0)], ["chiều mai 3h", vnDate(2026, 12, 22, 15, 0)], ["3h chiều mai", vnDate(2026, 12, 22, 15, 0)], ["8 rưỡi tối nay", vnDate(2026, 12, 21, 20, 30)],
     ["thứ 6 14h", vnDate(2026, 12, 25, 14, 0)], ["thứ 6", vnDate(2026, 12, 25, 8, 0)], ["tối mai", vnDate(2026, 12, 22, 20, 0)], ["30 phút nữa", vnDate(2026, 12, 21, 10, 30)], ["2 tiếng nữa", vnDate(2026, 12, 21, 12, 0)], ["27/12 lúc 9:15", vnDate(2026, 12, 27, 9, 15)],
     ["2026-12-22 08:00", vnDate(2026, 12, 22, 8, 0)], ["hôm qua 8h", "past"], ["khi nào rảnh", undefined],
+    ["đến buổi thứ 24", undefined], ["Thu 8pm", vnDate(2026, 12, 24, 20, 0)], ["on Sat at 9am", vnDate(2026, 12, 26, 9, 0)],
   ])("reads the moment “%s”", (typed, when) => expect(readMoment(typed, now)).toEqual(when));
 });
 
@@ -346,6 +368,9 @@ describe("days, times and codes as people write them", () => {
     ["mai", "2026-12-22"], ["nghỉ nhé, cô Mai bận", undefined], ["cô Mai bận, mai nghỉ", "2026-12-22"], ["ngày kia", "2026-12-23"], ["hôm qua", "2026-12-20"], ["thứ 3", "2026-12-22"], ["thu ba tuan sau", "2026-12-29"], ["t7", "2026-12-26"], ["thứ 6", "2026-12-25"], ["thứ sáu này", "2026-12-25"], ["Thu", "2026-12-24"], ["chủ nhật", "2026-12-27"], ["cn", "2026-12-27"],
     ["tuần sau", "2026-12-28"], ["27/12", "2026-12-27"], ["27-12", "2026-12-27"], ["27 tháng 12", "2026-12-27"], ["ngày 27", "2026-12-27"], ["5/1", "2027-01-05"], ["3 ngày nữa", "2026-12-24"], ["cuối tháng", "2026-12-31"], ["next Friday", "2027-01-01"],
     ["B2.2", undefined], ["31/2", undefined], ["một lúc nào đó", undefined],
+    // The short English names only where English puts them: without the accents these are days.
+    ["buổi thứ 24", undefined], ["thu tiền", undefined], ["thu tien hoc phi", undefined], ["sát giờ", undefined], ["bạn Tuệ nghỉ", undefined], ["môn Nói", undefined], ["mùa thu", undefined], ["cô Thu 20:00 dạy", undefined],
+    ["next Tue", "2026-12-29"], ["on Sat", "2026-12-26"], ["Thu 8pm", "2026-12-24"], ["Sun morning", "2026-12-27"], ["until Wed", "2026-12-23"], ["Monday", "2026-12-21"], ["Thurs", "2026-12-24"],
   ])("reads the day “%s”", (typed, day) => expect(readDate(typed, today)).toBe(day));
   it("reads the end of a week as its last day", () => {
     expect(readDate("hết tuần sau", today, { end: true })).toBe("2027-01-03");

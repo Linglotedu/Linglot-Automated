@@ -233,6 +233,14 @@ describe("classes-timetable: the class's spreadsheet link", () => {
     expect(classes(t).get("B1.7")?.sheetId).toBe("sheet-b1-7");
   });
 
+  it("given for a class he has not started in, it comes with what starts him", async () => {
+    const t = await start();
+    t.bot.services.settings.setOverride("outbox", "classes", ["B9.9"], "test", "test");
+    const link = "https://docs.google.com/spreadsheets/d/sheet-b1-7/edit";
+    const o = await t.bot.services.commands.run({ action: "class.request", args: { op: "sheet", classId: "B1.7", text: `file lớp B1.7 đây ${link}`, link }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" });
+    expect((o.result?.data as { next?: string }).next).toContain("“Vinh bắt đầu với lớp B1.7”");
+  });
+
   it("is never one nobody sent", async () => {
     const t = await start();
     await tell(t, BQL, "Vinh ơi bảng của B1.7 đây nhé", { op: "sheet", classId: "B1.7", link: "https://docs.google.com/spreadsheets/d/made-up/edit" });

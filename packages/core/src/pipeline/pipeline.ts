@@ -626,7 +626,7 @@ export class Pipeline {
         if (!mine()) return;
       }
       if (o.called && !(isFamily && this.onlyReminds(o))) o.startTyping();
-      const base = await this.turnInput(o, effective, privately, () => void (recorded = turn.recorded = true), carried);
+      const { photos, ...base } = await this.turnInput(o, effective, privately, () => void (recorded = turn.recorded = true), carried);
       const input: TurnInput = isFamily ? base : { ...base, replaced: () => !mine() };
       const out = await this.d.conversation.turn(o.offered === undefined ? input : { ...input, offered: { action: o.offered.action, args: o.offered.args, asked: o.offered.asked ?? o.offered.action } });
       // Replaced while the model was writing: the newer turn has this message in its history and answers both. A notice
@@ -640,6 +640,8 @@ export class Pipeline {
       }
       // The newer turn writes the one answer to all of it; that this was heard, a 👍 says.
       if (!mine() && isFamily && out.kind === "reply") return this.like(o, out.tools);
+      // An answer that asks something back is about the photo still: what they write next needs it.
+      if (out.kind === "like" || (out.kind === "reply" && !out.text.trimEnd().endsWith("?"))) this.memory.answered(e.threadId, photos);
       if (out.kind === "agreed") {
         const f = o.offered;
         if (f?.approval !== undefined) this.d.asks.settle?.(f.approval, e);
@@ -736,8 +738,8 @@ export class Pipeline {
     });
   }
 
-  /** The situation of one turn, as the model reads it. Names are shown as on Zalo; ids never. */
-  private async turnInput(o: Asked, mode: AddressMode, privately: boolean, recorded: () => void, carried: readonly string[] = []): Promise<TurnInput> {
+  /** The situation of one turn, as the model reads it. Names are shown as on Zalo; ids never. `photos`: those that go along with the message. */
+  private async turnInput(o: Asked, mode: AddressMode, privately: boolean, recorded: () => void, carried: readonly string[] = []): Promise<TurnInput & { photos: AttachmentRef[] }> {
     const { e, cls, rank, persona } = o;
     const audience: ToneAudience = o.stranger === "outsider" || rank === "parent" ? "parent" : rank === "student" ? "student" : isFamilyPlace(cls) && rank === "unknown" ? "parent" : "staff";
     const family = audience !== "staff";
@@ -750,7 +752,7 @@ export class Pipeline {
     const othersSince = lastMine >= 0 && history.slice(lastMine + 1).some((l) => l.senderId !== e.senderId);
     const goesOn = mode === "followup" && o.called && !family && !othersSince && o.taken === undefined && o.rest === undefined && o.overheard !== true;
     // A family's photos are looked at only when they ask about them; otherwise they are homework on its way.
-    const photos = !family || mode === "direct" || ASKS.test(foldVi(e.text ?? "")) ? this.memory.photosFor(e, !family && o.called) : [];
+    const { photos, before } = !family || mode === "direct" || ASKS.test(foldVi(e.text ?? "")) ? this.memory.photosFor(e, !family && o.called) : { photos: [], before: [] };
     const { images, fileNotes, seen: opened } = await this.openFiles(photos, family);
     const rankOfLine = (id: string | undefined): Rank => {
       if (id === undefined) return "unknown";
@@ -802,6 +804,7 @@ export class Pipeline {
     const quoted = this.quotedLine(e, history, (id, name) => label(name, rankOfLine(id)));
     const attached = attachmentNote(e);
     return {
+      photos, ...(before.length > 0 ? { lookAgain: () => this.openFiles(before, family).then((f) => ({ images: f.images, files: f.fileNotes })) } : {}),
       text: (e.text ?? "").normalize("NFC"), msgId: e.msgId, ...(attached !== "" ? { attached } : {}), images, ...(photos.length > opened ? { lostPhotos: photos.length - opened } : {}), ...(fileNotes.length > 0 ? { files: fileNotes } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : onlyReminds ? NO_ANSWER_SHEET : family ? familySheet(persona.studentSelf) : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),

@@ -429,6 +429,7 @@ export class Notebook {
     const item = ADJUSTABLE[a.setting];
     // "9h sáng chủ nhật" is not said of the evening message: it moved that one to 21:00 for every class (27/12).
     if (!item || ((item.from ?? "") >= "12:00" && onlyMorning(a.text))) return this.wish(r, { text: a.text, classId });
+    if (item.oneClass === true && classId === undefined) return no("Lớp nào ạ?", "Which class?", { why: "chưa đổi gì: cái này đặt riêng từng lớp, mà trong text chưa có lớp", need: "gọi lại, trong text có lớp đang nói tới; không rõ lớp nào thì hỏi" });
 
     const scope: Bi = classId !== undefined ? { vi: `lớp ${classId}`, en: `class ${classId}` } : { vi: "mọi lớp", en: "every class" };
     const when: Bi = until === undefined ? { vi: "Từ giờ", en: "From now on" } : { vi: `Từ giờ đến hết ${lastDay(until)}`, en: `From now to the end of ${lastDay(until)}` };
@@ -451,14 +452,16 @@ export class Notebook {
       return this.keep({ ...base, value: { setting: a.setting, changes } }, replaced);
     })();
     const what = `${item.label.vi.charAt(0).toLocaleLowerCase("vi")}${item.label.vi.slice(1)}`;
+    const person = item.person === true && a.value !== "" ? this.called(a.value, "management") : undefined;
+    const said: Bi = person === undefined ? built.said : { vi: `chỉ nhắn riêng ${person.vi}`, en: `only ${person.en}, in private` };
     const left = a.left?.trim() ?? "";
     if (left !== "") this.note({ kind: "rule", what: `${item.label.vi}: ${left}`, ...from(r), ...(classId !== undefined ? { classId } : {}) });
     return {
       ok: true, id,
       ...(left === "" ? {} : { facts: { missing: `“${left}”: CHƯA làm được, đã ghi cho Trí xem. Nói rõ với họ là phần này chưa có, đừng hứa` } }),
       reply: {
-        vi: `${when.vi}, ${scope.vi}, {{me}} ${what}: ${built.said.vi}.${left === "" ? "" : ` Riêng “${left}” thì {{me}} chưa làm được, {{me}} ghi lại cho Trí xem rồi ạ.`}`,
-        en: `${when.en}, ${scope.en}, ${item.label.en}: ${built.said.en}.${left === "" ? "" : ` “${left}” is not possible yet; I have written it down for Tri.`}`,
+        vi: `${when.vi}, ${scope.vi}, {{me}} ${what}: ${said.vi}.${left === "" ? "" : ` Riêng “${left}” thì {{me}} chưa làm được, {{me}} ghi lại cho Trí xem rồi ạ.`}`,
+        en: `${when.en}, ${scope.en}, ${item.label.en}: ${said.en}.${left === "" ? "" : ` “${left}” is not possible yet; I have written it down for Tri.`}`,
       },
     };
   }

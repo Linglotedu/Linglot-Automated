@@ -31,10 +31,30 @@ describe("the piece of work a message is about", () => {
     const m = new ThreadMemory();
     m.hear(photo(1, 0));
     const asks = (s: number): IncomingEvent => ({ ...photo(9, s), senderId: "khac", attachments: [] });
-    const seen = (s: number): string[] => m.photosFor(asks(s), true).map((r) => r.refId);
+    const seen = (s: number): string[] => m.photosFor(asks(s), true).photos.map((r) => r.refId);
     expect(seen(50 * 60)).toEqual(["p1"]);
     expect(seen(70 * 60)).toEqual([]);
     expect(piece(m, asks(70 * 60))).toEqual(["p1"]);
+  });
+
+  it("a photo he has answered stays behind when they write on; a quote brings it back, and one nobody had an answer to goes along", () => {
+    const m = new ThreadMemory();
+    const says = (s: number, more: Partial<IncomingEvent> = {}): IncomingEvent => ({ ...photo(9, s), attachments: [], ...more });
+    const seen = (e: IncomingEvent, others = false): string[][] => {
+      const p = m.photosFor(e, others);
+      return [p.photos.map((r) => r.refId), p.before.map((r) => r.refId)];
+    };
+    m.hear(photo(1, 0));
+    expect(seen(says(60))).toEqual([["p1"], []]);
+    m.answered("g", m.photosFor(says(60)).photos);
+    expect(seen(says(90))).toEqual([[], ["p1"]]);
+    m.hear(photo(2, 300));
+    expect(seen(says(310))).toEqual([["p2"], ["p1"]]);
+    expect(seen(says(320, { quote: { msgId: "m1", senderId: "co", attachments: [] } as unknown as NonNullable<IncomingEvent["quote"]> }))).toEqual([["p1"], []]);
+    // Somebody else who asks about what was shown last: the same.
+    m.answered("g", m.photosFor(says(310)).photos);
+    expect(seen(says(330, { senderId: "khac" }), true)).toEqual([[], ["p2"]]);
+    expect(seen(says(20 * 60))).toEqual([[], []]);
   });
 
   it("words sent with a photo are read with it, also where the archive kept the words alone", () => {

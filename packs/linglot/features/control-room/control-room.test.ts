@@ -108,6 +108,18 @@ describe("control-room: who may ask, and where", () => {
     expect((await help(OUTSIDER)).status).toBe("denied");
   });
 
+  it("asked when he sends something, the guide holds the times as they are set now, those of the question first, a class's own too", async () => {
+    const t = await start();
+    const { settings } = t.bot.services;
+    settings.setOverride("nudges", "sunday.at", "10:15", "test", "test");
+    settings.setOverride("nudges", "sunday.at", "09:30", "test", "test", "B1.1");
+    const times = async (topic?: string): Promise<string[] | undefined> => ((await run(t, BQL, "control.help", topic === undefined ? {} : { topic })).result?.data as { timesSetNow?: string[] } | undefined)?.timesSetNow;
+    const sunday = await times("giờ nhắc bài sáng chủ nhật");
+    expect(sunday?.slice(0, 2).join(" ")).toMatch(/sáng chủ nhật[^:]*: giờ bắt đầu nhắn: 10:15; riêng lớp B1\.1: 09:30/u);
+    expect(sunday?.length).toBeLessThanOrEqual(8);
+    expect(await times()).toBeUndefined();
+  });
+
   it("gives someone who is not BQL none of the management tools, and nothing is queued", async () => {
     const t = await start();
     dir().grantRole(OUTSIDER, "staff");

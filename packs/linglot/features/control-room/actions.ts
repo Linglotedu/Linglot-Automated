@@ -4,6 +4,7 @@ import { biMessage, biText, defineAction, vnDate, vnParts, type ActionCtx, type 
 import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, saidBy, staffTool } from "../../src/coping.js";
+import { contentWords } from "../../src/words.js";
 import { postAction } from "./posts.js";
 import { dropRequestAction, pauseAction, startAction } from "./start.js";
 import { aiSpendText, alreadyStarted, answer, cancelHeld, dropAllHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, render, RESUME_IN_SHADOW, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL, stopSendingText, targetsAllowed, threadKindOf, TRIAL_REFUSAL, viewOf, WRONG_PLACE, type Ctx, type ReplyTo } from "./engine.js";
@@ -60,6 +61,22 @@ const aiSpendAction = staffTool(defineAction({
   run: readHere(aiSpendText),
 }));
 
+const TIMES = 8;
+/** The times of what he sends by himself, as they are set now, nearest to the question first: he looked here for one, did not find it and guessed. */
+function timesFor(ctx: Ctx, topic: string): string[] {
+  const s = ctx.pack.settings;
+  const asked = contentWords(topic);
+  return s.scopeNames()
+    .flatMap((scope) => s.fields(scope).filter((f) => f.kind === "time" && f.labelVi !== undefined).map((f) => {
+      const own = s.overrides(scope).filter((o) => o.path === f.path && o.classId !== "").map((o) => `; riêng lớp ${o.classId}: ${String(o.value)}`);
+      return { line: `${f.labelVi ?? ""}: ${String(f.value)}${own.join("")}`, near: contentWords(f.labelVi ?? "").filter((w) => asked.includes(w)).length };
+    }))
+    .filter((x) => x.near > 0)
+    .sort((a, b) => b.near - a.near)
+    .slice(0, TIMES)
+    .map((x) => x.line);
+}
+
 /**
  * The guide ("hướng dẫn", "Vinh ơi em làm được gì?", "làm sao để gửi thông báo cho cả lớp?"): built from the action
  * registry for this person here (core `guide`), so every feature's commands appear as soon as they are declared. Open to
@@ -81,7 +98,8 @@ const helpAction = staffTool(defineAction({
   idempotencyKey: (a) => a.nonce,
   run(actx, a) {
     const ctx = needCtx(actx);
-    return Promise.resolve(answer(actx, ctx.guide(actx.requester, { ...(a.topic ? { topic: a.topic } : {}), self: "control.help" })));
+    const times = timesFor(ctx, a.topic ?? "");
+    return Promise.resolve(answer(actx, ctx.guide(actx.requester, { ...(a.topic ? { topic: a.topic } : {}), self: "control.help" }), times.length > 0 ? { timesSetNow: times } : undefined));
   },
 }));
 

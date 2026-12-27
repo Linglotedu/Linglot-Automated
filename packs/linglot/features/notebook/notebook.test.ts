@@ -289,8 +289,32 @@ describe("how to work", () => {
     expect(book.openNotes()).toHaveLength(1);
   });
 
+  it("the management moves the tuition reminder to a lesson of a class and to one of their own; a teacher does not", async () => {
+    const t = await start({ features: ["notebook", "test-cycles"] });
+    const fees = (classId?: string): { feesAt: number; feesTo: string } => t.bot.services.settings.effective("test-cycles", classId);
+    t.channel.members.set(CONTROL, [{ id: BQL, displayName: "Nguyễn Hoa", isSelf: false }, { id: "hoa-khac", displayName: "Nguyễn Hoa", isSelf: false }, { id: GV, displayName: "Gv - Phạm Lan", isSelf: false }]);
+    const lesson: Partial<Told> = { kind: "setting", setting: "fees-from-lesson", value: "24", scope: CLASS };
+    expect((await tell(t, BQL, "lớp B1.9 đến buổi thứ 24 nhắc cô thu tiền", lesson, CONTROL)).messageVi).toBe("Từ giờ, lớp B1.9, {{me}} nhắc thu học phí đợt tiếp theo bắt đầu từ: buổi 24.");
+    expect([fees(CLASS).feesAt, fees(OTHER).feesAt]).toEqual([24, 0]);
+    // Each course has its own number of lessons: with no class named nothing is set, for no class at all.
+    expect((await tell(t, BQL, "đến buổi thứ 20 nhắc cô thu tiền", { ...lesson, value: "20", scope: "" }, CONTROL)).result?.data).toMatchObject({ ok: false, need: expect.stringContaining("lớp đang nói tới") as string });
+    expect([fees(CLASS).feesAt, fees(OTHER).feesAt, fees().feesAt]).toEqual([24, 0, 0]);
+    expect((await tell(t, GV, "đến buổi 20 nhắc thu tiền", { ...lesson, value: "20" }, TEACHERS)).result?.data).toMatchObject({ ok: false });
+    // Two have the name and one of them speaks.
+    const person: Partial<Told> = { kind: "setting", setting: "fees-to", value: "cô Hoa" };
+    expect((await tell(t, BQL, "thu tiền chỉ nhắn cho cô Hoa đang chat với em", person, CONTROL)).messageVi).toContain("mọi lớp, {{me}} nhắc thu học phí: chỉ nhắn riêng ");
+    expect(fees().feesTo).toBe(BQL);
+    // Money is the management's.
+    expect((await tell(t, BQL, "thu tiền thì nhắn cô Lan", { ...person, value: "cô Lan" }, CONTROL)).result?.data).toMatchObject({ ok: false });
+    expect(fees().feesTo).toBe(BQL);
+    expect((await tell(t, BQL, "thu tiền lại nhắn vào nhóm điều hành nhé", { ...person, value: "group" }, CONTROL)).messageVi).toContain("nhắc thu học phí: vào nhóm vận hành.");
+    expect(fees().feesTo).toBe("");
+    await tell(t, BQL, "thu tiền chỉ nhắn cho cô thôi", { ...person, value: "cô" }, CONTROL);
+    expect(fees().feesTo).toBe(BQL);
+  });
+
   it("every setting he may change exists and takes the values it offers", async () => {
-    const t = await start({ features: ["notebook", "nudges", "reminders", "late-students", "teacher-watch"] });
+    const t = await start({ features: ["notebook", "nudges", "reminders", "late-students", "teacher-watch", "test-cycles"] });
     const { settings } = t.bot.services;
     for (const [id, item] of Object.entries(ADJUSTABLE)) {
       for (const value of item.takes.startsWith("a time") ? ["20:00"] : item.takes.startsWith("on") ? ["off", "on"] : ["20", "+1"]) {

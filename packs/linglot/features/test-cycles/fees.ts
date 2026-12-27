@@ -1,4 +1,4 @@
-import type { Bi } from "@linglot/core";
+import { biText, type Bi } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { addDays } from "../../src/domain/calendar.js";
 import { claimDay, FEATURE_ID, ledgerOf, type Ctx } from "./engine.js";
@@ -6,8 +6,8 @@ import { lengthOf } from "./exams.js";
 import type { TestCyclesSettings } from "./settings.js";
 
 /*
- * The fees of the next course: from the last session but one, the operations group is reminded every five days until the
- * management says they are in. Only there: nothing about fees is written to a family or a teacher.
+ * The fees of the next course: from the last session but one, or the one they said, the management is reminded every five days until it
+ * says they are in: in the operations group, or the one of them it named, alone. Nothing about fees is written to a family or a teacher.
  */
 
 type Row = { class_id: string; cycle: number; first_on: string; last_on: string; done_at: string | null; done_by: string | null };
@@ -49,6 +49,16 @@ function dueOf(ctx: Ctx, classId: string, today: string): Due | undefined {
 export function feesTick(ctx: Ctx, classIds: string[], today: string): void {
   const due = classIds.flatMap((id) => dueOf(ctx, id, today) ?? []).filter((d) => claimDay(ctx, feeKey(d, today), today, ctx.settings.get<TestCyclesSettings>(d.classId).askAt));
   if (due.length === 0) return;
+  // Whoever no longer belongs to the management hears nothing about money.
+  const whose = (d: Due): string => {
+    const id = ctx.settings.get<TestCyclesSettings>(d.classId).feesTo;
+    return ctx.pack.notebook.isManagement(id) ? id : "";
+  };
+  for (const to of new Set(due.map(whose))) remind(ctx, due.filter((d) => whose(d) === to), to, today);
+}
+
+/** `to`: one of the management, or "" for the operations group. */
+function remind(ctx: Ctx, due: Due[], to: string, today: string): void {
   const ledger = ledgerOf(ctx);
   try {
     const items: Bi[] = due.map((d) =>
@@ -57,8 +67,10 @@ export function feesTick(ctx: Ctx, classIds: string[], today: string): void {
         : { vi: `lớp ${d.classId} ({{me}} chưa thấy báo thu xong)`, en: `${d.classId} (not reported as collected yet)` },
     );
     const one = due.length === 1;
-    const text = ctx.templates.both("fees", { one, many: !one, items, classId: (due[0] as Due).classId });
-    ctx.pack.askOperations({ key: `${FEATURE_ID}:${feeKey(due[0] as Due, today)}`, feature: FEATURE_ID, text, ...(one ? { classId: (due[0] as Due).classId } : {}) });
+    const text = ctx.templates.both("fees", { one, many: !one, items, classId: (due[0] as Due).classId, ...(to === "" ? { call: "Cô Hà", you: "cô" } : { call: "{{You}}", you: "{{you}}" }) });
+    const key = `${FEATURE_ID}:${feeKey(due[0] as Due, today)}`;
+    if (to !== "") ctx.send({ threadId: to, threadKind: "user", ...biText(text) }, { idempotencyKey: key });
+    else ctx.pack.askOperations({ key, feature: FEATURE_ID, text, ...(one ? { classId: (due[0] as Due).classId } : {}) });
     for (const d of due) {
       ctx.db
         .prepare("INSERT INTO f_test_cycles_fees (class_id, cycle, first_on, last_on) VALUES (?, ?, ?, ?) ON CONFLICT (class_id, cycle) DO UPDATE SET last_on = excluded.last_on")

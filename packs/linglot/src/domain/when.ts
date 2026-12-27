@@ -9,13 +9,23 @@ import { addDays, assertDate, weekdayOf } from "./calendar.js";
 const pad = (n: number): string => String(n).padStart(2, "0");
 
 const WEEKDAYS: [RegExp, number][] = [
-  [/\b(?:thu\s*(?:2|hai)|t2|mon(?:day)?)\b/u, 1],
-  [/\b(?:thu\s*(?:3|ba)|t3|tue(?:s(?:day)?)?)\b/u, 2],
+  [/\b(?:thu\s*(?:2|hai)|t2|monday)\b/u, 1],
+  [/\b(?:thu\s*(?:3|ba)|t3|tues(?:day)?)\b/u, 2],
   [/\b(?:thu\s*(?:4|tu)|t4|wed(?:nesday)?)\b/u, 3],
-  [/\b(?:thu\s*(?:5|nam)|t5|thu(?:rs?(?:day)?)?(?!\s*(?:[2-7]|hai|ba|tu|nam|sau|bay)\b))\b/u, 4],
+  [/\b(?:thu\s*(?:5|nam)|t5|thurs?(?:day)?)\b/u, 4],
   [/\b(?:thu\s*(?:6|sau)|t6|fri(?:day)?)\b/u, 5],
-  [/\b(?:thu\s*(?:7|bay)|t7|sat(?:urday)?)\b/u, 6],
-  [/\b(?:chu\s*nhat|cn|sun(?:day)?)\b/u, 7],
+  [/\b(?:thu\s*(?:7|bay)|t7|saturday)\b/u, 6],
+  [/\b(?:chu\s*nhat|cn|sunday)\b/u, 7],
+];
+/**
+ * The short English names that are Vietnamese words once the accents are off ("môn", "Tuệ", "buổi thứ 24", "thu tiền", "sát giờ"): read on the
+ * text as it was typed, and only where English puts them.
+ */
+const SHORT = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const SHORT_DAY = [
+  /^\s*(mon|tue|thu|sat|sun)\s*$/iu,
+  /(?<!\p{L})(?:on|next|this|every|by|until|till|from)\s+(mon|tue|thu|sat|sun)(?!\p{L})/iu,
+  /(?<!\p{L}|(?:cô|thầy|chị|anh|em|bạn) )(mon|tue|thu|sat|sun),?\s+(?:\d{1,2}(?::\d{2}|\s*[ap]m)|morning|afternoon|evening|night)/iu,
 ];
 const NEXT_WEEK = /\b(?:tuan (?:sau|toi)|next week|next)\b/u;
 const THIS_WEEK = /\b(?:tuan nay|this week|this)\b/u;
@@ -42,8 +52,8 @@ function real(y: number, m: number, d: number): string | undefined {
  * the next one, or a past one no more than `past` days ago (default 60).
  */
 export function readDate(text: string, today: string, o: { end?: boolean; past?: number } = {}): string | undefined {
-  // "môn" (a subject) would fold to Monday's "mon".
-  const t = foldVi(text.normalize("NFC").replace(/(?<!\p{L})môn(?!\p{L})/giu, " ")).replace(/\s+/gu, " ").trim();
+  const typed = text.normalize("NFC");
+  const t = foldVi(typed).replace(/\s+/gu, " ").trim();
   const iso = /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/u.exec(t);
   if (iso) return real(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   const dm = /(?<![\p{L}\d./-])(\d{1,2})\s*[/.-]\s*(\d{1,2})(?:\s*[/.-]\s*(\d{4}|\d{2}))?(?![\d/-])/u.exec(t) ?? /\b(\d{1,2}) thang (\d{1,2})(?: (?:nam )?(\d{4}))?\b/u.exec(t);
@@ -59,7 +69,8 @@ export function readDate(text: string, today: string, o: { end?: boolean; past?:
     const n = Number(ahead[1]) || ["", "mot", "hai", "ba"].indexOf(ahead[1] as string);
     return addDays(today, /^(?:tuan|week)/u.test(ahead[2] as string) ? n * 7 : n);
   }
-  const wd = WEEKDAYS.find(([re]) => re.test(t))?.[1];
+  const short = SHORT_DAY.map((re) => re.exec(typed)?.[1]).find((x) => x !== undefined);
+  const wd = WEEKDAYS.find(([re]) => re.test(t))?.[1] ?? (short === undefined ? undefined : SHORT.indexOf(short.toLowerCase()) + 1);
   if (wd !== undefined) {
     if (NEXT_WEEK.test(t)) return addDays(mondayOf(today), 7 + wd - 1);
     if (THIS_WEEK.test(t)) return addDays(mondayOf(today), wd - 1);

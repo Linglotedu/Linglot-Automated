@@ -11,7 +11,7 @@ Mọi tin gửi từ 08:00 đến 20:00; việc lỡ vì máy tắt được là
 - Thứ 2 tuần trước tuần thi: hỏi giáo viên thi đúng lịch hay lùi. Trả lời "chưa biết" thì thứ 2 sau hỏi lại.
 - Thứ 2 tuần thi: nhắc chuẩn bị đề (sớm một tuần nếu thi vào thứ 2 hoặc buổi cuối khóa).
 - Một tuần sau, hoặc một ngày trước khi thi nếu sớm hơn: hỏi đề xong chưa.
-- Từ buổi kế cuối: nhắc nhóm vận hành thu học phí, mỗi 5 ngày, đến khi báo đã thu xong.
+- Từ buổi kế cuối, hoặc buổi được dặn: nhắc thu học phí trong nhóm vận hành, hoặc riêng một người của ban quản lý; 5 ngày một lần đến khi báo đã thu xong.
 
 Buổi thi mặc định là buổi giữa và buổi cuối khóa; kế hoạch trong file lớp hoặc lời giáo viên được ưu tiên.
 
@@ -19,7 +19,7 @@ Buổi thi mặc định là buổi giữa và buổi cuối khóa; kế hoạch
 
 - "B1.9 thi giữa kỳ buổi 14" (the midterm is in session 14), "đề thi cuối kỳ B1.9 xong rồi": giáo viên; ghi ngay, không đọc lại.
 - "B2.2 khi nào thi giữa kỳ", "lớp nào chưa nhập điểm thi" (which classes lack test scores).
-- "B1.9 đã thu xong" (fees are in): chỉ ban quản lý.
+- "B1.9 đã thu xong" (fees are in); "B1.9 đến buổi 24 nhắc cô thu tiền", "thu tiền chỉ nhắn cho cô" (from lesson 24; tell only me): chỉ ban quản lý.
 
 ## Lưu ý
 
@@ -36,4 +36,5 @@ Buổi thi mặc định là buổi giữa và buổi cuối khóa; kế hoạch
 | `finalAt` | 0 (buổi cuối) | Buổi thi cuối kỳ |
 | `askAt` | 08:00 | Giờ gửi |
 | `feesAt` | 0 (buổi kế cuối) | Bắt đầu nhắc học phí |
+| `feesTo` | trống (nhóm vận hành) | Nhắc riêng ai trong ban quản lý |
 | `feesEveryDays` | 5 | Nhắc lại sau mấy ngày |

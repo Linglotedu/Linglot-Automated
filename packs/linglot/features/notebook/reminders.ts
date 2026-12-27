@@ -3,7 +3,7 @@ import { biMessage, biText, defineAction, foldVi, vnDate, vnParts, type ActionCt
 import { decides, notDone, staffTool } from "../../src/coping.js";
 import { addDays, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import { CLOCK, readClock, readDate } from "../../src/domain/when.js";
-import { pickStaff, staffCandidates } from "../../src/staff-person.js";
+import { bareName, namesSpeaker, staffMeant } from "../../src/staff-person.js";
 import { contentWords } from "../../src/words.js";
 import { ctxOf, DAY, dayMonth, FEATURE_ID, MIN, nonce, render, STAFF, type Ctx } from "./model.js";
 
@@ -68,6 +68,18 @@ const whenText = (d: Date): Bi => {
   return { vi: `${hm} ${DAYS_VI[p.weekday] ?? ""} ${dayMonth(d)}`, en: `${hm} on ${dayMonth(d)}` };
 };
 
+/** What there is to do, without "nhắc cô Lan" before it: he says that himself. A colleague who is to be reminded is not taken for the one he reminds. */
+function taskOf(text: string, whom = ""): string {
+  const t = text.normalize("NFC").trim();
+  const begins = /^(?:nhớ\s+)?nhắc\s+/iu.exec(t)?.[0];
+  if (begins === undefined) return t;
+  const rest = t.slice(begins.length);
+  const title = /^(?:(?:cô|thầy|chị|anh|em|bạn)\s+)?/iu.exec(rest)?.[0] ?? "";
+  const name = `${bareName(whom.normalize("NFC").trim()).toLowerCase()} `;
+  const called = name !== " " && rest.slice(title.length).toLowerCase().startsWith(name) ? title.length + name.length : (/^(?:cô|thầy|chị|anh|em|mình|tôi)\s+(?=\p{Ll})/u.exec(rest)?.[0].length ?? 0);
+  return called === 0 ? t : rest.slice(called).trim().replace(/^(?:là|rằng)\s+/iu, "");
+}
+
 /** The next time of a repeated reminder, after `now`. */
 function following(d: Date, repeat: string, now: Date): Date {
   let next = d;
@@ -92,7 +104,8 @@ export function remindDue(ctx: Ctx, callOf: (personId: string) => Bi): number {
     // Whoever is no longer staff hears nothing more.
     if (!ctx.pack.notebook.isStaff(r.person_id)) continue;
     const late: Bi = now.getTime() - due.getTime() > 15 * MIN ? { vi: ` (hẹn ${whenText(due).vi}, lúc đó máy đang tắt)`, en: ` (due ${whenText(due).en}; the computer was off)` } : { vi: "", en: "" };
-    const text = biText(render(ctx, "remind", { call: callOf(r.person_id), text: r.text, late }));
+    const by = r.by_id === r.person_id ? undefined : ctx.pack.notebook.called(r.by_id, ctx.pack.notebook.authority({ kind: "person", zaloId: r.by_id, threadId: r.thread_id }));
+    const text = biText(render(ctx, "remind", { call: callOf(r.person_id), text: r.text, late, ...(by ? { by } : {}) }));
     ctx.send({ threadId: r.thread_id, threadKind: r.thread_kind, ...text, ...(r.thread_kind === "group" ? { mentionIds: [r.person_id] } : {}) }, { idempotencyKey: `${FEATURE_ID}:remind:${r.id}:${r.next_at}`, priority: 1 });
   }
   return rows.length;
@@ -139,14 +152,17 @@ export const remindAction = staffTool(defineAction({
     const now = ctx.clock.now();
     const when = readMoment(a.at, now);
     if (when === undefined || when === "past" || when.getTime() > now.getTime() + 400 * DAY) {
-      return notDone({ vi: when === "past" ? "Giờ đó qua rồi ạ, {{me}} nhắc lúc nào ạ?" : "{{Me}} nhắc lúc mấy giờ, hôm nào ạ?", en: when === "past" ? "That time has passed. When shall I remind you?" : "At what time, on which day?" }, { why: when === "past" ? "giờ đó đã qua" : `chưa rõ “${a.at}” là lúc nào`, need: "ngày giờ cần nhắc" });
+      return notDone({ vi: when === "past" ? "Giờ đó qua rồi ạ, {{me}} nhắc lúc nào ạ?" : "{{Me}} nhắc lúc mấy giờ, hôm nào ạ?", en: when === "past" ? "That time has passed. When shall I remind you?" : "At what time, on which day?" }, {
+        why: when === "past" ? "giờ đó đã qua" : `chưa rõ “${a.at}” là lúc nào`,
+        // A lesson's number is no day; the fees are the one thing he reminds about by lesson, and from which one is a setting.
+        need: /\bbuoi (?:thu )?\d/u.test(foldVi(a.at)) ? "ngày giờ cần nhắc; riêng nhắc thu học phí từ buổi mấy của khóa thì gọi memory.update" : "ngày giờ cần nhắc",
+      });
     }
     if (ctx.pack.modeOf(FEATURE_ID) === "shadow") return notDone({ vi: "Sổ tay của {{me}} đang ở chế độ thử nên {{me}} chưa hẹn nhắc được ạ.", en: "My notebook is in trial mode, so I cannot set reminders yet." }, { why: "sổ tay đang ở chế độ thử", need: "bật tính năng Sổ tay trên Bảng điều khiển" });
     let person = r.zaloId;
     let called: string | undefined;
-    const self = /^(?:toi|minh|co|thay|chi|anh|em|me|myself|nguoi noi)?$/u.test(foldVi(a.whom ?? "").trim());
-    if (!self) {
-      const found = pickStaff(await staffCandidates(ctx), a.whom as string, { vi: "các nhóm nhân viên", en: "the staff groups" });
+    if (!namesSpeaker(a.whom ?? "")) {
+      const found = await staffMeant(ctx, r.zaloId, a.whom as string);
       if (!found.ok) return notDone(found.reply, { why: "chưa rõ nhắc ai", need: "đúng tên người cần nhắc", facts: { candidates: found.options.map((o) => o.name) } });
       if (!ctx.pack.notebook.isStaff(found.id)) return notDone({ vi: `{{Me}} chỉ nhắc người của trung tâm, mà “${found.name}” chưa có vai trò nào ạ.`, en: `I only remind the centre's staff, and “${found.name}” has no role yet.` }, { why: "người này chưa có vai trò ở trung tâm", need: "vai trò của người đó" });
       person = found.id;
@@ -156,12 +172,13 @@ export const remindAction = staffTool(defineAction({
     const dm = r.threadId === r.zaloId || ctx.pack.notebook.isFamilyThread(r.threadId);
     const thread = dm ? person : r.threadId;
     const kind = dm ? "user" : "group";
+    const task = taskOf(a.text, a.whom);
     const w = whenText(when);
     const repeat: Bi = a.repeat === undefined ? { vi: "", en: "" } : { vi: `, rồi ${REPEAT_TEXT[a.repeat].vi}`, en: `, then ${REPEAT_TEXT[a.repeat].en}` };
     // Asked again word for word, it is still one reminder.
-    const twin = ctx.db.prepare("SELECT id FROM f_notebook_reminders WHERE ended_at IS NULL AND person_id = ? AND thread_id = ? AND text = ? AND next_at = ? AND repeat = ?").get(person, thread, a.text.trim(), when.toISOString(), a.repeat ?? "") as { id: number } | undefined;
-    const id = twin?.id ?? Number(ctx.db.prepare("INSERT INTO f_notebook_reminders (thread_id, thread_kind, person_id, by_id, text, next_at, repeat, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(thread, kind, person, r.zaloId, a.text.normalize("NFC").trim(), when.toISOString(), a.repeat ?? "", now.toISOString()).lastInsertRowid);
-    return { ...biMessage({ vi: `Dạ, ${w.vi}${repeat.vi} {{me}} nhắc ${called ?? "{{you}}"}: ${a.text.trim()}. Không cần nữa thì {{you}} bảo {{me}} bỏ ạ.`, en: `I will remind ${called ?? "you"} at ${w.en}${repeat.en}: ${a.text.trim()}. Tell me if it is no longer needed.` }), data: { ok: true, id, at: w.vi } };
+    const twin = ctx.db.prepare("SELECT id FROM f_notebook_reminders WHERE ended_at IS NULL AND person_id = ? AND thread_id = ? AND text = ? AND next_at = ? AND repeat = ?").get(person, thread, task, when.toISOString(), a.repeat ?? "") as { id: number } | undefined;
+    const id = twin?.id ?? Number(ctx.db.prepare("INSERT INTO f_notebook_reminders (thread_id, thread_kind, person_id, by_id, text, next_at, repeat, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(thread, kind, person, r.zaloId, task, when.toISOString(), a.repeat ?? "", now.toISOString()).lastInsertRowid);
+    return { ...biMessage({ vi: `Dạ, ${w.vi}${repeat.vi} {{me}} nhắc ${called ?? "{{you}}"}: ${task}. Không cần nữa thì {{you}} bảo {{me}} bỏ ạ.`, en: `I will remind ${called ?? "you"} at ${w.en}${repeat.en}: ${task}. Tell me if it is no longer needed.` }), data: { ok: true, id, at: w.vi } };
   },
 }));
 

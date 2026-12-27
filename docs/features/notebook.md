@@ -7,7 +7,7 @@ Quy định: Điều 9.3, 12.4.
 ## Khi nào chạy
 
 - Hỏi: chuyện lớp vào nhóm giáo viên, việc của ban quản lý vào nhóm điều hành. Chưa trả lời thì nhắc lại sau 3 giờ làm việc, rồi 09:00 hôm sau, sau đó báo nhóm điều hành một lần. Không hỏi từ 22:30 đến 07:00.
-- Hẹn nhắc: một lần hoặc lặp (ngày, thứ 2–6, tuần, tháng). Không nói giờ thì 08:00. Máy tắt thì nhắc muộn và nói rõ.
+- Hẹn nhắc: một lần hoặc lặp (ngày, thứ 2–6, tuần, tháng). Không nói giờ thì 08:00. Nhắc hộ người khác thì nói ai nhờ. Máy tắt thì nhắc muộn và nói rõ.
 
 ## Lệnh
 
@@ -37,7 +37,7 @@ Nói tự nhiên. Trả lời câu Vinh hỏi không cần mã; trích câu hỏ
 |---|---|
 | Giờ nhắc bài tối (16:00–21:00), hỏi lại lần hai, nhắc từng loại bài | giáo viên, trợ giảng của lớp; ban quản lý |
 | Số phút nhắc lịch học (10–180), báo khi em vắng im lặng (3–60), tạm không nhắc một bạn | như trên |
-| Trả lời gia đình ở nhóm riêng, số phút nhắc gửi link (3–60), nhắc báo cáo buổi học | ban quản lý |
+| Trả lời gia đình ở nhóm riêng, số phút nhắc gửi link (3–60), nhắc báo cáo buổi học, [nhắc thu học phí](test-cycles.md) từ buổi mấy và nhắc ai | ban quản lý |
 
 - Phần chưa làm được ("trừ hôm lớp thi") thì Vinh nói rõ và ghi vào danh sách vấn đề.
 - Không đổi được bằng lời: chi phí, khóa, quyền, việc phải duyệt, chế độ, dừng gửi, giờ im lặng.

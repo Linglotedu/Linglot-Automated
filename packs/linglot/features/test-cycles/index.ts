@@ -39,6 +39,7 @@ export const testCycles = defineFeature({
       finalAt: { labelVi: "Thi cuối kỳ ở buổi thứ mấy, khi chưa ai nói (0 = buổi cuối khóa)", labelEn: "Final at session number, while nobody says otherwise (0 = the last session)", edit: "page" },
       askAt: { labelVi: "Giờ hỏi lịch thi, nhắc làm đề và nhắc thu học phí", labelEn: "Time of the exam questions, the paper reminders and the fee reminders", edit: "page" },
       feesAt: { labelVi: "Nhắc thu học phí đợt tiếp theo từ buổi thứ mấy (0 = buổi áp chót: 23 của 24)", labelEn: "Session from which the next fees are reminded about (0 = the last but one: 23 of 24)", edit: "page" },
+      feesTo: { labelVi: "Nhắc thu học phí riêng cho một người của ban quản lý (mã Zalo; để trống = nhóm vận hành). Bảo Vinh bằng lời dễ hơn", labelEn: "The fee reminders go to one member of the management alone (Zalo id; empty = the operations group). Telling Vinh is easier", edit: "page" },
       feesEveryDays: { labelVi: "Nhắc lại thu học phí sau mấy ngày", labelEn: "Days between two fee reminders", edit: "page" },
     },
   },

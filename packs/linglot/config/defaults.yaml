@@ -308,12 +308,14 @@ test-cycles:
   finalAt: 0
   askAt: "08:00"
   feesAt: 0
+  feesTo: ""
   feesEveryDays: 5
   _source:
     midtermAt: "BS-1 §12: thi giữa kỳ tuần có buổi 12; 0 = giữa khóa, làm tròn lên (12 của 24, 10 của 20). Kế hoạch trong file hoặc lời giáo viên luôn được ưu tiên"
     finalAt: "BS-1 §12: thi cuối kỳ tuần có buổi 24; 0 = buổi cuối của khóa"
     askAt: "BS-1 §6: sáng thứ 2 lúc 8h"
     feesAt: "BS-1 §12: từ buổi 23 nhắc thu học phí đợt tiếp theo; 0 = buổi áp chót của khóa"
+    feesTo: "BS-1 §12: nhắc ban quản lý; để trống = nhóm vận hành, hoặc riêng một người khi ban quản lý dặn"
     feesEveryDays: "BS-1 §12: 5 ngày nhắc lại một lần đến khi xác nhận đã thu xong"
 
 make-up:

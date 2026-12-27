@@ -126,7 +126,7 @@ export type LinglotServices = {
   alerts: Platform["alerts"];
   health: Platform["health"];
   /** The platform's settings, read only (for texts built from several scopes). */
-  settings: Pick<Platform["settings"], "effective">;
+  settings: Pick<Platform["settings"], "effective" | "fields" | "overrides" | "scopeNames">;
   /** Following a broadcast started from the control room. */
   broadcasts: Pick<Broadcasts, "progress" | "state" | "canFinishBeforeQuiet">;
   /** Confirms a broadcast the control room made (the approval of its preview is the confirmation). Any other broadcast is refused. */

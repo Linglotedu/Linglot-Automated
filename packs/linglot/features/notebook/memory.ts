@@ -4,10 +4,11 @@ import { normalClassId, zClassId } from "../../src/class-id.js";
 import { hearClass, messageOf, notDone, staffTool, unknownClass } from "../../src/coping.js";
 import { isPossibleClass, levelOf, LEVELS } from "../../src/domain/classes.js";
 import { KEEP_ACTION } from "../../src/domain/notes.js";
-import { pickStaff, staffCandidates } from "../../src/staff-person.js";
+import { namesSpeaker, pickStaff, staffCandidates, staffMeant } from "../../src/staff-person.js";
 import { contentWords } from "../../src/words.js";
 import { audienceText, classesIn, endAfterDays, endInWords, factLine, untilText } from "./facts.js";
 import { ctxOf, dayMonth, endOf, FEATURE_ID, nonce, STAFF, type Ctx, type Facet, type Outcome } from "./model.js";
+import { ADJUSTABLE } from "./adjustable.js";
 import { readTold, saidOnly, wordsOf, type Told } from "./told.js";
 
 /**
@@ -125,7 +126,18 @@ async function changeSetting(ctx: Ctx, r: Requester, a: { text: string; nonce: s
   }
   // Told of a day or of the class, what his sentence left out is in `until` or `scope` already.
   const left = told.left !== "" ? told.left : told.until === "" && !(told.scope !== "" && told.missed.toUpperCase().includes(told.scope.toUpperCase())) ? told.missed : "";
-  return result(await ctx.pack.notebook.adjust(r, { text: words, setting: told.setting, value: told.value, left, classId: named[0], student: told.who, until: told.until, nonce: a.nonce }));
+  let value = told.value;
+  if (r.kind === "person" && ADJUSTABLE[told.setting]?.person === true && ctx.pack.notebook.isManagement(r.zaloId)) {
+    if (/^\s*(?:group|nhóm)/iu.test(value.normalize("NFC"))) value = "";
+    else {
+      const typed = value.trim() || told.who;
+      const who = namesSpeaker(typed) ? { ok: true as const, id: r.zaloId, name: typed } : await staffMeant(ctx, r.zaloId, typed);
+      if (!who.ok) return notDone(who.reply, { why: "chưa rõ là ai", need: "tên của người đó trên Zalo" });
+      if (!ctx.pack.notebook.isManagement(who.id)) return notDone({ vi: `Chuyện học phí {{me}} chỉ nhắn cho ban quản lý ạ, mà “${who.name}” thì không phải.`, en: `I only write to the management about fees, and “${who.name}” is not one of them.` }, { why: "người này không thuộc ban quản lý", need: "một người của ban quản lý" });
+      value = who.id;
+    }
+  }
+  return result(await ctx.pack.notebook.adjust(r, { text: words, setting: told.setting, value, left, classId: named[0], student: told.who, until: told.until, nonce: a.nonce }));
 }
 
 const updateAction = staffTool(defineAction({

@@ -5,6 +5,7 @@ import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
+import { notStarted } from "../../src/records.js";
 import { alsoSaid, asRecorded, askFor, dateText, dropName, FEATURE_ID, findStaff, fromGiven, keepName, lessonsOn, mayAsk, OPS, prepare, previewOf, readWithAi, regenerate, sayDays, sessionsBetweenDays, sessionsOn, setTeacher, settingsOf, showText, submit, tellApplied, todayOf, upsertClass, zDate, zSlot, type ChangeAction, type Ctx, type Op } from "./engine.js";
 import { foundText, readClassAction, readWholeClass } from "./read-class.js";
 
@@ -327,7 +328,8 @@ export const requestAction = staffTool(defineAction({
     const next = facts?.fileRead === false
       ? "Nói thật với họ: link thì em ghi rồi, nhưng file em CHƯA đọc được, vì sao, cần họ làm gì; em tự thử lại vài phút một lần."
       : "Kể lại đủ những gì em đọc được trong file và còn thiếu gì, để họ biết đúng hay sai.";
-    return { ...all, data: { ...facts, next } };
+    const waits = notStarted(ctx, a.classId);
+    return { ...all, data: { ...facts, next: waits === undefined ? next : `${next} Và nói luôn: ${waits}.` } };
   },
 }));
 

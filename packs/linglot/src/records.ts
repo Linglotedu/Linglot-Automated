@@ -1,4 +1,4 @@
-import { isoWeekVn, vnParts, type FeatureCtx } from "@linglot/core";
+import { classOpen, isoWeekVn, vnParts, type FeatureCtx } from "@linglot/core";
 import { addDays, vnDay, weekdayOf } from "./domain/calendar.js";
 import type { AssignmentKind } from "./domain/events.js";
 import type { Grading } from "./domain/gradings.js";
@@ -269,6 +269,10 @@ function cameIn(ctx: Ctx, classId: string): Record<string, unknown> {
   return known({ today: on(today), yesterday: on(addDays(today, -1)), photosNotReadYet: roster.filter((s) => ctx.pack.submissions.unseen(s.id)).map((s) => s.name) });
 }
 
+/** Where he was not started he reads and drafts, and nothing goes out: said, or he promises what nobody will get. */
+export const notStarted = (ctx: Ctx, classId: string): string | undefined =>
+  classOpen(ctx.pack.settings, classId) ? undefined : `em CHƯA bắt đầu ở lớp này: em chỉ đọc và soạn nháp, chưa gửi gì vào nhóm nào của lớp. Ban quản lý nói “Vinh bắt đầu với lớp ${classId}” thì em bắt đầu`;
+
 /** Everything about a class, for its staff and the management. */
 export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> {
   const now = ctx.clock.now();
@@ -304,6 +308,7 @@ export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> 
   return {
     ...classFactsForAll(ctx, classId, { drafts: true }),
     ...known({
+      notStarted: notStarted(ctx, classId),
       mainTeacher: name(c.gvId) ?? "chưa biết",
       assistant: name(c.ta),
       startDate: c.startDate,

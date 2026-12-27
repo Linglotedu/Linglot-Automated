@@ -29,6 +29,8 @@ export const JUST_LIKE = "just_like";
 export const THEY_AGREE = "they_agree";
 export const FIND_ACTION = "find_action";
 export const OPEN_SKILL = "open_skill";
+/** The photos he has answered already, once more (`TurnInput.lookAgain`). */
+export const LOOK_AGAIN = "look_again";
 /** Actions shown beside the ones that are always there when no SkillSet is given. */
 const SHOWN = 12;
 const FOUND = 6;
@@ -120,7 +122,7 @@ function asAiTool(t: Tool): AiTool {
 }
 
 /** Everything the model may call in this step. */
-export function aiTools(shown: readonly Tool[], o: { all: number; maySilent: boolean; mayLike?: boolean; offered: boolean; skills?: SkillSet["skills"] }): AiTool[] {
+export function aiTools(shown: readonly Tool[], o: { all: number; maySilent: boolean; mayLike?: boolean; offered: boolean; lookAgain?: boolean; skills?: SkillSet["skills"] }): AiTool[] {
   const none = { type: "object", properties: {} };
   const skills = o.skills ?? [];
   return [
@@ -134,6 +136,7 @@ export function aiTools(shown: readonly Tool[], o: { all: number; maySilent: boo
     ...(o.maySilent ? [{ name: STAY_SILENT, description: "Im lặng: tin này không nói với em, hay không cần ai trả lời.", parameters: none }] : []),
     ...(o.mayLike === true ? [{ name: JUST_LIKE, description: "Thả 👍 vào tin này thay cho câu trả lời: khi họ chỉ báo một điều, không hỏi gì. Thả 👍 không ghi lại gì: họ nói lý do nộp muộn, xin nghỉ, hay đã làm xong thì PHẢI gọi công cụ ghi việc đó cùng lúc với cái này.", parameters: none }] : []),
     ...(o.offered ? [{ name: THEY_AGREE, description: "CHỈ khi tin mới trả lời đúng câu em vừa hỏi, và ý là đồng ý: việc đó được làm luôn. Tin mới nhờ một việc khác hay hỏi chuyện khác thì không phải đồng ý: làm việc mới đó.", parameters: { type: "object", properties: { words: { type: "string", description: "Những chữ trong tin mới cho thấy họ đồng ý với đúng việc đó." } }, required: ["words"] } }] : []),
+    ...(o.lookAgain === true ? [{ name: LOOK_AGAIN, description: "Xem lại ảnh họ gửi lúc nãy: em đã xem và trả lời rồi, giờ không còn thấy ảnh nữa. Tin mới hỏi thêm, nhờ thêm hay nói khác đi về điều trong ảnh thì gọi cái này trước, đừng trả lời theo trí nhớ. Tin mới nói chuyện khác thì không gọi.", parameters: none }] : []),
   ];
 }
 

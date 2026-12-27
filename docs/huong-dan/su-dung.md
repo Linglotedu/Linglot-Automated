@@ -69,7 +69,7 @@ Ban quản lý đổi được mọi lớp; giáo viên đổi được việc c
 
 **Kết quả K12 và web LINGLOT.** Vinh không tự mở được, nên nhắc người phụ trách vào thứ 6 lúc 19h30, Chủ nhật lúc 20h và thứ 2 lúc 5h30. Gửi ảnh chụp, bảng dán, file Excel hoặc CSV vào nhóm; Vinh báo lại đã ghi được những gì. Chưa có thì Vinh nhắc 10 phút một lần, tối đa 2 giờ.
 
-**Học phí.** Từ buổi áp chót của khóa, Vinh nhắc 5 ngày một lần tới khi cô báo lớp đã thu xong. Gia đình không nghe về học phí từ Vinh.
+**Học phí.** Từ buổi áp chót của khóa, Vinh nhắc 5 ngày một lần tới khi cô báo lớp đã thu xong. Muốn nhắc từ buổi khác, hoặc nhắn riêng, thì bảo: “lớp B1.9 đến buổi 24 nhắc cô thu tiền”, “thu tiền chỉ nhắn cho cô thôi”. Gia đình không nghe về học phí từ Vinh.
 
 **Kèm bù và học sinh cần chú ý.** Bạn nghỉ 2 buổi liền thì Vinh hỏi ở đây; cô chốt số buổi, Vinh giao cho nhóm giáo viên. Bạn vắng nhiều, thiếu bài lâu hay điểm giảm: Vinh cũng báo ở đây.
 

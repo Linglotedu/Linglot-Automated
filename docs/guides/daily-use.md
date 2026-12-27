@@ -69,7 +69,7 @@ This is the management's Zalo group; the dashboard calls it the **Control group*
 
 **K12 and LINGLOT web results.** Vinh cannot open these, so he reminds the person in charge on Friday at 19:30, Sunday at 20:00 and Monday at 05:30. Send screenshots, a pasted table, or an Excel or CSV file to the group; Vinh says what he recorded. Until they come he reminds every 10 minutes, for 2 hours at most.
 
-**Fees.** From the last session but one of a course Vinh reminds every 5 days until you say the class has paid. Families hear nothing about fees from him.
+**Fees.** From the last session but one of a course Vinh reminds every 5 days until you say the class has paid. For another lesson, or a private message instead, tell him: “remind me about the fees of B1.9 from lesson 24”, “about fees, write only to me”. Families hear nothing about fees from him.
 
 **Make-up lessons and students to watch.** When a student misses two lessons in a row, Vinh asks here; you set the number of lessons and he hands them to the teacher group. He also reports here on many absences, work long missing or falling marks.
 

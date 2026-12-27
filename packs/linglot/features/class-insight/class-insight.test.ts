@@ -165,6 +165,33 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
     expect(await wrote("2")).toEqual([`10:00 “${name}”: «Thầy chấm xong bài của em rồi nhé: 8 điểm.» kèm 2 ảnh (không chắc đã tới)`, `10:00 “${name}”: «Tối nay lớp mình học lúc 20h nhé.»`]);
   }, 120_000);
 
+  it("the groups he is in are counted, kind by kind; one of no class stands apart", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    const d = t.bot.services.directory;
+    for (const n of [1, 2, 3]) {
+      d.upsertGroup({ zaloId: `g-b17-${n}`, name: `B1.7 Bạn ${n}`, memberCount: 3 });
+      d.classifyGroup(`g-b17-${n}`, { kind: "private", classId: "B1.7", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    }
+    d.upsertGroup({ zaloId: "g-la", name: "Nhóm lạ", memberCount: 3 });
+    const open = async (args: Record<string, unknown>): Promise<Record<string, unknown>> =>
+      (await t.bot.services.commands.run({ action: "zalo.open", args, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" })).result?.data as Record<string, unknown>;
+    const of = await open({ classId: "B1.7" });
+    expect(of.groups).toMatchObject({ "nhóm riêng": { count: 3, names: ["B1.7 Bạn 1", "B1.7 Bạn 2", "B1.7 Bạn 3"] } });
+    expect(JSON.stringify(of.groups)).not.toContain("Nhóm lạ");
+    expect(JSON.stringify(of.ofNoClass)).toContain("Nhóm lạ");
+    expect((await open({})).groups).toMatchObject({ "nhóm riêng": { count: 4 } });
+  }, 120_000);
+
+  it("the record of a class he has not started in says that he only drafts there, and what starts him", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    const says = async (classId: string, nonce: string): Promise<unknown> =>
+      ((await t.bot.services.commands.run({ action: "class.open", args: { classId, nonce }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" })).result?.data as Record<string, unknown>).notStarted;
+    expect(await says("B2.2", "1")).toBeUndefined();
+    t.bot.services.settings.setOverride("outbox", "classes", ["B1.7"], "test", "test");
+    expect(await says("B2.2", "2")).toContain("“Vinh bắt đầu với lớp B2.2”");
+    expect(await says("B1.7", "3")).toBeUndefined();
+  }, 120_000);
+
   it("a GV asking for every class is refused (by the access table), and still sees their own class's week", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
     t.ai.reply(hears(/lop nao dang cham/), relays("progress.overview", { behindOnly: true }));

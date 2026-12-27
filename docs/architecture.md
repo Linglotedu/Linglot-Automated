@@ -102,7 +102,8 @@ that thread.
   names every target and holds the exact words; it runs on that person's yes. The answer to such a question is read by a small call of
   its own (`agreed`): is it a yes, and what else does the message ask for? That rest is answered in a second turn that sees nothing else.
 - **Photos** are those sent with the message or replied to, the writer's own from the last 10 minutes, or the last ones a colleague
-  showed within the hour. A file over 40 pages is not opened.
+  showed within the hour. One he has answered no longer goes along with what they write next (every later message then costs as
+  much as the first look): he opens it again himself (`look_again`) when they still speak of it. A file over 40 pages is not opened.
 - **Only `vision` sees a photo, and it stays with the talk to the answer.** Given its notes in words, the cheap model answered
   wrongly: "crossed out, looks like «saw»" became "the student wrote «saw»", and a notice "matched" a timetable it was not in. When
   `vision` does not answer, marking tries again later, sorting homework once more, and in chat he says that he could not open the photo.

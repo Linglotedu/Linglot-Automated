@@ -140,6 +140,54 @@ describe("the conversation loop", () => {
     expect(t.ai.calls.map((c) => [c.tier, c.input.images?.length])).toEqual([["vision", 1], ["vision", 1]]);
   });
 
+  it("leaves a photo he has answered behind: they write on without it, on the cheaper model, and he looks again when it is about the photo", async () => {
+    const t = await start();
+    t.channel.addMedia("p1", "ảnh lịch học");
+    t.ai.reply(hears(/may gio/), says("Dạ lịch ghi 20h thứ Ba ạ."))
+      .reply(hears(/may tin/), calls("control.sentToday", {}, "Hôm nay em chưa gửi tin nào ạ."))
+      .reply((i) => hears(/phong nao/)(i) && i.images === undefined, (i: AiInput) => ({ tools: [{ action: resultsOf(i).length === 0 ? "control.sentToday" : "look_again" }] }))
+      .reply(hears(/phong nao/), says("Dạ trong ảnh ghi phòng 2 ạ."));
+    await t.say(CONTROL, BQL, "Vinh ơi lịch này là mấy giờ", { attachments: [{ kind: "photo", refId: "p1" }] });
+    await t.flush();
+    await t.say(CONTROL, BQL, "Vinh ơi hôm nay gửi mấy tin rồi");
+    await t.flush();
+    await t.say(CONTROL, BQL, "Vinh ơi thế lịch đó học phòng nào");
+    await t.flush();
+    expect(t.ai.calls.map((c) => [c.tier, c.input.images?.length ?? 0])).toEqual([["vision", 1], ["writer", 0], ["writer", 0], ["writer", 0], ["writer", 0], ["vision", 1]]);
+    expect(stepsOf(t)).toEqual([{ ai: 0 }, { tool: "control.sentToday", as: "done", ms: 0 }, { ai: 0 }, { tool: "look_again", as: "opened", ms: 0 }, { ai: 0 }]);
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ lịch ghi 20h thứ Ba ạ.", "Hôm nay em chưa gửi tin nào ạ.", "Dạ trong ảnh ghi phòng 2 ạ."]);
+    // The model that sees starts by itself: what the other one had looked up it reads in words, and it has no second look to ask for.
+    const last = t.ai.calls.at(-1)!.input;
+    expect(last.text).toMatch(/LƯU Ý: Em vừa dùng control\.sentToday \(done\)/u);
+    expect(last.text).toContain("(Kèm 1 ảnh để em xem, 1 ảnh đầu họ gửi từ trước.");
+    expect(resultsOf(last)).toEqual([]);
+    expect(last.system).not.toContain("- look_again: ");
+  });
+
+  it("a photo he asked about goes along with their answer", async () => {
+    const t = await start();
+    t.channel.addMedia("p1", "ảnh lịch học");
+    t.ai.reply(hears(/ghi lich nay/), says("Dạ lịch này của lớp nào ạ?")).reply(hears(/lop b1\.1/), says("Dạ lịch lớp B1.1 ghi 20h thứ Ba ạ."));
+    await t.say(CONTROL, BQL, "Vinh ơi đọc giúp cô ghi lịch này", { attachments: [{ kind: "photo", refId: "p1" }] });
+    await t.flush();
+    await t.say(CONTROL, BQL, "lớp B1.1 em nhé");
+    await t.flush();
+    expect(t.ai.calls.map((c) => [c.tier, c.input.images?.length ?? 0])).toEqual([["vision", 1], ["vision", 1]]);
+  });
+
+  it("a photo nobody had an answer to goes along with what they write next", async () => {
+    const t = await start();
+    t.channel.addMedia("p1", "ảnh lịch học");
+    t.ai.failWith(down("AiBudgetError"));
+    await t.say(CONTROL, BQL, "Vinh ơi lịch này là mấy giờ", { attachments: [{ kind: "photo", refId: "p1" }] });
+    await t.flush();
+    t.ai.recover().reply(hears(/tra loi/), says("Dạ lịch ghi 20h thứ Ba ạ."));
+    await t.say(CONTROL, BQL, "Vinh ơi trả lời cô đi");
+    await t.flush();
+    expect(t.ai.calls.at(-1)!.tier).toBe("vision");
+    expect(t.ai.calls.at(-1)!.input.images).toHaveLength(1);
+  });
+
   it("goes on without the photo when nobody can look at it, and says so", async () => {
     const t = await start();
     t.channel.addMedia("p1", "ảnh lịch học");
@@ -1083,7 +1131,7 @@ describe("someone without a role", () => {
       await t.flush();
     }
     expect(t.ai.calls[0]!.input.images).toHaveLength(1);
-    expect(t.ai.calls[1]!.input.images).toHaveLength(2); // both files of the last minutes
+    expect(t.ai.calls[1]!.input.images).toHaveLength(1); // the first one he has answered
   });
 
   it("is quoted on one line as an unverified stranger, at most three times a day", async () => {

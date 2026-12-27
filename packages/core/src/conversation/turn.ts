@@ -8,7 +8,7 @@ import type { Logger } from "../log/logger.js";
 import type { Clock } from "../time/clock.js";
 import { vnParts } from "../time/vn-time.js";
 import { TIMED_OUT, within } from "../time/within.js";
-import { aiTools, askedOf, FIND_ACTION, foundTools, guidesFor, OPEN_SKILL, JUST_LIKE, openSkill, resultsStep, searchTools, skillsOf, STAY_SILENT, THEY_AGREE, toolsFor, type Asked, type SkillSet } from "./agent.js";
+import { aiTools, askedOf, FIND_ACTION, foundTools, guidesFor, LOOK_AGAIN, OPEN_SKILL, JUST_LIKE, openSkill, resultsStep, searchTools, skillsOf, STAY_SILENT, THEY_AGREE, toolsFor, type Asked, type SkillSet } from "./agent.js";
 import { sentencesOf, tidy } from "./checks.js";
 import type { Line } from "./memory.js";
 import { foldVi } from "../time/normalize-vi.js";
@@ -65,6 +65,10 @@ export type TurnInput = {
   attached?: string;
   /** Local files of the photos the message is about. */
   images: string[];
+  /** Opens the photos he has answered already, for a message that is about them again. */
+  lookAgain?: () => Promise<Pick<TurnInput, "images" | "files">>;
+  /** How many of `images`, the first ones, are such photos. */
+  again?: number;
   /** What there is to say about the files the message is about: how much of each he sees, or why he does not open it. */
   files?: string[];
   /** Photos that could not be fetched or looked at. */
@@ -251,7 +255,7 @@ function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes:
     ...(i.taken !== undefined ? [`VIỆC NÀY ĐÃ CÓ PHẦN KHÁC CỦA HỆ THỐNG LO${i.taken.length > 0 ? `, vừa nhắn: ${cut(i.taken.join(" / "), 800)}` : ", sẽ tự trả lời ở đây sau ít phút"}. Đừng làm lại hay nói lại. Chỉ trả lời nếu tin mới còn ý khác chưa ai trả lời; không thì im lặng (stay_silent).`] : []),
     `${NEW_MESSAGE}:\n${[i.text, i.attached ?? ""].filter((x) => x !== "").join(" ")}`,
     ...(i.images.length === 0 ? [] : [sent
-      ? `(Kèm ${i.images.length} ảnh để em xem. Chỗ gạch xóa, không đọc rõ thì nói là không đọc được, đừng đoán.)`
+      ? `(Kèm ${i.images.length} ảnh để em xem${i.again !== undefined ? `, ${i.again} ảnh đầu họ gửi từ trước` : ""}. Chỗ gạch xóa, không đọc rõ thì nói là không đọc được, đừng đoán.)`
       : `(Kèm ${i.images.length} ảnh, em đã xem.)`]),
     ...((i.lostPhotos ?? 0) > 0 ? [`(Có ${i.lostPhotos} ảnh em không mở được: nói thật và nhờ gửi lại.)`] : []),
     ...notes.map((n) => `LƯU Ý: ${n}`),
@@ -375,6 +379,22 @@ export class Conversation {
       if (answer.asked.length > 0) {
         if (round >= TOOL_ROUNDS + (refused ? 1 : 0)) return this.plain(i, results, used);
         const from = results.length;
+        const look = answer.asked.find((a) => a.action === LOOK_AGAIN);
+        const { lookAgain, ...once } = i;
+        if (lookAgain !== undefined && look !== undefined) {
+          const [seen, ms] = await this.timed(lookAgain);
+          i = once;
+          did.push({ tool: LOOK_AGAIN, as: seen.images.length > 0 ? "opened" : "nothing", ms });
+          if (seen.images.length === 0) {
+            steps.push(resultsStep(answer.calls, new Map([[look.id, "Ảnh đó em không mở lại được: nói thật và nhờ gửi lại."]])));
+            continue;
+          }
+          // The model that sees starts by itself; what the other one had looked up it reads in words.
+          i = { ...i, images: [...seen.images, ...i.images], again: seen.images.length };
+          first.push(...(seen.files ?? []), ...results.filter((r) => r.open !== true).map((r) => `Em vừa dùng ${r.action} ${resultText(r)}`));
+          steps.length = 0;
+          continue;
+        }
         const find = answer.asked.filter((a) => a.action === FIND_ACTION || a.action === OPEN_SKILL);
         for (const a of find) {
           const { found, text } = a.action === OPEN_SKILL ? openSkill(i.tools, this.d.skills, a.args.skill) : foundTools(i.tools, a.args.what);
@@ -648,7 +668,7 @@ export class Conversation {
     const sent = i.images.length > 0;
     const input = {
       text: situationOf(turn, this.d.clock.now(), results, first, sent), system: `EM LÀM ĐƯỢC GÌ:\n${i.sheet}`, ...(sent ? { images: i.images } : {}),
-      tools: aiTools(shown, { all: i.tools.length, maySilent: !i.mustAnswer, mayLike: i.audience !== "staff" && i.note === undefined, offered: i.offered !== undefined, skills: i.tools.length > shown.length ? skillsOf(i.tools, this.d.skills) : [] }), steps, ...(mustCall ? { mustCall } : {}),
+      tools: aiTools(shown, { all: i.tools.length, maySilent: !i.mustAnswer, mayLike: i.audience !== "staff" && i.note === undefined, offered: i.offered !== undefined, lookAgain: i.lookAgain !== undefined, skills: i.tools.length > shown.length ? skillsOf(i.tools, this.d.skills) : [] }), steps, ...(mustCall ? { mustCall } : {}),
     };
     // One model from the first step to the last, also when a tool looked at the pages: given what the good one saw in words, the
     // cheap one answered wrongly. Low reasoning keeps chat fast and cheap while picking tools reliably.

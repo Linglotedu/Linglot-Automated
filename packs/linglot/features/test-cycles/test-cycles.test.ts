@@ -146,6 +146,22 @@ describe("test-cycles: the end of the course", () => {
     expect(t.channel.sentLog.filter((l) => l.message.threadId !== CONTROL && /học phí|thu xong/u.test(l.message.text ?? ""))).toEqual([]);
   }, 400_000);
 
+  it("the fees go to the one the management named, alone, from the lesson they said; back to the operations group once that one has left the management", async () => {
+    const { t } = await start(vnDate(2026, 12, 21, 7, 50), { n: 22 });
+    const { settings, directory } = t.bot.services;
+    settings.setOverride(FEATURE, "feesAt", 22, "test", "test", CLASS);
+    settings.setOverride(FEATURE, "feesTo", BQL, "test", "test");
+    settings.setOverride("persona", `titles.${BQL}`, "cô", "test", "test");
+    await at(t, 2026, 12, 22);
+    expect(to(t, CONTROL)).toEqual([]);
+    expect(to(t, BQL)).toEqual(["Cô ơi, lớp B1.9 (tới buổi 22/24 rồi), cô thu học phí đợt tiếp theo giúp em nhé.\nThu xong cô nhắn “B1.9 đã thu xong” để em thôi nhắc ạ."]);
+    directory.revokeRole(BQL, "bql");
+    await at(t, 2026, 12, 27);
+    expect(to(t, BQL)).toHaveLength(1);
+    expect(to(t, CONTROL)).toHaveLength(1);
+    expect(to(t, CONTROL)[0]).toContain("Cô Hà ơi, lớp B1.9");
+  }, 300_000);
+
   it("a new course starts its milestones afresh, and a course of 20 lessons has its own", async () => {
     const { t } = await start(vnDate(2027, 1, 4, 7, 50), { n: 20, length: 20 });
     // 05/01 is session 2 of the new course of 20: nothing is due.
