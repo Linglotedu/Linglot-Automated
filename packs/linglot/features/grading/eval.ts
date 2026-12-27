@@ -43,7 +43,7 @@ export type Truth = z.infer<typeof truthSchema>;
 export type EvalPage = {
   index: number;
   level?: string;
-  /** Items the bot marked right or wrong (where the GV marked right or wrong too), those that matched, and unsure ones. */
+  /** Items the bot marked right or wrong (where the GV marked right or wrong too), those that matched, and those he was not sure of. */
   items: number;
   itemsAgreed: number;
   unsure: number;
@@ -99,10 +99,8 @@ async function evalPage(dir: string, index: number, d: EvalDeps): Promise<EvalPa
     return fail(`AI không đọc được trang / the AI did not read the page (${err instanceof Error ? err.name : "error"})`, truth.level);
   }
   const answers = answersOf(read);
-  // Open questions are read for meaning as in real marking: only a sure answer that is none of the samples.
-  const open = key.items.flatMap((k) =>
-    answers.filter((a) => a.exercise === k.exercise && a.item === k.item && a.confidence >= d.unsureBelow && needsJudge(k, a.answer)).map((a) => ({ a, samples: k.answers })),
-  );
+  // Open questions are read for meaning as in real marking: an answer that is none of the samples.
+  const open = key.items.flatMap((k) => answers.filter((a) => a.exercise === k.exercise && a.item === k.item && needsJudge(k, a.answer)).map((a) => ({ a, samples: k.answers })));
   let said: Awaited<ReturnType<typeof askJudge>> = [];
   if (open.length > 0) {
     try {
@@ -123,7 +121,7 @@ async function evalPage(dir: string, index: number, d: EvalDeps): Promise<EvalPa
     level: truth.level,
     items: counted.length,
     itemsAgreed: counted.filter((g) => gv.get(`${g.exercise}\u0000${g.item}`) === g.verdict).length,
-    unsure: graded.items.filter((g) => g.verdict === "unsure").length,
+    unsure: graded.items.filter((g) => g.doubt === true || g.verdict === "unsure").length,
   };
 }
 

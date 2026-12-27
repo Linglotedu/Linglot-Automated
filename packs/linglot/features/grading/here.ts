@@ -17,13 +17,13 @@ import { recognizeGroup } from "../../src/recognition.js";
 import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
 import { answersOf, answersPageSchema, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, markedAlready, modeOf, readClosely, readWhole, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
 import { maySee, repliedTo } from "./corrections.js";
-import { handsIn, markedData, noteReturned, passedKey, toTeachers } from "./flow.js";
+import { handsIn, markedData, noteReturned, passedKey, takeBackUndelivered, toTeachers } from "./flow.js";
 import { judged, judgeNew } from "./judge.js";
 import { checkWrong } from "./check.js";
 import type { GradingSettings } from "./settings.js";
-import { lacksLine, solvePictures, type SolvedPage } from "./solve.js";
+import { hisAnswer, lacksLine, solvePictures, surest, type SolvedPage } from "./solve.js";
 import { turnedOver, upright } from "./upright.js";
-import { exerciseName, itemsLine, labelOf, nameOf } from "./work.js";
+import { doubtsLine, exerciseName, kindName, labelOf, nameOf, placesLine, workOf } from "./work.js";
 
 /**
  * `grading.here`: a colleague shows a piece of work in a chat and asks to have it marked. It is read, marked with the teachers' key
@@ -255,12 +255,11 @@ function answersText(solved: readonly SolvedPage[], problems: readonly Bi[]): Ac
     solved.flatMap((s) =>
       [...new Set(s.items.map((i) => i.exercise))].map((ex) => {
         const where = `${many ? `${lang === "vi" ? "Trang" : "Page"} ${s.image}, ` : ""}${lang === "vi" ? (many ? "bài" : "Bài") : many ? "exercise" : "Exercise"} ${ex}`;
-        return `${where}: ${s.items.filter((i) => i.exercise === ex).map((i) => `${i.item}. ${i.unsure === true ? "?" : (i.answers[0] ?? "?")}${i.open === true ? (lang === "vi" ? " (gợi ý)" : " (sample)") : ""}`).join("; ")}`;
+        return `${where}: ${s.items.filter((i) => i.exercise === ex).map((i) => `${i.item}. ${hisAnswer(i)[lang]}${i.open === true ? (lang === "vi" ? " (gợi ý)" : " (sample)") : ""}`).join("; ")}`;
       }),
     );
   const lacks = lacksLine(items);
   const notes: Bi[] = [
-    ...(items.some((i) => i.unsure === true) ? [{ vi: "Chỗ dấu ? {{me}} không chắc", en: "I am not sure where there is a ?" }] : []),
     ...(lacks.vi !== "" ? [{ vi: `Ảnh không có ${lacks.vi}`, en: `The pages do not have ${lacks.en}` }] : []),
     ...problems,
   ];
@@ -370,13 +369,11 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
     const from = stored[i];
     const print = from === undefined ? (printed[i] ?? { items: [], title: "" }) : { items: [], title: "" };
     const inPrint = new Set(print.items.map(labelKey));
-    const his = (solved.find((s) => s.image === i + 1)?.items ?? []).filter((x) => !inPrint.has(labelKey(x)));
-    const settled = new Set(his.filter((x) => x.unsure !== true).map(labelKey));
     const wanted = new Set(a.map(labelKey));
-    const fromBook = onBook.filter((x) => x.unsure !== true && wanted.has(labelKey(x)) && !inPrint.has(labelKey(x)) && !settled.has(labelKey(x)));
-    const items = from?.items.filter(begun(i)) ?? [...print.items, ...his.filter((x) => !fromBook.some((b) => labelKey(b) === labelKey(x))), ...fromBook];
+    const his = surest([...(solved.find((s) => s.image === i + 1)?.items ?? []), ...onBook.filter((x) => wanted.has(labelKey(x)) && x.answers.length > 0)]).filter((x) => !inPrint.has(labelKey(x)));
+    const items = from?.items.filter(begun(i)) ?? [...print.items, ...his];
     const has = new Set(items.map(labelKey));
-    // An item he gave no answer for is his to be unsure about, never left out in silence.
+    // An item he gave no answer for is told as not marked, never left out in silence.
     const rest = from ? [] : [...new Map(a.filter((x) => !has.has(labelKey(x))).map((x) => [labelKey(x), x])).values()].map((x): KeyItem => ({ exercise: x.exercise, item: x.item, answers: [], unsure: true }));
     const key: Marked["key"] = from ?? { own: items.length + rest.length > print.items.length, ...(print.items.length > 0 ? { printed: print.title } : {}) };
     return [{ page, n: i + 1, answers: a, items: [...items, ...rest], key, inPrint }];
@@ -391,7 +388,7 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
     return { page: k.page, n: k.n, ...(printed !== undefined ? { printed } : {}), sheet: sheetOf(read[k.n - 1]), items: checked, key: k.key };
   }));
   const all = scoreOf(marked.flatMap((m) => m.items));
-  // Only the answers and not the questions, or nothing he could settle: a page of "?" helps nobody, so it goes nowhere and he says what he needs.
+  // Only the answers and not the questions, or nothing he could settle: a page without a mark helps nobody, so it goes nowhere and he says what he needs.
   const unanswered = keyed.flatMap((k) => k.items.filter((i) => i.lacks === "question"));
   if (unanswered.length > all.graded && book.length === 0 && booksFor(ctx, classId).length > 0) {
     // Told the page already, he does not ask for it again: the work is not from there.
@@ -416,12 +413,12 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
   if (all.graded === 0 && named) {
     const missing = lacksLine(keyed.flatMap((k) => k.items));
     return no(
-      { vi: `${piece.vi} {{me}} xem rồi nhưng chưa chấm được câu nào ạ${missing.vi === "" ? ", {{me}} không chắc đáp án" : `: ảnh không có ${missing.vi}`}.`, en: `I looked at ${piece.en} but could settle none of it${missing.en === "" ? ": I am not sure of the answers" : `: the pictures do not have ${missing.en}`}.` },
+      { vi: `${piece.vi} {{me}} xem rồi nhưng chưa chấm được câu nào ạ${missing.vi === "" ? ", {{me}} không giải được" : `: ảnh không có ${missing.vi}`}.`, en: `I looked at ${piece.en} but could settle none of it${missing.en === "" ? ": I could not solve it" : `: the pictures do not have ${missing.en}`}.` },
       "không chấm được câu nào", missing.vi === "" ? "đáp án" : missing.vi, missing.vi === "" ? { vi: "đáp án", en: "the answers" } : missing,
     );
   }
   // A score says how the whole piece went: with a real part of it still open there is none, or a page half marked would read as a 10.
-  // What the pages do not have (a recording) is said by itself, and is nothing he is unsure of.
+  // What the pages do not have (a recording) is said by itself.
   const lacked = new Set(keyed.flatMap((k) => k.items.filter((i) => i.lacks !== undefined).map((i) => `${k.n}/${labelKey(i)}`)));
   const open = marked.flatMap((m) => m.items.filter((i) => i.verdict === "unsure" && !lacked.has(`${m.n}/${labelKey(i)}`))).length;
   const total = { ...all, open, score: open > Math.max(1, 0.1 * (all.graded + open)) ? undefined : all.score };
@@ -480,7 +477,9 @@ function hereData(marked: readonly Marked[], unsolved: readonly KeyItem[], total
   const more = wrong.length - MAX_WRONG;
   const list = joined([...wrong.slice(0, MAX_WRONG).map(line), ...(more > 0 ? [{ vi: `và ${more} câu nữa`, en: `and ${more} more` }] : [])]);
   const lacking = new Set(unsolved.filter((i) => i.lacks !== undefined).map(labelKey));
-  const unsure = marked.flatMap((m) => m.items.filter((i) => i.verdict === "unsure" && !lacking.has(labelKey(i))));
+  const sheets = marked.map((m) => ({ page: m.printed, photo: m.n, items: m.items }));
+  const unsure = placesLine(sheets.map((s) => ({ ...s, items: s.items.filter((i) => i.verdict === "unsure" && !lacking.has(labelKey(i))) })));
+  const doubts = doubtsLine(sheets);
   const lacks = lacksLine(unsolved);
   const books = [...new Set(marked.flatMap((m) => (m.key.own || m.key.page === undefined ? [] : [m.key.page])))];
   const printed = [...new Set(marked.flatMap((m) => m.key.printed ?? []))];
@@ -500,8 +499,10 @@ function hereData(marked: readonly Marked[], unsolved: readonly KeyItem[], total
     bookTitles: printed.join(", "),
     hasKey: books.length > 0,
     keyPages: books.join(", "),
-    hasUnsure: unsure.length > 0,
-    unsure: itemsLine(unsure),
+    hasDoubts: doubts.vi !== "",
+    doubts,
+    hasUnsure: unsure.vi !== "",
+    unsure,
     hasLacks: lacks.vi !== "",
     lacks,
     hasProblems: problems.length > 0,
@@ -583,6 +584,79 @@ function groupsOf(ctx: Ctx, r: ActionCtx["requester"], student: string | undefin
   return familyGroups(ctx, r.zaloId, student, classId);
 }
 
+type SendArgs = z.infer<typeof sendArgs>;
+type Person = Extract<ActionCtx["requester"], { kind: "person" }>;
+/** One marked piece and the family's group it goes to. `graded`: homework, sent as it stands then; else the `piece` just shown. */
+type Sending = { group: { id: string; name: string }; student: string; graded?: Grading | undefined; piece?: Shown | undefined };
+/** What he asked about, by the command's nonce: the yes sends that piece to that group, whatever was said or handed in since. In memory, like the question. */
+const askedAbout = new WeakMap<object, Map<string, Sending>>();
+const KEEP_ASKED = 50;
+
+/** What they want sent, and where; or why it cannot go. */
+function sendingOf(ctx: Ctx, r: Person, a: SendArgs): Sending | { no: ActionResult } {
+  if (ctx.pack.sendingStopped()) return { no: no({ vi: "Đang dừng gửi nên {{me}} chưa gửi được ạ. {{You}} cho gửi trở lại rồi bảo {{me}} nhé.", en: "Sending is stopped, so I have not sent it. Let me send again, then ask me once more." }, "đang dừng gửi", "cho gửi trở lại (control.resumeSending)") };
+  const kept = askedAbout.get(ctx.pack)?.get(a.nonce);
+  if (kept !== undefined) return mayGo(ctx, a, kept);
+  takeBackUndelivered(ctx);
+  const replied = repliedMarking(ctx, r, a.student);
+  const last = (fits: (p: Shown) => boolean): Shown | undefined => {
+    const all = latelyMarked(ctx).filter(fits);
+    return all.findLast((p) => p.threadId === placeOf(r)) ?? all.findLast((p) => p.by === r.zaloId);
+  };
+  // A piece known to be another child's is never the one meant.
+  const named = a.student;
+  let piece = replied !== undefined ? undefined : named === undefined ? last(() => true) : (last((p) => p.student !== undefined && (isCalled(p.student, named) || isCalled(named, p.student))) ?? last((p) => p.student === undefined));
+  const student = named ?? (replied === undefined ? piece?.student : ctx.pack.students.get(replied.studentId)?.name);
+  if (student === undefined) return { no: no({ vi: "Bài này của bạn nào, lớp nào ạ? {{Me}} gửi vào nhóm riêng của nhà bạn ấy ngay.", en: "Whose work is this, and in which class? I will send it to that family's group at once." }, "chưa biết bài của bạn nào", "tên học viên và lớp") };
+  const groups = groupsOf(ctx, r, student, a.classId ?? replied?.classId ?? (named === undefined ? piece?.classId : undefined));
+  const [group] = groups;
+  if (group === undefined) return { no: no({ vi: `{{Me}} chưa ở trong nhóm riêng nào của nhà ${student} trong lớp {{you}} phụ trách ạ. {{You}} thêm {{me}} vào nhóm đó là {{me}} gửi được ngay.`, en: `I am in no private group of ${student}'s family. Add me to it and I can send this at once.` }, "chưa ở trong nhóm riêng của gia đình này", "thêm Linglot vào nhóm đó") };
+  if (groups.length > 1) return { no: no({ vi: `Có ${groups.length} nhóm hợp với tên ${student}: ${groups.map((g) => `“${g.name}”`).join(", ")}. Nhóm nào ạ?`, en: `${groups.length} groups fit the name ${student}: ${groups.map((g) => `“${g.name}”`).join(", ")}. Which one?` }, "nhiều nhóm hợp với tên này", "tên nhóm hoặc lớp") };
+  const child = ctx.pack.families.childOf(group.id);
+  const marked = child === undefined ? [] : ctx.pack.gradings.ofStudent(child.classId, child.studentId);
+  const homework = replied === undefined ? marked[0] : marked.find((g) => g.id === replied.id);
+  const another = (p: Shown): boolean => {
+    // Two children may have one name.
+    if (p.student !== undefined) return p.gradingId !== undefined && child !== undefined ? !marked.some((g) => g.id === p.gradingId) : p.classId !== undefined && p.classId !== ctx.directory.group(group.id)?.classId;
+    // Nobody said whose it is: this child's homework is meant when it was shown here after it, or waits to be passed on and somebody else had this piece marked.
+    return homework !== undefined && ((homework.sentAt !== undefined && homework.sentAt.getTime() > p.at && ctx.directory.group(r.threadId)?.classId === homework.classId) || (homework.state === "sent" && p.by !== r.zaloId));
+  };
+  if (piece !== undefined && another(piece)) piece = undefined;
+  if (replied?.state === "superseded" || (piece === undefined && replied === undefined && child !== undefined && ctx.pack.gradings.markedAgain(child) !== undefined)) return { no: beingMarkedAgain(student) };
+  const graded = piece === undefined ? homework : marked.find((g) => g.id === piece?.gradingId);
+  return mayGo(ctx, a, { group, student, graded, piece });
+}
+
+/** In these words: he promised to send it to the family by himself later, and would not have. */
+const beingMarkedAgain = (student: string): ActionResult => ({
+  ...no({ vi: `Bài của ${student} {{me}} chưa chấm lại xong nên chưa gửi được ạ. Xong {{me}} gửi vào nhóm giáo viên, lúc đó {{you}} bảo {{me}} gửi nhé.`, en: `${student}'s work is still being marked again, so I have not sent it. It comes to the teachers' group when it is done; tell me to send it then.` }, "đang chấm lại, chưa xong"),
+  final: true,
+});
+
+const nothingAtHand = (student: string): ActionResult => no({ vi: `{{Me}} không còn giữ bài nào đã chấm của ${student} ạ. {{You}} gửi bài vào đây, {{me}} chấm rồi {{you}} bảo {{me}} gửi vào nhóm nhé.`, en: `I have no marked work of ${student} at hand. Send it here, I mark it, and then tell me to send it to the group.` }, "chưa có bài nào đã chấm của bạn này", "ảnh bài");
+
+/** The piece as it stands now, in its newest marking: not one being marked again or marked by hand, nor one the family has. */
+function mayGo(ctx: Ctx, a: SendArgs, s: Sending): Sending | { no: ActionResult } {
+  const then = s.graded === undefined ? undefined : ctx.pack.gradings.get(s.graded.id);
+  const graded = then?.state === "superseded" ? (ctx.pack.gradings.forSubmission(then.submissionId) ?? then) : then;
+  if (graded === undefined && s.piece === undefined) return { no: nothingAtHand(s.student) };
+  if (graded?.state === "superseded") return { no: beingMarkedAgain(s.student) };
+  if (graded?.state === "held") return { no: no({ vi: `Bài này của ${s.student} thầy cô bảo để chấm tay, nên {{me}} không gửi bản {{me}} chấm ạ.`, en: `The teacher marks this work of ${s.student}'s by hand, so I am not sending my marking.` }, "thầy cô giữ bài này để chấm tay") };
+  // A family gets a piece once, however often it is asked about. Homework's own record says so: what was sent may have been taken back since.
+  const given = graded !== undefined ? (graded.state === "returned" ? graded.returnedAt : undefined) : s.piece?.given?.groupId === s.group.id ? s.piece.given.at : undefined;
+  if (given !== undefined && a.again !== true) return { no: no({ vi: `Bài này gửi vào nhóm “${s.group.name}” từ lúc ${dayOf(given)} rồi ạ, {{me}} không gửi lại.`, en: `This work went to the group “${s.group.name}” at ${dayOf(given)} already, so I am not sending it again.` }, "bài này đã ở trong nhóm đó rồi", "họ bảo gửi lại thì mới gửi (again: true)") };
+  return { ...s, graded };
+}
+
+/** What he is about to send, for the person who says yes to it: whose, which piece, its mark, and the group. */
+function sendingQuestion(ctx: Ctx, a: SendArgs, s: Sending): Bi {
+  const { graded, piece } = s;
+  const of = graded !== undefined
+    ? { vi: `bài ${kindName(workOf(ctx, graded).kind).vi} của ${nameOf(ctx, graded.studentId)}${graded.score === undefined ? "" : ` (${formatScore(graded.score, "vi")} điểm)`}`, en: `${nameOf(ctx, graded.studentId)}'s ${kindName(workOf(ctx, graded).kind).en}${graded.score === undefined ? "" : ` (${formatScore(graded.score, "en")} points)`}` }
+    : { vi: `bài {{me}} chấm lúc ${dayOf(new Date(piece?.at ?? ctx.clock.now().getTime()))} của ${s.student}`, en: `the work of ${s.student} I marked at ${dayOf(new Date(piece?.at ?? ctx.clock.now().getTime()))}` };
+  return { vi: `{{Me}} gửi ${a.again === true ? "lại " : ""}${of.vi} vào nhóm riêng “${s.group.name}” nhé?`, en: `Shall I send ${of.en} to the private group “${s.group.name}”${a.again === true ? " again" : ""}?` };
+}
+
 export const sendMarkedAction = staffTool(defineAction({
   id: "grading.sendMarked",
   feature: FEATURE_ID,
@@ -595,10 +669,19 @@ export const sendMarkedAction = staffTool(defineAction({
     { vi: "trả bài này cho An lớp B2.2 giúp chị", en: "give this back to An in B2.2 for me" },
   ],
   reach: "class",
-  // Told in so many words where to send it: nothing is left to ask.
+  // No approval of its own: whoever asks says yes to what goes where (`readBack`), for a family reads it at once.
   noConfirm: true,
   bookkeeping: true,
   onlyWhenTold: true,
+  readBack(a, feature, asker) {
+    const ctx = feature as Ctx;
+    if (asker?.kind !== "person") return undefined;
+    const s = sendingOf(ctx, asker, a);
+    if ("no" in s) return undefined;
+    const all = askedAbout.get(ctx.pack) ?? new Map<string, Sending>();
+    askedAbout.set(ctx.pack, new Map([...all, [a.nonce, s] as const].slice(-KEEP_ASKED)));
+    return sendingQuestion(ctx, a, s);
+  },
   args: sendArgs,
   permission: [...VIEWERS],
   scope: (a) => a.classId,
@@ -609,43 +692,12 @@ export const sendMarkedAction = staffTool(defineAction({
     const ctx = needCtx(actx);
     const r = actx.requester;
     if (r.kind !== "person") return {};
-    if (ctx.pack.sendingStopped()) return no({ vi: "Đang dừng gửi nên {{me}} chưa gửi được ạ. {{You}} cho gửi trở lại rồi bảo {{me}} nhé.", en: "Sending is stopped, so I have not sent it. Let me send again, then ask me once more." }, "đang dừng gửi", "cho gửi trở lại (control.resumeSending)");
-    const replied = repliedMarking(ctx, r, a.student);
-    const last = (fits: (p: Shown) => boolean): Shown | undefined => {
-      const all = latelyMarked(ctx).filter(fits);
-      return all.findLast((p) => p.threadId === placeOf(r)) ?? all.findLast((p) => p.by === r.zaloId);
-    };
-    // A piece known to be another child's is never the one meant.
-    const named = a.student;
-    let piece = replied !== undefined ? undefined : named === undefined ? last(() => true) : (last((p) => p.student !== undefined && (isCalled(p.student, named) || isCalled(named, p.student))) ?? last((p) => p.student === undefined));
-    const student = named ?? (replied === undefined ? piece?.student : ctx.pack.students.get(replied.studentId)?.name);
-    if (student === undefined) return no({ vi: "Bài này của bạn nào, lớp nào ạ? {{Me}} gửi vào nhóm riêng của nhà bạn ấy ngay.", en: "Whose work is this, and in which class? I will send it to that family's group at once." }, "chưa biết bài của bạn nào", "tên học viên và lớp");
-    const groups = groupsOf(ctx, r, student, a.classId ?? replied?.classId ?? (named === undefined ? piece?.classId : undefined));
-    const [group] = groups;
-    if (group === undefined) return no({ vi: `{{Me}} chưa ở trong nhóm riêng nào của nhà ${student} trong lớp {{you}} phụ trách ạ. {{You}} thêm {{me}} vào nhóm đó là {{me}} gửi được ngay.`, en: `I am in no private group of ${student}'s family. Add me to it and I can send this at once.` }, "chưa ở trong nhóm riêng của gia đình này", "thêm Linglot vào nhóm đó");
-    if (groups.length > 1) return no({ vi: `Có ${groups.length} nhóm hợp với tên ${student}: ${groups.map((g) => `“${g.name}”`).join(", ")}. Nhóm nào ạ?`, en: `${groups.length} groups fit the name ${student}: ${groups.map((g) => `“${g.name}”`).join(", ")}. Which one?` }, "nhiều nhóm hợp với tên này", "tên nhóm hoặc lớp");
-    const child = ctx.pack.families.childOf(group.id);
-    const marked = child === undefined ? [] : ctx.pack.gradings.ofStudent(child.classId, child.studentId);
-    const homework = replied === undefined ? marked[0] : marked.find((g) => g.id === replied.id);
-    const another = (p: Shown): boolean => {
-      // Two children may have one name.
-      if (p.student !== undefined) return p.gradingId !== undefined && child !== undefined ? !marked.some((g) => g.id === p.gradingId) : p.classId !== undefined && p.classId !== ctx.directory.group(group.id)?.classId;
-      // Nobody said whose it is: this child's homework is meant when it was shown here after it, or waits to be passed on and somebody else had this piece marked.
-      return homework !== undefined && ((homework.sentAt !== undefined && homework.sentAt.getTime() > p.at && ctx.directory.group(r.threadId)?.classId === homework.classId) || (homework.state === "sent" && p.by !== r.zaloId));
-    };
-    if (piece !== undefined && another(piece)) piece = undefined;
-    if (replied?.state === "superseded" || (piece === undefined && replied === undefined && child !== undefined && ctx.pack.gradings.markedAgain(child) !== undefined)) {
-      // In these words: he promised to send it to the family by himself later, and would not have.
-      return { ...no({ vi: `Bài của ${student} {{me}} chưa chấm lại xong nên chưa gửi được ạ. Xong {{me}} gửi vào nhóm giáo viên, lúc đó {{you}} bảo {{me}} gửi nhé.`, en: `${student}'s work is still being marked again, so I have not sent it. It comes to the teachers' group when it is done; tell me to send it then.` }, "đang chấm lại, chưa xong"), final: true };
-    }
-    const graded = piece === undefined ? homework : marked.find((g) => g.id === piece?.gradingId);
-    if (graded?.state === "held") return no({ vi: `Bài này của ${student} thầy cô bảo để chấm tay, nên {{me}} không gửi bản {{me}} chấm ạ.`, en: `The teacher marks this work of ${student}'s by hand, so I am not sending my marking.` }, "thầy cô giữ bài này để chấm tay");
-    // A family gets a piece once, however often it is asked about.
-    const given = graded?.state === "returned" ? graded.returnedAt : piece?.given?.groupId === group.id ? piece.given.at : undefined;
-    if (given !== undefined && a.again !== true) return no({ vi: `Bài này gửi vào nhóm “${group.name}” từ lúc ${dayOf(given)} rồi ạ, {{me}} không gửi lại.`, en: `This work went to the group “${group.name}” at ${dayOf(given)} already, so I am not sending it again.` }, "bài này đã ở trong nhóm đó rồi", "họ bảo gửi lại thì mới gửi (again: true)");
+    const s = sendingOf(ctx, r, a);
+    if ("no" in s) return s.no;
+    const { group, student, graded, piece } = s;
     // Homework goes as it stands now: a teacher may have corrected it since it was shown here.
     const { images, forFamily } = graded !== undefined ? await markedBefore(ctx, graded) : (piece ?? {});
-    if (images === undefined || forFamily === undefined) return no({ vi: `{{Me}} không còn giữ bài nào đã chấm của ${student} ạ. {{You}} gửi bài vào đây, {{me}} chấm rồi {{you}} bảo {{me}} gửi vào nhóm nhé.`, en: `I have no marked work of ${student} at hand. Send it here, I mark it, and then tell me to send it to the group.` }, "chưa có bài nào đã chấm của bạn này", "ảnh bài");
+    if (images === undefined || forFamily === undefined) return nothingAtHand(student);
     const sent = ctx.send({ threadId: group.id, threadKind: "group", ...biText(forFamily.text), images }, { idempotencyKey: passedKey(graded?.id, a.nonce), asked: true, reader: { audience: "student" } });
     if (sent.dropped) {
       const why = sent.refused === undefined ? { vi: "phần chấm bài đang tắt", en: "marking is switched off" } : REFUSAL_TEXT[sent.refused];

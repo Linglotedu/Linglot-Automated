@@ -59,8 +59,8 @@ export class SolvedKeys {
   }
 
   /**
-   * A teacher corrected an item: a new version (the old one stays for the work marked with it) and `solved.changed`. Undefined when the
-   * page has no solved key, or nothing changes.
+   * A teacher corrected an item, or confirmed an answer he was not sure of: a new version (the old one stays for the work marked with it)
+   * and `solved.changed`. Undefined when the page has no solved key, or nothing changes. An answer called wrong settles no other one.
    */
   fix(bookId: string, page: number, change: SolvedChange, by: string): SolvedKey | undefined {
     const key = this.forPage(bookId, page);
@@ -73,8 +73,10 @@ export class SolvedKeys {
         return label(i) !== at || left.length === i.answers.length ? i : { ...i, answers: left, ...(left.length === 0 ? { unsure: true } : {}) };
       });
     } else items = applyChange(key.items, change);
-    if (JSON.stringify(items) === JSON.stringify(key.items)) return undefined;
-    const next = this.put(bookId, page, items.map((i) => (label(i) === at ? settledItem(i, by) : i)), key.cut);
+    const confirms = change.kind !== "reject" && key.items.some((i) => label(i) === at && i.unsure === true);
+    if (JSON.stringify(items) === JSON.stringify(key.items) && !confirms) return undefined;
+    const settled = (i: KeyItem): KeyItem => (change.kind === "reject" ? { ...i, fixedBy: by } : settledItem(i, by));
+    const next = this.put(bookId, page, items.map((i) => (label(i) === at ? settled(i) : i)), key.cut);
     this.o.emit("solved.changed", { keyId: next.id, bookId, page });
     return next;
   }

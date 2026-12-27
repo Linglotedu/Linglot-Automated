@@ -25,7 +25,8 @@ export function around(items: readonly { box?: Box }[]): Box | undefined {
  * Looks once more at every answer about to be marked wrong by a solution of Vinh's own, in ONE batched vision call per page
  * instead of one call per exercise. When only one exercise is involved it enlarges that exercise; otherwise it sends the page
  * once with any companion pages. A teacher's own key, and what a book prints, is never questioned (`own` picks what is his).
- * What this look does not settle becomes unsure, never wrong on a guess.
+ * What it settles is no doubt any more. Where it sees no clear mistake the answer counts as right, and as wrong where it says nothing; both
+ * are doubts.
  */
 export async function checkWrong(ctx: Ctx, page: Page, items: readonly Graded[], piece: readonly Page[], own: (i: Graded) => boolean = () => true): Promise<Graded[]> {
   const doubtful = items.filter((i) => i.verdict === "wrong" && i.answer.trim() !== "" && i.by === undefined && own(i));
@@ -60,9 +61,11 @@ export async function checkWrong(ctx: Ctx, page: Page, items: readonly Graded[],
   return items.map((i): Graded => {
     if (!asked.has(labelKey(i)) || i.verdict !== "wrong") return i;
     const g = said.get(labelKey(i));
-    if (g === undefined) return { ...i, verdict: "unsure" };
-    const answer = g.student.trim() !== "" ? g.student.trim() : i.answer;
-    if (g.verdict === "wrong") return { ...i, answer, ...(g.right.trim() !== "" ? { key: g.right.trim() } : {}) };
-    return { ...i, answer, verdict: g.verdict, ...(g.verdict === "right" ? { key: answer } : {}) };
+    if (g === undefined) return { ...i, doubt: true };
+    const seen: Graded = { ...i, answer: g.student.trim() !== "" ? g.student.trim() : i.answer };
+    if (g.verdict === "unsure") return { ...seen, verdict: "right", doubt: true };
+    delete seen.doubt;
+    if (g.verdict === "right") return { ...seen, verdict: "right", key: seen.answer };
+    return { ...seen, ...(g.right.trim() !== "" ? { key: g.right.trim() } : {}) };
   });
 }

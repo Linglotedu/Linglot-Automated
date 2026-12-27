@@ -77,16 +77,32 @@ describe("scoreItems", () => {
     expect(scoreItems(keyOf(9), answers, strict).score).toBe(7.8);
   });
 
-  it("never lets an unsure item lower the score", () => {
+  it("decides and counts what was read without certainty too, and says that it is in doubt", () => {
     const sure = Array.from({ length: 9 }, (_, i) => read(i + 1, `word${i + 1}`));
-    const withUnsure = scoreItems(keyOf(10), [...sure, read(10, "w0rd10", 0.3)], strict);
-    expect(withUnsure.score).toBe(10);
-    expect(withUnsure.items[9]).toMatchObject({ verdict: "unsure", answer: "w0rd10", guess: "wrong" });
-    // Not read at all: unsure too, never wrong.
-    const missing = scoreItems(keyOf(10), sure, strict);
-    expect(missing.score).toBe(10);
-    expect(missing.items[9]).toMatchObject({ verdict: "unsure", answer: "" });
-    expect(missing.items[9]?.guess).toBeUndefined();
+    const last = (o: ExtractedAnswer[]) => scoreItems(keyOf(10), [...sure, ...o], strict);
+    expect(last([read(10, "w0rd10", 0.3)])).toMatchObject({ score: 9, graded: 10 });
+    expect(last([read(10, "w0rd10", 0.3)]).items[9]).toMatchObject({ verdict: "wrong", answer: "w0rd10", doubt: true, unclear: true });
+    expect(last([read(10, "word10", 0.3)]).items[9]).toMatchObject({ verdict: "right", doubt: true });
+    // Not seen in an exercise that was begun: a gap.
+    expect(last([])).toMatchObject({ score: 9, graded: 10 });
+    expect(last([]).items[9]).toMatchObject({ verdict: "wrong", answer: "", doubt: true });
+    expect(last([]).items.filter((i) => i.doubt === true)).toHaveLength(1);
+  });
+
+  it("leaves out only what there is nothing to decide by: an exercise nothing was seen of, and an answer he does not know himself", () => {
+    const key = keyOf(1, [{ exercise: "2", item: "1", answers: ["x"] }, { exercise: "3", item: "1", answers: [], unsure: true }, { exercise: "3", item: "2", answers: [], unsure: true }]);
+    const seen = [read(1, "word1"), { exercise: "3", item: "1", answer: "game", confidence: 0.95 }, { exercise: "3", item: "2", answer: "", confidence: 0.95 }];
+    const r = scoreItems(key, seen, strict);
+    expect(r.items.map((i) => i.verdict)).toEqual(["right", "unsure", "unsure", "wrong"]);
+    expect(r.items.some((i) => i.doubt === true)).toBe(false);
+    // Another photo of the page shows that exercise 2 was begun.
+    expect(scoreItems(key, seen, { ...strict, begun: new Set(["2"]) }).items[1]).toMatchObject({ verdict: "wrong", doubt: true });
+  });
+
+  it("marks by an answer of his own he is not sure of, in doubt either way; a gap is a gap", () => {
+    const key = { items: ["1", "2", "3"].map((item): KeyItem => ({ exercise: "1", item, answers: ["went"], unsure: true })) };
+    const r = scoreItems(key, [read(1, "went"), read(2, "goed"), read(3, "")], strict);
+    expect(r.items.map((i) => [i.verdict, i.doubt])).toEqual([["right", true], ["wrong", true], ["wrong", undefined]]);
   });
 
   it("marks a blank read with confidence wrong, leaves excluded items out and ignores items not in the key", () => {
@@ -97,23 +113,24 @@ describe("scoreItems", () => {
     expect(r.score).toBe(6.7);
   });
 
-  it("takes an open item's verdict from the judge when the answer is none of the samples, and leaves it unsure without one", () => {
+  it("takes an open item's verdict from the judge when the answer is none of the samples; one with no clear mistake is right, in doubt", () => {
     const key: { items: KeyItem[] } = { items: ["1", "2", "3", "4"].map((item) => ({ exercise: "5", item, answers: ["I like it."], open: true })) };
     const ans = (item: string, answer: string): ExtractedAnswer => ({ exercise: "5", item, answer, confidence: 0.95 });
     const r = scoreItems(key, [ans("1", "I like it"), ans("2", "I love this game."), ans("3", "I liking game"), ans("4", "Maybe so")], {
       ...strict,
       judge: (i) => (i.answer === "I love this game." ? "right" : i.answer === "I liking game" ? "wrong" : undefined),
     });
-    expect(r.items.map((i) => i.verdict)).toEqual(["right", "right", "wrong", "unsure"]);
-    // The number is counted here: 2 of 3.
-    expect(r.score).toBe(6.7);
+    expect(r.items.map((i) => i.verdict)).toEqual(["right", "right", "wrong", "right"]);
+    expect(r.items.map((i) => i.doubt)).toEqual([undefined, undefined, undefined, true]);
+    // The number is counted here: 3 of 4.
+    expect(r.score).toBe(7.5);
   });
 
-  it("keeps the second reading of unclear writing, and asks the student only when one of the two is right", () => {
+  it("of two readings of unclear writing takes the one that is right, in doubt; of two mistakes it does not matter which", () => {
     const [ask, no] = scoreItems(keyOf(2), [{ ...read(1, "ward1", 0.5), other: "word1" }, { ...read(2, "nenxpaper", 0.5), other: "nenspaper" }], strict).items;
-    expect(ask).toMatchObject({ verdict: "unsure", unclear: true, answer: "ward1", other: "word1" });
-    expect(no).toMatchObject({ verdict: "unsure", answer: "nenxpaper", other: "nenspaper" });
-    expect(no?.unclear).toBeUndefined();
+    expect(ask).toMatchObject({ verdict: "right", doubt: true, unclear: true, answer: "word1", other: "ward1" });
+    expect(no).toMatchObject({ verdict: "wrong", answer: "nenxpaper", other: "nenspaper" });
+    expect([no?.unclear, no?.doubt]).toEqual([undefined, undefined]);
   });
 
   it("matches labels written differently and keeps the box and the key's first answer", () => {

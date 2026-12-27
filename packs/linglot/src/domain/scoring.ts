@@ -15,7 +15,7 @@ export type KeyItem = {
   note?: string;
   excluded?: boolean;
   open?: boolean;
-  /** Only in a key Vinh solved himself: he is not sure of the answer, so the item is the teacher's to decide. */
+  /** Only in a key Vinh solved himself: he is not sure of the answer (marked with it all the same, and the teachers are told), or has none. */
   unsure?: boolean;
   /** Only in such a key: the teacher who corrected the item. */
   fixedBy?: string;
@@ -55,10 +55,11 @@ export type ExtractedAnswer = { exercise: string; item: string; answer: string; 
 export type Verdict = "right" | "wrong" | "unsure" | "excluded";
 
 /**
- * One graded item. `key` is the answer shown beside a wrong item (the key's first answer, or the GV's). For an unsure item
- * with a reading, `guess` is what that reading would score. `by` names the teacher who decided the item and `bot` keeps the
- * bot's own verdict; both absent while the verdict is the bot's. `unclear`: the writing could not be read surely and the student can
- * tell, `other`: the second reading; `said`: the answer is what the student told Vinh when asked.
+ * One graded item. `key` is the answer shown beside a wrong item (the key's first answer, or the GV's). `doubt`: he decided it
+ * without being sure; it counts like any other, and only the teachers are told (BS-7). `unsure` is what he has nothing to decide by, and
+ * is not counted. `by` names the teacher who decided the item and `bot` keeps the bot's own verdict; both absent while the verdict is the
+ * bot's. `unclear`: the writing could not be read surely and the student can tell, `other`: the second reading; `said`: the answer is
+ * what the student told Vinh when asked.
  */
 export type Graded = {
   exercise: string;
@@ -68,7 +69,7 @@ export type Graded = {
   box?: Box;
   key?: string;
   confidence?: number;
-  guess?: "right" | "wrong";
+  doubt?: boolean;
   by?: string;
   bot?: Verdict;
   unclear?: boolean;
@@ -76,7 +77,7 @@ export type Graded = {
   said?: boolean;
 };
 
-/** Confidence below this makes an item unsure (the setting `grading.unsureBelow` replaces it). */
+/** A reading below this confidence is a doubt (the setting `grading.unsureBelow` replaces it). */
 const UNSURE_BELOW = 0.8;
 
 /** A score rounded to 0.1, halves up (8.64 → 8.6, 7.78 → 7.8, 8.25 → 8.3). */
@@ -212,17 +213,22 @@ export function scoreOf(items: readonly Graded[]): { score: number | undefined; 
 /** One question of a page, whichever way its exercise and number were written. */
 export const labelKey = (x: { exercise: string; item: string }): string => `${normalizeLabel(x.exercise)}\u0000${normalizeLabel(x.item)}`;
 
+/** The exercises something is written in. */
+export const exercisesBegun = (answers: readonly ExtractedAnswer[]): Set<string> => new Set(answers.filter((a) => normalizeAnswer(a.answer) !== "").map((a) => normalizeLabel(a.exercise)));
+
 /**
- * Grades one page's answers against its key, in code (a model never scores). Each key item gets one verdict: excluded in
- * the key → `excluded`; an answer to an item Vinh could not solve surely → `unsure`; not read at all, or read with confidence below `unsureBelow` → `unsure` (never wrong); a blank
- * read with confidence → `wrong`; else right or wrong by `matchesKey`. Answers for items not in the key are ignored. An
- * open item whose answer is none of the samples takes the verdict `judge` gives (a model's reading of meaning and grammar,
- * made beforehand), `unsure` without one; the score is counted here either way.
+ * Grades one page's answers against its key, in code (a model never scores). Every answer is decided, right or wrong by `matchesKey`, a
+ * blank wrong; an open item whose answer is none of the samples takes the verdict `judge` gives (a model's reading of meaning and grammar,
+ * made beforehand). What he is not sure of is decided the likelier way and marked `doubt`: of two readings the one that is the right
+ * answer (a student rarely writes the key by chance, a reader easily drops a word); an answer in which the judge saw no clear mistake is
+ * right; an item not seen in an exercise that was begun is a gap; and what his own unsure answer says. `unsure`, and not counted, is
+ * only what there is nothing to decide by: no answer known, or an exercise of which nothing was seen (`begun`: the exercises something is
+ * written in, when another photo shows a part of them). Answers for items not in the key are ignored.
  */
 export function scoreItems(
   key: Pick<AnswerKey, "items">,
   answers: readonly ExtractedAnswer[],
-  o: { strictSpelling: boolean; unsureBelow?: number; judge?: (i: { exercise: string; item: string; answer: string }) => "right" | "wrong" | undefined },
+  o: { strictSpelling: boolean; unsureBelow?: number; judge?: (i: { exercise: string; item: string; answer: string }) => "right" | "wrong" | undefined; begun?: ReadonlySet<string> },
 ): { items: Graded[]; score: number | undefined; right: number; graded: number } {
   const unsureBelow = o.unsureBelow ?? UNSURE_BELOW;
   const read = new Map<string, ExtractedAnswer>();
@@ -235,6 +241,7 @@ export function scoreItems(
   // In an exercise of boxes to tick an empty box is an answer, not a gap left open.
   const ticking = new Set(answers.filter((a) => a.answer.trim() !== "" && TICKED.test(a.answer.trim()) && !/^(?:x|yes)$/iu.test(a.answer.trim())).map((a) => normalizeLabel(a.exercise)));
   const notBoxes = new Set(key.items.filter((k) => !k.answers.some((x) => x === TICK || x === NOT_TICKED)).map((k) => normalizeLabel(k.exercise)));
+  const begun = o.begun ?? exercisesBegun(answers);
   const items = key.items.map((ki): Graded => {
     const a = read.get(labelKey(ki));
     const g: Graded = { exercise: ki.exercise, item: ki.item, answer: a?.answer ?? "", verdict: "unsure" };
@@ -242,19 +249,30 @@ export function scoreItems(
     if (a?.box !== undefined) g.box = a.box;
     if (a !== undefined) g.confidence = a.confidence;
     if (a?.said === true) g.said = true;
+    if (ki.excluded === true) return { ...g, verdict: "excluded" };
     const right = (s: string): boolean => matchesKey(s, ki.answers, { ...o, boxes: !notBoxes.has(normalizeLabel(ki.exercise)) });
-    const match = a !== undefined && right(a.answer);
-    if (ki.excluded === true) g.verdict = "excluded";
-    else if (a === undefined) g.verdict = "unsure";
-    else if (ki.unsure === true && (normalizeAnswer(a.answer) !== "" || ticking.has(normalizeLabel(ki.exercise)))) g.verdict = "unsure";
-    else if (a.confidence < unsureBelow) {
-      g.verdict = "unsure";
-      if (a.other !== undefined && normalizeAnswer(a.other) !== normalizeAnswer(a.answer)) g.other = a.other;
-      // Of two readings one has to be the right answer: asked which of two mistakes they made, a student cannot settle anything.
-      if (g.other === undefined || match || right(g.other)) g.unclear = true;
-      if (normalizeAnswer(a.answer) !== "" && ki.open !== true) g.guess = match ? "right" : "wrong";
-    } else if (!match && needsJudge(ki, a.answer)) g.verdict = o.judge?.({ exercise: ki.exercise, item: ki.item, answer: a.answer }) ?? "unsure";
-    else g.verdict = match ? "right" : "wrong";
+    if (a === undefined) return begun.has(normalizeLabel(ki.exercise)) ? { ...g, verdict: right("") ? "right" : "wrong", doubt: true } : g;
+    // Without an answer of his own he can only tell a gap.
+    const answered = normalizeAnswer(a.answer) !== "" || ticking.has(normalizeLabel(ki.exercise));
+    if (ki.unsure === true && ki.answers.length === 0 && answered) return g;
+    let doubt = ki.unsure === true && answered;
+    if (a.confidence < unsureBelow) {
+      const other = a.other !== undefined && normalizeAnswer(a.other) !== normalizeAnswer(a.answer) ? a.other : undefined;
+      const turned = other !== undefined && !right(a.answer) && right(other);
+      if (turned) g.answer = other;
+      if (other !== undefined) g.other = turned ? a.answer : other;
+      // Of two mistakes it does not matter which one it is, nor could the student settle anything by saying so.
+      const matters = other === undefined || right(g.answer);
+      if (matters) g.unclear = true;
+      doubt ||= matters || needsJudge(ki, g.answer);
+    }
+    if (right(g.answer)) g.verdict = "right";
+    else if (needsJudge(ki, g.answer)) {
+      const said = o.judge?.({ exercise: ki.exercise, item: ki.item, answer: g.answer });
+      g.verdict = said ?? "right";
+      doubt ||= said === undefined;
+    } else g.verdict = "wrong";
+    if (doubt) g.doubt = true;
     return g;
   });
   return { items, ...scoreOf(items) };

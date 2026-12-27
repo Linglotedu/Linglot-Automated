@@ -63,10 +63,11 @@ export type ActionDef<A> = {
   describeEn?: (a: A, view: ActionView) => string;
   /**
    * The question put to the person before it runs, when only the tool knows what it will do (how many groups will get
-   * messages). It is asked word for word, also when the command was typed out exactly, and it is the approval's text.
-   * Undefined: there is nothing to do, so nothing to ask; the action then runs at once and says so.
+   * messages, which piece of work goes to whom). It is asked word for word, also when the command was typed out exactly, and it is
+   * the approval's text. What one message asks of the tool for several is one question, and one yes.
+   * Undefined: there is nothing to do, so nothing to ask; the action then runs at once and says so. `asker`: who wants it, and where they wrote.
    */
-  readBack?: (a: A, feature?: unknown) => Bi | undefined;
+  readBack?: (a: A, feature?: unknown, asker?: Requester) => Bi | undefined;
   /** Reads what the question of `readBack` rests on, just before it is put together. It changes nothing people see; when it fails, the question is asked with what is known. */
   prepare?: (a: A, feature?: unknown) => Promise<void>;
   /**
@@ -133,8 +134,9 @@ export type ActionDef<A> = {
   /**
    * It stays inside and is undone by saying so: Vinh's own notes and questions, and what a colleague tells him to record (a
    * timetable, a mark, who teaches). In a conversation it runs at once, with no read-back, and the answer says what was done.
-   * Never for what sends something to a class's main group, a family or another person (but for work he was told to send to its
-   * family, `grading.sendMarked`), or destroys what cannot be brought back. Must be `noConfirm` and open no approval of its own.
+   * Never for what sends something to a class's main group, a family or another person (but for marked work on its way to its
+   * family, `grading.sendMarked`, which has a question of its own, `readBack`), or destroys what cannot be brought back. Must be
+   * `noConfirm` and open no approval of its own.
    */
   bookkeeping?: boolean;
   /** Bookkeeping that is asked back once in a conversation all the same (who may see and do things). */

@@ -15,6 +15,11 @@
   "own": true,
   "hasKey": false,
   "keyPages": "",
+  "hasDoubts": true,
+  "doubts": {
+    "vi": "bài 2 câu 3, 5 (tạm tính đúng)",
+    "en": "exercise 2 item 3, 5 (counted right for now)"
+  },
   "hasUnsure": true,
   "unsure": {
     "vi": "bài 2 câu 1",

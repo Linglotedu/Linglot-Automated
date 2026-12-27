@@ -245,8 +245,9 @@ export class GradingStore {
 
   /**
    * A GV's correction: an item's verdict (recorded as a disagreement when it differs from the bot's, removed when set back),
-   * a score of their own (recorded too), or the comment. Emits `grading.corrected`; a correction that changes nothing
-   * returns the grading as it is. A superseded grading cannot be corrected.
+   * a score of their own (recorded too), or the comment. What they say of an item he was not sure of settles it, also when it is
+   * what he counted. Emits `grading.corrected`; a correction that changes nothing returns the grading as it is. A superseded
+   * grading cannot be corrected.
    */
   correct(gradingId: string, c: Correction, by: string): Grading {
     const g = this.mustGet(gradingId);
@@ -270,11 +271,12 @@ export class GradingStore {
       const page = g.pages[pageIndex] as GradedPage;
       const cur = page.items[itemIndex] as Graded;
       const key = c.key?.trim();
-      if (cur.verdict === c.verdict && (key === undefined || key === "" || key === cur.key)) return false;
+      if (cur.verdict === c.verdict && cur.doubt !== true && (key === undefined || key === "" || key === cur.key)) return false;
       const bot = cur.bot ?? cur.verdict;
       const next: Graded = { ...cur, verdict: c.verdict, by, bot };
       if (key !== undefined && key !== "") next.key = key;
-      delete next.guess;
+      delete next.doubt;
+      delete next.unclear;
       const pages = g.pages.map((p, pi) => (pi !== pageIndex ? p : { ...p, items: p.items.map((it, ii) => (ii === itemIndex ? next : it)) }));
       const score = g.scoreOverride ?? scoreOf(itemsOf(pages)).score;
       this.db.prepare("UPDATE p_linglot_gradings SET pages_json = ?, score = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(pages), score ?? null, at, gradingId);
@@ -306,12 +308,11 @@ export class GradingStore {
 
   /**
    * Drops a grading so the work is marked again (the student answered or sent a new photo, a teacher asks for it): it is
-   * superseded and the next grading of its submission is a new draft. Work already returned is kept; a superseded one changes nothing.
+   * superseded and the next grading of its submission is a new draft. A superseded one changes nothing.
    */
   discard(gradingId: string): Grading {
     const g = this.mustGet(gradingId);
     if (g.state === "superseded") return g;
-    if (g.state === "returned") throw new RangeError(`Grading ${gradingId} is returned; it cannot be graded again`);
     this.db.prepare("UPDATE p_linglot_gradings SET state = 'superseded', updated_at = ? WHERE id = ?").run(this.clock.now().toISOString(), gradingId);
     return this.mustGet(gradingId);
   }

@@ -290,3 +290,9 @@ Các dịp lễ, Tết trung tâm nghỉ thì những ngày đó Vinh không nh�
 **BS-6. Lời nhắc sáng Chủ nhật** (thêm ngày 27/12/2026, theo yêu cầu của cô Hà)
 
 Thay cho lời trong BS-4: "Em khẩn trương hoàn thành các BT đang thiếu: … Hạn chấm bài 20h tối nay, sau giờ này GV không chấm nữa, mong em nạp đúng hạn để được chấm!"
+
+**BS-7. Chấm Workbook không để dấu hỏi** (thêm ngày 27/12/2026, theo yêu cầu của Trí)
+
+Vinh tự quyết đúng hay sai từng câu và tính điểm, không ghi dấu ? trong ảnh. Câu nào chưa chắc thì chỉ nói trong tin gửi giáo viên. Bảo chấm lại thì Vinh chấm lại rồi gửi vào nhóm giáo viên, kể cả bài đã trả hay đã thu hồi. Bài đã chấm chỉ gửi cho gia đình khi thầy cô đồng ý câu Vinh hỏi lại.
+
+Chỗ nào BS-7 khác BS-1 (hỏi học viên câu đọc không ra, để dấu ? cho thầy cô) thì theo BS-7.

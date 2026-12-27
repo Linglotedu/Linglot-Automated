@@ -6,8 +6,8 @@ import type { SolvedKey } from "../../src/domain/solved-keys.js";
 import { FEATURE_ID, labelKey, type Ctx } from "./engine.js";
 
 /**
- * Solving an exercise nobody has the key of (`exercise-solve.v1.md`). The model only gives answers and says which it is sure of; an
- * unsure one, or one the page lacks something for, becomes an item that is always left to the teacher. Scores are counted in code.
+ * Solving an exercise nobody has the key of (`exercise-solve.v1.md`). The model only gives answers and says which it is sure of. One he is
+ * not sure of is marked with all the same, as a doubt; one the page lacks something for has no answer. Scores are counted in code.
  */
 const SOLVE_PROMPT = "exercise-solve";
 /** A whole page of answers is longer, and takes longer, than an ordinary call. */
@@ -66,11 +66,12 @@ function itemsOf(exercises: z.infer<typeof solvedSchema>["pages"][number]["exerc
       const [exercise, item] = [normalizeLabel(ex.exercise), normalizeLabel(it.item)];
       const label = `${exercise}\u0000${item}`;
       if (exercise === "" || item === "" || out.has(label)) continue;
-      const answers = [...new Set(it.answers.map((a) => a.normalize("NFC").trim()).filter((a) => a !== ""))];
+      // “?” is how he writes that he has none.
+      const answers = [...new Set(it.answers.map((a) => a.normalize("NFC").trim()).filter((a) => !/^[?？\s]*$/u.test(a)))];
       out.set(
         label,
-        it.sure && it.lacks == null && answers.length > 0
-          ? { exercise, item, answers, ...(it.open === true ? { open: true } : {}) }
+        it.lacks == null && answers.length > 0
+          ? { exercise, item, answers, ...(it.open === true ? { open: true } : {}), ...(it.sure ? {} : { unsure: true }) }
           : { exercise, item, answers: [], unsure: true, ...(it.lacks != null ? { lacks: it.lacks } : {}) },
       );
     }
@@ -78,17 +79,35 @@ function itemsOf(exercises: z.infer<typeof solvedSchema>["pages"][number]["exerc
   return [...out.values()];
 }
 
+/** One answer to each item, the surest: one he is sure of before one he is not, any before none, the first of equals. */
+export function surest(items: readonly KeyItem[]): KeyItem[] {
+  const rank = (i: KeyItem): number => (i.answers.length === 0 ? 0 : i.unsure === true ? 1 : 2);
+  const out = new Map<string, KeyItem>();
+  for (const i of items) {
+    const had = out.get(labelKey(i));
+    if (had === undefined || rank(i) > rank(had)) out.set(labelKey(i), i);
+  }
+  return [...out.values()];
+}
+
+/** An answer of his as the teachers read it, with a word when he is not sure of it or has none. */
+export const hisAnswer = (i: KeyItem): Bi => {
+  const [answer] = i.answers;
+  if (answer === undefined) return { vi: "(chưa giải được)", en: "(not solved)" };
+  return i.unsure === true ? { vi: `${answer} (chưa chắc)`, en: `${answer} (not sure)` } : { vi: answer, en: answer };
+};
+
 /** The keys Vinh solved himself that this work was marked with, by page. */
 export const solvedKeysOf = (ctx: Ctx, g: Pick<Grading, "keyVersions">): SolvedKey[] => g.keyVersions.flatMap((v) => ctx.pack.solved.get(v) ?? []).sort((a, b) => a.page - b.page);
 
 /** Those whose answers the class's teachers have not been shown yet. */
 export const untoldKeys = (ctx: Ctx, g: Pick<Grading, "keyVersions" | "classId">): SolvedKey[] => solvedKeysOf(ctx, g).filter((k) => !ctx.pack.solved.wasTold(g.classId, k.bookId, k.page));
 
-/** "bài 1: 1 B, 2 A, 3 went; bài 2: 1 ?": his answers in short, for the teachers to look over. */
+/** "bài 1: 1 B, 2 A, 3 went (chưa chắc)": his answers in short, for the teachers to look over. */
 export function answersLine(keys: readonly SolvedKey[]): Bi {
   const one = (k: SolvedKey, lang: "vi" | "en"): string =>
     [...new Set(k.items.map((i) => i.exercise))]
-      .map((ex) => `${lang === "vi" ? "bài" : "exercise"} ${ex}: ${k.items.filter((i) => i.exercise === ex && i.excluded !== true).map((i) => `${i.item} ${i.unsure === true ? "?" : (i.answers[0] ?? "?").slice(0, 60)}`).join(", ")}`)
+      .map((ex) => `${lang === "vi" ? "bài" : "exercise"} ${ex}: ${k.items.filter((i) => i.exercise === ex && i.excluded !== true).map((i) => `${i.item} ${hisAnswer({ ...i, answers: i.answers.map((a) => a.slice(0, 60)) })[lang]}`).join(", ")}`)
       .join("; ");
   const all = (lang: "vi" | "en"): string => keys.map((k) => `${keys.length > 1 ? `${lang === "vi" ? "trang" : "page"} ${k.page} ` : ""}${one(k, lang)}`).join("; ");
   return { vi: all("vi"), en: all("en") };
@@ -108,8 +127,10 @@ export function learnFrom(ctx: Ctx, g: Grading, op: { page?: number | undefined;
   const at = { exercise: op.exercise, item: op.item };
   const given = op.key?.trim() ?? "";
   if (given !== "") return ctx.pack.solved.fix(key.bookId, key.page, { kind: "answers", ...at, answers: [given, ...(op.verdict === "right" && answer !== "" && answer !== given ? [answer] : [])] }, by) !== undefined;
-  if (answer === "" || was.verdict === op.verdict) return false;
-  if (op.verdict === "right") return ctx.pack.solved.fix(key.bookId, key.page, { kind: "variant", ...at, answer }, by) !== undefined;
+  if (answer === "" || (was.verdict === op.verdict && was.doubt !== true)) return false;
+  // What he was not sure of himself gives way to the answer they call right.
+  const unsure = key.items.find(same)?.unsure === true;
+  if (op.verdict === "right") return ctx.pack.solved.fix(key.bookId, key.page, unsure ? { kind: "answers", ...at, answers: [answer] } : { kind: "variant", ...at, answer }, by) !== undefined;
   return op.verdict === "wrong" && ctx.pack.solved.fix(key.bookId, key.page, { kind: "reject", ...at, answer }, by) !== undefined;
 }
 

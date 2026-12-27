@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineAction, vnDate, type AiInput, type IncomingEvent } from "@linglot/core";
@@ -505,6 +506,58 @@ describe("commands that change something", () => {
     await t.run(10 * 60_000);
     expect(textsTo(t, CONTROL).some((x) => /#A\d+/.test(x))).toBe(false); // the management said yes: nobody is asked twice
     expect(textsTo(t, MAIN)).toEqual([BODY]);
+  });
+
+  it("with a question of their own, asked for twice in one step, are one question: one yes is for both, one of them alone is asked about anew", async () => {
+    const t = await start();
+    const given: string[] = [];
+    t.bot.services.commands.register(defineAction({
+      id: "control.handOver", feature: "control-room", args: z.object({ who: z.string(), nonce: z.string().default(() => randomUUID()) }), permission: ["role:bql"], noConfirm: true, bookkeeping: true,
+      description: { vi: "Giao bài cho một bạn", en: "Hand a student their work" }, idempotencyKey: (a) => a.nonce,
+      readBack: (a) => (a.who === "Khoa" ? undefined : { vi: `Em giao bài cho ${a.who} nhé?`, en: `Shall I hand ${a.who} the work?` }),
+      run: (_, a) => {
+        given.push(a.who);
+        return Promise.resolve({ messageVi: `Dạ em giao cho ${a.who} rồi ạ.` });
+      },
+    }));
+    const hand = (...who: string[]) => (): unknown => ({ tools: who.map((x) => ({ action: "control.handOver", args: { who: x } })) });
+    t.ai.reply(hears(/minh voi an/), hand("Minh", "An")).reply(hears(/minh thoi/), hand("Minh")).reply(hears(/khoa voi an/), hand("Khoa", "An", "An")).reply(hears(/them ca lan/), hand("Minh", "An", "Lan"));
+    const both = "Em giao bài cho Minh nhé?\nEm giao bài cho An nhé?";
+    const say = async (who: string, text: string, o: object = {}): Promise<string | undefined> => {
+      await t.say(CONTROL, who, text, o);
+      await t.flush();
+      return textsTo(t, CONTROL).at(-1);
+    };
+    expect(await say(BQL, "giao cho Minh với An nhé em")).toBe(both);
+    expect(await say(BQL, "giao cho Minh thôi")).toBe("Em giao bài cho Minh nhé?");
+    expect(given).toEqual([]);
+    const asked = (t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE state = 'sent' ORDER BY seq DESC LIMIT 1").get() as { id: string }).id;
+    t.channel.deliver({ threadId: CONTROL, senderId: BQL, kind: "reaction", reaction: { emoji: "❤", targetMsgId: asked } });
+    await t.flush();
+    expect(given).toEqual(["Minh"]);
+
+    // Told again, all of it; then another of the management says the yes.
+    for (const yes of [() => say(BQL, "giao cho Minh với An đi em"), () => say(BQL2, "đồng ý nhé", TAG)]) {
+      given.length = 0;
+      expect(await say(BQL, "giao cho Minh với An nhé em")).toBe(both);
+      expect(given).toEqual([]);
+      expect(await yes()).toBe("Dạ em giao cho Minh rồi ạ.\nDạ em giao cho An rồi ạ.");
+      expect(given).toEqual(["Minh", "An"]);
+    }
+
+    // More than he asked about is no yes to it either: nobody is left out in silence.
+    given.length = 0;
+    expect(await say(BQL, "giao cho Minh với An nhé em")).toBe(both);
+    expect(await say(BQL, "thêm cả Lan nữa em")).toBe(`${both}\nEm giao bài cho Lan nhé?`);
+    expect(given).toEqual([]);
+    await say(BQL, "đồng ý");
+    expect(given).toEqual(["Minh", "An", "Lan"]);
+
+    // What needs no yes is done and said, the rest asked; the same one named twice is one.
+    given.length = 0;
+    expect(await say(BQL, "giao cho Khoa với An nhé")).toBe("Dạ em giao cho Khoa rồi ạ.\nEm giao bài cho An nhé?");
+    expect(await say(BQL, "đồng ý")).toBe("Dạ em giao cho An rồi ạ.");
+    expect(given).toEqual(["Khoa", "An"]);
   });
 
   it("run on a yes in whatever words, as he judges it, exactly as they were asked", async () => {

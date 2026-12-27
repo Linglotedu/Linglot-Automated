@@ -8,10 +8,10 @@ import { formatScore } from "../../src/domain/scoring.js";
 import { isPage, pagesOf } from "../../src/media/pages.js";
 import type { LinglotServices } from "../../src/services.js";
 import { addressOf, awakeSince, teachersQuiet, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
-import { backoff, blankExercises, drawGrading, FEATURE_ID, isPhotoOrFile, isStaff, labelKey, MAX_ATTEMPTS, modeOf, noteFailure, settingsOf, unreadPages, type Ctx } from "./engine.js";
+import { backoff, blankExercises, drawGrading, FEATURE_ID, isPhotoOrFile, isStaff, labelKey, MAX_ATTEMPTS, modeOf, noteFailure, rowsOf, settingsOf, unreadPages, type Ctx } from "./engine.js";
 import { answersLine, lacksLine, solvedKeysOf, untoldKeys } from "./solve.js";
 import { closeExpired, closeQuestion, waitsUntil } from "./questions.js";
-import { assignmentOf, itemsLine, kindName, nameOf, recordScore, workOf } from "./work.js";
+import { assignmentOf, doubtsLine, itemsLine, kindName, nameOf, placesLine, recordScore, workOf } from "./work.js";
 
 /**
  * From a marked page to the student (BS-1 §8). 30 minutes after the last photo, answer of the student or answer key, the marked
@@ -26,9 +26,10 @@ const FAMILY_KINDS = new Set(["private", "one_to_one"]);
 
 // --- the words ---------------------------------------------------------------------------------------------------------------
 
-const unsureItems = (g: Grading): Graded[] => {
-  const blank = new Set(blankExercises(g).map((b) => `${b.page ?? ""}|${b.exercise}`));
-  return g.pages.flatMap((p) => (p.page === undefined ? [] : p.items.filter((i) => i.verdict === "unsure" && !blank.has(`${p.page ?? ""}|${i.exercise}`))));
+/** What he had nothing to decide by, page by page; an exercise nobody did is told as one, and a page he did not find as a page. */
+const undecided = (g: Grading): { page: number; items: Graded[] }[] => {
+  const blank = new Set(blankExercises(g).map((b) => `${b.page}|${b.exercise}`));
+  return g.pages.flatMap((p) => (p.page === undefined ? [] : [{ page: p.page, items: p.items.filter((i) => i.verdict === "unsure" && !blank.has(`${p.page}|${i.exercise}`)) }]));
 };
 
 /** What a template needs to say about a marked piece of work. */
@@ -38,7 +39,8 @@ export function markedData(ctx: Ctx, g: Grading): Record<string, unknown> {
   const own = solvedKeysOf(ctx, g);
   const same = (a: { exercise: string; item: string }, b: { exercise: string; item: string }): boolean => labelKey(a) === labelKey(b);
   const lacking = own.flatMap((k) => k.items.filter((i) => i.lacks !== undefined && g.pages.some((p) => p.page === k.page && p.items.some((x) => x.verdict === "unsure" && same(x, i)))));
-  const unsure = unsureItems(g).filter((i) => !lacking.some((l) => same(l, i)));
+  const unsure = placesLine(undecided(g).map((p) => ({ ...p, items: p.items.filter((i) => !lacking.some((l) => same(l, i))) })));
+  const doubts = doubtsLine(g.pages);
   const blank = [...new Set(blankExercises(g).map((b) => b.exercise))].join(", ");
   const said = g.pages.flatMap((p) => p.items).filter((i) => i.said === true);
   const unknown = g.pages.filter((p) => p.page === undefined).length;
@@ -57,8 +59,10 @@ export function markedData(ctx: Ctx, g: Grading): Record<string, unknown> {
     solved: own.map((k) => k.page).join(", "),
     hasLacks: lacking.length > 0,
     lacks: lacksLine(lacking),
-    hasUnsure: unsure.length > 0,
-    unsure: itemsLine(unsure),
+    hasDoubts: doubts.vi !== "",
+    doubts,
+    hasUnsure: unsure.vi !== "",
+    unsure,
     hasBlank: blank !== "",
     blank,
     hasSaid: said.length > 0,
@@ -119,14 +123,33 @@ export function noteReturned(ctx: Ctx, gradingId: string, at: Date): void {
 /** The send that takes a marked piece to its family when somebody told him to. */
 export const passedKey = (gradingId: string | undefined, nonce: string): string => `${FEATURE_ID}:passed:${gradingId ?? ""}:${nonce}`;
 
-/** A marked piece on its way to its family counts as given back; when that send failed for good, it is waited for again. */
+/** The sends of marked work to its family since `from` that the family does not have: failed for good, or taken back whole (a picture still there keeps it). */
+function undelivered(ctx: Ctx, from: string): { k: string; made: string; at: string }[] {
+  const failed = ctx.db.prepare("SELECT idempotency_key AS k, created_at AS made, updated_at AS at FROM outbox WHERE state = 'failed' AND idempotency_key LIKE ? AND updated_at > ?").all(`${FEATURE_ID}:passed:%`, from) as { k: string; made: string; at: string }[];
+  const unsent = rowsOf<{ k: string; made: string; at: string }>(
+    ctx,
+    `SELECT o.idempotency_key AS k, o.created_at AS made, MAX(t.at) AS at FROM outbox o JOIN messages m ON m.outbox_id = o.id LEFT JOIN f_class_insight_taken_back t ON t.msg_id = m.msg_id
+     WHERE o.state = 'sent' AND o.idempotency_key LIKE ? AND o.updated_at > ? GROUP BY o.id HAVING COUNT(m.id) = COUNT(t.msg_id)`,
+    `${FEATURE_ID}:passed:%`,
+    from,
+  );
+  return [...failed, ...unsent];
+}
+
+/** A marked piece on its way to its family counts as given back; when the family does not have it after all, it is waited for again. */
 export function takeBackUndelivered(ctx: Ctx): void {
-  const lost = ctx.db.prepare("SELECT idempotency_key AS k, updated_at AS at FROM outbox WHERE state = 'failed' AND idempotency_key LIKE ? AND updated_at > ?")
-    .all(`${FEATURE_ID}:passed:%`, new Date(ctx.clock.now().getTime() - 24 * HOUR).toISOString()) as { k: string; at: string }[];
-  for (const { k, at } of lost) {
+  const gone = undelivered(ctx, new Date(ctx.clock.now().getTime() - 24 * HOUR).toISOString());
+  const sends = ctx.db.prepare("SELECT idempotency_key AS k FROM outbox WHERE idempotency_key LIKE ? AND state NOT IN ('skipped', 'cancelled')");
+  let ever: Set<string> | undefined;
+  for (const { k, made, at } of gone) {
     const g = ctx.pack.gradings.get(k.split(":")[2] ?? "");
-    // Sent again since: that one counts.
-    if (g?.state === "returned" && (g.returnedAt?.getTime() ?? 0) <= new Date(at).getTime()) recordScore(ctx, ctx.pack.gradings.markNotReturned(g.id));
+    const given = g?.returnedAt?.getTime() ?? 0;
+    // Passed on by a teacher before or after, or sent again since: that one counts.
+    if (g?.state !== "returned" || given < Date.parse(made) || given > Date.parse(at)) continue;
+    // An earlier send that failed or was taken back long ago is no more with them than this one.
+    const lost = (ever ??= new Set(undelivered(ctx, "").map((x) => x.k)));
+    if ((sends.all(`${FEATURE_ID}:passed:${g.id}:%`) as { k: string }[]).some((s) => !lost.has(s.k))) continue;
+    recordScore(ctx, ctx.pack.gradings.markNotReturned(g.id));
   }
 }
 
@@ -383,7 +406,8 @@ export function remindReturns(ctx: Ctx): void {
   for (const [classId, list] of byClass) {
     const after = settingsOf(ctx, classId).returnReminderAfterMin * MIN;
     const oldest = list[0];
-    if (oldest === undefined || teachersQuiet(ctx, classId) || now - Math.max(oldest.sentAt?.getTime() ?? now, awakeSince(ctx, classId).getTime()) < after) continue;
+    // From when they got it, or last did something about it: work they had taken back from a family is not asked about at once.
+    if (oldest === undefined || teachersQuiet(ctx, classId) || now - Math.max(oldest.sentAt?.getTime() ?? now, oldest.updatedAt.getTime(), awakeSince(ctx, classId).getTime()) < after) continue;
     const marker = ctx.pack.people.route("homework", classId)[0];
     const names = [...new Set(list.map((g) => nameOf(ctx, g.studentId)))].join(", ");
     const told = tellTeachers(ctx, {

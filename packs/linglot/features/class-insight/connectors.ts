@@ -279,6 +279,41 @@ function sentIn(ctx: Ctx, groups: readonly GroupRecord[]): Sent[] {
 }
 /** What can be taken back by the ids the outbox kept. */
 const withIds = (ctx: Ctx, groups: readonly GroupRecord[]): Sent[] => sentIn(ctx, groups).filter((m) => m.unsure !== true);
+
+/**
+ * What these lines of his report: the messages, words and pictures, that the same request sent to other groups and that are still there.
+ * “Em gửi vào nhóm riêng rồi ạ” taken back means those too. His answer is kept under the message it answers (`msg:<id>`), what the request
+ * did under the command run for that message. The ids Zalo gave them, by group.
+ */
+function reportedIn(ctx: Ctx, lines: readonly Sent[]): Map<string, Set<string>> {
+  const rows = ctx.db
+    .prepare(
+      `SELECT DISTINCT s.thread_id AS thread, m.msg_id AS id FROM outbox r
+       JOIN audit a ON a.status = 'done' AND instr(a.reason, 'message ') > 0 AND substr(a.reason, instr(a.reason, 'message ') + 8) = substr(r.correlation_id, 5)
+       JOIN outbox s ON s.correlation_id = a.correlation_id AND s.thread_id <> r.thread_id
+       JOIN messages m ON m.outbox_id = s.id LEFT JOIN f_class_insight_taken_back t ON t.msg_id = m.msg_id
+       WHERE t.msg_id IS NULL AND r.correlation_id LIKE 'msg:%' AND r.seq IN (SELECT value FROM json_each(?))`,
+    )
+    .all(JSON.stringify(lines.flatMap((m) => m.id ?? []))) as { thread: string; id: string }[];
+  const by = new Map<string, Set<string>>();
+  for (const { thread, id } of rows) by.set(thread, (by.get(thread) ?? new Set<string>()).add(id));
+  return by;
+}
+/** Everything he can take back in a group, newest first: what the outbox kept, and from Zalo's own history what a person typed on the account and the pictures of a sending. */
+async function writtenIn(ctx: Ctx, g: GroupRecord): Promise<Sent[]> {
+  const mine = withIds(ctx, [g]);
+  try {
+    const known = new Set(mine.map((m) => m.msgId));
+    for (const m of (await ctx.pack.channel.oldMessages?.(g.zaloId))?.messages ?? []) {
+      if (m.fromSelf === true && !known.has(m.msgId)) mine.push({ msgId: m.msgId, cliMsgId: m.ref.cliMsgId, threadId: g.zaloId, threadKind: "group", at: m.at, text: m.text ?? "", images: m.attachments.length });
+    }
+  } catch (err) {
+    ctx.log.warn({ err: msgOf(err) }, "a group's history not read: only what the outbox kept can be taken back");
+  }
+  return mine.sort((x, y) => y.at.getTime() - x.at.getTime());
+}
+/** Words and pictures of one sending. */
+const together = (x: Sent, y: Sent): boolean => Math.abs(x.at.getTime() - y.at.getTime()) <= ONE_SENDING_MS;
 const hm = (d: Date): string => { const p = vnParts(d); return `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")} ${p.d}/${p.m}`; };
 
 const zaloSent = defineAction({
@@ -311,6 +346,8 @@ const zaloUnsend = defineAction({
   },
   examples: [{ vi: "thu hồi tin em vừa gửi trong nhóm B1.7 Minh đi", en: "unsend what you just sent in the B1.7 Minh group" }, { vi: "gỡ mấy ảnh chấm sai đó xuống giúp cô", en: "take those wrongly marked pictures down" }],
   args: z.object({ ids: z.array(z.number().int()).max(MAX_UNSENT).optional(), group: z.string().max(150).optional(), classId: zSaidClass.optional(), text: z.string().max(200).optional(), time: z.string().max(40).optional(), nonce }),
+  // Teachers and assistants too: in the groups of their own class (`groupsFor`).
+  reach: "class",
   permission: [...READERS],
   scope: (a) => a.classId,
   noConfirm: true,
@@ -322,7 +359,7 @@ const zaloUnsend = defineAction({
   async run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const r = actx.requester;
-    const { oldMessages, unsend } = ctx.pack.channel;
+    const { unsend } = ctx.pack.channel;
     if (!unsend) return say("Kênh này không thu hồi được tin.");
     const { open, near } = groupsFor(ctx, r, a.classId, a.group);
     const name = new Map(open.map((g) => [g.zaloId, g.name]));
@@ -335,20 +372,9 @@ const zaloUnsend = defineAction({
       const fit = a.group === undefined ? open.filter((g) => r.kind === "person" && g.zaloId === r.threadId) : near;
       const g = fit[0];
       if (g === undefined || fit.length > 1) return { data: { ok: false, why: "chưa rõ tin ở nhóm nào", whichGroup: (fit.length > 0 ? fit : open).slice(0, 60).map(groupLine) } };
-      const mine = withIds(ctx, [g]);
-      // What a person typed on the account is not in the outbox: Zalo's own history has it.
-      try {
-        const known = new Set(mine.map((m) => m.msgId));
-        for (const m of (await oldMessages?.(g.zaloId))?.messages ?? []) {
-          if (m.fromSelf === true && !known.has(m.msgId)) mine.push({ msgId: m.msgId, cliMsgId: m.ref.cliMsgId, threadId: g.zaloId, threadKind: "group", at: m.at, text: m.text ?? "", images: m.attachments.length });
-        }
-      } catch (err) {
-        ctx.log.warn({ err: msgOf(err) }, "a group's history not read: only what the outbox kept can be taken back");
-      }
-      mine.sort((x, y) => y.at.getTime() - x.at.getTime());
+      const mine = await writtenIn(ctx, g);
       const words = foldVi(a.text ?? "").trim();
       const time = a.time === undefined ? undefined : readClock(a.time);
-      const together = (x: Sent, y: Sent): boolean => Math.abs(x.at.getTime() - y.at.getTime()) <= ONE_SENDING_MS;
       // The day's sendings up to then, for him to pick the one they mean.
       const sendings = (until: Date): string[] => mine.filter((m, k) => m.gone === undefined && until.getTime() - m.at.getTime() < 86_400_000 && !mine.slice(0, k).some((x) => together(x, m)))
         .map((m) => `${hm(m.at)}: ${m.text.slice(0, 120)}${mine.some((x) => x.images > 0 && together(x, m)) ? " [kèm ảnh]" : ""}`);
@@ -362,6 +388,10 @@ const zaloUnsend = defineAction({
       // “What you sent this morning” need not be the last.
       const that = words === "" && time === undefined && first.gone === undefined ? sendings(first.at) : [];
       if (that.length > 1) return { data: { ok: false, why: "chưa thu hồi tin nào: trong nhóm này em gửi nhiều lần, chọn đúng lần họ nói rồi gọi lại với time", sendings: that } };
+      for (const [thread, ids] of reportedIn(ctx, meant)) {
+        const there = open.find((x) => x.zaloId === thread);
+        if (there !== undefined) meant.push(...(await writtenIn(ctx, there)).filter((m) => ids.has(m.msgId)));
+      }
     }
     const line = (m: Sent): string => `${name.get(m.threadId) ?? ""} [${hm(m.at)}]: ${m.text.slice(0, 120)}`;
     const takenBack: string[] = [];

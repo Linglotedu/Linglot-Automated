@@ -3,7 +3,7 @@ import { addDays, vnDay, weekdayOf } from "./domain/calendar.js";
 import type { AssignmentKind } from "./domain/events.js";
 import type { Grading } from "./domain/gradings.js";
 import type { Score } from "./domain/scores.js";
-import { formatScore, scoreOf } from "./domain/scoring.js";
+import { formatScore, scoreOf, type Graded } from "./domain/scoring.js";
 import { isToldOnly, missingFor, nextIsoWeek, sawWeek } from "./domain/submissions.js";
 import { mondayOfIsoWeek, workName } from "./domain/weeks.js";
 import type { LinglotServices } from "./services.js";
@@ -136,8 +136,10 @@ function markedLine(ctx: Ctx, g: Grading, forFamily: boolean): string {
 /** What was right and wrong in a piece, for whoever asks why the mark is low: not knowing it, he makes it up. */
 function answersIn(g: Grading): string[] {
   const { right, graded } = scoreOf(g.pages.flatMap((p) => p.items));
-  const wrong = g.pages.flatMap((p) => p.items.filter((i) => i.verdict === "wrong").map((i) => `sai: ${p.page === undefined ? "" : `trang ${p.page} `}bài ${i.exercise} câu ${i.item} “${cut(i.answer, 60)}”${i.key === undefined ? "" : `, đúng là “${cut(i.key, 60)}”`}`));
-  return [`đúng ${right}/${graded} câu`, ...wrong.slice(0, 15), ...(wrong.length > 15 ? [`và ${wrong.length - 15} câu sai nữa`] : [])];
+  const told = (as: string, fits: (i: Graded) => boolean): string[] => g.pages.flatMap((p) => p.items.filter(fits).map((i) => `${as}: ${p.page === undefined ? "" : `trang ${p.page} `}bài ${i.exercise} câu ${i.item} “${cut(i.answer, 60)}”${i.key === undefined ? "" : `, đúng là “${cut(i.key, 60)}”`}`));
+  const wrong = told("sai", (i) => i.verdict === "wrong" && i.doubt !== true);
+  const doubts = [...told("chưa chắc, tạm tính đúng", (i) => i.verdict === "right" && i.doubt === true), ...told("chưa chắc, tạm tính sai", (i) => i.verdict === "wrong" && i.doubt === true)];
+  return [`đúng ${right}/${graded} câu`, ...doubts.slice(0, 10), ...wrong.slice(0, 15), ...(wrong.length > 15 ? [`và ${wrong.length - 15} câu sai nữa`] : [])];
 }
 
 /**

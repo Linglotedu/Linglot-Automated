@@ -173,7 +173,7 @@ describe("grading: its tables", () => {
 });
 
 describe("grading: a submission becomes a draft scored in code", () => {
-  it("grades 18 right, 1 wrong and 1 unsure as 9.5, the unsure item flagged, once, through the whole flow", async () => {
+  it("grades 18 right, 1 wrong and 1 hard to read as 9.5, that one flagged, once, through the whole flow", async () => {
     const w = await start({ answers: true });
     const { t } = w;
     t.ai.reply(isAnswersRead, READ_24);
@@ -186,13 +186,14 @@ describe("grading: a submission becomes a draft scored in code", () => {
     expect(reads(t)).toBe(1);
     const [g] = allGradings(t);
     const grading = gradings(t).get(g?.id ?? "");
-    expect(grading).toMatchObject({ state: "draft", studentId: w.minh, classId: CLASS, isoWeek: WEEK, score: 9.5, botScore: 9.5, unsure: 1, late: false, keyVersions: [w.keyId] });
+    expect(grading).toMatchObject({ state: "draft", studentId: w.minh, classId: CLASS, isoWeek: WEEK, score: 9.5, botScore: 9.5, unsure: 0, late: false, keyVersions: [w.keyId] });
     expect(formatScore(grading?.score ?? 0, "vi")).toBe("9,5");
     const items = grading?.pages[0]?.items ?? [];
     expect(grading?.pages[0]?.page).toBe(24);
-    expect(items.filter((i) => i.verdict === "right")).toHaveLength(18);
+    expect(items.filter((i) => i.verdict === "right")).toHaveLength(19);
+    expect(items.filter((i) => i.doubt === true)).toHaveLength(1);
     expect(items.find((i) => i.exercise === "2" && i.item === "9")).toMatchObject({ verdict: "wrong", answer: "went", key: "b9" });
-    expect(items.find((i) => i.exercise === "2" && i.item === "10")).toMatchObject({ verdict: "unsure", guess: "right", confidence: 0.5 });
+    expect(items.find((i) => i.exercise === "2" && i.item === "10")).toMatchObject({ verdict: "right", doubt: true, confidence: 0.5 });
     expect(items.find((i) => i.exercise === "1" && i.item === "1")?.box).toEqual({ x: 0.1, y: 0.05, w: 0.2, h: 0.04 });
     // The vision tier was offered the assignment's page and its exercises, and the call is never essential.
     const call = extract.mock.calls.find((c) => isAnswersRead(c[1]));
@@ -327,7 +328,7 @@ describe("grading: a submission becomes a draft scored in code", () => {
     expect(queue(t).map((q) => [q.state, q.reason])).toEqual([["skipped", "merged"], ["skipped", "merged"], ["graded", null]]);
     const g = gradings(t).forSubmission(last);
     expect(g?.pages.map((p) => p.page)).toEqual([24, 25]);
-    // 18 right, 1 wrong, 1 unsure on page 24; both right on the better photo of page 25: 20 of 21.
+    // 19 right and 1 wrong on page 24; both right on the better photo of page 25: 21 of 22.
     expect(g?.score).toBe(9.5);
     expect(allGradings(t).filter((x) => x.state !== "superseded")).toHaveLength(1);
   });
@@ -359,8 +360,9 @@ describe("grading: a submission becomes a draft scored in code", () => {
     const a = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
     await minutes(t, 2);
     const g = gradings(t).forSubmission(a);
-    expect(g?.pages[0]?.items.map((i) => i.verdict)).toEqual(["right", "wrong", "unsure"]);
-    expect(g?.score).toBe(5);
+    // One the model does not decide counts as right, and is named to the teachers.
+    expect(g?.pages[0]?.items.map((i) => [i.verdict, i.doubt])).toEqual([["right", undefined], ["wrong", undefined], ["right", true]]);
+    expect(g?.score).toBe(6.7);
     await handIn(t, w, { ref: "p2", seed: 2, at: vnDate(2026, 12, 22, 10, 5), studentId: w.an });
     await minutes(t, 2);
     expect(t.ai.calls.filter((c) => isJudge(c.input))).toHaveLength(1);

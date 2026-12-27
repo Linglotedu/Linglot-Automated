@@ -81,11 +81,11 @@ Thầy cô cứ trả lời ngay trong nhóm "GV <lớp>", không cần mã. Th�
 
 **Lịch và kế hoạch tuần.** Vinh đọc tab KẾ HOẠCH mười phút một lần; bài không ghi ở đó thì không đòi. Đổi hay hủy buổi thì nói với Vinh, Vinh sửa luôn trong file. Kế hoạch tuần mới: thầy cô xem, sửa và tự đăng lên nhóm chính trước 13h30 Chủ nhật. Vinh không ghi đè ô thầy cô đã gõ.
 
-**Bài Workbook.** 30 phút sau ảnh cuối của một bạn, Vinh gửi bài đã chấm vào nhóm giáo viên. Thầy cô xem rồi chuyển cho bạn đó, hoặc bảo Vinh: “gửi bài đã chấm vào nhóm riêng của Minh và An nhé”. Vinh không tự gửi; hỏi “trả bài chưa” thì Vinh chỉ trả lời. Sau 2 giờ bài chưa được chuyển thì Vinh nhắc một lần. Dưới bài không có lời nhận xét, thầy cô tự viết; muốn Vinh ghi vào thì nhắn “nhận xét của Minh: …”. Hỏi về bài đã chấm thì Vinh đưa lại đúng bản đó; muốn đọc lại từ đầu thì nhắn “chấm lại”.
+**Bài Workbook.** 30 phút sau ảnh cuối của một bạn, Vinh gửi bài đã chấm vào nhóm giáo viên. Thầy cô xem rồi chuyển cho bạn đó, hoặc bảo Vinh: “gửi bài đã chấm vào nhóm riêng của Minh và An nhé”. Vinh hỏi lại một câu, thầy cô ừ hay thả tim thì gửi. Vinh không tự gửi; hỏi “trả bài chưa” thì Vinh chỉ trả lời. Sau 2 giờ bài chưa được chuyển thì Vinh nhắc một lần. Dưới bài không có lời nhận xét, thầy cô tự viết; muốn Vinh ghi vào thì nhắn “nhận xét của Minh: …”. Hỏi về bài đã chấm thì Vinh đưa lại đúng bản đó; muốn đọc lại từ đầu thì nhắn “chấm lại”, bài đã trả cũng được. Câu nào Vinh cũng tự chấm và tính điểm; câu chưa chắc Vinh ghi trong tin gửi thầy cô.
 
 - **Chấm sai**: trả lời vào ảnh, nói câu nào đúng, câu nào sai. Vinh gửi ảnh mới.
 - **Sách mới**: gửi cho Tri, không gửi cho Vinh. Tri chuẩn bị xong thì Vinh có sách để chấm.
-- **Chưa có đáp án**: gửi ảnh trang đáp án rồi xác nhận danh sách Vinh đọc được. Không có đáp án thì bảo Vinh tự giải; câu không chắc có dấu ?.
+- **Chưa có đáp án**: gửi ảnh trang đáp án rồi xác nhận danh sách Vinh đọc được. Không có đáp án thì bảo Vinh tự giải; Vinh nói rõ câu nào chưa chắc.
 - **Chấm ngay một bài**: gửi ảnh hoặc PDF (tối đa 10 trang) và nhờ Vinh. Vinh trả bài tại chỗ, không ghi điểm.
 
 **Bảng thứ 2.** Sai ô nào thì nói với Vinh trước 11h, hoặc bảo Vinh chưa đăng. Bảng không cần duyệt. Đủ điểm sau 11h thì Vinh đăng nửa giờ sau, muộn nhất 22h.

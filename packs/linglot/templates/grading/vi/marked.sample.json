@@ -13,6 +13,11 @@
     "vi": "8,5",
     "en": "8.5"
   },
+  "hasDoubts": true,
+  "doubts": {
+    "vi": "bài 2 câu 3, 5 (tạm tính đúng)",
+    "en": "exercise 2 item 3, 5 (counted right for now)"
+  },
   "hasUnsure": true,
   "unsure": {
     "vi": "bài 2 câu 10",
@@ -44,7 +49,7 @@
   },
   "hasAnswers": true,
   "answers": {
-    "vi": "bài 1: 1 B, 2 A, 3 went; bài 2: 1 ?",
-    "en": "exercise 1: 1 B, 2 A, 3 went; exercise 2: 1 ?"
+    "vi": "bài 1: 1 B, 2 A, 3 went; bài 2: 1 some (chưa chắc)",
+    "en": "exercise 1: 1 B, 2 A, 3 went; exercise 2: 1 some (not sure)"
   }
 }

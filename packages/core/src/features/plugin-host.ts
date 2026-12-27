@@ -7,7 +7,7 @@ import { ModeRegistry } from "../commands/modes.js";
 import type { Bi } from "../i18n/lang.js";
 import { ActionNames } from "../commands/intent.js";
 import { registerCommandSettings } from "../commands/settings.js";
-import { MODE_ORDER } from "../commands/types.js";
+import { MODE_ORDER, type Requester } from "../commands/types.js";
 import { placeOf, rankOf } from "../commands/access.js";
 import { buildGuide } from "../commands/guide.js";
 import { openDatabase, type Db } from "../db/database.js";
@@ -354,10 +354,10 @@ export class PluginHost {
       }
       for (const a of def.actions ?? []) {
         // The action runs with its feature's context beside the bus's own (db, settings, templates, pack services).
-        const readBack = a.readBack?.bind(a) as ((args: unknown, c: unknown) => Bi | undefined) | undefined;
+        const readBack = a.readBack?.bind(a) as ((args: unknown, c: unknown, asker?: Requester) => Bi | undefined) | undefined;
         const prepare = a.prepare?.bind(a) as ((args: unknown, c: unknown) => Promise<void>) | undefined;
         const opens = a.opens?.bind(a);
-        p.commands.register({ ...a, run: (actx, args) => a.run({ ...actx, feature: ctx }, args), ...(prepare ? { prepare: (args: unknown) => prepare(args, ctx) } : {}), ...(readBack ? { readBack: (args: unknown) => readBack(args, ctx) } : {}), ...(opens ? { opens: (seen) => opens(seen, ctx) } : {}) });
+        p.commands.register({ ...a, run: (actx, args) => a.run({ ...actx, feature: ctx }, args), ...(prepare ? { prepare: (args: unknown) => prepare(args, ctx) } : {}), ...(readBack ? { readBack: (args: unknown, _: unknown, asker?: Requester) => readBack(args, ctx, asker) } : {}), ...(opens ? { opens: (seen) => opens(seen, ctx) } : {}) });
         undo.push(() => p.commands.unregister(a.id));
       }
       if (def.intents?.length) {

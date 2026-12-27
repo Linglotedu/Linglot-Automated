@@ -113,3 +113,25 @@ export function itemsLine(items: readonly { exercise: string; item: string }[], 
   const join = (lang: "vi" | "en"): string => [...by].map(([exercise, list]) => labelOf({ exercise, item: list.join(", ") })[lang]).join("; ");
   return { vi: `${join("vi")}${more > 0 ? ` và ${more} câu nữa` : ""}`, en: `${join("en")}${more > 0 ? ` and ${more} more` : ""}` };
 }
+
+/** One sheet of a piece of work: its page in the book, or which photo it is while the page is not known. */
+type Sheet<T> = { page?: number | undefined; photo?: number; items: readonly T[] };
+
+/** "trang 58 bài 2 câu 3, 5; trang 59 bài 1 câu 2": with the page when the work has more than one. */
+export function placesLine(sheets: readonly Sheet<{ exercise: string; item: string }>[]): Bi {
+  const by = new Map<string, { exercise: string; item: string }[]>();
+  const at = (s: Sheet<unknown>): string => (s.page !== undefined ? `trang ${s.page} ` : s.photo !== undefined ? `ảnh ${s.photo} ` : "");
+  for (const s of sheets) by.set(at(s), [...(by.get(at(s)) ?? []), ...s.items]);
+  const some = [...by].filter(([, items]) => items.length > 0).map(([where, items]) => ({ where: by.size > 1 ? where : "", line: itemsLine(items) }));
+  return { vi: some.map((x) => `${x.where}${x.line.vi}`).join("; "), en: some.map((x) => `${x.where.replace("trang", "page").replace("ảnh", "photo")}${x.line.en}`).join("; ") };
+}
+
+/** The answers he decided without being sure, for the teachers and nobody else (BS-7), with what they count as; empty without one. */
+export function doubtsLine(sheets: readonly Sheet<Graded>[]): Bi {
+  const as = (verdict: "right" | "wrong", said: Bi): Bi[] => {
+    const at = placesLine(sheets.map((s) => ({ ...s, items: s.items.filter((i) => i.doubt === true && i.verdict === verdict) })));
+    return at.vi === "" ? [] : [{ vi: `${at.vi} (tạm tính ${said.vi})`, en: `${at.en} (counted ${said.en} for now)` }];
+  };
+  const all = [...as("right", { vi: "đúng", en: "right" }), ...as("wrong", { vi: "sai", en: "wrong" })];
+  return { vi: all.map((x) => x.vi).join("; "), en: all.map((x) => x.en).join("; ") };
+}

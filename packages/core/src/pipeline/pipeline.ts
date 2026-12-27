@@ -194,7 +194,7 @@ const WANTS_FILE = /\b(?:gui (?:lai|anh|file|tep|bai|vao|giup|cho|em)|chup)\b/u;
  * "ok" may be meant for them and only an explicit yes counts. `aside`: they wrote about something else since, so whether a later
  * message is its yes is his to judge, with that talk before him.
  */
-type PendingCommand = { asked: string; action: string; args: unknown; at: number; until: number; aside?: boolean; interrupted?: boolean; interruptedBy?: string; /** Whose command it is, when a colleague answers for them. */ by?: string; /** An approval (workflows/ask.ts) instead of a command. */ approval?: string };
+type PendingCommand = { asked: string; action: string; args: unknown; /** The same command for others his question names. */ also?: unknown[]; at: number; until: number; aside?: boolean; interrupted?: boolean; interruptedBy?: string; /** Whose command it is, when a colleague answers for them. */ by?: string; /** An approval (workflows/ask.ts) instead of a command. */ approval?: string };
 
 /** The key of what is kept per person in a thread. */
 const keyOf = (threadId: string, senderId: string): string => `${threadId}\u0000${senderId}`;
@@ -516,11 +516,11 @@ export class Pipeline {
       if (confirmed === "keep") return;
       const seconded = confirmed ? undefined : this.takeSeconded(e, text, me.names, cls, allowed);
       if (seconded) {
-        await this.runCommand({ ...asked, requester: { kind: "person", zaloId: seconded.by, threadId: e.threadId } }, seconded.action, seconded.args, `confirmed by ${e.senderId} in message ${e.msgId}`);
+        await this.runCommand({ ...asked, requester: { kind: "person", zaloId: seconded.by, threadId: e.threadId } }, seconded, `confirmed by ${e.senderId} in message ${e.msgId}`);
         return;
       }
       if (confirmed) {
-        await this.runCommand(asked, confirmed.action, confirmed.args, `confirmed by message ${e.msgId}`);
+        await this.runCommand(asked, confirmed, `confirmed by message ${e.msgId}`);
         return;
       }
 
@@ -556,13 +556,17 @@ export class Pipeline {
     return at !== undefined && this.d.clock.now().getTime() - at.getTime() <= HUMAN_WINDOW_MS;
   }
 
-  /** Runs a command this person said yes to, and answers with what it says. */
-  private async runCommand(o: Asked, action: string, args: unknown, reason: string): Promise<void> {
+  /** Runs a command this person said yes to, for everybody the question named, and answers with what it says. */
+  private async runCommand(o: Asked, { action, args, also }: Pick<PendingCommand, "action" | "args" | "also">, reason: string): Promise<void> {
     if (isFamilyPlace(o.cls) && this.humanActive(o.e.threadId)) return;
     o.startTyping();
-    const outcome = await this.d.commands.run({ action, args, requester: o.requester, reason, agreed: true });
-    if (!outcome.messageVi) return;
-    const text = this.oneLanguage({ vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, o);
+    const said: Bi[] = [];
+    for (const x of [args, ...(also ?? [])]) {
+      const outcome = await this.d.commands.run({ action, args: x, requester: o.requester, reason, agreed: true });
+      if (outcome.messageVi) said.push({ vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi });
+    }
+    if (said.length === 0) return;
+    const text = this.oneLanguage({ vi: said.map((s) => s.vi).join("\n"), en: said.map((s) => s.en).join("\n") }, o);
     if (isFamilyPlace(o.cls)) this.familyReply(o, o.allowed.find((x) => x.id === action)?.feature, text);
     else this.answerTo(o, threadOf(o.e), text, "reply");
   }
@@ -638,7 +642,7 @@ export class Pipeline {
       if (o.called && !(isFamily && this.onlyReminds(o))) o.startTyping();
       const { photos, ...base } = await this.turnInput(o, effective, privately, () => void (recorded = turn.recorded = true), carried);
       const input: TurnInput = isFamily ? base : { ...base, replaced: () => !mine() };
-      const out = await this.d.conversation.turn(o.offered === undefined ? input : { ...input, offered: { action: o.offered.action, args: o.offered.args, asked: o.offered.asked, ...(o.offered.aside === true ? { aside: true } : {}) } });
+      const out = await this.d.conversation.turn(o.offered === undefined ? input : { ...input, offered: { action: o.offered.action, args: o.offered.args, asked: o.offered.asked, ...(o.offered.also !== undefined ? { also: o.offered.also } : {}), ...(o.offered.aside === true ? { aside: true } : {}) } });
       // Replaced while the model was writing: the newer turn has this message in its history and answers both. A notice
       // that was already recorded for a family is still confirmed.
       if (!mine() && !recorded) return;
@@ -658,7 +662,7 @@ export class Pipeline {
         else if (f) {
           // Settled while he was thinking, by somebody else or a newer message of theirs: once is enough.
           if (!this.close(keyOf(e.threadId, f.by ?? e.senderId), f)) return;
-          await this.runCommand(f.by === undefined ? o : { ...o, requester: { kind: "person", zaloId: f.by, threadId: e.threadId } }, f.action, f.args, `agreed in message ${e.msgId}`);
+          await this.runCommand(f.by === undefined ? o : { ...o, requester: { kind: "person", zaloId: f.by, threadId: e.threadId } }, f, `agreed in message ${e.msgId}`);
         }
         // What they wrote just before their yes, and he has not answered, is left to do as well.
         if (mine()) rest = [...carried.filter((x) => hasContent(x, o.names) && !isYesAnswer(x, o.names)), ...(out.more === undefined ? [] : [out.more])].join("\n") || undefined;
@@ -718,7 +722,7 @@ export class Pipeline {
         const text = out.text ?? this.oneLanguage(plain, o);
         this.answerTo(o, to, text, "confirm", true, images);
         const at = this.lastAnswer.get(to.id)?.at ?? this.d.clock.now().getTime();
-        this.pending.set(keyOf(to.id, e.senderId), { asked: text, action: out.tool.info.id, args: out.args, at, until: at + (this.d.waitMinutes?.() ?? WAIT_MINUTES) * 60_000 });
+        this.pending.set(keyOf(to.id, e.senderId), { asked: text, action: out.tool.info.id, args: out.args, ...(out.also !== undefined ? { also: out.also } : {}), at, until: at + (this.d.waitMinutes?.() ?? WAIT_MINUTES) * 60_000 });
         return;
       }
     }
@@ -801,6 +805,10 @@ export class Pipeline {
     const onlyReminds = family && this.onlyReminds(o);
     // He must answer who calls him, and whoever said more than yes to a question of his.
     const mustAnswer = o.rest !== undefined || (o.taken === undefined && o.overheard !== true && mode === "direct" && !onlyReminds);
+    // A request about the thread itself runs as asked there; anything else a colleague asks in front of families runs as if asked by
+    // direct message, so its answer stays out of the group.
+    const apart: Requester = { kind: "person", zaloId: e.senderId, threadId: e.senderId, askedIn: e.threadId };
+    const askerOf = (where: Tool["where"] | undefined): Requester => (privately && where !== "run" ? apart : o.requester);
     const tools: Tool[] = o.allowed.flatMap((summary) => {
       // What is made for outsiders is theirs only; anything else left out of the help is no tool either.
       // A family's tools take the child from the family's group, so they are no use to staff, who have their own forms.
@@ -812,9 +820,9 @@ export class Pipeline {
       // What only looks something up serves an answer, and there will be none.
       if (onlyReminds && info.readOnly === true) return [];
       const intent = this.d.describe?.intent(summary.id);
-      return [{ info, summary, where, ...(intent ? { intent } : {}) }];
+      const { readBack } = info;
+      return [{ info: readBack === undefined ? info : { ...info, readBack: (args: unknown) => readBack(args, askerOf(where)) }, summary, where, ...(intent ? { intent } : {}) }];
     });
-    const apart: Requester = { kind: "person", zaloId: e.senderId, threadId: e.senderId, askedIn: e.threadId };
     const about = o.group?.classId ?? ownClass;
     const seen = { text: [e.text ?? "", e.quote?.text ?? ""].join("\n"), before: history.slice(-8).map((l) => l.text), ...(about !== undefined ? { classId: about } : {}), ...(o.group?.confirmed === true && o.group.subjectId !== undefined ? { subjectId: o.group.subjectId } : {}) };
     const open = tools.flatMap((t) => (t.info.opens?.(seen) ?? []).map((args) => ({ action: t.info.id, args })));
@@ -838,11 +846,9 @@ export class Pipeline {
         const line = family ? undefined : t?.info.waitLine;
         const to = answerPlace(e, privately);
         const stop = line === undefined ? undefined : this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + WAIT_LINE_MS), () => this.answerTo(o, to, this.oneLanguage(line, o), "wait"));
-        // A request about the thread itself runs as asked there; anything else a colleague asks in front of families runs
-        // as if asked by direct message, so its answer stays out of the group.
         const attachments = family ? [] : this.memory.pieceFor(e, MAX_PIECE);
         try {
-          return await this.d.commands.run({ action, args, requester: privately && t?.where !== "run" ? apart : o.requester, reason: `conversation, message ${e.msgId}`, ...(agreed === true ? { agreed } : {}), ...(attachments.length > 0 ? { attachments } : {}), ...(family ? {} : { words: [...carried, o.rest ?? e.text ?? ""].join("\n").trim() }) });
+          return await this.d.commands.run({ action, args, requester: askerOf(t?.where), reason: `conversation, message ${e.msgId}`, ...(agreed === true ? { agreed } : {}), ...(attachments.length > 0 ? { attachments } : {}), ...(family ? {} : { words: [...carried, o.rest ?? e.text ?? ""].join("\n").trim() }) });
         } finally {
           stop?.();
         }

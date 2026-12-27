@@ -10,7 +10,7 @@ import type { GradedPage, Grading } from "../../src/domain/gradings.js";
 import { annotate, type Corners } from "../../src/grading/annotate.js";
 import { placeAnswers } from "../../src/grading/answers-alone.js";
 import { countsOn } from "../../src/grading/one-page.js";
-import { distinctExercises, formatScore, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type KeyItem, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
+import { distinctExercises, exercisesBegun, formatScore, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import { isToldOnly, type Submission } from "../../src/domain/submissions.js";
 import { isPage, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import type { SetPage } from "../../src/grading/work-set.js";
@@ -23,7 +23,7 @@ import { tellLatePhoto, tellUnread } from "./flow.js";
 import { judged, judgeNew, type OpenAnswer } from "./judge.js";
 import { askPhoto, askUnclear, moveQuestion, saidOf, type Said } from "./questions.js";
 import type { GradingSettings } from "./settings.js";
-import { solvePictures } from "./solve.js";
+import { solvePictures, surest } from "./solve.js";
 import { standing } from "./upright.js";
 import { assignmentOf, nameOf, setFor, type WorkSet } from "./work.js";
 
@@ -198,11 +198,11 @@ export const settled = (g: Grading): boolean => g.state !== "draft" || touched(g
 
 /**
  * The work is marked again from its stored readings: its grading is dropped and it goes back in the queue. Marking the teachers
- * have or changed is kept, and the answer is false, unless a teacher asks for it (`byTeacher`).
+ * have or changed is kept, and the answer is false, unless a teacher asks for it (`byTeacher`): then also what the student has.
  */
 export function reopen(ctx: Ctx, submissionId: string, o: { byTeacher?: boolean } = {}): boolean {
   const g = ctx.pack.gradings.forSubmission(submissionId);
-  if (g !== undefined && (o.byTeacher === true ? g.state !== "draft" && g.state !== "sent" : settled(g))) return false;
+  if (g !== undefined && o.byTeacher !== true && settled(g)) return false;
   if (g) ctx.pack.gradings.discard(g.id);
   ctx.db.prepare("UPDATE f_grading_queue SET state = 'pending', reason = NULL, attempts = 0, clock_at = ?, updated_at = ? WHERE submission_id = ?").run(nowIso(ctx), nowIso(ctx), submissionId);
   return true;
@@ -234,7 +234,7 @@ export function onKeyApproved(ctx: Ctx, e: LinglotEvents["solved.changed"]): voi
 }
 
 /** Rows of another feature's table, or none when that feature's table is not there (its feature never ran here). */
-function rowsOf<T>(ctx: Ctx, sql: string, ...args: unknown[]): T[] {
+export function rowsOf<T>(ctx: Ctx, sql: string, ...args: unknown[]): T[] {
   try {
     return ctx.db.prepare(sql).all(...args) as T[];
   } catch (err) {
@@ -544,12 +544,8 @@ async function solvePages(ctx: Ctx, rows: readonly PageRow[], bookId: string, pa
     const got = await solvePictures(ctx, photos.map((r) => r.path ?? ""), ` Các trang sách có thể là / the book pages these may be: ${todo.join(", ")}.`);
     for (const page of todo) {
       const parts = got.filter((g) => g.page === page && g.items.length > 0);
-      const items = new Map<string, KeyItem>();
-      for (const i of parts.flatMap((g) => g.items)) {
-        const had = items.get(labelKey(i));
-        if (had === undefined || (had.unsure === true && i.unsure !== true)) items.set(labelKey(i), i);
-      }
-      if (items.size > 0) ctx.pack.solved.save(bookId, page, [...items.values()], parts.length === 1 && parts[0]?.cut === true);
+      const items = surest(parts.flatMap((g) => g.items));
+      if (items.length > 0) ctx.pack.solved.save(bookId, page, items, parts.length === 1 && parts[0]?.cut === true);
     }
   } catch (err) {
     if (isBudgetError(err)) return "budget";
@@ -623,7 +619,8 @@ function openAnswers(ctx: Ctx, bookId: string, pages: readonly ReadPage[]): Open
 /**
  * The graded pages, scored in code against the current approved keys. Only the exercises that were set count, when they were
  * named. When they were not, an exercise left blank as a whole beside others that were done is not counted and left to the
- * teacher (it may not have been set). A page matched to no key page is all unsure with no page number: the teacher's too.
+ * teacher (it may not have been set). A page matched to no key page is all unsure with no page number: the teacher's too. An
+ * exercise begun on another photo of its page is begun on this one.
  */
 function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, o: { set: readonly SetPage[]; said: readonly Said[] }): { pages: GradedPage[]; versions: string[]; unreadable: number[] } {
   const read = readPages(ctx, rows, bookId, o.said);
@@ -637,12 +634,14 @@ function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, 
     if (items.length === 0) continue;
     versions.add(p.key.id);
     const samples = new Map(p.key.items.map((k) => [labelKey(k), k.answers]));
+    const begun = exercisesBegun(read.keyed.flatMap((x) => (x.key.page === p.key.page ? x.answers : [])));
     const graded = scoreItems({ items }, p.answers, {
       strictSpelling: set.strictSpelling,
       unsureBelow: set.unsureBelow,
+      begun,
       judge: (i) => judged(ctx, { samples: samples.get(labelKey(i)) ?? [], answer: i.answer }),
     }).items;
-    pages.push({ page: p.key.page, hash: p.row.hash ?? "", path: p.row.path ?? "", items: known ? graded : leaveBlankExercises(graded) });
+    pages.push({ page: p.key.page, hash: p.row.hash ?? "", path: p.row.path ?? "", items: known ? graded : leaveBlankExercises(graded, begun) });
   }
   for (const u of read.unknown) {
     const items = u.answers.map((a): Graded => ({ exercise: a.exercise, item: a.item, answer: a.answer, verdict: "unsure", confidence: a.confidence, ...(a.box !== undefined ? { box: a.box } : {}) }));
@@ -655,10 +654,15 @@ function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, 
 const isBlank = (i: Graded): boolean => i.answer.trim() === "" && i.unclear !== true;
 
 /** Exercises with no answer at all on a page where others were done: not counted until a teacher says they were set, nor asked about. */
-function leaveBlankExercises(items: Graded[]): Graded[] {
-  if (items.every(isBlank)) return items;
-  const blank = new Set([...new Set(items.map((i) => i.exercise))].filter((ex) => items.filter((i) => i.exercise === ex).every((i) => i.answer.trim() === "" || i.verdict === "excluded")));
-  return items.map((i) => (blank.has(i.exercise) && (i.verdict === "wrong" || i.unclear === true) ? { ...i, verdict: "unsure" as const, unclear: false } : i));
+function leaveBlankExercises(items: Graded[], begun: ReadonlySet<string>): Graded[] {
+  if (begun.size === 0 && items.every(isBlank)) return items;
+  return items.map((i) => {
+    if (begun.has(normalizeLabel(i.exercise)) || i.verdict !== "wrong") return i;
+    const left: Graded = { ...i, verdict: "unsure" };
+    delete left.doubt;
+    delete left.unclear;
+    return left;
+  });
 }
 
 /** The exercises with no answer at all that were left out, for the line to the teachers. */
@@ -912,7 +916,8 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
 
 // --- a key changed ----------------------------------------------------------------------------------------------------------
 
-const marksOf = (pages: readonly GradedPage[]): string => JSON.stringify(pages.map((p) => [p.page, p.items.map((i) => [i.exercise, i.item, i.verdict, i.key])]));
+/** What the pages say: every item's verdict and the answer beside it. */
+export const marksOf = (pages: readonly GradedPage[]): string => JSON.stringify(pages.map((p) => [p.page, p.items.map((i) => [i.exercise, i.item, i.verdict, i.key])]));
 
 /**
  * Work on a book page whose key was approved or fixed is graded again from its stored readings and its 30 minutes start again,
