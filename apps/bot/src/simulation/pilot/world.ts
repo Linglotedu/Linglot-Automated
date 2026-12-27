@@ -47,6 +47,7 @@ export function fileSheets(file: ClassFile): SheetsPort {
   };
   return {
     tabs: () => Promise.resolve(Object.keys(file)),
+    joined: () => Promise.resolve(new Map(Object.keys(file).map((title) => [title, []]))),
     tabId: (_id, title) => Promise.resolve(Object.keys(file).indexOf(title)),
     read: (_id, title) => Promise.resolve(structuredClone(tab(title))),
     addTab: (_id, title) => Promise.resolve(void tab(title)),

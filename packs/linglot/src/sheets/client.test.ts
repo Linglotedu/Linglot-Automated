@@ -84,6 +84,15 @@ describe("GoogleSheetsClient", () => {
     });
   });
 
+  it("tells which cells of a tab are joined over several rows", async () => {
+    const at = (startRowIndex: number, endRowIndex: number, startColumnIndex: number, endColumnIndex: number): object => ({ sheetId: 77, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex });
+    const g = fakeGoogle([], null, [{ properties: { title: "KẾ HOẠCH", sheetId: 5 }, merges: [at(279, 283, 2, 3), at(270, 271, 1, 3)] }, { properties: { title: "GV CHÍNH", sheetId: 6 } }]);
+    const c = client(g);
+    expect([...(await c.joined("sheet-b2-2"))]).toEqual([["KẾ HOẠCH", [{ row: 279, col: 2, rows: 4 }]], ["GV CHÍNH", []]]);
+    expect(await c.tabId("sheet-b2-2", "GV CHÍNH")).toBe(6);
+    expect(g.calls()).toHaveLength(1);
+  });
+
   it("never parts joined cells that begin before or above the new week", async () => {
     const joined = (startRowIndex: number, startColumnIndex: number, endRowIndex: number, endColumnIndex: number): object => ({ sheetId: 77, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex });
     const g = fakeGoogle([], null, [{ properties: { sheetId: 77, gridProperties: { columnCount: 20 } }, merges: [joined(1, 5, 2, 10), joined(0, 9, 3, 10)] }]);

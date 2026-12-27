@@ -5,15 +5,15 @@ import { msgOf } from "../../src/common.js";
 import { addDays, vnDay, type PlannedLesson } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { DEFAULT_WEEK_TIMES } from "../../src/domain/submissions.js";
-import { dayName, dueWork, readCell, weekSpan, type PlanDay, type PlanWeek, type PlanWork } from "../../src/sheets/plan-tab.js";
+import { dayName, dueWork, freeDays, readCell, weekSpan, type PlanDay, type PlanWeek, type PlanWork } from "../../src/sheets/plan-tab.js";
 import { atTime, FEATURE_ID, isoWeekOf, oneLine, settingsOf, thisMonday, type Ctx } from "./engine.js";
 
 const CELL_PROMPT = "plan-cell";
 /** An AI reading of the same words is tried this many times, then left. */
 const CELL_TRIES = 3;
 
-/** A day of the plan as it is followed. */
-export type FollowedDay = { date: string; text: string; lessons: PlannedLesson[]; work: PlanWork[]; off?: true };
+/** A day of the plan as it is followed. `off`: no lesson, as its cell or somebody says; `free`: a day off for everything (`freeDays`). */
+export type FollowedDay = { date: string; text: string; lessons: PlannedLesson[]; work: PlanWork[]; off?: true; free?: true };
 
 type Row = { hash: string; days_json: string; pending: string | null };
 
@@ -124,6 +124,22 @@ function oddChanges(was: FollowedDay[], now: FollowedDay[], today: string, oddHo
   return out;
 }
 
+/** Whether the file still shows what this question is about (`days`: as they are followed now); one that is not about a day or a week of theirs holds. */
+export function stillOpen(key: string, days: readonly FollowedDay[]): boolean {
+  const [, kind, date, what] = /^plan-(change|no-time|no-lesson):(\d{4}-\d{2}-\d{2}):?(.*)$/u.exec(key) ?? [];
+  const from = days.findIndex((d) => d.date === date);
+  const day = days[from];
+  if (day === undefined || what === undefined) return true;
+  const none = (d: FollowedDay): boolean => d.lessons.length === 0 && d.off !== true;
+  if (kind === "no-lesson") return days.slice(from, from + 7).every(none);
+  if (kind === "no-time") return readCell(day.text).lessons.some((l) => l.start === undefined);
+  if (what.startsWith("empty:")) return day.text === "";
+  // "gone"; "20:00>17:00", another hour that day; ">2026-12-30", the lesson went to that day.
+  const [was, now] = what.split(">");
+  if (now === undefined) return none(day);
+  return was === "" ? none(day) && days.some((d) => d.date === now && d.lessons.length > 0) : day.lessons[0]?.start === now;
+}
+
 // --- following the plan ----------------------------------------------------------------------------------------------------------------------
 
 /** When the week closes on Sunday (setting `weekly-stats.weekClosesAt`); the built-in hour while that feature is not loaded. */
@@ -164,6 +180,8 @@ async function daysOf(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: PlanWee
     }
     out.push({ date, text: day.text, lessons, work: day.work, ...(day.off ? { off: true as const } : {}) });
   }
+  const free = freeDays(out);
+  for (const d of out) if (free.has(d.date)) d.free = true;
   return { days, followed: out, noTime };
 }
 
@@ -190,7 +208,10 @@ function followWords(ctx: Ctx, classId: string, days: FollowedDay[]): Set<string
       return { start: l.start, ...(n === undefined ? {} : { n }) };
     });
     if (w.lessons.length === 0) d.off = true;
-    else delete d.off;
+    else {
+      delete d.off;
+      delete d.free;
+    }
   }
   return told;
 }
@@ -198,9 +219,10 @@ function followWords(ctx: Ctx, classId: string, days: FollowedDay[]): Set<string
 /**
  * Follows one week of the class's plan: its lessons, its homework, its exam. Nothing happens while the cells stay as they are. A
  * change that looks odd is followed only when the next reading still shows it (a teacher may be in the middle of typing), and
- * then asked about.
+ * then asked about. `posted`: a teacher has just put this plan in the main group, so it is as they want it: it is followed at once,
+ * and only a lesson that is gone without a word is asked about.
  */
-export async function follow(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: PlanWeek[]): Promise<void> {
+export async function follow(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: PlanWeek[], posted = false): Promise<void> {
   const now = ctx.clock.now();
   const today = vnDay(now);
   const iso = isoWeekOf(week.monday);
@@ -222,11 +244,11 @@ export async function follow(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: 
   const before = row === undefined ? [] : (JSON.parse(row.days_json) as FollowedDay[]);
   // A day somebody spoke about in the chat is no surprise.
   const odd = oddChanges(before, next, today, settingsOf(ctx, cls.id).oddHours).filter((q) => ![...told].some((date) => q.key.includes(date)));
-  if (row && odd.length > 0 && row.pending !== hash) {
+  if (row && odd.length > 0 && row.pending !== hash && !posted) {
     save({ hash: row.hash, days: row.days_json, pending: hash });
     return;
   }
-  for (const q of odd) ctx.pack.sheetProblems.note({ classId: cls.id, ...q });
+  for (const q of odd) if (!posted || q.key.endsWith(":gone")) ctx.pack.sheetProblems.note({ classId: cls.id, ...q });
 
   const weekSessions = () => ctx.pack.calendar.list(cls.id, atTime(week.monday, "00:00"), atTime(addDays(week.monday, 7), "00:00"), { status: ["planned", "held"] });
   const planned = weekSessions();
@@ -238,7 +260,7 @@ export async function follow(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: 
       text: { vi: `kế hoạch tuần ${weekSpan(week.monday)} không ghi buổi học nào, tuần này lớp nghỉ ạ?`, en: `the plan of ${weekSpan(week.monday)} names no lesson; is the class off that week?` },
     });
   } else {
-    ctx.pack.calendar.applyPlan(cls.id, { monday: week.monday, days: next.map((d) => ({ date: d.date, lessons: d.lessons })) });
+    ctx.pack.calendar.applyPlan(cls.id, { monday: week.monday, days: next.map((d) => ({ date: d.date, lessons: d.lessons, ...(d.free === true ? { off: true as const } : {}) })) });
   }
   for (const l of noTime) {
     if (l.date < today) continue;

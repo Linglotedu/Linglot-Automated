@@ -242,21 +242,22 @@ export class SessionCalendar {
   /**
    * The week as the plan in the class's file gives it: these lessons and no others, whatever the typed timetable says, with the
    * session numbers the plan writes. Only days from today on change; a lesson a person called off stays off, and a break holds.
-   * `days`: every day of the week the plan speaks for (a day with no lesson has an empty list).
+   * `days`: every day of the week the plan speaks for (a day with no lesson has an empty list). `off`: the class is free that day
+   * (`classes.offOn`).
    */
-  applyPlan(classId: string, week: { monday: string; days: { date: string; lessons: PlannedLesson[] }[] }): { added: number; superseded: number } {
+  applyPlan(classId: string, week: { monday: string; days: { date: string; lessons: PlannedLesson[]; off?: true }[] }): { added: number; superseded: number } {
     assertDate(week.monday);
     const today = vnDay(this.clock.now());
     const sunday = addDays(week.monday, 6);
     this.db.transaction(() => {
       const st = this.db.prepare(
-        "INSERT INTO p_linglot_plan_days (class_id, date, lessons_json, set_at) VALUES (?, ?, ?, ?) ON CONFLICT (class_id, date) DO UPDATE SET lessons_json = excluded.lessons_json, set_at = excluded.set_at",
+        "INSERT INTO p_linglot_plan_days (class_id, date, lessons_json, set_at, off) VALUES (?, ?, ?, ?, ?) ON CONFLICT (class_id, date) DO UPDATE SET lessons_json = excluded.lessons_json, set_at = excluded.set_at, off = excluded.off",
       );
       for (const d of week.days) {
         assertDate(d.date);
         if (d.date < week.monday || d.date > sunday) throw new Error(`${d.date} is not in the week of ${week.monday}`);
         for (const l of d.lessons) parseHm(l.start);
-        st.run(classId, d.date, JSON.stringify(d.lessons), this.clock.now().toISOString());
+        st.run(classId, d.date, JSON.stringify(d.lessons), this.clock.now().toISOString(), d.off === true ? 1 : 0);
       }
     })();
     const from = today > week.monday ? today : week.monday;

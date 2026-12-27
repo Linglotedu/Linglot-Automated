@@ -8,7 +8,7 @@ Quy định: BS-1 §11, §14.
 
 - Đọc file mỗi 10 phút.
 - Chủ nhật 08:00 (lỡ thì đến 13:30): chép tuần bình thường gần nhất sang tuần mới (số bài tăng 1) và báo nhóm giáo viên kèm link, nhờ đăng lên nhóm chính trước 13:30.
-- Khi giáo viên đăng kế hoạch: so với file một lần, khác thì hỏi. Chưa thấy đăng thì [nhắc tiếp](teacher-watch.md) giáo viên chính.
+- Khi giáo viên đăng kế hoạch: đọc lại file ngay rồi so; lần đọc sau vẫn khác thì hỏi. Chưa thấy đăng thì [nhắc tiếp](teacher-watch.md) giáo viên chính.
 
 ## Lưu ý
 
@@ -16,11 +16,13 @@ Quy định: BS-1 §11, §14.
 - Buổi không ghi giờ thì theo buổi trước hoặc lịch lớp, và Vinh hỏi. Chữ lạ được AI đọc, chỉ nhận khi từ đó có trong ô.
 - Hạn nộp: 23:59 ngày đó; thứ 7 theo `saturdayDeadline`; chủ nhật theo giờ chốt của [thống kê tuần](weekly-stats.md).
 - Lời nói trong chat được ưu tiên hơn file, cho đến khi ô đó được sửa.
-- Thay đổi lớn (buổi biến mất, đổi ngày, đổi hơn 2 giờ, ngày bị xóa trống) chỉ theo khi lần đọc sau vẫn vậy, rồi hỏi. Tuần mà file không ghi buổi nào, cũng không ghi nghỉ, trong khi lịch có thì giữ lịch và hỏi.
+- Một ô gộp cho nhiều ngày: ghi nghỉ thì các ngày đó đều nghỉ; ghi buổi học hay bài nộp thì tính cho ngày đầu.
+- Ngày ghi nghỉ lễ, nghỉ Tết, hoặc nghỉ từ 3 ngày liền là [ngày lớp nghỉ](../architecture.md#3-what-every-feature-shares).
+- Thay đổi lớn (buổi biến mất, đổi ngày, đổi hơn 2 giờ, ngày bị xóa trống) chỉ theo khi lần đọc sau vẫn vậy, rồi hỏi; giáo viên vừa đăng kế hoạch đó thì theo ngay. Tuần mà file không ghi buổi nào, cũng không ghi nghỉ, trong khi lịch có thì giữ lịch và hỏi.
 - Tuần nghỉ cả thì không chép; chủ nhật lớp nghỉ thì chép vào ngày đầu học lại. Tuần có lễ mà chưa ai báo nghỉ thì hỏi lớp có nghỉ không; đã đăng rồi thì không mời đăng.
 - Ngày đã báo nghỉ thì ô ngày đó ghi nghỉ, và không dùng mất số buổi.
 - Không được ghi vào tab KẾ HOẠCH thì chép vào tab riêng đó.
-- Câu hỏi về file gộp một tin, mỗi điều một lần, không gửi từ 22:30 đến 07:00.
+- Câu hỏi về file gộp một tin, mỗi điều một lần, chỉ khi lần đọc sau vẫn thấy vậy, không gửi từ 22:30 đến 07:00.
 - Không mở được file 6 lần liền thì báo ban quản lý và theo kế hoạch đọc lần trước.
 - Lớp đổi sang file khác: bài tập giữ nguyên đến khi đọc được file mới. Tuần có trong cả hai file thì bài đã nộp và điểm vẫn ở đúng bài tập đó.
 - Ở "nháp": việc ghi file và tin nhắn chỉ là bản nháp.

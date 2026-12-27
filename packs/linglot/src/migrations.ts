@@ -809,4 +809,12 @@ CREATE INDEX p_linglot_teacher_task_links_key ON p_linglot_teacher_task_links (k
 INSERT INTO p_linglot_teacher_task_links (outbox_id, key) SELECT outbox_id, key FROM p_linglot_teacher_task_msgs;
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "020_plan_days_off",
+    sql: `
+-- 1: by the plan in its file the class is free that day (a holiday, or several days off in a row), so nobody is reminded. 0 also when only the day's lesson is called off.
+ALTER TABLE p_linglot_plan_days ADD COLUMN off INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];

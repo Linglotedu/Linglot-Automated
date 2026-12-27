@@ -7,8 +7,8 @@ import { parsePlanTab, statsHeaderProblems, type PlanWeek } from "../../src/shee
 import { tellTeachers } from "../../src/teachers.js";
 import { calledOff, copyNextWeek, copyWindow, render } from "./copy.js";
 import { atTime, copyKey, FEATURE_ID, ledgerOf, modeOf, PLAN_TAB, settingsOf, thisMonday, type Ctx } from "./engine.js";
-import { dropOldWeeks, follow, hashOf } from "./follow.js";
-import { readPictures } from "./posted.js";
+import { dropOldWeeks, follow, followed, hashOf, stillOpen } from "./follow.js";
+import { comparePosts, postedSince, postsToCompare, readPictures } from "./posted.js";
 
 /** The statistics tab goes by one of these names. */
 const STATS_TABS = ["thong ke bai tap", "tro giang"];
@@ -44,23 +44,30 @@ export async function readNow(ctx: Ctx, classId: string): Promise<boolean> {
  */
 export async function tick(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off") return;
-  const now = ctx.clock.now();
   const mine = seenOf(ctx);
   const classes = ctx.pack.classes.list({ status: "active" }).filter((c) => (c.sheetId ?? "") !== "");
+  await each(ctx, classes, (cls) => readPictures(ctx, cls));
+  const now = ctx.clock.now();
   const all = classes.map((cls) => ({ cls, every: settingsOf(ctx, cls.id).readEveryMinutes, last: mine.get(cls.id)?.at ?? 0 }));
   const share = Math.ceil(all.reduce((sum, x) => sum + 1 / x.every, 0));
   const due = all.filter((x) => now.getTime() - x.last >= x.every * 60_000).sort((a, b) => a.last - b.last);
-  for (const { cls } of due.slice(0, share)) {
+  // A teacher posts the plan right after writing it: it is held against the file as it is now, not as it was minutes ago.
+  const posted = all.filter((x) => postedSince(ctx, x.cls.id, new Date(x.last)));
+  for (const { cls } of new Set([...posted, ...due.slice(0, share)])) {
     const before = mine.get(cls.id)?.list?.settled;
     await readOne(ctx, cls, mine);
     const after = mine.get(cls.id)?.list?.settled;
     // Changed, or readable for the first time (just shared, or after a restart): the whole class is read.
     if (after !== before) await ctx.pack.run({ action: "class.read", args: { classId: cls.id }, requester: { kind: "scheduler" }, reason: "the class's file is new or its student list changed" });
   }
+  await each(ctx, classes, (cls) => ask(ctx, cls, mine.get(cls.id)));
+}
+
+/** One class's trouble does not keep the others waiting. */
+async function each(ctx: Ctx, classes: readonly ClassRecord[], step: (cls: ClassRecord) => void | Promise<void>): Promise<void> {
   for (const cls of classes) {
     try {
-      await readPictures(ctx, cls);
-      ask(ctx, cls);
+      await step(cls);
     } catch (err) {
       ctx.log.error({ classId: cls.id, err: msgOf(err) }, "weekly-plan step failed");
     }
@@ -99,7 +106,8 @@ async function readClass(ctx: Ctx, cls: ClassRecord, s: Seen): Promise<void> {
   const now = ctx.clock.now();
   const today = vnDay(now);
   const own = ctx.pack.sheets.ownTab(cls.id);
-  const withStats = s.statsDay !== today;
+  // Once a day, and again while what it showed today waits to be asked.
+  const withStats = s.statsDay !== today || ctx.pack.sheetProblems.unsaid(cls.id).some((p) => p.key.startsWith("stats-") && vnDay(p.notedAt) === today);
   const names = [PLAN_TAB, own, LIST_TAB, ...(withStats ? STATS_TABS : [])];
   let tabs = await ctx.pack.sheets.readTabs(cls.id, names);
   if (!tabs) return;
@@ -107,9 +115,8 @@ async function readClass(ctx: Ctx, cls: ClassRecord, s: Seen): Promise<void> {
   if ((await correctPlan(ctx, cls.id, tabs)).days.length > 0) tabs = (await ctx.pack.sheets.readTabs(cls.id, names)) ?? tabs;
   const list = hashOf(tabs.get(LIST_TAB)?.rows ?? []);
   s.list = { settled: s.list === undefined || s.list.seen === list ? list : s.list.settled, seen: list };
-  const o = { cancelled: calledOff(ctx, cls.id) };
-  const people = parsePlanTab(tabs.get(PLAN_TAB)?.rows ?? [], today, o);
-  const copies = parsePlanTab(tabs.get(own)?.rows ?? [], today, o);
+  const plan = (tab: string): ReturnType<typeof parsePlanTab> => parsePlanTab(tabs.get(tab)?.rows ?? [], today, { cancelled: calledOff(ctx, cls.id), joined: tabs.get(tab)?.joined ?? [] });
+  const [people, copies] = [plan(PLAN_TAB), plan(own)];
   // The teachers' tab counts; Vinh's own copy only for a week they have not written there.
   const weeks: PlanWeek[] = [...people.weeks, ...copies.weeks.filter((w) => !people.weeks.some((p) => p.monday === w.monday))].sort((a, b) => a.monday.localeCompare(b.monday));
 
@@ -120,11 +127,16 @@ async function readClass(ctx: Ctx, cls: ClassRecord, s: Seen): Promise<void> {
   const stats = STATS_TABS.map((t) => tabs.get(t)).find((t) => t !== undefined);
   s.statsDay = today;
   const oldest = addDays(thisMonday(now), -7 * settingsOf(ctx, cls.id).checkWeeksBack);
-  for (const p of [...people.problems, ...(stats ? statsHeaderProblems(stats.rows, people.weeks, today) : [])]) {
-    if (p.monday >= oldest) ctx.pack.sheetProblems.note({ classId: cls.id, key: p.key, text: p.text });
-  }
+  const wrong = [...people.problems, ...(stats ? statsHeaderProblems(stats.rows, people.weeks, today) : [])].filter((p) => p.monday >= oldest);
+  for (const p of wrong) ctx.pack.sheetProblems.note({ classId: cls.id, key: p.key, text: p.text });
 
-  for (const w of weeks) if (w.monday >= thisMonday(now)) await follow(ctx, cls, w, weeks);
+  const coming = weeks.filter((w) => w.monday >= thisMonday(now));
+  const posts = postsToCompare(ctx, cls.id, thisMonday(now), new Date(s.at));
+  for (const w of coming) await follow(ctx, cls, w, weeks, posts.has(w.monday));
+  // What the file has answered meanwhile is not asked any more. (Of the statistics tab only when it was read.)
+  const open = new Set([...wrong.map((p) => p.key), ...comparePosts(ctx, cls, posts)]);
+  const days = coming.flatMap((w) => followed(ctx, cls.id, w.monday) ?? []);
+  ctx.pack.sheetProblems.dropUnsaid(cls.id, (key) => (/^plan-(?:change|no-)/u.test(key) ? !stillOpen(key, days) : !open.has(key) && (withStats || !key.startsWith("stats-"))));
   dropOldWeeks(ctx, cls.id);
   await copyNextWeek(ctx, cls, weeks, people.weeks.at(-1)?.col);
 }
@@ -137,13 +149,16 @@ function isPast(key: string, today: string): boolean {
 }
 
 /**
- * What looks wrong or unclear in the class's file, all in one message to its teachers, each thing once ever. Not between 22:30
- * and 07:00, nor on a day the class is off.
+ * What looks wrong or unclear in the class's file, all in one message to its teachers, each thing once ever, and only when the next
+ * reading of the file (`read`) still shows it: a teacher may be in the middle of writing. Not between 22:30 and 07:00, nor on a
+ * day the class is off.
  */
-function ask(ctx: Ctx, cls: ClassRecord): void {
+function ask(ctx: Ctx, cls: ClassRecord, read: Seen | undefined): void {
   const now = ctx.clock.now();
   const today = vnDay(now);
-  const open = ctx.pack.sheetProblems.unsaid(cls.id).filter((p) => !isPast(p.key, today));
+  if (read === undefined || read.failures > 0) return;
+  // A change was seen by two readings, or posted, before it was noted (`follow`).
+  const open = ctx.pack.sheetProblems.unsaid(cls.id).filter((p) => (p.notedAt.getTime() < read.at || p.key.startsWith("plan-change:")) && !isPast(p.key, today));
   const first = open[0];
   if (!first || ctx.pack.classes.offOn(cls.id)) return;
   const set = settingsOf(ctx, cls.id);

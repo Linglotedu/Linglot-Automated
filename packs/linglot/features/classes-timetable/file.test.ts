@@ -121,6 +121,25 @@ describe("days off that are corrected or taken back", () => {
     expect(lessons()).toEqual(["2026-12-22-2000 12", "2026-12-25-2000 13"]);
   });
 
+  it("said shorter than the holiday in the file, which is one cell over several days: the lesson is given, and that cell is left alone", async () => {
+    await start();
+    const rows = sheets.sheets[SHEET]?.[PLAN] as string[][];
+    for (const r of [5, 6, 7, 8]) (rows[r] as string[])[2] = r === 5 ? "NGHỈ LỄ" : "";
+    sheets.joins[PLAN] = [{ row: 5, col: 2, rows: 4 }];
+    await until(9, 40);
+    expect(lessons()).toEqual(["2026-12-22-2000 12"]);
+    const whole = await say("Trung tâm nghỉ từ 23/12 đến 27/12", { op: "break", classId: "tất cả", date: "23/12", to: "27/12", reason: "nghỉ lễ" });
+    expect(whole).not.toContain("sửa");
+    const shorter = await say("Trung tâm chỉ nghỉ đến hết 24/12 thôi em", { op: "break", classId: "tất cả", date: "23/12", to: "24/12" });
+    expect(shorter).toContain("Buổi học lại như thường: B1.9 Thứ 6 25/12 lúc 20h.");
+    expect(shorter).toContain("còn file lớp thì em chưa sửa");
+    await until(10, 20);
+    expect(lessons().map((l) => l.slice(0, 15))).toEqual(["2026-12-22-2000", "2026-12-25-2000"]);
+    expect([5, 6, 7, 8].map((r) => rows[r]?.[2])).toEqual(["NGHỈ LỄ", "", "", ""]);
+    const classes = new ClassStore({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
+    expect(["2026-12-24", "2026-12-25", "2026-12-26"].map((d) => classes.offOn(CLASS, d))).toEqual([true, false, true]);
+  });
+
   it("one lesson called off is no break, also while the timetable stands only in the file, and comes back as it was", async () => {
     await start("auto", { typed: false });
     await say("B1.9 nghỉ thứ 3 tuần này", { op: "cancel", date: "thứ 3 tuần này", reason: "GV ốm" }, GV);

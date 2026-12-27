@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { foldVi, vnDate, vnParts, type AlertEvent, type Clock, type Db, type Mode } from "@linglot/core";
 import type { ClassStore } from "../domain/classes.js";
-import { a1Of, lastUsedRow, linkOf, parseA1, type SheetCell, type SheetLook, type SheetsPort, type SheetStep } from "./client.js";
+import { a1Of, lastUsedRow, linkOf, parseA1, type JoinedCells, type SheetCell, type SheetLook, type SheetsPort, type SheetStep } from "./client.js";
 
 /** A block the bot owns in a class sheet, recognised by its header cell (its first column, A unless `col` says otherwise). */
 export type SheetBlock = {
@@ -69,6 +69,9 @@ type Payload = { kind: "block"; block: SheetBlock } | { kind: "column"; tab: str
 
 /** What an edit somebody asked for did. `formulas`: the cells left alone because they work their value out themselves. */
 export type EditOutcome = { state: "done"; tab: string; changed: { cell: string; was: string; now: string }[]; formulas: string[] } | { state: "no-tab" } | { state: "not-allowed" };
+
+/** A tab as it stands in the file, with its real title. */
+export type ReadTab = { title: string; rows: string[][]; joined: JoinedCells[] };
 /** Names the edits people asked for among the kept writes. */
 const EDIT = "edit";
 
@@ -237,14 +240,14 @@ export class ClassSheets {
    * Several tabs of the class's file in one go, each found by its folded title prefix (an exact title first); undefined when the
    * class has no spreadsheet. A tab that is not there is left out. A failure to reach Google is thrown.
    */
-  async readTabs(classId: string, tabs: string[]): Promise<Map<string, { title: string; rows: string[][] }> | undefined> {
+  async readTabs(classId: string, tabs: string[]): Promise<Map<string, ReadTab> | undefined> {
     const sheetId = this.o.classes.get(classId)?.sheetId;
     if (sheetId === undefined || sheetId === "") return undefined;
-    const titles = await this.o.port.tabs(sheetId);
-    const out = new Map<string, { title: string; rows: string[][] }>();
+    const joined = await this.o.port.joined(sheetId);
+    const out = new Map<string, ReadTab>();
     for (const tab of tabs) {
-      const title = findTab(titles, tab, this.ownTab(classId));
-      if (title !== undefined) out.set(tab, { title, rows: await this.o.port.read(sheetId, title) });
+      const title = findTab([...joined.keys()], tab, this.ownTab(classId));
+      if (title !== undefined) out.set(tab, { title, rows: await this.o.port.read(sheetId, title), joined: joined.get(title) ?? [] });
     }
     return out;
   }

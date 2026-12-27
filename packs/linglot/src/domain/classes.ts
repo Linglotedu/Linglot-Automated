@@ -303,10 +303,19 @@ export class ClassStore {
   }
 
   /**
-   * Is the class off on this day (default: today), by a break somebody told him of? He then reminds no family of it and asks its
-   * teachers for nothing of his own accord. A single lesson called off is no such day: the homework goes on.
+   * Is the class off on this day (default: today), by a break somebody told him of or by the plan in its file ("Nghỉ Tết")? He then
+   * reminds no family of it and asks its teachers for nothing of his own accord. A single lesson called off is no such day: the
+   * homework goes on. A lesson somebody said is given that day counts over the plan.
    */
   offOn(id: string, date: string = vnDay(this.clock.now())): boolean {
+    if (this.inBreak(id, date)) return true;
+    return this.db
+      .prepare("SELECT 1 FROM p_linglot_plan_days p WHERE p.class_id = ? AND p.date = ? AND p.off = 1 AND NOT EXISTS (SELECT 1 FROM p_linglot_day_words w WHERE w.class_id = p.class_id AND w.date = p.date AND w.lessons_json <> '[]')")
+      .get(id, date) !== undefined;
+  }
+
+  /** The day is in a break somebody told him of. */
+  inBreak(id: string, date: string): boolean {
     return this.db.prepare("SELECT 1 FROM p_linglot_class_breaks WHERE class_id = ? AND from_date <= ? AND to_date >= ? LIMIT 1").get(id, date, date) !== undefined;
   }
 

@@ -117,4 +117,12 @@ CREATE TABLE f_weekly_plan_pictures (
 CREATE INDEX f_weekly_plan_pictures_week ON f_weekly_plan_pictures (class_id, monday, state);
 `,
   },
+  {
+    owner: "weekly-plan",
+    id: "005_posted_days",
+    sql: `
+-- What the posted plan says, [{date, text}], until it has been compared with the file. A plan typed out is a row too, state plan with no attachment.
+ALTER TABLE f_weekly_plan_pictures ADD COLUMN days_json TEXT;
+`,
+  },
 ];

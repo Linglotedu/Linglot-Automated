@@ -311,6 +311,8 @@ describe("ClassSheets.writeCells, readTabs and a block in another column", () =>
   it("reads several tabs at once", async () => {
     const tabs = await sheets.readTabs("B2.2", ["ke hoach", "thu nghiem", "VINH"]);
     expect([...(tabs?.keys() ?? [])]).toEqual(["ke hoach"]);
+    fake.joins["KẾ HOẠCH"] = [{ row: 5, col: 2, rows: 4 }];
+    expect((await sheets.readTabs("B2.2", ["ke hoach"]))?.get("ke hoach")?.joined).toEqual([{ row: 5, col: 2, rows: 4 }]);
     expect(await sheets.readTabs("B1.7", ["ke hoach"])).toBeUndefined();
   });
 

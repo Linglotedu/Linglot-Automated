@@ -69,7 +69,7 @@ Ban quản lý đổi được mọi lớp; giáo viên đổi được việc c
 
 **Kết quả K12 và web LINGLOT.** Vinh không tự mở được, nên nhắc người phụ trách vào thứ 6 lúc 19h30, Chủ nhật lúc 20h và thứ 2 lúc 5h30. Gửi ảnh chụp, bảng dán, file Excel hoặc CSV vào nhóm; Vinh báo lại đã ghi được những gì. Chưa có thì Vinh nhắc 10 phút một lần, tối đa 2 giờ.
 
-**Nghỉ lễ, nghỉ Tết.** Một câu cho mọi lớp: “trung tâm nghỉ Tết từ 31/12 đến hết 3/1 nhé”; nêu tên lớp thì chỉ lớp đó. Vinh sửa luôn kế hoạch trong file, và những ngày đó không nhắc bài học viên, không giục thầy cô. Đợt nghỉ đổi ngày thì nhắn lại ngày mới; hôm nào vẫn học thì bảo “hôm 2/1 vẫn học nhé”. Một buổi nghỉ lẻ (“B1.9 nghỉ thứ 5 tuần này”) thì bài tập vẫn được nhắc.
+**Nghỉ lễ, nghỉ Tết.** Một câu cho mọi lớp: “trung tâm nghỉ Tết từ 31/12 đến hết 3/1 nhé”; nêu tên lớp thì chỉ lớp đó. Vinh sửa luôn kế hoạch trong file, và những ngày đó không nhắc bài học viên, không giục thầy cô. Ngày lễ đã ghi trong kế hoạch của một lớp thì lớp đó cũng được nghỉ như vậy. Đợt nghỉ đổi ngày thì nhắn lại ngày mới; hôm nào vẫn học thì bảo “hôm 2/1 vẫn học nhé”. Một buổi nghỉ lẻ (“B1.9 nghỉ thứ 5 tuần này”) thì bài tập vẫn được nhắc.
 
 **Học phí.** Từ buổi áp chót của khóa, Vinh nhắc 5 ngày một lần tới khi cô báo lớp đã thu xong. Muốn nhắc từ buổi khác, hoặc nhắn riêng, thì bảo: “lớp B1.9 đến buổi 24 nhắc cô thu tiền”, “thu tiền chỉ nhắn cho cô thôi”. Gia đình không nghe về học phí từ Vinh.
 

@@ -67,11 +67,11 @@ The pages in [features/](README.md#features) do not repeat this.
 - **Texts** are Vietnamese-first templates in `packs/linglot/templates/<feature>/vi` (optional `en/` falls back to `vi/`); times and limits are settings, defaults in
   `packs/linglot/config/defaults.yaml`, where `_source` names the rule behind a value.
 - **Once only.** Restarts repeat nothing; a step whose time passed while the bot was down is skipped, not sent late.
-- **A class that is off** (days off given by the management, for one class or for the whole centre: `ClassStore.offOn`). On those days he
-  chases nobody of it: no homework reminder to a family, no request or second reminder to its teachers; nobody is asked for results
-  while every class is off. Reminders of those days are not made up for; what the teachers still owe is asked for from the first
-  morning back. A family's question goes to the teachers and the management as always, and what a person asks for is done. **One
-  lesson called off is not a day off**: that day's homework is still asked for.
+- **A class that is off** (days off given by the management, for one class or for the whole centre, or a holiday or three days off in a
+  row in the class's plan: `ClassStore.offOn`). On those days he chases nobody of it: no homework reminder to a family, no request or
+  second reminder to its teachers; nobody is asked for results while every class is off. Reminders of those days are not made up for;
+  what the teachers still owe is asked for from the first morning back. A family's question goes to the teachers and the management as
+  always, and what a person asks for is done. **One lesson called off is not a day off**: that day's homework is still asked for.
 
 ## 4. How a message flows
 

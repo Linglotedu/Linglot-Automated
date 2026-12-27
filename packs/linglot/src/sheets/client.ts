@@ -12,6 +12,9 @@ export type SheetStep =
   | { op: "insert"; /** The first new row. */ row: number; count: number; /** With the look and the tick boxes of the row above, for one more line of a list. */ like?: boolean }
   | { op: "set"; a1: string; value: string | number };
 
+/** Cells of a tab joined into one over several rows: its text stands in the first (`row`, `col`, from 0) and goes for `rows` of them. */
+export type JoinedCells = { row: number; col: number; rows: number };
+
 /** The address people open a spreadsheet with; `gid`: at this tab. */
 export const linkOf = (sheetId: string, gid?: number): string => `https://docs.google.com/spreadsheets/d/${sheetId}/edit${gid === undefined ? "" : `#gid=${gid}`}`;
 
@@ -19,6 +22,8 @@ export const linkOf = (sheetId: string, gid?: number): string => `https://docs.g
 export interface SheetsPort {
   /** The titles of the spreadsheet's tabs, in order. */
   tabs(sheetId: string): Promise<string[]>;
+  /** The same titles, each with its cells joined over several rows: `read` gives their text in the first row only. */
+  joined(sheetId: string): Promise<Map<string, JoinedCells[]>>;
   /** The number of a tab in the spreadsheet's address (`linkOf`). */
   tabId(sheetId: string, tab: string): Promise<number>;
   /** The cells of a tab (or of an A1 range in it) as text; numbers come unformatted ("9.5", "46151"). */
@@ -127,22 +132,28 @@ export class GoogleSheetsClient implements SheetsPort {
     return (await res.json()) as T;
   }
 
-  private async meta(sheetId: string): Promise<Map<string, number>> {
-    const m = await this.call<{ sheets?: { properties?: { title?: string; sheetId?: number } }[] }>(`${SHEETS}/${encodeURIComponent(sheetId)}?fields=sheets.properties(title,sheetId)`);
-    const map = new Map<string, number>();
-    for (const s of m.sheets ?? []) if (typeof s.properties?.title === "string") map.set(s.properties.title, s.properties.sheetId ?? 0);
-    this.gids.set(sheetId, map);
-    return map;
+  /** The spreadsheet's tabs, in order; their numbers are kept for `tabId`. `merges` only when `fields` asks for them. */
+  private async meta(sheetId: string, fields = "sheets.properties(title,sheetId)"): Promise<{ title: string; merges: Partial<Area>[] }[]> {
+    const m = await this.call<{ sheets?: { properties?: { title?: string; sheetId?: number }; merges?: Partial<Area>[] }[] }>(`${SHEETS}/${encodeURIComponent(sheetId)}?fields=${fields}`);
+    const tabs = (m.sheets ?? []).flatMap((s) => (typeof s.properties?.title === "string" ? [{ title: s.properties.title, gid: s.properties.sheetId ?? 0, merges: s.merges ?? [] }] : []));
+    this.gids.set(sheetId, new Map(tabs.map((t) => [t.title, t.gid])));
+    return tabs;
   }
 
   async tabId(sheetId: string, tab: string): Promise<number> {
-    const gid = (this.gids.get(sheetId) ?? (await this.meta(sheetId))).get(tab);
+    if (!this.gids.has(sheetId)) await this.meta(sheetId);
+    const gid = this.gids.get(sheetId)?.get(tab);
     if (gid === undefined) throw new Error(`Bảng tính không có tab "${tab}" / The spreadsheet has no tab "${tab}"`);
     return gid;
   }
 
   async tabs(sheetId: string): Promise<string[]> {
-    return [...(await this.meta(sheetId)).keys()];
+    return (await this.meta(sheetId)).map((t) => t.title);
+  }
+
+  async joined(sheetId: string): Promise<Map<string, JoinedCells[]>> {
+    const cells = (x: Partial<Area>): JoinedCells => ({ row: x.startRowIndex ?? 0, col: x.startColumnIndex ?? 0, rows: (x.endRowIndex ?? 0) - (x.startRowIndex ?? 0) });
+    return new Map((await this.meta(sheetId, "sheets(properties(title,sheetId),merges)")).map((t) => [t.title, t.merges.map(cells).filter((x) => x.rows > 1)]));
   }
 
   async read(sheetId: string, tab: string, range?: string): Promise<string[][]> {

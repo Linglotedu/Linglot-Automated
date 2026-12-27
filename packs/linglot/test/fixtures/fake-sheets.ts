@@ -1,4 +1,4 @@
-import { a1Of, lastUsedRow, parseA1, type SheetCell, type SheetLook, type SheetsPort, type SheetStep } from "../../src/sheets/client.js";
+import { a1Of, lastUsedRow, parseA1, type JoinedCells, type SheetCell, type SheetLook, type SheetsPort, type SheetStep } from "../../src/sheets/client.js";
 import { SheetError } from "../../src/sheets/errors.js";
 
 /** One cell the fake was asked to change. `format` is set for numbers, as the real client formats them. */
@@ -18,6 +18,8 @@ export class FakeSheets implements SheetsPort {
   /** The looks given to empty areas, and to single cells with their value. */
   readonly looks: (SheetLook & { tab: string })[] = [];
   readonly calls: { op: "tabs" | "read" | "write" | "append"; sheetId: string; tab?: string }[] = [];
+  /** The cells joined over several rows, by tab title. */
+  readonly joins: Record<string, JoinedCells[]> = {};
   failing: Error | undefined;
 
   constructor(sheets: Record<string, Tabs> = {}) {
@@ -53,6 +55,10 @@ export class FakeSheets implements SheetsPort {
     const s = this.sheets[sheetId];
     if (s === undefined) return Promise.reject(new SheetError("not-found", "Requested entity was not found."));
     return Promise.resolve(Object.keys(s));
+  }
+
+  async joined(sheetId: string): Promise<Map<string, JoinedCells[]>> {
+    return new Map((await this.tabs(sheetId)).map((t) => [t, this.joins[t] ?? []]));
   }
 
   /** The tabs are numbered 101, 102… in their order. */

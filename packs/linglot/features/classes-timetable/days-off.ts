@@ -56,7 +56,7 @@ async function change(ctx: Ctx, actx: ActionCtx, classId: string, a: DaysOff, of
   } else classes.endBreak(classId, a.from, a.to, by);
 
   // The days that are free again: their lessons as they were, else as the class usually meets when the plan had only "Nghỉ học" for them.
-  const free = off ? before.flatMap(daysOf).filter((d) => d >= today && !classes.offOn(classId, d)) : asked;
+  const free = off ? before.flatMap(daysOf).filter((d) => d >= today && !classes.inBreak(classId, d)) : asked;
   const [inFile, words, usual] = [new Set(calendar.plannedDays(classId, today)), new Set(calendar.words(classId, today).map((w) => w.date)), calendar.usual(classId)];
   const back = new Map<string, { start: string }[]>();
   let freed = before.length > 0;

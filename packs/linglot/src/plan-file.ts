@@ -1,6 +1,7 @@
 import type { FeatureCtx } from "@linglot/core";
 import { vnDay } from "./domain/calendar.js";
 import type { LinglotServices } from "./services.js";
+import type { ReadTab } from "./sheets/class-sheets.js";
 import { a1Of } from "./sheets/client.js";
 import { parsePlanTab, type PlanDay } from "./sheets/plan-tab.js";
 import { changedDays, offLine, saysHours } from "./sheets/plan-words.js";
@@ -19,7 +20,7 @@ export const PLAN_TAB = "ke hoach";
 /** The feature named in the write queue. */
 const WRITER = "classes-timetable";
 
-type Tabs = ReadonlyMap<string, { title: string; rows: string[][] }>;
+type Tabs = ReadonlyMap<string, ReadTab>;
 type Placed = { day: PlanDay; title: string; own: boolean; raw: string | undefined; a1: string | undefined };
 
 /** Every day of the plan from today on, with its cell: the teachers' tab first, Vinh's own copy for a week they have not written. */
@@ -30,7 +31,7 @@ function daysIn(ctx: Ctx, classId: string, tabs: Tabs): Map<string, Placed> {
   for (const [key, own] of [[PLAN_TAB, false], [ctx.pack.sheets.ownTab(classId), true]] as const) {
     const tab = tabs.get(key);
     if (!tab) continue;
-    for (const w of parsePlanTab(tab.rows, today).weeks) {
+    for (const w of parsePlanTab(tab.rows, today, { joined: tab.joined }).weeks) {
       if (own && weeks.has(w.monday)) continue;
       if (!own) weeks.add(w.monday);
       for (const day of w.days) {
@@ -85,17 +86,19 @@ export async function correctPlan(ctx: Ctx, classId: string, given?: Tabs): Prom
   }
   if (!tabs) return out;
   const placed = daysIn(ctx, classId, tabs);
-  const mine = words.filter((w) => {
+  const open = words.filter((w) => {
     const p = placed.get(w.date);
-    return p?.a1 !== undefined && (w.texts.length === 0 || w.texts.includes(p.day.text));
+    return p !== undefined && (w.texts.length === 0 || w.texts.includes(p.day.text));
   });
+  // A day without a cell of its own (one cell over the whole holiday) cannot be corrected: writing there would change the other days.
+  const mine = open.filter((w) => placed.get(w.date)?.a1 !== undefined);
   const texts = changedDays(
     [...placed.values()].map((p) => ({ date: p.day.date, text: p.day.text })),
     new Map(mine.map((w) => [w.date, w.lessons.map((l) => l.start)])),
     new Map(mine.filter((w) => w.lessons.length === 0).map((w) => [w.date, offLine(w.reason)])),
     new Map(mine.map((w) => [w.date, w.texts])),
   );
-  out.waiting = mine.filter((w) => !saysHours(placed.get(w.date)?.day.text ?? "", w.lessons.map((l) => l.start))).map((w) => w.date);
+  out.waiting = open.filter((w) => !saysHours(placed.get(w.date)?.day.text ?? "", w.lessons.map((l) => l.start))).map((w) => w.date);
   if (mode === "shadow") return out;
   for (const own of [false, true]) {
     const here = [...texts].flatMap(([date, text]) => {

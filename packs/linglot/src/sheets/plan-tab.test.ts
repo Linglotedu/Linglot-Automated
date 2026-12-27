@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueWork, nextWeekOf, parsePlanTab, readCell, statsHeaderProblems, type NextWeekOptions } from "./plan-tab.js";
+import { dueWork, freeDays, nextWeekOf, parsePlanTab, readCell, statsHeaderProblems, type NextWeekOptions } from "./plan-tab.js";
 
 const TODAY = "2026-12-21";
 const kinds = (text: string): string[] => readCell(text).work.map((w) => `${w.kind}:${w.title}${w.weak ? " (weak)" : ""}`);
@@ -58,7 +58,51 @@ describe("readCell", () => {
 
   it("reads a day off", () => {
     expect(readCell("Nghỉ học (trường tổ chức dã ngoại 5-9)")).toEqual({ lessons: [], work: [], off: true, unread: [] });
+    for (const t of ["Trung tâm nghỉ lễ", "Các em nghỉ Tết", "HỌC SINH NGHỈ HỌC NÊN KHÔNG CÓ BÀI TẬP BỔ TRỢ"]) expect(readCell(t), t).toEqual({ lessons: [], work: [], off: true, unread: [] });
+    expect(readCell("HỌC BUỔI 9 lúc 20h\nHS nghỉ học vì ốm xem lại record")).toMatchObject({ lessons: [{ n: 9, start: "20:00" }], off: false });
+    expect(readCell("HS nghỉ học buổi trước xem lại record").off).toBe(false);
     expect(readCell("Bạn nào nghỉ học tuần trước nộp bù Workbook").off).toBe(false);
+  });
+});
+
+describe("a cell over several days", () => {
+  const TITLE = "KẾ HOẠCH TUẦN 13 LỚP B2.4 (28/12 - 3/1)";
+  /** The plan of `week()` with one cell from Thursday (row 5) or Friday (row 6) down to Sunday. */
+  const over = (row: number, text: string) => {
+    const rows = week(TITLE, "HỌC BUỔI 13 lúc 20h");
+    for (let r = row; r <= 8; r++) (rows[r] as string[])[2] = r === row ? text : "";
+    return parsePlanTab(rows, "2026-12-27", { joined: [{ row, col: 2, rows: 9 - row }, { row: 0, col: 1, rows: 2 }] }).weeks;
+  };
+
+  it("is every day's when it says the class is off, and no longer the cell of its first day", () => {
+    const days = over(5, "NGHỈ TẾT DƯƠNG LỊCH")[0]?.days ?? [];
+    expect(days.map((d) => d.off)).toEqual([false, false, false, true, true, true, true]);
+    expect(days.slice(3)).toEqual(["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"].map((date, i) => ({
+      date, label: ["Thứ 5", "Thứ 6", "Thứ 7", "CN"][i], text: "NGHỈ TẾT DƯƠNG LỊCH", lessons: [], work: [], off: true, unread: [], ...(i === 0 ? {} : { under: true }),
+    })));
+    expect(days[1]?.at).toEqual({ row: 3, col: 2 });
+  });
+
+  it("gives its lesson and its work once, on the first day, and is copied as one", () => {
+    const weeks = over(6, "HỌC BUỔI 14 lúc 20h\nNộp Shadowing");
+    expect(dueWork(weeks[0]?.days ?? []).map((w) => `${w.date} ${w.kind}`)).toEqual(["2026-12-28 shadowing", "2026-12-31 workbook", "2027-01-01 shadowing"]);
+    expect(weeks[0]?.days.flatMap((d) => d.lessons)).toHaveLength(2);
+    const next = nextWeekOf(weeks, "2027-01-04", { cycleLength: 24, cancelled: () => false, off: () => undefined });
+    expect(next?.rows.slice(-3).map((r) => r[1])).toEqual(["HỌC BUỔI 16 lúc 20h\nNộp Shadowing", "", ""]);
+  });
+});
+
+describe("freeDays", () => {
+  const free = (...cells: string[]): number[] => {
+    const days = cells.map((text, i) => ({ date: `2026-12-2${i + 1}`, text, off: readCell(text).off }));
+    return days.flatMap((d, i) => (freeDays(days).has(d.date) ? [i] : []));
+  };
+
+  it("takes a holiday and three days off in a row, not a lesson called off", () => {
+    expect(free("Nộp Shadowing", "Nghỉ học (GV ốm)", "Nạp BT wb", "Nghỉ", "Nghỉ học", "")).toEqual([]);
+    expect(free("Nghỉ giữa khóa (bắt đầu đợt 2 vào tuần sau)", "Nộp TAK12")).toEqual([]);
+    expect(free("Nghỉ lễ\nGV thống kê bài", "Nộp TAK12", "Nghỉ học (trùng lịch nghỉ lễ 2-9)", "NGHỈ LỄ 2/9")).toEqual([0, 2, 3]);
+    expect(free("Nộp TAK12", "Nghỉ học", "Nghỉ", "Lớp nghỉ", "Nộp bài bù sau Tết")).toEqual([1, 2, 3]);
   });
 });
 

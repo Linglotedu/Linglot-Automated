@@ -2,6 +2,7 @@ import { foldVi, type Bi } from "@linglot/core";
 import { addDays, weekdayOf } from "../domain/calendar.js";
 import type { AssignmentKind } from "../domain/events.js";
 import type { ExamKind } from "../domain/exams.js";
+import type { JoinedCells } from "./client.js";
 
 /*
  * The KẾ HOẠCH tab of a class's file: one block per week, a header with the week's number and dates, then one row per day with
@@ -13,7 +14,16 @@ type PlanLesson = { start?: string; n?: number };
 /** Work handed in that day. `weak`: the cell says to do it ("làm Workbook"), not to hand it in. */
 export type PlanWork = { kind: AssignmentKind; title: string; weak?: true };
 export type CellReading = { lessons: PlanLesson[]; work: PlanWork[]; /** The Workbook set that day ("nhận Workbook 12"), by its title. */ workbookSet?: string; exam?: ExamKind; /** "Nghỉ học". */ off: boolean; /** Work named in words the rules do not know. */ unread: string[] };
-export type PlanDay = CellReading & { date: string; /** The day as written: "Thứ 3". */ label: string; text: string; /** The one cell the text stands in (0-based); absent when it is spread over several. */ at?: { row: number; col: number } };
+export type PlanDay = CellReading & {
+  date: string;
+  /** The day as written: "Thứ 3". */
+  label: string;
+  text: string;
+  /** The one cell the text stands in (0-based), and it is this day's alone; absent when it is spread over several. */
+  at?: { row: number; col: number };
+  /** The text stands in a cell joined with those of the days before: a day off is this day's too, work or a lesson is the first day's. */
+  under?: true;
+};
 export type PlanWeek = {
   monday: string;
   /** The week's number, counted on when the one written breaks the count. */
@@ -46,7 +56,11 @@ const TIME = /(?<![\d/.])(\d{1,2})\s*(?:h|g|gio|:)\s*([0-5]\d)?(?!\d)/u;
 const BARE_BUOI = /\bbuoi\s*(?:hoc\s*)?(?:so\s*|thu\s*)?(\d{1,2})\b/u;
 const LESSON = /^(?:vao\s+)?hoc(?!\s*(?:thuoc|tu\b|lai|ky|bai|phi|sinh))\b/u;
 const LESSON_NO = /^buoi\s*(?:hoc\s*)?(?:so\s*|thu\s*)?\d{1,2}\b/u;
-const OFF = /^(?:(?:ca\s+)?lop\s+|hom nay\s+|duoc\s+)*(?:nghi(?:\s*(?:hoc|le|tet|giua|1|mot|ca)\b|$)|khong\s+(?:co\s+)?(?:hoc|buoi hoc)\b)/u;
+const OFF = /^(?:(?:ca\s+)?lop\s+|trung tam\s+|hom nay\s+|duoc\s+)*(?:nghi(?:\s*(?:hoc|le|tet|gio to|quoc khanh|giua|1|mot|ca)\b|$)|khong\s+(?:co\s+)?(?:hoc|buoi hoc)\b)/u;
+/** "Học sinh nghỉ học nên không có bài bổ trợ" is a day off too, unless the cell names a lesson; "HS nghỉ học buổi trước xem lại record" is none. */
+const STUDENTS_OFF = /^(?:cac\s+)?(?:hoc sinh|hs|em|con|ban)\s+(?:duoc\s+)?nghi\s*(?:(?:le|tet)\b|(?:hoc\s*)?(?:$|(?:nen|vi|do)\b))/u;
+/** A day off that is a holiday by its name, whatever stands around it: "Nghỉ lễ 2/9", "Nghỉ học (trùng lịch nghỉ lễ)". */
+const HOLIDAY = /\bnghi(?:\s+\p{L}+)?[^\p{L}]+(?:le|tet|gio to|quoc khanh)\b/u;
 const EXAM = /\b(?:(?:kiem tra|thi|test|ktra|kt)\s*(giua|cuoi)\s*(?:khoa|ky|ki|dot|giai doan)|(mid\s*-?\s*term)|(final)\b(?:\s*(?:test|exam))?)/u;
 /** Work around an exam is not the exam: "ôn thi giữa kỳ", "chữa bài thi", "nộp bài kiểm tra giữa khóa". */
 const NOT_EXAM = /\b(?:on|on tap|chuan bi|luyen|chua|tra|xem|diem|ket qua|dap an|nop|nap|sau|truoc)\b/u;
@@ -96,6 +110,7 @@ function timeIn(c: string): string | undefined {
 /** Reads one day's cell. Only what its words say: no lesson, no hour and no homework is ever assumed. */
 export function readCell(text: string): CellReading {
   const out: CellReading = { lessons: [], work: [], off: false, unread: [] };
+  let studentsOff = false;
   const lesson = (n: number | undefined, start: string | undefined): void => {
     const last = out.lessons.at(-1);
     const other = last !== undefined && ((n !== undefined && last.n !== undefined && n !== last.n) || (start !== undefined && last.start !== undefined && start !== last.start));
@@ -121,8 +136,9 @@ export function readCell(text: string): CellReading {
         if (n !== undefined) lesson(Number(n), undefined);
         continue;
       }
-      if (OFF.test(c)) {
-        out.off = true;
+      if (OFF.test(c) || STUDENTS_OFF.test(c)) {
+        if (OFF.test(c)) out.off = true;
+        else studentsOff = true;
         verb = "off";
         continue;
       }
@@ -163,8 +179,27 @@ export function readCell(text: string): CellReading {
   }
   // A day off has no lesson, whatever else the cell still says about it.
   if (out.off) out.lessons = [];
+  else out.off = studentsOff && out.lessons.length === 0;
   out.work = out.work.filter((w, i) => out.work.findIndex((x) => x.kind === w.kind) === i);
   return out;
+}
+
+/** So many days off in a row are a break, whatever they are called. */
+const BREAK_DAYS = 3;
+
+/**
+ * The days of a week on which the class is free: a holiday, or one of several days off in a row. "Nghỉ học" on a single day only
+ * calls its lesson off; the homework goes on. `days`: the whole week, in order.
+ */
+export function freeDays(days: readonly { date: string; text: string; off?: boolean }[]): Set<string> {
+  const free = new Set<string>();
+  let row: string[] = [];
+  for (const d of days) {
+    row = d.off === true ? [...row, d.date] : [];
+    if (row.length >= BREAK_DAYS) for (const date of row) free.add(date);
+    if (d.off === true && HOLIDAY.test(foldVi(d.text))) free.add(d.date);
+  }
+  return free;
 }
 
 /** From this hour a lesson is in the evening. */
@@ -252,9 +287,9 @@ export function weekInHeader(cell: string, today: string, expected?: string): { 
   return when && { monday: when.monday, ...(no === undefined ? {} : { number: Number(no) }), ...(stage === undefined ? {} : { stage }) };
 }
 
-type Block = { col: number; header: string; intro: string[][]; days: { weekday: number; label: string; lines: string[]; at?: { row: number; col: number } | undefined }[] };
+type Block = { col: number; header: string; intro: string[][]; days: { row: number; weekday: number; label: string; lines: string[]; at?: { row: number; col: number } | undefined; under?: true | undefined }[] };
 
-function blocksOf(rows: string[][]): Block[] {
+function blocksOf(rows: string[][], joined: readonly JoinedCells[]): Block[] {
   const out: Block[] = [];
   let at: Block | undefined;
   let gap = false;
@@ -276,7 +311,14 @@ function blocksOf(rows: string[][]): Block[] {
     if (d >= 0 && (last === undefined || (dayOf(row[d] as string) as number) > last.weekday)) {
       const cells = row.flatMap((c, col) => (col > d && c.trim() !== "" ? [{ col, text: nfc(c).trim() }] : []));
       const col = cells.length === 0 ? d + 1 : cells.length === 1 ? cells[0]?.col : undefined;
-      at.days.push({ weekday: dayOf(row[d] as string) as number, label: nfc(row[d] as string).trim(), lines: cells.map((c) => c.text), ...(col === undefined ? {} : { at: { row: r, col } }) });
+      const day = { row: r, weekday: dayOf(row[d] as string) as number, label: nfc(row[d] as string).trim() };
+      // "Nghỉ Tết" in one cell from Thursday to Sunday: it stands in Thursday's row, and is Friday's, Saturday's and Sunday's too.
+      const { days } = at;
+      const over = cells.length > 0 ? [] : joined.filter((j) => j.col > d && r < j.row + j.rows && days.some((x) => x.row === j.row) && (rows[j.row]?.[j.col] ?? "").trim() !== "");
+      if (over.length > 0) {
+        for (const x of days) if (over.some((j) => j.row === x.row)) x.at = undefined;
+        days.push({ ...day, lines: over.map((j) => nfc(rows[j.row]?.[j.col] ?? "").trim()), under: true });
+      } else days.push({ ...day, lines: cells.map((c) => c.text), ...(col === undefined ? {} : { at: { row: r, col } }) });
       gap = false;
     } else if (d < 0 && !gap && last !== undefined) {
       // A day written over two rows: the second has no day name.
@@ -289,7 +331,12 @@ function blocksOf(rows: string[][]): Block[] {
   return out.filter((b) => b.days.length > 0);
 }
 
-type ParseOptions = { /** The lesson of that day was called off: its number is used again for the next one. */ cancelled?: (date: string) => boolean };
+type ParseOptions = {
+  /** The lesson of that day was called off: its number is used again for the next one. */
+  cancelled?: (date: string) => boolean;
+  /** The tab's cells joined over several rows (`ClassSheets.readTabs`). */
+  joined?: readonly JoinedCells[];
+};
 
 /**
  * The weeks of a KẾ HOẠCH tab in the order of their dates, and what looks wrong in it. Of two blocks for one week the lower one
@@ -300,7 +347,7 @@ export function parsePlanTab(rows: string[][], today: string, o: ParseOptions = 
   const problems: PlanProblem[] = [];
   const byMonday = new Map<string, PlanWeek>();
   let expected: string | undefined;
-  for (const b of blocksOf(rows)) {
+  for (const b of blocksOf(rows, o.joined ?? [])) {
     const w = written(b.header);
     const when = w.dates.length === 0 ? (expected === undefined ? undefined : { monday: expected, ok: true }) : weekOf(w, today, expected);
     if (!when) continue;
@@ -322,7 +369,9 @@ export function parsePlanTab(rows: string[][], today: string, o: ParseOptions = 
       ...(no === undefined ? {} : { number: Number(no) }),
       days: b.days.map((d) => {
         const text = d.lines.join("\n");
-        return { date: addDays(monday, d.weekday - 1), label: d.label, text, ...readCell(text), ...(d.at ? { at: d.at } : {}) };
+        // Of a cell over several days only the day off is each day's: its lesson and its work are given once, on the first.
+        const reading = d.under ? { ...readCell(""), off: readCell(text).off } : readCell(text);
+        return { date: addDays(monday, d.weekday - 1), label: d.label, text, ...reading, ...(d.at ? { at: d.at } : {}), ...(d.under ? { under: d.under } : {}) };
       }),
     });
   }
@@ -470,6 +519,7 @@ export function nextWeekOf(weeks: PlanWeek[], monday: string, o: NextWeekOptions
   const cell = (d: PlanDay): string => {
     const off = o.off(addDays(d.date, shift));
     if (off !== undefined) return off === "" ? "Nghỉ học" : `Nghỉ học (${off})`;
+    if (d.under) return "";
     return d.text
       .replace(BUOI, renumber)
       .replace(WB, (all: string, head: string, no: string) => (numbers.has(Number(no)) ? renumber(all, head, no) : all))

@@ -143,9 +143,10 @@ async function tabsOf(d: StatsTabDeps, classId: string, o: { plan?: boolean } = 
   if (!found) return undefined;
   const today = vnDay(d.now);
   const people = STATS_TABS.map((t) => found.get(t)).find((t) => t !== undefined && t.title !== found.get(own)?.title);
+  const plan = found.get(PLAN_TAB);
   return {
     tabs: [people, found.get(own)].flatMap((t, i) => (t ? [{ ...t, blocks: parseStatsTab(t.rows, today), own: i === 1 }] : [])),
-    plan: parsePlanTab(found.get(PLAN_TAB)?.rows ?? [], today).weeks,
+    plan: plan ? parsePlanTab(plan.rows, today, { joined: plan.joined }).weeks : [],
   };
 }
 

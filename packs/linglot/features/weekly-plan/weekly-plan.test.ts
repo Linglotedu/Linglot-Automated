@@ -4,6 +4,7 @@ import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { afterEach, describe, expect, it } from "vitest";
 import { ClassStore, ExamStore, SessionCalendar, TeacherTasks, WeekStore, createLinglotPack } from "../../src/index.js";
 import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
+import { stillOpen, type FollowedDay } from "./follow.js";
 import { weeklyPlanMigrations } from "./migrations.js";
 
 const CLASS = "B1.9";
@@ -130,6 +131,8 @@ describe("weekly-plan: the file is followed", () => {
     await until(21, 9, 5);
     expect(new ExamStore(deps()).of(CLASS, 1, "midterm")).toMatchObject({ date: "2026-12-22", n: 12, source: "plan" });
     expect(lessons()[0]).toBe("2026-12-22-2000 12");
+    expect(said()).toEqual([]);
+    await until(21, 9, 15);
     expect(said()).toEqual([expect.stringContaining("Thứ 3 (22/12) có buổi học mà chưa ghi giờ, em đang tính 20:00 như buổi trước, đúng không ạ?")]);
   });
 
@@ -157,6 +160,105 @@ describe("weekly-plan: the file is followed", () => {
     await until(21, 10);
     expect(homework()).toEqual(["Đoạn văn về gia đình 12-24T23:59"]);
     expect(t.ai.calls.filter((c) => c.method === "extract" && c.input.system?.includes("Cần đọc"))).toHaveLength(1);
+  });
+});
+
+describe("weekly-plan: a question that waits", () => {
+  it("is still asked only when the file still shows it", () => {
+    const day = (d: number, o: Partial<FollowedDay> = {}): FollowedDay => ({ date: `2026-12-${d}`, text: "", lessons: [], work: [], ...o });
+    const lesson = { text: "HỌC BUỔI 12 lúc 17h", lessons: [{ start: "17:00" }] };
+    const open = (key: string, ...days: FollowedDay[]): boolean => stillOpen(key, days);
+    expect(open("plan-change:2026-12-22:gone", day(22))).toBe(true);
+    expect(open("plan-change:2026-12-22:gone", day(22, { text: "Nghỉ học", off: true }))).toBe(false);
+    expect(open("plan-change:2026-12-22:gone", day(22, lesson))).toBe(false);
+    expect(open("plan-change:2026-12-22:20:00>17:00", day(22, lesson))).toBe(true);
+    expect(open("plan-change:2026-12-22:20:00>19:00", day(22, lesson))).toBe(false);
+    expect(open("plan-change:2026-12-22:>2026-12-23", day(22), day(23, lesson))).toBe(true);
+    expect(open("plan-change:2026-12-22:>2026-12-23", day(22), day(23))).toBe(false);
+    expect(open("plan-change:2026-12-22:empty:af5e", day(22))).toBe(true);
+    expect(open("plan-change:2026-12-22:empty:af5e", day(22, { text: "Nghỉ học", off: true }))).toBe(false);
+    expect(open("plan-no-time:2026-12-22", day(22, { text: "HỌC BUỔI 12", lessons: [{ start: "20:00" }] }))).toBe(true);
+    expect(open("plan-no-time:2026-12-22", day(22, lesson))).toBe(false);
+    expect(open("plan-no-lesson:2026-12-21", day(21), day(22))).toBe(true);
+    expect(open("plan-no-lesson:2026-12-21", day(21), day(22, lesson))).toBe(false);
+    expect(open("plan-change:2027-01-05:gone", day(22))).toBe(true);
+  });
+
+  it("a mistake in the statistics tab that is put right within minutes is not asked about", async () => {
+    const stats = (span: string): string[][] => [["Họ và tên", `Tuần 11 (${span})`]];
+    await start({ stats: stats("13/12 - 20/12") });
+    await until(21, 9, 2);
+    sheets.sheets[SHEET]!["TRỢ GIẢNG"] = stats("14/12 - 20/12");
+    await until(21, 9, 40);
+    expect(said()).toEqual([]);
+    sheets.sheets[SHEET]!["TRỢ GIẢNG"] = stats("13/12 - 20/12");
+    await until(21, 12);
+    expect(said()).toEqual([]);
+  });
+});
+
+describe("weekly-plan: days off written in the file", () => {
+  const HOLIDAY = "KẾ HOẠCH TUẦN 13 LỚP B1.9 (28/12 - 3/1)";
+  /** "Nghỉ Tết Dương lịch" in one cell from Thursday to Sunday, as teachers write it: the file has its text in Thursday's row only. */
+  const joinHoliday = (): void => {
+    const row = tab().findLastIndex((r) => r[1] === "Thứ 5");
+    (tab()[row] as string[])[2] = "NGHỈ TẾT DƯƠNG LỊCH";
+    for (const r of [1, 2, 3]) (tab()[row + r] as string[])[2] = "";
+    sheets.joins["KẾ HOẠCH"] = [{ row, col: 2, rows: 4 }];
+  };
+  const w53 = block(HOLIDAY, { ...USUAL, 3: "HỌC BUỔI 13 lúc 20h", 7: "Bổ sung bài còn thiếu", 8: "HỌC BUỔI 14 lúc 20h" });
+  const offDays = (): string[] => ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"].filter((d) => classes().offOn(CLASS, d));
+
+  it("one cell over the holiday is every day's: they are days off, and nothing is asked", async () => {
+    await start({ at: vnDate(2026, 12, 27, 9, 0), plan: [...w51, ...w52, ...w53] });
+    await until(27, 9, 5);
+    const before = said().length;
+    expect(lessons()).toContain("2027-01-03-2000 14");
+    joinHoliday();
+    await until(27, 9, 45);
+    expect(said()).toHaveLength(before);
+    expect(lessons()).not.toContain("2027-01-03-2000 14");
+    expect(homework(W53)).toEqual(["Shadowing 12-28T23:59"]);
+    expect(offDays()).toEqual(["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"]);
+  });
+
+  it("the week after such a holiday is made on the first day back, from the last week without days off", async () => {
+    await start({ at: vnDate(2027, 1, 3, 7, 50), plan: [...w51, ...w52, ...w53] });
+    joinHoliday();
+    await until(34, 9);
+    expect(sheets.writes).toEqual([]);
+    expect(said()).toEqual([]);
+    await t.run(22.9 * 3_600_000);
+    await until(35, 8, 15);
+    expect(said()).toEqual([expect.stringContaining("em lên kế hoạch tuần 04/01 - 10/01 cho lớp B1.9 rồi ạ")]);
+    expect(tab(OWN).slice(-7).map((r) => r[1])).toEqual(["Nộp Shadowing", "HỌC BUỔI 14 lúc 20h\nNhận BT Workbook 14 + Nộp vở ghi", "", "Nạp BT wb", "Nộp TAK12", "", ""]);
+  });
+
+  it("a lesson said to be given on such a day is given, the class is not off then, and the shared cell stays as it is", async () => {
+    await start({ at: vnDate(2026, 12, 27, 9, 0), plan: [...w51, ...w52, ...w53], people: true });
+    joinHoliday();
+    await until(27, 9, 5);
+    t.bot.services.directory.grantRole("bql-ha", "bql");
+    const cell = structuredClone(tab());
+    const out = await t.bot.services.commands.run({ action: "class.moveSession", args: { classId: CLASS, date: "2026-12-29", to: "2027-01-02", start: "20:00", was: "20:00" }, requester: { kind: "person", zaloId: "bql-ha", threadId: "control" }, reason: "test" });
+    expect(JSON.stringify(out.result)).toContain("còn file lớp thì");
+    await until(27, 9, 30);
+    expect(tab().slice(-6)).toEqual(cell.slice(-6));
+    expect(lessons().some((l) => l.startsWith("2027-01-02-2000"))).toBe(true);
+    expect(offDays()).toEqual(["2026-12-31", "2027-01-01", "2027-01-03"]);
+  });
+
+  it("a question nobody was asked yet goes when the file has answered it", async () => {
+    await start({ at: vnDate(2026, 12, 27, 9, 0), plan: [...w51, ...w52, ...w53], mode: "shadow" });
+    await until(27, 9, 5);
+    edit("Thứ 6", "", 2);
+    edit("CN", "", 2);
+    await until(27, 9, 30);
+    const open = (): string[] => (t.bot.services.db.prepare("SELECT key FROM p_linglot_sheet_problems WHERE said_at IS NULL ORDER BY key").all() as { key: string }[]).map((r) => r.key);
+    expect(open()).toEqual([expect.stringMatching(/^plan-change:2027-01-01:empty:/u), "plan-change:2027-01-03:gone"]);
+    joinHoliday();
+    await until(27, 9, 45);
+    expect(open()).toEqual([]);
   });
 });
 
@@ -274,6 +376,32 @@ describe("weekly-plan: the teachers' post in the main group", () => {
     expect(openTasks()).toBe(0);
     expect(weeks().get(CLASS, W53)).toMatchObject({ status: "posted", postedByPerson: { by: GV } });
     expect(said().slice(1)).toEqual(["Thầy cô ơi, em xem file lớp B1.9: bản kế hoạch tuần 28/12 - 03/01 trên nhóm chính khác file: Thứ 5 (31/12) trên nhóm ghi “Nộp TAK12”, trong file ghi “Nạp BT wb”. Em theo bên nào ạ?"]);
+  });
+
+  it("holds the post against the file as it is then: what was just written there and posted, or is put there right after, is no question", async () => {
+    const w53 = block("KẾ HOẠCH TUẦN 13 LỚP B1.9 (28/12 - 3/1)", { ...USUAL, 3: "HỌC BUỔI 13 lúc 20h" });
+    await start({ at: vnDate(2026, 12, 27, 9, 0), plan: [...w51, ...w52, ...w53] });
+    await until(27, 9, 2);
+    const before = said().length;
+    // Written since the last reading, with a day emptied, and posted at once.
+    edit("Thứ 4", "Nạp BT wb", 2);
+    edit("Thứ 5", "", 2);
+    await post("KẾ HOẠCH TUẦN 13 (28/12 - 03/01)\nThứ 2: Nộp Shadowing\nThứ 3: HỌC BUỔI 13 lúc 20h\nThứ 4: Nạp BT wb\nThứ 6: Nộp TAK12");
+    await until(27, 9, 6);
+    expect(homework(W53)).toContain("Workbook 12-30T23:59");
+    // Posted first, and changed in the file some minutes later.
+    await post("KẾ HOẠCH TUẦN 13 (28/12 - 03/01)\nThứ 2: Nộp Shadowing\nThứ 3: HỌC BUỔI 13 lúc 20h\nThứ 4: Nạp BT wb\nThứ 6: Nộp bài viết");
+    await until(27, 9, 10);
+    edit("Thứ 6", "Nộp bài viết", 2);
+    await until(27, 10);
+    expect(homework(W53)).toContain("Bài viết 01-01T23:59");
+    expect(said()).toHaveLength(before);
+    // Two posts with a mistake each: asked about each, once.
+    for (const day of ["Thứ 2: Nộp TAK12\nThứ 3: HỌC BUỔI 13 lúc 20h\nThứ 4: Nạp BT wb", "Thứ 2: Nộp Shadowing\nThứ 3: HỌC BUỔI 13 lúc 19h\nThứ 4: Nạp BT wb"]) {
+      await post(`KẾ HOẠCH TUẦN 13 (28/12 - 03/01)\n${day}`);
+      await until(27, t.clock.now().getUTCHours() + 7 + 1);
+    }
+    expect(said().slice(before)).toEqual([expect.stringContaining("bản kế hoạch tuần 28/12 - 03/01 trên nhóm chính khác file: Thứ 2 (28/12)"), expect.stringContaining("khác file: Thứ 3 (29/12)")]);
   });
 
   it("looks at a posted picture once, and asks where it differs from the file", async () => {

@@ -69,7 +69,7 @@ This is the management's Zalo group; the dashboard calls it the **Control group*
 
 **K12 and LINGLOT web results.** Vinh cannot open these, so he reminds the person in charge on Friday at 19:30, Sunday at 20:00 and Monday at 05:30. Send screenshots, a pasted table, or an Excel or CSV file to the group; Vinh says what he recorded. Until they come he reminds every 10 minutes, for 2 hours at most.
 
-**Holidays.** One sentence for every class: “the centre is closed for Tết from 31/12 to 3/1”; name a class and it is only that one. Vinh changes the plan in the file as well, and on those days he reminds no student and asks the teachers for nothing. When the dates change, tell him the new ones; for a day with a lesson after all, say “there is a lesson on 2/1”. After a single lesson called off (“no class for B1.9 this Thursday”) the homework is still asked for.
+**Holidays.** One sentence for every class: “the centre is closed for Tết from 31/12 to 3/1”; name a class and it is only that one. Vinh changes the plan in the file as well, and on those days he reminds no student and asks the teachers for nothing. A holiday written in a class's plan counts the same way for that class. When the dates change, tell him the new ones; for a day with a lesson after all, say “there is a lesson on 2/1”. After a single lesson called off (“no class for B1.9 this Thursday”) the homework is still asked for.
 
 **Fees.** From the last session but one of a course Vinh reminds every 5 days until you say the class has paid. For another lesson, or a private message instead, tell him: “remind me about the fees of B1.9 from lesson 24”, “about fees, write only to me”. Families hear nothing about fees from him.
 
