@@ -21,6 +21,8 @@ export const watchSettingsSchema = z.object({
   remindAfterMin: z.number().int().min(10).max(2880),
   /** Minutes after that reminder when the operations group is told. */
   escalateAfterMin: z.number().int().min(10).max(2880),
+  /** The Zalo id of whoever is asked, and tagged, for the class's work in its main teacher's place, by every feature; "": the main teacher. Set for one class. */
+  asked: z.string().max(60),
   /** Nothing is repeated to teachers from here… */
   quietFrom: zTime,
   /** …until here. */
@@ -39,6 +41,7 @@ export const WATCH_DEFAULTS: WatchSettings = {
   seenAfterMin: 60,
   remindAfterMin: 480,
   escalateAfterMin: 120,
+  asked: "",
   quietFrom: "22:30",
   quietUntil: "07:00",
 };

@@ -272,7 +272,7 @@ async function reportMessage(ctx: Ctx, e: IncomingEvent, cls: ClassRecord, text:
       tell(ctx, {
         key: ownKey("heading", cls.id, session.id),
         classId: cls.id,
-        text: ctx.templates.both("watch-report-heading", { ...addressOf(ctx, gv), classId: cls.id, ...problem }),
+        text: ctx.templates.both("watch-report-heading", { ...addressOf(ctx, ctx.pack.people.askedOf(cls.id)), classId: cls.id, ...problem }),
         task: { text: { vi: `xem lại ngày và số buổi trong báo cáo buổi học ngày ${date} lớp ${cls.id}`, en: `check the date and lesson number in class ${cls.id}'s report of ${date}` } },
       });
     } catch (err) {
@@ -352,7 +352,7 @@ function request(ctx: Ctx, s: SessionRecord, o: { step: string; dueAt: Date; wha
     tell(ctx, {
       key: ownKey(o.what, s.classId, s.id),
       classId: s.classId,
-      text: ctx.templates.both(o.template, { ...addressOf(ctx, ctx.pack.people.gvOf(s.classId)), classId: s.classId, day: dayWord(s.startAt, now) }),
+      text: ctx.templates.both(o.template, { ...addressOf(ctx, ctx.pack.people.askedOf(s.classId)), classId: s.classId, day: dayWord(s.startAt, now) }),
       task: { text: o.task },
     });
     ledger.finish(o.step, "done");

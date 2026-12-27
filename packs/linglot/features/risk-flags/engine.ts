@@ -215,7 +215,7 @@ function tellNew(ctx: Ctx, f: Flag): void {
     tellOperations(ctx, f.classId, `flag:${f.classId}:${f.id}`, ctx.templates.both("flag-bql", { ...data, what: TYPE_TEXT[f.type] }));
     return;
   }
-  const text = ctx.templates.both("check-own-work", { ...data, ...addressOf(ctx, ctx.pack.people.gvOf(f.classId)) });
+  const text = ctx.templates.both("check-own-work", { ...data, ...addressOf(ctx, ctx.pack.people.askedOf(f.classId)) });
   const told = tellTeachers(ctx, { key: `${FEATURE_ID}:ask:${f.classId}:${f.id}`, classId: f.classId, text });
   if (!told.ok) tellOperations(ctx, f.classId, `nobody:${f.classId}`, told.reason);
 }

@@ -232,7 +232,7 @@ export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promi
     args: {
       classId: a.classId, isoWeek: a.isoWeek, nonce: String(round), text,
       threadIds: [...(teachers.ok && teachers.threadKind === "group" ? [teachers.groupId] : []), ...(control === undefined ? [] : [control])],
-      zaloIds: [cls?.gvId, cls?.ta].filter((x): x is string => x !== undefined && x !== "bot"),
+      zaloIds: [...new Set([ctx.pack.people.askedOf(a.classId), cls?.gvId, cls?.ta])].filter((x): x is string => x !== undefined && x !== "bot"),
     },
     requester: { kind: "scheduler" },
     reason: `weekly stats ${a.classId} ${a.isoWeek}, version ${round}`,
@@ -451,7 +451,7 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
     else {
       closeTasks(ctx, cls.id, week, ["unmarked", "hourly"]);
       if (now.getTime() >= t.until.getTime()) {
-        tell(ctx, week, { key: taskKey("post", cls.id, week), classId: cls.id, text: ctx.templates.both("post-it", { ...addressOf(ctx, ctx.pack.people.gvOf(cls.id)), classId: cls.id, ...spanOf(week) }), task: { text: postItTask(cls.id, week) } });
+        tell(ctx, week, { key: taskKey("post", cls.id, week), classId: cls.id, text: ctx.templates.both("post-it", { ...addressOf(ctx, ctx.pack.people.askedOf(cls.id)), classId: cls.id, ...spanOf(week) }), task: { text: postItTask(cls.id, week) } });
         return undefined;
       }
       const best = set.bestNotebook ? await pickBest(ctx, cls.id, week, set, table) : undefined;
@@ -500,7 +500,7 @@ function waiting(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSetti
   const t = statsTimes(set, week);
   const kinds = namesOf(blanks.teacher);
   const due = now.getTime() >= t.postAt.getTime();
-  const data = { ...addressOf(ctx, ctx.pack.people.gvOf(cls.id)), classId: cls.id, kinds, postAt: set.postAt };
+  const data = { ...addressOf(ctx, ctx.pack.people.askedOf(cls.id)), classId: cls.id, kinds, postAt: set.postAt };
   const hourly = taskKey("hourly", cls.id, week, `:${blanks.teacher.join("+")}`);
   // Another kind was marked meanwhile: the old message no longer says what is true.
   closeTasks(ctx, cls.id, week, due || blanks.teacher.length === 0 ? ["unmarked", "hourly"] : ["hourly"], hourly);

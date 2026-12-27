@@ -75,7 +75,7 @@ function announce(ctx: Ctx, cls: ClassRecord, week: string, turns: HandMarkedTur
   const many = names.length > 1;
   const who = joinNames(names);
   const data = {
-    ...addressOf(ctx, ctx.pack.people.gvOf(classId)),
+    ...addressOf(ctx, ctx.pack.people.askedOf(classId)),
     classId,
     week: ddmmOfDate(mondayOfIsoWeek(week)),
     names: who,

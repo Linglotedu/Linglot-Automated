@@ -103,7 +103,7 @@ function ask(ctx: Ctx, s: SessionRecord, missing: Bi[]): void {
   tell(ctx, {
     key: ownKey("sheet", s.classId, s.id),
     classId: s.classId,
-    text: ctx.templates.both("watch-sheet", { ...addressOf(ctx, ctx.pack.people.gvOf(s.classId)), classId: s.classId, day: dayWord(s.startAt, ctx.clock.now()), missing: what }),
+    text: ctx.templates.both("watch-sheet", { ...addressOf(ctx, ctx.pack.people.askedOf(s.classId)), classId: s.classId, day: dayWord(s.startAt, ctx.clock.now()), missing: what }),
     task: { text: { vi: `điền ${what.vi} buổi ngày ${date} vào file lớp ${s.classId}`, en: `fill in ${what.en} of ${date} in class ${s.classId}'s file` } },
   });
 }

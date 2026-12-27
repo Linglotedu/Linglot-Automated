@@ -222,6 +222,15 @@ function defaultHoursOf(platform: Platform): WorkingHours {
   }
 }
 
+/** Who is asked for a class's work in its main teacher's place (setting `teacher-watch.asked` of the class); "" when nobody is named. */
+function askedInstead(platform: Platform, classId: string): string {
+  try {
+    return platform.settings.effective<{ asked: string }>("teacher-watch", classId).asked;
+  } catch {
+    return "";
+  }
+}
+
 /**
  * The times that close a class's week: the Saturday deadline from `weekly-plan.saturdayDeadline` (per class), the
  * Sunday close from `weekly-stats.weekClosesAt` once that feature exists; the built-in times otherwise.
@@ -302,7 +311,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const scores = new ScoreStore({ db: platform.db, clock: platform.clock, emit });
   const notices = new NoticeStore({ db: platform.db, emit });
   const gradings = new GradingStore({ db: platform.db, clock: platform.clock, emit });
-  const people = new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform), titles: () => personaOf(platform.settings).titles });
+  const people = new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform), titles: () => personaOf(platform.settings).titles, asked: (classId) => askedInstead(platform, classId) });
   platform.directory.implyRoles((id, granted) => people.impliedRoles(id, granted));
   const google = new GoogleKey({ auth: sheetsAuth, now: () => platform.clock.now().getTime() });
   google.email();
