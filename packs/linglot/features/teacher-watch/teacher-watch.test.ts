@@ -346,7 +346,11 @@ describe("the lesson report", () => {
       const t = await away();
       await t.clock.leap(8.7 * 3_600_000);
       await until(t, 23, 17, 55);
-      expect(toTeachers(t)).toEqual([REPORT_ASK.replace("hôm nay", "hôm qua")]);
+      // The job reads the photo's file on its own time; the minute after that asks.
+      await vi.waitFor(async () => {
+        await t.run(60_000);
+        expect(toTeachers(t)).toEqual([REPORT_ASK.replace("hôm nay", "hôm qua")]);
+      }, 10_000);
     });
   });
 
