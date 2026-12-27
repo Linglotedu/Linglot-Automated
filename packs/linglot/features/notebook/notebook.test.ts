@@ -309,6 +309,17 @@ describe("how to work", () => {
     expect(fees().feesTo).toBe(BQL);
     expect((await tell(t, BQL, "thu tiền lại nhắn vào nhóm điều hành nhé", { ...person, value: "group" }, CONTROL)).messageVi).toContain("nhắc thu học phí: vào nhóm vận hành.");
     expect(fees().feesTo).toBe("");
+    // Both in one sentence: what the one setting does not do is the other's, for the same class.
+    filed.set("chỉ nhắn riêng cô thôi", { ...person, value: "cô" });
+    const both = await tell(t, BQL, "lớp B1.9 đến buổi 21 nhắc cô thu tiền, chỉ nhắn riêng cô thôi", { ...lesson, value: "21", left: "chỉ nhắn riêng cô thôi" }, CONTROL);
+    expect(both.messageVi).toMatch(/^Từ giờ, lớp B1\.9, .*bắt đầu từ: buổi 21\.\nTừ giờ, lớp B1\.9, .*nhắc thu học phí: chỉ nhắn riêng /u);
+    expect(both.result?.data).not.toHaveProperty("missing");
+    expect([fees(CLASS), fees(OTHER).feesTo]).toMatchObject([{ feesAt: 21, feesTo: BQL }, ""]);
+    // Said of another class it changes nothing here, and is named as not done.
+    filed.set("còn B2.2 thì chỉ nhắn riêng cô", { ...person, value: "cô", scope: OTHER });
+    const other = await tell(t, BQL, "lớp B1.9 đến buổi 22 nhắc cô thu tiền, còn B2.2 thì chỉ nhắn riêng cô", { ...lesson, value: "22", left: "còn B2.2 thì chỉ nhắn riêng cô" }, CONTROL);
+    expect(other.result?.data).toMatchObject({ missing: expect.stringContaining("còn B2.2") as string });
+    expect([fees(CLASS).feesAt, fees(OTHER).feesTo]).toEqual([22, ""]);
     await tell(t, BQL, "thu tiền chỉ nhắn cho cô thôi", { ...person, value: "cô" }, CONTROL);
     expect(fees().feesTo).toBe(BQL);
   });

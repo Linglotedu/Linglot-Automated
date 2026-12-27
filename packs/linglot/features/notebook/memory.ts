@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type Requester } from "@linglot/core";
 import { normalClassId, zClassId } from "../../src/class-id.js";
-import { hearClass, messageOf, notDone, staffTool, unknownClass } from "../../src/coping.js";
+import { hearClass, messageOf, notDone, staffTool, together, unknownClass } from "../../src/coping.js";
 import { isPossibleClass, levelOf, LEVELS } from "../../src/domain/classes.js";
 import { KEEP_ACTION } from "../../src/domain/notes.js";
 import { namesSpeaker, pickStaff, staffCandidates, staffMeant } from "../../src/staff-person.js";
@@ -48,9 +48,10 @@ async function update(actx: ActionCtx, a: { text: string; nonce: string }): Prom
   const r = actx.requester;
   if (r.kind !== "person") return biMessage(OUTSIDE);
   const now = ctx.clock.now();
+  const sort = (matter: string): Promise<Told> => readTold(ctx.ai, { told: matter, message: messageOf(ctx, actx), ...speaker(ctx, r), now, nextLesson: book.nextLesson(book.classFor(r)), kept: book.keptFor(r, a.text) });
   let told: Told;
   try {
-    told = await readTold(ctx.ai, { told: a.text, message: messageOf(ctx, actx), ...speaker(ctx, r), now, nextLesson: book.nextLesson(book.classFor(r)), kept: book.keptFor(r, a.text) });
+    told = await sort(a.text);
   } catch (err) {
     // What he was told is not lost: it waits on the list, each in its own words.
     ctx.log.warn({ err: err instanceof Error ? err.name : "Error" }, "notebook: what he was told could not be read");
@@ -82,7 +83,7 @@ async function update(actx: ActionCtx, a: { text: string; nonce: string }): Prom
     case "forget":
       return result(book.drop(r, told.ids));
     case "setting":
-      return changeSetting(ctx, r, a, told, words, classId, level);
+      return changeSettings(ctx, r, a, told, words, classId, level, sort);
     case "mistake":
       return result(book.corrected(r, { text: words, classId }));
     case "change":
@@ -118,14 +119,30 @@ async function update(actx: ActionCtx, a: { text: string; nonce: string }): Prom
   }
 }
 
-/** A setting is one class's or everybody's: for a level, or for several classes, it is changed one class at a time. */
-async function changeSetting(ctx: Ctx, r: Requester, a: { text: string; nonce: string }, told: Told, words: string, classId: string | undefined, level: string | undefined): Promise<ActionResult> {
+/**
+ * A setting is one class's or everybody's: for a level, or for several classes, it is changed one class at a time. What it does not do may be another
+ * one's (“đến buổi 22 nhắc cô thu tiền, chỉ nhắn riêng cô”): that part is sorted by itself, once.
+ */
+async function changeSettings(
+  ctx: Ctx, r: Requester, a: { text: string; nonce: string }, told: Told, words: string, classId: string | undefined, level: string | undefined, sort: (matter: string) => Promise<Told>,
+): Promise<ActionResult> {
   const named = classId !== undefined ? [classId] : level !== undefined ? ctx.pack.classes.list({ status: "active" }).filter((c) => levelOf(c.id) === level).map((c) => c.id) : classesIn(words);
   if (level !== undefined || named.length > 1) {
     return notDone({ vi: `Cái này {{me}} đổi được cho từng lớp hoặc cho mọi lớp. {{You}} muốn đổi ở những lớp nào ạ${named.length > 0 ? `: ${named.join(", ")}` : ""}?`, en: `I can change this for one class or for every class. Which classes do you mean${named.length > 0 ? `: ${named.join(", ")}` : ""}?` }, { why: "cài đặt này đổi từng lớp một, chưa đổi lớp nào", need: "gọi lại công cụ này một lần cho mỗi lớp họ muốn", facts: { classes: named }, keep: false });
   }
   // Told of a day or of the class, what his sentence left out is in `until` or `scope` already.
-  const left = told.left !== "" ? told.left : told.until === "" && !(told.scope !== "" && told.missed.toUpperCase().includes(told.scope.toUpperCase())) ? told.missed : "";
+  const leftBy = (t: Told): string => (t.left !== "" ? t.left : t.until === "" && !(t.scope !== "" && t.missed.toUpperCase().includes(t.scope.toUpperCase())) ? t.missed : "");
+  const left = leftBy(told);
+  const also = left === "" ? undefined : await sort(left).catch(() => undefined);
+  // Said of another class it is no part of this change: it stays named as not done.
+  const same = also?.kind === "setting" && also.setting !== told.setting && ADJUSTABLE[also.setting] !== undefined && (also.scope === "" || normalClassId(also.scope) === named[0]);
+  if (also === undefined || !same) return changeSetting(ctx, r, a, told, words, left, named[0]);
+  const first = await changeSetting(ctx, r, a, told, words, "", named[0]);
+  if ((first.data as { ok?: boolean } | undefined)?.ok === false) return first;
+  return together([first, await changeSetting(ctx, r, { nonce: `${a.nonce}:2` }, { ...also, until: also.until === "" ? told.until : also.until }, left, leftBy(also), named[0])]);
+}
+
+async function changeSetting(ctx: Ctx, r: Requester, a: { nonce: string }, told: Told, words: string, left: string, classId: string | undefined): Promise<ActionResult> {
   let value = told.value;
   if (r.kind === "person" && ADJUSTABLE[told.setting]?.person === true && ctx.pack.notebook.isManagement(r.zaloId)) {
     if (/^\s*(?:group|nhóm)/iu.test(value.normalize("NFC"))) value = "";
@@ -137,18 +154,18 @@ async function changeSetting(ctx: Ctx, r: Requester, a: { text: string; nonce: s
       value = who.id;
     }
   }
-  return result(await ctx.pack.notebook.adjust(r, { text: words, setting: told.setting, value, left, classId: named[0], student: told.who, until: told.until, nonce: a.nonce }));
+  return result(await ctx.pack.notebook.adjust(r, { text: words, setting: told.setting, value, left, classId, student: told.who, until: told.until, nonce: a.nonce }));
 }
 
 const updateAction = staffTool(defineAction({
   id: "memory.update",
   feature: FEATURE_ID,
   description: {
-    vi: "Nhớ, sửa hoặc bỏ một điều nhân viên dặn {{me}}: thông tin của trung tâm hay của lớp để sau này trả lời; cách gọi, chuyện của một người; muốn {{me}} làm khác đi (giờ nhắc, cách viết, có làm hay không); chê {{me}} làm sai. text: lời họ dặn thành một câu đọc riêng vẫn hiểu (lớp nào, ai, đến ngày nào, đủ mọi điều kiện), không thêm điều họ không nói; mỗi điều một lần gọi. Kết quả cho biết đã nhớ, đã đổi, hay mới ghi lại cho Trí duyệt: nói đúng như vậy.",
-    en: "Remembers, changes or drops something a colleague tells me: what is so at the centre or in a class, to answer from later; how to call somebody or something about a person; that they want me to work differently (when I remind, how I write, whether I do something); that I did something wrong. text: what they said as one sentence that can be read on its own (the class, the person, the last day, every condition), with nothing they did not say; one call for each matter. The result says whether it is kept, changed or only written down for Tri: say just that.",
+    vi: "Nhớ, sửa hoặc bỏ một điều nhân viên dặn {{me}}: thông tin của trung tâm hay của lớp để sau này trả lời; cách gọi, chuyện của một người; muốn {{me}} làm khác đi (giờ nhắc, cách viết, có làm hay không); chê {{me}} làm sai. text: lời họ dặn thành một câu đọc riêng vẫn hiểu (lớp nào, ai, đến ngày nào, đủ mọi điều kiện), không thêm điều họ không nói; mỗi điều một lần gọi. Ngày nghỉ, lịch học của một lớp hay của cả trung tâm thì dùng class.request. Kết quả cho biết đã nhớ, đã đổi, hay mới ghi lại cho Trí duyệt: nói đúng như vậy.",
+    en: "Remembers, changes or drops something a colleague tells me: what is so at the centre or in a class, to answer from later; how to call somebody or something about a person; that they want me to work differently (when I remind, how I write, whether I do something); that I did something wrong. text: what they said as one sentence that can be read on its own (the class, the person, the last day, every condition), with nothing they did not say; one call for each matter. Days off and hours of a class, or of the whole centre, belong to class.request. The result says whether it is kept, changed or only written down for Tri: say just that.",
   },
   examples: [
-    { vi: "nhớ giúp chị thứ 7 này trung tâm nghỉ nhé", en: "remember that the centre is closed this Saturday" },
+    { vi: "nhớ giúp chị học phí đợt này đóng trước 10/1 nhé", en: "remember that this course's fees are due before 10/1" },
     { vi: "từ giờ lớp B1.9 nhắc bài lúc 20h thôi", en: "from now on remind B1.9 at 8 pm" },
     { vi: "bỏ cái dặn hôm qua đi", en: "drop what I told you yesterday" },
   ],

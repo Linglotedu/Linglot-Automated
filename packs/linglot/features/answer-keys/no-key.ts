@@ -1,4 +1,5 @@
 import { biMessage, biText, foldVi, type ActionResult, type Bi, type IncomingEvent, type Requester } from "@linglot/core";
+import { notDone } from "../../src/coping.js";
 import { askedPages, closeAsks } from "./ask.js";
 import { bookProblem, classesOf, FEATURE_ID, mayAddKeys, mayKeyBook, modeOf, notYourBook, pickSaid, withTrial, type Ctx } from "./engine.js";
 
@@ -61,7 +62,12 @@ export function sayNoKey(ctx: Ctx, r: Requester, a: NoKeyArgs, mode: string): Ac
   // `book`: a constant, so that the type holds inside the callbacks.
   const have = pages.filter((p) => ctx.pack.keys.forPage(book, p) !== undefined);
   const none = pages.filter((p) => !have.includes(p));
-  if (none.length === 0) return biMessage({ vi: `Trang ${have.join(", ")} {{me}} có đáp án rồi ạ, {{me}} chấm theo đáp án đó.`, en: `I already have the key of page ${have.join(", ")} and mark with it.` });
+  if (none.length === 0) {
+    return notDone(
+      { vi: `Trang ${have.join(", ")} {{me}} có đáp án rồi ạ, {{me}} chấm theo đáp án đó.`, en: `I already have the key of page ${have.join(", ")} and mark with it.` },
+      { why: "chưa ghi hay chấm gì: trang này đã có đáp án", need: "họ bảo tự chấm, tự quyết bài của một bạn em đã chấm thì gọi grading.regrade với bạn đó", keep: false },
+    );
+  }
   const list = none.join(", ");
   const said: Bi = {
     vi: `Dạ vâng, vậy trang ${list} {{me}} tự giải rồi chấm. Câu nào {{me}} chưa chắc thì {{me}} báo thầy cô. Sau này có đáp án, {{you}} cứ gửi, {{me}} chấm lại theo đáp án đó ạ.`,

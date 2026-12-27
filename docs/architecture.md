@@ -118,9 +118,9 @@ that thread.
   `vision` does not answer, marking tries again later, sorting homework once more, and in chat he says that he could not open the photo.
 - With families every fact must come from a tool's result (`packs/linglot/src/conversation/grounding.ts`). A reply that fails
   is written again once; then the tool's plain answer goes, or nothing and an alert.
-- An answer after which no tool changed anything, or a tool named a part that it cannot do (`data.missing`), is first read
-  by a small call (`claimed-done`), with the records he had open, what the tools did and how many pictures go with it. "Em làm ngay ạ", "từ giờ em
-  sẽ…" and "em ghi lại rồi ạ" with nothing done go back to him once, with up to three tools that fit what was asked: do it, or say that it is not done. So does "dạ em rõ rồi ạ" to an order, and "em chưa nhắc ạ" when his
+- An answer after which no tool changed anything, or one was refused or did only a part (`data.missing`), is first read by a small call
+  (`claimed-done`), with the records he had open, what the tools did and how many pictures go with it: one thing done does not speak for
+  another that was not. "Em làm ngay ạ", "từ giờ em sẽ…" and "em ghi lại rồi ạ" with nothing done go back to him once, with up to three tools that fit what was asked: do it, or say that it is not done. So does "dạ em rõ rồi ạ" to an order, and "em chưa nhắc ạ" when his
   record says when he did. If he then promises it to a
   colleague again, the next step has to call a tool (`mustCall`); if he still says that he wrote it down, it is made true: their message goes on his problem list.
 - A step nobody can take back (`onlyWhenTold`: marked work to a family, a message taken away, work marked again) first passes another

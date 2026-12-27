@@ -173,6 +173,10 @@ const refused = (d: unknown): boolean => d !== null && typeof d === "object" && 
 const onlyWritten = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { noted?: unknown }).noted === true;
 /** A tool that did what it can and says what of their words it cannot (`data.missing`): he must not promise that part. */
 const partly = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { missing?: unknown }).missing !== undefined;
+/** A tool he asked for that never ran: nobody had told him to, or something it needs was missing. */
+const NOT_RUN = "chưa chạy";
+/** Asked for and not done. */
+const undone = (r: Result): boolean => (r.status === "done" ? refused(r.data) : [NOT_RUN, "denied", "invalid", "error"].includes(r.status));
 
 /** How many tools he has not seen are handed to him when he says he did something and nothing did it. */
 const MAY_FIT = 3;
@@ -550,19 +554,21 @@ export class Conversation {
       this.d.log.warn({ err: err instanceof Error ? err.name : "Error" }, "conversation: a step was not taken, its order went unread");
     }
     const not = steps.filter((_, n) => !told.includes(n + 1)).map((s) => s.a);
-    for (const a of not) results.push({ id: a.id, action: a.action, status: "chưa chạy", as: "not-told", given: namesOf(a.args), text: "Họ không bảo em làm việc này: họ hỏi, kể, hay nhờ việc khác. Em chưa làm, đừng nói là đã làm. Trả lời đúng điều họ hỏi; thấy nên làm thì hỏi họ có muốn không." });
+    for (const a of not) results.push({ id: a.id, action: a.action, status: NOT_RUN, as: "not-told", given: namesOf(a.args), text: "Họ không bảo em làm việc này: họ hỏi, kể, hay nhờ việc khác. Em chưa làm, đừng nói là đã làm. Trả lời đúng điều họ hỏi; thấy nên làm thì hỏi họ có muốn không." });
     return asked.filter((a) => !not.includes(a));
   }
 
   /**
    * What the answer tells a colleague that nobody did: `not_done`, “em thu hồi ngay đây ạ” with nothing taken back; `noted`, “em ghi lại rồi ạ” with
-   * nothing written down. Judged by meaning, against what he had before him and what the tools did; not asked when one of them did something.
-   * Unread, the answer goes out as it is.
+   * nothing written down. Judged by meaning, against what he had before him and what the tools did; not asked when they did all they were asked
+   * for: one thing done does not speak for another that was not. Unread, the answer goes out as it is.
    */
   private async claimOf(text: string, i: TurnInput, results: readonly Result[]): Promise<"fine" | "noted" | "not_done"> {
     const own = results.filter((r) => r.open !== true);
-    if (own.some((r) => r.status === "done" && !refused(r.data) && !onlyWritten(r.data) && !partly(r.data) && i.tools.find((t) => t.info.id === r.action)?.info.readOnly !== true)) return "fine";
-    const did = own.map((r) => `${r.action} (${r.status}): ${r.text === "" ? "(only looked up)" : cut(r.text, 400)}`);
+    // Asked for twice, or held back for a better tool, it says nothing of its own.
+    const writes = own.filter((r) => r.as !== "again" && r.as !== "look-again" && i.tools.some((t) => t.info.id === r.action && t.info.readOnly !== true));
+    if (writes.length > 0 && writes.every((r) => r.status === "done" && !refused(r.data) && !onlyWritten(r.data) && !partly(r.data))) return "fine";
+    const did = own.map((r) => `${r.action} (${undone(r) ? "not done" : onlyWritten(r.data) ? "only written down" : r.status}): ${r.text === "" ? "(only looked up)" : cut(r.text, 400)}`);
     const known = [...i.situation, ...results.filter((r) => r.open === true).map((r) => cut(JSON.stringify(r.data), 4_000))];
     const pictures = upToDate(results).flatMap((r) => r.images ?? []).length;
     const heard = `KNOWN:\n${known.join("\n") || "(nothing)"}\n\nCHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(saidBy(i), 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n(${pictures === 0 ? "no picture goes" : `${pictures} pictures go`} with the answer)\n\nANSWER:\n${text}`;
@@ -610,7 +616,7 @@ export class Conversation {
       }
       const args = this.argsOf(i, tool, a.args);
       if (typeof args === "string") {
-        results.push({ id: a.id, action: a.action, status: "chưa chạy", as: "invalid", given: namesOf(a.args), text: args });
+        results.push({ id: a.id, action: a.action, status: NOT_RUN, as: "invalid", given: namesOf(a.args), text: args });
         continue;
       }
       // The same thing asked for twice in one turn is one thing: a page marked three times came back with three answers.
@@ -655,7 +661,7 @@ export class Conversation {
       if (results.some((r) => r.id === a.id)) continue;
       const args = this.argsOf(i, tool, a.args);
       if (typeof args === "string") {
-        results.push({ id: a.id, action: a.action, status: "chưa chạy", as: "invalid", given: namesOf(a.args), text: args });
+        results.push({ id: a.id, action: a.action, status: NOT_RUN, as: "invalid", given: namesOf(a.args), text: args });
         continue;
       }
       const once = onceKey(a.action, args);

@@ -17,8 +17,8 @@ about him: false. `kind` is then still what is right instead.
 `kind`, the first of these that is right:
 - `forget`: something in KEPT is to be dropped, and nothing new is said in its place. Its number goes in `ids`.
 - `setting`: how Vinh works, when an entry of SETTINGS does it, or a part of it, also for one day ("hôm nay nhắc bài lúc 20h thôi"), and also when a wish (P…)
-  in KEPT says the same. `setting`: its id. `value`: what it becomes. `left`: what was said that this setting does not do, in the words said: a condition, an
-  exception, somebody who has to agree first; not which class, which student or until when.
+  in KEPT says the same. `setting`: its id. `value`: what it becomes. `left`: what was said that this setting does not do, in the words said: what another
+  entry does ("và cuối tuần thì thôi"), a condition, an exception, somebody who has to agree first; not which class, which student or until when.
 - `address`: what a colleague, or the one who speaks, is called: "gọi chị là chị Hoa", "Nam là thầy chứ không phải cô". `value`: "chị Hoa", "thầy".
   `who`: the colleague it is about; "" when it is the one who speaks.
 - about ONE student, named in `who`: `nickname` (the name at home), `parent` (who the parent is, or what to call them: "mẹ Nam là chị Hoa"), `away` (off for more
@@ -26,15 +26,15 @@ about him: false. `kind` is then still what is right instead.
   words, never why somebody is away.
 - `fact`, when somebody stands in for a teacher, for one lesson or for weeks ("mai cô Vy dạy thay cô Lan ở C1.4", "cô Vy dạy thay hai tuần đầu tháng sau"): the class keeps
   its teacher. `until`: the last of those days.
-- `elsewhere`: what has a record of its own, or is work to do. `tool`: `class.request` for ONE class with its number (C1.4): its days and hours, a lesson off
-  or moved, its break or holiday, how many sessions, its new teacher, its room link; `key.book`: which book a class works from; `exam.schedule`: the day of a
+- `elsewhere`: what has a record of its own, or is work to do. `tool`: `class.request` for ONE class with its number (C1.4) or for the whole school: days and
+  hours, a lesson off or moved, a break or a holiday ("trung tâm nghỉ lễ đến hết 3/5"), how many sessions, a new teacher, a room link; `key.book`: which book a class works from; `exam.schedule`: the day of a
   test; `registry.changeStudents`: a student joins a class or leaves it for good; `student.absent`: a student is off for one lesson only; `notebook.remind`: remind
   somebody at a time; `vinh.start`: Vinh is to begin or take up his whole work, in a class or everywhere ("vào làm việc ở lớp B1.9 như lớp B1.7 nhé");
   `vinh.pause`: he is to stop all of it for now ("tạm nghỉ lớp B1.9 đã"). One part of it alone ("hôm nay đừng nhắc bài", "chỉ nhắc bài thôi") is neither. "" for
   other work to do.
 - `mistake`: only what Vinh did wrong or misunderstood, with nothing in it to keep or to do.
 - `change`: how Vinh should work, write or answer from now on, when no setting does it.
-- `fact`: anything else that is so at the school, for a level (B2: all its classes) or for a class: holidays, rules, fees, news, who does what.
+- `fact`: anything else that is so at the school, for a level (B2: all its classes) or for a class: rules, fees, news, who does what, the days off of a level.
 - `nothing`: thanks, small talk, a question.
 
 `scope`: the class (B1.9, IE8) or the level (A2, B1, B2, C1, IELTS) it is about; "" for the whole school or for several.

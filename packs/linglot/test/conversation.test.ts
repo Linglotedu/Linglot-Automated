@@ -246,7 +246,7 @@ describe("the conversation loop", () => {
     // The record of the turn: why his first answer went back, and the names of what a tool was given, never the words.
     expect(stepsOf(t)).toEqual([{ ai: 0 }, { back: "not_done" }, { ai: 0 }, { tool: "memory.update", given: ["text"], as: "done", ms: 0 }, { ai: 0 }]);
     // Written down is not done: the second answer is read against what the tool said.
-    expect(read).toEqual([expect.stringMatching(/^KNOWN:\n.+\n\nCHAT:.*RESULTS:\n\(no tool was used\)/su) as string, expect.stringMatching(/RESULTS:\nmemory\.update \(done\): .*không tự đổi/su) as string]);
+    expect(read).toEqual([expect.stringMatching(/^KNOWN:\n.+\n\nCHAT:.*RESULTS:\n\(no tool was used\)/su) as string, expect.stringMatching(/RESULTS:\nmemory\.update \(only written down\): .*không tự đổi/su) as string]);
 
     // He only looked, and says he did it; asked again, and then for a tool, he still says so: it goes out rather than round in circles.
     t.ai.reply(hears(/nhac cac ban chua/), calls("control.sentToday", {}, "Dạ em ghi nhận rồi, em nhắc rồi ạ."));
@@ -276,6 +276,35 @@ describe("the conversation loop", () => {
     await t.say(CONTROL, BQL, "Vinh, từ giờ nhắc bài lúc 20h, trừ hôm lớp thi nhé");
     await t.flush();
     expect(textsTo(t, CONTROL).at(-1)).toBe("Dạ được ạ, riêng hôm lớp thi thì em chưa làm được.");
+  });
+
+  it("one thing done does not speak for another that was not: told of a holiday and of the fees, he may not say that he noted both", async () => {
+    const t = await start();
+    await t.bot.services.commands.run({ action: "class.request", args: { op: "slots", classId: "B1.1", text: "Lớp B1.1 học thứ 3 lúc 20h", days: ["thứ 3 20h"] }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" });
+    const read: string[] = [];
+    t.ai.doubts = (x) => read.push(x) > 0 && /em ghi nhận cả hai/u.test(x.split("ANSWER:")[1] ?? "");
+    const [off, fees] = [{ text: "Trung tâm nghỉ Tết Dương lịch từ 31/12 đến hết 3/1" }, { text: "Học phí đợt này đóng trước 10/1" }];
+    files(t, off.text, { kind: "elsewhere", tool: "class.request", until: "03/01/2027" });
+    files(t, fees.text, { kind: "fact", until: "10/01/2027" });
+    t.ai.reply(hears(/hoc phi dong truoc/), (i: AiInput) => {
+      if (resultsOf(i).length === 0) return { tools: [{ action: "memory.update", args: off }, { action: "memory.update", args: fees }] };
+      if (resultsOf(i).length > 2) return { reply: "Dạ, cả trung tâm nghỉ từ 31/12 đến 3/1, còn học phí đóng trước 10/1 em nhớ rồi ạ." };
+      return (i.text ?? "").includes("chưa công cụ nào làm") ? { tools: [{ action: "class.request", args: { op: "break", classId: "tất cả", date: "31/12", to: "3/1", text: off.text } }] } : { reply: "Dạ em ghi nhận cả hai rồi ạ." };
+    });
+    await t.say(CONTROL, BQL, "Vinh ơi trung tâm nghỉ Tết Dương lịch từ 31/12 đến hết 3/1 nhé, học phí đóng trước 10/1");
+    await t.flush();
+    expect(read[0]).toMatch(/RESULTS:\nmemory\.update \(not done\): .*\nmemory\.update \(done\): /u);
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ, cả trung tâm nghỉ từ 31/12 đến 3/1, còn học phí đóng trước 10/1 em nhớ rồi ạ."]);
+    expect(t.bot.services.db.prepare("SELECT class_id, from_date, to_date FROM p_linglot_class_breaks").all()).toEqual([{ class_id: "B1.1", from_date: "2026-12-31", to_date: "2027-01-03" }]);
+
+    // Nor does one kept speak for one that only waits on the list.
+    const [wish, books] = [{ text: "Từ giờ Vinh viết tin ngắn thôi" }, { text: "Sách đợt này lấy ở văn phòng" }];
+    files(t, wish.text, { kind: "change" });
+    files(t, books.text, { kind: "fact" });
+    t.ai.reply(hears(/viet tin ngan thoi/), (i: AiInput) => (resultsOf(i).length > 0 ? { reply: "Dạ em nhớ chuyện sách rồi, còn viết ngắn thì em ghi lại để anh Trí duyệt ạ." } : { tools: [{ action: "memory.update", args: wish }, { action: "memory.update", args: books }] }));
+    await t.say(CONTROL, BQL, "Từ giờ Vinh viết tin ngắn thôi nhé, với sách đợt này lấy ở văn phòng");
+    await t.flush();
+    expect(read.at(-1)).toMatch(/RESULTS:\nmemory\.update \(only written down\): .*\nmemory\.update \(done\): /u);
   });
 
   it("does everything he sets out to do in one go, not the first few of it", async () => {

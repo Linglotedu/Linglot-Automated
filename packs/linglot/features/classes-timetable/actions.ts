@@ -3,7 +3,7 @@ import { z } from "zod";
 import { biMessage, defineAction, foldVi, type ActionCtx, type ActionDef, type ActionResult, type Bi } from "@linglot/core";
 import { byOf, needCtx } from "../../src/common.js";
 import { EVERY_CLASS, saysEveryClass, zClassId, zSaidClass } from "../../src/class-id.js";
-import { noClasses, notDone, staffTool } from "../../src/coping.js";
+import { noClasses, notDone, staffTool, together } from "../../src/coping.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
 import { notStarted } from "../../src/records.js";
 import { setDaysOff, spanText } from "./days-off.js";
@@ -246,19 +246,6 @@ const setSheetAction = changeAction({
     return { lines: [await foundText(ctx, a.classId, trouble)], facts: { fileRead: trouble === undefined } };
   },
 });
-
-/** Several changes of one sentence as one answer: what each said, the facts of all, not done when any was not. */
-function together(all: ActionResult[]): ActionResult {
-  if (all.length === 1) return all[0] as ActionResult;
-  const UNDO = /\n(?:Cần đổi lại thì|Tell me to change it back).*$/u;
-  const data = all.map((r) => r.data).filter((d): d is Record<string, unknown> => d !== null && typeof d === "object");
-  // How to undo it is said once, at the end.
-  const text = (l: "messageVi" | "messageEn"): string => {
-    const said = all.map((r) => r[l] ?? "").filter((x) => x !== "");
-    return `${said.map((x) => x.replace(UNDO, "")).join("\n")}${said.map((x) => UNDO.exec(x)?.[0]).find((x) => x !== undefined) ?? ""}`;
-  };
-  return { messageVi: text("messageVi"), messageEn: text("messageEn"), ...(data.length > 0 ? { data: { ...(Object.assign({}, ...data) as Record<string, unknown>), ...(data.some((d) => d.ok === false) ? { ok: false } : {}) } } : {}) };
-}
 
 const commandArgs = z.object({
   op: z.enum(OPS as [Op, ...Op[]]),

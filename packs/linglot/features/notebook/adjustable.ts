@@ -103,7 +103,7 @@ export const ADJUSTABLE: Record<string, Adjustable> = {
   // A link after this moment counts as late, so it is not the teachers' own to move.
   "link-reminder-minutes": amount({ vi: "Nhắc giáo viên gửi link trước giờ học", en: "Asking the teacher for the lesson link before a lesson" }, "management", "teacher-watch", "linkAlertBeforeMin", () => [3, 60], MINUTES),
   "fees-from-lesson": {
-    label: { vi: "Nhắc thu học phí đợt tiếp theo bắt đầu từ", en: "The reminder to collect the next fees starts from" }, who: "management", oneClass: true, takes: "a lesson's number in the course, 1 to 60",
+    label: { vi: "Nhắc thu học phí đợt tiếp theo bắt đầu từ", en: "The reminder to collect the next fees starts from" }, who: "management", oneClass: true, takes: "a lesson's number in the course, 1 to 60 (“đến buổi thứ … nhắc cô thu tiền”)",
     build(value) {
       const n = Number(/^\D{0,20}(\d{1,2})\D{0,20}$/u.exec(value)?.[1] ?? NaN);
       if (!(n >= 1 && n <= 60)) return { ok: false, reply: { vi: "{{Me}} nhắc thu học phí từ buổi thứ mấy của khóa ạ?", en: "From which lesson of the course?" } };
@@ -111,7 +111,7 @@ export const ADJUSTABLE: Record<string, Adjustable> = {
     },
   },
   "fees-to": {
-    label: { vi: "Nhắc thu học phí", en: "Who hears the reminder to collect fees" }, who: "management", person: true, takes: `the name of one of the management, who then hears it alone, or "group" for the operations group`,
+    label: { vi: "Nhắc thu học phí", en: "Who hears the reminder to collect fees" }, who: "management", person: true, takes: `the name of one of the management, who then hears it alone (“thu tiền chỉ nhắn riêng cô”), or "group" for the operations group`,
     build: (value) => ({ ok: true, changes: [{ scope: "test-cycles", path: "feesTo", value }], said: { vi: "vào nhóm vận hành", en: "the operations group" } }),
   },
   "report-reminder-minutes": amount({ vi: "Nhắc báo cáo buổi học sau giờ học", en: "The reminder for the lesson report after a lesson" }, "management", "teacher-watch", "reportNudgeAfterMin",

@@ -23,6 +23,19 @@ export function notDone(reply: Bi, o: { why: string; need?: string; keep?: boole
   return { ...biMessage(reply), data: { ok: false, why: o.why, ...(o.need !== undefined ? { need: o.need } : {}), ...o.facts, ...(o.keep === false ? { keep: false } : {}) } };
 }
 
+/** Several changes of one sentence as one answer: what each said, the facts of all, not done when any was not. */
+export function together(all: ActionResult[]): ActionResult {
+  if (all.length === 1) return all[0] as ActionResult;
+  const UNDO = /\n(?:Cần đổi lại thì|Tell me to change it back).*$/u;
+  const data = all.map((r) => r.data).filter((d): d is Record<string, unknown> => d !== null && typeof d === "object");
+  // How to undo it is said once, at the end.
+  const text = (l: "messageVi" | "messageEn"): string => {
+    const said = all.map((r) => r[l] ?? "").filter((x) => x !== "");
+    return `${said.map((x) => x.replace(UNDO, "")).join("\n")}${said.map((x) => UNDO.exec(x)?.[0]).find((x) => x !== undefined) ?? ""}`;
+  };
+  return { messageVi: text("messageVi"), messageEn: text("messageEn"), ...(data.length > 0 ? { data: { ...(Object.assign({}, ...data) as Record<string, unknown>), ...(data.some((d) => d.ok === false) ? { ok: false } : {}) } } : {}) };
+}
+
 /** What a command run by a tool said, facts included. */
 export function saidBy(out: CommandOutcome): ActionResult {
   return { ...(out.messageVi !== undefined ? { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) } : {}), ...(out.result?.data !== undefined ? { data: out.result.data } : {}) };

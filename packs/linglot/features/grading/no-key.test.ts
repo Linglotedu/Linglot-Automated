@@ -63,6 +63,13 @@ async function asked(over: Record<string, object> = {}, read: unknown = read24({
 }
 
 describe("the teachers say there is no key", () => {
+  it("of a page that has one he writes nothing down and says so: “tự chấm đi” of marked work is marking it again", async () => {
+    w = await markingBot({ modes: { "answer-keys": "auto" } });
+    const said = await w.t.bot.services.commands.run({ action: "key.none", args: { page: 24, classId: CLASS }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" });
+    expect(said.messageVi).toContain("có đáp án rồi");
+    expect(said.result?.data).toMatchObject({ ok: false, need: expect.stringContaining("grading.regrade") as string });
+  });
+
   it.each([["an untagged message", false], ["a reply to his question", true]])("%s: he solves the page, marks it and says so; asked and solved once", async (_, quote) => {
     const m = await asked();
     const { t } = m;

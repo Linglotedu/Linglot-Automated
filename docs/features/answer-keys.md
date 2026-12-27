@@ -19,7 +19,7 @@ Quy định: BS-1 (Workbook, Đáp án), Điều 11.3, 14.3.
 ## Lưu ý
 
 - Đáp án gõ tay, sửa câu ghi ngay; đọc từ ảnh, tệp thì chờ người gửi đồng ý (24 giờ).
-- "Không có đáp án" thì Vinh tự giải; "chưa có" thì chờ. Đáp án thật gửi sau thay bản tự giải.
+- "Không có đáp án" thì Vinh tự giải; "chưa có" thì chờ. Đáp án thật gửi sau thay bản tự giải. "Tự chấm đi" cho bài đã chấm là [chấm lại](grading.md).
 - **Sách mới và cả quyển đáp án thì gửi cho Tri**, không gửi cho Vinh: Tri chuẩn bị, kiểm tra rồi [nạp](../server.md#adding-a-book).
   Gửi cho Vinh thì Vinh chỉ nói vậy, không mở: tệp đáp án quá 10 trang, tệp khác quá 40 trang.
 - Trang có đáp án trong sách đã nạp thì dùng luôn, không hỏi.
