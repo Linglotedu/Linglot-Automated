@@ -3,7 +3,7 @@ import { biText, foldVi, isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, t
 import { msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { LapseEntry, LapseState } from "../../src/domain/lapse-decisions.js";
-import type { LapseKind } from "../../src/domain/lapses.js";
+import { evidenceOf, type LapseKind } from "../../src/domain/lapses.js";
 import { StepLedger } from "../../src/domain/steps.js";
 import { parseHm } from "../../src/domain/text.js";
 import { readDate } from "../../src/domain/when.js";
@@ -101,19 +101,20 @@ const stateText = (e: LapseEntry): Bi => {
 };
 
 /** One fact as a numbered line: kind, date, article, the evidence as recorded (facts only, never an amount). */
-function factLine(n: number, e: LapseEntry): Bi {
+function factLine(n: number, e: LapseEntry, nameOf: (id: string) => string): Bi {
   const kind = KIND_TEXT[e.kind];
   const covered: Bi = e.coveredByBot ? { vi: " ({{Me}} đã làm thay bước này)", en: " (I covered this step)" } : { vi: "", en: "" };
   const st = stateText(e);
+  const said = evidenceOf(e, nameOf);
   return {
-    vi: `  ${n}. ${kind.vi}, ${ddmmOf(e.observedAt)}: ${e.rule}. ${e.evidence}${covered.vi}${st.vi}`,
-    en: `  ${n}. ${kind.en}, ${ddmmOf(e.observedAt)} (${articleOf(e.rule)}): ${e.evidence}${covered.en}${st.en}`,
+    vi: `  ${n}. ${kind.vi}, ${ddmmOf(e.observedAt)}: ${e.rule}. ${said.vi}${covered.vi}${st.vi}`,
+    en: `  ${n}. ${kind.en}, ${ddmmOf(e.observedAt)} (${articleOf(e.rule)}): ${said.en}${covered.en}${st.en}`,
   };
 }
 
 /** Facts grouped by person (by name), numbered 1… in the order shown; returns the lines and the fact ids by number. */
-export function groupedLines(shown: LapseEntry[], names: Map<string, string>): { lines: Bi[]; factIds: string[] } {
-  const nameOf = (id: string): string => names.get(id) ?? id;
+export function groupedLines(ctx: Ctx, shown: LapseEntry[], names: Map<string, string>): { lines: Bi[]; factIds: string[] } {
+  const nameOf = (id: string): string => names.get(id) ?? (ctx.pack.people.nameOf(id) || id);
   const people = [...Map.groupBy(shown, (e) => e.personId)].sort(([a], [b]) => nameOf(a).localeCompare(nameOf(b), "vi"));
   const lines: Bi[] = [];
   const factIds: string[] = [];
@@ -121,7 +122,7 @@ export function groupedLines(shown: LapseEntry[], names: Map<string, string>): {
     lines.push({ vi: `${nameOf(p)} (${mine.length} việc):`, en: `${nameOf(p)} (${itemsEn(mine.length)}):` });
     for (const e of mine) {
       factIds.push(e.id);
-      lines.push(factLine(factIds.length, e));
+      lines.push(factLine(factIds.length, e, nameOf));
     }
   }
   return { lines, factIds };

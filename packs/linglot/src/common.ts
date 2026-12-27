@@ -1,4 +1,4 @@
-import type { FeatureCtx, QaSettings, Requester } from "@linglot/core";
+import type { Bi, FeatureCtx, QaSettings, Requester } from "@linglot/core";
 import type { LinglotServices } from "./services.js";
 
 /** Small things nearly every feature needs. */
@@ -9,6 +9,17 @@ export const msgOf = (err: unknown): string => (err instanceof Error ? err.messa
 
 /** A name as one short line: whatever somebody typed into it, it stays one entry of a list. */
 export const oneLine = (s: string, max = 80): string => s.replace(/[\p{Cc}\s]+/gu, " ").trim().slice(0, max);
+
+/** A name or a word at the start of a sentence: "cô Hiền" → "Cô Hiền". */
+export const capital = (s: string): string => s.charAt(0).toLocaleUpperCase("vi") + s.slice(1);
+
+/** "Workbook, vở ghi và TAK12" / "Workbook, the notebook and TAK12". */
+export function listBi(items: readonly Bi[]): Bi {
+  const last = items.at(-1) ?? { vi: "", en: "" };
+  if (items.length < 2) return last;
+  const head = (lang: "vi" | "en"): string => items.slice(0, -1).map((x) => x[lang]).join(", ");
+  return { vi: `${head("vi")} và ${last.vi}`, en: `${head("en")} and ${last.en}` };
+}
 
 /** The feature context of an action's run. */
 export function needCtx(c: { feature?: unknown }): Ctx {

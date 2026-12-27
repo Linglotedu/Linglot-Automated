@@ -1,9 +1,10 @@
-import { biMessage, biText, canFinishBeforeQuiet, foldVi, same, vnDate, vnParts, type ActionCtx, type Bi, type ActionResult, type ActionView, type FeatureCtx, type GroupRecord, type Mode, type OutboxSettings, type Requester } from "@linglot/core";
+import { biMessage, biText, canFinishBeforeQuiet, classOpen, foldVi, same, vnDate, vnParts, type ActionCtx, type Bi, type ActionResult, type ActionView, type FeatureCtx, type GroupRecord, type Mode, type OutboxSettings, type Requester } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { normalClassId } from "../../src/class-id.js";
 import { accuracyLine } from "../../src/domain/accuracy.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
+import { evidenceOf } from "../../src/domain/lapses.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { ControlRoomSettings } from "./settings.js";
 
@@ -745,15 +746,12 @@ async function sectionLines(ctx: Ctx, now: Date): Promise<Sections> {
   });
   // Facts of yesterday only: a fact seen since midnight belongs to tomorrow's message, so no fact is told twice.
   const lateLines = byClass(ctx.pack.lapses.since(yesterday, { includeShadow: true }).filter((f) => f.observedAt.getTime() < today.getTime())).map((f): Bi => {
-    // The evidence is "Vietnamese / English" (or Vietnamese only).
-    const cut = f.evidence.indexOf(" / ");
-    const vi = cut < 0 ? f.evidence : f.evidence.slice(0, cut);
-    const en = cut < 0 ? f.evidence : f.evidence.slice(cut + 3);
+    const { vi, en } = evidenceOf(f, (id) => ctx.pack.people.nameOf(id) || names.get(id));
     const line = (text: string, draft: string): string => `${cutText(text, DIGEST_LINE_CHARS)} (${f.rule})${f.shadow ? ` (${draft})` : ""}`;
     return withClass(f.classId, { vi: line(vi, "nháp"), en: line(en, "draft") });
   });
   const told = new Set(JSON.parse(getState(ctx, SKIPPED_STATE) ?? "[]") as string[]);
-  const skipped = byClass(ctx.pack.steps.skippedSince(dayStart(today, -SKIPPED_LOOKBACK_DAYS)).filter((s) => s.dueAt.getTime() < today.getTime() && !told.has(`${s.feature}:${s.key}`))).slice(0, DIGEST_SECTION_LINES);
+  const skipped = byClass(ctx.pack.steps.skippedSince(dayStart(today, -SKIPPED_LOOKBACK_DAYS)).filter((s) => s.dueAt.getTime() < today.getTime() && classOpen(ctx.pack.settings, s.classId) && !told.has(`${s.feature}:${s.key}`))).slice(0, DIGEST_SECTION_LINES);
   const skippedLines = skipped.map((s): Bi => {
     const label = STEP_LABELS[s.step] ?? same(s.step);
     const at = { vi: `${hhmm(s.dueAt)} ${dayMonth(s.dueAt)}`, en: `${hhmm(s.dueAt)} on ${dayMonth(s.dueAt)}` };

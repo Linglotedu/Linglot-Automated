@@ -99,6 +99,19 @@ export class TeacherTasks {
     return { state: "sent", ...(sent?.at ? { at: new Date(sent.at) } : {}) };
   }
 
+  /** When the teachers of a class last got a message about work asked of them: a request, a question about it or a reminder. */
+  lastAsked(classId: string): Date | undefined {
+    const r = this.o.db
+      .prepare("SELECT MAX(o.sent_at) AS at FROM p_linglot_teacher_task_links m JOIN p_linglot_teacher_tasks t ON t.key = m.key JOIN outbox o ON o.id = m.outbox_id WHERE t.class_id = ? AND o.state = 'sent'")
+      .get(classId) as { at: string | null };
+    return r.at === null ? undefined : new Date(r.at);
+  }
+
+  /** What is still asked has changed: the next reminder says it as it is now. */
+  reword(key: string, text: Bi): void {
+    this.o.db.prepare("UPDATE p_linglot_teacher_tasks SET text_json = ? WHERE key = ? AND done_at IS NULL").run(JSON.stringify(text), key);
+  }
+
   /** The work is done: no follow-up any more. False when there is no such open task. */
   done(key: string): boolean {
     return this.o.db.prepare("UPDATE p_linglot_teacher_tasks SET done_at = ? WHERE key = ? AND done_at IS NULL").run(this.at(), key).changes > 0;

@@ -279,16 +279,16 @@ describe("weekly-stats: a complete table", () => {
 });
 
 describe("weekly-stats: marks are missing", () => {
-  const asks = (t: TestBot): string[] => texts(t, TEACHERS).filter((x) => x.includes("chưa có thống kê tuần vì còn bài Workbook chưa chấm"));
+  const asks = (t: TestBot): string[] => texts(t, TEACHERS).filter((x) => x.includes("chưa có thống kê tuần vì còn bài Workbook của Đỗ Đức Minh chưa chấm"));
 
   it("09:00 what is unmarked with the note about pay; from 11:00 every hour until a teacher's picture of the table", async () => {
     const { t, posted } = await start({ marked: false });
     await until(t, 28, 9, 2);
-    expect(texts(t, TEACHERS)).toEqual([expect.stringMatching(/lớp B2\.2 còn bài Workbook chưa chấm.*trước 11:00.*sẽ bị trừ lương/u)]);
+    expect(texts(t, TEACHERS)).toEqual([expect.stringMatching(/lớp B2\.2 còn bài Workbook của Đỗ Đức Minh chưa chấm.*trước 11:00.*sẽ bị trừ lương/u)]);
     await until(t, 28, 11, 2);
     expect(sent(t, MG)).toEqual([]);
     expect(asks(t)).toHaveLength(1);
-    expect(texts(t, CONTROL).filter((x) => x.includes("B2.2: còn bài Workbook chưa chấm"))).toHaveLength(1);
+    expect(texts(t, CONTROL).filter((x) => x.includes("B2.2: còn bài Workbook của Đỗ Đức Minh chưa chấm"))).toHaveLength(1);
     await until(t, 28, 13, 10);
     expect(asks(t)).toHaveLength(3);
     expect(t.bot.services.db.prepare("SELECT person_id, subject_key FROM p_linglot_lapses").all()).toEqual([{ person_id: GV, subject_key: `stats:${CLASS}:${WEEK}` }]);

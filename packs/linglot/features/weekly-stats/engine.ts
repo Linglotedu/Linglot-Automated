@@ -1,10 +1,10 @@
 import { biText, isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
 import { z } from "zod";
-import { givenName, msgOf } from "../../src/common.js";
+import { givenName, listBi, msgOf } from "../../src/common.js";
 import { zClassId } from "../../src/class-id.js";
 import { addDays } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
-import { bestOf, blanksOf, changesOf, childOf, completeCount, namesOf, zTable, type StatKind, type StatsTable } from "../../src/domain/stats-table.js";
+import { bestOf, blanksOf, changesOf, childOf, completeCount, namesOf, stillFrom, zTable, type StatKind, type StatsTable } from "../../src/domain/stats-table.js";
 import { StepLedger } from "../../src/domain/steps.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
@@ -180,12 +180,12 @@ function tell(ctx: Ctx, week: string, o: TellTeachers): boolean {
 // --- tasks of the teachers ------------------------------------------------------------------------------------------------------
 
 type TaskKind = "unmarked" | "hourly" | "approve" | "post";
-const taskKey = (what: TaskKind, classId: string, week: string, more = ""): string => `${FEATURE_ID}:${what}:${classId}:${week}${more}`;
+const taskKey = (what: TaskKind, classId: string, week: string): string => `${FEATURE_ID}:${what}:${classId}:${week}`;
 
-/** The requests about a class's table of the week are done (all of them, or of some kinds; `except`: this one stays). */
-export function closeTasks(ctx: Ctx, classId: string, week: string, kinds: TaskKind[] = ["unmarked", "hourly", "approve", "post"], except?: string): void {
+/** The requests about a class's table of the week are done (all of them, or of some kinds). */
+export function closeTasks(ctx: Ctx, classId: string, week: string, kinds: TaskKind[] = ["unmarked", "hourly", "approve", "post"]): void {
   for (const t of ctx.pack.teacherTasks.openTasks(classId)) {
-    if (t.key !== except && kinds.some((k) => t.key.startsWith(taskKey(k, classId, week)))) ctx.pack.teacherTasks.done(t.key);
+    if (kinds.some((k) => t.key.startsWith(taskKey(k, classId, week)))) ctx.pack.teacherTasks.done(t.key);
   }
 }
 
@@ -400,13 +400,6 @@ const shownOf = (t: StatsTable): string => JSON.stringify([t.columns, t.rows.map
 /** Why a class's table is not posted at the time it was due, for the operations group. */
 type Late = { classId: string; why: Bi };
 
-/** What the page cô Hiền opens is called, where its results are still missing. */
-const importsText = (b: { k12: boolean; web: boolean }): Bi => {
-  const vi = [...(b.k12 ? ["TAK12 trên K12"] : []), ...(b.web ? ["điểm trên web LINGLOT"] : [])].join(" và ");
-  const en = [...(b.k12 ? ["the TAK12 results of K12"] : []), ...(b.web ? ["the marks of the LINGLOT page"] : [])].join(" and ");
-  return { vi, en };
-};
-
 /**
  * One class's Monday, from 09:00 until its table is in the main group. Complete: the table is shown to the teachers and the
  * operations group, and posted at 11:00 (half an hour after it was shown, when it was ready later), until 22:00, unless somebody
@@ -447,7 +440,7 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
     const blanks = blanksOf(table);
     const complete = blanks.teacher.length === 0 && !blanks.k12 && !blanks.web;
     if (round) await followChanges(ctx, round, table, memory);
-    else if (!complete) return waiting(ctx, cls, week, set, now, blanks);
+    else if (!complete) return waiting(ctx, cls, week, set, now, table);
     else {
       closeTasks(ctx, cls.id, week, ["unmarked", "hourly"]);
       if (now.getTime() >= t.until.getTime()) {
@@ -496,38 +489,40 @@ async function followChanges(ctx: Ctx, round: Round, table: StatsTable, memory: 
 }
 
 /** Blanks are left: the teachers are asked for the marks that are theirs to give. Says what the operations group should know at 11:00. */
-function waiting(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, now: Date, blanks: ReturnType<typeof blanksOf>): Late {
+function waiting(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, now: Date, table: StatsTable): Late {
   const t = statsTimes(set, week);
-  const kinds = namesOf(blanks.teacher);
+  const work = stillFrom(table, "teacher");
   const due = now.getTime() >= t.postAt.getTime();
-  const data = { ...addressOf(ctx, ctx.pack.people.askedOf(cls.id)), classId: cls.id, kinds, postAt: set.postAt };
-  const hourly = taskKey("hourly", cls.id, week, `:${blanks.teacher.join("+")}`);
-  // Another kind was marked meanwhile: the old message no longer says what is true.
-  closeTasks(ctx, cls.id, week, due || blanks.teacher.length === 0 ? ["unmarked", "hourly"] : ["hourly"], hourly);
-  if (blanks.teacher.length > 0) {
+  const data = { ...addressOf(ctx, ctx.pack.people.askedOf(cls.id)), classId: cls.id, work, postAt: set.postAt };
+  if (work.vi === "") closeTasks(ctx, cls.id, week, ["unmarked", "hourly"]);
+  else {
     if (!due) {
-      tell(ctx, week, { key: taskKey("unmarked", cls.id, week), classId: cls.id, text: ctx.templates.both("unmarked", data), deadline: t.postAt, task: { text: { vi: `chấm và nhập điểm ${kinds.vi} của lớp ${cls.id}`, en: `mark and enter ${kinds.en} of class ${cls.id}` } } });
+      tell(ctx, week, { key: taskKey("unmarked", cls.id, week), classId: cls.id, text: ctx.templates.both("unmarked", data), deadline: t.postAt, task: { text: { vi: `chấm và nhập điểm ${work.vi}, lớp ${cls.id}`, en: `mark and enter ${work.en} of class ${cls.id}` } } });
     } else {
-      tell(ctx, week, { key: hourly, classId: cls.id, text: ctx.templates.both("hourly", data), task: { every: set.hourlyMinutes } });
-      observeLate(ctx, cls, week, set, kinds);
+      closeTasks(ctx, cls.id, week, ["unmarked"]);
+      const [key, text] = [taskKey("hourly", cls.id, week), ctx.templates.both("hourly", data)];
+      tell(ctx, week, { key, classId: cls.id, text, task: { every: set.hourlyMinutes } });
+      // Marks come in one by one: the next hour names who is left then.
+      ctx.pack.teacherTasks.reword(key, text);
+      observeLate(ctx, cls, week, set, work);
     }
   }
-  const pages = importsText(blanks);
+  const pages = listBi([stillFrom(table, "k12"), stillFrom(table, "web")].filter((x) => x.vi !== ""));
   const why = [
-    ...(blanks.teacher.length > 0 ? [{ vi: `còn bài ${kinds.vi} chưa chấm`, en: `${kinds.en} not marked yet` }] : []),
-    ...(blanks.k12 || blanks.web ? [{ vi: `{{me}} chưa nhận được ${pages.vi}`, en: `I have not received ${pages.en}` }] : []),
+    ...(work.vi !== "" ? [{ vi: `còn ${work.vi} chưa chấm`, en: `${work.en} not marked yet` }] : []),
+    ...(pages.vi !== "" ? [{ vi: `{{me}} chưa nhận được ${pages.vi}`, en: `I have not received ${pages.en}` }] : []),
   ];
   return { classId: cls.id, why: { vi: why.map((w) => w.vi).join(", "), en: why.map((w) => w.en).join(", ") } };
 }
 
 /** Work still unmarked at 11:00, after it was asked for at 09:00: a fact for the management, never an amount. */
-function observeLate(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, kinds: Bi): void {
+function observeLate(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, work: Bi): void {
   const asked = ctx.pack.teacherTasks.get(taskKey("unmarked", cls.id, week));
   if (cls.gvId === undefined || asked === undefined || modeOf(ctx, cls.id) === "shadow") return;
   const { from } = spanOf(week);
   ctx.pack.lapses.observe({
     personId: cls.gvId, classId: cls.id, rule: STATS_RULE, subjectKey: `stats:${cls.id}:${week}`,
-    evidence: `Tuần ${from}: ${set.postAt} thứ 2 còn bài ${kinds.vi} chưa chấm nên chưa đăng được thống kê / Week of ${from}: ${kinds.en} not marked by Monday ${set.postAt}, so the stats could not be posted`,
+    evidence: `Tuần ${from}: ${set.postAt} thứ 2 còn ${work.vi} chưa chấm nên chưa đăng được thống kê / Week of ${from}: ${work.en} not marked by Monday ${set.postAt}, so the stats could not be posted`,
     coveredByBot: false, shadow: false,
   });
 }

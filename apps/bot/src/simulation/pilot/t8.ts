@@ -3,7 +3,7 @@ import { CLASS, CONTROL, COORDINATOR, STUDENTS, type PilotPart, type PilotWorld 
 
 /**
  * T8, results from K12 and the LINGLOT web page. On Friday at 19:30 Vinh asks cô Hiền in the operations group for K12 and the web page,
- * reminds her every 10 minutes and tells cô Hà at the first 10; her pasted K12 table is read, and the asking about K12 stops. On Sunday at
+ * reminds her every hour and tells cô Hà after the first; her pasted K12 table is read, and the asking about K12 stops. On Sunday at
  * 20:00 he asks for K12 again; a result handed in at 20:03 is left out. (The Monday 05:30 ask finds no class set up yet on the first
  * morning of the pilot, so it asks nobody; the unit tests cover it.) The operations group also carries other tasks' messages: only the
  * ones of this feature are counted.
@@ -24,14 +24,7 @@ export const t8: PilotPart = {
       at: "Fri 19:40",
       do(w) {
         const told = asks(w);
-        w.check("Thứ sáu 19:30: nhóm vận hành được nhắc lấy kết quả K12 và web của tuần 21/12–27/12, một lần", told.length === 1 && told[0]?.includes("K12 và web LINGLOT") === true && told[0]?.includes("cô Hiền") === true, told.join(" | "));
-      },
-    },
-    {
-      at: "Fri 19:45",
-      do(w) {
-        const owner = w.sentTo(CONTROL).filter((x) => x.startsWith("cô Hà ơi") && x.includes("kết quả K12 và web LINGLOT của tuần 21/12–27/12"));
-        w.check("Sau 10 phút chưa có: nhắc lại cô Hiền và báo cô Hà một lần", reminders(w).length >= 1 && owner.length === 1, `${reminders(w).length} nhắc, ${owner.length} báo cô Hà`);
+        w.check("Thứ sáu 19:30: nhóm vận hành được nhắc lấy kết quả K12 và web của tuần 21/12–27/12, một lần", told.length === 1 && told[0]?.includes("K12 và web LINGLOT") === true && told[0]?.startsWith("Cô Hiền ơi") === true, told.join(" | "));
       },
     },
     {
@@ -61,6 +54,13 @@ export const t8: PilotPart = {
       },
     },
     {
+      at: "Fri 20:35",
+      do(w) {
+        const owner = w.sentTo(CONTROL).filter((x) => x.startsWith("Cô Hà ơi") && x.includes("kết quả web LINGLOT của tuần 21/12–27/12"));
+        w.check("Sau 1 giờ web chưa có: nhắc lại cô Hiền một lần và báo cô Hà một lần", reminders(w).length === 1 && owner.length === 1, `${reminders(w).length} nhắc, ${owner.length} báo cô Hà`);
+      },
+    },
+    {
       at: "Fri 21:10",
       do(w) {
         const after = new Date(w.t.clock.now().getTime() - 60 * 60_000);
@@ -72,7 +72,7 @@ export const t8: PilotPart = {
       at: "Fri 21:50",
       do(w) {
         const stop = w.sentTo(CONTROL).filter((x) => x.includes("dừng nhắc") && x.includes("21/12–27/12"));
-        w.check("Sau 2 giờ thì thôi nhắc web, nói rõ thống kê sẽ ghi là chưa có dữ liệu", stop.length === 1 && stop[0]?.includes("web LINGLOT") === true && stop[0]?.includes("chưa có dữ liệu") === true, stop.join(" | "));
+        w.check("Sau 2 giờ thì thôi nhắc web, nói rõ đủ kết quả mới đăng được thống kê", stop.length === 1 && stop[0]?.includes("web LINGLOT") === true && stop[0]?.includes("mới đăng thống kê tuần được") === true, stop.join(" | "));
       },
     },
     {

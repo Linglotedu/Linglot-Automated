@@ -112,7 +112,7 @@ export const listAction = staffTool(defineAction({
     }
     const set = ctx.settings.get<LapsesLedgerSettings>();
     const shown = entries.slice(0, set.maxItems);
-    const { lines, factIds } = groupedLines(shown, names);
+    const { lines, factIds } = groupedLines(ctx, shown, names);
     if (actx.mode !== "shadow") recordList(ctx, { owner: byOf(actx), factIds, at: now });
     const left = entries.length - shown.length;
     const head: Bi = { vi: `${trial.vi}Việc chưa làm đúng quy chế${what.vi}${who.vi} trong ${range.label.vi}: ${total.vi}.`, en: `${trial.en}Lapses${what.en}${who.en} in ${range.label.en}: ${total.en}.` };

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { foldVi, type Clock, type Db } from "@linglot/core";
+import { foldVi, type Bi, type Clock, type Db } from "@linglot/core";
 import type { LinglotEmit } from "./events.js";
 
 /** What kind of step a lapse fact is about, so BQL can ask "trễ báo cáo", "link Zoom", "kế hoạch"… (Chương VI). */
@@ -72,6 +72,13 @@ export function toFact(r: LapseRow): LapseFact {
   };
   if (r.class_id !== null) f.classId = r.class_id;
   return f;
+}
+
+/** A fact's evidence as it is read out: kept as "Vietnamese / English" (or Vietnamese alone), with people named where it holds their Zalo ids. */
+export function evidenceOf(f: Pick<LapseFact, "evidence">, nameOf: (zaloId: string) => string | undefined): Bi {
+  const said = f.evidence.replace(/\b\d{15,20}\b/gu, (id) => (nameOf(id) || id).replace(/^(?:Cô|Thầy)(?= )/u, (x) => x.toLocaleLowerCase("vi")));
+  const cut = said.indexOf(" / ");
+  return cut < 0 ? { vi: said, en: said } : { vi: said.slice(0, cut), en: said.slice(cut + 3) };
 }
 
 /** Facts for BQL (pack table `p_linglot_lapses`). The ledger and the decisions are Phase 4; this only records. */

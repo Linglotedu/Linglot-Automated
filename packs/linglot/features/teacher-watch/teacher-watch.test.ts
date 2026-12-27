@@ -373,9 +373,9 @@ describe("the lesson report", () => {
 });
 
 describe("the follow-ups", () => {
-  const ask = (t: TestBot, o: { every?: number } = {}): void => {
-    const sent = t.bot.services.outbox.enqueue({ threadId: TEACHERS, threadKind: "group", text: "Cô Lan ơi, cô gửi đáp án trang 12 giúp em nhé." }, { priority: 1, idempotencyKey: "k", feature: FEATURE, correlationId: "k" });
-    tasks(t).open({ key: "other:key:B1.9:12", classId: CLASS, personId: GV, text: { vi: "gửi đáp án trang 12", en: "send the key of page 12" }, outboxId: sent.id, ...o });
+  const ask = (t: TestBot, o: { every?: number } = {}, page = 12): void => {
+    const sent = t.bot.services.outbox.enqueue({ threadId: TEACHERS, threadKind: "group", text: `Cô Lan ơi, cô gửi đáp án trang ${page} giúp em nhé.` }, { priority: 1, idempotencyKey: `k${page}`, feature: FEATURE, correlationId: "k" });
+    tasks(t).open({ key: `other:key:B1.9:${page}`, classId: CLASS, personId: GV, text: { vi: `gửi đáp án trang ${page}`, en: `send the key of page ${page}` }, outboxId: sent.id, ...o });
   };
   const quietWeek = { start: vnDate(2026, 12, 23, 9, 0) };
 
@@ -389,6 +389,24 @@ describe("the follow-ups", () => {
     await until(t, 23, 16, 55);
     expect(toTeachers(t)).toHaveLength(2);
   });
+
+  it("never on the heels of another message: whether it was seen is asked once for all of it, an hour after the last; a reminder waits half an hour", async () => {
+    const t = await start(quietWeek);
+    ask(t);
+    await until(t, 23, 9, 40);
+    ask(t, {}, 13);
+    await until(t, 23, 10, 38);
+    expect(toTeachers(t)).toHaveLength(2);
+    await until(t, 23, 10, 43);
+    expect(toTeachers(t).slice(2)).toEqual([SEEN]);
+    // The first is asked again after 8 hours, at 17:00: a new request ten minutes before pushes that back.
+    await until(t, 23, 16, 50);
+    ask(t, {}, 14);
+    await until(t, 23, 17, 18);
+    expect(toTeachers(t).slice(3)).toEqual([expect.stringContaining("trang 14")]);
+    await until(t, 23, 17, 23);
+    expect(toTeachers(t).slice(4)).toEqual(["Cô Lan ơi, em nhắc lại việc này với ạ: gửi đáp án trang 12. Cô làm sớm giúp em nhé."]);
+  }, 60_000);
 
   it("a heart stops that question but not the 8-hour reminder; a heart taken back is none", async () => {
     const t = await start(quietWeek);
@@ -512,6 +530,14 @@ describe("the follow-ups", () => {
     expect(toTeachers(t).slice(1)).toEqual(["gửi đáp án trang 12", "gửi đáp án trang 12"]);
     await until(t, 24, 7, 2);
     expect(toTeachers(t)).toHaveLength(4);
+  });
+
+  it("while something is repeated at its own pace, nobody is asked besides whether the rest was seen", async () => {
+    const t = await start(quietWeek);
+    ask(t, { every: 60 });
+    ask(t, {}, 13);
+    await until(t, 23, 11, 5);
+    expect(toTeachers(t).slice(2)).toEqual(["gửi đáp án trang 12", "gửi đáp án trang 12"]);
   });
 
   it("a class without a teacher group: the main teacher alone, and their answer there counts", async () => {

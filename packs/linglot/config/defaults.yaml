@@ -199,9 +199,9 @@ results-import:
   sundayAt: "20:00"
   mondayAt: "05:30"
   closesAt: "20:00"
-  repeatMinutes: 10
+  repeatMinutes: 60
   giveUpMinutes: 120
-  ownerAfterMinutes: 10
+  ownerAfterMinutes: 60
   coordinatorName: "cô Hiền"
   ownerName: "cô Hà"
   coordinatorId: ""
@@ -215,9 +215,9 @@ results-import:
     sundayAt: "BS-1 (§10.7): chủ nhật 20:00 nhắc mở K12"
     mondayAt: "BS-1 (§10.7, §6.1): thứ hai 05:30 nhắc mở web LINGLOT, đọc điểm"
     closesAt: "BS-1 (§7, §15.3): bài nộp sau 20:00 Chủ nhật không tính vào tuần; lọc theo giờ nộp, không theo giờ đọc"
-    repeatMinutes: "BS-1 (§10.7): nhắc lại mỗi 10 phút"
+    repeatMinutes: "BS-8: 1 giờ nhắc một lần, thay cho 10 phút trong BS-1 (§10.7)"
     giveUpMinutes: "BS-1 (đề xuất): nhắc tối đa 2 giờ rồi thôi"
-    ownerAfterMinutes: "BS-1 (§10.7): sau 10 phút chưa có thì báo cô Hà"
+    ownerAfterMinutes: "BS-8: sau 1 giờ chưa có thì báo cô Hà, thay cho 10 phút trong BS-1 (§10.7)"
     coordinatorName: "BS-1 (§10.7): người được nhắc là cô Hiền"
     ownerName: "BS-1 (§10.7): người được báo là cô Hà"
     maxPictures: "Giới hạn an toàn: số ảnh đọc trong một tin"

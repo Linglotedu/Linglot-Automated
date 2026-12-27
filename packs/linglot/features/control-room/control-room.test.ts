@@ -207,6 +207,24 @@ describe("control-room: AI spending", () => {
     expect(told()).toEqual([reserve, stopped, reserve]);
   });
 
+  it("tells whoever looks after him that his usual AI account does not answer, what that means, and when it is back: each once a day", async () => {
+    const t = await start();
+    const alert = (key: string, titleVi: string) => t.bot.services.events.emit("alert.raised", { level: "warn", key, titleVi, detailVi: "x", titleEn: titleVi, detailEn: "x" });
+    const told = () => t.channel.sent.filter((m) => m.threadKind === "user").map((m) => [m.threadId, m.text]);
+    const down = "AI “OpenRouter” không trả lời (HTTP 503), Vinh đang chạy bằng “Google AI Studio”";
+    for (let n = 0; n < 2; n++) await alert("ai-away:OpenRouter", down);
+    await alert("ai-back:OpenRouter", "AI “OpenRouter” chạy lại rồi");
+    await alert("ai-away:marking", "AI chấm bài “mistral” không trả lời (HTTP 503)");
+    await alert("ai-away", "Không AI nào trả lời (HTTP 503)");
+    await t.run(5 * 60_000);
+    expect(told()).toEqual([
+      [ADMIN, expect.stringMatching(/^AI “OpenRouter” không trả lời \(HTTP 503\), em đang chạy bằng “Google AI Studio” ạ\. Tài khoản này đắt hơn/u)],
+      [ADMIN, expect.stringMatching(/^AI “OpenRouter” chạy lại rồi ạ\. Em chạy tiếp bằng tài khoản đó\./u)],
+      [ADMIN, expect.stringMatching(/^AI chấm bài “mistral” không trả lời \(HTTP 503\) ạ\. Bài các em gửi phải chờ/u)],
+      [ADMIN, expect.stringMatching(/^Không AI nào trả lời \(HTTP 503\) ạ\. Em đang chưa trả lời tin/u)],
+    ]);
+  });
+
   it("refuses someone who is not BQL", async () => {
     const t = await start();
     dir().grantRole(OUTSIDER, "staff");
@@ -1088,6 +1106,30 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
     expect(vi).not.toContain("Bảng tính");
     expect(vi).not.toContain("Chưa nhắn riêng được");
     expect(vi).not.toContain("Họp hôm qua");
+  });
+
+  it("names a person whose account number stands in a fact, and leaves out what was skipped in a class he was not started for", async () => {
+    const t = await startWithClasses();
+    const by = "9000000000000000017";
+    (t.bot.services.plugins.ctxOf(FEATURE) as unknown as { pack: { people: { setName(id: string, name: string, title: string, by: string): void } } }).pack.people.setName(by, "Lan", "cô", "test");
+    new LapseLog({ db: db(), clock: t.clock, emit: () => {} }).observe({
+      personId: LAN, classId: "B2.2", rule: "Điều 22: Gửi link Zoom muộn", subjectKey: "B2.2-2026-12-20-2000",
+      evidence: `Link phòng học gửi lúc 20:05 20/12, người gửi ${by} / Lesson link posted at 20:05 on 20/12 by ${by}`, coveredByBot: false, shadow: false,
+    });
+    db().prepare("UPDATE p_linglot_lapses SET observed_at = ?").run(vnDate(2026, 12, 20, 20, 5).toISOString());
+    for (const id of ["B1.7", "B2.2"]) {
+      db().prepare('INSERT INTO f_reminders_steps ("key", due_at, until_at, state, at) VALUES (?, ?, ?, \'skipped\', ?)').run(
+        `deadline:${id}:2026-W51`, vnDate(2026, 12, 19, 17, 0).toISOString(), vnDate(2026, 12, 19, 20, 0).toISOString(), vnDate(2026, 12, 20, 9, 0).toISOString(),
+      );
+    }
+    t.bot.services.settings.setOverride("outbox", "classes", ["B2.2"], "test", "test");
+    await t.run(45 * 60_000);
+    await t.flush();
+    const text = digestsOf(t)[0] as string;
+    expect(text).toContain("người gửi cô Lan (Điều 22");
+    expect(text).not.toContain(by);
+    expect(text).toContain("- B2.2: nhắc hạn nộp bài thứ Bảy");
+    expect(text).not.toContain("- B1.7: nhắc hạn nộp bài");
   });
 
   it("names the class of a skipped step keyed by a session id", async () => {

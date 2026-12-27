@@ -7,7 +7,7 @@ import { ClassStore } from "./classes.js";
 import { Families } from "./families.js";
 import { ImportStore } from "./imports.js";
 import { ScoreStore, type Score } from "./scores.js";
-import { bestOf, blanksOf, buildTable, changesOf, childOf, completeCount, readWritten, type FileWeek, type StatKind, type StatsTable } from "./stats-table.js";
+import { bestOf, blanksOf, buildTable, changesOf, childOf, completeCount, readWritten, stillFrom, type FileWeek, type StatKind, type StatsTable } from "./stats-table.js";
 import { missingFor, SubmissionStore } from "./submissions.js";
 import { StudentStore } from "../students.js";
 import { WeekStore, type AssignmentKind } from "./weeks.js";
@@ -125,6 +125,23 @@ describe("the week's table", () => {
     // Once K12's whole list is in, a name that is not on it did nothing.
     w.p.imports.record({ classId: CLASS, isoWeek: WEEK, source: "k12", by: "x", rows: 1, unplaced: [], late: 0, complete: true, at: vnDate(2026, 12, 20, 20, 10) });
     expect(w.row(w.table(), w.minh)).toEqual(["Chưa nộp", "", "Chưa làm"]);
+  });
+
+  it("what is still to come is said with whose it is; no names where it is everybody's, a number when they are many", () => {
+    const w = world();
+    const wb = w.set("workbook", 17);
+    const writing = w.set("summary", 18);
+    const k12 = w.set("k12", 18);
+    for (const id of [w.an, w.ha, w.minh]) w.hand(id, writing);
+    w.mark(w.an, "workbook", { assignmentId: wb, value: 8.6 });
+    w.mark(w.an, "k12", { assignmentId: k12, correct: 14, assigned: 20, source: "screenshot" });
+    w.hand(w.ha, wb);
+    const names = Object.fromEntries(w.table().rows.map((r) => [r.studentId, r.name]));
+    expect(stillFrom(w.table(), "k12").vi).toBe(`TAK12 trên K12 của ${names[w.ha]} và ${names[w.minh]}`);
+    expect(stillFrom(w.table(), "teacher")).toEqual({ vi: `bài Workbook của ${names[w.ha]}`, en: `Workbook of ${names[w.ha]}` });
+    const cell = (owner: "teacher" | undefined) => ({ text: "", state: "waiting" as const, ...(owner ? { owner } : {}) });
+    const of = (n: number, all: number): string => stillFrom({ columns: ["writing_fix", "notebook"], rows: Array.from({ length: all }, (_, i) => ({ studentId: `${i}`, name: `Bạn ${i}`, cells: [cell(i < n ? "teacher" : undefined), cell(undefined)] })) } as never, "teacher").vi;
+    expect([of(2, 9), of(6, 9), of(9, 9), of(0, 9)]).toEqual(["vở chữa bài viết của Bạn 0 và Bạn 1", "vở chữa bài viết của 6 bạn", "vở chữa bài viết", ""]);
   });
 
   it("a picture of TAK12 without a mark is work done; a class that is not among the week's K12 lists goes by its pictures alone", () => {

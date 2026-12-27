@@ -1,5 +1,5 @@
 import { fillPersona, isoWeekVn, personaOf, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
-import { givenName, msgOf } from "../../src/common.js";
+import { givenName, listBi, msgOf } from "../../src/common.js";
 import { familySendAt } from "../../src/conversation/handoff.js";
 import { addDays, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import type { AssignmentKind, LinglotEvents } from "../../src/domain/events.js";
@@ -75,13 +75,6 @@ export const hhmm = (d: Date): string => `${two(vnParts(d).hh)}:${two(vnParts(d)
 /** hh:mm dd/mm of a Vietnam instant. */
 export const whenOf = (d: Date): string => `${hhmm(d)} ${two(vnParts(d).d)}/${two(vnParts(d).m)}`;
 export const joinBi = (items: Bi[], sep = ", "): Bi => ({ vi: items.map((x) => x.vi).join(sep), en: items.map((x) => x.en).join(sep) });
-/** "Workbook, vở ghi và TAK12" / "Workbook, the notebook and TAK12". */
-const listBi = (items: Bi[]): Bi => {
-  const last = items.at(-1) ?? { vi: "", en: "" };
-  if (items.length < 2) return last;
-  const head = joinBi(items.slice(0, -1));
-  return { vi: `${head.vi} và ${last.vi}`, en: `${head.en} and ${last.en}` };
-};
 
 /** The Vietnam instant of `hhmm` on `date` (yyyy-mm-dd). */
 export function atTime(date: string, hm: string): Date {

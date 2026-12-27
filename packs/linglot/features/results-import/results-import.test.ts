@@ -92,21 +92,20 @@ const PASTE = [
 ].join("\n");
 
 describe("results-import: asking", () => {
-  it("asks on Friday at 19:30, reminds every 10 minutes, tells cô Hà at the first 10 and stops after two hours", async () => {
+  it("asks on Friday at 19:30, reminds an hour later, tells cô Hà then and stops after two hours", async () => {
     const { t } = await start();
     await minutes(t, 2);
     expect(asks(t)).toHaveLength(1);
     expect(asks(t)[0]).toContain("K12 và web LINGLOT");
-    expect(asks(t)[0]).toContain("cô Hiền");
+    expect(asks(t)[0]).toMatch(/^Cô Hiền ơi/u);
     expect(asks(t)[0]).toContain("21/12–27/12");
-    await minutes(t, 9);
-    expect(reminders(t)).toHaveLength(1);
-    expect(ownTexts(t).filter((x) => x.includes("cô Hà ơi"))).toHaveLength(1);
-    await minutes(t, 30);
-    expect(reminders(t)).toHaveLength(4);
-    expect(ownTexts(t).filter((x) => x.includes("cô Hà ơi"))).toHaveLength(1);
-    await minutes(t, 100);
+    await minutes(t, 55);
+    expect(ownTexts(t)).toHaveLength(1);
+    await minutes(t, 5);
+    expect([reminders(t).length, ownTexts(t).filter((x) => x.includes("Cô Hà ơi")).length]).toEqual([1, 1]);
+    await minutes(t, 62);
     const all = ownTexts(t);
+    expect(all).toHaveLength(4);
     expect(all.filter((x) => x.includes("dừng nhắc"))).toHaveLength(1);
     const count = all.length;
     await minutes(t, 60);
@@ -148,18 +147,16 @@ describe("results-import: asking", () => {
     expect(asks(t)).toHaveLength(2);
   });
 
-  it("the ladder stops at the first picture: later reminders ask only for what is still missing", async () => {
+  it("the ladder stops at the first picture: what comes after asks only for what is still missing", async () => {
     const { t } = await start();
     t.ai.reply(seesPicture, { source: "k12", classId: CLASS, rows: [{ name: "Phạm Minh Khôi", correct: 18, assigned: 20, handedIn: "25/12/2026 19:10" }] });
     await minutes(t, 12);
-    expect(reminders(t)).toHaveLength(1);
     await send(t, COORDINATOR, "", [photo(t)]);
     expect(reports(t)).toHaveLength(1);
-    await minutes(t, 25);
-    const later = reminders(t);
-    expect(later.length).toBeGreaterThan(1);
-    expect(later.at(-1)).toContain("kết quả web LINGLOT");
-    expect(later.at(-1)).not.toContain("K12");
+    await minutes(t, 120);
+    const later = ownTexts(t).filter((x) => /vẫn chưa thấy|dừng nhắc/u.test(x));
+    expect(later).toHaveLength(2);
+    for (const x of later) expect(x).toMatch(/^(?!.*K12).*kết quả web LINGLOT/u);
   });
 
   it.each([["both", "a class he works in"], ["one", "no class he has not begun with"]])("the reminders about a site end with its first list; he says once whose is still missing: %s classes started, %s", async (started) => {
@@ -168,11 +165,11 @@ describe("results-import: asking", () => {
     const weeks = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
     for (const classId of [CLASS, OTHER_CLASS]) weeks.addAssignment({ classId, isoWeek: WEEK, kind: "k12", title: "TAK12", dueAt: vnDate(2026, 12, 25, 23, 59) });
     await minutes(t, 12);
-    expect(reminders(t).at(-1)).toContain("kết quả K12 và web LINGLOT");
+    expect(asks(t).at(-1)).toContain("kết quả K12 và web LINGLOT");
     await send(t, COORDINATOR, `K12 ${CLASS}\n${PASTE}`);
     const left = `K12 lớp ${OTHER_CLASS} chưa có danh sách, em tính theo ảnh các bạn gửi trước nhé.`;
     expect(reports(t).at(-1)?.includes(left)).toBe(started === "both");
-    await minutes(t, 12);
+    await minutes(t, 60);
     expect(reminders(t).at(-1)).toContain("kết quả web LINGLOT");
     expect(reminders(t).at(-1)).not.toContain("K12");
     // The other class's list is read whenever it comes. The site has the children's full names, this class's list the short ones.
@@ -191,7 +188,7 @@ describe("results-import: asking", () => {
 
   it("in shadow mode everything it says is a draft", async () => {
     const { t } = await start({ mode: "shadow" });
-    await minutes(t, 12);
+    await minutes(t, 62);
     expect(ownTexts(t)).toEqual([]);
     expect(drafts(t)).toBeGreaterThanOrEqual(2);
   });

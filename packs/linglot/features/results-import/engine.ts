@@ -2,7 +2,7 @@ import { spreadsheet } from "../../src/media/documents.js";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { biText, classOpen, foldVi, isoWeekVn, MediaError, vnDate, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode, takeMessage } from "@linglot/core";
-import { msgOf } from "../../src/common.js";
+import { capital, msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import { parseHm } from "../../src/domain/text.js";
 import { K12_QUESTIONS_MIN, parseHandIn, readK12Cell, readTable, readTasks, readWebCell, splitTable, timeVerdict, type ImportRow, type ImportSource, type WebKind } from "../../src/domain/imports.js";
@@ -82,14 +82,15 @@ function say(ctx: Ctx, key: string, template: string, data: Record<string, unkno
 type AskRow = { key: string; iso_week: string; wave: string; asked_sources: string; open_sources: string; started_at: string; last_at: string; reminders: number; owner_told: number; state: string };
 const sourcesOf = (csv: string): ImportSource[] => csv.split(",").filter((x): x is ImportSource => x === "k12" || x === "web");
 
-const withStudents = (ctx: Ctx): string[] => activeClassIds(ctx).filter((id) => ctx.pack.students.list(id).length > 0);
+/** The classes he works in that have a student list. */
+const withStudents = (ctx: Ctx): string[] => activeClassIds(ctx).filter((id) => classOpen(ctx.pack.settings, id) && ctx.pack.students.list(id).length > 0);
 
-/** The whole centre is off that day (yyyy-mm-dd): nobody is asked for results. */
+/** All of them are off that day (yyyy-mm-dd): nobody is asked for results. */
 const closed = (ctx: Ctx, day: string): boolean => withStudents(ctx).every((id) => ctx.pack.classes.offOn(id, day));
 
 /**
  * The three fixed asks of the week: Friday (both), Sunday (K12), Monday (the web page, for the week that ended; K12 too when the
- * centre was off on Sunday). None on a day the whole centre is off.
+ * centre was off on Sunday). None on a day off.
  */
 function startAsks(ctx: Ctx): void {
   const set = settingsOf(ctx);
@@ -111,14 +112,13 @@ function startAsks(ctx: Ctx): void {
     ctx.db
       .prepare("INSERT INTO f_results_import_asks (key, iso_week, wave, asked_sources, open_sources, started_at, last_at, reminders, owner_told, state) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 'open')")
       .run(key, w.week, w.wave, w.sources.join(","), w.sources.join(","), now.toISOString(), now.toISOString());
-    say(ctx, `${key}:ask`, "ask", { who: set.coordinatorName, what: whatOf(w.sources), where: whereOf(w.sources), ...rangeOf(w.week) }, [set.coordinatorId]);
+    say(ctx, `${key}:ask`, "ask", { Who: capital(set.coordinatorName), what: whatOf(w.sources), where: whereOf(w.sources), ...rangeOf(w.week) }, [set.coordinatorId]);
   }
 }
 
-/** The classes he works in that have such homework that week and whose list has not come since the asking began. */
+/** The classes that have such homework that week and whose list has not come since the asking began. */
 const listless = (ctx: Ctx, a: AskRow, source: ImportSource): string[] =>
-  withStudents(ctx).filter((id) => classOpen(ctx.pack.settings, id)
-    && ctx.pack.weeks.assignments(id, a.iso_week).some((x) => KINDS_OF[source].includes(x.kind))
+  withStudents(ctx).filter((id) => ctx.pack.weeks.assignments(id, a.iso_week).some((x) => KINDS_OF[source].includes(x.kind))
     && (ctx.pack.imports.of(id, a.iso_week, source)?.at.getTime() ?? 0) < new Date(a.started_at).getTime());
 
 /** Reminds every `repeatMinutes` while a source is still missing; tells the owner at `ownerAfterMinutes`; stops at `giveUpMinutes`. */
@@ -127,7 +127,7 @@ function remind(ctx: Ctx): void {
   const now = ctx.clock.now();
   const busy = ctx.db.prepare("SELECT 1 FROM f_results_import_inbox WHERE state IN ('open', 'working', 'waiting') AND at >= ? LIMIT 1").get(new Date(now.getTime() - WAIT_MS).toISOString()) !== undefined;
   for (const a of ctx.db.prepare("SELECT * FROM f_results_import_asks WHERE state = 'open' ORDER BY started_at").all() as AskRow[]) {
-    const data = { who: set.coordinatorName, what: whatOf(sourcesOf(a.open_sources)), ...rangeOf(a.iso_week) };
+    const data = { who: set.coordinatorName, Who: capital(set.coordinatorName), what: whatOf(sourcesOf(a.open_sources)), ...rangeOf(a.iso_week) };
     const elapsed = now.getTime() - new Date(a.started_at).getTime();
     if (elapsed >= set.giveUpMinutes * MIN) {
       ctx.db.prepare("UPDATE f_results_import_asks SET state = 'gave-up' WHERE key = ?").run(a.key);
@@ -142,7 +142,7 @@ function remind(ctx: Ctx): void {
     }
     if (a.owner_told === 0 && elapsed >= set.ownerAfterMinutes * MIN) {
       ctx.db.prepare("UPDATE f_results_import_asks SET owner_told = 1 WHERE key = ?").run(a.key);
-      say(ctx, `${a.key}:owner`, "owner", { ...data, owner: set.ownerName, minutes: String(Math.floor(elapsed / MIN)) }, [set.ownerId]);
+      say(ctx, `${a.key}:owner`, "owner", { ...data, Owner: capital(set.ownerName), minutes: String(Math.floor(elapsed / MIN)) }, [set.ownerId]);
     }
   }
 }

@@ -296,3 +296,9 @@ Thay cho lời trong BS-4: "Em khẩn trương hoàn thành các BT đang thiế
 Vinh tự quyết đúng hay sai từng câu và tính điểm, không ghi dấu ? trong ảnh. Câu nào chưa chắc thì chỉ nói trong tin gửi giáo viên. Bảo chấm lại thì Vinh chấm lại rồi gửi vào nhóm giáo viên, kể cả bài đã trả hay đã thu hồi. Bài đã chấm chỉ gửi cho gia đình khi thầy cô đồng ý câu Vinh hỏi lại.
 
 Chỗ nào BS-7 khác BS-1 (hỏi học viên câu đọc không ra, để dấu ? cho thầy cô) thì theo BS-7.
+
+**BS-8. Không nhắc dồn dập** (thêm ngày 28/12/2026, theo yêu cầu của Trí, cô Hà đồng ý)
+
+Vinh không nhắc ai dồn dập: cùng một việc thì cách nhau ít nhất 1 giờ mới nhắc lại, và không gửi thêm lời hỏi, lời nhắc ngay sau một tin khác cho cùng người. Kết quả K12 và web chưa có thì 1 giờ nhắc cô Hiền một lần; sau 1 giờ vẫn chưa có thì báo cô Hà.
+
+Chỗ nào BS-8 khác BS-1 (10 phút nhắc cô Hiền một lần, sau 10 phút báo cô Hà) thì theo BS-8.

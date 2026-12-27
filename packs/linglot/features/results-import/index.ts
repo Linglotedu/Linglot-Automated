@@ -16,8 +16,8 @@ const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here
 
 /**
  * Results from K12 and the LINGLOT web page. Vinh cannot open either site and keeps no password. Friday 19:30 (both), Sunday 20:00
- * (K12) and Monday 05:30 (the web page) he asks cô Hiền in the operations group, again every 10 minutes for two hours at most, and tells
- * cô Hà at the first 10. What the management or staff send there is read: screenshots of each class's list (vision tier), a table pasted
+ * (K12) and Monday 05:30 (the web page) he asks cô Hiền in the operations group, again every hour for two hours at most, and tells
+ * cô Hà after the first. What the management or staff send there is read: screenshots of each class's list (vision tier), a table pasted
  * into the message, a CSV file or an .xlsx file; an old .xls is not read, and Vinh says so. Names are matched to the class lists; a line he is not
  * sure of, a name that fits two children and a hand-in after Sunday 20:00 are never stored.
  */
@@ -26,8 +26,8 @@ export const resultsImport = defineFeature({
   version: "1.0.0",
   title: { vi: "Điểm từ K12 và web LINGLOT", en: "Results from K12 and the LINGLOT web page" },
   description: {
-    vi: "Thứ sáu 19:30, Chủ nhật 20:00 và thứ hai 05:30, Vinh nhắc cô Hiền trong nhóm vận hành mở K12 và web LINGLOT rồi gửi kết quả (ảnh chụp, bảng dán hoặc file Excel, CSV); nhắc lại mỗi 10 phút, tối đa 2 giờ, và báo cô Hà khi đã 10 phút chưa có. Vinh đối chiếu tên với danh sách lớp, bỏ dòng nộp sau 20:00 Chủ nhật, ghi điểm và báo lại số bạn của từng lớp cùng tên các bạn chưa xếp được. Dòng nào không chắc thì không ghi.",
-    en: "On Friday 19:30, Sunday 20:00 and Monday 05:30 Vinh reminds cô Hiền in the operations group to open K12 and the LINGLOT web page and send the results (screenshots, a pasted table or a CSV file); he repeats every 10 minutes for two hours at most and tells cô Hà at the first 10. He matches names to the class lists, leaves out hand-ins after Sunday 20:00, records the marks and tells how many children he took for each class and which names he could not place. A line he is not sure of is never stored.",
+    vi: "Thứ sáu 19:30, Chủ nhật 20:00 và thứ hai 05:30, Vinh nhắc cô Hiền trong nhóm vận hành mở K12 và web LINGLOT rồi gửi kết quả (ảnh chụp, bảng dán hoặc file Excel, CSV); nhắc lại mỗi giờ, tối đa 2 giờ, và báo cô Hà khi đã 1 giờ chưa có. Vinh đối chiếu tên với danh sách lớp, bỏ dòng nộp sau 20:00 Chủ nhật, ghi điểm và báo lại số bạn của từng lớp cùng tên các bạn chưa xếp được. Dòng nào không chắc thì không ghi.",
+    en: "On Friday 19:30, Sunday 20:00 and Monday 05:30 Vinh reminds cô Hiền in the operations group to open K12 and the LINGLOT web page and send the results (screenshots, a pasted table or a CSV file); he repeats every hour for two hours at most and tells cô Hà after the first. He matches names to the class lists, leaves out hand-ins after Sunday 20:00, records the marks and tells how many children he took for each class and which names he could not place. A line he is not sure of is never stored.",
   },
   source: ["BS-1"],
   defaultMode: "shadow",

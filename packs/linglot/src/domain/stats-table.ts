@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { foldVi, type Bi } from "@linglot/core";
+import { listBi } from "../common.js";
 import { scoreFromSheetCell } from "../sheets/score-cell.js";
 import type { LinglotServices } from "../services.js";
 import { addDays, vnDay } from "./calendar.js";
@@ -322,6 +323,33 @@ export function buildTable(
 export function blanksOf(t: Pick<StatsTable, "columns" | "rows">): { teacher: StatKind[]; k12: boolean; web: boolean } {
   const by = (owner: Owner): StatKind[] => t.columns.filter((_, i) => t.rows.some((r) => r.cells[i]?.owner === owner));
   return { teacher: by("teacher"), k12: by("k12").length > 0, web: by("web").length > 0 };
+}
+
+const SITE_RESULTS: Record<ImportSource, Bi> = { k12: { vi: "TAK12 trên K12", en: "the TAK12 results of K12" }, web: { vi: "điểm trên web LINGLOT", en: "the marks of the LINGLOT page" } };
+/** More children than this are said as a number. */
+const NAMED_MAX = 5;
+
+/**
+ * What is still to come from `owner`, and for whom: "bài Workbook của Lê An, bài viết của 9 bạn", "TAK12 trên K12 của Lê An và Đỗ Đức
+ * Minh". Without names where it is everybody's who has such work. Empty when nothing is missing.
+ */
+export function stillFrom(t: Pick<StatsTable, "columns" | "rows">, owner: Owner): Bi {
+  const kinds = t.columns.filter((_, i) => t.rows.some((r) => r.cells[i]?.owner === owner));
+  const part = (name: Bi, of: readonly StatKind[]): Bi => {
+    const cells = (r: StatsTable["rows"][number]): Cell[] => r.cells.filter((c, i) => of.includes(t.columns[i] as StatKind) && c.state !== "none" && c.state !== "excused");
+    const asked = t.rows.filter((r) => cells(r).length > 0);
+    const left = asked.filter((r) => cells(r).some((c) => c.owner === owner));
+    if (left.length === asked.length) return name;
+    const who = left.length > NAMED_MAX ? { vi: `${left.length} bạn`, en: `${left.length} students` } : listBi(left.map((r) => ({ vi: r.name, en: r.name })));
+    return { vi: `${name.vi} của ${who.vi}`, en: `${name.en} of ${who.en}` };
+  };
+  if (kinds.length === 0) return { vi: "", en: "" };
+  if (owner !== "teacher") return part(SITE_RESULTS[owner], kinds);
+  const parts = kinds.map((k) => {
+    const name = lower(STAT_NAMES[k].vi);
+    return part({ vi: /^(?:vở|bài)/u.test(name) ? name : `bài ${name}`, en: STAT_NAMES[k].en }, [k]);
+  });
+  return { vi: parts.map((p) => p.vi).join(", "), en: parts.map((p) => p.en).join(", ") };
 }
 
 /** What two versions of a table differ in, as "Workbook của Lê An: 8 → 9". */

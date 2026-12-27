@@ -229,6 +229,86 @@ describe("fallback and provider selection", () => {
     expect(alerts.slice(1)).toMatchObject([{ level: "critical", key: "ai-unpaid", detailVi: expect.stringContaining("nên Vinh chưa trả lời hay đọc ảnh được") as string }]);
   });
 
+  it("a whole account that does not answer: said when it is still so a minute later, once a day, and once that it is back", async () => {
+    const R = (name: string, tier: Tier) => P(name, { baseUrl: "https://openrouter.ai/api/v1", model: `maker/${name}`, tiers: [tier] });
+    useProviders([R("words", "fast"), R("words-2", "fast"), R("eyes", "look"), P("good", { tiers: ["fast", "look"] })]);
+    routes.good = () => chat("ok");
+    const ai = gateway();
+    const ask = (tier: Tier = "fast") => ai.write({ text: "x" }, { ...OPTS, tier });
+    const later = (min: number) => clock.leap(min * 60_000);
+    // One of its models is down, or one kind of work for hours, or one picture was too much: the account is there.
+    routes.openrouter = (r) => (r.json.model === "maker/words-2" ? chat("second") : json({}, 503));
+    for (const tier of ["look", "fast", "look", "fast"] as const) {
+      await ask(tier);
+      await later(120);
+    }
+    routes.openrouter = () => json({}, 400);
+    for (let n = 0; n < 2; n++) {
+      await ask();
+      await later(2);
+    }
+    expect(alerts).toEqual([]);
+    // At night he is asked something every now and then only: the second time in a row is enough.
+    routes.openrouter = () => json({}, 503);
+    await ask();
+    await later(20);
+    for (let n = 0; n < 2; n++) expect(await ask("look")).toBe("ok");
+    expect(alerts).toMatchObject([{ level: "warn", key: "ai-away:OpenRouter", titleVi: "AI “OpenRouter” không trả lời (HTTP 503), Vinh đang chạy bằng “good”" }]);
+    // The reserve gives up as well: now he stands still, which is another message; then it answers again, and later the usual one.
+    routes.good = () => json({}, 502);
+    for (let n = 0; n < 3; n++) {
+      await expect(ask()).rejects.toMatchObject({ away: true });
+      await later(1);
+    }
+    routes.good = () => chat("ok");
+    await later(11);
+    await ask();
+    routes.openrouter = () => chat("first");
+    await later(11);
+    for (let n = 0; n < 2; n++) expect(await ask()).toBe("first");
+    expect(alerts.slice(1).map((a) => [a.level, a.key])).toEqual([["critical", "ai-away"], ["info", "ai-back:good"], ["info", "ai-back:OpenRouter"]]);
+    // Away once more the same day: that is not said again.
+    routes.openrouter = () => json({}, 503);
+    for (let n = 0; n < 2; n++) {
+      await ask();
+      await later(2);
+    }
+    expect(alerts).toHaveLength(4);
+  });
+
+  it("nobody left who marks has its own words, said with the account when that is away; an unpaid account has only its own", async () => {
+    useProviders([P("eyes", { tiers: ["vision"] }), P("words", { tiers: ["writer"] }), P("good", { tiers: ["writer"] })]);
+    const ai = gateway();
+    const ask = (tier: Tier) => ai.write({ text: "x" }, { ...OPTS, tier });
+    const twice = async (tier: Tier) => {
+      for (let n = 0; n < 2; n++) {
+        await ask(tier).catch(() => {});
+        await clock.leap(60_000);
+      }
+    };
+    routes.eyes = () => json({}, 502);
+    routes.words = routes.good = () => chat("ok");
+    await twice("vision");
+    await twice("writer");
+    routes.eyes = () => chat("ok");
+    await twice("vision");
+    expect(alerts.map((a) => [a.level, a.key, a.titleVi])).toEqual([["warn", "ai-away:marking", "AI chấm bài “eyes” không trả lời (HTTP 502)"], ["info", "ai-back:marking", "AI chấm bài “eyes” chạy lại rồi"]]);
+    // The next day the whole account is away: that marking waits stands in its message.
+    alerts.length = 0;
+    await clock.leap(24 * 3_600_000);
+    const R = (name: string, tier: Tier) => P(name, { baseUrl: "https://openrouter.ai/api/v1", tiers: [tier] });
+    useProviders([R("eyes", "vision"), R("words", "writer"), P("good", { tiers: ["writer"] })]);
+    routes.openrouter = () => json({}, 503);
+    await twice("writer");
+    await twice("vision");
+    expect(alerts.map((a) => a.key)).toEqual(["ai-away:OpenRouter"]);
+    alerts.length = 0;
+    useProviders([P("unpaid", { tiers: ["writer"] }), P("good", { tiers: ["writer"] })]);
+    routes.unpaid = () => json({}, 402);
+    for (let n = 0; n < 3; n++) await twice("writer");
+    expect(alerts.map((a) => a.key)).toEqual(["ai-unpaid:unpaid"]);
+  });
+
   it("tells an AI that is away from one that could not answer this", async () => {
     const failed = async (reply: () => Response): Promise<unknown> => {
       routes.one = reply;

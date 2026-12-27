@@ -74,7 +74,9 @@ type Due = { classId: string; personId?: string; colleague?: string; tasks: { ta
 /**
  * Once a minute: the follow-ups of every open task, whichever feature opened it. What is due for one teacher of a class goes in
  * one message; a reminder stands in for "đã nhận được tin nhắn chưa". Nothing from 22:30 to 07:00, nor on a day the class is off:
- * what falls due then goes at 07:00. Each step is written down as it is sent, so a restart repeats nothing.
+ * what falls due then goes at 07:00. Each step is written down as it is sent, so a restart repeats nothing. Never on the heels of
+ * another message about their work (BS-8): whether it was seen is asked once for everything, an hour after the last of it;
+ * whatever is asked again keeps half an hour's distance, and what has its own pace goes before the rest.
  */
 export async function followUp(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off") return;
@@ -90,6 +92,8 @@ export async function followUp(ctx: Ctx): Promise<void> {
     let step = nextStep(task, from, now, set);
     // A request that never reached the group: "đã nhận được tin nhắn chưa" would make no sense.
     if (step === undefined || (step === "seen-asked" && sent.state === "lost")) continue;
+    const apart = step === "escalated" ? 0 : step === "seen-asked" ? set.seenAfterMin : set.seenAfterMin / 2;
+    if (now.getTime() - (ctx.pack.teacherTasks.lastAsked(task.classId)?.getTime() ?? 0) < apart * MIN) continue;
     try {
       if (await doneMeanwhile(ctx, task)) {
         ctx.pack.teacherTasks.done(task.key);
@@ -113,7 +117,9 @@ export async function followUp(ctx: Ctx): Promise<void> {
     d.tasks.push({ task, step });
     due.set(id, d);
   }
+  const paced = new Set([...due.values()].filter((d) => d.tasks.some((x) => x.step === "again")).map((d) => d.classId));
   for (const d of due.values()) {
+    if (paced.has(d.classId)) d.tasks = d.tasks.filter((x) => x.step === "again" || x.step === "escalated");
     try {
       send(ctx, d, now);
     } catch (err) {

@@ -145,9 +145,14 @@ describe("lapses-ledger: deciding", () => {
   it("'xác nhận 1, 3; bỏ 2 vì mất điện' makes three decisions at once and says so", async () => {
     const t = await start(vnDate(2026, 12, 21, 8, 58));
     fact(t, "f-a", { person: GV, rule: REPORT, subject: "s-1", at: vnDate(2026, 12, 17, 22, 0) });
-    fact(t, "f-b", { person: GV, rule: ZOOM, subject: "s-2", at: vnDate(2026, 12, 18, 19, 50) });
+    const by = "9000000000000000017";
+    packOf(t).people.setName(by, "Mai", "cô", "test");
+    fact(t, "f-b", { person: GV, rule: ZOOM, subject: "s-2", at: vnDate(2026, 12, 18, 19, 50), evidence: `Link gửi lúc 19:50, người gửi ${by} / Link posted at 19:50 by ${by}` });
     fact(t, "f-c", { person: GV2, rule: REPORT, subject: "s-3", at: vnDate(2026, 12, 16, 22, 0) });
     await told(t, CONTROL, BQL, "danh sách lỗi tháng này", "lapses.list", { period: "month" });
+    // People are named, and the English half of what was recorded stays out of a Vietnamese answer.
+    expect(textsTo(t, CONTROL).at(-1)).toContain("Link gửi lúc 19:50, người gửi cô Mai");
+    expect(textsTo(t, CONTROL).at(-1)).not.toMatch(/9000000000000000017|Link posted/u);
     const n = (factId: string): number => (db(t).prepare("SELECT n FROM f_lapses_ledger_items WHERE fact_id = ?").get(factId) as { n: number }).n;
     await told(t, CONTROL, BQL, `xác nhận ${n("f-a")}, ${n("f-c")}; bỏ ${n("f-b")} vì mất điện`, "lapse.confirm", { numbers: [n("f-a"), n("f-c")], dismissNumbers: [n("f-b")], dismissReason: "mất điện" });
     const decisions = () => db(t).prepare("SELECT fact_id, decision, reason FROM p_linglot_lapse_decisions ORDER BY fact_id").all() as { fact_id: string; decision: string; reason: string }[];

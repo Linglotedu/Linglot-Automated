@@ -2,15 +2,15 @@
 
 Vinh không mở được K12 hay web LINGLOT, nên hỏi người điều phối trong nhóm vận hành rồi đọc điểm từ ảnh, bảng dán hoặc file họ gửi.
 
-Quy định: BS-1 §8, §10, §15.
+Quy định: BS-1 §8, §10, §15; BS-8.
 
 ## Khi nào chạy
 
 - Thứ 6 19:30: K12 và web, số tạm thời của tuần này.
 - Chủ nhật 20:00: K12, số chốt tuần này.
 - Thứ 2 05:30: web, tuần trước.
-- Chưa có thì hỏi lại mỗi 10 phút, tối đa 120 phút, tới khi có danh sách đầu tiên của trang đó; đọc xong thì nêu một lần các lớp chưa có danh sách (chỉ lớp Vinh đã bắt đầu). Lớp không có trong các danh sách K12 của tuần thì tính theo ảnh các bạn gửi: có ảnh là làm rồi, không có là chưa làm. Sau 10 phút đầu báo chủ trung tâm một lần. Hết giờ thì thôi chờ; gửi muộn vẫn đọc.
-- Chỉ hỏi khi có lớp đang học đã có danh sách học viên và [không nghỉ](../architecture.md#3-what-every-feature-shares) hôm đó. Chủ nhật cả trung tâm nghỉ thì thứ 2 hỏi cả K12.
+- Chưa có thì hỏi lại sau mỗi giờ, tối đa 2 giờ, tới khi có danh sách đầu tiên của trang đó; đọc xong thì nêu một lần các lớp chưa có danh sách (chỉ lớp Vinh đã bắt đầu). Lớp không có trong các danh sách K12 của tuần thì tính theo ảnh các bạn gửi: có ảnh là làm rồi, không có là chưa làm. Sau giờ đầu báo chủ trung tâm một lần. Hết giờ thì thôi chờ; gửi muộn vẫn đọc.
+- Chỉ hỏi khi có lớp Vinh đã bắt đầu, có danh sách học viên và [không nghỉ](../architecture.md#3-what-every-feature-shares) hôm đó. Chủ nhật các lớp đó đều nghỉ thì thứ 2 hỏi cả K12.
 
 ## Lưu ý
 
@@ -32,8 +32,8 @@ Quy định: BS-1 §8, §10, §15.
 |---|---|---|
 | `fridayAt` / `sundayAt` / `mondayAt` | 19:30 / 20:00 / 05:30 | Ba giờ hỏi |
 | `closesAt` | 20:00 | Giờ chốt chủ nhật |
-| `repeatMinutes` / `giveUpMinutes` | 10 / 120 | Hỏi lại và thôi chờ |
-| `ownerAfterMinutes` | 10 | Sau bao lâu báo chủ trung tâm |
+| `repeatMinutes` / `giveUpMinutes` | 60 / 120 | Hỏi lại (ít nhất 60) và thôi chờ |
+| `ownerAfterMinutes` | 60 | Sau bao lâu báo chủ trung tâm |
 | `coordinatorName`, `ownerName` | (tên) | Cách gọi trong tin |
 | `coordinatorId`, `ownerId` | trống | Tài khoản Zalo, chỉ đọc |
 | `maxPictures` / `maxFileKb` / `maxRows` / `maxPasteChars` | 6 / 512 / 300 / 30000 | Giới hạn mỗi lần |

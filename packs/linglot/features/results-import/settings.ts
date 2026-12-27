@@ -14,8 +14,8 @@ export const resultsImportSettingsSchema = z.object({
   mondayAt: zTime,
   /** The Sunday hour after which a hand-in no longer counts for the week. */
   closesAt: zTime,
-  /** Minutes between two reminders while nothing has arrived. */
-  repeatMinutes: z.number().int().min(1).max(120),
+  /** Minutes between two reminders while nothing has arrived: never less than an hour (BS-8). */
+  repeatMinutes: z.number().int().min(60).max(240),
   /** Minutes after the first ask when Vinh stops asking. */
   giveUpMinutes: z.number().int().min(10).max(600),
   /** Minutes after the first ask when the owner is told that nothing has arrived. */
@@ -40,9 +40,9 @@ export const RESULTS_IMPORT_DEFAULTS: ResultsImportSettings = {
   sundayAt: "20:00",
   mondayAt: "05:30",
   closesAt: "20:00",
-  repeatMinutes: 10,
+  repeatMinutes: 60,
   giveUpMinutes: 120,
-  ownerAfterMinutes: 10,
+  ownerAfterMinutes: 60,
   coordinatorName: "cô Hiền",
   ownerName: "cô Hà",
   coordinatorId: "",

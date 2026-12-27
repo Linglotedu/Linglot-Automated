@@ -81,6 +81,9 @@ const NEEDS_A_PERSON = [401, 402, 403, 404];
 /** A form of answer as JSON Schema. */
 type Form = { properties?: Record<string, Form>; required?: string[]; items?: Form; anyOf?: Form[]; type?: unknown; [rule: string]: unknown };
 
+/** An account has to stay silent this long before a person hears of it: one bad minute is not worth a message. */
+const SILENT_MS = 60_000;
+
 /** Tokens a model that cannot answer without thinking may spend on it. */
 const THINKS_ANYWAY = 1024;
 
@@ -202,6 +205,68 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     }
   }
 
+  /** What gives no answer: an account by its name, every one of them (`all`), or the one that marks (`marking`): since when, and whether that was said. */
+  const silent = new Map<string, { since: number; told: boolean }>();
+
+  /**
+   * Nobody of the account that usually does this work (`usual`) answers, whatever was asked: a dearer one does it (`by`), or nobody. Said once
+   * a day when it is still so a minute later, and once that it is over. Any answer of the account shows that it is there; one of its models
+   * that is down is not told. An account that must be paid has its own message (`warnRefused`).
+   */
+  async function noteSilence(usual: ProviderConfig, errors: readonly string[], tier: Tier, by?: ProviderConfig): Promise<void> {
+    const who = accountOf(usual);
+    const day = ledger.periods().day.key;
+    const say = async (what: string, e: AlertEvent): Promise<void> => {
+      const period = `${what}:${day}`;
+      if (ledger.alertRaised(period)) return;
+      try {
+        await deps.events.emit("alert.raised", e);
+        ledger.markAlertRaised(period);
+      } catch (err) {
+        deps.log.warn({ err }, "Could not raise the alert about the AI account that does not answer");
+      }
+    };
+    /** It answers: forgotten. True when its silence was told. */
+    const over = (what: string): boolean => {
+      const told = silent.get(what)?.told === true;
+      silent.delete(what);
+      return told;
+    };
+    if (by !== undefined) {
+      const answers = accountOf(by);
+      if ([...(answers === who ? [who] : []), "all"].filter(over).length > 0)
+        await say(`back:${answers}`, { level: "info", key: `ai-back:${answers}`, titleVi: `AI “${answers}” chạy lại rồi`, detailVi: "Vinh chạy tiếp bằng tài khoản đó.", titleEn: `The AI account “${answers}” answers again`, detailEn: "Vinh goes on with it." });
+      if (tier === "vision" && over("marking"))
+        await say("back:marking", { level: "info", key: "ai-back:marking", titleVi: `AI chấm bài “${by.name}” chạy lại rồi`, detailVi: "Vinh chấm tiếp các bài đang chờ.", titleEn: `The AI that marks, “${by.name}”, answers again`, detailEn: "Vinh goes on with the work that waited." });
+      if (answers === who) return;
+    }
+    if (!errors.every((e) => AWAY.test(e))) return;
+    const what = by !== undefined ? who : tier === "vision" ? "marking" : "all";
+    const was = silent.get(what) ?? { since: deps.clock.now().getTime(), told: false };
+    silent.set(what, was);
+    if (was.told || deps.clock.now().getTime() - was.since < SILENT_MS || [`${who}:`, ""].some((x) => ledger.alertRaised(`refused:${x}402:${day}`))) return;
+    // That marking waits was said with the account.
+    if (what === "marking" && silent.get(who)?.told === true) return;
+    was.told = true;
+    const status = /HTTP \d{3}/u.exec(errors.join("\n"))?.[0];
+    const [vi, en] = [`không trả lời (${status ?? "không kết nối được"})`, `does not answer (${status ?? "no connection"})`];
+    if (by !== undefined)
+      await say(`silent:${who}`, {
+        level: "warn", key: `ai-away:${who}`, titleVi: `AI “${who}” ${vi}, Vinh đang chạy bằng “${accountOf(by)}”`, detailVi: "Tài khoản dự phòng đắt hơn. Bên kia chạy lại là Vinh tự quay về.",
+        titleEn: `The AI account “${who}” ${en}, Vinh runs on “${accountOf(by)}”`, detailEn: "The reserve is dearer. Vinh goes back by itself once the other answers.",
+      });
+    else if (what === "marking")
+      await say("silent:marking", {
+        level: "warn", key: "ai-away:marking", titleVi: `AI chấm bài “${usual.name}” ${vi}`, detailVi: "Bài gửi lên phải chờ, có lại là Vinh tự chấm tiếp.",
+        titleEn: `The AI that marks, “${usual.name}”, ${en}`, detailEn: "Work sent in waits; Vinh goes on marking once it answers.",
+      });
+    else
+      await say("silent:all", {
+        level: "critical", key: "ai-away", titleVi: `Không AI nào trả lời (${status ?? "không kết nối được"})`, detailVi: "Vinh chưa trả lời tin hay đọc ảnh được, có lại là tự chạy tiếp.",
+        titleEn: `No AI answers (${status ?? "no connection"})`, detailEn: "Vinh cannot answer or read pictures, and goes on by itself once one does.",
+      });
+  }
+
   /** How hard it thinks when nobody says: `reasoning_effort` in its settings, or OpenRouter's `reasoning.effort`; undefined for one that cannot be told. */
   const ownEffort = (p: ProviderConfig): unknown => p.extra.reasoning_effort ?? (p.extra.reasoning as { effort?: unknown } | undefined)?.effort;
   /** "none" goes only to a model set up with it: the others refuse the whole call, so they get their own least ("low"). */
@@ -228,11 +293,13 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     const errors: string[] = [];
     const refused: { p: ProviderConfig; status: number }[] = [];
     let tried = 0;
+    let usual: ProviderConfig | undefined;
     const inChars = system.length + turns.reduce((n, t) => n + t.text.length, 0) + (agent ? JSON.stringify([agent.tools, agent.steps.map((x) => ({ ...x, raw: undefined }))]).length : 0);
     const imageCount = turns.reduce((n, t) => n + (t.images?.length ?? 0), 0);
     for (const p of candidates) {
       const key = await secret(p.keyName);
       if (p.keyName !== "" && key === undefined) continue;
+      usual ??= p;
       if (!breaker.tryAcquire(p.name)) {
         errors.push(`${p.name}: skipped, circuit breaker open`);
         continue;
@@ -262,6 +329,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         ledger.record({ ...row, ...counted, ok: true, ...(correlationId ? { correlationId } : {}) });
         await warnSafely(s, o.feature);
         await warnRefused(refused, o.tier, p);
+        await noteSilence(usual, errors, o.tier, p);
         if (r.cut === true) json?.onCut();
         return { ...r, text, api: apiOf(p) };
       } catch (e) {
@@ -277,6 +345,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     }
     if (tried === 0 && errors.length === 0) throw new AiUnavailableError(`No AI provider is ready for tier "${o.tier}". Check the keys and models in the AI settings.`);
     await warnRefused(refused, o.tier);
+    if (usual !== undefined) await noteSilence(usual, errors, o.tier);
     throw Object.assign(new AiUnavailableError(`Every AI provider failed:\n  ${errors.join("\n  ")}`), { called: true, away: errors.every((e) => AWAY.test(e)) });
   }
 

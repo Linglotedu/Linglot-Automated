@@ -18,7 +18,7 @@ itself every night, and its dashboard opens at a web address behind Cloudflare's
 | The bot holds the connection itself again | Take `LINGLOT_ZALO_BRIDGE` out of `/srv/linglot/docker-compose.yml`, `docker compose stop zalo`, `docker compose up -d linglot` |
 | A setting the dashboard does not offer, or for one class only | `docker exec linglot node /app/bot.mjs settings set teacher-watch.asked <Zalo id> --class B1.9`; `settings reset teacher-watch.asked --class B1.9` takes it back. Checked and written to the log of changes; Vinh keeps running |
 | New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |
-| The AI's money | Paid in advance at [OpenRouter](https://openrouter.ai/settings/credits), with a small reserve at [Google AI Studio](https://aistudio.google.com/billing). When the first is empty (HTTP 402), Vinh goes on talking and reading simple pictures on Google's, and marking waits. When both are, he answers nobody and keeps the homework for later. Each of the two gives the admin one private message that day. A trial (below) spends from it too |
+| The AI's money | Paid in advance at [OpenRouter](https://openrouter.ai/settings/credits), with a small reserve at [Google AI Studio](https://aistudio.google.com/billing). When the first is empty (HTTP 402) or does not answer, Vinh goes on talking and reading simple pictures on Google's, which is dearer, and marking waits. When both are, he answers nobody and keeps the homework for later. Each of the two gives the admin one private message that day, and so does the return to the first. A trial (below) spends from it too |
 
 ## Before changing Vinh: read his problem list
 

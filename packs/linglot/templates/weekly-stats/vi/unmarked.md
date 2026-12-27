@@ -1,1 +1,1 @@
-{{teacher}} ơi, lớp {{classId}} còn bài {{kinds}} chưa chấm. {{Addr}} chấm ngay và tự nhập điểm vào file của lớp trước {{postAt}} để kịp đăng thống kê nhé. Lưu ý: bài không chấm đúng hạn sẽ bị trừ lương.
+{{teacher}} ơi, lớp {{classId}} còn {{work}} chưa chấm. {{Addr}} chấm ngay và tự nhập điểm vào file của lớp trước {{postAt}} để kịp đăng thống kê nhé. Lưu ý: bài không chấm đúng hạn sẽ bị trừ lương.
