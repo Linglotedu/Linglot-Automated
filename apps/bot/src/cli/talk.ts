@@ -288,7 +288,9 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       const msgId = `talk-${n}`;
       const quoteOf = (at: number | undefined): { quote?: { msgId: string; senderId: string; senderName: string; text: string } } => {
         const q = at === undefined ? undefined : script.messages[at];
-        return q === undefined ? {} : { quote: { msgId: `talk-${at}`, senderId: `talk-${q.from}`, senderName: q.name ?? q.from, text: q.text } };
+        if (q === undefined) return {};
+        const his = q.from === "vinh" ? (s.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE idempotency_key = ?").get(`talk:${at}`) as { id: string | null } | undefined)?.id : undefined;
+        return { quote: { msgId: his ?? `talk-${at}`, senderId: q.from === "vinh" ? self : `talk-${q.from}`, senderName: q.name ?? q.from, text: q.text } };
       };
       const began = Date.now();
       const before = { cost: spent(), calls };

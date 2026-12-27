@@ -540,7 +540,9 @@ export class Conversation {
   private async onlyTold(i: TurnInput, asked: Asked[], results: Result[]): Promise<Asked[]> {
     const steps = asked.flatMap((a) => { const tool = i.tools.find((t) => t.info.id === a.action); return tool?.info.onlyWhenTold === true ? [{ a, line: commandOf(tool, a.args).vi }] : []; });
     if (steps.length === 0) return asked;
-    const heard = `CHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut([saidBy(i), i.quoted ?? ""].join("\n").trim(), 1000)}\n\nSTEPS:\n${steps.map((s, n) => `${n + 1}. ${s.line}`).join("\n")}`;
+    // What they reply to stands apart: “thầy cô chuyển cho bạn ấy giúp em nhé” in a post of his own is no order of theirs.
+    const to = i.quoted === undefined ? "" : `\n\nREPLIES TO:\n${cut(i.quoted, 700)}`;
+    const heard = `CHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(saidBy(i), 1000)}${to}\n\nSTEPS:\n${steps.map((s, n) => `${n + 1}. ${s.line}`).join("\n")}`;
     let told: number[] = [];
     try {
       told = (await this.d.ai.extract(z.object({ told: z.array(z.number().int()) }), { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: TOLD_PROMPT, effort: "none", maxTokens: 256, timeoutMs: 10_000 })).told;

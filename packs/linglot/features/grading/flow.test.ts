@@ -480,7 +480,11 @@ describe("“tự chấm đi” under his own post", () => {
 
     // He takes it for an order to pass it on: he asks, and a no is a no.
     t.ai.reply(hears(/cho do tu cham di/), does("grading.sendMarked", { student: "Minh" })).reply(hears(/khong, cham lai/), does("grading.regrade", { student: "Minh" }));
+    // Whoever judges whether it was told sees his own post apart from their words.
+    let heard = "";
+    t.ai.onlyAsked = (x) => ((heard = x), false);
     expect(await told(m, "chỗ đó tự chấm đi", newest(m, TEACHERS).id)).toBe("Em gửi bài Workbook của Đỗ Đức Minh (10 điểm) vào nhóm riêng “B2.2. Đỗ Đức Minh” nhé?");
+    expect(heard).toMatch(/\n\nMESSAGE:\n[^«]*chỗ đó tự chấm đi\n\nREPLIES TO:\n\(của chính em, lúc [^)]*\) «[^»]*chuyển[^»]*»\n\nSTEPS:\n1\. /u);
     const first = latest(m, m.minh)?.id;
     await told(m, "không, chấm lại rồi gửi vào đây");
     await until(m, 22, 10, 42);
