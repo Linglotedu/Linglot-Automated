@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AiInput } from "@linglot/core";
-import { addKey, BOOK, CLASS, isRead, KEY_24, markingBot, MINH, pagePhoto, read24, reads, sendPhoto, until, type Marking } from "../../test/fixtures/marking-bot.js";
+import { addKey, BOOK, CLASS, isRead, KEY_24, markingBot, MINH, pagePhoto, read24, reads, sendPhoto, TEACHERS, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
 import type { KeyItem } from "../../src/domain/scoring.js";
 import { imageSize } from "../../src/media/pages.js";
 
@@ -110,5 +110,32 @@ describe("which page of the workbook a photo shows", () => {
     expect(inputs(m, isRead)[0]?.system).toContain("it is no page of the class's book");
     expect(marked(m)?.pages.map((p) => [p.page, p.items.map((i) => i.verdict)])).toEqual([[undefined, ["unsure", "unsure"]]]);
     expect(m.ctx.pack.teacherTasks.openTasks()).toEqual([]);
+  }, 60_000);
+
+  it.each([
+    ["is told where the first sheet stopped and looks again at the one he called unreadable", 1, ["right", "right", "wrong", "right"], 9, false],
+    ["counts no answer wrong that may stand on a sheet he cannot read", 9, [], 10, true],
+  ] as const)("a typed list that breaks off in the middle of an exercise: he %s", async (_, blind, rest, score, told) => {
+    const m = await start();
+    const key = (exercise: string, ...answers: string[]): KeyItem[] => answers.map((a, i) => ({ exercise, item: String(i + 1), answers: [a] }));
+    const typed = (exercise: string, from: number, ...answers: string[]) => ({ exercise, items: answers.map((answer, i) => ({ item: String(from + i), answer, confidence: 0.95 })) });
+    addKey(m, 30, key("1", "river", "window", "garden", "market"));
+    addKey(m, 31, key("vocabulary 1", "b", "a", "c", "d", "e", "f"));
+    const goesOn = (i: AiInput): boolean => isRead(i) && (i.system ?? "").includes("stops at exercise Vocabulary 1, item 2.");
+    let looks = 0;
+    m.t.ai
+      .reply(isFind, { pages: [] })
+      .reply(isSame, "none")
+      .reply((i) => goesOn(i) && ++looks <= blind, { page: null, unreadable: true, exercises: [] })
+      .reply(goesOn, { page: null, exercises: [typed("Vocabulary 1", 3, "c", "d", "a", "f")] })
+      .reply(isRead, { page: null, exercises: [typed("1", 1, "river", "window", "garden", "market"), typed("Vocabulary 1", 1, "b", "a")] });
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 2);
+    await until(m, 22, 10, 33);
+    const verdicts = marked(m)?.pages.map((p) => [p.page, ...p.items.map((i) => i.verdict)]);
+    expect(verdicts).toEqual(told ? [[30, "right", "right", "right", "right"], [31, "right", "right", "unsure", "unsure", "unsure", "unsure"]] : [[30, "right", "right", "right", "right"], [31, "right", "right"], [31, ...rest]]);
+    expect(marked(m)?.score).toBe(score);
+    expect(reads(m.t)).toBe(3);
+    expect(textsTo(m.t, TEACHERS).join("\n").includes("Có 1 ảnh em không đọc được")).toBe(told);
   }, 60_000);
 });

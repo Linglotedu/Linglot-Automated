@@ -86,7 +86,7 @@ const subs = (t: TestBot) => new SubmissionStore({ db: t.bot.services.db, clock:
 const allGradings = (t: TestBot) => t.bot.services.db.prepare("SELECT id, submission_id, state FROM p_linglot_gradings ORDER BY created_at, rowid").all() as { id: string; submission_id: string; state: string }[];
 const queue = (t: TestBot) => t.bot.services.db.prepare("SELECT submission_id, state, reason FROM f_grading_queue ORDER BY created_at, rowid").all() as { submission_id: string; state: string; reason: string | null }[];
 const budgetAlerts = (t: TestBot) => (t.bot.services.db.prepare("SELECT key FROM alerts WHERE key LIKE 'grading-budget:%'").all() as { key: string }[]).map((r) => r.key);
-const isAnswersRead = (input: AiInput): boolean => (input.images?.length ?? 0) > 0 && (input.system ?? "").includes("student's workbook page");
+const isAnswersRead = (input: AiInput): boolean => (input.images?.length ?? 0) > 0 && /student's workbook page|no page of the class's book/.test(input.system ?? "");
 const reads = (t: TestBot) => t.ai.calls.filter((c) => c.method === "extract" && isAnswersRead(c.input)).length;
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /**
@@ -228,14 +228,15 @@ describe("grading: a submission becomes a draft scored in code", () => {
     const w = await start();
     const { t } = w;
     let n = 0;
-    t.ai.reply((i) => isAnswersRead(i) && ++n === 1, { page: null, exercises: [], unreadable: true });
+    // Looked at twice before it counts as unreadable.
+    t.ai.reply((i) => isAnswersRead(i) && ++n <= 2, { page: null, exercises: [], unreadable: true });
     t.ai.reply(isAnswersRead, READ_24);
     const first = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
     await minutes(t, 2);
     expect(gradings(t).forSubmission(first)).toBeUndefined();
     const retake = await handIn(t, w, { ref: "p2", seed: 1, at: vnDate(2026, 12, 22, 10, 30) });
     await minutes(t, 2);
-    expect(reads(t)).toBe(2);
+    expect(reads(t)).toBe(3);
     expect(gradings(t).forSubmission(retake)).toMatchObject({ state: "draft", score: 9.5 });
   });
 
@@ -243,7 +244,7 @@ describe("grading: a submission becomes a draft scored in code", () => {
     const w = await start();
     const { t } = w;
     let n = 0;
-    t.ai.reply((i) => isAnswersRead(i) && ++n === 1, { page: null, exercises: [], unreadable: true });
+    t.ai.reply((i) => isAnswersRead(i) && ++n <= 2, { page: null, exercises: [], unreadable: true });
     t.ai.reply(isAnswersRead, READ_24);
     // Two photos in one submission: the first is read as unreadable, the second is graded.
     const at = vnDate(2026, 12, 22, 10, 0);
@@ -255,7 +256,7 @@ describe("grading: a submission becomes a draft scored in code", () => {
     expect(gradings(t).forSubmission(s.id)?.state).toBe("draft");
     const retake = await handIn(t, w, { ref: "p3", seed: 1, at: vnDate(2026, 12, 22, 10, 30) });
     await minutes(t, 2);
-    expect(reads(t)).toBe(3);
+    expect(reads(t)).toBe(4);
     expect(gradings(t).forSubmission(retake)).toMatchObject({ state: "draft", score: 9.5 });
   });
 

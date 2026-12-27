@@ -97,6 +97,9 @@ describe("scoreItems", () => {
     expect(r.items.some((i) => i.doubt === true)).toBe(false);
     // Another photo of the page shows that exercise 2 was begun.
     expect(scoreItems(key, seen, { ...strict, begun: new Set(["2"]) }).items[1]).toMatchObject({ verdict: "wrong", doubt: true });
+    // Unless a photo of the work could not be read: it may stand there.
+    expect(scoreItems(key, seen, { ...strict, begun: new Set(["2"]), lost: true }).items[1]).not.toHaveProperty("doubt");
+    expect(scoreItems(key, seen, { ...strict, begun: new Set(["2"]), lost: true }).items[1]?.verdict).toBe("unsure");
   });
 
   it("marks by an answer of his own he is not sure of, in doubt either way; a gap is a gap", () => {

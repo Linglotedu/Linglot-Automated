@@ -157,11 +157,18 @@ function exercisesLine(key: Pick<AnswerKey, "items">): string {
   return [...by].map(([ex, items]) => `bài / exercise ${ex}: câu / items ${items.join(", ")}`).join("; ");
 }
 
-/** The vision tier's instructions for one workbook page: the book pages it may be, each with its key's exercises and items. */
-export function extractSystem(options: readonly { page: number; key: Pick<AnswerKey, "items"> | undefined }[]): string {
-  const lines = options.map((o) => `- trang / page ${o.page}: ${o.key ? exercisesLine(o.key) : ""}`);
-  const which = lines.length === 0 ? "Không phải trang nào của sách lớp / it is no page of the class's book." : "Các trang có thể là / the pages it may be:";
-  return ["Bài làm của học sinh trong sách bài tập / a student's workbook page.", which, ...lines].join("\n");
+/**
+ * The vision tier's instructions for one workbook page: the book pages it may be, each with its key's exercises and items. Without one it
+ * is another book's page or the student's own sheet; `stopped`: where the sheet before it ended, as a typed list breaks anywhere.
+ */
+export function extractSystem(options: readonly { page: number; key: Pick<AnswerKey, "items"> | undefined }[], stopped?: { exercise: string; item: string }): string {
+  if (options.length > 0) {
+    const lines = options.map((o) => `- trang / page ${o.page}: ${o.key ? exercisesLine(o.key) : ""}`);
+    return ["Bài làm của học sinh trong sách bài tập / a student's workbook page.", "Các trang có thể là / the pages it may be:", ...lines].join("\n");
+  }
+  const own = "Không phải trang nào của sách lớp: trang của sách khác, hoặc tờ bạn ấy tự gõ hay viết câu trả lời / it is no page of the class's book: another book's page, or a sheet on which the student typed or wrote the answers.";
+  const on = stopped === undefined ? [] : [`Tờ trước dừng ở bài ${stopped.exercise} câu ${stopped.item} / the sheet before it stops at exercise ${stopped.exercise}, item ${stopped.item}.`];
+  return ["Bài làm của học sinh / a student's homework.", own, ...on].join("\n");
 }
 
 // --- the queue --------------------------------------------------------------------------------------------------------------
@@ -394,11 +401,22 @@ export function photosGone(ctx: Ctx, g: Grading): Bi | undefined {
   return { vi: `Bài này của ${name} quá ${MEDIA_KEEP_DAYS} ngày rồi nên {{me}} không còn giữ ảnh ạ, điểm vẫn như cũ.`, en: `This work of ${name}'s is more than ${MEDIA_KEEP_DAYS} days old, so I no longer have its photos; the score stays as it was.` };
 }
 
+const saysUnreadable = (p: AnswersPage): boolean => p.unreadable === true && p.exercises.length === 0;
+
 /** The vision tier read the page and found nothing it could read on it (blurred or dark). */
 function unreadableRead(r: PageRow): boolean {
   if (r.extraction_json === null) return false;
   const read = answersPageSchema.safeParse(JSON.parse(r.extraction_json));
-  return read.success && read.data.unreadable === true && read.data.exercises.length === 0;
+  return read.success && saysUnreadable(read.data);
+}
+
+/** A photo or page of the work that gave nothing to read. Pages taken over from an earlier photo have a number below 0. */
+const isLost = (r: PageRow): boolean => r.idx >= 0 && (r.error_json !== null || unreadableRead(r));
+
+/** The last answer on the sheets of the work read before this one. */
+function stoppedAt(ctx: Ctx, row: PageRow): ExtractedAnswer | undefined {
+  const before = pageRows(ctx, row.submission_id).filter((r) => r.idx < row.idx && r.extraction_json !== null).at(-1);
+  return before === undefined ? undefined : answersOf(answersPageSchema.parse(JSON.parse(before.extraction_json as string))).at(-1);
 }
 
 const attachmentsOf = (ctx: Ctx, submissionId: string): AttachmentRef[] =>
@@ -533,9 +551,13 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
     keep({ top: "top", sheet: null, page: own === undefined ? null : found, printed: found, exercises: [] }, own === undefined ? null : found);
     return "ok";
   }
-  const system = extractSystem(offered.map((p) => ({ page: p, key: keyOf(ctx, bookId, p) })));
+  const system = extractSystem(offered.map((p) => ({ page: p, key: keyOf(ctx, bookId, p) })), found === null ? stoppedAt(ctx, row) : undefined);
   const printed = found == null ? undefined : ctx.pack.library.workbookPages(bookId).find((p) => p.page === found)?.path;
-  const look = (path: string): Promise<AnswersPage> => readWhole(ctx.ai, path, system, printed);
+  const look = async (path: string): Promise<AnswersPage> => {
+    const got = await readWhole(ctx.ai, path, system, printed);
+    // It was said of a clear sheet: looked at once more before the page counts as lost.
+    return saysUnreadable(got) ? readWhole(ctx.ai, path, system, printed) : got;
+  };
   try {
     const sent = asPage(row);
     const { page, got } = found === undefined ? await standing(ctx, sent, look) : { page: sent, got: await look(sent.path) };
@@ -649,6 +671,7 @@ function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, 
   const mine = itemsPerPhoto(read.keyed);
   const pages: GradedPage[] = [];
   const versions = new Set<string>();
+  const lost = rows.some(isLost);
   for (const p of read.keyed) {
     const named = o.set.find((s) => s.page === p.key.page)?.exercises?.map(normalizeLabel);
     const known = named !== undefined && p.key.items.some((k) => named.includes(normalizeLabel(k.exercise)));
@@ -661,6 +684,7 @@ function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, 
       strictSpelling: set.strictSpelling,
       unsureBelow: set.unsureBelow,
       begun,
+      lost,
       judge: (i) => judged(ctx, { samples: samples.get(labelKey(i)) ?? [], answer: i.answer }),
     }).items;
     pages.push({ page: p.key.page, hash: p.row.hash ?? "", path: p.row.path ?? "", items: known ? graded : leaveBlankExercises(graded, begun) });
@@ -692,7 +716,7 @@ export const blankExercises = (g: Pick<Grading, "pages">): { page: number; exerc
   g.pages.flatMap((p) => (p.page === undefined ? [] : [...new Set(p.items.filter((i) => i.verdict === "unsure" && isBlank(i)).map((i) => i.exercise))].map((exercise) => ({ page: p.page as number, exercise }))));
 
 /** How many photos or pages of the work could not be read, for the line to the teachers. */
-export const unreadPages = (ctx: Ctx, submissionId: string): number => pageRows(ctx, submissionId).filter((r) => r.idx >= 0 && (r.error_json !== null || unreadableRead(r))).length;
+export const unreadPages = (ctx: Ctx, submissionId: string): number => pageRows(ctx, submissionId).filter(isLost).length;
 
 /** "Ảnh 2: ảnh nhỏ quá, không đọc rõ chữ" for each photo or file that gave no page, then each page that could not be read. */
 function problemsOf(rows: PageRow[], unreadable: number[]): Bi[] {

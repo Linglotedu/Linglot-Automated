@@ -276,7 +276,8 @@ describe("an answer that cannot be read", () => {
     w = await markingBot({ answers: true });
     const { t } = w;
     let k = 0;
-    t.ai.reply((i) => isRead(i) && ++k === 1, { page: null, exercises: [], unreadable: true });
+    // Looked at twice before it counts as unreadable.
+    t.ai.reply((i) => isRead(i) && ++k <= 2, { page: null, exercises: [], unreadable: true });
     t.ai.reply(isRead, read24());
     await sendPhoto(t, MINH.group, MINH.zaloId, 1);
     await until(w, 22, 10, 6);

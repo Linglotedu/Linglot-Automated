@@ -222,13 +222,14 @@ export const exercisesBegun = (answers: readonly ExtractedAnswer[]): Set<string>
  * made beforehand). What he is not sure of is decided the likelier way and marked `doubt`: of two readings the one that is the right
  * answer (a student rarely writes the key by chance, a reader easily drops a word); an answer in which the judge saw no clear mistake is
  * right; an item not seen in an exercise that was begun is a gap; and what his own unsure answer says. `unsure`, and not counted, is
- * only what there is nothing to decide by: no answer known, or an exercise of which nothing was seen (`begun`: the exercises something is
- * written in, when another photo shows a part of them). Answers for items not in the key are ignored.
+ * only what there is nothing to decide by: no answer known, an exercise of which nothing was seen (`begun`: the exercises something is
+ * written in, when another photo shows a part of them), or an item not seen while a photo of the work could not be read (`lost`): it may
+ * stand there. Answers for items not in the key are ignored.
  */
 export function scoreItems(
   key: Pick<AnswerKey, "items">,
   answers: readonly ExtractedAnswer[],
-  o: { strictSpelling: boolean; unsureBelow?: number; judge?: (i: { exercise: string; item: string; answer: string }) => "right" | "wrong" | undefined; begun?: ReadonlySet<string> },
+  o: { strictSpelling: boolean; unsureBelow?: number; judge?: (i: { exercise: string; item: string; answer: string }) => "right" | "wrong" | undefined; begun?: ReadonlySet<string>; lost?: boolean },
 ): { items: Graded[]; score: number | undefined; right: number; graded: number } {
   const unsureBelow = o.unsureBelow ?? UNSURE_BELOW;
   const read = new Map<string, ExtractedAnswer>();
@@ -251,7 +252,7 @@ export function scoreItems(
     if (a?.said === true) g.said = true;
     if (ki.excluded === true) return { ...g, verdict: "excluded" };
     const right = (s: string): boolean => matchesKey(s, ki.answers, { ...o, boxes: !notBoxes.has(normalizeLabel(ki.exercise)) });
-    if (a === undefined) return begun.has(normalizeLabel(ki.exercise)) ? { ...g, verdict: right("") ? "right" : "wrong", doubt: true } : g;
+    if (a === undefined) return begun.has(normalizeLabel(ki.exercise)) && o.lost !== true ? { ...g, verdict: right("") ? "right" : "wrong", doubt: true } : g;
     // Without an answer of his own he can only tell a gap.
     const answered = normalizeAnswer(a.answer) !== "" || ticking.has(normalizeLabel(ki.exercise));
     if (ki.unsure === true && ki.answers.length === 0 && answered) return g;

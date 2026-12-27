@@ -98,7 +98,7 @@ export const read24 = (over: Over = {}): unknown => ({
     items: [1, 2, 3, 4, 5].map((i) => ({ item: String(i), answer: `${x}${i}`, confidence: 0.95, box: { x: 0.1 + 0.4 * e, y: 0.12 * i, w: 0.2, h: 0.04 }, ...over[`${e + 1}/${i}`] })),
   })),
 });
-export const isRead = (i: AiInput): boolean => (i.images?.length ?? 0) > 0 && (i.system ?? "").includes("student's workbook page");
+export const isRead = (i: AiInput): boolean => (i.images?.length ?? 0) > 0 && /student's workbook page|no page of the class's book/.test(i.system ?? "");
 export const reads = (t: TestBot): number => t.ai.calls.filter((c) => c.method === "extract" && isRead(c.input)).length;
 
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
