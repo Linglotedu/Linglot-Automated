@@ -85,6 +85,31 @@ describe("“Vinh bắt đầu đi”", () => {
     expect(modes(t).get("nudges")).toBe("shadow");
   });
 
+  it("takes a heart as the yes to the very question it is put on, not to another one of his nor to a notice", async () => {
+    const t = await start();
+    t.bot.services.directory.grantRole("bql-tri", "bql");
+    t.ai.reply(hears(/bat dau lop b1\.9/), calls("vinh.start", { classes: ["B1.9"] }));
+    t.ai.reply(hears(/bat dau lop b2\.2/), calls("vinh.start", { classes: ["B2.2"] }));
+    const last = (): string => (t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE thread_id = ? AND state = 'sent' ORDER BY seq DESC LIMIT 1").get(CONTROL) as { id: string }).id;
+    const heart = async (senderId: string, targetMsgId: string): Promise<void> => {
+      t.channel.deliver({ threadId: CONTROL, senderId, kind: "reaction", reaction: { emoji: "❤", targetMsgId } });
+      await t.run(60_000);
+    };
+    const started = (): string[] => t.bot.services.settings.effective<{ classes: string[] }>("outbox").classes;
+
+    await say(t, "Vinh bắt đầu lớp B1.9 nhé");
+    await say(t, "Vinh bắt đầu lớp B2.2 nhé", "bql-tri");
+    const second = last();
+    t.bot.services.outbox.enqueue({ threadId: CONTROL, threadKind: "group", text: "Tin buổi sáng" }, { priority: 3, idempotencyKey: "notice", feature: "control-room", correlationId: "n", cleared: "lesson-reminder" });
+    await t.flush();
+    expect(t.channel.sent.at(-1)?.text).toBe("Tin buổi sáng");
+    await heart(BOSS, last());
+    expect(modes(t).get("nudges")).toBe("shadow");
+    await heart(BOSS, second);
+    expect(modes(t).get("nudges")).toBe("auto");
+    expect(started()).toEqual(["B2.2"]);
+  });
+
   it("says so when it recognises no group of the class", async () => {
     const t = await start();
     t.ai.reply(hears(/bat dau voi lop b1\.4/), calls("vinh.start", { classes: ["B1.4"] }));

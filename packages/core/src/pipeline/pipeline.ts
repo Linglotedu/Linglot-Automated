@@ -990,13 +990,14 @@ export class Pipeline {
 
   /** Put on his question itself, as a reply or a heart: it is about that one, whatever was said since. */
   private onIt(e: IncomingEvent, open: PendingCommand): boolean {
-    if (e.quote === undefined || e.quote.senderId !== this.d.meId()) return false;
-    return e.quote.text === undefined ? this.lastAnswer.get(e.threadId)?.at === open.at : e.quote.text.trim() !== "" && !this.aboutAnother(e, open);
+    return e.quote?.senderId === this.d.meId() && e.quote?.text?.trim() !== "" && !this.aboutAnother(e, open);
   }
 
-  /** A yes put on another, older message of his is about that one, not about what he offered last. */
+  /** A yes put on another message of his is about that one. A reply shows by its words which one; a heart has none and is on the last thing he said. */
   private aboutAnother(e: IncomingEvent, open: PendingCommand): boolean {
-    return e.quote?.senderId === this.d.meId() && e.quote?.text !== undefined && !foldVi(open.asked).includes(foldVi(e.quote.text).slice(0, 40));
+    if (e.quote === undefined || e.quote.senderId !== this.d.meId()) return false;
+    const { text } = e.quote;
+    return text === undefined ? this.lastAnswer.get(e.threadId)?.at !== open.at : !foldVi(open.asked).includes(foldVi(text).slice(0, 40));
   }
 
   /**

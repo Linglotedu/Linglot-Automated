@@ -342,9 +342,9 @@ export class Outbox {
     return rows.map((r) => (JSON.parse(r.message_json) as { text?: string }).text ?? "").filter((t) => t !== "");
   }
 
-  /** Is this the last thing he said in the thread? */
+  /** Is this the last thing he said in the talk there? What a feature posts by itself is no part of the talk. */
   isLastSaid(threadId: string, msgId: string): boolean {
-    const row = this.db.prepare("SELECT sent_msg_id FROM outbox WHERE thread_id = ? AND state = 'sent' AND purpose = 'message' ORDER BY sent_at DESC, seq DESC LIMIT 1").get(threadId) as { sent_msg_id: string | null } | undefined;
+    const row = this.db.prepare("SELECT sent_msg_id FROM outbox WHERE thread_id = ? AND state = 'sent' AND purpose = 'message' AND feature = 'core-pipeline' ORDER BY sent_at DESC, seq DESC LIMIT 1").get(threadId) as { sent_msg_id: string | null } | undefined;
     return row?.sent_msg_id === msgId;
   }
 
