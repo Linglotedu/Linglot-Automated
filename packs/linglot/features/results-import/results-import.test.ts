@@ -416,6 +416,53 @@ describe("results-import: files and pictures", () => {
     expect(reports(t)[0]).toContain("Trần Gia Hân (ảnh không rõ)");
   });
 
+  it("records nothing from a list of another week, by the days printed over it, and goes on waiting; the days K12 prints run from Sunday to Sunday", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 28, 5, 29) });
+    await minutes(t, 2);
+    let week = "Tuần 15 (14/12-20/12)";
+    t.ai.reply(seesPicture, () => ({ source: "web", classId: CLASS, week, rows: [{ name: "Phạm Minh Khôi", shadowing: 90, summary: 8 }] }));
+    await send(t, OWNER, "", [photo(t)]);
+    expect([scoresOf(t), imports(t).of(CLASS, WEEK, "web")]).toEqual([[], undefined]);
+    expect(reports(t)[0]).toContain("đây là kết quả tuần 14/12–20/12, em đang cần tuần 21/12–27/12 nên chưa ghi gì.");
+    // The same in a table that was pasted or came as a file, and when only the words sent with a picture say it.
+    await send(t, OWNER, "", [file(t, "web.csv", `Web LINGLOT B1.9 tuần 14/12 - 20/12;;\nHọ tên;Shadowing;Tóm tắt\nPhạm Minh Khôi;90;8`)]);
+    expect([scoresOf(t), reports(t).length]).toEqual([[], 2]);
+    week = "";
+    await send(t, OWNER, "web tuần 14/12 - 20/12 đây em", [photo(t)]);
+    expect([scoresOf(t), reports(t).length]).toEqual([[], 3]);
+    await minutes(t, 60);
+    expect(reminders(t)).toHaveLength(1);
+    week = "20 thg 12 - 27 thg 12";
+    await send(t, OWNER, "", [photo(t)]);
+    expect(scoresOf(t).map((s) => [s.kind, s.value])).toEqual([["shadowing", 90], ["summary", 8]]);
+    expect(imports(t).of(CLASS, WEEK, "web")).toBeDefined();
+  });
+
+  it("takes back a list he recorded by mistake: its marks and nobody else's, and he asks for the right one again", async () => {
+    const { t, ids } = await start({ at: vnDate(2026, 12, 28, 5, 29) });
+    await minutes(t, 2);
+    t.ai.reply(seesPicture, { source: "web", classId: CLASS, rows: NAMES.map((name) => ({ name, shadowing: 90, summary: 8 })) });
+    await send(t, OWNER, "", [photo(t)]);
+    expect(scoresOf(t)).toHaveLength(10);
+    const scores = new ScoreStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    scores.record({ classId: CLASS, isoWeek: WEEK, studentId: ids["Lê Văn Minh"] ?? "", kind: "summary", value: 7, source: "gv", reviewedBy: GV });
+    scores.record({ classId: CLASS, isoWeek: WEEK, studentId: ids["Lê Văn Minh"] ?? "", kind: "workbook", value: 9, source: "gv", reviewedBy: GV });
+    await minutes(t, 65);
+    expect(reminders(t)).toEqual([]);
+    const drop = (by: string, source: string) => t.bot.services.commands.run({ action: "results.drop", args: { classId: CLASS, source, nonce: `d${++counter}` }, requester: { kind: "person", zaloId: by, threadId: CONTROL }, reason: "test" });
+    expect((await drop(STUDENT, "web")).status).toBe("denied");
+    expect((await drop(OWNER, "k12")).result?.data).toMatchObject({ ok: false });
+    const out = await drop(OWNER, "web");
+    expect(out.result?.data).toMatchObject({ ok: true, week: "21/12–27/12", children: 5, stillMissing: [CLASS] });
+    expect(out.messageVi).toContain("bỏ kết quả web LINGLOT tuần 21/12–27/12 của lớp B1.9 rồi ạ (5 bạn)");
+    expect(scoresOf(t).map((s) => [s.kind, s.value, s.source])).toEqual([["summary", 7, "gv"], ["workbook", 9, "gv"]]);
+    expect(imports(t).of(CLASS, WEEK, "web")).toBeUndefined();
+    await minutes(t, 30);
+    expect(reminders(t)).toEqual([]);
+    expect(t.bot.services.db.prepare("SELECT open_sources, state FROM f_results_import_asks").all()).toEqual([{ open_sources: "web", state: "open" }]);
+    expect((await drop(OWNER, "web")).result?.data).toMatchObject({ ok: false });
+  });
+
   it("asks for every field of a page: one that may be left out gets lost (a child's exercises done, the class code)", () => {
     type Form = { required: string[]; properties: Record<string, { items?: Form }> };
     const form = z.toJSONSchema(pageSchema, { io: "output" }) as unknown as Form;

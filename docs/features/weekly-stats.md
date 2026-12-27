@@ -25,7 +25,7 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 
 ## Trong file lớp
 
-- Chỉ ghi vào tab riêng của Vinh ([`ownTab`](classes-timetable.md#cài-đặt)); tab của thầy cô chỉ đọc. Ô có người gõ thì giữ nguyên.
+- Chỉ ghi vào tab riêng của Vinh ([`ownTab`](classes-timetable.md#cài-đặt)); tab của thầy cô chỉ đọc. Ô có người gõ thì giữ nguyên; điểm ghi nhầm đã bỏ thì ô Vinh ghi cũng trống lại.
 - Tuần mới theo đúng kiểu tuần trước trong tab: cột, màu, ô chọn, chữ lớp quen dùng ("Done", "Đã làm đầy đủ"), tên tuần như trong kế hoạch ("ĐỢT 2: TUẦN 1"). Lớp mới bắt đầu thì ghi tuần trước (nếu có kế hoạch) rồi mới đến tuần này.
 - Ô trống là chưa thấy nộp hoặc chưa có điểm. "Chưa nộp" chỉ ghi khi Vinh nhận bài của lớp từ đầu tuần đó.
 - Dòng thêm cho bạn mới có số thứ tự và kiểu như các dòng khác.

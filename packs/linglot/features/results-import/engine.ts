@@ -5,7 +5,7 @@ import { biText, classOpen, foldVi, isoWeekVn, MediaError, vnDate, vnParts, type
 import { capital, msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import { parseHm } from "../../src/domain/text.js";
-import { K12_QUESTIONS_MIN, parseHandIn, readK12Cell, readTable, readTasks, readWebCell, splitTable, timeVerdict, type ImportRow, type ImportSource, type WebKind } from "../../src/domain/imports.js";
+import { K12_QUESTIONS_MIN, parseHandIn, readK12Cell, readTable, readTasks, readWebCell, splitTable, timeVerdict, weekPrinted, type ImportRow, type ImportSource, type WebKind } from "../../src/domain/imports.js";
 import { K12_DONE, onlyLacks, type Score } from "../../src/domain/scores.js";
 import { isToldOnly } from "../../src/domain/submissions.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
@@ -47,7 +47,7 @@ function maySendFor(ctx: Ctx, zaloId: string, classId: string): boolean {
 
 // --- names and dates -------------------------------------------------------------------------------------------------------------
 
-const SOURCE_LABEL: Record<ImportSource, Bi> = { k12: { vi: "K12", en: "K12" }, web: { vi: "web LINGLOT", en: "LINGLOT web" } };
+export const SOURCE_LABEL: Record<ImportSource, Bi> = { k12: { vi: "K12", en: "K12" }, web: { vi: "web LINGLOT", en: "LINGLOT web" } };
 const WHERE_LABEL: Record<ImportSource, Bi> = { k12: { vi: "K12", en: "K12" }, web: { vi: "trang web LINGLOT", en: "the LINGLOT web page" } };
 const joinBi = (list: Bi[]): Bi => ({ vi: list.map((b) => b.vi).join(" và "), en: list.map((b) => b.en).join(" and ") });
 const whatOf = (s: ImportSource[]): Bi => joinBi(s.map((x) => SOURCE_LABEL[x]));
@@ -147,6 +147,10 @@ function remind(ctx: Ctx): void {
   }
 }
 
+/** A list of this site came since the asking began, of whichever class. */
+const answered = (ctx: Ctx, a: AskRow, source: ImportSource): boolean =>
+  ctx.db.prepare("SELECT 1 FROM p_linglot_imports WHERE iso_week = ? AND source = ? AND at >= ? LIMIT 1").get(a.iso_week, source, a.started_at) !== undefined;
+
 /**
  * The reminders about a source end with the first list of it: whoever was asked has not forgotten. Says once which classes' lists
  * are still missing.
@@ -154,7 +158,7 @@ function remind(ctx: Ctx): void {
 function closeAsks(ctx: Ctx): Bi[] {
   return (ctx.db.prepare("SELECT * FROM f_results_import_asks WHERE state = 'open'").all() as AskRow[]).flatMap((a) => {
     const open = sourcesOf(a.open_sources);
-    const came = open.filter((s) => ctx.db.prepare("SELECT 1 FROM p_linglot_imports WHERE iso_week = ? AND source = ? AND at >= ? LIMIT 1").get(a.iso_week, s, a.started_at) !== undefined);
+    const came = open.filter((s) => answered(ctx, a, s));
     if (came.length === 0) return [];
     const left = open.filter((s) => !came.includes(s));
     ctx.db.prepare("UPDATE f_results_import_asks SET open_sources = ?, state = ? WHERE key = ?").run(left.join(","), left.length === 0 ? "done" : "open", a.key);
@@ -248,6 +252,8 @@ export const pageSchema = z.object({
   unreadable: zYes,
   source: z.enum(["k12", "web"]).nullable().default(null),
   classId: z.string().max(20).nullable().default(null),
+  /** The days it is about, as printed over the list. */
+  week: z.string().max(80).nullable().default(null),
   /** The figures of a K12 list count exercises done and given, not right answers. */
   exercises: zYes,
   rows: z
@@ -271,6 +277,10 @@ type Page = z.infer<typeof pageSchema>;
 /** Names alone, with nothing beside any of them, are a class list ("Danh sách chính thức"), not results. */
 const namesOnly = (page: Page): boolean =>
   page.rows.length > 0 && page.rows.every((r) => r.unsure !== true && r.notDone !== true && [r.correct, r.assigned, r.shadowing, r.summary].every((v) => !v) && (r.handedIn ?? "").trim() === "");
+
+/** The week a list is about, by what stands over it (in a table a cell of its own over the lines), else by the words it was sent with. */
+const weekSaid = (b: Block, words: string, near: string): string | undefined =>
+  [...(b.kind === "page" ? [b.page.week ?? ""] : b.table.slice(0, 5).flat()), words].map((x) => weekPrinted(x, near)).find((w) => w !== undefined);
 
 /** The site a read page is from: the kind of figures in its lines tells it better than any word. */
 const siteOf = (page: Page): ImportSource | undefined =>
@@ -614,6 +624,28 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
   return { vi: `${o.classId}, ${label.vi}, tuần ${from}–${to}: ${parts.map((x) => x.vi).join(" ")}`, en: `${o.classId}, ${label.en}, week ${from}–${to}: ${parts.map((x) => x.en).join(" ")}` };
 }
 
+/**
+ * Takes back the last list of a class from one site, recorded by mistake: its marks and all that was kept of it. The site is asked for again as
+ * long as the asking lasts, unless other classes' lists came. `missing`: the classes whose list he still has not got.
+ */
+export function dropList(ctx: Ctx, classId: string, source: ImportSource): { from: string; to: string; children: number; missing: string[] } | undefined {
+  const now = ctx.clock.now();
+  const last = ctx.pack.imports.latest(classId, source);
+  if (last === undefined || now.getTime() - last.at.getTime() > KEEP_MS) return undefined;
+  const week = last.isoWeek;
+  const children = ctx.pack.scores.dropImported(classId, week, KINDS_OF[source]).length;
+  ctx.pack.imports.forget(classId, week, source);
+  for (const table of ["f_results_import_seen", "f_results_import_unplaced"]) ctx.db.prepare(`DELETE FROM ${table} WHERE class_id = ? AND iso_week = ? AND source = ?`).run(classId, week, source);
+  const a = ctx.db
+    .prepare("SELECT * FROM f_results_import_asks WHERE iso_week = ? AND (',' || asked_sources || ',') LIKE ? ORDER BY started_at DESC LIMIT 1")
+    .get(week, `%,${source},%`) as AskRow | undefined;
+  if (a !== undefined && !answered(ctx, a, source) && now.getTime() - new Date(a.started_at).getTime() < settingsOf(ctx).giveUpMinutes * MIN) {
+    const open = [...new Set([...sourcesOf(a.open_sources), source])];
+    ctx.db.prepare("UPDATE f_results_import_asks SET open_sources = ?, last_at = ?, state = 'open' WHERE key = ?").run(open.join(","), now.toISOString(), a.key);
+  }
+  return { ...rangeOf(week), children, missing: [...new Set([classId, ...(a === undefined ? [] : listless(ctx, a, source))])] };
+}
+
 /** A line whose name he did not know counts once he was told who it is ("Lê Na trên K12 là Thanh Mai"), or the child is on the class's list. */
 function placeLines(ctx: Ctx): void {
   ctx.db.prepare("DELETE FROM f_results_import_unplaced WHERE at < ?").run(new Date(ctx.clock.now().getTime() - KEEP_MS).toISOString());
@@ -657,6 +689,16 @@ async function readMessage(ctx: Ctx, row: InboxRow): Promise<string> {
       continue;
     }
     const week = weekFor(ctx, source);
+    // Of another week than he asked for: it says nothing of this one, and he goes on waiting.
+    const said = weekSaid(b, words, week);
+    if (said !== undefined && said !== week) {
+      const [is, wanted] = [rangeOf(said), rangeOf(week)];
+      lines.push(note(
+        `${b.label}: đây là kết quả tuần ${is.from}–${is.to}, {{me}} đang cần tuần ${wanted.from}–${wanted.to} nên chưa ghi gì.`,
+        `${b.label}: this is about the week ${is.from}–${is.to} and I need ${wanted.from}–${wanted.to}, so I recorded nothing.`,
+      ));
+      continue;
+    }
     const rows = b.kind === "page" ? rowsOfPage(b.page, source, week) : readTable(b.table, week, source).rows;
     if (rows.length === 0) {
       lines.push(note(`${b.label}: {{me}} không thấy dòng kết quả nào nên chưa ghi gì.`, `${b.label}: {{me}} saw no result lines, so I recorded nothing.`));

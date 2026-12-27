@@ -424,7 +424,10 @@ async function fill(d: StatsTabDeps, classId: string, t: Tab, people: Tab | unde
     for (const r of table.rows) {
       const row = at.get(r.studentId);
       const said = wordFor(samples, k, r.cells[i], o.final);
-      if (row !== undefined && said) put(row, col, said);
+      if (row === undefined) continue;
+      if (said) put(row, col, said);
+      // What he wrote there no longer holds (a list taken back, work moved to another week).
+      else if (isHis(row, col)) cells.push({ a1: a1Of(row + 1, col + 1), value: "" });
     }
   });
   const out = cells.length > 0 ? await d.sheets.writeCells(classId, t.title, cells, { feature: o.feature, mode: o.mode, label: `stats:${isoWeek}`, looks }) : undefined;

@@ -1,4 +1,4 @@
-import { foldVi, vnDate, type Clock, type Db } from "@linglot/core";
+import { foldVi, isoWeekVn, vnDate, type Clock, type Db } from "@linglot/core";
 import { addDays } from "./calendar.js";
 import { mondayOfIsoWeek } from "./weeks.js";
 
@@ -28,6 +28,17 @@ export class ImportStore {
     const r = this.o.db.prepare("SELECT * FROM p_linglot_imports WHERE class_id = ? AND iso_week = ? AND source = ?").get(classId, isoWeek, source) as Row | undefined;
     if (!r) return undefined;
     return { classId: r.class_id, isoWeek: r.iso_week, source: r.source as ImportSource, by: r.by, at: new Date(r.at), rows: r.rows_read, unplaced: JSON.parse(r.unplaced_json) as string[], late: r.late, complete: r.complete === 1 };
+  }
+
+  /** The list of a class that came last from a site, of whatever week. */
+  latest(classId: string, source: ImportSource): ResultImport | undefined {
+    const r = this.o.db.prepare("SELECT iso_week FROM p_linglot_imports WHERE class_id = ? AND source = ? ORDER BY at DESC LIMIT 1").get(classId, source) as { iso_week: string } | undefined;
+    return r && this.of(classId, r.iso_week, source);
+  }
+
+  /** A list recorded by mistake: as if it had never come. */
+  forget(classId: string, isoWeek: string, source: ImportSource): void {
+    this.o.db.prepare("DELETE FROM p_linglot_imports WHERE class_id = ? AND iso_week = ? AND source = ?").run(classId, isoWeek, source);
   }
 
   /** True once the class's whole list for the week was sent: a student not on it did not do the work. Otherwise a blank means "nobody sent it yet". */
@@ -91,6 +102,24 @@ export function parseHandIn(cell: string, nearIsoWeek: string): { at: Date; date
   // A day that does not exist (31/2) rolls over into the next month: refuse it.
   if (new Date(at.getTime() + 7 * 3_600_000).getUTCDate() !== d) return undefined;
   return { at, dateOnly: time === null };
+}
+
+/**
+ * The ISO week a page says it is about: in its title ("Tuần 15 (14/12-20/12)") or by the days chosen on the site ("20 thg 12 - 27 thg 12",
+ * Sunday to Sunday). It is the week the middle of those days is in. Undefined when it does not print two days about a week apart.
+ */
+export function weekPrinted(text: string, nearIsoWeek: string): string | undefined {
+  const t = foldVi(text)
+    .replace(/\s*\b(?:thg|thang)\b\.?\s*/gu, "/")
+    .replace(/,?\s*\bnam\b\s*/gu, "/")
+    // "20-27/12": the month stands once, for both.
+    .replace(/(?<![\p{L}\d/.-])(\d{1,2})\s*(?:[-–—]|den)\s*(\d{1,2})\s*\/\s*(\d{1,2})(?!\d)/gu, "$1/$3 – $2/$3");
+  // Not the figures of a class code ("B1.9").
+  const days = [...t.matchAll(/(?<![\p{L}\d/.])\d{1,2}\s*([/.-])\s*\d{1,2}(?:\s*\1\s*(?:\d{4}|\d{2}))?(?!\d)/gu)].map((m) => parseHandIn(m[0].replace(/\s+/gu, ""), nearIsoWeek)?.at.getTime());
+  const [from, to] = days;
+  if (days.length !== 2 || from === undefined || to === undefined) return undefined;
+  const apart = Math.round((to - from) / 86_400_000);
+  return apart >= 4 && apart <= 9 ? isoWeekVn(new Date((from + to) / 2)) : undefined;
 }
 
 /** The instant a week's results stop counting: its Sunday at `closesAt` ("20:00"), Vietnam time. */

@@ -18,6 +18,10 @@ export type TellTeachers = {
   tag?: false | "gv" | "ta" | (string & {});
   /** Tagged before the one asked: the colleague the management gave the work to meanwhile. */
   colleague?: string;
+  /** Tagged as well, with `tag: false` alone: whom a colleague wants tagged in it. */
+  people?: string[];
+  /** The management ordered this very message: it goes also to a class he has not started with. */
+  ordered?: true;
   images?: string[];
   files?: string[];
   deadline?: Date;
@@ -48,7 +52,8 @@ export function tellTeachers(ctx: Ctx, o: TellTeachers): ToldTeachers {
   const cls = ctx.pack.classes.get(o.classId);
   const asked = o.tag === false ? undefined : o.tag === undefined || o.tag === "gv" ? ctx.pack.people.askedOf(o.classId) : o.tag === "ta" ? (cls?.ta === "bot" ? undefined : cls?.ta) : o.tag;
   const direct = to.threadKind === "user";
-  const tagged = direct ? [] : [o.colleague, asked].filter((id) => id !== undefined);
+  const tagged = direct ? [] : [o.colleague, asked, ...(o.people ?? [])].filter((id) => id !== undefined);
+  const draft = o.ordered !== true && ctx.pack.modeOf(ctx.feature, o.classId) === "shadow";
   const message: OutgoingMessage = {
     threadId: to.groupId,
     threadKind: to.threadKind,
@@ -58,9 +63,9 @@ export function tellTeachers(ctx: Ctx, o: TellTeachers): ToldTeachers {
     ...(o.images ? { images: o.images } : {}),
     ...(o.files ? { files: o.files } : {}),
   };
-  const send = ctx.send(message, { idempotencyKey: o.key, priority: 1, ...(o.deadline ? { deadline: o.deadline } : {}), ...(ctx.pack.modeOf(ctx.feature, o.classId) === "shadow" ? { draft: true } : {}) });
+  const send = ctx.send(message, { idempotencyKey: o.key, priority: 1, ...(o.deadline ? { deadline: o.deadline } : {}), ...(draft ? { draft: true } : o.ordered === true ? { asked: true } : {}) });
   // A draft (trial mode) asked nobody anything, so nobody is followed up.
-  if (o.task !== undefined && !send.dropped && ctx.pack.modeOf(ctx.feature, o.classId) !== "shadow") {
+  if (o.task !== undefined && !send.dropped && !draft) {
     const t = o.task === true ? {} : o.task;
     ctx.pack.teacherTasks.open({
       key: o.key, classId: o.classId, text: t.text ?? o.text, outboxId: send.id,

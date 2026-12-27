@@ -138,6 +138,18 @@ export class ScoreStore {
     });
   }
 
+  /**
+   * Takes back what a list from outside gave for these kinds of homework that week (it was of another week, or no list at all). Marks of people
+   * and his own stay. Returns the children who had one; whoever follows the marks looks at the week again.
+   */
+  dropImported(classId: string, isoWeek: string, kinds: readonly AssignmentKind[]): string[] {
+    const gone = this.db
+      .prepare(`DELETE FROM p_linglot_scores WHERE class_id = ? AND iso_week = ? AND source = 'import' AND kind IN (${kinds.map(() => "?").join(", ")}) RETURNING student_id, kind`)
+      .all(classId, isoWeek, ...kinds) as { student_id: string; kind: AssignmentKind }[];
+    for (const g of gone) this.emit("score.recorded", { classId, isoWeek, studentId: g.student_id, kind: g.kind, source: "import" });
+    return [...new Set(gone.map((g) => g.student_id))];
+  }
+
   /** The scores of a class's week, by student then kind. One of homework that is no longer on the plan counts only while there is none of homework of that kind that is. */
   forWeek(classId: string, isoWeek: string): Score[] {
     const rows = this.db

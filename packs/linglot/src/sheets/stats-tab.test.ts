@@ -158,6 +158,16 @@ describe("writing the week's results", () => {
     expect((await f.read()).an).toEqual({ workbook: "9" });
   });
 
+  it("a mark that was taken back leaves his tab too; one a person typed over his stays", async () => {
+    const f = file({ [OWN]: COPY });
+    await f.write(TABLE);
+    (f.tab(OWN)[2] as string[])[11] = "70";
+    const next = structuredClone(TABLE);
+    for (const r of next.rows) r.cells[1] = { state: "waiting", text: "", owner: "web" };
+    await f.write(next);
+    expect(f.tab(OWN).slice(2).map((r) => [r[10], r[11] ?? ""])).toEqual([["8.6", "70"], ["Not", ""], ["Done", ""]]);
+  });
+
   it("a week goes by the name the plan gives it where the plan counts by stages, his own header too; one somebody typed stays", async () => {
     const plan = (header: string): string[][] => [[header], ["Thứ 2", "Nộp Shadowing"]];
     const f = file({ [OWN]: COPY, "KẾ HOẠCH": plan("KẾ HOẠCH TUẦN 14 LỚP B1.9 (14/12 - 20/12)") });

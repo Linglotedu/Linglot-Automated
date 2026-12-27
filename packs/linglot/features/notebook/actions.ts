@@ -4,7 +4,7 @@ import { normalClassId, zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool, unknownClass } from "../../src/coping.js";
 import { tellTeachers } from "../../src/teachers.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
-import { pickStaff, staffCandidates } from "../../src/staff-person.js";
+import { peopleOfGroup, pickStaff, staffCandidates } from "../../src/staff-person.js";
 import { memoryActions, result } from "./memory.js";
 import { reminderActions } from "./reminders.js";
 import { ctxOf, dayMonth, FEATURE_ID, nonce, NOTE_NAMES, render, STAFF, type AskTo, type Ctx } from "./model.js";
@@ -76,36 +76,71 @@ export const askAction = staffTool(defineAction({
   },
 }));
 
-const tellArgs = z.object({ classId: zSaidClass.optional(), text: z.string().min(1).max(1500), nonce });
+const tellArgs = z.object({
+  classId: zSaidClass.optional(),
+  text: z.string().min(1).max(1500),
+  /** Who is tagged: a name, "trợ giảng", "giáo viên chính". */
+  tag: z.array(z.string().min(1).max(60)).max(5).optional(),
+  nonce,
+});
+
+const TEAM = { ta: /^(?:(?:tro giang|(?:the )?(?:teaching )?assistant)\b|ta$)/u, gv: /^(?:giao vien chinh|gv chinh|(?:the )?main teacher)\b/u };
+
+/** The people a message in a class's teacher group is to tag: whoever is in that very group, for a tag reaches nobody else. */
+async function tagsOf(ctx: Ctx, classId: string, typed: string[]): Promise<{ ok: true; ids: string[] } | { ok: false; reply: Bi; names: string[]; who: string }> {
+  const to = ctx.pack.classes.teacherGroupOf(classId);
+  if (typed.length === 0 || !to.ok || to.threadKind === "user") return { ok: true, ids: [] };
+  const all = await peopleOfGroup(ctx, to.groupId);
+  const cls = ctx.pack.classes.get(classId);
+  const ids: string[] = [];
+  for (const who of typed) {
+    const role = foldVi(who).trim();
+    const id = TEAM.ta.test(role) ? cls?.ta : TEAM.gv.test(role) ? cls?.gvId : undefined;
+    const found = id !== undefined && all.has(id) ? { ok: true as const, id } : pickStaff(all, who, { vi: `nhóm giáo viên lớp ${classId}`, en: `the teacher group of ${classId}` });
+    if (!found.ok) return { ok: false, reply: found.reply, names: (found.options.length > 0 ? found.options : [...all.values()]).map((p) => p.name), who };
+    ids.push(found.id);
+  }
+  return { ok: true, ids };
+}
+
+/** Told so by the management: it goes out also to a class he has not started with, for they know whom they have him write to. */
+const ordered = (ctx: Ctx, r: ActionCtx["requester"]): boolean => r.kind === "person" && (ctx.directory.hasRole(r.zaloId, "bql") || ctx.directory.hasRole(r.zaloId, "admin"));
 
 const tellAction = staffTool(defineAction({
   id: "notebook.tell",
   feature: FEATURE_ID,
   description: {
-    vi: "Nhắn một tin vào nhóm giáo viên của một lớp theo lời nhân viên: báo tin, thông báo, dặn việc, không chờ ai trả lời. text: đúng tin sẽ hiện trong nhóm, viết trọn câu như em tự nhắn thầy cô, đủ thông tin và nói ai dặn nếu cần; classId: lớp nào.",
-    en: "Writes a message in a class's teacher group because a colleague said so: news, an announcement, an instruction; no answer is waited for. text: exactly what appears in the group, whole sentences as I write to the teachers myself, saying who asked for it if that matters; classId: which class.",
+    vi: "Nhắn một tin vào nhóm giáo viên của một lớp theo lời nhân viên: báo tin, thông báo, dặn việc, không chờ ai trả lời; tag được người trong nhóm đó. text: đúng tin sẽ hiện trong nhóm, viết trọn câu như em tự nhắn thầy cô, đủ thông tin và nói ai dặn nếu cần; classId: lớp nào; tag: những người cần tag, theo tên (“cô Lan”) hoặc “trợ giảng”, “giáo viên chính”, không viết @ trong text.",
+    en: "Writes a message in a class's teacher group because a colleague said so: news, an announcement, an instruction; no answer is waited for; I can tag people of that group. text: exactly what appears in the group, whole sentences as I write to the teachers myself, saying who asked for it if that matters; classId: which class; tag: who is tagged, by name (“cô Lan”) or “trợ giảng”, “giáo viên chính”, with no @ in the text.",
   },
   examples: [
     { vi: "em nhắn vào nhóm giáo viên B1.9 là mai họp lúc 19h nhé", en: "tell the B1.9 teachers we meet at 19:00 tomorrow" },
-    { vi: "báo các cô lớp B2.2 từ giờ em sẽ nhắc bài học sinh", en: "let the B2.2 teachers know you remind the students from now on" },
+    { vi: "báo các cô lớp B2.2 từ giờ em sẽ nhắc bài học sinh, tag cô Mai vào", en: "let the B2.2 teachers know you remind the students from now on, and tag Ms Mai" },
   ],
   reach: "class",
   args: tellArgs,
   ...OWN,
   describeVi: (a) => `Nhắn nhóm giáo viên${a.classId ? ` lớp ${a.classId}` : ""}: ${a.text}`,
   describeEn: (a) => `Write to the teachers${a.classId ? ` of ${a.classId}` : ""}: ${a.text}`,
-  run(actx, a): Promise<ActionResult> {
+  async run(actx, a): Promise<ActionResult> {
     const ctx = ctxOf(actx);
     const classId = ctx.pack.notebook.classFor(actx.requester, a.classId);
-    if (classId === undefined) return done(notDone({ vi: "{{Me}} nhắn nhóm giáo viên lớp nào ạ?", en: "The teachers of which class?" }, { why: "chưa rõ lớp nào", need: "lớp cần nhắn" }));
-    if (!isPossibleClass(classId)) return done(unknownClass(ctx, classId));
-    const told = tellTeachers(ctx, { key: `${FEATURE_ID}:tell:${classId}:${a.nonce}`, classId, text: { vi: a.text, en: a.text }, tag: false });
-    if (!told.ok) return done(notDone({ vi: `Lớp ${classId} chưa có nhóm giáo viên nào {{me}} nhắn được ạ.`, en: `${classId} has no teacher group I can write to.` }, { why: "lớp chưa có nhóm giáo viên", need: "nhóm giáo viên của lớp" }));
-    const draft = ctx.pack.modeOf(FEATURE_ID, classId) === "shadow";
-    return done({
-      ...biMessage(draft ? { vi: "(Chế độ thử: tin chỉ là bản nháp.)", en: "(Trial mode: only a draft.)" } : { vi: `Dạ {{me}} nhắn nhóm giáo viên lớp ${classId} ngay đây ạ.`, en: `I am writing to the teachers of ${classId} now.` }),
-      data: { ok: true, classId, state: draft ? "chỉ là bản nháp, chưa ai nhận được" : "đang gửi, vài phút nữa mới hiện trong nhóm (đừng nói là đã gửi rồi)", text: a.text },
-    });
+    if (classId === undefined) return notDone({ vi: "{{Me}} nhắn nhóm giáo viên lớp nào ạ?", en: "The teachers of which class?" }, { why: "chưa rõ lớp nào", need: "lớp cần nhắn" });
+    if (!isPossibleClass(classId)) return unknownClass(ctx, classId);
+    const tags = await tagsOf(ctx, classId, a.tag ?? []);
+    if (!tags.ok) return notDone(tags.reply, { why: `chưa rõ “${tags.who}” là ai trong nhóm giáo viên lớp ${classId}, nên chưa nhắn gì`, need: "đúng tên người cần tag", facts: { candidates: tags.names } });
+    // Not started with this class, though he works elsewhere: only the management's own order goes out.
+    const waiting = ctx.pack.modeOf(FEATURE_ID, classId) === "shadow";
+    const goes = !waiting || (ctx.pack.modeOf(FEATURE_ID) !== "shadow" && ordered(ctx, actx.requester));
+    const told = tellTeachers(ctx, { key: `${FEATURE_ID}:tell:${classId}:${a.nonce}`, classId, text: { vi: a.text, en: a.text }, tag: false, people: tags.ids, ...(waiting && goes ? { ordered: true } : {}) });
+    if (!told.ok) return notDone({ vi: `Lớp ${classId} chưa có nhóm giáo viên nào {{me}} nhắn được ạ.`, en: `${classId} has no teacher group I can write to.` }, { why: "lớp chưa có nhóm giáo viên", need: "nhóm giáo viên của lớp" });
+    return {
+      ...biMessage(goes ? { vi: `Dạ {{me}} nhắn nhóm giáo viên lớp ${classId} ngay đây ạ.`, en: `I am writing to the teachers of ${classId} now.` } : { vi: "(Chế độ thử: tin chỉ là bản nháp.)", en: "(Trial mode: only a draft.)" }),
+      data: {
+        ok: true, classId, state: goes ? "đang gửi, vài phút nữa mới hiện trong nhóm (đừng nói là đã gửi rồi)" : "chỉ là bản nháp, chưa ai nhận được", text: a.text,
+        ...(waiting ? { notStarted: `em chưa bắt đầu làm việc ở lớp ${classId}, các việc hằng ngày ở đó vẫn chưa gửi` } : {}),
+      },
+    };
   },
 }));
 

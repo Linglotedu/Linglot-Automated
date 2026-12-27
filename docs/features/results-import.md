@@ -12,8 +12,13 @@ Quy định: BS-1 §8, §10, §15; BS-8.
 - Chưa có thì hỏi lại sau mỗi giờ, tối đa 2 giờ, tới khi có danh sách đầu tiên của trang đó; đọc xong thì nêu một lần các lớp chưa có danh sách (chỉ lớp Vinh đã bắt đầu). Lớp không có trong các danh sách K12 của tuần thì tính theo ảnh các bạn gửi: có ảnh là làm rồi, không có là chưa làm. Sau giờ đầu báo chủ trung tâm một lần. Hết giờ thì thôi chờ; gửi muộn vẫn đọc.
 - Chỉ hỏi khi có lớp Vinh đã bắt đầu, có danh sách học viên và [không nghỉ](../architecture.md#3-what-every-feature-shares) hôm đó. Chủ nhật các lớp đó đều nghỉ thì thứ 2 hỏi cả K12.
 
+## Lệnh
+
+- "bỏ kết quả web lớp B1.9 vừa ghi đi, ảnh đó là của tuần trước" (take back the results …): bỏ mọi điểm lấy từ danh sách đó, điểm thầy cô gõ và ảnh các bạn gửi vẫn còn; Vinh lại đợi danh sách đúng. Quản lý và giáo viên, trợ giảng của lớp.
+
 ## Lưu ý
 
+- Trang hoặc bảng ghi ngày của tuần khác ("Tuần 14/12-20/12") thì không ghi, Vinh nói đó là tuần nào và đợi tiếp. Bảng tuần của lớp (Bài chữa, Workbook, Vở ghi … cạnh nhau) không phải danh sách kết quả.
 - Chỉ đọc tin của quản lý và nhân viên trong nhóm vận hành; người phụ trách một lớp hoặc khối chỉ gửi được cho lớp mình.
 - Không rõ K12 hay web thì hỏi "k12 or web" (chờ trả lời 30 phút).
 - Danh sách bài tập của K12 chỉ có số bài được giao và số bài đã hoàn thành: đủ bài thì ghi "Hoàn thành", còn thiếu thì ghi "Thiếu n bài" và vẫn nhắc, chưa bài nào thì là chưa làm. Bạn đã có điểm (ảnh bạn gửi, thầy cô gõ) thì giữ điểm đó, thêm "thiếu n bài".

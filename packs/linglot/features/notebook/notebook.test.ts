@@ -117,6 +117,37 @@ describe("asking", () => {
     expect(book.openQuestionsFor(TEACHERS, GV)).toEqual([]);
   });
 
+  it("tags in it whom a colleague wants tagged: by name or by their part in the class, and only people of that group", async () => {
+    const t = await start({ features: ["notebook", "control-room"] });
+    t.channel.members.set(TEACHERS, [{ id: GV, displayName: "Gv - Phạm Lan", isSelf: false }, { id: TA, displayName: "Đỗ Vy", isSelf: false }, { id: "co-hanh", displayName: "Tạ Thị Hạnh", isSelf: false }, { id: "fake-account", displayName: "Linglot", isSelf: true }]);
+    t.channel.members.set(CONTROL, [{ id: "hoa-khac", displayName: "Trần Hoa", isSelf: false }]);
+    const MEET = "Thầy cô ơi, mai mình họp lúc 19h ạ.";
+    const tagged = async (tag: string[]): Promise<unknown> => {
+      const out = await run(t, BQL, "notebook.tell", { classId: CLASS, text: MEET, tag }, CONTROL);
+      await t.run(5 * 60_000);
+      return out.result?.data;
+    };
+    await tagged(["trợ giảng"]);
+    await tagged(["cô Lan", "Vy"]);
+    await tagged(["giáo viên chính", "Tạ Thị Hạnh"]);
+    expect(t.channel.sent.filter((m) => m.threadId === TEACHERS).map((m) => m.mentionIds)).toEqual([[TA], [GV, TA], [GV, "co-hanh"]]);
+    // Not in that group: nothing goes out, and he knows who is there.
+    expect(await tagged(["cô Hoa"])).toMatchObject({ ok: false, candidates: ["Gv - Phạm Lan", "Đỗ Vy", "Tạ Thị Hạnh"] });
+    expect(sentTo(t, TEACHERS)).toHaveLength(3);
+  });
+
+  it("passes on what the management tells him to also in a class he has not started with, and says so; a teacher's stays a draft there", async () => {
+    const t = await start({ features: ["notebook", "control-room"] });
+    t.bot.services.settings.setOverride("outbox", "classes", [OTHER], "test", "test");
+    const text = "Thầy cô ơi, mai mình họp lúc 19h ạ.";
+    expect((await run(t, GV, "notebook.tell", { classId: CLASS, text })).result?.data).toMatchObject({ state: expect.stringContaining("bản nháp") as string, notStarted: expect.stringContaining(CLASS) as string });
+    await t.run(5 * 60_000);
+    expect(sentTo(t, TEACHERS)).toEqual([]);
+    expect((await run(t, BQL, "notebook.tell", { classId: CLASS, text }, CONTROL)).result?.data).toMatchObject({ state: expect.stringContaining("đang gửi") as string, notStarted: expect.stringContaining(CLASS) as string });
+    await t.run(5 * 60_000);
+    expect(sentTo(t, TEACHERS)).toEqual([text]);
+  });
+
   // In a teacher group the conversation step reads the answer; where the account may not speak, the feature's own observer does.
   it.each(["conversation", "observer"])("an untagged answer without a code closes the right question once, and the asker hears it (%s)", async (reads) => {
     const t = await start({ features: ["notebook", "control-room"] });

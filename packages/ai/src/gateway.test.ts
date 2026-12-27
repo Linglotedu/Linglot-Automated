@@ -847,6 +847,17 @@ describe("converse: the model calls tools by itself", () => {
     ]);
   });
 
+  it("takes words broken off halfway for no answer and asks the next model; a call that came with them stands", async () => {
+    useProviders([P("one"), P("two")]);
+    const cut = (message: unknown) => json({ choices: [{ finish_reason: "length", message }] });
+    routes.one = () => cut({ role: "assistant", content: "timetable. So they want to know the day of" });
+    routes.two = () => chat("tối nay 20h");
+    expect((await gateway().converse({ text: "tối nay học không", tools, steps: [] }, OPTS)).text).toBe("tối nay 20h");
+    expect(rows().map((r) => [r.provider, r.ok, r.error])).toEqual([["one", 0, expect.stringContaining("answer cut off")], ["two", 1, null]]);
+    routes.one = () => cut(asked);
+    expect((await gateway().converse({ text: "tối nay học không", tools, steps: [] }, OPTS)).calls).toMatchObject([{ name: "class.open" }]);
+  });
+
   it("marks Anthropic system prompt and last tool cacheable for multi-turn agent calls and discounts cached reads", async () => {
     useProviders([P("claude", { type: "anthropic", baseUrl: "https://claude.test" })]);
     routes.claude = () => json({ content: [{ type: "text", text: "ok" }], usage: { input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 } });

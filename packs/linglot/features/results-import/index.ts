@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineFeature } from "@linglot/core";
+import { resultsImportActions } from "./actions.js";
 import { FEATURE_ID } from "./engine.js";
 import { resultsImportJobs } from "./jobs.js";
 import { resultsImportMigrations } from "./migrations.js";
@@ -19,7 +20,8 @@ const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here
  * (K12) and Monday 05:30 (the web page) he asks cô Hiền in the operations group, again every hour for two hours at most, and tells
  * cô Hà after the first. What the management or staff send there is read: screenshots of each class's list (vision tier), a table pasted
  * into the message, a CSV file or an .xlsx file; an old .xls is not read, and Vinh says so. Names are matched to the class lists; a line he is not
- * sure of, a name that fits two children and a hand-in after Sunday 20:00 are never stored.
+ * sure of, a name that fits two children, a hand-in after Sunday 20:00 and a page of another week are never stored; a list recorded by
+ * mistake is taken back at a colleague's word (`results.drop`).
  */
 export const resultsImport = defineFeature({
   id: FEATURE_ID,
@@ -52,6 +54,7 @@ export const resultsImport = defineFeature({
       maxPasteChars: { labelVi: "Số ký tự tối đa của bảng dán", labelEn: "Most characters in a pasted table", edit: "page" },
     },
   },
+  actions: resultsImportActions,
   observers: resultsImportObservers,
   jobs: resultsImportJobs,
   templatesDir: devTemplates ?? `templates/${FEATURE_ID}`,

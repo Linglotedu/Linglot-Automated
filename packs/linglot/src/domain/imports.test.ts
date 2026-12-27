@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { vnDate } from "@linglot/core";
-import { parseHandIn, readK12Cell, readTable, readWebCell, splitTable, timeVerdict, weekCutoff } from "./imports.js";
+import { parseHandIn, readK12Cell, readTable, readWebCell, splitTable, timeVerdict, weekCutoff, weekPrinted } from "./imports.js";
 
 const WEEK = "2026-W52";
 
@@ -31,6 +31,19 @@ describe("imports: hand-in times", () => {
     expect(timeVerdict({ at: vnDate(2026, 12, 26, 12, 0), dateOnly: true }, WEEK, "20:00")).toBe("ok");
     expect(timeVerdict({ at: vnDate(2026, 12, 27, 12, 0), dateOnly: true }, WEEK, "20:00")).toBe("vague");
     expect(timeVerdict({ at: vnDate(2026, 12, 28, 12, 0), dateOnly: true }, WEEK, "20:00")).toBe("late");
+  });
+});
+
+describe("imports: the week a page is about", () => {
+  it("reads it from the title or from the days chosen on the site, which run from Sunday to Sunday", () => {
+    for (const [text, week] of [
+      ["Tuần 15 (14/12-20/12)", "2026-W51"], ["Tuần 21/12 – 27/12/2026", WEEK], ["21/12–25/12", WEEK], ["Kết quả B1.9 tuần 21.12-27.12", WEEK], ["21-27/12", WEEK], ["từ 21 đến 27/12", WEEK],
+      ["Ngày giao bài: 20 thg 12 - 27 thg 12", WEEK], ["20 thg 12, 2026 – 27 thg 12, 2026", WEEK], ["20 tháng 12 năm 2026 - 27 tháng 12 năm 2026", WEEK], ["Tuần 2 (28/12- 3/1)", "2026-W53"], ["28-12-2026 - 03-01-2027", "2026-W53"],
+    ] as const) expect(weekPrinted(text, WEEK), text).toBe(week);
+  });
+
+  it("says nothing where no two days about a week apart stand", () => {
+    for (const text of ["", "B1.9 - TAK12", "25/12/2026 19:42", "Hạn 27/12", "1/12 - 31/12", "26/12 - 27/12", "18/20", "Buổi 12, 13", "25/12 19:42 26/12 20:10 27/12 09:00"]) expect(weekPrinted(text, WEEK), text).toBeUndefined();
   });
 });
 

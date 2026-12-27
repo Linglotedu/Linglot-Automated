@@ -90,6 +90,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "registry.setGroup": { name: "Học vui", kind: "main", classId: "IE8" },
   "registry.sync": {},
   "report.monthly": { month: 12, year: 2027 },
+  "results.drop": { classId: "IE8", source: "web" },
   "scores.enter": { classId: "IE8", kind: "workbook", scores: "An 8, Minh 9" },
   "staff.list": { classId: "IE8" },
   "staff.remind": { classId: "IE8" },

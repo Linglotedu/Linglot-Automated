@@ -1109,6 +1109,23 @@ describe("when he speaks", () => {
     expect(textsTo(t, CONTROL).join()).not.toContain("class.open");
   });
 
+  it("never sends what he only thinks: an answer that begins in English to somebody who writes Vietnamese is written once more", async () => {
+    const t = await start();
+    const THOUGHT = "timetable. So they want to know the day of the lesson? Then I should look into the class first and tell them.";
+    let n = 0;
+    t.ai.reply(hears(/hoc thu may/), () => ({ reply: n++ === 0 ? THOUGHT : "Dạ lớp B1.1 học thứ 3 ạ." })).reply(hears(/hoc may gio/), says(THOUGHT)).reply(hears(/which day/), says("B1.1 meets on Tuesday evening at eight, and the next lesson after that is on Friday."));
+    await t.say(CONTROL, BQL, "@Linglot lớp B1.1 học thứ mấy", TAG);
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ lớp B1.1 học thứ 3 ạ."]);
+    await t.say(CONTROL, BQL, "@Linglot lớp B1.1 học mấy giờ", TAG);
+    await t.flush();
+    expect(textsTo(t, CONTROL).join()).not.toContain("they want");
+    // Asked in English he answers in English.
+    await t.say(CONTROL, BQL, "@Linglot which day does the class B1.1 meet, please?", TAG);
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toContain("Tuesday");
+  });
+
   it("answers his name alone, and what follows it", async () => {
     const t = await start();
     t.ai.reply(() => true, says("Dạ em đây cô."));

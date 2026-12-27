@@ -319,9 +319,11 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         const counted = { inputTokens, outputTokens, costUsd, ...(r.promptTokens !== undefined ? { promptTokens: r.promptTokens } : {}), ...(r.cachedTokens !== undefined ? { cachedTokens: r.cachedTokens } : {}), ms: took() };
         // Thought so long that no room was left for the answer: like one cut off halfway, a form is asked for again with more.
         const noRoom = r.cut === true && json !== undefined;
-        if (!text && !r.calls?.length && !noRoom) {
+        // Words broken off halfway are no answer: the next model is asked. One such half was sent as it stood, and was his own thinking (28/12).
+        const half = r.cut === true && json === undefined && text !== "";
+        if (!r.calls?.length && (half || (!text && !noRoom))) {
           // The provider still charged for the tokens it used.
-          const msg = new ProviderError(p.name, 0, "empty answer").message;
+          const msg = new ProviderError(p.name, 0, half ? "answer cut off" : "empty answer").message;
           errors.push(msg);
           breaker.recordFailure(p.name);
           ledger.record({ ...row, ...counted, ok: false, error: msg, ...(correlationId ? { correlationId } : {}) });

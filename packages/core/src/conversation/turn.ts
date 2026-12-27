@@ -9,7 +9,7 @@ import type { Clock } from "../time/clock.js";
 import { vnParts } from "../time/vn-time.js";
 import { TIMED_OUT, within } from "../time/within.js";
 import { aiTools, askedOf, FIND_ACTION, foundTools, guidesFor, LOOK_AGAIN, OPEN_SKILL, JUST_LIKE, openSkill, resultsStep, searchTools, skillsOf, STAY_SILENT, THEY_AGREE, toolsFor, type Asked, type SkillSet } from "./agent.js";
-import { sentencesOf, tidy } from "./checks.js";
+import { sentencesOf, thinksAloud, tidy } from "./checks.js";
 import type { Line } from "./memory.js";
 import { foldVi } from "../time/normalize-vi.js";
 import { asksBack, commandOf, isVerbatim, NEVER_FROM_AI, showsAll, unquote, type IntentLogRow, type Tool, type TurnStep } from "./tools.js";
@@ -181,8 +181,8 @@ const undone = (r: Result): boolean => (r.status === "done" ? refused(r.data) : 
 /** How many tools he has not seen are handed to him when he says he did something and nothing did it. */
 const MAY_FIT = 3;
 
-/** Room for an answer and light reasoning without paying for giant thinking traces on routine replies. */
-const THINKING_ROOM = 2048;
+/** Room for an answer after light reasoning. Only what is used is paid for, and an answer that found no room is asked for and paid once more. */
+const THINKING_ROOM = 4096;
 
 /** What he had asked, for him to judge the answer to. */
 const offeredNote = (o: NonNullable<TurnInput["offered"]>): string =>
@@ -195,6 +195,9 @@ function chosenIn(i: TurnInput): string[] {
   const choices = posts.map((p) => [...p.matchAll(/^[\s«]*(\p{L})[.):]\s+(\S.*?)»?$/gmu)].map((m) => ({ letter: (m[1] ?? "").toUpperCase(), text: m[2] ?? "" }))).find((c) => c.length > 1) ?? [];
   return choices.filter((c) => letters.has(c.letter)).map((c) => `Nếu “${c.letter}” là họ chọn trong tin em hỏi thì ý đó là: «${c.text}»`);
 }
+
+/** What he wrote is his own thinking and not for them: English to a person who writes Vietnamese. */
+const toHimself = (i: TurnInput, text: string): boolean => i.lang === "vi" && thinksAloud(text);
 
 /** What they wrote, for the two small calls, which see only the beginning of a long post. */
 const saidBy = (i: TurnInput): string => [i.text, ...chosenIn(i)].join("\n");
@@ -464,11 +467,14 @@ export class Conversation {
         said("empty", "Tin này nói với em, em phải trả lời một câu.");
         continue;
       }
-      // A line that names one of his tools is a note to himself: it is written again, and what he cannot write goes out in the tools' own words.
-      if (i.tools.some((t) => text.includes(t.info.id))) {
+      // A line that names one of his tools is a note to himself, and so is his thinking: it is written again, and what he cannot write goes out in the tools' own words.
+      const aloud = toHimself(i, answer.reply);
+      if (aloud || i.tools.some((t) => text.includes(t.info.id))) {
         if (refused) return this.plain(i, results, used);
         refused = true;
-        said("own-note", "Câu em vừa viết là ghi chú của riêng em (có tên công cụ), không phải tin nhắn cho họ. Viết lại đúng câu em nói với họ.");
+        said(aloud ? "own-thoughts" : "own-note", aloud
+          ? "Câu em vừa viết là suy nghĩ của riêng em, không phải tin nhắn cho họ. Đừng nghĩ tiếp ở đây: viết đúng câu em nói với họ, mở đầu bằng tiếng Việt."
+          : "Câu em vừa viết là ghi chú của riêng em (có tên công cụ), không phải tin nhắn cho họ. Viết lại đúng câu em nói với họ.");
         continue;
       }
       // Overheard talk moves him to speak only through something he did or looked up.
@@ -641,7 +647,7 @@ export class Conversation {
       }
       const command = commandOf(tool, args);
       // His own question; a reply without one asks nothing, so the exact command is asked instead.
-      const sentence = a.ask ?? (reply.includes("?") ? reply : undefined);
+      const sentence = a.ask ?? (reply.includes("?") && !toHimself(i, reply) ? reply : undefined);
       if (sentence === undefined) return { kind: "confirm", tool, args, command };
       const text = tidy(sentence, i.lang);
       const exact = i.lang === "en" ? `Exactly: ${command.en}` : `Cụ thể là: ${command.vi}`;

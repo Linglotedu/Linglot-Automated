@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tidy } from "./checks.js";
+import { thinksAloud, tidy } from "./checks.js";
 import { hasContent, isSmallTalk, isYesAnswer, looksEnglish } from "./words.js";
 
 const names = ["linglot", "vinh"];
@@ -29,6 +29,16 @@ describe("small readings of a message", () => {
 });
 
 describe("what code does to a reply", () => {
+  it("tells his own thinking from a message to somebody who reads Vietnamese", () => {
+    for (const t of [
+      "timetable. So they want to know the day of the lesson? Then I should look into the class first.",
+      "The user wants the timetable. I should open the class first and then answer them. Dạ lớp học thứ 3 ạ.",
+    ]) expect(thinksAloud(t), t).toBe(true);
+    for (const t of [
+      "Dạ lớp B1.1 học thứ 3 ạ.", "Dạ em gửi ạ: The students have been learning here since last year and they like it a lot.",
+      "Workbook Unit 5, Reading Part 3, Speaking Part 2: các bạn làm xong rồi ạ.", "https://zoom.us/j/123 là link tối nay ạ", "ok", "",
+    ]) expect(thinksAloud(t), t).toBe(false);
+  });
   it("drops Markdown and the second language, keeping the reader's", () => {
     expect(tidy("**Dạ** em đây cô.", "vi")).toBe("Dạ em đây cô.");
     const both = "Hôm nay em gửi 3 tin rồi cô.\n\nToday I have sent you three messages.";
