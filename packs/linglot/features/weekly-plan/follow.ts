@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { foldVi, normalizeVi, vnDate, type Bi } from "@linglot/core";
+import { aiIsAway, foldVi, normalizeVi, vnDate, type Bi } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { addDays, vnDay, type PlannedLesson } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
@@ -61,6 +61,8 @@ async function readWords(ctx: Ctx, words: string, cell: string): Promise<PlanWor
     ctx.db.prepare("INSERT INTO f_weekly_plan_cells (words, work_json, at) VALUES (?, ?, ?) ON CONFLICT (words) DO UPDATE SET work_json = excluded.work_json, at = excluded.at").run(words, JSON.stringify(work), at);
     return work;
   } catch (err) {
+    // Nobody was asked: the next reading of the file asks, however long the AI stays away.
+    if (aiIsAway(err)) return [];
     ctx.db.prepare("INSERT INTO f_weekly_plan_cells (words, tries, at) VALUES (?, 1, ?) ON CONFLICT (words) DO UPDATE SET tries = tries + 1, at = excluded.at").run(words, at);
     ctx.log.warn({ err: msgOf(err) }, "words of a plan cell not read by the AI; left out");
     return [];

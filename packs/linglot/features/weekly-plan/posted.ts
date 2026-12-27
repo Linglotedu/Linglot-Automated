@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { foldVi, vnParts, type AttachmentRef, type Bi, type IncomingEvent } from "@linglot/core";
+import { aiIsAway, foldVi, vnParts, type AttachmentRef, type Bi, type IncomingEvent } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
@@ -150,7 +150,7 @@ type PictureRow = { msg_id: string; monday: string; sender_id: string; attachmen
 export async function readPictures(ctx: Ctx, cls: ClassRecord): Promise<void> {
   const row = ctx.db.prepare("SELECT msg_id, monday, sender_id, attachments_json, at FROM f_weekly_plan_pictures WHERE class_id = ? AND state = 'new' ORDER BY at LIMIT 1").get(cls.id) as PictureRow | undefined;
   if (!row) return;
-  const end = (state: "plan" | "other" | "failed" | "left"): void => void ctx.db.prepare("UPDATE f_weekly_plan_pictures SET state = ? WHERE msg_id = ?").run(state, row.msg_id);
+  const end = (state: "new" | "plan" | "other" | "failed" | "left"): void => void ctx.db.prepare("UPDATE f_weekly_plan_pictures SET state = ? WHERE msg_id = ?").run(state, row.msg_id);
   const read = (ctx.db.prepare("SELECT state FROM f_weekly_plan_pictures WHERE class_id = ? AND monday = ? AND state NOT IN ('new', 'left')").all(cls.id, row.monday) as { state: string }[]).map((r) => r.state);
   if (read.includes("plan") || read.length >= settingsOf(ctx, cls.id).pictureReads) {
     end("left");
@@ -168,7 +168,9 @@ export async function readPictures(ctx: Ctx, cls: ClassRecord): Promise<void> {
     if (images.length === 0) return;
     got = await ctx.ai.extract(pictureSchema, { images, system: `Tuần / week: ${weekSpan(row.monday)}` }, { tier: "vision", feature: FEATURE_ID, prompt: PICTURE_PROMPT, background: true, effort: "none", maxTokens: 1024 });
   } catch (err) {
-    ctx.log.warn({ classId: cls.id, err: msgOf(err) }, "a picture in the main group could not be read; it is not compared with the plan");
+    // Nobody looked at it: it waits for the AI.
+    if (aiIsAway(err)) end("new");
+    else ctx.log.warn({ classId: cls.id, err: msgOf(err) }, "a picture in the main group could not be read; it is not compared with the plan");
     return;
   }
   // Last week's plan posted again says nothing about the coming one.

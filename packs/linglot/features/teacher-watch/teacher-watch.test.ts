@@ -257,6 +257,7 @@ describe("the lesson report", () => {
     const head = `BÁO CÁO BUỔI HỌC 1 – LỚP ${CLASS} – 22/12`;
     await until(t, 22, 21, 50);
     await post(t, report({ head, record: REC }));
+    await t.clock.leap(69 * 3_600_000);
     await until(t, 25, 19, 30);
     await post(t, ROOM);
     await until(t, 25, 21, 50);
@@ -269,13 +270,14 @@ describe("the lesson report", () => {
     // Sent again with the right heading: nothing more to ask.
     await post(t, report({ head: `BÁO CÁO BUỔI HỌC 2 – LỚP ${CLASS} – 25/12`, body: "Unit 6 – Listening", record: REC }));
     expect(tasks(t).openTasks()).toEqual([]);
-  }, 60_000);
+  });
 
   it("a teacher who numbers lessons another way is asked once, not after every lesson", async () => {
     const t = await afterLesson();
     await until(t, 22, 21, 50);
     await post(t, report({ head: "BÁO CÁO BUỔI 11", record: REC }));
     await t.say(TEACHERS, GV, "đúng rồi em, lớp tính từ khóa trước");
+    await t.clock.leap(69 * 3_600_000);
     await until(t, 25, 19, 30);
     await post(t, ROOM);
     await until(t, 25, 21, 50);
@@ -283,7 +285,7 @@ describe("the lesson report", () => {
     await t.flush();
     expect(calendar(t).get(FRI)?.status).toBe("held");
     expect(toTeachers(t)).toHaveLength(1);
-  }, 60_000);
+  });
 
   it("a report sent as a picture counts; another picture does not, and none is looked at once the report is there", async () => {
     const t = await afterLesson();
@@ -302,6 +304,40 @@ describe("the lesson report", () => {
     await until(t, 22, 23, 0);
     expect(toTeachers(t)).toEqual([RECORD_ASK]);
     expect(lapses(t, REPORT_RULE)).toEqual([]);
+  });
+
+  describe("a picture that comes while the AI is away", () => {
+    async function away(): Promise<TestBot> {
+      const t = await afterLesson();
+      t.ai.reply(/báo cáo đây/u, { report: true, confidence: 0.95, text: "BÁO CÁO BUỔI HỌC 1 (22/12)\nSĩ số: 4/4\nNội dung: Unit 9 - Reading\nDặn dò: Ghi từ mới vào vở" });
+      t.ai.failWith(Object.assign(new Error("HTTP 402"), { name: "AiUnavailableError", called: true, away: true }));
+      t.channel.addMedia("r1", Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]), "image/jpeg");
+      await until(t, 22, 21, 50);
+      await post(t, "báo cáo đây ạ", { attachments: [{ kind: "photo", refId: "r1", url: "https://photo.example.test/r1.jpg" }] });
+      await until(t, 22, 22, 47);
+      await t.clock.leap(10 * 3_600_000);
+      await until(t, 23, 9, 0);
+      expect(toTeachers(t)).toEqual([]);
+      expect(lapses(t, REPORT_RULE)).toEqual([]);
+      return t;
+    }
+
+    it("is read once it is back, and the report counts from when it was sent", async () => {
+      const t = await away();
+      t.ai.recover();
+      await until(t, 23, 9, 2);
+      expect(calendar(t).reportOf(TUE)).toMatchObject({ receivedAt: vnDate(2026, 12, 22, 21, 50), fields: { content: "Unit 9 - Reading" } });
+      await until(t, 23, 9, 5);
+      expect(toTeachers(t)).toEqual([RECORD_ASK.replace("hôm nay", "hôm qua")]);
+      expect(lapses(t, REPORT_RULE)).toEqual([]);
+    });
+
+    it("is given up after 20 hours: then the report is asked for", async () => {
+      const t = await away();
+      await t.clock.leap(8.7 * 3_600_000);
+      await until(t, 23, 17, 55);
+      expect(toTeachers(t)).toEqual([REPORT_ASK.replace("hôm nay", "hôm qua")]);
+    });
   });
 
   it("students rated together: the model gives each their stars; a name the report does not have is dropped", async () => {

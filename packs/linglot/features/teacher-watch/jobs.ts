@@ -3,7 +3,7 @@ import { cronAt } from "../../src/domain/text.js";
 import { linkTick, type Ctx } from "./engine.js";
 import { followUp } from "./follow-up.js";
 import { markingTick } from "./marking.js";
-import { reportTick } from "./report.js";
+import { readWaiting, reportTick } from "./report.js";
 import { sheetCheck } from "./sheet-check.js";
 import type { WatchSettings } from "./settings.js";
 
@@ -14,9 +14,10 @@ export const teacherWatchJobs: JobDef[] = [
     id: "tick",
     schedule: () => ({ cron: "* * * * *" }),
     catchUpMinutes: 2,
-    run(c) {
+    async run(c) {
       const ctx = c as Ctx;
       linkTick(ctx);
+      await readWaiting(ctx);
       reportTick(ctx);
       markingTick(ctx);
       return followUp(ctx);

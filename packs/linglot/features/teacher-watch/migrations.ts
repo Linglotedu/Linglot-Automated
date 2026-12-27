@@ -25,4 +25,17 @@ CREATE TABLE f_teacher_watch_links (
 );
 `,
   },
+  {
+    owner: "teacher-watch",
+    id: "002_unread",
+    sql: `
+-- A message of the main group that may be a lesson report and came while the AI was away: it is read once the AI is back.
+CREATE TABLE f_teacher_watch_unread (
+  msg_id     TEXT PRIMARY KEY,
+  class_id   TEXT NOT NULL,
+  event_json TEXT NOT NULL,
+  at         TEXT NOT NULL
+);
+`,
+  },
 ];

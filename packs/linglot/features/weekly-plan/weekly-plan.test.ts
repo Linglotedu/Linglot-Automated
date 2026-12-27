@@ -15,6 +15,8 @@ const SHEET = "sheet-1";
 const OWN = "THỬ NGHIỆM TRỢ GIẢNG";
 const W52 = "2026-W52";
 const W53 = "2026-W53";
+/** The AI account refuses every call. */
+const AWAY = Object.assign(new Error("HTTP 402"), { name: "AiUnavailableError", called: true, away: true });
 
 type Cells = Partial<Record<2 | 3 | 4 | 5 | 6 | 7 | 8, string>>;
 /** One invented week in columns B and C. */
@@ -157,9 +159,16 @@ describe("weekly-plan: the file is followed", () => {
   it("words the rules do not know go to the AI once, and only what stands in the cell counts", async () => {
     await start({ plan: [...w51, ...block("KẾ HOẠCH TUẦN 12 LỚP B1.9 (21/12 - 27/12)", { 3: "HỌC BUỔI 12 lúc 20h", 5: "Nộp đoạn văn  về gia đình" })] });
     t.ai.reply(/đoạn văn/u, { items: [{ words: "doan van ve gia dinh", kind: "summary" }, { words: "Workbook", kind: "workbook" }] });
+    // Away for an hour: that is no answer, and the words are not given up.
+    t.ai.failWith(AWAY);
     await until(21, 10);
+    expect(homework()).toEqual([]);
+    t.ai.recover();
+    const asked = (): number => t.ai.calls.filter((c) => c.method === "extract" && c.input.system?.includes("Cần đọc")).length;
+    const before = asked();
+    await until(21, 11);
     expect(homework()).toEqual(["Đoạn văn về gia đình 12-24T23:59"]);
-    expect(t.ai.calls.filter((c) => c.method === "extract" && c.input.system?.includes("Cần đọc"))).toHaveLength(1);
+    expect(asked()).toBe(before + 1);
   });
 });
 
@@ -425,6 +434,14 @@ describe("weekly-plan: the teachers' post in the main group", () => {
     let seen = 0;
     t.ai.reply((i) => (i.images?.length ?? 0) > 0, () => (++seen === 1 ? { isPlan: false } : { isPlan: true, from: "28/12", days: [{ day: 1, text: "Nộp Shadowing" }, { day: 2, text: "HỌC BUỔI 13 lúc 19h\nNộp vở ghi" }] }));
     const photo = (n: number) => t.say(MAIN, GV, "", { msgId: `m${n}`, attachments: [{ kind: "photo", refId: `p${n}`, url: `https://photo.example.test/p${n}.jpg` }] });
+    // Posted while the AI is away: it waits.
+    t.ai.failWith(AWAY);
+    await photo(1);
+    for (let i = 0; i < 5; i++) {
+      await t.run(60_000);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    t.ai.recover();
     for (const n of [1, 2]) {
       await photo(n);
       // The download touches the real disk: wait for it, not for the bot's clock.

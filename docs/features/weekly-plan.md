@@ -13,7 +13,7 @@ Quy định: BS-1 §11, §14.
 ## Lưu ý
 
 - Tuần tìm theo ngày ở đầu cột. Bản trong tab của thầy cô được ưu tiên hơn [tab riêng của Vinh](classes-timetable.md#cài-đặt).
-- Buổi không ghi giờ thì theo buổi trước hoặc lịch lớp, và Vinh hỏi. Chữ lạ được AI đọc, chỉ nhận khi từ đó có trong ô.
+- Buổi không ghi giờ thì theo buổi trước hoặc lịch lớp, và Vinh hỏi. Chữ lạ được AI đọc, chỉ nhận khi từ đó có trong ô. AI đang ngừng thì chữ lạ và ảnh kế hoạch chờ, có AI lại là đọc.
 - Hạn nộp: 23:59 ngày đó; thứ 7 theo `saturdayDeadline`; chủ nhật theo giờ chốt của [thống kê tuần](weekly-stats.md).
 - Lời nói trong chat được ưu tiên hơn file, cho đến khi ô đó được sửa.
 - Một ô gộp cho nhiều ngày: ghi nghỉ thì các ngày đó đều nghỉ; ghi buổi học hay bài nộp thì tính cho ngày đầu.

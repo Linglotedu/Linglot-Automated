@@ -18,7 +18,7 @@ Quy định: BS-1 §6, §11–§14; Điều 19 b, 22; Quy trình giáo viên 1, 
 - Người được hỏi và gắn thẻ là giáo viên chính. Lớp có người khác lo việc thì đặt `asked` cho lớp đó: mọi tính năng nhắc người ấy thay, cả việc đã nhờ từ trước. Người ấy rời nhóm giáo viên thì lại là giáo viên chính; sổ vi phạm vẫn ghi cho giáo viên chính.
 - Không nhắc lại từ 22:30 đến 07:00. Tin đầu đi đúng giờ; nếu trễ hơn 30 phút vào ban đêm (bot vừa tắt) thì chờ sáng.
 - Nhắc chấm bài và hỏi đầu báo cáo: thả tim hay trả lời là xong.
-- Báo cáo nhận ra theo tiêu đề hoặc ít nhất 4 trong 5 mục (2–3 mục thì AI xem lại); đọc được cả báo cáo dạng bảng hoặc ảnh.
+- Báo cáo nhận ra theo tiêu đề hoặc ít nhất 4 trong 5 mục (2–3 mục thì AI xem lại); đọc được cả báo cáo dạng bảng hoặc ảnh. AI đang ngừng thì ảnh chờ tới 20 giờ, có AI lại là đọc, tính từ lúc gửi; trong lúc chờ không nhắc thiếu báo cáo.
 - Link muộn và báo cáo muộn hơn 3 giờ được ghi vào [sổ vi phạm](lapses-ledger.md) như một sự việc, không tính tiền.
 - Lớp chưa có đúng một nhóm chính đã xác nhận thì không nhắc link và báo cáo.
 - Ở "nháp": tin là bản nháp, không theo tiếp; link, báo cáo và sự việc vẫn ghi.

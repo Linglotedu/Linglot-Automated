@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AttachmentRef, Bi, IncomingEvent, Mode } from "@linglot/core";
+import { aiIsAway, type AttachmentRef, type Bi, type IncomingEvent, type Mode } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import type { SessionRecord, SessionReport } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
@@ -27,6 +27,8 @@ const NUMBERED_WITHIN_MS = 48 * 3_600_000;
 const DATED_WITHIN_MS = 14 * DAY_MS;
 /** A first request about a report, or the late-report fact, is still made until this long after its time. */
 const CLOSES_AFTER_MIN = 24 * 60;
+/** A message that waits for the AI is given up this long after it came: then its lesson has no report. */
+const UNREAD_FOR_MS = 20 * 3_600_000;
 
 const reportNudgeKey = (sessionId: string): string => `report-nudge:${sessionId}`;
 const reportLateKey = (sessionId: string): string => `report-late:${sessionId}`;
@@ -50,7 +52,7 @@ const FILLABLE = ["headcount", "content", "homework", "recordingUrl", "passcode"
 
 // --- the observer: a lesson report in a main group ------------------------------------------------------------------------
 
-/** The rules, then the fast tier for a message with two or three of the five sections. Any AI failure: not a report. */
+/** The rules, then the fast tier for a message with two or three of the five sections. A failed answer: not a report. While the AI is away it throws, as `readPictures` does. */
 async function isReport(ctx: Ctx, text: string): Promise<boolean> {
   if (surelyReport(text)) return true;
   const score = looksLikeReport(text).score;
@@ -59,6 +61,7 @@ async function isReport(ctx: Ctx, text: string): Promise<boolean> {
     const a = await ctx.ai.classify(["report", "other"], { text }, { tier: "fast", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT, effort: "none", maxTokens: 128 });
     return a.choice === "report" && a.confidence >= MIN_CONFIDENCE;
   } catch (err) {
+    if (aiIsAway(err)) throw err;
     ctx.log.warn({ err: msgOf(err) }, "lesson report check by the AI failed; the message is not counted as a report");
     return false;
   }
@@ -170,9 +173,35 @@ async function fillWithAi(ctx: Ctx, text: string, parsed: ParsedReport): Promise
  * A message of a staff member in the class's main group after a lesson: its report, or its recording link sent apart. A report is
  * stored for its lesson and the lesson marked held; a heading that does not fit the calendar is asked about at once, a missing
  * recording a few minutes later (`reportTick`). A report after the late mark is a fact for the management. Recorded in every mode but
- * off; in shadow the messages are drafts and the fact is marked shadow.
+ * off; in shadow the messages are drafts and the fact is marked shadow. What only the AI could tell waits while it is away (`readWaiting`).
  */
 export async function onReportMessage(ctx: Ctx, e: IncomingEvent): Promise<void> {
+  try {
+    await readMessage(ctx, e);
+  } catch (err) {
+    const cls = aiIsAway(err) ? staffClassOf(ctx, e) : undefined;
+    if (!cls) throw err;
+    ctx.db.prepare("INSERT OR IGNORE INTO f_teacher_watch_unread (msg_id, class_id, event_json, at) VALUES (?, ?, ?, ?)").run(e.msgId, cls.id, JSON.stringify(e), e.at.toISOString());
+    ctx.log.warn({ classId: cls.id, msgId: e.msgId }, "the AI is away: a possible lesson report waits for it");
+  }
+}
+
+/** The messages that came while the AI was away, read once it is back. Each counts from when it was sent. */
+export async function readWaiting(ctx: Ctx): Promise<void> {
+  if (modeOf(ctx) === "off") return;
+  const rows = ctx.db.prepare("SELECT msg_id, event_json, at FROM f_teacher_watch_unread ORDER BY at").all() as { msg_id: string; event_json: string; at: string }[];
+  for (const r of rows) {
+    try {
+      await readMessage(ctx, { ...(JSON.parse(r.event_json) as IncomingEvent), at: new Date(r.at) });
+    } catch (err) {
+      if (aiIsAway(err) && ctx.clock.now().getTime() - new Date(r.at).getTime() < UNREAD_FOR_MS) return;
+      ctx.log.warn({ msgId: r.msg_id, err: msgOf(err) }, "a possible lesson report was not read; it is not counted as one");
+    }
+    ctx.db.prepare("DELETE FROM f_teacher_watch_unread WHERE msg_id = ?").run(r.msg_id);
+  }
+}
+
+async function readMessage(ctx: Ctx, e: IncomingEvent): Promise<void> {
   const mode = modeOf(ctx);
   if (mode === "off") return;
   const text = e.text ?? "";
@@ -206,6 +235,7 @@ async function readPictures(ctx: Ctx, cls: ClassRecord, photos: AttachmentRef[],
     if (!a.report || a.confidence < MIN_CONFIDENCE || !a.text) return undefined;
     return a.text.replace(/https?:\/\/\S+/gu, "").trim();
   } catch (err) {
+    if (aiIsAway(err)) throw err;
     ctx.log.warn({ err: msgOf(err), classId: cls.id }, "picture in the main group not read; it is not counted as a lesson report");
     return undefined;
   }
@@ -319,12 +349,14 @@ function lateReport(ctx: Ctx, s: SessionRecord, gv: string, at: Date, mode: Mode
 
 /**
  * Once a minute, for the lessons of the last three days: the request for a missing report at end + 1 h, the fact for the management
- * at end + 3 h, and the request for a missing recording. Cancelled and superseded lessons are not in the list.
+ * at end + 3 h, and the request for a missing recording. Cancelled and superseded lessons are not in the list. A class whose message
+ * waits for the AI is not said to lack a report.
  */
 export function reportTick(ctx: Ctx): void {
   const mode = modeOf(ctx);
   if (mode === "off") return;
   const now = ctx.clock.now();
+  const unread = new Set((ctx.db.prepare("SELECT DISTINCT class_id FROM f_teacher_watch_unread").all() as { class_id: string }[]).map((r) => r.class_id));
   for (let back = 2; back >= 0; back--) {
     for (const s of ctx.pack.calendar.today(new Date(now.getTime() - back * DAY_MS))) {
       if (ctx.pack.classes.get(s.classId)?.status !== "active") continue;
@@ -332,7 +364,7 @@ export function reportTick(ctx: Ctx): void {
       try {
         if (s.status === "held") recordingNudge(ctx, s, set, now);
         // A lesson put on the calendar after it was over (a class set up mid-week) was never asked about at its time.
-        else if (s.endAt.getTime() <= now.getTime() && s.createdAt.getTime() < s.endAt.getTime()) {
+        else if (s.endAt.getTime() <= now.getTime() && s.createdAt.getTime() < s.endAt.getTime() && !unread.has(s.classId)) {
           reportNudge(ctx, s, set, now);
           reportLate(ctx, s, set, now, mode);
         }
