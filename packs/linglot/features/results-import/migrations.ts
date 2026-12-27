@@ -79,4 +79,13 @@ UPDATE f_results_import_inbox SET state = 'open', outcome = NULL WHERE state = '
   AND at >= '2026-12-27T13:00:00.000Z' AND at < '2026-12-27T17:00:00.000Z';
 `,
   },
+  {
+    owner: "results-import",
+    id: "004_last_list",
+    sql: `
+-- One of them (21:18) lost its figures again.
+UPDATE f_results_import_inbox SET state = 'open', outcome = NULL WHERE state = 'done' AND outcome = 'read' AND attachments_json <> '[]'
+  AND at >= '2026-12-27T14:18:00.000Z' AND at < '2026-12-27T14:19:00.000Z';
+`,
+  },
 ];

@@ -234,6 +234,13 @@ export function onMessage(ctx: Ctx, e: IncomingEvent): void {
 // --- reading ---------------------------------------------------------------------------------------------------------------------
 
 /** What the vision tier reads from one picture of a result list (`results-extract.v1.md`). */
+/**
+ * A figure of a line, always asked for (null: the page has none). A form is filled in its own order, and a field once passed over is lost:
+ * of a page with "assigned" to the left of "done" every line came without the number done.
+ */
+const zMark = z.number().min(0).max(1000).nullable().default(null);
+const zCount = z.number().int().min(0).max(1000).nullable().default(null);
+
 const pageSchema = z.object({
   /** Something else than a list of results. */
   otherPicture: z.boolean().optional(),
@@ -241,15 +248,15 @@ const pageSchema = z.object({
   source: z.enum(["k12", "web"]).nullable().optional(),
   classId: z.string().max(20).nullable().optional(),
   /** The figures of a K12 list count exercises done and given, not right answers. */
-  exercises: z.boolean().optional(),
+  exercises: z.boolean().default(false),
   rows: z
     .array(
       z.object({
         name: z.string().min(1).max(100),
-        correct: z.number().int().min(0).max(1000).nullable().optional(),
-        assigned: z.number().int().min(1).max(1000).nullable().optional(),
-        shadowing: z.number().min(0).max(1000).nullable().optional(),
-        summary: z.number().min(0).max(1000).nullable().optional(),
+        correct: zCount,
+        assigned: zCount,
+        shadowing: zMark,
+        summary: zMark,
         handedIn: z.string().max(40).nullable().optional(),
         notDone: z.boolean().optional(),
         unsure: z.boolean().optional(),
@@ -262,11 +269,11 @@ type Page = z.infer<typeof pageSchema>;
 
 /** Names alone, with nothing beside any of them, are a class list ("Danh sách chính thức"), not results. */
 const namesOnly = (page: Page): boolean =>
-  page.rows.length > 0 && page.rows.every((r) => r.unsure !== true && r.notDone !== true && [r.correct, r.assigned, r.shadowing, r.summary].every((v) => v == null) && (r.handedIn ?? "").trim() === "");
+  page.rows.length > 0 && page.rows.every((r) => r.unsure !== true && r.notDone !== true && [r.correct, r.assigned, r.shadowing, r.summary].every((v) => !v) && (r.handedIn ?? "").trim() === "");
 
 /** The site a read page is from: the kind of figures in its lines tells it better than any word. */
 const siteOf = (page: Page): ImportSource | undefined =>
-  page.exercises === true || page.rows.some((r) => r.assigned != null) ? "k12" : page.rows.some((r) => r.shadowing != null || r.summary != null) ? "web" : undefined;
+  page.exercises || page.rows.some((r) => (r.assigned ?? 0) > 0) ? "k12" : page.rows.some((r) => (r.shadowing ?? 0) > 0 || (r.summary ?? 0) > 0) ? "web" : undefined;
 
 /** The lines of a read picture, checked like the lines of a table. */
 function rowsOfPage(page: Page, source: ImportSource, week: string): ImportRow[] {
@@ -275,7 +282,8 @@ function rowsOfPage(page: Page, source: ImportSource, week: string): ImportRow[]
     const row: ImportRow = { name: r.name.replace(/\s+/gu, " ").trim() };
     if (r.unsure === true) return { ...row, unsure: "ảnh không rõ" };
     if (source === "k12") {
-      if (r.correct != null && r.assigned != null) Object.assign(row, page.exercises === true ? readTasks(r.correct, r.assigned) : readK12Cell(`${r.correct}/${r.assigned}`));
+      const assigned = r.assigned ?? 0;
+      if (r.correct != null && assigned > 0) Object.assign(row, page.exercises ? readTasks(r.correct, assigned) : readK12Cell(`${r.correct}/${assigned}`));
       else if (r.notDone === true) row.noResult = true;
       else row.unsure = "không thấy kết quả";
     } else {

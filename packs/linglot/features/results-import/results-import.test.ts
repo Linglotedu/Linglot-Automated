@@ -398,8 +398,8 @@ describe("results-import: files and pictures", () => {
     await send(t, OWNER, "K12 B1.9 đây em", [photo(t)]);
     expect(reports(t)).toHaveLength(1);
     expect(reports(t)[0]).toContain("không thấy danh sách kết quả nào");
-    // The class list itself, read as a page of names: nothing is recorded, and he goes on asking.
-    seen = { source: "web", rows: NAMES.map((name) => ({ name })) };
+    // The class list itself, read as a page of names (0 written where nothing stands): nothing is recorded, and he goes on asking.
+    seen = { source: "web", rows: NAMES.map((name) => ({ name, correct: 0, assigned: 0, shadowing: 0, summary: 0 })) };
     await send(t, OWNER, "Danh sách chính thức B1.9", [photo(t)]);
     expect([reports(t).length, imports(t).of(CLASS, WEEK, "web")]).toEqual([1, undefined]);
   });
@@ -408,10 +408,11 @@ describe("results-import: files and pictures", () => {
     const { t, ids } = await start({ at: vnDate(2026, 12, 27, 19, 50) });
     t.ai.reply(seesPicture, {
       source: "k12", classId: CLASS,
-      rows: [{ name: "Phạm Minh Khôi", correct: 18, assigned: 20, handedIn: "26/12/2026 10:00" }, { name: "Trần Gia Hân", correct: 7, assigned: 20, handedIn: "26/12/2026 11:00", unsure: true }, { name: "Nguyễn Bảo An", notDone: true, handedIn: "" }],
+      rows: [{ name: "Phạm Minh Khôi", correct: 18, assigned: 20, handedIn: "26/12/2026 10:00" }, { name: "Trần Gia Hân", correct: 7, assigned: 20, handedIn: "26/12/2026 11:00", unsure: true }, { name: "Nguyễn Bảo An", notDone: true, handedIn: "" }, { name: "Lê Văn Minh", correct: 0, assigned: 0, notDone: true, handedIn: "" }],
     });
     await send(t, OWNER, "K12", [photo(t)]);
     expect(t.ai.calls.map((c) => c.tier)).toEqual(["look"]);
+    expect(imports(t).of(CLASS, WEEK, "k12")?.rows).toBe(3);
     expect(scoresOf(t).map((s) => s.studentId)).toEqual([ids["Phạm Minh Khôi"]]);
     expect(reports(t)[0]).toContain("Trần Gia Hân (ảnh không rõ)");
   });

@@ -54,6 +54,9 @@ tests alone. More than this only after Tri has agreed to the price. What is easy
   `reasoning.effort`) in `packages/ai/src/settings.ts` is `"none"`. Before changing a model there, ask it once with each effort.
 - **At "low" he takes a tool he sees over opening a part.** What people report every day must be in `SKILLS.always`;
   otherwise he uses the nearest wrong tool, or says "đã ghi" with nothing recorded.
+- **A form (`ctx.ai.extract`) is filled in its own order**: a field the model once passed over cannot be given any more. So
+  the prompt names the fields in the form's order, and one that must come back has a default instead of `.optional()`: it is
+  then asked for every time.
 - **A description opens with the request it answers**, in the words people use ("Lịch thi của lớp: thêm, đổi…"), and tools
   that sound alike name each other: `class.request` is for the whole class, one
   student's leave is `student.absent`, an exam date is `exam.schedule`.
