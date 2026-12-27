@@ -1,6 +1,8 @@
+import { existsSync, rmSync } from "node:fs";
+import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AiInput } from "@linglot/core";
-import { addKey, AN, CLASS, isRead, KEY_24, markingBot, MINH, read24, reads, sendPhoto, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
+import { addKey, AN, CLASS, GV, isRead, KEY_24, markingBot, MINH, read24, reads, sendPhoto, TEACHERS, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
 
 /** Every exercise that was done is read once more, enlarged, before it is marked. */
 
@@ -124,6 +126,34 @@ describe("the closer look", () => {
     };
     expect([await marked(MINH, w.minh, 1, 10), look, reads(w.t)]).toEqual([[10, 10], 2, 2]);
     expect([await marked(AN, w.an, 2, 25), look, reads(w.t)]).toEqual([[10, 0], 4, 4]);
+  }, 60_000);
+
+  it("is not needed on a page he drew of a typed file: places and letters are the file's, also when one drawn before has it marked again", async () => {
+    w = await markingBot();
+    const { t } = w;
+    const five = [1, 2, 3, 4, 5];
+    const rows = ["1.", ...five.map((n) => `${n}. a${n}`), "2.", ...five.map((n) => `${n}. b${n === 4 ? 5 : n}`)];
+    const file = zipSync({ "word/document.xml": strToU8(`<w:document><w:body>${rows.map((r) => `<w:p><w:r><w:t>${r}</w:t></w:r></w:p>`).join("")}</w:body></w:document>`) });
+    t.channel.addMedia("bai-go", Buffer.from(file), "application/octet-stream");
+    // The reading has its places somewhere else, and takes a "1" for an "l".
+    t.ai.reply(isRead, read24({ "2/1": { answer: "bl" }, "2/4": { answer: "b5" } }));
+    await t.say(MINH.group, MINH.zaloId, "Workbook em gõ ạ", { msgId: "m-bai-go", attachments: [{ kind: "file", name: "bai.docx", refId: "bai-go" }] });
+    await until(w, 22, 10, 33);
+    const marked = (): unknown => {
+      const items = (w as Marking).ctx.pack.gradings.ofStudent(CLASS, (w as Marking).minh)[0]?.pages[0]?.items ?? [];
+      const middle = items.map((i) => ((i.box?.y ?? 0) + (i.box?.h ?? 0) / 2) * 1754);
+      return { wrong: items.filter((i) => i.verdict === "wrong").map((i) => `${i.exercise}/${i.item} ${i.answer}`), first: items[5]?.answer, steps: middle.slice(1).map((y, i) => Math.round((y - (middle[i] ?? 0)) / 35.5)) };
+    };
+    // One line under the other, and the heading between the two exercises.
+    const right = { wrong: ["2/4 b5"], first: "b1", steps: [1, 1, 1, 1, 2, 1, 1, 1, 1] };
+    expect(marked()).toEqual(right);
+    const lines = `${(t.bot.services.db.prepare("SELECT path FROM f_grading_pages").get() as { path: string }).path}.lines.json`;
+    rmSync(lines);
+    await t.bot.services.commands.run({ action: "grading.regrade", args: { student: "Minh" }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" });
+    await until(w, 22, 10, 45);
+    expect(existsSync(lines)).toBe(true);
+    expect(marked()).toEqual(right);
+    expect([reads(t), t.ai.calls.filter((c) => isAgain(c.input)).length]).toEqual([2, 0]);
   }, 60_000);
 
   it("takes an exercise whose only answer was the print as not done, and never drops an answer it no longer finds", async () => {

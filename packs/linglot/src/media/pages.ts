@@ -17,6 +17,7 @@
  */
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
@@ -24,7 +25,7 @@ import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { Canvas, Image } from "@napi-rs/canvas";
 import { openDocumentFile, type Refused } from "./documents.js";
-import { drawDocument } from "./draw-document.js";
+import { drawDocument, type DrawnLine } from "./draw-document.js";
 import { openPhoto, photoKind, tiffPages } from "./photos.js";
 
 type MediaIn = { path: string; mime: string };
@@ -68,6 +69,8 @@ type PagesOptions = {
   maxBytes?: number;
   /** A photo with more pixels than this (read from its header) is refused before it is decoded. */
   maxPixels?: number;
+  /** Keep beside each page drawn from an office or text file what its lines say and where they are (`linesOf`). */
+  keepLines?: boolean;
   /** How long one PDF may take to draw, all its pages together; past it the file is abandoned. */
   pdfTimeoutMs?: number;
   /** The heap limit of the worker that draws a PDF; past it the file is abandoned. */
@@ -82,6 +85,7 @@ const PAGE_DEFAULTS = {
   minSide: 150,
   maxBytes: 15 * 1024 * 1024,
   maxPixels: 40_000_000,
+  keepLines: false,
   pdfTimeoutMs: 60_000,
   pdfMemoryMb: 512,
 } as const;
@@ -89,6 +93,12 @@ const PAGE_DEFAULTS = {
 type Settled = Required<Omit<PagesOptions, "outDir">>;
 
 export const isPage = (r: PageResult): r is Page => !("error" in r);
+
+const linesFile = (path: string): string => `${path}.lines.json`;
+/** A page drawn from an office or text file whose lines were kept (`keepLines`): it stands upright, and nobody has to look for what is where. */
+export const isTyped = (page: Pick<Page, "path">): boolean => existsSync(linesFile(page.path));
+/** The lines of such a page; undefined for every other. */
+export const linesOf = async (page: Pick<Page, "path">): Promise<DrawnLine[] | undefined> => (isTyped(page) ? (JSON.parse(await readFile(linesFile(page.path), "utf8")) as DrawnLine[]) : undefined);
 
 type CanvasLib = typeof import("@napi-rs/canvas");
 
@@ -220,6 +230,7 @@ async function pagesOfFile(bytes: Buffer, m: MediaIn, index: number, dir: string
   for (const [i, p] of drawn.pages.entries()) {
     const path = join(dir, `${stem}-p${i + 1}.png`);
     await writeFile(path, p.png);
+    if (o.keepLines) await writeFile(linesFile(path), JSON.stringify(p.lines));
     out.push({ path, width: p.width, height: p.height, hash: inkHash(lib, await lib.loadImage(Buffer.from(p.png))), from: { mediaPath: m.path, pdfPage: i + 1 } });
   }
   if (drawn.total > o.maxPdfPages) out.push(tooLong(index, m.path, drawn.total, o.maxPdfPages));

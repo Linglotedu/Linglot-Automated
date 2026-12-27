@@ -7,11 +7,11 @@ import type { Graded, Grading } from "../../src/domain/gradings.js";
 import { formatScore } from "../../src/domain/scoring.js";
 import { isPage, pagesOf } from "../../src/media/pages.js";
 import type { LinglotServices } from "../../src/services.js";
-import { addressOf, awakeSince, teachersQuiet, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
+import { addressOf, awakeSince, calmNow, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
 import { backoff, blankExercises, drawGrading, FEATURE_ID, isPhotoOrFile, isStaff, labelKey, MAX_ATTEMPTS, modeOf, noteFailure, rowsOf, settingsOf, unreadPages, type Ctx } from "./engine.js";
 import { answersLine, lacksLine, solvedKeysOf, untoldKeys } from "./solve.js";
 import { closeExpired, closeQuestion, waitsUntil } from "./questions.js";
-import { assignmentOf, doubtsLine, itemsLine, kindName, nameOf, placesLine, recordScore, workOf } from "./work.js";
+import { assignmentOf, doubtsLine, itemsLine, kindName, nameOf, placesLine, recordScore, slipsLine, workOf } from "./work.js";
 
 /**
  * From a marked page to the student (BS-1 §8). 30 minutes after the last photo, answer of the student or answer key, the marked
@@ -41,6 +41,7 @@ export function markedData(ctx: Ctx, g: Grading): Record<string, unknown> {
   const lacking = own.flatMap((k) => k.items.filter((i) => i.lacks !== undefined && g.pages.some((p) => p.page === k.page && p.items.some((x) => x.verdict === "unsure" && same(x, i)))));
   const unsure = placesLine(undecided(g).map((p) => ({ ...p, items: p.items.filter((i) => !lacking.some((l) => same(l, i))) })));
   const doubts = doubtsLine(g.pages);
+  const slips = slipsLine(g.pages);
   const blank = [...new Set(blankExercises(g).map((b) => b.exercise))].join(", ");
   const said = g.pages.flatMap((p) => p.items).filter((i) => i.said === true);
   const unknown = g.pages.filter((p) => p.page === undefined).length;
@@ -61,6 +62,8 @@ export function markedData(ctx: Ctx, g: Grading): Record<string, unknown> {
     lacks: lacksLine(lacking),
     hasDoubts: doubts.vi !== "",
     doubts,
+    hasSlips: slips.vi !== "",
+    slips,
     hasUnsure: unsure.vi !== "",
     unsure,
     hasBlank: blank !== "",
@@ -407,7 +410,7 @@ export function remindReturns(ctx: Ctx): void {
     const after = settingsOf(ctx, classId).returnReminderAfterMin * MIN;
     const oldest = list[0];
     // From when they got it, or last did something about it: work they had taken back from a family is not asked about at once.
-    if (oldest === undefined || teachersQuiet(ctx, classId) || now - Math.max(oldest.sentAt?.getTime() ?? now, oldest.updatedAt.getTime(), awakeSince(ctx, classId).getTime()) < after) continue;
+    if (oldest === undefined || !calmNow(ctx, classId) || now - Math.max(oldest.sentAt?.getTime() ?? now, oldest.updatedAt.getTime(), awakeSince(ctx, classId).getTime()) < after) continue;
     const marker = ctx.pack.people.route("homework", classId)[0];
     const names = [...new Set(list.map((g) => nameOf(ctx, g.studentId)))].join(", ");
     const told = tellTeachers(ctx, {

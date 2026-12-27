@@ -1,6 +1,6 @@
 import { aiIsAway } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
-import { lieOf, turnPage, type Page, type TopSide } from "../../src/media/pages.js";
+import { isTyped, lieOf, turnPage, type Page, type TopSide } from "../../src/media/pages.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
 
 const TURN_PROMPT = "page-turn";
@@ -22,7 +22,7 @@ async function better(ctx: Ctx, page: Page, ...ways: [TopSide, ...TopSide[]]): P
 
 /** The page the right way up, before it is read: one that lies on its side is turned, and one that may is looked at each way. */
 export async function upright(ctx: Ctx, page: Page): Promise<Page> {
-  const lie = await lieOf(page).catch(() => "upright" as const);
+  const lie = isTyped(page) ? "upright" : await lieOf(page).catch(() => "upright" as const);
   return lie === "upright" ? page : lie === "side" ? better(ctx, page, "left", "right") : better(ctx, page, "top", "left", "right");
 }
 
@@ -33,6 +33,6 @@ export const turnedOver = (ctx: Ctx, page: Page): Promise<Page> => better(ctx, p
 export async function standing<T extends { top: TopSide }>(ctx: Ctx, sent: Page, read: (path: string) => Promise<T>): Promise<{ page: Page; got: T }> {
   const page = await upright(ctx, sent);
   const got = await read(page.path);
-  const over = got.top === "bottom" ? await turnedOver(ctx, page) : page;
+  const over = got.top === "bottom" && !isTyped(page) ? await turnedOver(ctx, page) : page;
   return over.path === page.path ? { page, got } : { page: over, got: await read(over.path) };
 }

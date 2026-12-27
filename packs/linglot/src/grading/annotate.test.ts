@@ -126,6 +126,9 @@ describe("annotate: the marks", () => {
     expect(Number(saw?.[1])).toBeGreaterThanOrEqual(100); // on its own line
     expect(Number(saw?.[1])).toBeLessThan(250);
     expect(svg).toContain(">went<");
+    // A sentence that had no mistake, "put right": the words say so; an empty box to tick gets its tick.
+    const ticks = overlaySvg({ width: 900, height: 1200, items: [item(1, "wrong", { answer: "They was -> They were", key: "✓" }), item(2, "wrong", { answer: "", key: "✓" })] }, await fontMeasure("hand")).svg;
+    expect([ticks.includes(">no mistake<"), /<text [^>]*>[^<]*✓</u.test(ticks)]).toEqual([true, true]);
     expect(svg).toContain(">Đỗ Đức Minh<");
     expect(Number(/font-size="([\d.]+)"[^>]*>3,3</u.exec(svg)?.[1])).toBeGreaterThanOrEqual(60);
     // A very long name is made smaller, so it never runs under the score.
@@ -234,15 +237,40 @@ describe("annotate: the marks", () => {
     writeFileSync(page.path, await c.encode("png"));
     const empty = (n: number, y: number, key: string): Graded => ({ exercise: "1", item: String(n), answer: "", verdict: "wrong", key, box: { x: 170 / 900, y: y / 1200, w: 390 / 900, h: 30 / 1200 } });
     const out = join(tmp, "empty-lines-out.png");
-    await annotate({ page, items: [empty(1, 304, "if I had paid for the whole course"), empty(2, 484, "if I had paid for the whole course")], out });
+    await annotate({ page, items: [empty(1, 304, "unless the boat leaves before nine"), empty(2, 484, "unless the boat leaves before nine")], out });
     const p = await pixels(out);
     for (const y of [324, 520]) {
       expect(redIn(p, 198, y - 26, 562, y + 8)).toBeGreaterThan(300);
       expect(redIn(p, 90, y - 60, 194, y + 60)).toBe(0); // not over the word
       expect(redIn(p, 90, y + 12, 900, y + 90) + redIn(p, 90, y - 100, 900, y - 32)).toBe(0); // nor off the line
     }
-    const short = overlaySvg({ width: 900, height: 1200, items: [{ ...empty(4, 300, "how I was travelling to the country and how long I would stay there"), box: { x: 0.5, y: 0.25, w: 0.12, h: 0.025 } }] }, await fontMeasure("hand"));
-    expect(keysOf(short.svg)[0]?.text).toMatch(/^4\. how I was/u);
+    const short = overlaySvg({ width: 900, height: 1200, items: [{ ...empty(4, 300, "why they were hiding behind the cinema and what they hoped to find"), box: { x: 0.5, y: 0.25, w: 0.12, h: 0.025 } }] }, await fontMeasure("hand"));
+    expect(keysOf(short.svg)[0]?.text).toMatch(/^4\. why they were/u);
+  });
+
+  it("ticks an answer on its own line: behind it, before it where print follows, over its end where there is no room; never beside another", async () => {
+    const c = createCanvas(900, 1200);
+    const g = c.getContext("2d");
+    g.fillStyle = "#ffffff";
+    g.fillRect(0, 0, 900, 1200);
+    g.fillStyle = "#202020";
+    const line = (y: number, x0: number, x1: number): void => {
+      for (let x = x0; x < x1; x += 15) g.fillRect(x, y, 10, 26);
+    };
+    line(300, 100, 400); // typed, with room behind it
+    line(342, 100, 805); // a letter circled in front of a printed sentence
+    line(384, 4, 895); // a word in the middle of a full line
+    line(426, 100, 805); // printed
+    const page = { path: join(tmp, "own-line.png"), width: 900, height: 1200 };
+    writeFileSync(page.path, await c.encode("png"));
+    const right = (n: number, y: number, x0: number, x1: number): Graded => ({ exercise: "1", item: String(n), answer: "x", verdict: "right", key: "x", box: { x: x0 / 900, y: y / 1200, w: (x1 - x0) / 900, h: 26 / 1200 } });
+    const out = join(tmp, "own-line-out.png");
+    // The first place read ends inside the last word.
+    await annotate({ page, items: [right(1, 300, 130, 388), right(2, 342, 100, 125), right(3, 384, 304, 389)], out });
+    const p = await pixels(out);
+    const own = [redIn(p, 395, 292, 450, 334), redIn(p, 55, 334, 100, 376), redIn(p, 355, 376, 420, 418)];
+    for (const n of own) expect(n).toBeGreaterThan(40);
+    expect(redIn(p, 0, 0, 900, 1200)).toBe(own.reduce((a, b) => a + b, 0));
   });
 
   it("escapes the text it draws", async () => {

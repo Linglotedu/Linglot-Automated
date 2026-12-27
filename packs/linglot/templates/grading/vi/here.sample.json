@@ -21,6 +21,11 @@
     "vi": "bài 2 câu 3, 5 (tạm tính đúng)",
     "en": "exercise 2 item 3, 5 (counted right for now)"
   },
+  "hasSlips": true,
+  "slips": {
+    "vi": "Bài 4 câu 3 giống đáp án câu 4",
+    "en": "Exercise 4 item 3 is like the key of item 4"
+  },
   "hasUnsure": true,
   "unsure": {
     "vi": "bài 2 câu 1",

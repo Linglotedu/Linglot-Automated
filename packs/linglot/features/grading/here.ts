@@ -6,7 +6,7 @@ import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { clearOld } from "../../src/conversation/chat-pages.js";
-import { formatScore, normalizeLabel, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
+import { distinctExercises, formatScore, normalizeLabel, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { annotate, type Corners } from "../../src/grading/annotate.js";
 import { joinReadings } from "../../src/grading/one-page.js";
 import { alignKey, isPrinted, printedKeyOf } from "../../src/grading/printed-key.js";
@@ -14,8 +14,8 @@ import { workSetIn } from "../../src/grading/work-set.js";
 import type { Grading } from "../../src/domain/gradings.js";
 import type { QuestionPage } from "../../src/domain/library.js";
 import { recognizeGroup } from "../../src/recognition.js";
-import { isPage, PAGE_CALL, pagesOf, samePage, type Page } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, markedAlready, modeOf, readClosely, readWhole, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
+import { isPage, isTyped, PAGE_CALL, pagesOf, samePage, type Page } from "../../src/media/pages.js";
+import { answersOf, answersPageSchema, asRead, asTyped, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, markedAlready, modeOf, readClosely, readWhole, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
 import { maySee, repliedTo } from "./corrections.js";
 import { handsIn, markedData, noteReturned, passedKey, takeBackUndelivered, toTeachers } from "./flow.js";
 import { judged, judgeNew } from "./judge.js";
@@ -23,7 +23,7 @@ import { checkWrong } from "./check.js";
 import type { GradingSettings } from "./settings.js";
 import { hisAnswer, lacksLine, solvePictures, surest, type SolvedPage } from "./solve.js";
 import { turnedOver, upright } from "./upright.js";
-import { doubtsLine, exerciseName, kindName, labelOf, nameOf, placesLine, workOf } from "./work.js";
+import { doubtsLine, exerciseName, kindName, labelOf, nameOf, placesLine, slipsLine, workOf } from "./work.js";
 
 /**
  * `grading.here`: a colleague shows a piece of work in a chat and asks to have it marked. It is read, marked with the teachers' key
@@ -80,7 +80,7 @@ async function pagesFor(ctx: Ctx, refs: readonly AttachmentRef[]): Promise<{ pag
     }
     const outDir = join(dirname(file.path), "here-pages");
     if (i === 0) for (const dir of [outDir, join(outDir, "annotated")]) await clearOld(dir, ctx.clock.now());
-    for (const r of await pagesOf([{ path: file.path, mime: file.mime }], { outDir, maxPdfPages: MAX_PAGES - pages.length })) {
+    for (const r of await pagesOf([{ path: file.path, mime: file.mime }], { outDir, maxPdfPages: MAX_PAGES - pages.length, keepLines: true })) {
       // The same page sent again (the first try went wrong, a photo and its quote) is one page, not two.
       if (isPage(r)) {
         if (!pages.some((p) => samePage(p, r))) pages.push(r);
@@ -97,7 +97,7 @@ async function pagesFor(ctx: Ctx, refs: readonly AttachmentRef[]): Promise<{ pag
 async function readUpright(ctx: Ctx, sent: readonly Page[]): Promise<{ pages: Page[]; read: ReadPage[] }> {
   const pages = await Promise.all(sent.map((p) => upright(ctx, p)));
   const read = await readAll(ctx, pages);
-  const lying = read.flatMap((r, i) => (r.top === "bottom" ? [i] : []));
+  const lying = read.flatMap((r, i) => (r.top === "bottom" && !isTyped(pages[i] as Page) ? [i] : []));
   for (const i of lying) {
     const over = await turnedOver(ctx, pages[i] as Page);
     if (over.path === pages[i]?.path) continue;
@@ -117,7 +117,11 @@ async function readAll(ctx: Ctx, pages: readonly Page[]): Promise<ReadPage[]> {
       { images: part.map((p) => p.path), system: `Đọc bài đồng nghiệp gửi, ${part.length} ảnh / read the homework a colleague sent, ${part.length} picture(s).` },
       { tier: "vision", feature: FEATURE_ID, prompt: READ_PROMPT, effort: "low", ...PAGE_CALL },
     );
-    part.forEach((_, i) => out.push(got.pages.find((p) => p.image === i + 1) ?? { top: "top", sheet: null, image: i + 1, unreadable: true, exercises: [], printed: null, tasks: [] }));
+    for (const [i, page] of part.entries()) {
+      const one = got.pages.find((p) => p.image === i + 1) ?? { top: "top", sheet: null, image: i + 1, unreadable: true, exercises: [], printed: null, tasks: [] };
+      const named = { ...one, exercises: distinctExercises(one.exercises) };
+      out.push((await asTyped(page, named)) ?? named);
+    }
   }
   return out;
 }
@@ -211,7 +215,7 @@ async function readAsHomework(ctx: Ctx, photos: readonly { photo: Page; first: E
       const got = await look();
       // The page is found already: only a reading that calls it another one, or none of the book's (null), is not of this page.
       if ((got.page !== undefined && got.page !== known.page) || got.exercises.length === 0) return { first };
-      return { first, again: answersOf(await readClosely(ctx, photo, key, got, unsureBelow, look)).map((a) => ({ ...a, exercise: normalizeLabel(a.exercise) })) };
+      return { first, again: answersOf((await asTyped(photo, got)) ?? (await readClosely(ctx, photo, key, got, unsureBelow, look))).map((a) => ({ ...a, exercise: normalizeLabel(a.exercise) })) };
     } catch (err) {
       if (isBudgetError(err)) throw err;
       ctx.log.warn({ err: msgOf(err) }, "a page was not read again with its key; the first reading is kept");
@@ -327,7 +331,13 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
     const got = await readAsHomework(ctx, k.on.map((i) => ({ photo: pages[i] as Page, first: first[i] ?? [] })), k, set.unsureBelow);
     return k.on.map((i, at) => [i, got[at] ?? []] as const);
   }));
-  const counted = new Map(again.flat());
+  // A page of no book he knows is looked at from close up as well; a typed one says itself what stands where.
+  const alone = await Promise.all(pages.map(async (page, i) => {
+    const got = read[i] as ReadPage;
+    if (written[i] !== true || known.some((k) => k.on.includes(i)) || isTyped(page)) return [];
+    return [[i, answersOf(await readClosely(ctx, page, asRead(got), got, set.unsureBelow, async () => (await readAll(ctx, [page]))[0] as ReadPage))] as const];
+  }));
+  const counted = new Map([...again, ...alone].flat());
   const seen = first.map((a, i) => counted.get(i) ?? a);
   // The number is on one half of a page photographed in two; the book tells it for the other.
   const pageOf = (i: number): number | undefined => read[i]?.printed ?? known.find((k) => k.on.includes(i))?.page;
@@ -481,6 +491,7 @@ function hereData(marked: readonly Marked[], unsolved: readonly KeyItem[], total
   const sheets = marked.map((m) => ({ page: m.printed, photo: m.n, items: m.items }));
   const unsure = placesLine(sheets.map((s) => ({ ...s, items: s.items.filter((i) => i.verdict === "unsure" && !lacking.has(labelKey(i))) })));
   const doubts = doubtsLine(sheets);
+  const slips = slipsLine(sheets);
   const lacks = lacksLine(unsolved);
   const books = [...new Set(marked.flatMap((m) => (m.key.own || m.key.page === undefined ? [] : [m.key.page])))];
   const printed = [...new Set(marked.flatMap((m) => m.key.printed ?? []))];
@@ -502,6 +513,8 @@ function hereData(marked: readonly Marked[], unsolved: readonly KeyItem[], total
     keyPages: books.join(", "),
     hasDoubts: doubts.vi !== "",
     doubts,
+    hasSlips: slips.vi !== "",
+    slips,
     hasUnsure: unsure.vi !== "",
     unsure,
     hasLacks: lacks.vi !== "",

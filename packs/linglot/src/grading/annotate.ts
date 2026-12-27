@@ -16,7 +16,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Box, Graded } from "../domain/scoring.js";
+import { TICK, type Box, type Graded } from "../domain/scoring.js";
 
 /** The teacher's red pen. */
 export const MARK_RED = "#D81E1E";
@@ -203,7 +203,7 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
           const dy = Math.max(0, own.y - (y + h), y - (own.y + own.h));
           // On the same line it surely belongs to the answer; above it is where a teacher looks next.
           const level = Math.abs(y + h / 2 - (own.y + own.h / 2)) / size;
-          const cost = (dx + dy * 1.7) / size + (dx === 0 && dy === 0 ? 0.3 : 0) + level * 0.35 + (1 - scale) * 5 + (x + w < own.x ? 0.5 : 0) + (y > own.y + own.h ? 0.25 : 0);
+          const cost = (dx + dy * 1.7) / size + (dx === 0 && dy === 0 ? 0.3 : 0) + level * 0.9 + (1 - scale) * 5 + (x + w < own.x ? 0.5 : 0) + (y > own.y + own.h ? 0.25 : 0);
           if (cost >= least) continue;
           const pad = size * 0.06;
           if (ink(x, y + h * 0.06, x + w, y + h * 0.94) > 0.006) continue;
@@ -215,13 +215,43 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
     return best;
   };
 
+  /**
+   * Where a tick goes (`s`: its size): on the answer's own line, right behind what is written there, or right before it (a letter circled in
+   * front of its sentence); with no room on either side over the end of the word, as a teacher does. Never on another line, beside a heading
+   * or further along the print: there it is another answer's.
+   */
+  const beside = (own: Rect, s: number): Rect => {
+    // The place read for an answer often ends inside its last letters.
+    const gap = size * 0.3;
+    const empty = (x: number): boolean => ink(x, own.y + own.h * 0.15, x + gap, own.y + own.h * 0.8) <= 0.02;
+    let end = own.x + own.w;
+    for (let x = end; x <= end + size * 0.9; x += gap / 3) if (empty(x)) { end = x; break; }
+    // What is rightly left empty has a place too, and the tick goes into it.
+    const near = taken.filter((t) => t.y < own.y + own.h * 2 && t.y + t.h > own.y - s && (own.w > 0 || t.x !== own.x || t.y !== own.y));
+    let best: Rect | undefined;
+    let least = Infinity;
+    const [air, step] = [size * 0.15, Math.max(1, size * 0.1)];
+    for (const w of [s, s * 0.8]) {
+      const spots = [...Array(12).keys()].flatMap((n) => [{ x: end + air + n * step, off: n * step }, { x: own.x - air - n * step - w, off: n * step + size * 0.5 }]);
+      for (let y = own.y + own.h * 0.35 - w; y <= own.y + own.h * 0.9 - w * 0.5; y += Math.max(1, size * 0.08)) {
+        for (const { x, off } of spots) {
+          const cost = (off + Math.abs(y + w / 2 - (own.y + own.h * 0.4))) / size + (1 - w / s) * 2;
+          if (cost >= least || x < 0 || x + w > W || y < 0 || ink(x, y, x + w, y + w) > 0.006 || near.some((t) => x < t.x + t.w && x + w > t.x && y < t.y + t.h && y + w > t.y)) continue;
+          [best, least] = [{ x, y, w, h: w }, cost];
+        }
+      }
+    }
+    return best ?? { x: clamp(end - s * 0.4, 0, W - s), y: Math.max(0, own.y + own.h * 0.3 - s / 2), w: s, h: s };
+  };
+
   // Corrections are written first, the short ones on their own lines before the long ones; ticks fit in anywhere.
   const turnOf = (it: Graded): number => (it.verdict !== "wrong" ? 2 : measure(xmlSafe(it.key ?? "").trim(), size) > W * 0.25 ? 1 : 0);
   const order = o.items.map((it, n) => ({ it, n })).sort((a, b) => turnOf(a.it) - turnOf(b.it) || a.n - b.n);
   for (const { it } of order) {
     // Nothing beside what does not count: the line to the teachers names it.
     if (it.verdict === "excluded" || it.verdict === "unsure") continue;
-    const key = it.verdict === "wrong" ? xmlSafe(it.key ?? "").trim() : "";
+    // A sentence that was right as it is printed, and was changed: a ✓ behind what is crossed out would be read as praise.
+    const key = it.key === TICK && /\p{L}{2}/u.test(it.answer) ? "no mistake" : it.verdict === "wrong" ? xmlSafe(it.key ?? "").trim() : "";
     if (it.box === undefined) {
       // A wrong item with no place is listed under the comment.
       if (it.verdict === "wrong") unplaced.push(unplacedLabel(it, key));
@@ -231,9 +261,7 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
     const j = wobble(`${it.exercise}/${it.item}/${it.answer}`);
     const px = size * (1 + 0.04 * j());
     if (it.verdict === "right") {
-      const s = px * 0.8;
-      // With no room beside it a tick goes over the end of the word, as one does.
-      const r = place(own, s, s, 0.6, size * 0.9) ?? { x: clamp(own.x + own.w - s * 0.4, 0, W - s), y: own.y + own.h * 0.3 - s / 2, w: s, h: s, scale: 1, far: 0 };
+      const r = beside(it.answer.trim() === "" ? { ...own, w: 0 } : own, px * 0.8);
       taken.push(r);
       const [x, y, k] = [r.x, r.y + r.h, r.w];
       parts.push(stroke(`M ${r1(x)} ${r1(y - k * 0.42 + j())} Q ${r1(x + k * 0.2)} ${r1(y - k * 0.25)} ${r1(x + k * 0.32)} ${r1(y - k * 0.04)} Q ${r1(x + k * 0.5)} ${r1(y - k * 0.6)} ${r1(x + k * (0.95 + 0.06 * j()))} ${r1(y - k * 0.98)}`));
@@ -247,7 +275,7 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
     }
     if (key === "") {
       // No key to show: a cross.
-      const r = place(own, px * 0.6, px * 0.6, 0.6, size * 1.5) ?? { x: clamp(own.x + own.w, 0, W - px * 0.6), y: own.y, w: px * 0.6, h: px * 0.6, scale: 1, far: 0 };
+      const r = beside(own, px * 0.6);
       taken.push(r);
       parts.push(stroke(`M ${r1(r.x)} ${r1(r.y)} L ${r1(r.x + r.w)} ${r1(r.y + r.h)} M ${r1(r.x + r.w)} ${r1(r.y + r.h * 0.05)} L ${r1(r.x)} ${r1(r.y + r.h * 0.95)}`));
       continue;

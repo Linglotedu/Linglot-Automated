@@ -10,9 +10,10 @@ import type { GradedPage, Grading } from "../../src/domain/gradings.js";
 import { annotate, type Corners } from "../../src/grading/annotate.js";
 import { placeAnswers } from "../../src/grading/answers-alone.js";
 import { countsOn } from "../../src/grading/one-page.js";
+import { placeTyped } from "../../src/grading/typed.js";
 import { distinctExercises, exercisesBegun, formatScore, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import { isToldOnly, type Submission } from "../../src/domain/submissions.js";
-import { isPage, PAGE_CALL, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
+import { isPage, linesOf, PAGE_CALL, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
@@ -131,14 +132,40 @@ export function answersOf(p: AnswersPage): ExtractedAnswer[] {
   );
 }
 
+const box2d = (b: Box): number[] => [b.y, b.x, b.y + b.h, b.x + b.w].map((v) => v * 1000);
+
+/** The answers of a page he drew from a typed file, with their places and letters as the file has them. Undefined for every other page. */
+export async function asTyped<T extends Pick<AnswersPage, "exercises">>(page: Page, got: T): Promise<T | undefined> {
+  const lines = await linesOf(page);
+  const found = lines === undefined ? undefined : placeTyped(lines, got.exercises.flatMap((e) => e.items.map((i) => ({ item: i.item, answer: i.answer, box: boxOf(i) }))), page);
+  if (found === undefined) return undefined;
+  const next = found.values();
+  return {
+    ...got,
+    exercises: got.exercises.map((e) => ({
+      ...e,
+      items: e.items.map((i) => {
+        const at = next.next().value;
+        return at === undefined ? i : { ...i, ...(at.answer === undefined ? {} : { answer: at.answer, confidence: 1, other: undefined }), box_2d: box2d(at.box) };
+      }),
+    })),
+  };
+}
+
+/** The questions of a page without a key, as they were read: all it takes to look at each exercise from close up. */
+export const asRead = (got: Pick<AnswersPage, "exercises">): Pick<AnswerKey, "items"> => ({
+  items: got.exercises.flatMap((e) => e.items.map((i) => ({ exercise: e.exercise.trim(), item: i.item.trim(), answers: [] }))),
+});
+
 /**
  * The whole page at once: which one it is, where each answer stands and what it seems to say. `printed`: the picture of that page in the
  * centre's book. Beside it a photo of half a page is read right: without the exercise's number, its questions were taken for another one's.
  */
-export function readWhole(ai: Pick<Ctx["ai"], "extract">, path: string, system: string, printed?: string): Promise<AnswersPage> {
+export async function readWhole(ai: Pick<Ctx["ai"], "extract">, path: string, system: string, printed?: string): Promise<AnswersPage> {
   const beside = printed !== undefined && existsSync(printed) ? [printed] : [];
   const input = { images: [path, ...beside], system: beside.length === 0 ? system : `${system}\nẢnh 2: trang đó in trong sách, chưa ai làm / picture 2: that page as the book prints it.` };
-  return ai.extract(answersPageSchema, input, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, effort: "low", ...PAGE_CALL });
+  const got = await ai.extract(answersPageSchema, input, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, effort: "low", ...PAGE_CALL });
+  return { ...got, exercises: distinctExercises(got.exercises) };
 }
 
 /** That reading with what the closer look at each exercise says instead (`look-again.ts`), the place on the page too. */
@@ -147,7 +174,7 @@ function withCloser(got: AnswersPage, seen: ReadonlyMap<string, SeenAgain>): Ans
     const s = seen.get(labelKey({ exercise, item: i.item }));
     if (s === undefined) return i;
     const { box, ...says } = s;
-    return { ...i, other: undefined, ...says, ...(box === undefined ? {} : { box_2d: [box.y, box.x, box.y + box.h, box.x + box.w].map((v) => v * 1000) }) };
+    return { ...i, other: undefined, ...says, ...(box === undefined ? {} : { box_2d: box2d(box) }) };
   };
   return { ...got, exercises: got.exercises.map((e) => ({ ...e, items: e.items.map((i) => item(e.exercise, i)) })) };
 }
@@ -461,13 +488,17 @@ async function openOne(ctx: Ctx, att: AttachmentRef, index: number, set: Grading
     return [{ result: { error, from: { mediaPath: "" } }, file: att.kind === "file" }];
   }
   const isFile = file.mime === "application/pdf" || att.kind === "file";
-  const got = await pagesOf([{ path: file.path, mime: file.mime }], { outDir: join(dirname(file.path), PAGES_DIR), maxPdfPages: set.maxPdfPages });
+  const got = await pagesOf([{ path: file.path, mime: file.mime }], { outDir: join(dirname(file.path), PAGES_DIR), maxPdfPages: set.maxPdfPages, keepLines: true });
   return got.map((r) => ({ result: isPage(r) ? r : { ...r, error: { ...r.error, index } }, file: isFile }));
 }
 
-/** Opens the photos of a work once more that gave no page when it came: a teacher who has it marked again means those as well. */
-export async function openRefused(ctx: Ctx, sub: Submission): Promise<void> {
+/**
+ * Opens what came with a work once more, for a teacher who has it marked again: a photo that gave no page then, and a typed file, whose
+ * pages are drawn anew in their places (one drawn before 28/12/2026 has no lines beside it).
+ */
+export async function openAgain(ctx: Ctx, sub: Submission): Promise<void> {
   const atts = attachmentsOf(ctx, sub.id);
+  for (const [i, att] of atts.entries()) if (att.kind === "file") await openOne(ctx, att, i + 1, settingsOf(ctx, sub.classId));
   for (const r of pageRows(ctx, sub.id)) {
     if (r.error_json === null) continue;
     const { index } = JSON.parse(r.error_json) as FailedPage;
@@ -588,7 +619,7 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
     if (page.path !== sent.path) ctx.db.prepare("UPDATE f_grading_pages SET path = ?, width = ?, height = ? WHERE submission_id = ? AND idx = ?").run(page.path, page.width, page.height, row.submission_id, row.idx);
     const is = found !== undefined ? (offered[0] ?? null) : got.page != null && options.includes(got.page) ? got.page : null;
     const key = is === null ? undefined : keyOf(ctx, bookId, is);
-    const read = key === undefined ? got : await readClosely(ctx, page, key, got, unsureBelow, () => look(page.path));
+    const read = (await asTyped(page, got)) ?? (await readClosely(ctx, page, key ?? asRead(got), got, unsureBelow, () => look(page.path)));
     keep(found === undefined ? read : { ...read, page: is, printed: found }, is);
     return "ok";
   } catch (err) {
@@ -1081,7 +1112,7 @@ export async function sweepPages(ctx: Ctx): Promise<number> {
     } catch {
       continue; // nothing drawn there yet
     }
-    for (const name of names.filter((n) => /\.(?:png|jpg)$/u.test(n))) {
+    for (const name of names.filter((n) => /\.(?:png|jpg|lines\.json)$/u.test(n))) {
       const file = join(dir, basename(name));
       try {
         if ((await stat(file)).mtime.toISOString() < before) {

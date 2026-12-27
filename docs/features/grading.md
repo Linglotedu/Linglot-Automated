@@ -8,7 +8,7 @@ Quy định: BS-1 (Workbook); BS-2; BS-7; Điều 11.3, 14.3.
 ## Khi nào chạy
 
 - 30 phút sau việc cuối (ảnh, đáp án, câu em trả lời): gửi nhóm giáo viên, ghi điểm. Mỗi em một tin; lời nhờ chuyển bài chỉ có ở tin đầu trong 12 giờ.
-- Sau 2 giờ chưa thấy thầy cô gửi vào nhóm riêng: nhắc một lần (22:30–07:00 không nhắc và không tính giờ).
+- Sau 2 giờ chưa thấy thầy cô gửi vào nhóm riêng: nhắc một lần (22:30–07:00 không nhắc và không tính giờ), cách tin gần nhất vào nhóm ít nhất 1 giờ (BS-8).
 
 ## Lệnh
 
@@ -29,8 +29,8 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 
 **Chấm thế nào**
 
-- AI chỉ đọc chữ, máy tính điểm thang 10. Ảnh nhỏ được phóng to trước khi đọc và ghi bút đỏ. Bài nào em có làm cũng được cắt riêng, phóng to đọc lần hai; bút đỏ gạch theo chỗ thấy trên ảnh phóng to, đáp án của câu bỏ trống viết lên đúng dòng kẻ (dài quá thì ra chỗ trống gần đó, kèm số câu). Không câu nào nằm đúng chỗ đã đọc thì đọc lại trang một lần; vẫn vậy thì câu sai ghi thành danh sách dưới trang. Chữ đã gạch bỏ không tính. Trang không đọc được thì đọc lại một lần; vẫn không được thì câu nào chưa thấy ở đâu là chưa tính, còn lại xem [ảnh mờ](submissions.md#lưu-ý).
-- Câu nào Vinh cũng tự quyết đúng hay sai và tính điểm; câu chưa chắc nêu trong tin cho thầy cô (“bài 2 câu 3 (tạm tính đúng)”), không ghi dấu gì trong ảnh. Câu lần đầu đọc rõ là sai mà phóng to lại thành đúng, hay hai câu đổi số cho nhau giữa hai lần đọc (số in mờ), cũng là chưa chắc: tạm tính đúng. Chỉ không tính câu ảnh thiếu đề (như bài nghe) và câu Vinh không giải được.
+- AI chỉ đọc chữ, máy tính điểm thang 10. Ảnh nhỏ được phóng to trước khi đọc và ghi bút đỏ. Bài nào em có làm cũng được cắt riêng, phóng to đọc lần hai, kể cả bài trên giấy riêng hay sách khác; bút đỏ ghi theo chỗ thấy trên ảnh phóng to: dấu ✓ sát ngay câu trả lời, trên cùng dòng; đáp án của câu bỏ trống viết lên đúng dòng kẻ (dài quá thì ra chỗ trống gần đó, kèm số câu). Bài gõ trong file (Word…) thì chữ gì ở đâu lấy thẳng từ file, AI chỉ nói câu nào là câu nào. Không câu nào nằm đúng chỗ đã đọc thì đọc lại trang một lần; vẫn vậy thì câu sai ghi thành danh sách dưới trang. Chữ đã gạch bỏ không tính. Trang không đọc được thì đọc lại một lần; vẫn không được thì câu nào chưa thấy ở đâu là chưa tính, còn lại xem [ảnh mờ](submissions.md#lưu-ý).
+- Câu nào Vinh cũng tự quyết đúng hay sai và tính điểm; câu chưa chắc nêu trong tin cho thầy cô (“bài 2 câu 3 (tạm tính đúng)”), không ghi dấu gì trong ảnh. Câu lần đầu đọc rõ là sai mà phóng to lại thành đúng, hay hai câu đổi số cho nhau giữa hai lần đọc (số in mờ), cũng là chưa chắc: tạm tính đúng. Chỉ không tính câu ảnh thiếu đề (như bài nghe) và câu Vinh không giải được. Câu sai mà giống đáp án câu khác cùng bài chưa đúng (từ ba chữ): Vinh báo có thể ghi lệch số, vẫn tính sai.
 - Một trang gửi thành hai ảnh vẫn là một trang, câu nào cũng chỉ tính một lần. Một ảnh chụp hai trang mở đôi thì chỉ đọc một lượt.
 - Điểm và tên viết trên tờ giấy, không viết ra mặt bàn. Vinh không viết nhận xét dưới bài: thầy cô tự viết, hoặc nhắn “nhận xét của Minh: …” để Vinh ghi vào.
 - Đáp án sửa thì chấm lại; bài thầy cô đã sửa tay hoặc đã chuyển giữ nguyên.

@@ -1,6 +1,7 @@
 import { isoWeekVn, type Bi, type IncomingEvent } from "@linglot/core";
+import { capital } from "../../src/common.js";
 import type { Grading } from "../../src/domain/gradings.js";
-import { normalizeLabel, type Graded } from "../../src/domain/scoring.js";
+import { normalizeAnswer, normalizeLabel, type Graded } from "../../src/domain/scoring.js";
 import type { Submission } from "../../src/domain/submissions.js";
 import type { Assignment } from "../../src/domain/weeks.js";
 import { namesWorkbook, workbookSetIn, type SetPage } from "../../src/grading/work-set.js";
@@ -117,13 +118,15 @@ export function itemsLine(items: readonly { exercise: string; item: string }[], 
 /** One sheet of a piece of work: its page in the book, or which photo it is while the page is not known. */
 type Sheet<T> = { page?: number | undefined; photo?: number; items: readonly T[] };
 
+const sheetName = (s: Sheet<unknown>): string => (s.page !== undefined ? `trang ${s.page} ` : s.photo !== undefined ? `ảnh ${s.photo} ` : "");
+const inEnglish = (name: string): string => name.replace("trang", "page").replace("ảnh", "photo");
+
 /** "trang 58 bài 2 câu 3, 5; trang 59 bài 1 câu 2": with the page when the work has more than one. */
 export function placesLine(sheets: readonly Sheet<{ exercise: string; item: string }>[]): Bi {
   const by = new Map<string, { exercise: string; item: string }[]>();
-  const at = (s: Sheet<unknown>): string => (s.page !== undefined ? `trang ${s.page} ` : s.photo !== undefined ? `ảnh ${s.photo} ` : "");
-  for (const s of sheets) by.set(at(s), [...(by.get(at(s)) ?? []), ...s.items]);
+  for (const s of sheets) by.set(sheetName(s), [...(by.get(sheetName(s)) ?? []), ...s.items]);
   const some = [...by].filter(([, items]) => items.length > 0).map(([where, items]) => ({ where: by.size > 1 ? where : "", line: itemsLine(items) }));
-  return { vi: some.map((x) => `${x.where}${x.line.vi}`).join("; "), en: some.map((x) => `${x.where.replace("trang", "page").replace("ảnh", "photo")}${x.line.en}`).join("; ") };
+  return { vi: some.map((x) => `${x.where}${x.line.vi}`).join("; "), en: some.map((x) => `${inEnglish(x.where)}${x.line.en}`).join("; ") };
 }
 
 /** The answers he decided without being sure, for the teachers and nobody else (BS-7), with what they count as; empty without one. */
@@ -134,4 +137,30 @@ export function doubtsLine(sheets: readonly Sheet<Graded>[]): Bi {
   };
   const all = [...as("right", { vi: "đúng", en: "right" }), ...as("wrong", { vi: "sai", en: "wrong" })];
   return { vi: all.map((x) => x.vi).join("; "), en: all.map((x) => x.en).join("; ") };
+}
+
+/** The words alone; of a mistake put right ("was I -> I was") what stands behind the arrow. */
+const wordsOf = (s: string): string => normalizeAnswer(s.split(/[-–—=]+>|→|⇒/u).at(-1) ?? s).replace(/[^\p{L}\p{N}']+/gu, " ").trim();
+/** The same words, or the one within the other: three at least, so that it is not by chance. */
+const alike = (a: string, b: string): boolean => [a, b].every((s) => s.split(" ").length >= 3) && (` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `));
+
+/**
+ * "Bài 4 câu 3 giống đáp án câu 4": a wrong answer that is the key of another question of its exercise, itself empty or wrong. It seems to
+ * stand under the wrong number. The mark stays; the teachers are told, at most three.
+ */
+export function slipsLine(sheets: readonly Sheet<Graded>[]): Bi {
+  const many = new Set(sheets.map(sheetName)).size > 1;
+  const found = sheets.flatMap((s) =>
+    s.items.flatMap((i): Bi[] => {
+      const answer = wordsOf(i.answer);
+      if (i.verdict !== "wrong" || alike(answer, wordsOf(i.key ?? ""))) return [];
+      const other = s.items.find((o) => o !== i && o.exercise === i.exercise && (o.verdict === "wrong" || o.verdict === "unsure") && alike(answer, wordsOf(o.key ?? "")));
+      if (other === undefined) return [];
+      const [at, where] = [many ? sheetName(s) : "", labelOf(i)];
+      return [{ vi: `${at}${where.vi} giống đáp án câu ${other.item}`, en: `${inEnglish(at)}${where.en} is like the key of item ${other.item}` }];
+    }),
+  );
+  const more = found.length - 3;
+  const join = (lang: "vi" | "en"): string => capital(found.slice(0, 3).map((x) => x[lang]).join("; "));
+  return { vi: `${join("vi")}${more > 0 ? ` (và ${more} câu nữa)` : ""}`, en: `${join("en")}${more > 0 ? ` (and ${more} more)` : ""}` };
 }

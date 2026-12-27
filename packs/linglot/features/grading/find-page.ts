@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Box } from "../../src/domain/scoring.js";
 import { whichPage } from "../../src/grading/which-page.js";
-import { cutOut, PAGE_CALL, type Page } from "../../src/media/pages.js";
+import { cutOut, isTyped, PAGE_CALL, type Page } from "../../src/media/pages.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
 import { standing } from "./upright.js";
 
@@ -64,14 +64,14 @@ export async function findPages(ctx: Ctx, photo: Page, bookId: string, likely: r
       { tier: "vision", feature: FEATURE_ID, prompt: FIND_PROMPT, effort: "low", ...PAGE_CALL },
     ),
   );
-  const seen = got.pages.slice(0, 2);
+  const seen = got.pages.slice(0, isTyped(sheet) ? 1 : 2);
   if (seen.length === 0) return [{ picture: sheet }];
   const parts = partsOf(seen.map((s) => boxOf(s.box_2d)));
   const out: FoundPage[] = [];
   for (const [i, s] of seen.entries()) {
     const part = parts[i];
-    // A page that fills its photo stays as it is.
-    const picture = part === undefined || part.w * part.h > 0.85 ? sheet : await cutOut(sheet, part, seen.length === 1 ? "page" : `page${i + 1}`);
+    // A page that fills its photo stays as it is, and so does one he drew himself.
+    const picture = part === undefined || part.w * part.h > 0.85 || isTyped(sheet) ? sheet : await cutOut(sheet, part, seen.length === 1 ? "page" : `page${i + 1}`);
     const { sure, maybe } = whichPage(s, book);
     const near = [...new Set([...likely.slice(0, COMPARED - 5), ...maybe, ...likely])].slice(0, COMPARED);
     const page = sure ?? (await sameAs(ctx, picture, book.filter((b) => near.includes(b.page))));

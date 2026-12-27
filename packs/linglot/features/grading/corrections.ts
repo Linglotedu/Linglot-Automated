@@ -4,7 +4,7 @@ import { levelOf } from "../../src/domain/classes.js";
 import type { GradedPage, Grading, ItemCorrection } from "../../src/domain/gradings.js";
 import { formatScore, normalizeLabel, scoreOf } from "../../src/domain/scoring.js";
 import { resolveName } from "../../src/matching.js";
-import { AFTER_MARKED, FEATURE_ID, marksOf, openRefused, photosGone, reopen, stillMarking, type Ctx } from "./engine.js";
+import { AFTER_MARKED, FEATURE_ID, marksOf, openAgain, photosGone, reopen, stillMarking, type Ctx } from "./engine.js";
 import { markedData, noteSent, sendMarked, takeBackUndelivered, toTeachers } from "./flow.js";
 import { learnFrom, solvedKeysOf } from "./solve.js";
 import { exerciseName, itemsAt, itemsLine, labelOf, nameOf, type Located } from "./work.js";
@@ -459,7 +459,7 @@ export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | 
     return { vi: `Dạ, bài ${name} vừa gửi {{me}} chấm xong rồi ạ, {{me}} vừa gửi vào nhóm giáo viên lớp ${g.classId}.`, en: `The work ${name} just handed in is marked; it is in the teachers' group of ${g.classId} now.` };
   }
   const sub = ctx.pack.submissions.get(g.submissionId);
-  if (sub) await openRefused(ctx, sub);
+  if (sub) await openAgain(ctx, sub);
   ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL, found_json = NULL WHERE submission_id = ?").run(g.submissionId);
   reopen(ctx, g.submissionId, { byTeacher: true });
   // Photos of this homework that came after it was marked are taken in now.
