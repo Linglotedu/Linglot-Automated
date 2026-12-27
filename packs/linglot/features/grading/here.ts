@@ -16,7 +16,7 @@ import type { QuestionPage } from "../../src/domain/library.js";
 import { recognizeGroup } from "../../src/recognition.js";
 import { isPage, isTyped, PAGE_CALL, pagesOf, samePage, type Page } from "../../src/media/pages.js";
 import { answersOf, answersPageSchema, asRead, asTyped, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, markedAlready, modeOf, readClosely, readWhole, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
-import { maySee, repliedTo } from "./corrections.js";
+import { mayAct, maySee, repliedTo } from "./corrections.js";
 import { handsIn, markedData, noteReturned, passedKey, takeBackUndelivered, toTeachers } from "./flow.js";
 import { judged, judgeNew } from "./judge.js";
 import { checkWrong } from "./check.js";
@@ -852,7 +852,7 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
     }
     if (refs.length === 0 && onFile !== undefined && r.kind === "person") return showMarked(ctx, r, onFile);
     // Homework for Monday's table: its pages and score go to the teachers. In front of the family, or with the questions shown here, it is a favour.
-    const homework = child !== undefined && r.kind === "person" && maySee(ctx, r.zaloId, child.classId) && !FAMILY_KINDS.has(place?.kind ?? "") && shown.length === 0 && modeOf(ctx, child.classId) === "auto";
+    const homework = child !== undefined && r.kind === "person" && mayAct(ctx, r.zaloId, child.classId) && !FAMILY_KINDS.has(place?.kind ?? "") && shown.length === 0 && modeOf(ctx, child.classId) === "auto";
     const left = homework ? unmarkedHomework(ctx, child, refs.map((x) => x.refId)) : [];
     if (left[0] !== undefined) {
       for (const s of left) want(ctx, s);

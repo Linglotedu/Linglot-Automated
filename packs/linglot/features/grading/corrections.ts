@@ -53,7 +53,7 @@ const coversClass = (ctx: Ctx, by: string, role: "bql" | "admin" | "gv" | "ta" |
   ctx.directory.hasRole(by, role, classId) || ctx.directory.rolesOf(by).some((r) => r.role === role && r.classId !== undefined && r.classId === levelOf(classId));
 
 /** The class's GV or TA, or the management (of every class, or of the class or its level). */
-function mayAct(ctx: Ctx, by: string, classId: string): boolean {
+export function mayAct(ctx: Ctx, by: string, classId: string): boolean {
   return (["admin", "bql", "gv", "ta"] as const).some((r) => coversClass(ctx, by, r, classId));
 }
 
