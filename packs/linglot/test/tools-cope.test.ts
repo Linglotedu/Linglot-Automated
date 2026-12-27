@@ -325,10 +325,12 @@ describe("reminders colleagues ask for", () => {
     t.channel.members.set("control", [{ id: BOSS, displayName: "Nguyễn Lan", isSelf: false }, { id: "lan-khac", displayName: "Nguyễn Lan", isSelf: false }, { id: TEACHER, displayName: "Gv - Phạm Hoa", isSelf: false }]);
     const here: Requester = { kind: "person", zaloId: BOSS, threadId: "control" };
     expect((await say(t, "notebook.remind", { text: "nhắc cô Lan gọi phụ huynh", at: "mai 8h sáng", whom: "cô Lan" }, here)).messageVi).toContain("nhắc {{you}}: gọi phụ huynh.");
+    // With nothing after the name there is nothing to take off.
+    expect((await say(t, "notebook.remind", { text: "nhắc cô Lan", at: "mai 9h sáng", whom: "cô Lan" }, here)).messageVi).toContain("nhắc {{you}}: nhắc cô Lan.");
     // Asked for by somebody else: it says by whom.
     t.bot.services.settings.setOverride("persona", `titles.${BOSS}`, "cô Lan", "test", "test");
     await say(t, "notebook.remind", { text: "Nhớ nhắc cô Hoa là nộp bảng điểm", at: "mai 8h sáng", whom: "cô Hoa" }, here);
-    expect(rows(t, "SELECT person_id, text FROM f_notebook_reminders ORDER BY id")).toEqual([{ person_id: BOSS, text: "gọi phụ huynh" }, { person_id: TEACHER, text: "nộp bảng điểm" }]);
+    expect(rows(t, "SELECT person_id, text FROM f_notebook_reminders ORDER BY id")).toEqual([{ person_id: BOSS, text: "gọi phụ huynh" }, { person_id: BOSS, text: "nhắc cô Lan" }, { person_id: TEACHER, text: "nộp bảng điểm" }]);
     await t.run(23 * 3_600_000);
     const said = t.channel.sent.filter((m) => m.threadId === "control").map((m) => m.text ?? "");
     expect(said.some((x) => /em nhắc: gọi phụ huynh\./u.test(x) && !x.includes("nhờ"))).toBe(true);
