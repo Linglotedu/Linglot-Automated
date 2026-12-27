@@ -184,6 +184,18 @@ describe("weekly-plan: a question that waits", () => {
     expect(open("plan-change:2027-01-05:gone", day(22))).toBe(true);
   });
 
+  it("weeks written from Sunday to Sunday all through the file are one line, not one question a week", async () => {
+    await start({
+      plan: [...block("KẾ HOẠCH TUẦN 11 LỚP B1.9 (13/12 - 20/12)", { 3: "HỌC BUỔI 11 lúc 20h" }), ...block("KẾ HOẠCH TUẦN 12 LỚP B1.9 (20/12 - 27/12)", { 3: "HỌC BUỔI 12 lúc 20h" })],
+      stats: [["Họ và tên", "Tuần 11 (13/12 - 20/12)", "", "Tuần 12 (20/12 - 27/12)"]],
+    });
+    await until(21, 12);
+    expect(said()).toEqual([
+      "Thầy cô ơi, em xem file lớp B1.9: ngày ghi ở mấy tuần bị lệch (“13/12 - 20/12”, “20/12 - 27/12”; bên bảng thống kê “13/12 - 20/12”, “20/12 - 27/12”). Em vẫn tính mỗi tuần từ Thứ 2 đến Chủ nhật ạ.",
+    ]);
+    expect(lessons()[0]).toBe("2026-12-22-2000 12");
+  });
+
   it("a mistake in the statistics tab that is put right within minutes is not asked about", async () => {
     const stats = (span: string): string[][] => [["Họ và tên", `Tuần 11 (${span})`]];
     await start({ stats: stats("13/12 - 20/12") });
@@ -228,7 +240,7 @@ describe("weekly-plan: days off written in the file", () => {
     await until(34, 9);
     expect(sheets.writes).toEqual([]);
     expect(said()).toEqual([]);
-    await t.run(22.9 * 3_600_000);
+    await t.clock.leap(22.9 * 3_600_000);
     await until(35, 8, 15);
     expect(said()).toEqual([expect.stringContaining("em lên kế hoạch tuần 04/01 - 10/01 cho lớp B1.9 rồi ạ")]);
     expect(tab(OWN).slice(-7).map((r) => r[1])).toEqual(["Nộp Shadowing", "HỌC BUỔI 14 lúc 20h\nNhận BT Workbook 14 + Nộp vở ghi", "", "Nạp BT wb", "Nộp TAK12", "", ""]);
@@ -343,11 +355,12 @@ describe("weekly-plan: the new week on Sunday", () => {
     edit("Thứ 5", "");
     await until(21, 9, 30);
     expect(drafts()).toHaveLength(1);
+    await t.clock.leap(47 * 3_600_000);
     await until(23, 9);
     t.bot.services.modes.set("weekly-plan", "auto", { kind: "admin-page" }, "test");
     await until(23, 9, 5);
     expect(said()).toEqual([expect.stringMatching(/file lớp B1\.9: Thứ 5 \(24\/12\) đang để trống/u)]);
-  }, 60_000);
+  });
 
   it("says nothing false while Google is down, and copies once it answers", async () => {
     await start({ at: vnDate(2026, 12, 27, 7, 55) });

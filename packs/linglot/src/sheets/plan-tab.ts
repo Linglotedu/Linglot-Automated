@@ -467,6 +467,25 @@ export function statsHeaderProblems(rows: string[][], plan: PlanWeek[], today: s
   return problems;
 }
 
+/**
+ * The words for these, a line each. The dates of several weeks written wrong are one line, and no question: it is somebody's
+ * way of writing them, and the real days count anyway.
+ */
+export function inFewLines(problems: readonly { key: string; text: Bi }[]): Bi[] {
+  const dates = problems.filter((p) => /^(?:plan|stats)-dates:/u.test(p.key));
+  if (new Set(dates.map((p) => p.key.split(":")[1])).size < 2) return problems.map((p) => p.text);
+  const of = (tab: string): string => dates.filter((p) => p.key.startsWith(tab)).map((p) => `“${p.key.split(":").slice(2).join(":")}”`).join(", ");
+  const [plan, stats] = [of("plan-"), of("stats-")];
+  const all = (inStats: string): string => [plan, stats === "" ? "" : `${inStats} ${stats}`].filter((x) => x !== "").join("; ");
+  return [
+    {
+      vi: `ngày ghi ở mấy tuần bị lệch (${all("bên bảng thống kê")}). Em vẫn tính mỗi tuần từ Thứ 2 đến Chủ nhật ạ.`,
+      en: `the dates of several weeks are off (${all("in the statistics tab")}). I still count each week from Monday to Sunday.`,
+    },
+    ...problems.filter((p) => !dates.includes(p)).map((p) => p.text),
+  ];
+}
+
 // --- next week's block --------------------------------------------------------------------------------------------------------------
 
 export type NextWeekOptions = {

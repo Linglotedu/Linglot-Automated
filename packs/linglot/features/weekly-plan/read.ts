@@ -3,7 +3,7 @@ import { msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { correctPlan } from "../../src/plan-file.js";
-import { parsePlanTab, statsHeaderProblems, type PlanWeek } from "../../src/sheets/plan-tab.js";
+import { inFewLines, parsePlanTab, statsHeaderProblems, type PlanWeek } from "../../src/sheets/plan-tab.js";
 import { tellTeachers } from "../../src/teachers.js";
 import { calledOff, copyNextWeek, copyWindow, render } from "./copy.js";
 import { atTime, copyKey, FEATURE_ID, ledgerOf, modeOf, PLAN_TAB, settingsOf, thisMonday, type Ctx } from "./engine.js";
@@ -159,12 +159,13 @@ function ask(ctx: Ctx, cls: ClassRecord, read: Seen | undefined): void {
   if (read === undefined || read.failures > 0) return;
   // A change was seen by two readings, or posted, before it was noted (`follow`).
   const open = ctx.pack.sheetProblems.unsaid(cls.id).filter((p) => (p.notedAt.getTime() < read.at || p.key.startsWith("plan-change:")) && !isPast(p.key, today));
-  const first = open[0];
+  const lines = inFewLines(open);
+  const first = lines[0];
   if (!first || ctx.pack.classes.offOn(cls.id)) return;
   const set = settingsOf(ctx, cls.id);
   if (now.getTime() < atTime(today, set.askFrom).getTime() || now.getTime() >= atTime(today, set.askUntil).getTime()) return;
-  const many = open.length > 1;
-  const text = render(ctx, cls, "plan-questions", { one: many ? "" : first.text, many, list: open.map((p) => ({ text: p.text })) });
+  const many = lines.length > 1;
+  const text = render(ctx, cls, "plan-questions", { one: many ? "" : first, many, list: lines.map((l) => ({ text: l })) });
   const told = tellTeachers(ctx, { key: `${FEATURE_ID}:ask:${cls.id}:${hashOf(open.map((p) => p.key))}`, classId: cls.id, text, orOperations: true });
   // In trial mode it was only drafted: it is still to be said once the feature really runs.
   if ((!told.ok || !told.send.dropped) && modeOf(ctx, cls.id) !== "shadow") ctx.pack.sheetProblems.said(cls.id, open.map((p) => p.key));

@@ -22,7 +22,7 @@ Quy định: BS-1 §11, §14.
 - Tuần nghỉ cả thì không chép; chủ nhật lớp nghỉ thì chép vào ngày đầu học lại. Tuần có lễ mà chưa ai báo nghỉ thì hỏi lớp có nghỉ không; đã đăng rồi thì không mời đăng.
 - Ngày đã báo nghỉ thì ô ngày đó ghi nghỉ, và không dùng mất số buổi.
 - Không được ghi vào tab KẾ HOẠCH thì chép vào tab riêng đó.
-- Câu hỏi về file gộp một tin, mỗi điều một lần, chỉ khi lần đọc sau vẫn thấy vậy, không gửi từ 22:30 đến 07:00.
+- Câu hỏi về file gộp một tin, mỗi điều một lần, chỉ khi lần đọc sau vẫn thấy vậy, không gửi từ 22:30 đến 07:00. Ngày ghi lệch ở nhiều tuần thì nói chung một câu, không hỏi từng tuần.
 - Không mở được file 6 lần liền thì báo ban quản lý và theo kế hoạch đọc lần trước.
 - Lớp đổi sang file khác: bài tập giữ nguyên đến khi đọc được file mới. Tuần có trong cả hai file thì bài đã nộp và điểm vẫn ở đúng bài tập đó.
 - Ở "nháp": việc ghi file và tin nhắn chỉ là bản nháp.
