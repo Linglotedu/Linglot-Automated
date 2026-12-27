@@ -26,7 +26,7 @@ const WEEK: { nameVi: string; day: Day; at: string; to: string[]; words: RegExp 
   { nameVi: "Thứ 6 20h30: thống kê tạm thời (nhóm chính)", day: "Fri", at: "20:30", to: [MAIN], words: /tạm thời/u },
   { nameVi: "Thứ 7 8h: tin chung hoàn thành bài trong tuần (nhóm riêng)", day: "Sat", at: "08:00", to: PRIVATE, words: /hoàn thành toàn bộ bài tập trong tuần/u },
   { nameVi: "Thứ 7 21h30: nhắc giáo viên chấm bài (nhóm giáo viên)", day: "Sat", at: "21:30", to: [TEACHERS], words: /chưa chấm/u },
-  { nameVi: "Chủ nhật 9h: nêu tên bài còn thiếu (nhóm riêng)", day: "Sun", at: "09:00", to: PRIVATE, words: /Hạn 20h tối nay/u },
+  { nameVi: "Chủ nhật 9h: nêu tên bài còn thiếu (nhóm riêng)", day: "Sun", at: "09:00", to: PRIVATE, words: /Hạn chấm bài 20h tối nay/u },
   { nameVi: "Chủ nhật 8h: kế hoạch tuần mới, mời giáo viên xem (nhóm giáo viên)", day: "Sun", at: "08:00", to: [TEACHERS], words: /lên kế hoạch tuần/u },
   { nameVi: "Chủ nhật 20h: chốt số liệu, nhắc cô Hiền lấy K12 (nhóm vận hành)", day: "Sun", at: "20:00", to: [CONTROL], words: /đến giờ lấy kết quả K12 của tuần/u },
   { nameVi: "Thứ 3, buổi 20h: 30 phút trước, nhắc lịch học (nhóm chính)", day: "Tue", at: "19:30", to: [MAIN], words: /^Các em nhớ lịch học hôm nay nhé!$/u },

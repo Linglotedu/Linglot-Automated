@@ -286,3 +286,7 @@ Quá 3 giờ chưa ai trả lời thì Vinh nhắc giáo viên chính của lớ
 **BS-5. Ngày nghỉ** (thêm ngày 27/12/2026, theo yêu cầu của cô Hà)
 
 Các dịp lễ, Tết trung tâm nghỉ thì những ngày đó Vinh không nhắc: không nhắc bài học viên, không giục giáo viên.
+
+**BS-6. Lời nhắc sáng Chủ nhật** (thêm ngày 27/12/2026, theo yêu cầu của cô Hà)
+
+Thay cho lời trong BS-4: "Em khẩn trương hoàn thành các BT đang thiếu: … Hạn chấm bài 20h tối nay, sau giờ này GV không chấm nữa, mong em nạp đúng hạn để được chấm!"

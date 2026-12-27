@@ -2,7 +2,7 @@
 
 Vinh nhắc trong nhóm riêng của từng bạn đúng những bài còn thiếu theo kế hoạch tuần; nộp rồi thì thôi. Không đăng gì ở nhóm chính.
 
-Quy định: BS-1 §6, §7, §9, §13, §14; BS-2; BS-4; BS-5; Điều 11.2, 14.2.
+Quy định: BS-1 §6, §7, §9, §13, §14; BS-2; BS-4 đến BS-6; Điều 11.2, 14.2.
 
 ## Khi nào chạy
 

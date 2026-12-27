@@ -14,7 +14,7 @@ const store = (w: PilotWorld) => ({ db: w.t.bot.services.db, clock: w.t.clock, e
 const hand = (w: PilotWorld, who: PilotStudent, msgId: string, text: string): Promise<void> =>
   w.t.say(who.threadId, who.parentZaloId, text, { msgId, attachments: [{ kind: "photo", refId: msgId, url: `https://photo.example.test/${msgId}.jpg` }] });
 /** What a private group heard about homework (other tasks write there too). */
-const heard = (w: PilotWorld, who: PilotStudent, since: Date): string[] => w.sentTo(who.threadId, since).filter((x) => /còn thiếu|nộp|chưa thấy|làm xong chưa|bài tập trong tuần/u.test(x));
+const heard = (w: PilotWorld, who: PilotStudent, since: Date): string[] => w.sentTo(who.threadId, since).filter((x) => /còn thiếu|đang thiếu|nộp|chưa thấy|làm xong chưa|bài tập trong tuần/u.test(x));
 const at = (day: number, h: number, m: number): Date => vnDate(2026, 12, day, h, m);
 /** Vinh's own messages about homework: one per child and time, so a window with two is a failure. */
 const only = (texts: string[], ...words: string[]): boolean => texts.length === 1 && words.every((x) => (texts[0] ?? "").includes(x));

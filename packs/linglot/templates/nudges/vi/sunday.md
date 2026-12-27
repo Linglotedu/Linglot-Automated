@@ -1,1 +1,1 @@
-{{name}} ơi, {{#if seen}}em còn thiếu các bài sau: {{missing}}. {{/if}}{{#if unseen}}bài tuần này có {{missing}}. Em còn bài nào chưa nạp thì gửi vào nhóm này. {{/if}}Hạn {{closes}} tối nay, không nạp thì {{me}} không thể chấm được nhé!
+{{name}} ơi, {{#if seen}}em khẩn trương hoàn thành các BT đang thiếu: {{missing}}. {{/if}}{{#if unseen}}bài tuần này có {{missing}}. Em còn bài nào chưa nạp thì khẩn trương hoàn thành nhé. {{/if}}Hạn chấm bài {{closes}} tối nay, sau giờ này GV không chấm nữa, mong em nạp đúng hạn để được chấm!
