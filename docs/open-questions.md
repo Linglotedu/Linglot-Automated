@@ -29,10 +29,8 @@ the dashboard or into Tri's private notes.
 
 | Decision | Until then |
 |---|---|
-| When the main-group posts go out by themselves (`reminders`, `friday-progress`, `weekly-stats`) | Drafts |
 | Which class starts next | Only the classes he was started for |
 | Which [improvements](improvements.md) to build next, and in what order | Nothing changes |
 | An AI key with its own small limit in GitHub, to [try real conversations before a release](improvements.md#real-conversations-decide-what-is-installed) | A person tries them |
 | An outside [alarm](improvements.md#an-alarm-from-outside): Cloudflare's e-mail alert and a Healthchecks account | Nobody is told when the server stops |
-| `monthly-report` | Drafts |
 | cô Hà in the GitHub organisation | Not added |
