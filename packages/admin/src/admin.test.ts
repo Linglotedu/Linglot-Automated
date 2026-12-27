@@ -546,6 +546,22 @@ describe("pages", () => {
     expect(new AuditLog(tb.bot.services.db).list({ action: "settings.change" }).map((r) => [r.actor, r.args])).toEqual([["cli", { scope: "archive", path: "familyText", old: true, new: null }]]);
   });
 
+  it("lets Tri's command line set any setting through the API, for one class too: a text as typed, anything else as JSON, checked by its schema", async () => {
+    const call = (body: object): Promise<Res> => send(srv, { method: "POST", path: "/api/settings/set", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const s = tb.bot.services.settings;
+    expect((await send(srv, { method: "POST", path: "/api/settings/set", headers: { cookie }, body: "{}" })).status).toBe(401);
+    expect((await call({ scope: "persona", path: "name" })).status).toBe(400);
+    const name = s.effective<{ name: string }>("persona").name;
+    expect(JSON.parse((await call({ scope: "persona", path: "name", text: "Mai" })).body)).toEqual({ ok: true, old: name, value: "Mai" });
+    expect(JSON.parse((await call({ scope: "outbox", path: "globalPerDay", classId: "B1.7", text: "900" })).body)).toEqual({ ok: true, old: s.effective<{ globalPerDay: number }>("outbox").globalPerDay, value: 900 });
+    for (const bad of [{ scope: "outbox", path: "globalPerDay", text: "nhiều" }, { scope: "outbox", path: "nope", text: "1" }, { scope: "nope", path: "x", text: "1" }]) {
+      const r = await call(bad);
+      expect([r.status, typeof (JSON.parse(r.body) as { error: unknown }).error]).toEqual([422, "string"]);
+    }
+    expect(s.overrides().map((o) => [o.path, o.classId, o.value, o.setBy])).toEqual([["globalPerDay", "B1.7", 900, "cli"], ["name", "", "Mai", "cli"]]);
+    expect(new AuditLog(tb.bot.services.db).list({ action: "settings.change" }).map((r) => [r.actor, (r.args as { path: string }).path])).toEqual(expect.arrayContaining([["cli", "name"], ["cli", "globalPerDay"]]));
+  });
+
   it("shows the QR as a data URL while sign-in is needed, and says so when connected", async () => {
     expect((await get("/zalo")).body).toContain("Đã đăng nhập");
     await srv.close();

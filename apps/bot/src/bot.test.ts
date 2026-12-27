@@ -745,6 +745,19 @@ describe("command line", () => {
     expect(api.resets).toEqual([{ scope: "outbox", path: "globalPerDay", classId: "B1.7" }]);
   });
 
+  it("settings set passes the value as typed to the running bot, for one class too; without a bot, or with a value it does not take, nothing is changed", async () => {
+    await (await makeBot()).stop();
+    expect(await runCli(["settings", "set", "teacher-watch.asked"], env())).toBe(64);
+    expect(await runCli(["settings", "set", "teacher-watch.asked", "1234567890123456789", "--class", "B1.7"], env())).toBe(1);
+    expect(err.join("\n")).toContain("Bot không chạy nên chưa đổi được cài đặt");
+    const api = new FakeAdminClient(undefined, undefined, { state: "ok", old: "", value: "1234567890123456789" });
+    expect(await runCli(["settings", "set", "teacher-watch.asked", "1234567890123456789", "--class", "B1.7"], env({ adminClient: () => api }))).toBe(0);
+    expect(api.sets).toEqual([{ scope: "teacher-watch", path: "asked", classId: "B1.7", text: "1234567890123456789" }]);
+    expect(out.join("\n")).toContain('Đã đặt teacher-watch.asked (lớp B1.7): "1234567890123456789" (trước đó: "").');
+    expect(await runCli(["settings", "set", "ai.dailyUsd", "x"], env({ adminClient: () => new FakeAdminClient(undefined, undefined, { state: "invalid", error: "Giá trị không hợp lệ" }) }))).toBe(1);
+    expect(err.at(-1)).toBe("Giá trị không hợp lệ");
+  });
+
   it("settings reset refuses while another bot holds the lock (3), on a moved folder (2), and says so for a moved page's 503", async () => {
     const bot = await makeBot();
     bot.services.settings.setOverride("archive", "familyText", true, "tri", "đã báo phụ huynh");

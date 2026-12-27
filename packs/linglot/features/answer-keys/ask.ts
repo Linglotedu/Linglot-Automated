@@ -114,7 +114,7 @@ export function askMissing(ctx: Ctx): void {
     const told = tellTeachers(ctx, {
       key,
       classId,
-      text: ctx.templates.both("ask", { ...addressOf(ctx, ctx.pack.people.gvOf(classId)), classId, hasPages: pages !== "", pages, hasUnit: units.size === 1, unit: [...units][0] ?? "", askBook: s.book }),
+      text: ctx.templates.both("ask", { ...addressOf(ctx, ctx.pack.people.askedOf(classId)), classId, hasPages: pages !== "", pages, hasUnit: units.size === 1, unit: [...units][0] ?? "", askBook: s.book }),
       task: {
         text: {
           vi: both([`gửi đáp án Workbook trang ${pages} lớp ${classId}`], [`nhắn tên sách Workbook lớp ${classId} đang dùng`]).join(" và "),

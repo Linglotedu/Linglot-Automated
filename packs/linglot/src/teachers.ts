@@ -11,8 +11,9 @@ export type TellTeachers = {
   classId: string;
   text: Bi;
   /**
-   * Whom the message asks: tagged with a real Zalo mention in the group. Default: the class's main teacher. A Zalo id names
-   * another person ("ta": the assistant); false tags nobody (a message to the whole group).
+   * Whom the message asks: tagged with a real Zalo mention in the group. Default ("gv"): the class's main teacher, or whoever is
+   * named in their place (`People.askedOf`). A Zalo id names another person ("ta": the assistant); false tags nobody (a message to
+   * the whole group).
    */
   tag?: false | "gv" | "ta" | (string & {});
   /** Tagged before the one asked: the colleague the management gave the work to meanwhile. */
@@ -45,7 +46,7 @@ export function tellTeachers(ctx: Ctx, o: TellTeachers): ToldTeachers {
     return to;
   }
   const cls = ctx.pack.classes.get(o.classId);
-  const asked = o.tag === false ? undefined : o.tag === undefined || o.tag === "gv" ? cls?.gvId : o.tag === "ta" ? (cls?.ta === "bot" ? undefined : cls?.ta) : o.tag;
+  const asked = o.tag === false ? undefined : o.tag === undefined || o.tag === "gv" ? ctx.pack.people.askedOf(o.classId) : o.tag === "ta" ? (cls?.ta === "bot" ? undefined : cls?.ta) : o.tag;
   const direct = to.threadKind === "user";
   const tagged = direct ? [] : [o.colleague, asked].filter((id) => id !== undefined);
   const message: OutgoingMessage = {

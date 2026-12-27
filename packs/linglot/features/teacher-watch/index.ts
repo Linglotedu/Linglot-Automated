@@ -45,6 +45,7 @@ export const teacherWatch = defineFeature({
       seenAfterMin: { labelVi: "Số phút chưa thả tim hoặc trả lời thì hỏi đã nhận được tin chưa", labelEn: "Minutes without a heart or a reply before asking whether the message was seen", edit: "page" },
       remindAfterMin: { labelVi: "Số phút sau khi nhờ mà việc chưa làm thì nhắc lại", labelEn: "Minutes after the request when undone work is asked for again", edit: "page" },
       escalateAfterMin: { labelVi: "Số phút sau lần nhắc lại thì báo nhóm vận hành", labelEn: "Minutes after that reminder when the operations group is told", edit: "page" },
+      asked: { labelVi: "Zalo của người được nhắc thay giáo viên chính (đặt riêng cho lớp)", labelEn: "Zalo id of the person asked in the main teacher's place (set for one class)", edit: "readonly" },
       quietFrom: { labelVi: "Không nhắc lại giáo viên từ giờ này", labelEn: "Nothing is repeated to teachers from this time", edit: "page" },
       quietUntil: { labelVi: "Được nhắc lại giáo viên từ giờ này", labelEn: "Teachers may be reminded again from this time", edit: "page" },
     },

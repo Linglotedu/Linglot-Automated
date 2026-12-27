@@ -423,6 +423,34 @@ describe("the follow-ups", () => {
     });
   });
 
+  it("somebody is named in the main teacher's place (`asked` of the class): what was already asked and what comes next tag them, not the main teacher", async () => {
+    const t = await start({ start: vnDate(2026, 12, 22, 9, 0) });
+    t.bot.services.db.prepare("INSERT INTO p_linglot_group_members (group_id, person_id, name) VALUES (?, ?, 'Mai')").run(TEACHERS, TA);
+    ask(t);
+    await t.flush();
+    t.bot.services.settings.setOverride(FEATURE, "asked", TA, "test", "test", CLASS);
+    await until(t, 22, 20, 0);
+    const later = t.channel.sent.filter((m) => m.threadId === TEACHERS).slice(1);
+    expect(later.map((m) => [m.mentionIds, ["Cô (Thầy) ơi", "đã nhận được", "em nhắc lại", "link phòng học"].filter((w) => m.text?.includes(w))])).toEqual([
+      [[TA], ["Cô (Thầy) ơi", "đã nhận được"]], [[TA], ["Cô (Thầy) ơi", "em nhắc lại"]], [[TA], ["Cô (Thầy) ơi", "link phòng học"]],
+    ]);
+    // The fact for the management stays the main teacher's.
+    await until(t, 23, 1, 0);
+    expect(t.bot.services.db.prepare("SELECT DISTINCT person_id AS id FROM p_linglot_lapses").all()).toEqual([{ id: GV }]);
+  });
+
+  it("somebody is named in the main teacher's place: any line of theirs shows that what was asked of the main teacher before is seen", async () => {
+    const t = await start({ ...quietWeek, ta: true });
+    t.bot.services.db.prepare("INSERT INTO p_linglot_group_members (group_id, person_id, name) VALUES (?, ?, 'Mai')").run(TEACHERS, TA);
+    ask(t);
+    await t.flush();
+    t.bot.services.settings.setOverride(FEATURE, "asked", TA, "test", "test", CLASS);
+    await t.say(TEACHERS, TA, "vâng để em xem");
+    expect(tasks(t).get("other:key:B1.9:12")?.ackedBy).toBe(TA);
+    await until(t, 23, 16, 55);
+    expect(toTeachers(t)).toHaveLength(1);
+  });
+
   it("sending stopped: nothing is followed up while the request itself still waits", async () => {
     const t = await start(quietWeek);
     t.bot.services.settings.setOverride("outbox", "paused", true, "test", "test");

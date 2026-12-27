@@ -6,17 +6,22 @@ import { acquireBotLock, BotLockedError } from "@linglot/runtime";
 import { MOVED_FOLDER_VI } from "./admin-client.js";
 import type { Command } from "./common.js";
 
-const USAGE = "Cách dùng: settings reset <phạm vi.đường dẫn> [--class <lớp>]   (ví dụ: settings reset archive.familyText)";
+const USAGE = `Cách dùng:
+  settings set <phạm vi.đường dẫn> <giá trị> [--class <lớp>]   (ví dụ: settings set ai.dailyUsd 10)
+  settings reset <phạm vi.đường dẫn> [--class <lớp>]           (ví dụ: settings reset archive.familyText)`;
 
 /**
+ * `settings set <scope.path> <value> [--class <id>]`: stores a value of its own, for every class or for one, also where the admin page
+ * offers none; only through the running bot, which checks it.
+ *
  * `settings reset <scope.path> [--class <id>]`: Tri's way to remove a stored override the admin page does not reset
  * (read-only or unlabelled settings). Through the running bot's admin API when it runs (audited, job times
  * recomputed at once); otherwise directly in the database under the bot lock. Audited as actor `cli`.
  */
 export const settings: Command = async (env, { flags, positionals, dataDir }) => {
-  const [sub, target] = positionals;
+  const [sub, target, text] = positionals;
   const dot = target?.indexOf(".") ?? -1;
-  if (sub !== "reset" || target === undefined || dot < 1 || dot === target.length - 1) {
+  if ((sub !== "reset" && (sub !== "set" || text === undefined)) || target === undefined || dot < 1 || dot === target.length - 1) {
     env.err(USAGE);
     return 64;
   }
@@ -26,6 +31,15 @@ export const settings: Command = async (env, { flags, positionals, dataDir }) =>
   const name = `${target}${classId ? ` (lớp ${classId})` : ""}`;
 
   const machine = loadMachineConfig(dataDir);
+  if (text !== undefined && sub === "set") {
+    const r = await env.adminClient(machine).setSetting(scope, path, classId, text);
+    if (r.state === "ok") {
+      env.out(`Đã đặt ${name}: ${JSON.stringify(r.value)} (trước đó: ${JSON.stringify(r.old)}).`);
+      return 0;
+    }
+    env.err(r.state === "invalid" ? r.error : r.state === "moved" ? MOVED_FOLDER_VI : r.state === "down" ? "Bot không chạy nên chưa đổi được cài đặt; chạy bot rồi làm lại." : `Bot đang chạy nhưng từ chối yêu cầu (HTTP ${r.status}).`);
+    return r.state === "moved" ? 2 : 1;
+  }
   const answer = await env.adminClient(machine).resetSetting(scope, path, classId);
   if (answer.state === "ok") {
     env.out(`Đã đặt lại ${name} về mặc định (trước đó: ${JSON.stringify(answer.old)}).`);

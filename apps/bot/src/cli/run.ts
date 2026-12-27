@@ -34,6 +34,7 @@ export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
   grading-eval --folder <thư mục>                                 chạy bộ chấm thử, ghi kết quả từng trình độ (tốn phí AI)
   load-book <thư mục>                                             nạp một quyển sách đã chuẩn bị sẵn (book.json và ảnh các trang), không dùng AI
   talk --file <kịch bản.json> [--live | --print-prompt]           nói chuyện thử với Vinh theo kịch bản, không gửi gì (--live: AI thật, tối đa 20 lượt; --print-prompt: ghi nguyên văn lời nhắc ra tệp, không gọi AI)
+  settings set <phạm vi.đường dẫn> <giá trị> [--class <lớp>]      đặt giá trị riêng cho một cài đặt, qua bot đang chạy (cho Tri)
   settings reset <phạm vi.đường dẫn> [--class <lớp>]              bỏ giá trị riêng của một cài đặt (cho Tri)
   admin set-password                                              đặt mật khẩu Bảng điều khiển (gõ trên máy này)
   admin reset-password                                            in mã một lần để đặt lại mật khẩu (quên mật khẩu)

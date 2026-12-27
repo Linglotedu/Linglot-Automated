@@ -2,7 +2,7 @@ import { createReadStream, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { isMoved, SignInLimit, signInLimitFile, type Clock } from "@linglot/core";
+import { isMoved, SettingsError, SignInLimit, signInLimitFile, type Clock } from "@linglot/core";
 import { apiCheck, apiStatus, type ApiReply } from "./api.js";
 import { createHmac } from "node:crypto";
 import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, PRE_CSRF_COOKIE, ensureToken, hostAllowed, parseCookies, safeEqual, whoamiProof } from "./auth.js";
@@ -25,7 +25,7 @@ import { sendAsVinhRoutes } from "./pages/send-as-vinh.js";
 import { zaloRoutes } from "./pages/zalo.js";
 import { handleRelay, RELAY_PATH } from "./relay.js";
 import { MAX_UPLOAD_BYTES, receiveMoveUpload } from "./upload.js";
-import { resetOverride } from "./settings-audit.js";
+import { resetOverride, storeOverride } from "./settings-audit.js";
 
 export type StartAdminOptions = {
   /** 0 picks a free port (tests). */
@@ -447,18 +447,30 @@ function sendFile(res: ServerResponse, f: NonNullable<PageResult["file"]>): void
 
 async function handleApi(req: IncomingMessage, res: ServerResponse, method: string, path: string, deps: AdminDeps, clock: Clock, log: AdminLog): Promise<void> {
   const reply = (r: ApiReply): void => text(res, r.status, JSON.stringify(r.body), "application/json; charset=utf-8");
-  // Tri's command line (`bot settings reset`): any stored override, whatever its edit class on the page.
-  if (path === "/api/settings/reset" && method === "POST") {
+  // Tri's command line (`bot settings set`, `bot settings reset`): any setting, whatever its edit class on the page.
+  if ((path === "/api/settings/reset" || path === "/api/settings/set") && method === "POST") {
     const body = await readText(req);
     if (body === undefined) return reply({ status: 413, body: { error: "too large" } });
-    let o: { scope?: unknown; path?: unknown; classId?: unknown } = {};
+    let o: { scope?: unknown; path?: unknown; classId?: unknown; text?: unknown } = {};
     try {
       o = JSON.parse(body || "{}") as typeof o;
     } catch {
       return reply({ status: 400, body: { error: "bad json" } });
     }
     if (typeof o.scope !== "string" || typeof o.path !== "string") return reply({ status: 400, body: { error: "scope and path required" } });
-    const r = resetOverride(deps.bot.services, clock, { scope: o.scope, path: o.path, classId: typeof o.classId === "string" ? o.classId : "", actor: "cli", reason: "bot settings reset" });
+    const at = { scope: o.scope, path: o.path, classId: typeof o.classId === "string" ? o.classId : "", actor: "cli" };
+    if (path === "/api/settings/set") {
+      if (typeof o.text !== "string") return reply({ status: 400, body: { error: "text required" } });
+      try {
+        const r = storeOverride(deps.bot.services, clock, { ...at, text: o.text, reason: "bot settings set" });
+        log.info({ scope: at.scope, path: at.path, classId: at.classId }, "setting changed from the command line");
+        return reply({ status: 200, body: { ok: true, old: r.old ?? null, value: r.value } });
+      } catch (err) {
+        if (!(err instanceof SettingsError)) throw err;
+        return reply({ status: 422, body: { ok: false, error: err.messageVi } });
+      }
+    }
+    const r = resetOverride(deps.bot.services, clock, { ...at, reason: "bot settings reset" });
     if (r.ok) log.info({ scope: o.scope, path: o.path }, "setting reset from the command line");
     return reply(r.ok ? { status: 200, body: { ok: true, old: r.old } } : { status: 404, body: { ok: false, error: "no such override" } });
   }

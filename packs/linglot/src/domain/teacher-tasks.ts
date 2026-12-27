@@ -114,9 +114,9 @@ export class TeacherTasks {
     return this.acknowledge(keys, by);
   }
 
-  /** The teacher wrote in the class's teacher group (or to the account): everything asked of them there so far is seen. */
-  ackAll(classId: string, by: string): TeacherTask[] {
-    return this.acknowledge(this.openTasks(classId).filter((t) => t.personId === undefined || t.personId === by).map((t) => t.key), by);
+  /** The teacher wrote in the class's teacher group (or to the account): everything asked of them there so far, or of the one whose place they took (`inPlaceOf`), is seen. */
+  ackAll(classId: string, by: string, inPlaceOf?: string): TeacherTask[] {
+    return this.acknowledge(this.openTasks(classId).filter((t) => t.personId === undefined || t.personId === by || t.personId === inPlaceOf).map((t) => t.key), by);
   }
 
   private acknowledge(keys: string[], by: string): TeacherTask[] {

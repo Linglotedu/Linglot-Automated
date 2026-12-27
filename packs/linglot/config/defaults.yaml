@@ -59,6 +59,7 @@ teacher-watch:
   seenAfterMin: 60
   remindAfterMin: 480
   escalateAfterMin: 120
+  asked: ""
   quietFrom: "22:30"
   quietUntil: "07:00"
   _source:
@@ -71,6 +72,7 @@ teacher-watch:
     seenAfterMin: "BS-1 (§12): sau 1 giờ chưa thả tim hoặc trả lời"
     remindAfterMin: "BS-1 (§12): nhắc lần 2 sau 8 giờ"
     escalateAfterMin: "BS-1 (§12, §14): sau 2 giờ nữa báo nhóm vận hành"
+    asked: "Ban quản lý, 27/12/2026: lớp có người khác lo việc thì nhắc người đó thay giáo viên chính"
     quietFrom: "BS-1 (§14): không hỏi lại giáo viên từ 22h30"
     quietUntil: "BS-1 (§14): đến 7h"
 

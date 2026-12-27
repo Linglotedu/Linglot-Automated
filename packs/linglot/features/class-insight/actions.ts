@@ -261,7 +261,7 @@ async function remindRun(actx: ActionCtx, a: RemindArgs): Promise<ActionResult> 
   const ctx = needCtx(actx);
   const r = actx.requester;
   const by = r.kind === "person" ? r.zaloId : r.kind;
-  const gvId = ctx.pack.people.gvOf(a.classId);
+  const gvId = ctx.pack.people.askedOf(a.classId);
   if (gvId === undefined) return notDone({ vi: `Lớp ${a.classId} {{me}} chưa biết ai dạy nên chưa nhắn được ai ạ. Lớp này ai dạy ạ?`, en: `I do not know who teaches ${a.classId}, so there is nobody to write to. Who is it?` }, { why: "chưa biết ai dạy lớp này", need: "tên giáo viên của lớp" });
   const now = ctx.clock.now();
   const steps = waitingSteps(ctx, a.classId, now);

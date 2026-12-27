@@ -125,8 +125,9 @@ export async function followUp(ctx: Ctx): Promise<void> {
 function send(ctx: Ctx, d: Due, now: Date): void {
   const { teacherTasks, people } = ctx.pack;
   const of = (step: LadderStep): TeacherTask[] => d.tasks.filter((x) => x.step === step).map((x) => x.task);
-  // A teacher who has left the class is not asked any more: whoever has it now is.
-  const asked = d.personId === undefined || people.isStaffOf(d.personId, d.classId) ? d.personId : people.gvOf(d.classId);
+  // Asked of the main teacher, or of somebody who has left the class: whoever is asked for its work now is.
+  const theirs = d.personId === undefined || (d.personId !== people.gvOf(d.classId) && people.isStaffOf(d.personId, d.classId));
+  const asked = theirs ? d.personId : people.askedOf(d.classId);
   const colleague = d.colleague === asked ? undefined : d.colleague;
   const who = colleague !== undefined && asked !== undefined ? { teacher: "Thầy cô", addr: { vi: "thầy cô", en: "you" }, Addr: { vi: "Thầy cô", en: "you" } } : addressOf(ctx, colleague ?? asked);
   const ask = (key: string, text: Bi, tasks: TeacherTask[], step: TeacherTaskStep): void => {
@@ -182,8 +183,8 @@ export function onTeacherEvent(ctx: Ctx, e: IncomingEvent): void {
   if (e.kind === "reaction" && (e.reaction?.emoji ?? "") === "") return;
   const classIds = classesOf(ctx, e);
   if (classIds.length === 0) return;
-  const tasks = ctx.pack.teacherTasks;
+  const { teacherTasks: tasks, people } = ctx.pack;
   const target = e.kind === "reaction" ? e.reaction?.targetMsgId : e.quote?.msgId;
-  const seen = [...(target !== undefined ? tasks.ack(target, e.senderId) : []), ...classIds.flatMap((id) => tasks.ackAll(id, e.senderId))];
+  const seen = [...(target !== undefined ? tasks.ack(target, e.senderId) : []), ...classIds.flatMap((id) => tasks.ackAll(id, e.senderId, e.senderId === people.askedOf(id) ? people.gvOf(id) : undefined))];
   for (const t of seen) if (seenIsEnough(t)) tasks.done(t.key);
 }

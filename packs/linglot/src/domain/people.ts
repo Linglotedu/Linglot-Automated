@@ -35,11 +35,14 @@ export class People {
   private readonly defaultHours: () => WorkingHours;
   /** What people said they, or a colleague, are called, by Zalo id (`persona.titles`). */
   private readonly titles: () => Record<string, string>;
+  /** Whom the management named to be asked in the main teacher's place (`teacher-watch.asked` of the class), "" for nobody. */
+  private readonly asked: (classId: string) => string;
 
   /** `defaultHours`: the hours of a person nobody set them for (the setting `staff.defaultHours`); 06:00–23:30 when absent. */
-  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "hasRole" | "rolesOf" | "groupsOfClass" | "group">; classes: Pick<ClassStore, "get">; defaultHours?: () => WorkingHours; titles?: () => Record<string, string> }) {
+  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "hasRole" | "rolesOf" | "groupsOfClass" | "group">; classes: Pick<ClassStore, "get">; defaultHours?: () => WorkingHours; titles?: () => Record<string, string>; asked?: (classId: string) => string }) {
     this.db = o.db;
     this.titles = o.titles ?? (() => ({}));
+    this.asked = o.asked ?? (() => "");
     this.clock = o.clock;
     this.directory = o.directory;
     this.classes = o.classes;
@@ -148,11 +151,23 @@ export class People {
     return this.classes.get(classId)?.gvId;
   }
 
+  /** The person named in the main teacher's place, while they are in the class's teacher group: a tag reaches nobody else. */
+  private insteadOf(classId: string): string | undefined {
+    const named = this.asked(classId);
+    return named !== "" && this.inTeacherGroup(named, classId) ? named : undefined;
+  }
+
+  /** Whom Vinh asks for the class's work, and tags: the main teacher, or the person named in their place. What a teacher answers for (pay, lapses) stays with `gvOf`. */
+  askedOf(classId: string): string | undefined {
+    return this.insteadOf(classId) ?? this.gvOf(classId);
+  }
+
   /**
    * The Zalo ids to tell about `topic` for the class, first one first (§3.2): homework and grades → the human TA, then
    * the GV; teaching and progress → the GV, then the class's chuyên môn (the class's own, else the chuyên môn of its
    * level, else one for every class), or BQL while there is none (F-3); fees, complaints, policy and anything else →
-   * BQL. The bot as TA, missing people and repeats are left out.
+   * BQL. Before them all, for what the teachers answer, the person named in the main teacher's place (`askedOf`). The bot as
+   * TA, missing people and repeats are left out.
    */
   route(topic: RouteTopic, classId: string): string[] {
     const c = this.classes.get(classId);
@@ -161,11 +176,11 @@ export class People {
     switch (topic) {
       case "homework":
       case "grades":
-        ids = [ta, c?.gvId];
+        ids = [this.insteadOf(classId), ta, c?.gvId];
         break;
       case "teaching":
       case "progress": {
-        ids = [c?.gvId, ...this.chuyenMonOf(classId, c?.chuyenMonId, c?.level ?? levelOf(classId))];
+        ids = [this.insteadOf(classId), c?.gvId, ...this.chuyenMonOf(classId, c?.chuyenMonId, c?.level ?? levelOf(classId))];
         break;
       }
       default:

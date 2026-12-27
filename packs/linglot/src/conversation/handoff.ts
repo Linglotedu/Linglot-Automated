@@ -125,10 +125,9 @@ export function workingMinutesBetween(from: Date, to: Date, hours: WorkingHours 
   return Math.floor(total);
 }
 
-/** The working hours of the class's GV (people.hours), the default hours when the class has no GV. */
+/** The working hours of the one asked for the class's work (people.hours), the default hours when there is nobody. */
 export function classHours(ctx: HandoffCtx, classId: string): WorkingHours {
-  const gv = ctx.pack.people.gvOf(classId);
-  return gv === undefined ? ctx.pack.people.hours("") : ctx.pack.people.hours(gv);
+  return ctx.pack.people.hours(ctx.pack.people.askedOf(classId) ?? "");
 }
 
 // --- places ----------------------------------------------------------------------------------------------------------------
@@ -415,9 +414,9 @@ function escalate(ctx: HandoffCtx, r: CaseRow, now: Date): void {
   sendAsk(ctx, r, to, "escalate", { askedCount: asked.length });
 }
 
-/** The question once more in the class's teacher group, tagging the main teacher; an answer to it goes to the family like one to the first message. */
+/** The question once more in the class's teacher group, tagging the one asked for its work; an answer to it goes to the family like one to the first message. */
 function remindTeacher(ctx: HandoffCtx, r: CaseRow, now: Date): void {
-  const teacher = ctx.pack.people.gvOf(r.class_id) ?? ctx.pack.people.route("homework", r.class_id)[0];
+  const teacher = ctx.pack.people.askedOf(r.class_id) ?? ctx.pack.people.route("homework", r.class_id)[0];
   if (teacher === undefined) return;
   // Marked first, as above.
   if (ctx.db.prepare("UPDATE f_handoff_cases SET reminded_at = ? WHERE n = ? AND reminded_at IS NULL").run(now.toISOString(), r.n).changes === 0) return;

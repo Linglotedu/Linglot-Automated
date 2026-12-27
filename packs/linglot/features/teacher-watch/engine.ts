@@ -190,7 +190,7 @@ function linkStep(ctx: Ctx, s: SessionRecord, win: { dueAt: Date; until: Date },
     return;
   }
   const about = template === "watch-link-nudge" ? { time: hhmm(s.startAt) } : { minutes: ctx.settings.get<WatchSettings>(s.classId).linkAlertBeforeMin };
-  const text = ctx.templates.both(template, { ...addressOf(ctx, ctx.pack.people.gvOf(s.classId)), classId: s.classId, ...about });
+  const text = ctx.templates.both(template, { ...addressOf(ctx, ctx.pack.people.askedOf(s.classId)), classId: s.classId, ...about });
   tell(ctx, { key: `${FEATURE_ID}:link:${s.classId}:${s.id}`, classId: s.classId, text, deadline: win.until });
   ledger.finish(key, "done");
 }

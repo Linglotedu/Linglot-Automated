@@ -101,6 +101,25 @@ describe("People.isStaffOf and gvOf", () => {
   });
 });
 
+describe("People.askedOf", () => {
+  it("is the main teacher, or the person named in their place while they are in the class's teacher group", () => {
+    const p = new People({ db: t.db, clock: t.clock, directory: t.directory, classes, asked: (id) => (id === "B2.2" ? "co-mai" : "") });
+    t.directory.upsertGroup({ zaloId: "g-gv", name: "GV B2.2", memberCount: 3 });
+    t.directory.classifyGroup("g-gv", { kind: "teachers", classId: "B2.2", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    classes.upsert("B1.7", { gvId: "gv-anh" }, "bql-1");
+    expect(p.askedOf("B2.2")).toBe("gv-lan");
+    p.keepMembers("g-gv", [{ id: "co-mai", name: "Mai" }]);
+    expect([p.askedOf("B2.2"), p.askedOf("B1.7"), p.gvOf("B2.2")]).toEqual(["co-mai", "gv-anh", "gv-lan"]);
+    // The main teacher may still answer, after them; what goes to the management is not theirs.
+    classes.upsert("B2.2", { ta: "ta-minh" }, "bql-1");
+    expect(p.route("homework", "B2.2")).toEqual(["co-mai", "ta-minh", "gv-lan"]);
+    expect(p.route("teaching", "B2.2")).toEqual(["co-mai", "gv-lan", "bql-ha", "bql-thu"]);
+    expect(p.route("fees", "B2.2")).toEqual(["bql-ha", "bql-thu"]);
+    p.keepMembers("g-gv", []);
+    expect(p.askedOf("B2.2")).toBe("gv-lan");
+  });
+});
+
 describe("People.hours", () => {
   it("defaults to 06:00-23:30 and keeps what is set", () => {
     expect(people.hours("gv-lan")).toEqual({ from: "06:00", to: "23:30" });

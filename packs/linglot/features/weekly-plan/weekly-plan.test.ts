@@ -161,6 +161,17 @@ describe("weekly-plan: the file is followed", () => {
 });
 
 describe("weekly-plan: the new week on Sunday", () => {
+  it("is told to, and asked of, whoever is named in the main teacher's place", async () => {
+    await start({ at: vnDate(2026, 12, 27, 7, 30) });
+    const s = t.bot.services;
+    s.db.prepare("INSERT INTO p_linglot_group_members (group_id, person_id, name) VALUES (?, 'u-mai', 'Mai')").run(TEACHERS);
+    s.db.prepare("INSERT INTO p_linglot_staff_names (person_id, name, title, set_by, set_at) VALUES ('u-mai', 'Mai', 'cô', 'test', '')").run();
+    s.settings.setOverride("teacher-watch", "asked", "u-mai", "test", "test", CLASS);
+    await until(27, 8, 12);
+    expect(t.channel.sent.filter((m) => m.threadId === TEACHERS).map((m) => [m.mentionIds, m.text?.split(",")[0]])).toEqual([[["u-mai"], "Cô Mai ơi"]]);
+    expect(new TeacherTasks({ db: s.db, clock: t.clock }).openTasks(CLASS).map((x) => x.personId)).toEqual(["u-mai"]);
+  });
+
   it("copies the last week into Vinh's own tab, tells the teacher group, and follows what they change there", async () => {
     await start({ at: vnDate(2026, 12, 27, 7, 30) });
     await until(27, 8, 12);
@@ -174,6 +185,7 @@ describe("weekly-plan: the new week on Sunday", () => {
       "Thầy cô ơi, em lên kế hoạch tuần 28/12 - 03/01 cho lớp B1.9 rồi ạ: buổi 13 Thứ 3 (29/12) lúc 20:00. Tuần này có Tết Dương lịch (01/01), lớp có nghỉ hôm nào không ạ?\nThầy cô xem ở tab THỬ NGHIỆM TRỢ GIẢNG, cần đổi gì thì sửa thẳng trong đó, em làm theo bản đã sửa:\nhttps://docs.google.com/spreadsheets/d/sheet-1/edit#gid=102\nThầy cô đăng lên nhóm chính trước 13:30 giúp em nhé.",
     );
     expect(t.channel.sent.find((m) => m.threadId === TEACHERS)?.mentionIds).toEqual([GV]);
+    expect(new TeacherTasks({ db: t.bot.services.db, clock: t.clock }).openTasks(CLASS).map((x) => x.personId)).toEqual([GV]);
     expect(homework(W53)).toHaveLength(4);
     (tab(OWN)[6] as string[])[1] = "Nghỉ Tết";
     (tab(OWN)[3] as string[])[1] = "HỌC BUỔI 13 lúc 19h";

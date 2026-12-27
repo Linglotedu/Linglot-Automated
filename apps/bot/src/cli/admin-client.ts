@@ -7,6 +7,9 @@ type AdminCheck = { state: "down" } | { state: "refused"; status: number } | { s
 /** The answer of `POST /api/settings/reset`. `missing`: no such override is stored. */
 type AdminReset = { state: "down" } | { state: "refused"; status: number } | { state: "missing" } | { state: "moved" } | { state: "ok"; old: unknown };
 
+/** The answer of `POST /api/settings/set`. `invalid`: there is no such setting, or it does not take that value. */
+type AdminSet = { state: "down" } | { state: "refused"; status: number } | { state: "moved" } | { state: "invalid"; error: string } | { state: "ok"; old: unknown; value: unknown };
+
 /** The admin page of a moved folder answers every API call 503 (it only hands out the move file). */
 export const MOVED_FOLDER_VI = "Thư mục này đã chuyển máy (có MOVED.txt): bot ở đây không chạy nữa, nên không làm việc này ở đây.";
 
@@ -16,6 +19,8 @@ export interface AdminClient {
   check(): Promise<AdminCheck>;
   /** `POST /api/settings/reset`: the running bot removes one stored override (audited, job times recomputed). */
   resetSetting(scope: string, path: string, classId: string): Promise<AdminReset>;
+  /** `POST /api/settings/set`: the running bot stores one override, `text` as typed (checked, audited, job times recomputed). */
+  setSetting(scope: string, path: string, classId: string, text: string): Promise<AdminSet>;
 }
 
 /**
@@ -30,21 +35,37 @@ export function httpAdminClient(o: { port: number; tokenFile: string; fetchImpl:
       return undefined;
     }
   };
+  /** Undefined when no bot answers. */
+  const post = async (path: string, body: object): Promise<Response | undefined> => {
+    const token = tokenOf();
+    if (token === undefined) return undefined;
+    try {
+      return await o.fetchImpl(`http://127.0.0.1:${o.port}${path}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(o.timeoutMs ?? 60_000),
+      });
+    } catch {
+      return undefined;
+    }
+  };
   return {
-    async resetSetting(scope, path, classId) {
-      const token = tokenOf();
-      if (token === undefined) return { state: "down" };
-      let res: Response;
+    async setSetting(scope, path, classId, text) {
+      const res = await post("/api/settings/set", { scope, path, classId, text });
+      if (res === undefined) return { state: "down" };
+      if (res.status === 503) return { state: "moved" };
+      if (!res.ok && res.status !== 422) return { state: "refused", status: res.status };
       try {
-        res = await o.fetchImpl(`http://127.0.0.1:${o.port}/api/settings/reset`, {
-          method: "POST",
-          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-          body: JSON.stringify({ scope, path, classId }),
-          signal: AbortSignal.timeout(o.timeoutMs ?? 60_000),
-        });
+        const body = (await res.json()) as { old?: unknown; value?: unknown; error?: string };
+        return res.ok ? { state: "ok", old: body.old, value: body.value } : { state: "invalid", error: body.error ?? "" };
       } catch {
-        return { state: "down" };
+        return { state: "refused", status: res.status };
       }
+    },
+    async resetSetting(scope, path, classId) {
+      const res = await post("/api/settings/reset", { scope, path, classId });
+      if (res === undefined) return { state: "down" };
       if (res.status === 404) return { state: "missing" };
       if (res.status === 503) return { state: "moved" };
       if (!res.ok) return { state: "refused", status: res.status };
@@ -85,7 +106,12 @@ export function httpAdminClient(o: { port: number; tokenFile: string; fetchImpl:
 export class FakeAdminClient implements AdminClient {
   calls = 0;
   resets: { scope: string; path: string; classId: string }[] = [];
-  constructor(private readonly answer: AdminCheck = { state: "down" }, private readonly resetAnswer: AdminReset = { state: "down" }) {}
+  sets: { scope: string; path: string; classId: string; text: string }[] = [];
+  constructor(private readonly answer: AdminCheck = { state: "down" }, private readonly resetAnswer: AdminReset = { state: "down" }, private readonly setAnswer: AdminSet = { state: "down" }) {}
+  setSetting(scope: string, path: string, classId: string, text: string): Promise<AdminSet> {
+    this.sets.push({ scope, path, classId, text });
+    return Promise.resolve(this.setAnswer);
+  }
   resetSetting(scope: string, path: string, classId: string): Promise<AdminReset> {
     this.resets.push({ scope, path, classId });
     return Promise.resolve(this.resetAnswer);

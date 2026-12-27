@@ -158,7 +158,7 @@ export class Notebook {
     const operations = ops === undefined ? undefined : { toKind: "operations" as const, threadId: ops, threadKind: "group" as const };
     if (to === "operations") return operations;
     if ("class" in to) {
-      const gv = this.d.people.gvOf(to.class);
+      const gv = this.d.people.askedOf(to.class);
       const group = this.d.classes.teacherGroupOf(to.class);
       if (group.ok) return { toKind: "class", threadId: group.groupId, threadKind: group.threadKind, classId: to.class, ...(gv !== undefined ? { personId: gv } : {}) };
       return operations && { ...operations, classId: to.class };

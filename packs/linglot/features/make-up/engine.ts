@@ -147,11 +147,10 @@ export function order(ctx: Ctx, m: MakeUp, lessons: number, by: string): Bi | un
   if (!decided) return undefined;
   const name = nameOf(ctx, m);
   if (lessons === 0) return { vi: `Dạ, vậy {{me}} không giao kèm bù cho bạn ${name} (lớp ${m.classId}) ạ.`, en: `All right, no make-up lessons for ${name} (${m.classId}).` };
-  const cls = ctx.pack.classes.get(m.classId);
   const ok = tell(ctx, {
     key: giveKey(m.id),
     classId: m.classId,
-    text: ctx.templates.both("give", { ...addressOf(ctx, cls?.gvId), classId: m.classId, name, given: given(name), count: lessons, lessons: m.missed.map(lessonLine) }),
+    text: ctx.templates.both("give", { ...addressOf(ctx, ctx.pack.people.askedOf(m.classId)), classId: m.classId, name, given: given(name), count: lessons, lessons: m.missed.map(lessonLine) }),
     task: { text: { vi: `xếp lịch kèm bù ${lessons} buổi cho bạn ${name} lớp ${m.classId}`, en: `arrange ${lessons} make-up lesson${lessons === 1 ? "" : "s"} for ${name} in ${m.classId}` } },
   });
   return ok
@@ -203,7 +202,7 @@ function remindLessons(ctx: Ctx, classId: string, today: string): void {
     const l = m.missed.map(lessonName);
     return { vi: `bạn ${nameOf(ctx, m)}: còn ${left} buổi, bù cho ${l.map((x) => x.vi).join(", ")}`, en: `${nameOf(ctx, m)}: ${left} to give, for ${l.map((x) => x.en).join(", ")}` };
   });
-  tell(ctx, { key: `${FEATURE_ID}:remind:${classId}:${today}`, classId, text: ctx.templates.both("remind", { ...addressOf(ctx, ctx.pack.classes.get(classId)?.gvId), classId, items }) });
+  tell(ctx, { key: `${FEATURE_ID}:remind:${classId}:${today}`, classId, text: ctx.templates.both("remind", { ...addressOf(ctx, ctx.pack.people.askedOf(classId)), classId, items }) });
   for (const m of due) ctx.pack.makeups.reminded(m.id);
   ledgerOf(ctx).finish(`remind:${classId}:${today}`, "done");
 }
@@ -259,7 +258,7 @@ function askBack(ctx: Ctx, classId: string, today: string): void {
   const children = asked.map((a) => ({ vi: `${a.st.name} (nghỉ từ ${ddmm(a.since)})`, en: `${a.st.name} (since ${ddmm(a.since)})` }));
   tell(ctx, {
     key: send, classId,
-    text: ctx.templates.both("back", { ...addressOf(ctx, ctx.pack.classes.get(classId)?.gvId), classId, children: { vi: children.map((c) => c.vi).join(", "), en: children.map((c) => c.en).join(", ") }, given: given(asked[0]?.st.name ?? "") }),
+    text: ctx.templates.both("back", { ...addressOf(ctx, ctx.pack.people.askedOf(classId)), classId, children: { vi: children.map((c) => c.vi).join(", "), en: children.map((c) => c.en).join(", ") }, given: given(asked[0]?.st.name ?? "") }),
   });
   for (const a of asked) {
     if (modeOf(ctx) !== "shadow") {

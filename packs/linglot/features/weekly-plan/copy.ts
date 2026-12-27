@@ -135,16 +135,16 @@ function asSaid(ctx: Ctx, cls: ClassRecord, next: NextWeek): void {
   }
 }
 
-/** Says it to the class's teachers, tagging the main one; with `reminder` the follow-ups run until the plan is seen in the main group. */
+/** Says it to the class's teachers, tagging the one asked; with `reminder` the follow-ups run until the plan is seen in the main group. */
 function tell(ctx: Ctx, cls: ClassRecord, template: string, data: Record<string, unknown>, key: string, reminder?: Bi): void {
   const text = render(ctx, cls, template, data);
   const told = tellTeachers(ctx, { key, classId: cls.id, text, orOperations: true, ...(reminder ? { task: { text: reminder } } : {}) });
   if (!told.ok) ctx.log.warn({ classId: cls.id, reason: told.reason.en }, "weekly plan: no teacher to tell");
 }
 
-/** A template for the class's teachers, calling the main one by name: "Cô Lan", or "Thầy cô" while nobody said "cô" or "thầy". */
+/** A template for the class's teachers, calling the one asked by name: "Cô Lan", or "Thầy cô" while nobody said "cô" or "thầy". */
 export function render(ctx: Ctx, cls: ClassRecord, template: string, data: Record<string, unknown>): Bi {
-  const called = ctx.pack.people.callOf(cls.gvId ?? "");
+  const called = ctx.pack.people.callOf(ctx.pack.people.askedOf(cls.id) ?? "");
   const text = ctx.templates.both(template, { who: called.endsWith(")") ? "Thầy cô" : called, classId: cls.id, ...data });
   return { vi: text.vi.trim(), en: text.en.trim() };
 }

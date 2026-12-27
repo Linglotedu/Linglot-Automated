@@ -169,7 +169,7 @@ function ask(ctx: Ctx, o: One & { monday: string; prepare: boolean }): void {
     const sure = !past && x.source !== "guess";
     const word = WORDS[kind];
     const text = ctx.templates.both("exam-ask", {
-      ...addressOf(ctx, ctx.pack.people.gvOf(classId)), classId, kind: word, day: dayText(x.date), when: weekWord(x.date, today),
+      ...addressOf(ctx, ctx.pack.people.askedOf(classId)), classId, kind: word, day: dayText(x.date), when: weekWord(x.date, today),
       n: x.n ?? "", past, sure, guess: !past && !sure, prepare: o.prepare && !past,
     });
     save(ctx, classId, cycle, kind, { state: "asked", asked_on: o.monday, asked_date: x.date, asked_key: sendKey(key), asked_sure: sure ? 1 : 0, fixed_date: null });
@@ -186,7 +186,7 @@ function remind(ctx: Ctx, o: One & { step: "prepare" | "ready"; day: string }): 
   onClaim(ctx, key, o.day, o.askAt, () => {
     const when = x.date === addDays(today, 1) ? { vi: `ngày mai (${ddmmOfDate(x.date)})`, en: `tomorrow (${ddmmOfDate(x.date)})` } : dayText(x.date);
     const word = WORDS[kind];
-    const text = ctx.templates.both(step === "prepare" ? "exam-prepare" : "exam-ready", { ...addressOf(ctx, ctx.pack.people.gvOf(classId)), classId, kind: word, when });
+    const text = ctx.templates.both(step === "prepare" ? "exam-prepare" : "exam-ready", { ...addressOf(ctx, ctx.pack.people.askedOf(classId)), classId, kind: word, when });
     // This takes over from what was asked before about the same exam, so nobody is followed up twice for it.
     closeTasks(ctx, classId, cycle, kind, ["ask", "prepare"]);
     tell(ctx, {
