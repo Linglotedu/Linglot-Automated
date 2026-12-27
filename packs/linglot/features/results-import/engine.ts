@@ -235,20 +235,21 @@ export function onMessage(ctx: Ctx, e: IncomingEvent): void {
 
 /** What the vision tier reads from one picture of a result list (`results-extract.v1.md`). */
 /**
- * A figure of a line, always asked for (null: the page has none). A form is filled in its own order, and a field once passed over is lost:
- * of a page with "assigned" to the left of "done" every line came without the number done.
+ * Every field is asked for (null: the page does not say). A form is filled in its own order, and what may be left out gets passed over: of a
+ * page with "assigned" to the left of "done" every line came without the number done, of another the class code was missing.
  */
 const zMark = z.number().min(0).max(1000).nullable().default(null);
 const zCount = z.number().int().min(0).max(1000).nullable().default(null);
+const zYes = z.boolean().default(false);
 
-const pageSchema = z.object({
+export const pageSchema = z.object({
   /** Something else than a list of results. */
-  otherPicture: z.boolean().optional(),
-  unreadable: z.boolean().optional(),
-  source: z.enum(["k12", "web"]).nullable().optional(),
-  classId: z.string().max(20).nullable().optional(),
+  otherPicture: zYes,
+  unreadable: zYes,
+  source: z.enum(["k12", "web"]).nullable().default(null),
+  classId: z.string().max(20).nullable().default(null),
   /** The figures of a K12 list count exercises done and given, not right answers. */
-  exercises: z.boolean().default(false),
+  exercises: zYes,
   rows: z
     .array(
       z.object({
@@ -257,9 +258,9 @@ const pageSchema = z.object({
         assigned: zCount,
         shadowing: zMark,
         summary: zMark,
-        handedIn: z.string().max(40).nullable().optional(),
-        notDone: z.boolean().optional(),
-        unsure: z.boolean().optional(),
+        handedIn: z.string().max(40).nullable().default(null),
+        notDone: zYes,
+        unsure: zYes,
       }),
     )
     .max(1000)
@@ -662,7 +663,7 @@ async function readMessage(ctx: Ctx, row: InboxRow): Promise<string> {
       continue;
     }
     if (b.kind === "page" && rows.every((r) => r.unsure !== undefined)) {
-      const fields = [...new Set(b.page.rows.flatMap((r) => Object.entries(r).flatMap(([k, v]) => (v == null ? [] : [k]))))];
+      const fields = [...new Set(b.page.rows.flatMap((r) => Object.entries(r).flatMap(([k, v]) => (v == null || v === false ? [] : [k]))))];
       ctx.log.warn({ source, fields, why: rows[0]?.unsure }, "no line of a result picture could be used");
     }
     const classId = hintClass ?? sameClass(ctx, b.kind === "page" ? b.page.classId : undefined) ?? classOfNames(ctx, rows.map((r) => r.name));

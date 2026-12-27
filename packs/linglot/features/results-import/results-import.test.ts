@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore } from "../../src/index.js";
+import { pageSchema } from "./engine.js";
 import { resultsImportMigrations } from "./migrations.js";
 import { RESULTS_IMPORT_DEFAULTS } from "./settings.js";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
 
 const FEATURE = "results-import";
 const CONTROL = "control";
@@ -415,6 +417,12 @@ describe("results-import: files and pictures", () => {
     expect(imports(t).of(CLASS, WEEK, "k12")?.rows).toBe(3);
     expect(scoresOf(t).map((s) => s.studentId)).toEqual([ids["Phạm Minh Khôi"]]);
     expect(reports(t)[0]).toContain("Trần Gia Hân (ảnh không rõ)");
+  });
+
+  it("asks for every field of a page: one that may be left out gets lost (a child's exercises done, the class code)", () => {
+    const form = z.toJSONSchema(pageSchema, { io: "output" }) as { required: string[]; properties: Record<string, unknown> & { rows: { items: { required: string[]; properties: object } } } };
+    const line = form.properties.rows.items;
+    expect([form.required, line.required].map((x) => x.toSorted())).toEqual([Object.keys(form.properties).toSorted(), Object.keys(line.properties).toSorted()]);
   });
 
   it("tells the sender when a picture cannot be read now, and records nothing", async () => {
