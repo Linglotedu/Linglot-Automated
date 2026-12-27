@@ -356,6 +356,15 @@ export class SessionCalendar {
     return new Map(rows.map((r) => [r.date, JSON.parse(r.lessons_json) as PlannedLesson[]]));
   }
 
+  private numbersIn(classId: string, days: ReadonlyMap<string, readonly PlannedLesson[]>): Map<string, number> {
+    return new Map([...days].flatMap(([date, lessons]) => lessons.flatMap((l) => (l.n === undefined ? [] : [[sessionIdOf(classId, date, l.start), l.n] as const]))));
+  }
+
+  /** The lesson's number stands in the plan in the class's file; else it is counted on from the lesson before. */
+  numberInPlan(s: Pick<SessionRecord, "id" | "classId" | "n">): boolean {
+    return s.n !== undefined && this.numbersIn(s.classId, this.planDays(s.classId)).get(s.id) === s.n;
+  }
+
   /** How long a lesson of the plan lasts: as the class's timetable says that day, else on any day of the week, else 105 minutes (BS-1 §14). */
   private durationOn(classId: string, date: string): number {
     for (let i = 0; i < 7; i++) {
@@ -466,8 +475,7 @@ export class SessionCalendar {
     const offset = c?.cycleOffset ?? 0;
     let n = offset % length;
     let cycle = Math.floor(offset / length) + 1;
-    const days = new Map([...this.planDays(classId), ...this.words(classId, "0000-00-00").map((w) => [w.date, w.lessons] as const)]);
-    const written = new Map([...days].flatMap(([date, lessons]) => lessons.flatMap((l) => (l.n === undefined ? [] : [[sessionIdOf(classId, date, l.start), l.n] as const]))));
+    const written = this.numbersIn(classId, new Map([...this.planDays(classId), ...this.words(classId, "0000-00-00").map((w) => [w.date, w.lessons] as const)]));
     const rows = this.db.prepare("SELECT id, date, status FROM p_linglot_sessions WHERE class_id = ? ORDER BY start_at, id").all(classId) as { id: string; date: string; status: string }[];
     const set = this.db.prepare("UPDATE p_linglot_sessions SET n = ?, cycle = ? WHERE id = ?");
     for (const r of rows) {

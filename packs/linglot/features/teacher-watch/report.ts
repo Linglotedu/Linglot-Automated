@@ -118,7 +118,8 @@ function headingProblem(ctx: Ctx, cls: ClassRecord, s: SessionRecord, h: ReportH
   }
   if (h.n !== undefined && s.n !== undefined && cls.startDate !== undefined && h.n !== s.n && !countsAnotherWay(ctx, s, h.n - s.n)) {
     wrote.push({ vi: `buổi ${h.n}`, en: `lesson ${h.n}` });
-    found.push({ vi: `buổi ${s.n}`, en: `lesson ${s.n}` });
+    const inPlan = ctx.pack.calendar.numberInPlan(s);
+    found.push({ vi: `buổi ${s.n}${inPlan ? " (số ghi trong tab KẾ HOẠCH)" : ""}`, en: `lesson ${s.n}${inPlan ? " (as the tab KẾ HOẠCH has it)" : ""}` });
   }
   const join = (x: Bi[]): Bi => ({ vi: x.map((b) => b.vi).join(", "), en: x.map((b) => b.en).join(", ") });
   return wrote.length === 0 ? undefined : { wrote: join(wrote), found: join(found) };

@@ -24,6 +24,8 @@ const KINDS: Record<AssignmentKind, string> = {
   workbook_fix: "vở chữa Workbook", writing_fix: "vở chữa bài viết", supplementary: "bài bổ trợ", test: "bài kiểm tra",
 };
 
+const IN_PLAN = "số ghi trong tab KẾ HOẠCH";
+
 const two = (n: number): string => String(n).padStart(2, "0");
 const day = (date: string): string => `${DAYS[weekdayOf(date)] ?? ""} ${date.slice(8, 10)}/${date.slice(5, 7)}`;
 const clock = (d: Date): string => `${two(vnParts(d).hh)}:${two(vnParts(d).mm)}`;
@@ -49,7 +51,8 @@ function lessons(ctx: Ctx, classId: string): Record<string, unknown>[] {
     .map((s) => known({
       when: `${day(s.date)} ${clock(s.startAt)}-${clock(s.endAt)}`,
       // Counted from the start of the course the class is in now: a class of June may be at lesson 1 of its second course.
-      lessonOfThisCourse: s.n,
+      // With where the number is from: asked for it, he named a list there is not.
+      lessonOfThisCourse: s.n === undefined ? undefined : `${s.n} (${ctx.pack.calendar.numberInPlan(s) ? IN_PLAN : "em đếm tiếp từ buổi trước"})`,
       course: s.cycle !== undefined && s.cycle > 1 ? s.cycle : undefined,
       state: s.status === "cancelled" ? `nghỉ${s.cancelReason !== undefined ? `: ${s.cancelReason}` : ""}` : s.endAt <= now ? "đã học" : s.startAt <= now ? "đang học" : s.date === today ? "hôm nay" : undefined,
       zoomLink: s.date === today ? room : undefined,

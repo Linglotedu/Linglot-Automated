@@ -240,6 +240,13 @@ describe("SessionCalendar", () => {
       expect(cal.get("B2.2-2026-12-23-1930")?.endAt).toEqual(vnDate(2026, 12, 23, 21, 15));
     });
 
+    it("knows which numbers stand in the plan and which are counted on from them", () => {
+      cal.generate("B2.2", "2026-12-21", 28);
+      cal.applyPlan("B2.2", week("2026-12-21", "2026-12-23", [{ start: "19:30", n: 23 }]));
+      cal.applyPlan("B2.2", week("2026-12-28", "2026-12-28", [{ start: "20:00" }]));
+      expect(all({ status: ["planned"] }).slice(0, 3).map((s) => [s.date, s.n, cal.numberInPlan(s)])).toEqual([["2026-12-23", 23, true], ["2026-12-28", 24, false], ["2027-01-04", 1, false]]);
+    });
+
     it("keeps a lesson a person called off, a break, and what already started", () => {
       cal.generate("B2.2", "2026-12-21", 14);
       cal.cancel("B2.2-2026-12-28-2000", "GV ốm", "bql-1");

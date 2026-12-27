@@ -252,6 +252,15 @@ describe("the lesson report", () => {
     expect(toTeachers(t)).toHaveLength(1);
   });
 
+  it("says so when the number it goes by stands in the plan of the class's file", async () => {
+    const t = await afterLesson();
+    calendar(t).applyPlan(CLASS, { monday: "2026-12-21", days: [{ date: "2026-12-22", lessons: [{ start: "20:00", n: 19 }] }] });
+    await until(t, 22, 21, 50);
+    await post(t, report({ head: "BÁO CÁO BUỔI 15", record: REC }));
+    await t.flush();
+    expect(toTeachers(t)).toEqual(["Cô Lan ơi, báo cáo lớp B1.9 vừa gửi ghi buổi 15, mà theo lịch em có thì là buổi 19 (số ghi trong tab KẾ HOẠCH). Cô xem lại giúp em nhé."]);
+  });
+
   it("last lesson's heading on a new report: it goes to the new lesson; the same report sent again goes to none", async () => {
     const t = await afterLesson();
     const head = `BÁO CÁO BUỔI HỌC 1 – LỚP ${CLASS} – 22/12`;
