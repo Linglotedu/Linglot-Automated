@@ -394,6 +394,45 @@ function unreadableRead(r: PageRow): boolean {
   return read.success && read.data.unreadable === true && read.data.exercises.length === 0;
 }
 
+const attachmentsOf = (ctx: Ctx, submissionId: string): AttachmentRef[] =>
+  rowsOf<{ attachments_json: string }>(ctx, "SELECT attachments_json FROM f_submissions_media WHERE submission_id = ? ORDER BY at, rowid", submissionId).flatMap((r) =>
+    (JSON.parse(r.attachments_json) as AttachmentRef[]).filter(isPhotoOrFile),
+  );
+
+type Made = { result: Page | PageError; file: boolean };
+
+/** The pages of one photo or file, the `index`-th of the work (from 1), or why it gave none. */
+async function openOne(ctx: Ctx, att: AttachmentRef, index: number, set: GradingSettings): Promise<Made[]> {
+  let file;
+  try {
+    file = await ctx.media.get(att);
+  } catch (err) {
+    if (!(err instanceof MediaError)) throw err;
+    const error = { code: "unreadable" as const, index, vi: "tệp không tải về được", en: "the file could not be downloaded" };
+    return [{ result: { error, from: { mediaPath: "" } }, file: att.kind === "file" }];
+  }
+  const isFile = file.mime === "application/pdf" || att.kind === "file";
+  const got = await pagesOf([{ path: file.path, mime: file.mime }], { outDir: join(dirname(file.path), PAGES_DIR), maxPdfPages: set.maxPdfPages });
+  return got.map((r) => ({ result: isPage(r) ? r : { ...r, error: { ...r.error, index } }, file: isFile }));
+}
+
+/** Opens the photos of a work once more that gave no page when it came: a teacher who has it marked again means those as well. */
+export async function openRefused(ctx: Ctx, sub: Submission): Promise<void> {
+  const atts = attachmentsOf(ctx, sub.id);
+  for (const r of pageRows(ctx, sub.id)) {
+    if (r.error_json === null) continue;
+    const { index } = JSON.parse(r.error_json) as FailedPage;
+    const att = atts[index - 1];
+    const got = att === undefined ? [] : await openOne(ctx, att, index, settingsOf(ctx, sub.classId));
+    const page = got[0]?.result;
+    // One picture in the place of one: of a file with more pages the others may stand in rows of their own already.
+    if (got.length !== 1 || page === undefined || !isPage(page)) continue;
+    ctx.db
+      .prepare("UPDATE f_grading_pages SET error_json = NULL, path = ?, width = ?, height = ?, hash = ? WHERE submission_id = ? AND idx = ?")
+      .run(page.path, page.width, page.height, page.hash, r.submission_id, r.idx);
+  }
+}
+
 /**
  * Makes the pages of a submission once (downloaded, upright, PDFs drawn) and stores them; later ticks read the stored
  * rows. A page that is the same picture as one already made for this student and class (a re-sent photo) is marked as a
@@ -402,9 +441,7 @@ function unreadableRead(r: PageRow): boolean {
 async function makePages(ctx: Ctx, sub: Submission, set: GradingSettings): Promise<PageRow[]> {
   const stored = pageRows(ctx, sub.id);
   if (stored.length > 0) return stored;
-  const atts = rowsOf<{ attachments_json: string }>(ctx, "SELECT attachments_json FROM f_submissions_media WHERE submission_id = ? ORDER BY at, rowid", sub.id).flatMap(
-    (r) => (JSON.parse(r.attachments_json) as AttachmentRef[]).filter(isPhotoOrFile),
-  );
+  const atts = attachmentsOf(ctx, sub.id);
   if (atts.length === 0) return [];
   // Only pages that are or will be graded count: a page the vision tier could not read (blurred, dark) or one of a
   // submission that was never graded (skipped, failed) must not swallow the student's retake of it.
@@ -417,23 +454,8 @@ async function makePages(ctx: Ctx, sub: Submission, set: GradingSettings): Promi
       )
       .all(sub.studentId, sub.classId, sub.id) as PageRow[]
   ).filter((r) => !unreadableRead(r));
-  const made: { result: Page | PageError; file: boolean }[] = [];
-  for (const [i, att] of atts.entries()) {
-    const index = i + 1;
-    let file;
-    try {
-      file = await ctx.media.get(att);
-    } catch (err) {
-      if (!(err instanceof MediaError)) throw err;
-      const error = { code: "unreadable" as const, index, vi: "tệp không tải về được", en: "the file could not be downloaded" };
-      made.push({ result: { error, from: { mediaPath: "" } }, file: att.kind === "file" });
-      continue;
-    }
-    const isFile = file.mime === "application/pdf" || att.kind === "file";
-    for (const r of await pagesOf([{ path: file.path, mime: file.mime }], { outDir: join(dirname(file.path), PAGES_DIR), maxPdfPages: set.maxPdfPages })) {
-      made.push({ result: isPage(r) ? r : { ...r, error: { ...r.error, index } }, file: isFile });
-    }
-  }
+  const made: Made[] = [];
+  for (const [i, att] of atts.entries()) made.push(...(await openOne(ctx, att, i + 1, set)));
   const at = nowIso(ctx);
   const kept: Page[] = [];
   ctx.db.transaction(() => {
