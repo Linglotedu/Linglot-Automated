@@ -79,11 +79,11 @@ Teachers just answer in the "GV <class>" group, no codes. A heart or a reply tel
 
 **Timetable and weekly plan.** Vinh reads the KẾ HOẠCH tab every ten minutes; work not written there is not asked for. To move or call off a lesson, tell Vinh and he also corrects the file. The new week's plan: teachers check it, change it and post it in the main group themselves before 13:30 on Sunday. He never writes over a cell a teacher typed.
 
-**Workbook.** Thirty minutes after a student's last photo, Vinh sends the marked work to the teacher group. The teacher checks it and passes it on, or tells Vinh: “send the marked work to Minh's and An's own groups”. He does not send it by himself; asked whether it was given back, he only answers. After 2 hours he reminds once of what was not passed on. He writes no comment under the work: the teacher does, or tells him “nhận xét của Minh: …”. Asked about work he has marked, he shows the same marking again; say “chấm lại” to have it read afresh.
+**Workbook.** Thirty minutes after a student's last photo, Vinh sends the marked work to the teacher group. The teacher checks it and passes it on, or tells Vinh: “send the marked work to Minh's and An's own groups”. He asks back once and sends it on a yes or a heart. He does not send it by himself; asked whether it was given back, he only answers. After 2 hours he reminds once of what was not passed on. He writes no comment under the work: the teacher does, or tells him “nhận xét của Minh: …”. Asked about work he has marked, he shows the same marking again; say “chấm lại” to have it read afresh, also when it was given back already. He decides and counts every answer; the ones he is not sure of are named in his message to the teachers.
 
 - **Wrong mark**: reply to the picture and say which items are right or wrong. Vinh sends a new picture.
 - **New book**: send it to Tri, not to Vinh. Vinh can mark with it once Tri has prepared it.
-- **No key yet**: send a photo of the key page and confirm the list Vinh read. If there is no key, tell Vinh to solve it himself; items he is unsure of get a ?.
+- **No key yet**: send a photo of the key page and confirm the list Vinh read. If there is no key, tell Vinh to solve it himself; he says which answers he is not sure of.
 - **Marking one piece right away**: send a photo or PDF (up to 10 pages) and ask Vinh. He returns it in the same chat and records no score.
 
 **The Monday table.** If a cell is wrong, tell Vinh before 11:00, or tell him to hold the table. It needs no approval. When the marks are complete only after 11:00, Vinh posts it half an hour later, 22:00 at the latest.

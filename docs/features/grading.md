@@ -3,7 +3,7 @@
 Chấm ảnh, PDF Workbook học sinh gửi vào nhóm riêng theo [đáp án](answer-keys.md), đưa bài bút đỏ và điểm cho **nhóm giáo viên**.
 Thầy cô xem rồi chuyển cho em, hoặc bảo Vinh gửi; Vinh không tự gửi bài đã chấm cho gia đình.
 
-Quy định: BS-1 (Workbook); BS-2; Điều 11.3, 14.3.
+Quy định: BS-1 (Workbook); BS-2; BS-7; Điều 11.3, 14.3.
 
 ## Khi nào chạy
 
@@ -29,7 +29,8 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 
 **Chấm thế nào**
 
-- AI chỉ đọc chữ, máy tính điểm thang 10. Bài nào em có làm cũng được cắt riêng, phóng to đọc lần hai. Chữ đã gạch bỏ không tính; chữ không đọc được có dấu **?**, không tính. Trang không đọc được: xem [ảnh mờ](submissions.md#lưu-ý).
+- AI chỉ đọc chữ, máy tính điểm thang 10. Bài nào em có làm cũng được cắt riêng, phóng to đọc lần hai. Chữ đã gạch bỏ không tính. Trang không đọc được: xem [ảnh mờ](submissions.md#lưu-ý).
+- Câu nào Vinh cũng tự quyết đúng hay sai và tính điểm; câu chưa chắc nêu trong tin cho thầy cô (“bài 2 câu 3 (tạm tính đúng)”), không ghi dấu gì trong ảnh. Chỉ không tính câu ảnh thiếu đề (như bài nghe) và câu Vinh không giải được.
 - Một trang gửi thành hai ảnh vẫn là một trang, câu nào cũng chỉ tính một lần. Một ảnh chụp hai trang mở đôi thì chỉ đọc một lượt.
 - Điểm và tên viết trên tờ giấy, không viết ra mặt bàn. Vinh không viết nhận xét dưới bài: thầy cô tự viết, hoặc nhắn “nhận xét của Minh: …” để Vinh ghi vào.
 - Đáp án sửa thì chấm lại; bài thầy cô đã sửa tay hoặc đã chuyển giữ nguyên.
@@ -37,10 +38,10 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 
 **Trả bài**
 
-- Vinh gửi vào nhóm của gia đình khi được bảo (một câu là đủ, nhiều bạn một lần cũng được), hoặc khi nhờ ngay trong nhóm của chính em đó. Hỏi “trả bài chưa” thì Vinh trả lời, không gửi. Bài đã gửi rồi thì gửi nữa khi nghe “gửi lại”. Zalo lỗi, bài chưa tới nhà em thì vẫn là bài chưa trả.
+- Được bảo gửi cho gia đình thì Vinh hỏi lại một câu (bài ai, mấy điểm, nhóm nào; nhiều bạn cũng một câu), ừ hay thả tim mới gửi. Nhờ chấm trong nhóm của chính em đó thì trả luôn ở đó. Hỏi “trả bài chưa” thì chỉ trả lời. Đã gửi rồi thì nghe “gửi lại” mới gửi nữa. Zalo lỗi hay thầy cô bảo thu hồi hết thì lại là bài chưa trả.
 - Tin cho em có điểm và số câu đúng; chỗ sai em xem trong ảnh.
 - Gia đình chỉ nghe điểm sau khi thầy cô đã chuyển bài. Gia đình nói bài chấm sai thì trang đó vào nhóm giáo viên. Hỏi “sao câu 3 em sai?” thì Vinh chỉ trả lời ở lớp được bật trả lời gia đình (`qa.answers`); lớp ấy còn được hỏi lại chữ khó đọc trước khi chấm (tối đa 3 câu, chờ 12 giờ).
-- “Cho xem lại bài của Minh”: đúng bản đã chấm. “Chấm lại”, “đọc lại bài” là nói bài nộp sau cùng: Vinh đọc lại ảnh, vài phút sau bản mới vào nhóm giáo viên, điểm có thể khác; bài đó chấm xong mà chưa gửi thì gửi luôn. Bài đã trả cho em thì không chấm lại nữa, chỉ sửa từng câu.
+- “Cho xem lại bài của Minh”: đúng bản đã chấm. “Chấm lại”, “đọc lại bài”: bài nộp sau cùng, kể cả bài đã trả. Vinh đọc lại ảnh, vài phút sau bản mới vào nhóm giáo viên, điểm có thể khác; bài chấm xong mà chưa gửi thì gửi luôn.
 - AI lỗi khi thầy cô gửi ảnh vào nhóm riêng: coi mọi bài đang chờ của em là đã chuyển.
 
 **Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 10 trang): trả ngay ở nơi được nhờ, không ghi điểm, chạy cả khi ở nháp. Bài lấy từ nhóm riêng của em thì Vinh nói rõ bài đó gửi lúc nào. Thiếu đề hay đáp án thì dùng Workbook, Student's Book đang giữ, và khi biết là trang nào thì đọc lại ảnh kỹ như bài nộp; không có thì tự giải và nói rõ, hoặc hỏi. Bài nào để trống cả thì không tính và nói rõ.
@@ -54,7 +55,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 | `sendAfterMin` | 30 | Phút sau việc cuối thì gửi thầy cô |
 | `returnReminderAfterMin` | 120 | Phút chưa chuyển thì nhắc |
 | `childAnswerHours` | 12 | Giờ chờ em trả lời |
-| `unsureBelow` | 0.8 | Đọc chắc dưới mức này thì hỏi |
+| `unsureBelow` | 0.8 | Đọc chắc dưới mức này thì báo thầy cô |
 | `strictSpelling` | true | Đúng chính tả tuyệt đối |
 | `commentVoice` | none | Nhận xét dưới bài: `none` thầy cô tự viết, `persona` Vinh viết, `teacher` Vinh viết giọng giáo viên |
 | `maxPdfPages` | 10 | Trang tối đa của một PDF |

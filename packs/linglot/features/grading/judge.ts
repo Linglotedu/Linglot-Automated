@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { AiClient } from "@linglot/core";
+import { aiIsAway, type AiClient } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { normalizeAnswer } from "../../src/domain/scoring.js";
 import { budgetLeft, FEATURE_ID, type Ctx } from "./engine.js";
 
 /**
  * Open questions: the key only has sample answers, so an answer that is none of them is read by a model for meaning and grammar
- * (`open-judge.v1.md`). It says right, wrong or unsure; the score is counted in code, and an unsure one is the teacher's.
+ * (`open-judge.v1.md`). It says right, wrong or unsure; the score is counted in code, where an unsure one is a doubt (`scoreItems`).
  */
 const JUDGE_PROMPT = "open-judge";
 
@@ -34,7 +34,7 @@ export function judged(ctx: Ctx, x: OpenAnswer): "right" | "wrong" | undefined {
   return r === undefined || r.verdict === "unsure" ? undefined : r.verdict;
 }
 
-/** Asks about the answers not asked before and keeps what was said. Without budget or without the AI they stay the teacher's. */
+/** Asks about the answers not asked before and keeps what was said. Those it does not get to are doubts; while the AI is away the marking waits. */
 export async function judgeNew(ctx: Ctx, list: readonly OpenAnswer[]): Promise<void> {
   const known = ctx.db.prepare("SELECT 1 FROM f_grading_judged WHERE samples = ? AND answer = ?");
   const fresh = [...new Map(list.map((x) => [`${samplesKey(x.samples)}|${normalizeAnswer(x.answer)}`, x])).values()].filter((x) => known.get(samplesKey(x.samples), normalizeAnswer(x.answer)) === undefined).slice(0, 60);
@@ -44,6 +44,7 @@ export async function judgeNew(ctx: Ctx, list: readonly OpenAnswer[]): Promise<v
     const put = ctx.db.prepare("INSERT OR IGNORE INTO f_grading_judged (samples, answer, verdict, at) VALUES (?, ?, ?, ?)");
     fresh.forEach((x, i) => put.run(samplesKey(x.samples), normalizeAnswer(x.answer), said[i], ctx.clock.now().toISOString()));
   } catch (err) {
-    ctx.log.warn({ err: msgOf(err) }, "open answers not judged; they are left to the teacher");
+    if (aiIsAway(err)) throw err;
+    ctx.log.warn({ err: msgOf(err) }, "open answers not judged; they count as doubts");
   }
 }

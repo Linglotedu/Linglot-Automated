@@ -2,11 +2,11 @@
  * The red marks on a graded page (feature design §5.1 step 5), written the way a teacher writes with a red pen: an SVG overlay drawn
  * on the upright page and saved as PNG. A tick beside a right item; a wrong answer crossed out with the key written beside it
  * where the page is empty (on the line itself when the student left it blank; in the margin with its number in a crowded text), never over
- * print or writing; "?" beside an unsure one; the score plain, in an empty place at the top right of the sheet; the student's name at its
- * top left, so that the teacher passes it on to the right group; the comment at the bottom: inside the page where no answer sits there,
- * else on a white strip added below it. Everything is as large as the student's own writing. A wrong
- * item the vision tier gave no place for is listed under the comment instead, with its key; the strip grows to hold them (past 30
- * such items a last line says how many more there are).
+ * print or writing; no sign of a doubt, which only the teachers hear of (BS-7); the score plain, in an empty place at the top right of the
+ * sheet; the student's name at its top left, so that the teacher passes it on to the right group; the comment at the bottom: inside the page
+ * where no answer sits there, else on a white strip added below it. Everything is as large as the student's own writing. A wrong item the
+ * vision tier gave no place for is listed under the comment instead, with its key; the strip grows to hold them (past 30 such items a last
+ * line says how many more there are).
  *
  * The fonts are embedded (`packs/linglot/assets/fonts`, with their licences): Mynerve, a pen hand with Vietnamese, for the marks, and
  * DejaVu Sans Bold (cut to Latin and Vietnamese) for the drawn tables and for letters the hand lacks. The release copies them to
@@ -217,10 +217,11 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
   const turnOf = (it: Graded): number => (it.verdict !== "wrong" ? 2 : measure(xmlSafe(it.key ?? "").trim(), size) > W * 0.25 ? 1 : 0);
   const order = o.items.map((it, n) => ({ it, n })).sort((a, b) => turnOf(a.it) - turnOf(b.it) || a.n - b.n);
   for (const { it } of order) {
-    if (it.verdict === "excluded") continue;
+    // Nothing beside what does not count: the line to the teachers names it.
+    if (it.verdict === "excluded" || it.verdict === "unsure") continue;
     const key = it.verdict === "wrong" ? xmlSafe(it.key ?? "").trim() : "";
     if (it.box === undefined) {
-      // A wrong item with no place is listed under the comment; an unsure one is named in the line to the teachers.
+      // A wrong item with no place is listed under the comment.
       if (it.verdict === "wrong") unplaced.push(unplacedLabel(it, key));
       continue;
     }
@@ -234,15 +235,6 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
       taken.push(r);
       const [x, y, k] = [r.x, r.y + r.h, r.w];
       parts.push(stroke(`M ${r1(x)} ${r1(y - k * 0.42 + j())} Q ${r1(x + k * 0.2)} ${r1(y - k * 0.25)} ${r1(x + k * 0.32)} ${r1(y - k * 0.04)} Q ${r1(x + k * 0.5)} ${r1(y - k * 0.6)} ${r1(x + k * (0.95 + 0.06 * j()))} ${r1(y - k * 0.98)}`));
-      continue;
-    }
-    if (it.verdict === "unsure") {
-      // A whole exercise he could not judge (a listening without its recording) gets one "?", at its first question.
-      const same = o.items.filter((x) => x.exercise === it.exercise);
-      if (same.length > 1 && same.every((x) => x.verdict === "unsure") && same.find((x) => x.box !== undefined) !== it) continue;
-      const r = place(own, measure("?", px), px, 0.6, size * 2) ?? { x: own.x + own.w, y: own.y, w: px * 0.5, h: px, scale: 1, far: 0 };
-      taken.push(r);
-      parts.push(write("?", r.x, r.y + r.h * 0.85, px * r.scale));
       continue;
     }
     const blank = it.answer.trim() === "";

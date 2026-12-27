@@ -99,10 +99,12 @@ that thread.
   A tool that an answer names is at hand in the next step. Before he writes down that he cannot do something, the tools he has not
   seen are searched for it (`ActionDef.cannot`).
 - Read-only and `bookkeeping` tools run at once. A tool that changes or sends something ends the turn with a read-back that
-  names every target and holds the exact words; it runs on that person's yes. The answer to such a question is read by a small call of
-  its own (`agreed`): is it a yes, and what else does the message ask for? That rest is answered in a second turn that sees nothing else.
-  The question waits 10 minutes, also while he does something else for them first; a later yes is then read in the turn itself, with that
-  talk before him. A bare "đồng ý" is for what he asked last: an approval (`#A…`) that waits since before is not meant.
+  names every target and holds the exact words; it runs on that person's yes. A tool may put this question in its own words
+  (`ActionDef.readBack`), whatever its other marks; asked for several at once it is one question, and one yes is for all of it.
+  The answer to such a question is read by a small call of its own (`agreed`): is it a yes, and what else does the message ask for? That
+  rest is answered in a second turn that sees nothing else. The question waits 10 minutes, also while he does something else for them
+  first; a later yes is then read in the turn itself, with that talk before him. A bare "đồng ý" is for what he asked last: an approval
+  (`#A…`) that waits since before is not meant.
 - **Photos** are those sent with the message or replied to, the writer's own from the last 10 minutes, or the last ones a colleague
   showed within the hour. A file over 40 pages is not opened.
 - **Only `vision` sees a photo, and it stays with the talk to the answer.** Given its notes in words, the cheap model answered
@@ -210,6 +212,7 @@ Reachable by an exact command and, in the conversation, as one of the person's t
 | `description: { vi, en }` | What the model reads to pick the tool |
 | `readOnly`, `noConfirm`, `bookkeeping` | What may run without a read-back; leave unset when in doubt |
 | `reach` | Where it may be asked for ([conduct](conduct.md#who-may-do-what-where)); unset derives it on the safe side |
+| `readBack` | The tool's own question, asked before it runs; nothing returned: nothing to ask, it runs and says why |
 | `verbatim` | Words the read-back must show letter for letter |
 | `requiresApproval`, `describeVi` + `describeEn` | An approval in every mode, and what the approver reads |
 

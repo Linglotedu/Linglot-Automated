@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { vnDate } from "@linglot/core";
 import type { AiInput } from "@linglot/core";
-import { hears, resultsOf } from "@linglot/testkit/test-bot";
+import { calls, hears, resultsOf } from "@linglot/testkit/test-bot";
 
 import { AN, addKey, CLASS, GV, idle, isRead, KEY_24, lastPicture, markingBot, MINH, photo, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
 
@@ -226,7 +226,7 @@ describe("an answer that cannot be read", () => {
     t.ai.reply(isRead, read24({ "2/3": { answer: "b8", other: "b3", confidence: 0.5 } }));
     await sendPhoto(t, MINH.group, MINH.zaloId, 1);
     await until(w, 22, 10, 6);
-    expect(textsTo(t, MINH.group)).toEqual(["Minh ơi, bài Workbook em gửi có chỗ thầy đọc chưa rõ. Cho thầy hỏi bài 2 câu 3 em viết “b8” hay “b3”?"]);
+    expect(textsTo(t, MINH.group)).toEqual(["Minh ơi, bài Workbook em gửi có chỗ thầy đọc chưa rõ. Cho thầy hỏi bài 2 câu 3 em viết “b3” hay “b8”?"]);
     // No page goes out while the question is open.
     await until(w, 22, 10, 40);
     expect(pictures(w, TEACHERS)).toEqual([]);
@@ -238,7 +238,7 @@ describe("an answer that cannot be read", () => {
     expect(reads(t)).toBe(1);
   }, 60_000);
 
-  it("goes out with ? after 12 hours without an answer, not counted", async () => {
+  it("goes out after 12 hours without an answer, counted as he reads it, and the teachers hear which one it is", async () => {
     w = await markingBot({ answers: true });
     const { t } = w;
     t.ai.reply(isRead, read24({ "2/3": { answer: "b8", other: "b3", confidence: 0.5 } }));
@@ -247,17 +247,17 @@ describe("an answer that cannot be read", () => {
     await until(w, 22, 22, 0);
     expect(pictures(w, TEACHERS)).toEqual([]);
     await until(w, 22, 22, 10);
-    expect(pictures(w, TEACHERS)[0]?.text).toContain("10 điểm. Chỗ dấu ? (bài 2 câu 3) em chưa chắc nên chưa tính điểm");
+    expect(pictures(w, TEACHERS)[0]?.text).toContain("10 điểm. Em chưa chắc bài 2 câu 3 (tạm tính đúng), thầy cô xem giúp em.");
     expect(textsTo(t, MINH.group)).toHaveLength(1);
   }, 60_000);
 
-  it("is not asked about where he answers no family: the page goes to the teachers with ?, half an hour after the photo", async () => {
+  it("is not asked about where he answers no family: the page goes to the teachers half an hour after the photo, and they hear which one it is", async () => {
     w = await markingBot();
     const { t } = w;
     t.ai.reply(isRead, read24({ "2/3": { answer: "b8", other: "b3", confidence: 0.5 } }));
     await sendPhoto(t, MINH.group, MINH.zaloId, 1);
     await until(w, 22, 10, 35);
-    expect(pictures(w, TEACHERS)[0]?.text).toContain("Chỗ dấu ? (bài 2 câu 3) em chưa chắc nên chưa tính điểm");
+    expect(pictures(w, TEACHERS)[0]?.text).toContain("10 điểm. Em chưa chắc bài 2 câu 3 (tạm tính đúng), thầy cô xem giúp em.");
     expect(textsTo(t, MINH.group)).toEqual([]);
   }, 60_000);
 
@@ -315,7 +315,7 @@ describe("what a student sends after the marking is the teachers'", () => {
     await until(w, 22, 10, 6);
     await until(w, 22, 22, 10);
     const sent = latest(w, w.minh);
-    expect(sent).toMatchObject({ state: "sent", unsure: 1 });
+    expect(sent).toMatchObject({ state: "sent", score: 10, unsure: 0 });
     await t.say(MINH.group, MINH.zaloId, "Dạ b3 ạ");
     await t.say(MINH.group, MINH.zaloId, "b3 thầy nhé");
     await until(w, 22, 23, 0);
@@ -426,6 +426,125 @@ describe("marked pages nobody passed on", () => {
     expect(textsTo(t, TEACHERS)).toHaveLength(1);
     await until(w, 23, 9, 3);
     expect(textsTo(t, TEACHERS)).toHaveLength(2);
+  }, 90_000);
+});
+
+describe("“tự chấm đi” under his own post", () => {
+  /** Page 25 too, so that what he sends is a text and two pictures: three messages in Zalo. */
+  async function twoPages(): Promise<Marking> {
+    const m = await markingBot({ title: "Workbook trang 24-25", modes: { "class-insight": "auto", "control-room": "auto", "teacher-watch": "auto" } });
+    w = m;
+    addKey(m, 25, [{ exercise: "1", item: "1", answers: ["x"] }, { exercise: "1", item: "2", answers: ["y"] }]);
+    let n = 0;
+    m.t.ai.reply(isRead, () => (++n % 2 === 1 ? read24({ "2/3": { answer: "b8", other: "b3", confidence: 0.5 } }) : { page: 25, exercises: [{ exercise: "1", items: ["x", "y"].map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95 })) }] }));
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 2);
+    await until(m, 22, 10, 35);
+    return m;
+  }
+  const told = async (m: Marking, text: string, quote?: string): Promise<string> => {
+    await m.t.say(TEACHERS, GV, `@Linglot ${text}`, { mentions: ["fake-account"], ...(quote === undefined ? {} : { quote: { msgId: quote, senderId: "fake-account" } }) });
+    await m.t.flush();
+    return textsTo(m.t, TEACHERS).at(-1) ?? "";
+  };
+  const newest = (m: Marking, thread: string): { id: string; at: string; outbox: string } =>
+    m.t.bot.services.db.prepare("SELECT sent_msg_id AS id, sent_at AS at, id AS outbox FROM outbox WHERE thread_id = ? AND state = 'sent' ORDER BY seq DESC LIMIT 1").get(thread) as { id: string; at: string; outbox: string };
+
+  it("sends the family nothing without a yes, takes back all of it with his own report of it, and marks again as often as he is told", async () => {
+    const m = await twoPages();
+    const { t } = m;
+    const post = pictures(m, TEACHERS)[0]?.text;
+    expect(post).toContain("10 điểm. Em chưa chắc trang 24 bài 2 câu 3 (tạm tính đúng), thầy cô xem giúp em.");
+    expect(post).not.toMatch(/dấu \?/u);
+
+    // He takes it for an order to pass it on: he asks, and a no is a no.
+    t.ai.reply(hears(/cho do tu cham di/), does("grading.sendMarked", { student: "Minh" })).reply(hears(/khong, cham lai/), does("grading.regrade", { student: "Minh" }));
+    expect(await told(m, "chỗ đó tự chấm đi", newest(m, TEACHERS).id)).toBe("Em gửi bài Workbook của Đỗ Đức Minh (10 điểm) vào nhóm riêng “B2.2. Đỗ Đức Minh” nhé?");
+    const first = latest(m, m.minh)?.id;
+    await told(m, "không, chấm lại rồi gửi vào đây");
+    await until(m, 22, 10, 42);
+    expect(sentTo(t, MINH.group)).toEqual([]);
+    expect(pictures(m, TEACHERS)).toHaveLength(2);
+    expect(latest(m, m.minh)).toMatchObject({ state: "sent", score: 10 });
+    expect(latest(m, m.minh)?.id).not.toBe(first);
+
+    // Now it is wanted there. He asked about it already: told again is the yes, and what goes is the new marking.
+    t.ai.reply(hears(/gui cho ban ay/), does("grading.sendMarked", { student: "Minh" }));
+    await told(m, "gửi cho bạn ấy đi");
+    const [family, report] = [newest(m, MINH.group), newest(m, TEACHERS)];
+    expect(pictures(m, MINH.group)[0]?.images).toHaveLength(2);
+    expect(textsTo(t, TEACHERS).at(-1)).toMatch(/^Dạ em gửi bài chấm lúc .* vào nhóm “B2\.2\. Đỗ Đức Minh” rồi ạ\.$/u);
+    expect(latest(m, m.minh)?.state).toBe("returned");
+
+    // His report taken back means what it reports. Zalo knows each picture as a message of its own.
+    const ids = (t.bot.services.db.prepare("SELECT msg_id AS id FROM messages WHERE outbox_id = ?").all(family.outbox) as { id: string }[]).map((r) => r.id);
+    expect(ids).toHaveLength(3);
+    for (const id of ids) t.channel.wrote({ threadId: MINH.group, threadKind: "group", senderId: "fake-account", fromSelf: true, msgId: id, at: new Date(family.at), ref: { msgId: id, cliMsgId: `c-${id}`, threadId: MINH.group, threadKind: "group" } });
+    // What a teacher typed there by hand right after it is not his to take back.
+    t.channel.wrote({ threadId: MINH.group, threadKind: "group", senderId: "fake-account", fromSelf: true, msgId: "go-tay", at: new Date(Date.parse(family.at) + 20_000), text: "Em xem rồi sửa vào vở nhé", ref: { msgId: "go-tay", cliMsgId: "c-go-tay", threadId: MINH.group, threadKind: "group" } });
+    const time = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(report.at));
+    t.ai.reply(hears(/thu hoi di/), does("zalo.unsend", { time }));
+    await told(m, "thu hồi đi", report.id);
+    expect(t.channel.unsent.map((x) => x.msgId).sort()).toEqual([report.id, ...ids].sort());
+    await t.run(60_000);
+    expect(latest(m, m.minh)).toMatchObject({ state: "sent" });
+    expect(latest(m, m.minh)?.returnedAt).toBeUndefined();
+    expect(scores(m)[0]?.returnedAt).toBeUndefined();
+
+    // Marked again, for the teachers; and it waits to be passed on like any other.
+    t.ai.reply(hears(/tu cham gui day di/), does("grading.regrade", { student: "Minh" }));
+    await told(m, "tự chấm gửi đây đi");
+    await until(m, 22, 10, 55);
+    expect(pictures(m, TEACHERS)).toHaveLength(3);
+    expect(pictures(m, MINH.group)).toHaveLength(1);
+    await until(m, 22, 13, 10);
+    expect(textsTo(t, TEACHERS).at(-1)).toContain("còn bài đã chấm mà em chưa thấy chuyển cho các em: Đỗ Đức Minh.");
+  }, 90_000);
+
+  it("given and taken back twice, days apart: the first time says nothing of the second", async () => {
+    const m = await twoPages();
+    const { t } = m;
+    const { db } = t.bot.services;
+    t.ai.reply(hears(/gui cho ban ay/), does("grading.sendMarked", { student: "Minh" }));
+    for (const day of [22, 24]) {
+      if (day > 22) await t.clock.leap(vnDate(2026, 12, day, 10, 0).getTime() - t.clock.now().getTime());
+      await told(m, "gửi cho bạn ấy đi");
+      await t.say(TEACHERS, GV, "đồng ý");
+      await t.flush();
+      expect(latest(m, m.minh)?.state).toBe("returned");
+      db.prepare('INSERT INTO f_class_insight_taken_back (msg_id, "by", at) SELECT msg_id, ?, ? FROM messages WHERE outbox_id = ?').run(GV, t.clock.now().toISOString(), newest(m, MINH.group).outbox);
+      await t.run(60_000);
+      expect(latest(m, m.minh)?.state).toBe("sent");
+    }
+    expect(pictures(m, MINH.group)).toHaveLength(2);
+  }, 90_000);
+
+  it("marks again what the student has already, saying so; taken back only in part, it stays given back", async () => {
+    const m = await twoPages();
+    const { t } = m;
+    const { db } = t.bot.services;
+    t.ai.reply(hears(/gui cho ban ay/), does("grading.sendMarked", { student: "Minh" })).reply(hears(/cham lai di/), calls("grading.regrade", { student: "Minh" }));
+    await told(m, "gửi cho bạn ấy đi");
+    await t.say(TEACHERS, GV, "đồng ý");
+    await t.flush();
+    const [one, ...others] = db.prepare("SELECT msg_id AS id FROM messages WHERE outbox_id = ?").all(newest(m, MINH.group).outbox) as { id: string }[];
+    const gone = db.prepare('INSERT INTO f_class_insight_taken_back (msg_id, "by", at) VALUES (?, ?, ?)');
+    gone.run(one?.id, GV, t.clock.now().toISOString());
+    await t.run(60_000);
+    expect(latest(m, m.minh)?.state).toBe("returned");
+
+    const before = latest(m, m.minh)?.id;
+    expect(await told(m, "chấm lại đi")).toContain("Bản cũ bạn ấy đã nhận rồi, bản mới thầy cô xem rồi chuyển lại giúp em nhé.");
+    await until(m, 22, 10, 45);
+    expect(latest(m, m.minh)).toMatchObject({ state: "sent", score: 10 });
+    expect(gradings(m).get(before ?? "")?.state).toBe("superseded");
+    expect(pictures(m, TEACHERS)).toHaveLength(2);
+    // What was given of the old pages says nothing of the new ones.
+    for (const x of others) gone.run(x.id, GV, t.clock.now().toISOString());
+    await t.run(60_000);
+    expect(latest(m, m.minh)?.state).toBe("sent");
+    expect(scores(m)).toMatchObject([{ value: 10 }]);
+    expect(scores(m)[0]?.returnedAt).toBeUndefined();
   }, 90_000);
 });
 

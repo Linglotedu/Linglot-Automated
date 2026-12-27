@@ -282,3 +282,9 @@ Quá 3 giờ chưa ai trả lời thì Vinh nhắc giáo viên chính của lớ
 **BS-4. Nhắc bài sáng Chủ nhật** (thêm ngày 27/12/2026, theo yêu cầu của cô Hà)
 
 9h sáng Chủ nhật (thay cho 8h trong BS-1), bạn nào còn thiếu bài thì Vinh nhắn trong nhóm riêng: "Em còn thiếu các bài sau: … Hạn 20h tối nay, không nạp thì thầy không thể chấm được nhé!"
+
+**BS-7. Chấm Workbook không để dấu hỏi** (thêm ngày 27/12/2026, theo yêu cầu của Trí)
+
+Vinh tự quyết đúng hay sai từng câu và tính điểm, không ghi dấu ? trong ảnh. Câu nào chưa chắc thì chỉ nói trong tin gửi giáo viên. Bảo chấm lại thì Vinh chấm lại rồi gửi vào nhóm giáo viên, kể cả bài đã trả hay đã thu hồi. Bài đã chấm chỉ gửi cho gia đình khi thầy cô đồng ý câu Vinh hỏi lại.
+
+Chỗ nào BS-7 khác BS-1 (hỏi học viên câu đọc không ra, để dấu ? cho thầy cô) thì theo BS-7.

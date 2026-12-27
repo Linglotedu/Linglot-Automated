@@ -32,12 +32,12 @@ describe("GradingStore", () => {
     return { submissionId: "sub-minh-1", studentId: "st-minh", classId: "B2.2", isoWeek: "2026-W52", pages, score: r.score, comment: COMMENT, keyVersions: [k.id], ...o };
   };
   const read = (item: string, answer: string, confidence = 0.95): ExtractedAnswer => ({ exercise: "1", item, answer, confidence });
-  // 2 right, 1 wrong, 1 unsure.
+  // 2 right, 1 wrong, and 1 right that was hard to read.
   const MINH = [read("1", "went"), read("2", "seen"), read("3", "Has gone."), read("4", "ate", 0.4)];
 
   it("stores the draft once per submission and key versions", () => {
     const g = gradings.draft(grade(key, MINH));
-    expect(g).toMatchObject({ state: "draft", level: "B2", score: 6.7, botScore: 6.7, unsure: 1, keyVersions: [key.id] });
+    expect(g).toMatchObject({ state: "draft", level: "B2", score: 7.5, botScore: 7.5, unsure: 0, keyVersions: [key.id] });
     expect(gradings.draft(grade(key, MINH)).id).toBe(g.id);
     expect(t.emitted.filter((e) => e.name === "grading.drafted")).toHaveLength(1);
     expect(gradings.forSubmission("sub-minh-1")?.id).toBe(g.id);
@@ -104,8 +104,8 @@ describe("GradingStore", () => {
     const c2 = gradings.correct(g.id, { kind: "item", exercise: "1", item: "4", verdict: "wrong" }, "gv-lan");
     expect(c2).toMatchObject({ score: 7.5, unsure: 0 });
     expect(gradings.disagreements({ since: new Date("2026-12-27T00:00:00Z") })).toEqual([
-      { gradingId: g.id, classId: "B2.2", level: "B2", kind: "item", pageIndex: 0, exercise: "1", item: "2", botVerdict: "wrong", gvVerdict: "right", scoreDelta: expect.closeTo(3.3, 5) as number, by: "gv-lan", at: new Date("2026-12-27T02:00:00Z") },
-      { gradingId: g.id, classId: "B2.2", level: "B2", kind: "item", pageIndex: 0, exercise: "1", item: "4", botVerdict: "unsure", gvVerdict: "wrong", scoreDelta: expect.closeTo(0.8, 5) as number, by: "gv-lan", at: new Date("2026-12-27T02:00:00Z") },
+      { gradingId: g.id, classId: "B2.2", level: "B2", kind: "item", pageIndex: 0, exercise: "1", item: "2", botVerdict: "wrong", gvVerdict: "right", scoreDelta: expect.closeTo(2.5, 5) as number, by: "gv-lan", at: new Date("2026-12-27T02:00:00Z") },
+      { gradingId: g.id, classId: "B2.2", level: "B2", kind: "item", pageIndex: 0, exercise: "1", item: "4", botVerdict: "right", gvVerdict: "wrong", scoreDelta: expect.closeTo(0, 5) as number, by: "gv-lan", at: new Date("2026-12-27T02:00:00Z") },
     ]);
     // The same correction twice changes nothing.
     gradings.correct(g.id, { kind: "item", exercise: "1", item: "4", verdict: "wrong" }, "gv-lan");
@@ -117,12 +117,35 @@ describe("GradingStore", () => {
     expect(() => gradings.correct(g.id, { kind: "item", exercise: "3", item: "1", verdict: "right" }, "gv-lan")).toThrow(/no item/);
   });
 
+  it("is settled where he was not sure by what the teacher says, also when that is what he counted", () => {
+    const g = gradings.draft(grade(key, MINH));
+    expect(g.pages[0]?.items[3]).toMatchObject({ verdict: "right", doubt: true, unclear: true });
+    const said = { kind: "item", exercise: "1", item: "4", verdict: "right" } as const;
+    const item = gradings.correct(g.id, said, "gv-lan").pages[0]?.items[3];
+    expect(item).toMatchObject({ verdict: "right", by: "gv-lan" });
+    expect([item?.doubt, item?.unclear]).toEqual([undefined, undefined]);
+    gradings.correct(g.id, said, "gv-lan");
+    expect(t.emitted.filter((e) => e.name === "grading.corrected")).toHaveLength(1);
+    expect(gradings.disagreements({ since: new Date(0) })).toEqual([]);
+  });
+
+  it("is marked again whenever that is wanted, also after the student has it", () => {
+    const g = gradings.draft(grade(key, MINH));
+    gradings.markSent(g.id);
+    gradings.markReturned(g.id, new Date("2026-12-24T05:00:00Z"));
+    expect(gradings.discard(g.id).state).toBe("superseded");
+    const again = gradings.draft(grade(key, MINH));
+    expect(again.id).not.toBe(g.id);
+    expect(again).toMatchObject({ state: "draft" });
+    expect(gradings.forSubmission("sub-minh-1")?.id).toBe(again.id);
+  });
+
   it("takes the GV's own score and comment; the score stays the GV's after item changes", () => {
     const g = gradings.draft(grade(key, MINH));
     const s = gradings.correct(g.id, { kind: "score", score: 8.5 }, "gv-lan");
-    expect(s).toMatchObject({ score: 8.5, scoreOverride: 8.5, botScore: 6.7 });
+    expect(s).toMatchObject({ score: 8.5, scoreOverride: 8.5, botScore: 7.5 });
     expect(gradings.correct(g.id, { kind: "item", exercise: "1", item: "2", verdict: "right" }, "gv-lan").score).toBe(8.5);
-    expect(gradings.disagreements({ since: new Date(0) }).find((d) => d.kind === "score")).toMatchObject({ scoreDelta: expect.closeTo(1.8, 5) as number, item: "" });
+    expect(gradings.disagreements({ since: new Date(0) }).find((d) => d.kind === "score")).toMatchObject({ scoreDelta: expect.closeTo(1, 5) as number, item: "" });
     expect(() => gradings.correct(g.id, { kind: "score", score: 11 }, "gv-lan")).toThrow(RangeError);
     const c = gradings.correct(g.id, { kind: "comment", comment: { vi: "Chữ đẹp hơn rồi, cố lên", en: "Chữ đẹp hơn rồi, cố lên" } }, "gv-lan");
     expect(c).toMatchObject({ comment: { vi: "Chữ đẹp hơn rồi, cố lên" }, commentBy: "gv-lan" });

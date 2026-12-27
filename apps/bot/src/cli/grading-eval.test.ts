@@ -67,7 +67,7 @@ describe("grading-eval", () => {
         { exercise: "1", item: "4", answers: ["ate"], verdict: "right" },
       ],
     });
-    // Page 25: both right; the bot is unsure of item 2 (never counted wrong), and item 3 is an open question read for meaning: 2 of 2.
+    // Page 25: all right; item 2 is read with little confidence and decided all the same, and item 3 is an open question read for meaning: 3 of 3.
     page(join(folder, "b2", "trang-25"), {
       level: "B2",
       page: 25,
@@ -101,13 +101,13 @@ describe("grading-eval", () => {
     } as unknown as CliEnv;
     expect(await runCli(["grading-eval", "--folder", folder, "--data", t.dir], env)).toBe(0);
     const text = [...out, ...err].join("\n");
-    expect(out.some((l) => l.startsWith("B2: 2 trang / pages; câu khớp / items agreed 5/6 (83.3 %)"))).toBe(true);
+    expect(out.some((l) => l.startsWith("B2: 2 trang / pages; câu khớp / items agreed 6/7 (85.7 %)"))).toBe(true);
     expect(text).not.toMatch(/ĐẠT|PASSED/u);
     expect(err.some((l) => l.startsWith("Trang thứ 3 không tính"))).toBe(true);
     // Numbers only: no answer the student wrote, no folder name.
     for (const word of ["goed", "eat", "trang-24", "z-hong", "went"]) expect(text).not.toContain(word);
     const pack = t.bot.services.plugins.ctxOf("grading")?.pack as LinglotServices;
-    expect(pack.accuracy.evals.of("B2")).toMatchObject({ level: "B2", pages: 2, items: 6, itemsAgreed: 5 });
+    expect(pack.accuracy.evals.of("B2")).toMatchObject({ level: "B2", pages: 2, items: 7, itemsAgreed: 6 });
     expect(t.ai.calls.filter((c) => c.tier === "vision")).toHaveLength(2);
   }, 60_000);
 

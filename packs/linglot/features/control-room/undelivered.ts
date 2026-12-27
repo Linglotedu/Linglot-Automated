@@ -17,10 +17,10 @@ type Lost = { request: string; thread: string; unsure: 0 | 1; at: string; place:
 export function tellUndelivered(ctx: Ctx): void {
   const now = ctx.clock.now().getTime();
   const [since, settled, due] = [LOOK_BACK_MS, SETTLED_MS, 0].map((ms) => new Date(now - ms).toISOString());
-  // The record of the turn (`intent_log`) knows which message asked for it.
+  // The record of what was done (`audit`) knows which message asked for it, or said yes to it.
   const rows = ctx.db.prepare(
-    `SELECT o.correlation_id AS request, o.thread_id AS thread, o.reason = 'uncertain delivery' AS unsure, o.created_at AS at, m.thread_id AS place, m.sender_id AS asker
-     FROM outbox o JOIN intent_log i ON i.correlation_id = o.correlation_id JOIN messages m ON m.msg_id = i.msg_id
+    `SELECT DISTINCT o.seq, o.correlation_id AS request, o.thread_id AS thread, o.reason = 'uncertain delivery' AS unsure, o.created_at AS at, m.thread_id AS place, m.sender_id AS asker
+     FROM outbox o JOIN audit a ON a.correlation_id = o.correlation_id JOIN messages m ON instr(a.reason, 'message ') > 0 AND m.msg_id = substr(a.reason, instr(a.reason, 'message ') + 8)
      WHERE o.state = 'failed' AND o.purpose = 'message' AND o.updated_at > ?
        AND NOT EXISTS (SELECT 1 FROM outbox w WHERE w.correlation_id = o.correlation_id
                        AND (w.updated_at > ? OR w.state = 'sending' OR (w.state = 'queued' AND COALESCE(w.not_before, '') <= ?)))

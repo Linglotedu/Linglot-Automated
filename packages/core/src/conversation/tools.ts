@@ -33,6 +33,9 @@ export function argsSchemaFor(schema: z.ZodType): Record<string, unknown> {
 /** Runs without a read-back: it only reads (looking something up never needs a yes), only records a family's notice and tells the staff, or is his own bookkeeping. */
 export const runsAtOnce = (t: Tool): boolean => t.info.asksFirst !== true && (t.info.readOnly === true || ((t.info.family === "notice" || t.info.bookkeeping === true) && t.info.noConfirm === true));
 
+/** A person says yes before it runs: it changes something, or it has a question of its own. */
+export const asksBack = (t: Tool): boolean => !runsAtOnce(t) || t.info.readBack !== undefined;
+
 /** The text with surrounding spaces and quotes removed ("“Mai nghỉ”" → "Mai nghỉ"). */
 export function unquote(s: string): string {
   return s.normalize("NFC").trim().replace(/^["'“”‘’«»]+|["'“”‘’«»]+$/gu, "").trim();

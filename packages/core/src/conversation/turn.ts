@@ -12,7 +12,7 @@ import { aiTools, askedOf, FIND_ACTION, foundTools, guidesFor, OPEN_SKILL, JUST_
 import { sentencesOf, tidy } from "./checks.js";
 import type { Line } from "./memory.js";
 import { foldVi } from "../time/normalize-vi.js";
-import { commandOf, isVerbatim, NEVER_FROM_AI, runsAtOnce, showsAll, unquote, type IntentLogRow, type Tool, type TurnStep } from "./tools.js";
+import { asksBack, commandOf, isVerbatim, NEVER_FROM_AI, showsAll, unquote, type IntentLogRow, type Tool, type TurnStep } from "./tools.js";
 
 /**
  * One turn of conversation: the model reads the situation, calls the person's own tools by itself (looks,
@@ -102,7 +102,7 @@ export type TurnInput = {
   /** Set when a person was already told about this message: he only says so. */
   note?: string;
   /** What he asked this person to agree to, when their answer is no plain yes or no: he judges it, and agreed it runs as it was asked. */
-  offered?: { action: string; args: unknown; asked: string; /** Other things were said since: only the whole talk tells whether this is its yes. */ aside?: true };
+  offered?: { action: string; args: unknown; /** The same command for others, asked in the same question. */ also?: unknown[]; asked: string; /** Other things were said since: only the whole talk tells whether this is its yes. */ aside?: true };
   /** `agreed`: the person asked for exactly this, in words that leave nothing open. */
   run: (action: string, args: unknown, agreed?: boolean) => Promise<CommandOutcome>;
   /** Writes the message down for the people who look after him, when he said that he had. */
@@ -129,8 +129,8 @@ export type Made = { images?: string[]; forFamily?: ForFamily[] };
 export type TurnOutcome =
   /** `template`: the plain text of the tools, used because his own words did not pass the family check. */
   | ({ kind: "reply"; text: string; tools: string[]; template?: boolean; /** Minutes to wait for a photo that makes the answer needless (`ActionResult`). */ unlessPhotoWithin?: number } & Made)
-  /** Waits for the person's yes. `text`: his own sentence, with the exact command after it when the sentence leaves something open. */
-  | ({ kind: "confirm"; tool: Tool; args: Record<string, unknown>; command: Bi; text?: string } & Made)
+  /** Waits for the person's yes. `text`: his own sentence, with the exact command after it when the sentence leaves something open. `also`: what the same yes covers, for others the question names. */
+  | ({ kind: "confirm"; tool: Tool; args: Record<string, unknown>; also?: Record<string, unknown>[]; command: Bi; text?: string } & Made)
   /** A staff member's quiet request in their own class's thread: it ran, and its message goes to the thread. */
   | { kind: "ran"; tool: Tool; said?: Bi }
   /** The access table wants this asked in the shared group. */
@@ -217,6 +217,9 @@ const cut = (s: string, max: number): string => (s.length <= max ? s : `${s.slic
 
 /** The names of what a tool was given. */
 const namesOf = (args: Record<string, unknown>): string[] => Object.keys(args).filter((k) => !NEVER_FROM_AI.has(k));
+const DONE_ALREADY = "Việc này em vừa làm ở trên rồi, không làm lại. Dùng kết quả đó, trả lời luôn.";
+/** What was asked for, without what he adds himself: the same thing twice in one turn is one thing. */
+const onceKey = (action: string, args: Record<string, unknown>): string => JSON.stringify([action, Object.fromEntries(Object.entries(args).filter(([k]) => !NEVER_FROM_AI.has(k)))]);
 /** A tool he called, as the record of the turn keeps it. */
 const stepOf = (r: Result): TurnStep => ({ tool: r.action, ...(r.given?.length ? { given: r.given } : {}), as: r.as ?? (refused(r.data) ? "refused" : r.status), ...(r.ms !== undefined ? { ms: r.ms } : {}) });
 /** The tool that ended the turn: it waits for a yes, ran in the thread, or is asked for elsewhere. */
@@ -368,7 +371,12 @@ export class Conversation {
       }
       if (mustCall === "now") mustCall = "asked";
       const offered = i.offered;
-      if (offered !== undefined && (answer.agreed || answer.asked.some((a) => sameCall(a, offered)))) return { kind: "agreed" };
+      if (offered !== undefined) {
+        // Asked for again, all of it and nothing else: that is its yes. A part of it, or more than it, is another order.
+        const put = [offered.args, ...(offered.also ?? [])].map((args) => ({ action: offered.action, args }));
+        const again = put.every((p) => answer.asked.some((a) => sameCall(a, p))) && answer.asked.every((a) => put.some((p) => sameCall(a, p)));
+        if (answer.agreed || again) return { kind: "agreed" };
+      }
       const note = (why: string, text: string): void => {
         did.push({ back: why });
         steps.push({ kind: "note", text: `LƯU Ý: ${text}` });
@@ -564,24 +572,29 @@ export class Conversation {
    */
   private async use(i: TurnInput, asked: readonly Asked[], reply: string, results: Result[], used: string[], ran: Set<string>): Promise<TurnOutcome | undefined> {
     const tools = asked.map((a) => ({ a, tool: i.tools.find((t) => t.info.id === a.action) }));
-    const reads = tools.some((x) => x.tool !== undefined && runsAtOnce(x.tool) && x.tool.where !== "redirect");
+    const reads = tools.some((x) => x.tool !== undefined && !asksBack(x.tool) && x.tool.where !== "redirect");
     for (const { a, tool } of tools) {
       if (!tool) {
         results.push({ id: a.id, action: a.action, status: "không có", as: "unknown", text: "Không có công cụ này, hoặc người này không được dùng ở đây." });
         continue;
       }
       if (tool.where === "redirect") return { kind: "redirect", tool };
-      const changes = !runsAtOnce(tool);
+      const changes = asksBack(tool);
       if (changes && reads) continue; // asked again once the look-ups are in
+      if (tool.info.readBack !== undefined) {
+        const step = await this.askOwn(i, tool, tools.filter((x) => x.tool === tool).map((x) => x.a), results, used, ran);
+        if (step !== undefined) return step;
+        continue;
+      }
       const args = this.argsOf(i, tool, a.args);
       if (typeof args === "string") {
         results.push({ id: a.id, action: a.action, status: "chưa chạy", as: "invalid", given: namesOf(a.args), text: args });
         continue;
       }
       // The same thing asked for twice in one turn is one thing: a page marked three times came back with three answers.
-      const once = JSON.stringify([a.action, Object.fromEntries(Object.entries(args).filter(([k]) => !NEVER_FROM_AI.has(k)))]);
+      const once = onceKey(a.action, args);
       if (!changes && ran.has(once)) {
-        results.push({ id: a.id, action: a.action, status: "đã làm", as: "again", text: "Việc này em vừa làm ở trên rồi, không làm lại. Dùng kết quả đó, trả lời luôn." });
+        results.push({ id: a.id, action: a.action, status: "đã làm", as: "again", text: DONE_ALREADY });
         continue;
       }
       if (!changes) {
@@ -592,18 +605,6 @@ export class Conversation {
         results.push({ id: a.id, action: a.action, status: o.status, given: namesOf(args), ms, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}), ...(o.result?.piece !== undefined ? { piece: o.result.piece } : {}), ...(o.result?.anew !== undefined ? { anew: o.result.anew } : {}), ...(o.result?.final === true ? { final: true as const } : {}), ...(o.result?.unlessPhotoWithin !== undefined ? { unlessPhotoWithin: o.result.unlessPhotoWithin } : {}) });
         continue;
       }
-      // A slow connection does not keep a person waiting for a question: it goes on reading behind it.
-      if (tool.info.prepare !== undefined) await Promise.race([tool.info.prepare(args), new Promise<void>((done) => setTimeout(done, PREPARE_MS).unref())]).catch((err: unknown) => this.d.log.warn({ err: err instanceof Error ? err.message : String(err), action: a.action }, "conversation: what a question rests on could not be read"));
-      const own = tool.info.readBack?.(args);
-      // The tool finds nothing to ask about: it changes nothing, and says why.
-      if (own === undefined && tool.info.readBack !== undefined) {
-        ran.add(once);
-        const [o, ms] = await this.timed(() => i.run(a.action, args));
-        used.push(a.action);
-        results.push({ id: a.id, action: a.action, status: o.status, given: namesOf(args), ms, text: i.fill(o.messageVi ?? NOTHING_KNOWN), ...(o.result?.data !== undefined ? { data: o.result.data } : {}) });
-        continue;
-      }
-      if (own !== undefined) return { kind: "confirm", tool, args, command: commandOf(tool, args), text: i.fill(own[i.lang]) };
       // A staff request that touches only its own class's thread runs there at once, with no read-back in front of families.
       if (i.quietThread === true && tool.summary.quietInThread === true && tool.where === "run") {
         const o = await i.run(a.action, args, true);
@@ -619,6 +620,45 @@ export class Conversation {
       return { kind: "confirm", tool, args, command, text: showsAll(text, tool, args) ? text : `${text}\n${exact}` };
     }
     return undefined;
+  }
+
+  /**
+   * A tool with a question of its own (`ActionDef.readBack`), asked for once or for several (two students' work): one question names them all,
+   * and one yes is for all of it. Where it finds nothing to ask about it changes nothing, and says why.
+   */
+  private async askOwn(i: TurnInput, tool: Tool, asked: readonly Asked[], results: Result[], used: string[], ran: Set<string>): Promise<TurnOutcome | undefined> {
+    const put: { args: Record<string, unknown>; text: string }[] = [];
+    const said: string[] = [];
+    for (const a of asked) {
+      if (results.some((r) => r.id === a.id)) continue;
+      const args = this.argsOf(i, tool, a.args);
+      if (typeof args === "string") {
+        results.push({ id: a.id, action: a.action, status: "chưa chạy", as: "invalid", given: namesOf(a.args), text: args });
+        continue;
+      }
+      const once = onceKey(a.action, args);
+      if (ran.has(once)) {
+        results.push({ id: a.id, action: a.action, status: "đã làm", as: "again", text: DONE_ALREADY });
+        continue;
+      }
+      // A slow connection does not keep a person waiting for a question: it goes on reading behind it.
+      if (tool.info.prepare !== undefined) await Promise.race([tool.info.prepare(args), new Promise<void>((done) => setTimeout(done, PREPARE_MS).unref())]).catch((err: unknown) => this.d.log.warn({ err: err instanceof Error ? err.message : String(err), action: a.action }, "conversation: what a question rests on could not be read"));
+      const own = tool.info.readBack?.(args);
+      if (own !== undefined) {
+        const text = i.fill(own[i.lang]);
+        if (!put.some((p) => p.text === text)) put.push({ args, text });
+        continue;
+      }
+      ran.add(once);
+      const [o, ms] = await this.timed(() => i.run(a.action, args));
+      used.push(a.action);
+      const text = i.fill(o.messageVi ?? NOTHING_KNOWN);
+      said.push(text);
+      results.push({ id: a.id, action: a.action, status: o.status, given: namesOf(args), ms, text, ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.final === true ? { final: true as const } : {}) });
+    }
+    const [first, ...also] = put;
+    if (first === undefined) return undefined;
+    return { kind: "confirm", tool, args: first.args, ...(also.length > 0 ? { also: also.map((p) => p.args) } : {}), command: commandOf(tool, first.args), text: [...said, ...put.map((p) => p.text)].join("\n") };
   }
 
   /** The arguments as the action's own schema accepts them, or why not, in words for the model. */

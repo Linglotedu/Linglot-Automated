@@ -168,7 +168,7 @@ export class CommandBus {
       ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}), ...(a.asksFirst ? { asksFirst: true } : {}), ...(a.bookkeeping ? { bookkeeping: true } : {}),
       ...(a.prepare ? { prepare: (args: unknown): Promise<void> => (a.prepare as (x: unknown) => Promise<void>)(args) } : {}),
       ...(a.cannot ? { cannot: (args: unknown): string | undefined => (a.cannot as (x: unknown) => string | undefined)(args) } : {}),
-      ...(a.readBack ? { readBack: (args: unknown): Bi | undefined => (a.readBack as (x: unknown) => Bi | undefined)(args) } : {}),
+      ...(a.readBack ? { readBack: (args: unknown, asker?: Requester): Bi | undefined => (a.readBack as (x: unknown, feature?: unknown, asker?: Requester) => Bi | undefined)(args, undefined, asker) } : {}),
     };
   }
 
@@ -378,7 +378,7 @@ export class CommandBus {
     try {
       const now = this.deps.clock.now();
       const deadline = new Date(now.getTime() + (this.deps.approvalHours?.() ?? 24) * 3_600_000);
-      const own = def.readBack?.(args);
+      const own = def.readBack?.(args, undefined, cmd.requester);
       const ask = this.deps.ask.openApproval({
         approver,
         textVi: own?.vi ?? def.describeVi?.(args, this.viewFor(def)) ?? `Xác nhận thực hiện "${def.id}"?`,

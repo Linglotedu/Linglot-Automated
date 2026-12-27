@@ -36,13 +36,13 @@ async function drawnPage(name: string): Promise<{ path: string; width: number; h
 const box = (i: number) => ({ x: 100 / 900, y: (100 + i * 100) / 1200, w: 150 / 900, h: 30 / 1200 });
 const item = (n: number, verdict: Graded["verdict"], o: Partial<Graded> = {}): Graded => ({ exercise: "1", item: String(n), answer: `a${n}`, verdict, key: `k${n}`, box: box(n - 1), ...o });
 
-/** Right, right, wrong (key "went"), unsure, right, excluded; and a wrong item the reading gave no place for. */
+/** Right, right, wrong (key "went"), not counted, right but in doubt, excluded; and a wrong item the reading gave no place for. */
 const MIXED: Graded[] = [
   item(1, "right"),
   item(2, "right"),
   item(3, "wrong", { answer: "goed", key: "went" }),
-  item(4, "unsure", { guess: "right" }),
-  item(5, "right"),
+  item(4, "unsure"),
+  item(5, "right", { doubt: true }),
   item(6, "excluded"),
   { exercise: "2", item: "4", answer: "has went", verdict: "wrong", key: "has gone" },
 ];
@@ -94,7 +94,7 @@ function redIn(p: { width: number; data: Uint8ClampedArray }, x0: number, y0: nu
 const COMMENT = "Bài 1 câu 3 em viết “goed”, đáp án là “went”. Em ôn lại động từ bất quy tắc nhé.";
 
 describe("annotate: golden images", () => {
-  it("draws ✓, the struck answer with the key, ?, the name, the score top-right and the comment at the bottom", async () => {
+  it("draws ✓, the struck answer with the key, the name, the score top-right and the comment at the bottom, and nothing of what he is not sure of", async () => {
     const page = await drawnPage("mixed");
     const out = join(tmp, "mixed.png");
     const got = await annotate({ page, items: MIXED, score: "7,5", comment: COMMENT, name: "Đỗ Đức Minh", out });
@@ -102,9 +102,10 @@ describe("annotate: golden images", () => {
     await expectGolden(out, "mixed.png");
     const p = await pixels(out);
     expect(redIn(p, 700, 0, 900, 140)).toBeGreaterThan(200); // the score
-    expect(redIn(p, 260, 395, 500, 435)).toBeGreaterThan(15); // "went" beside item 3
-    expect(redIn(p, 260, 495, 330, 535)).toBeGreaterThan(20); // "?" beside item 4
-    expect(redIn(p, 260, 595, 330, 635)).toBe(0); // nothing beside the excluded item 6
+    expect(redIn(p, 252, 295, 500, 335)).toBeGreaterThan(15); // "went" beside item 3
+    expect(redIn(p, 90, 395, 500, 435)).toBe(0); // nothing on or beside item 4, which is not counted
+    expect(redIn(p, 252, 495, 500, 535)).toBeGreaterThan(15); // the tick of item 5, no other than a sure one
+    expect(redIn(p, 90, 595, 500, 635)).toBe(0); // nothing beside the excluded item 6
   });
 
   it("draws a perfect page: ✓ everywhere, the score and the praise", async () => {

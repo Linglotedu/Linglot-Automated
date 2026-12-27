@@ -95,7 +95,7 @@ export type ActionInfo = {
   bookkeeping?: boolean;
   asksFirst?: boolean;
   /** The question to put to the person before it runs, word for word (ActionDef.readBack). */
-  readBack?: (args: unknown) => Bi | undefined;
+  readBack?: (args: unknown, asker?: Requester) => Bi | undefined;
   /** Reads what that question rests on, first (ActionDef.prepare). */
   prepare?: (args: unknown) => Promise<void>;
   /** What he is about to say he cannot do (ActionDef.cannot). */

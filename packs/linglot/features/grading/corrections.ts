@@ -4,8 +4,8 @@ import { levelOf } from "../../src/domain/classes.js";
 import type { GradedPage, Grading, ItemCorrection } from "../../src/domain/gradings.js";
 import { formatScore, normalizeLabel, scoreOf } from "../../src/domain/scoring.js";
 import { resolveName } from "../../src/matching.js";
-import { AFTER_MARKED, FEATURE_ID, reopen, stillMarking, type Ctx } from "./engine.js";
-import { markedData, noteSent, sendMarked, toTeachers } from "./flow.js";
+import { AFTER_MARKED, FEATURE_ID, marksOf, reopen, stillMarking, type Ctx } from "./engine.js";
+import { markedData, noteSent, sendMarked, takeBackUndelivered, toTeachers } from "./flow.js";
 import { learnFrom, solvedKeysOf } from "./solve.js";
 import { exerciseName, itemsAt, itemsLine, labelOf, nameOf, type Located } from "./work.js";
 
@@ -198,8 +198,8 @@ export type Change = {
 };
 const VERDICT_OF = { right: "right", wrong: "wrong", set: "wrong", not_set: "excluded" } as const;
 
-/** What a message changes, all of it clear; or what to say. */
-type Proposal = { ok: true; ops: Op[]; offers: Map<string, Bi[]>; lines: Map<string, Bi> } | { ok: false; why: Said };
+/** What a message changes, all of it clear; or what to say. `same`: work whose pages and score stay as they are, for he had decided the same. */
+type Proposal = { ok: true; ops: Op[]; offers: Map<string, Bi[]>; lines: Map<string, Bi>; same: Set<string> } | { ok: false; why: Said };
 
 const onPage = (page: number | undefined): Bi => (page === undefined ? { vi: "", en: "" } : { vi: `trang ${page} `, en: `page ${page} ` });
 /** "bài 2 câu 4, 5" / "bài 2". */
@@ -227,7 +227,7 @@ function proposeCorrections(ctx: Ctx, who: Who, changes: readonly Change[], name
   const names = [...new Set(parts.flatMap((c) => c.student ?? []))];
   const nameless = parts.some((c) => c.student === undefined);
   // The page this message replies to says which work it is, also when it names the student.
-  const bound = nameless ? boundGrading(ctx, who) : repliedTo(ctx, who);
+  const bound = (nameless ? boundGrading(ctx, who) : undefined) ?? repliedTo(ctx, who);
   if (nameless && !bound) return { ok: false, why: whoseWork() };
   const cls = pickClass(ctx, who, { named: namedClass, bound: names.length === 0 ? bound : undefined, names });
   if (!cls.ok) return cls;
@@ -243,6 +243,7 @@ function proposeCorrections(ctx: Ctx, who: Who, changes: readonly Change[], name
   }
   const ops: Op[] = [];
   const lines = new Map<string, Bi>();
+  const same = new Set<string>();
   const offers = new Map<string, Bi[]>();
   const book = ctx.pack.books.of(cls.classId);
   for (const studentId of new Set(ids.values())) {
@@ -319,6 +320,7 @@ function proposeCorrections(ctx: Ctx, who: Who, changes: readonly Change[], name
         return was === is ? (lang === "vi" ? `điểm vẫn ${is}` : `the score stays ${is}`) : lang === "vi" ? `điểm ${was} thành ${is}` : `score ${was} to ${is}`;
       };
       lines.set(gid, { vi: [...parts("vi"), score("vi")].join(", "), en: [...parts("en"), score("en")].join(", ") });
+      if (after.score === g.score && marksOf(after.pages) === marksOf(g.pages)) same.add(gid);
       ops.push(...gops);
     }
   }
@@ -329,7 +331,7 @@ function proposeCorrections(ctx: Ctx, who: Who, changes: readonly Change[], name
     };
   }
   if (ops.length === 0) return { ok: false, why: unclear({ vi: "{{You}} muốn sửa gì ở bài này ạ?", en: "What would you like to change?" }, "không thấy gì để sửa", "câu nào, đúng hay sai") };
-  return { ok: true, ops, offers, lines };
+  return { ok: true, ops, offers, lines, same };
 }
 
 const trial = (b: Bi, end = ""): Bi => ({ vi: `(Chế độ thử) ${b.vi}${end}`, en: `(Trial mode) ${b.en}${end}` });
@@ -369,8 +371,9 @@ export async function correctRequest(ctx: Ctx, who: Who, a: { changes: readonly 
   const p = proposeCorrections(ctx, who, a.changes, a.classId);
   if (!p.ok) return p.why;
   const line = (id: string, lang: "vi" | "en"): string => `${nameOf(ctx, ctx.pack.gradings.get(id)?.studentId ?? "")}: ${p.lines.get(id)?.[lang] ?? ""}`;
-  const all: Bi = { vi: [...p.lines.keys()].map((id) => line(id, "vi")).join("; "), en: [...p.lines.keys()].map((id) => line(id, "en")).join("; ") };
-  if (mode === "shadow") return trial(all, ".");
+  const said = (ids: readonly string[]): Bi => ({ vi: ids.map((id) => line(id, "vi")).join("; "), en: ids.map((id) => line(id, "en")).join("; ") });
+  const [changes, kept] = [[...p.lines.keys()].filter((id) => !p.same.has(id)), [...p.same]];
+  if (mode === "shadow") return trial(said([...p.lines.keys()]), ".");
   const learned = new Set<string>();
   for (const { gradingId, ...op } of p.ops) {
     const g = ctx.pack.gradings.get(gradingId);
@@ -380,11 +383,15 @@ export async function correctRequest(ctx: Ctx, who: Who, a: { changes: readonly 
   }
   let sent = true;
   const classes = new Set<string>();
-  for (const [id, changed] of p.lines) {
-    sent = (await sendAgain(ctx, id, changed, p.offers.get(id) ?? [], a.nonce, learned.has(id))) && sent;
+  for (const id of changes) {
+    sent = (await sendAgain(ctx, id, p.lines.get(id) as Bi, p.offers.get(id) ?? [], a.nonce, learned.has(id))) && sent;
     classes.add(ctx.pack.gradings.get(id)?.classId ?? "");
   }
-  return answer(ctx, who, [...classes], all, sent);
+  const done = changes.length === 0 ? undefined : answer(ctx, who, [...classes], said(changes), sent);
+  if (kept.length === 0) return done;
+  // They say what he had decided himself: nothing on the pages changes, so there is no new picture to pass on.
+  const as: Bi = { vi: `Dạ, {{me}} đang tính như vậy rồi ạ, ảnh giữ nguyên: ${said(kept).vi}.`, en: `That is how I counted it, so the picture stays: ${said(kept).en}.` };
+  return done === undefined ? as : { vi: `${done.vi} ${as.vi}`, en: `${done.en} ${as.en}` };
 }
 
 // --- one student's comment, by hand, again -----------------------------------------------------------------------------------
@@ -392,11 +399,13 @@ export async function correctRequest(ctx: Ctx, who: Who, a: { changes: readonly 
 /** The work a request about one student means, or what to say. */
 function findOne(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", o: { student?: string; classId?: string | undefined }): { ok: true; g: Grading; name: string } | { ok: false; why: Said } {
   const typed = o.student?.trim() ?? "";
-  const bound = typed === "" ? boundGrading(ctx, who) : undefined;
+  // The page this message replies to says which work it is, unless they name another student.
+  const replied = (typed === "" ? boundGrading(ctx, who) : undefined) ?? repliedTo(ctx, who);
+  const bound = replied === undefined || typed === "" || resolveName(typed, ctx.pack.students.list(replied.classId).filter((s) => s.id === replied.studentId)).ok ? replied : undefined;
   if (typed === "" && !bound) return { ok: false, why: whoseWork() };
   const cls = pickClass(ctx, who, { named: o.classId, bound, names: typed === "" ? [] : [typed] });
   if (!cls.ok) return cls;
-  if (bound) return { ok: true, g: bound, name: nameOf(ctx, bound.studentId) };
+  if (bound) return bound.state === "superseded" ? { ok: false, why: stillMarking(nameOf(ctx, bound.studentId)) } : { ok: true, g: bound, name: nameOf(ctx, bound.studentId) };
   const r = resolveName(typed, ctx.pack.students.list(cls.classId));
   if (!r.ok) {
     if (r.options.length > 1) {
@@ -407,14 +416,17 @@ function findOne(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", o: { 
   // The work meant is the one he is at: an older one is not taken for it.
   if (ctx.pack.gradings.markedAgain({ classId: cls.classId, studentId: r.student.id }) !== undefined) return { ok: false, why: stillMarking(r.student.name) };
   const all = ctx.pack.gradings.ofStudent(cls.classId, r.student.id);
-  // To mark again or by hand is meant of what was handed in last, with them already or not; a comment, of pages they have seen.
-  const last = kind === "comment" ? undefined : all.filter((x) => x.state === "sent" || x.state === "draft").sort((a, b) => handedIn(ctx, b) - handedIn(ctx, a))[0];
+  // To mark again or by hand is meant of what was handed in last, with them already or not; to mark again, also of what the student has or
+  // was to be marked by hand. A comment is meant of pages they have seen.
+  const meant = (x: Grading): boolean => x.state === "sent" || x.state === "draft" || (kind === "regrade" && (x.state === "held" || recent(ctx, x)));
+  const last = kind === "comment" ? undefined : all.filter(meant).sort((a, b) => handedIn(ctx, b) - handedIn(ctx, a))[0];
   const g = last ?? candidates(ctx, cls.classId, r.student.id)[0] ?? all.find((x) => x.state === "draft");
   return g ? { ok: true, g, name: r.student.name } : { ok: false, why: unclear({ vi: `${r.student.name} chưa có bài nào {{me}} chấm gần đây ạ.`, en: `${r.student.name} has no work I marked lately.` }, "bạn này chưa có bài nào em chấm gần đây", "bài nào") };
 }
 
 export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", a: { student?: string; classId?: string | undefined; comment?: string; nonce: string }, mode: Mode): Promise<Said | undefined> {
   if (quietPlace(ctx, who)) return undefined;
+  takeBackUndelivered(ctx);
   const found = findOne(ctx, who, kind, a);
   if (!found.ok) return found.why;
   const { g, name } = found;
@@ -427,14 +439,16 @@ export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | 
     if (g.state === "draft") return { vi: `Dạ {{me}} đổi ${changed.vi} rồi ạ.`, en: `Changed ${changed.en}.` };
     return answer(ctx, who, [g.classId], changed, await sendAgain(ctx, g.id, { vi: "đổi nhận xét theo lời thầy cô", en: "the comment is changed as you said" }, [], a.nonce));
   }
-  if (g.state === "returned") return unclear({ vi: `Bài của ${name} đã chuyển cho bạn ấy rồi ạ. Câu nào cần sửa ạ?`, en: `${name}'s work was already passed on. Which item needs changing?` }, "bài đã chuyển cho học viên", "câu nào đúng, câu nào sai");
+  if (kind === "hold" && g.state === "returned") return unclear({ vi: `Bài của ${name} đã chuyển cho bạn ấy rồi ạ. Câu nào cần sửa ạ?`, en: `${name}'s work was already passed on. Which item needs changing?` }, "bài đã chuyển cho học viên", "câu nào đúng, câu nào sai");
   if (kind === "hold") {
     const b: Bi = { vi: `Dạ, bài của ${name} {{me}} để thầy cô chấm ạ. Chấm xong {{you}} cho {{me}} điểm để {{me}} ghi nhé.`, en: `${name}'s work is yours to mark. Tell me the score when it is done.` };
     if (mode === "shadow") return trial(b);
     ctx.pack.gradings.hold(g.id);
     return b;
   }
-  const b: Bi = { vi: `Dạ, {{me}} đọc và chấm lại bài của ${name} ngay ạ, vài phút nữa xong {{me}} gửi vào nhóm giáo viên.`, en: `I am reading and marking ${name}'s work again now; it comes to the teachers' group in a few minutes.` };
+  // The student has the old pages: whoever passes the new ones on should know.
+  const old: Bi = g.state === "returned" ? { vi: " Bản cũ bạn ấy đã nhận rồi, bản mới thầy cô xem rồi chuyển lại giúp {{me}} nhé.", en: " They have the old pages already, so please pass the new ones on after a look." } : { vi: "", en: "" };
+  const b: Bi = { vi: `Dạ, {{me}} đọc và chấm lại bài của ${name} ngay ạ, vài phút nữa xong {{me}} gửi vào nhóm giáo viên.${old.vi}`, en: `I am reading and marking ${name}'s work again now; it comes to the teachers' group in a few minutes.${old.en}` };
   if (mode === "shadow") return trial(b);
   // Marked, and not with them yet: that marking is what they wait for.
   if (g.state === "draft") {

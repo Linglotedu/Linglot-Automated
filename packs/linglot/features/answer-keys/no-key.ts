@@ -64,8 +64,8 @@ export function sayNoKey(ctx: Ctx, r: Requester, a: NoKeyArgs, mode: string): Ac
   if (none.length === 0) return biMessage({ vi: `Trang ${have.join(", ")} {{me}} có đáp án rồi ạ, {{me}} chấm theo đáp án đó.`, en: `I already have the key of page ${have.join(", ")} and mark with it.` });
   const list = none.join(", ");
   const said: Bi = {
-    vi: `Dạ vâng, vậy trang ${list} {{me}} tự giải rồi chấm. Câu nào {{me}} không chắc thì {{me}} để dấu ? cho thầy cô. Sau này có đáp án, {{you}} cứ gửi, {{me}} chấm lại theo đáp án đó ạ.`,
-    en: `All right, I will solve page ${list} myself and mark with that. What I am not sure of gets a “?” for the teachers. If a key turns up later, send it and I will mark again with it.`,
+    vi: `Dạ vâng, vậy trang ${list} {{me}} tự giải rồi chấm. Câu nào {{me}} chưa chắc thì {{me}} báo thầy cô. Sau này có đáp án, {{you}} cứ gửi, {{me}} chấm lại theo đáp án đó ạ.`,
+    en: `All right, I will solve page ${list} myself and mark with that. I tell the teachers which answers I am not sure of. If a key turns up later, send it and I will mark again with it.`,
   };
   if (mode === "shadow") return biMessage(withTrial(said));
   for (const p of none) ctx.pack.solved.sayNone(book, p, by);

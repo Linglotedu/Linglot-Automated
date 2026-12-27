@@ -10,11 +10,11 @@ import { kindName, labelOf, nameOf } from "./work.js";
 
 /**
  * What Vinh asks the student about their own work (BS-1 §8): an answer he cannot read ("câu 2 em viết 1999 hay 1995?"), or a
- * new photo of a blurred page. One question per piece of work, in the private group, never a guess. The answer starts the 30
- * minutes again; with none after `childAnswerHours` the page goes to the teachers with "?".
+ * new photo of a blurred page. One question per piece of work, in the private group, and only in a class where he answers families. The
+ * answer starts the 30 minutes again; with none after `childAnswerHours` the page goes to the teachers as he marked it.
  */
 
-/** At most this many unclear answers are asked about; the others stay "?" for the teacher. */
+/** At most this many unclear answers are asked about; of the others only the teachers hear. */
 const MAX_ASKED = 3;
 
 type Label = { page?: number; exercise: string; item: string };
@@ -80,17 +80,19 @@ export function askPhoto(ctx: Ctx, sub: Submission, problems: Bi[]): boolean {
   return problems.length > 0 && talksWithFamilies(ctx.pack, sub.classId) && ask(ctx, sub, ctx.templates.both("page-problem", { self: selfToStudent(ctx), name: givenName(nameOf(ctx, sub.studentId)), lines: problems }), { photo: true, items: [] });
 }
 
+/** Two readings stand in alphabetical order: `answer` is the right one when either is, and coming first would tell. */
 const questionText = (a: Asked): Bi => {
   const l = labelOf(a);
-  if (a.other !== undefined) return { vi: `${l.vi} em viết “${a.answer}” hay “${a.other}”?`, en: `${l.en}: did you write “${a.answer}” or “${a.other}”?` };
-  if (a.answer.trim() !== "") return { vi: `${l.vi} có phải em viết “${a.answer}” không?`, en: `${l.en}: did you write “${a.answer}”?` };
+  const [one, two] = [a.answer, a.other ?? ""].filter((x) => x.trim() !== "").sort();
+  if (two !== undefined) return { vi: `${l.vi} em viết “${one}” hay “${two}”?`, en: `${l.en}: did you write “${one}” or “${two}”?` };
+  if (one !== undefined) return { vi: `${l.vi} có phải em viết “${one}” không?`, en: `${l.en}: did you write “${one}”?` };
   return { vi: `${l.vi} em viết gì vậy?`, en: `${l.en}: what did you write?` };
 };
 
 /** Answers read unclearly: the student is asked about them. */
 export function askUnclear(ctx: Ctx, sub: Submission, pages: readonly GradedPage[], kind: "workbook" | "supplementary"): void {
   const items = pages
-    .flatMap((p) => (p.page === undefined ? [] : p.items.filter((i) => i.verdict === "unsure" && i.unclear === true).map((i): Asked => ({ page: p.page as number, exercise: i.exercise, item: i.item, answer: i.answer, ...(i.other !== undefined ? { other: i.other } : {}) }))))
+    .flatMap((p) => (p.page === undefined ? [] : p.items.filter((i) => i.unclear === true).map((i): Asked => ({ page: p.page as number, exercise: i.exercise, item: i.item, answer: i.answer, ...(i.other !== undefined ? { other: i.other } : {}) }))))
     .slice(0, MAX_ASKED);
   if (items.length === 0 || !talksWithFamilies(ctx.pack, sub.classId)) return;
   const b = ctx.templates.both("ask-item", { self: selfToStudent(ctx), name: givenName(nameOf(ctx, sub.studentId)), kind: kindName(kind), one: items.length === 1, many: items.length > 1, questions: items.map(questionText) });

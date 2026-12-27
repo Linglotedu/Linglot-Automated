@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /** Marking Workbooks (BS-1 §8). Per class. */
 export const gradingSettingsSchema = z.object({
-  /** An answer read with a confidence below this is "unclear" (never wrong): the student is asked, else the teacher decides. */
+  /** An answer read with a confidence below this is marked like any other, and the teachers are told which one it is (BS-7). */
   unsureBelow: z.number().min(0).max(1),
   /** At most this many pages of one PDF are graded; the student is told about the rest. */
   maxPdfPages: z.number().int().min(1).max(30),
@@ -17,7 +17,7 @@ export const gradingSettingsSchema = z.object({
   sendAfterMin: z.number().int().min(0).max(24 * 60),
   /** Marked pages no teacher passed on this long after they were sent: one reminder per class, naming the students. */
   returnReminderAfterMin: z.number().int().min(10).max(48 * 60),
-  /** A question to the student (an unclear answer, a blurred photo) is waited for this long; then the page goes out with "?". */
+  /** A question to the student (an unclear answer, a blurred photo) is waited for this long; then the work goes to the teachers as he marked it. */
   childAnswerHours: z.number().int().min(1).max(72),
 });
 
