@@ -8,7 +8,7 @@ import { Families } from "./families.js";
 import { ImportStore } from "./imports.js";
 import { ScoreStore, type Score } from "./scores.js";
 import { bestOf, blanksOf, buildTable, changesOf, childOf, completeCount, readWritten, type FileWeek, type StatKind, type StatsTable } from "./stats-table.js";
-import { SubmissionStore } from "./submissions.js";
+import { missingFor, SubmissionStore } from "./submissions.js";
 import { StudentStore } from "../students.js";
 import { WeekStore, type AssignmentKind } from "./weeks.js";
 
@@ -40,7 +40,8 @@ describe("what people write in the statistics tab", () => {
     expect(read("k12", "rất tốt")).toEqual(["mark", "Rất tốt"]);
     expect(read("k12", "15/20")).toEqual(["mark", "Tốt"]);
     expect(readWritten("k12", "Tốt, thiếu 1 bài")).toMatchObject({ state: "mark", text: "Tốt, thiếu 1 bài", lacks: 1 });
-    expect(read("k12", "Hoàn thành")).toEqual(["mark", "Hoàn thành"]);
+    for (const raw of ["Hoàn thành", "đã hoàn thành"]) expect(read("k12", raw), raw).toEqual(["mark", "Hoàn thành"]);
+    expect(read("k12", "chưa hoàn thành")).toEqual(["partial", "Thiếu"]);
     // In this column the words always speak of the student, also in the newer template.
     expect(read("k12", "Chưa làm", true)).toEqual(["missing", "Chưa làm"]);
   });
@@ -138,6 +139,23 @@ describe("the week's table", () => {
     expect(w.row(t, w.an)).toEqual(["Tốt, thiếu 1 bài"]);
     expect(w.row(t, w.ha)).toEqual(["Tốt"]);
     expect(w.row(t, w.minh)).toEqual(["Chưa làm"]);
+  });
+
+  it("K12's count of exercises: all done, or how many are missing; what a colleague says was done counts, whatever the list shows", () => {
+    const w = world();
+    const k12 = w.set("k12", 18);
+    w.mark(w.an, "k12", { assignmentId: k12, level: "Hoàn thành", source: "import" });
+    w.mark(w.ha, "k12", { assignmentId: k12, remark: "thiếu 2 bài", source: "import" });
+    const cells = (): string[] => [w.an, w.ha, w.minh].flatMap((id) => w.row(w.table(), id));
+    const missing = (): string[] => missingFor(w.p, CLASS, WEEK, MONDAY).map((m) => m.name);
+    expect(cells()).toEqual(["Hoàn thành", "Thiếu 2 bài", ""]);
+    expect(missing()).toEqual(["Trần Thu Hà", "Đỗ Đức Minh"]);
+    // Done with another account, by a colleague's word: also once the whole list is in and does not show it.
+    for (const studentId of [w.ha, w.minh]) w.p.submissions.mark({ studentId, classId: CLASS, isoWeek: WEEK, assignmentId: k12, onTime: true, by: "gv" });
+    expect(cells()).toEqual(["Hoàn thành", "Hoàn thành", "Hoàn thành"]);
+    w.p.imports.record({ classId: CLASS, isoWeek: WEEK, source: "k12", by: "x", rows: 3, unplaced: [], late: 0, complete: true, at: vnDate(2026, 12, 20, 20, 10) });
+    expect(cells()).toEqual(["Hoàn thành", "Hoàn thành", "Hoàn thành"]);
+    expect([blanksOf(w.table()), missing()]).toEqual([{ teacher: [], k12: false, web: false }, []]);
   });
 
   it("a mark Vinh gave counts for families only once a teacher passed the page on; the teachers see it in a note", () => {

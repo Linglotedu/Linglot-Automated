@@ -1,4 +1,5 @@
 import { isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx } from "@linglot/core";
+import { onlyLacks } from "../../src/domain/scores.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import type { StatsState } from "../../src/domain/digest-reads.js";
@@ -104,7 +105,7 @@ function workOf(ctx: Ctx, classId: string, week: string, now: Date): Work[] {
   const seen = seenKinds(ctx, classId);
   const roster = ctx.pack.students.list(classId);
   const subs = [week, nextIsoWeek(week)].flatMap((w) => ctx.pack.submissions.forWeek(classId, w)).filter((s) => s.forWeek === week && s.assignmentId !== undefined);
-  const scores = ctx.pack.scores.forWeek(classId, week);
+  const scores = ctx.pack.scores.forWeek(classId, week).filter((s) => !onlyLacks(s));
   return ctx.pack.weeks
     .assignments(classId, week)
     .filter((a) => seen(a.kind))

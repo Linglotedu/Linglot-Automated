@@ -46,6 +46,12 @@ describe("imports: cells", () => {
     expect(readK12Cell("5/0")).toHaveProperty("unsure");
   });
 
+  it("takes a handful for exercises done, not for right answers: a TAK12 paper has 20 questions", () => {
+    expect(readK12Cell("2/3")).toEqual({ tasks: { done: 2, given: 3 } });
+    expect(readK12Cell("0/3")).toEqual({ noResult: true });
+    expect(readK12Cell("7/10")).toEqual({ k12: { correct: 7, assigned: 10 } });
+  });
+
   it("reads web marks up to 100", () => {
     expect(readWebCell("9,5")).toEqual({ value: 9.5 });
     expect(readWebCell("85")).toEqual({ value: 85 });
@@ -72,6 +78,17 @@ describe("imports: tables", () => {
       ["Nguyễn An", 18, false, false],
       ["Trần Bình", undefined, true, false],
       ["Lê Chi", undefined, false, true],
+    ]);
+  });
+
+  it("reads the list K12 exports of a class: exercises given and done, no marks and no times", () => {
+    const t = readTable(splitTable("Tên học sinh;Tên lớp;Số b/tập được giao;Đã hoàn thành;Tỉ lệ hoàn thành;Đang làm;Chưa làm;Quá hạn\nNguyễn An;B1.9;3;3;100%;0;0;0\nTrần Bình;B1.9;3;1;33%;1;1;0\nLê Chi;B1.9;3;0;0%;3;0;0\nVũ Dung;B1.9;;;;;;"), WEEK);
+    expect([t.source, t.hasTimes]).toEqual(["k12", false]);
+    expect(t.rows).toEqual([
+      { name: "Nguyễn An", tasks: { done: 3, given: 3 } },
+      { name: "Trần Bình", tasks: { done: 1, given: 3 } },
+      { name: "Lê Chi", noResult: true },
+      { name: "Vũ Dung", unsure: "không rõ số bài" },
     ]);
   });
 

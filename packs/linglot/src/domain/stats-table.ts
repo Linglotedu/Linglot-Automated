@@ -4,8 +4,8 @@ import { scoreFromSheetCell } from "../sheets/score-cell.js";
 import type { LinglotServices } from "../services.js";
 import { addDays, vnDay } from "./calendar.js";
 import type { ImportSource } from "./imports.js";
-import { k12Level, type Score } from "./scores.js";
-import { BOOK_KINDS, missingFor, sawWeek, SITE_KINDS } from "./submissions.js";
+import { K12_DONE, k12Level, type Score } from "./scores.js";
+import { BOOK_KINDS, isToldOnly, missingFor, sawWeek, SITE_KINDS } from "./submissions.js";
 import { mondayOfIsoWeek } from "./weeks.js";
 
 /*
@@ -87,11 +87,11 @@ const LEVELS: Record<string, { text: string; share: number }> = {
   kha: { text: "Khá", share: 0.65 }, fair: { text: "Khá", share: 0.65 },
   dat: { text: "Đạt", share: 0.4 }, pass: { text: "Đạt", share: 0.4 },
   "khong dat": { text: "Không đạt", share: 0.1 }, fail: { text: "Không đạt", share: 0.1 },
-  // Words of the older scale, still in the files.
-  "hoan thanh": { text: "Hoàn thành", share: 0.75 }, "chua dat": { text: "Chưa đạt", share: 0.2 },
+  // All exercises done, with no word on how well; the older scale of the files has it too.
+  "hoan thanh": { text: K12_DONE, share: 0.75 }, "da hoan thanh": { text: K12_DONE, share: 0.75 }, "chua dat": { text: "Chưa đạt", share: 0.2 },
 };
-const DONE = /^(?:day du|du|da lam(?: day du)?|da nop|da co|done|complete|handed in|ok|oke|co|vo ghi|x|v)$/u;
-const PARTIAL = /^(?:thieu|chua du|incomplete)(?:\s.*)?$/u;
+const DONE = /^(?:day du|du|da lam(?: day du)?|da hoan thanh|da nop|da co|done|complete|handed in|ok|oke|co|vo ghi|x|v)$/u;
+const PARTIAL = /^(?:thieu|chua du|chua hoan thanh|incomplete)(?:\s.*)?$/u;
 const MISSING = /^(?:not|not done|not handed in|missing|no|chua nop|khong nop|khong lam|ko nop|ko lam|chua co)$/u;
 const UNDONE = /^(?:chua lam|not yet)$/u;
 const UNMARKED = /^(?:chua cham|cho cham|dang cham)$/u;
@@ -199,8 +199,8 @@ function markOf(kind: StatKind, scores: Score[], lost: number | undefined): Cell
     const asked = counted.reduce((n, s) => n + (s.assigned as number), 0);
     // Several papers are judged together, unless a person gave a level without the figures.
     const level = counted.length > 1 && counted.length === list.length ? k12Level(right, asked) : (last.level ?? (asked > 0 ? k12Level(right, asked) : undefined));
-    if (level === undefined) return undefined;
     const said = Number(/thieu\s*(\d{1,2})\s*bai/u.exec(foldVi(last.remark ?? ""))?.[1] ?? 0) || undefined;
+    if (level === undefined) return said === undefined ? undefined : { state: "partial", text: `Thiếu ${said} bài` };
     return cellOf({ state: "mark", text: withLacks(level, lacks ?? said), share: LEVELS[foldVi(level).trim()]?.share, lacks: lacks ?? said });
   }
   if (isBook(kind)) {
@@ -266,7 +266,11 @@ export function buildTable(
     /** Work he did not receive in a week he saw only a part of: it may have been handed in before he came. */
     const unsure = !SITE_KINDS.includes(kind) && !sawWeek(p, classId, week, st.id);
     const file = o.file?.cells.get(st.id)?.[kind];
-    const found = markOf(kind, mine, known && !unsure && lost.length > 0 ? lost.length : undefined);
+    const read = markOf(kind, mine, known && !unsure && lost.length > 0 ? lost.length : undefined);
+    const came = subs.filter((s) => s.studentId === st.id && s.assignmentId !== undefined && kindOf.get(s.assignmentId) === kind);
+    // A site's own list need not show it: work a colleague says was done counts ("bạn làm bằng tài khoản khác").
+    const told = (kind === "k12" || kind === "shadowing") && came.some(isToldOnly) && (read === undefined || read.state === "partial");
+    const found: Cell | undefined = told ? { state: "done", text: kind === "k12" ? K12_DONE : "Đã nộp" } : read;
     const name = STAT_NAMES[kind];
     if (file && !(found && ["missing", "handed", "partial"].includes(file.state))) {
       if (file.hidden === true) notes.push({ vi: `${name.vi} của ${st.name} trong file ghi “${file.raw}”; {{me}} chưa hiểu nên bảng gửi lớp để “–”.`, en: `${st.name}'s ${name.en} in the file says “${file.raw}”, which I did not understand; the table for the class shows “–”.` });
@@ -284,7 +288,7 @@ export function buildTable(
     if (since !== undefined && since > sunday) return { state: "none", text: "" };
     if (guessed) return { state: "waiting", text: "", owner: "teacher" };
     if (asked.length === 0) return { state: "none", text: "" };
-    if (subs.some((s) => s.studentId === st.id && s.assignmentId !== undefined && kindOf.get(s.assignmentId) === kind)) {
+    if (came.length > 0) {
       if (isBook(kind)) return { state: "done", text: "Đã nộp" };
       if (kind === "workbook" || kind === "summary") return { state: "handed", text: "Đã nộp", owner: known ? "teacher" : sourceOf(kind) };
       // A result picture nobody could read: the site's own list says what it was.

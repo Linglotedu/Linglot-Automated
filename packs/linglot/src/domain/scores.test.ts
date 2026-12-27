@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
-import { k12Level, ScoreStore, type Score } from "./scores.js";
+import { K12_DONE, k12Level, ScoreStore, type Score } from "./scores.js";
 import { WeekStore } from "./weeks.js";
 
 describe("k12Level (BS-1 §10)", () => {
@@ -57,6 +57,28 @@ describe("ScoreStore", () => {
     scores.record(k12({ correct: 2 }));
     expect(scores.forWeek("B2.2", "2026-W52")).toMatchObject([{ correct: 15, source: "gv" }]);
     expect(scores.forWeek("B2.2", "2026-W52")).toHaveLength(1);
+  });
+
+  it("K12's count of exercises gives way to any result, whichever row it sits in", () => {
+    const count = (assignmentId?: string): void => scores.record({ classId: "B2.2", isoWeek: "2026-W52", studentId: "st-minh", kind: "k12", ...(assignmentId === undefined ? {} : { assignmentId }), level: K12_DONE, source: "import" });
+    count();
+    count("as-k12-a");
+    expect(scores.forWeek("B2.2", "2026-W52")).toEqual([expect.objectContaining({ level: K12_DONE, assignmentId: "as-k12-a" })]);
+    const stands = (mark: object): void => {
+      expect(scores.forWeek("B2.2", "2026-W52")).toEqual([expect.objectContaining(mark)]);
+      // Counting again changes nothing about it.
+      count();
+      count("as-k12-a");
+      expect(scores.forWeek("B2.2", "2026-W52")).toEqual([expect.objectContaining(mark)]);
+    };
+    scores.record(k12({ assignmentId: "as-k12-a", correct: 17 }));
+    stands({ correct: 17, level: "Tốt", source: "screenshot", assignmentId: "as-k12-a" });
+    // A list with real figures is a person's word, as before.
+    scores.record(k12({ correct: 12, source: "import" }));
+    scores.record(k12({ correct: 20 }));
+    stands({ correct: 12, source: "import" });
+    scores.record(k12({ correct: 15, source: "gv" }));
+    stands({ correct: 15, source: "gv" });
   });
 
   it("keeps a person's score and a reading apart when they are for two different assignments", () => {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
-import { needCtx } from "../../src/common.js";
+import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { STAT_KINDS, STAT_NAMES } from "../../src/domain/stats-table.js";
@@ -114,7 +114,7 @@ export const correctAction = staffTool(defineAction({
   describeEn: (a) => `change ${a.student}'s ${STAT_NAMES[a.kind].en} in ${a.classId} to ${a.value}`,
   run: async (actx, a: CorrectArgs) => {
     const ctx = needCtx(actx);
-    const r = await applyEdit(ctx, a.classId, { what: "cell", kind: a.kind, student: a.student, value: a.value }, actx.mode === "shadow");
+    const r = await applyEdit(ctx, a.classId, { what: "cell", kind: a.kind, student: a.student, value: a.value }, actx.mode === "shadow", byOf(actx.requester));
     return r.ok ? biMessage(r.text) : notDone(r.text, { why: r.why ?? "chưa sửa được bảng", ...(r.need !== undefined ? { need: r.need } : {}) });
   },
 }));

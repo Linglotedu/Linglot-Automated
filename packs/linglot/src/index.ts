@@ -86,7 +86,7 @@ export {
   type Submission,
   type WeekTimes,
 } from "./domain/submissions.js";
-export { K12_LEVELS, ScoreStore, k12Level, type K12Level, type Score, type ScoreSource } from "./domain/scores.js";
+export { K12_DONE, K12_LEVELS, ScoreStore, k12Level, type K12Level, type Score, type ScoreSource } from "./domain/scores.js";
 export { NoticeStore, type NewNotice, type Notice, type NoticeKind } from "./domain/notices.js";
 export { ClassSheets, DEFAULT_SHEET_POLICY, type SheetPolicy, type PersonChange, type SheetBlock, type SheetWriteRow, type WriteOutcome } from "./sheets/class-sheets.js";
 export { GoogleSheetsClient, NUMBER_FORMAT, type SheetCell, type SheetsPort } from "./sheets/client.js";

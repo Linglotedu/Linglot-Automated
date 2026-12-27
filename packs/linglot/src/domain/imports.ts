@@ -43,11 +43,13 @@ export type WebKind = "shadowing" | "summary";
 
 /**
  * One line of a result list as read. A line with `unsure` is never stored: it is named to the sender instead. `noResult`: the
- * name is on the list but the child has no result ("chưa làm", an empty cell), so the child counts as seen.
+ * name is on the list but the child has no result ("chưa làm", an empty cell), so the child counts as seen. `tasks`: how many of the
+ * week's exercises are done, which is what K12's own list of a class shows; it gives no mark and no hand-in time.
  */
 export type ImportRow = {
   name: string;
   k12?: { correct: number; assigned: number };
+  tasks?: { done: number; given: number };
   web?: Partial<Record<WebKind, number>>;
   handedIn?: { at: Date; dateOnly: boolean };
   noResult?: boolean;
@@ -104,8 +106,15 @@ export function timeVerdict(t: { at: Date; dateOnly: boolean }, isoWeek: string,
   return t.at.getTime() > cutoff.getTime() ? "late" : "ok";
 }
 
-/** The score cell of a K12 line: "18/20" (a result), blank or "chưa làm" (no result), anything else unsure. */
-export function readK12Cell(cell: string): { k12: { correct: number; assigned: number } } | { noResult: true } | { unsure: string } {
+/** A TAK12 exercise has 20 questions (BS-1 §10): fewer than this are exercises, not questions ("2/3"). */
+export const K12_QUESTIONS_MIN = 10;
+
+/** Exercises done of those given. None done is no result. */
+export const readTasks = (done: number, given: number): { tasks: { done: number; given: number } } | { noResult: true } | { unsure: string } =>
+  given < 1 ? { unsure: "không rõ số bài được giao" } : done < 1 ? { noResult: true } : { tasks: { done: Math.min(done, given), given } };
+
+/** The score cell of a K12 line: "18/20" (a result), "2/3" (exercises done), blank or "chưa làm" (no result), anything else unsure. */
+export function readK12Cell(cell: string): { k12: { correct: number; assigned: number } } | ReturnType<typeof readTasks> {
   const s = foldVi(cell).trim();
   if (s === "" || s === "-" || /^(chua|khong)\s+(lam|nop)|^(not|no)\b/u.test(s)) return { noResult: true };
   const m = /^(\d{1,4})\s*\/\s*(\d{1,4})(?:\s*(?:cau|c))?$/u.exec(s);
@@ -113,7 +122,7 @@ export function readK12Cell(cell: string): { k12: { correct: number; assigned: n
   const correct = Number(m[1]);
   const assigned = Number(m[2]);
   if (assigned < 1 || correct > assigned * 2) return { unsure: "kết quả không hợp lý" };
-  return { k12: { correct, assigned } };
+  return assigned < K12_QUESTIONS_MIN ? readTasks(correct, assigned) : { k12: { correct, assigned } };
 }
 
 /** A web mark: a number from 0 to 100 ("85", "9,5"); blank or "chưa làm" is no result; anything else unsure. */
@@ -159,16 +168,19 @@ export function splitTable(text: string): string[][] {
 
 const HEADER_WORDS = /ho ten|ho va ten|\bten\b|hoc vien|hoc sinh|name|student|ket qua|diem|score|result|shadowing|tom tat|summary|nop|submit/u;
 
-type Roles = { name: number; time: number; k12: number; generic: number; shadowing: number; summary: number };
+type Roles = { name: number; time: number; k12: number; generic: number; shadowing: number; summary: number; given: number; done: number };
+const NO_ROLES: Roles = { name: -1, time: -1, k12: -1, generic: -1, shadowing: -1, summary: -1, given: -1, done: -1 };
 
 function rolesOf(header: string[]): Roles {
-  const r: Roles = { name: -1, time: -1, k12: -1, generic: -1, shadowing: -1, summary: -1 };
+  const r: Roles = { ...NO_ROLES };
   header.forEach((raw, i) => {
     const h = foldVi(raw);
     if (h === "") return;
     if (/shadowing/u.test(h)) r.shadowing = r.shadowing < 0 ? i : r.shadowing;
     else if (/tom tat|summary|writing|viet lai/u.test(h)) r.summary = r.summary < 0 ? i : r.summary;
     else if (/nop|submitted|thoi gian|time|\bngay\b|date|hand/u.test(h)) r.time = r.time < 0 ? i : r.time;
+    else if (/duoc giao/u.test(h)) r.given = r.given < 0 ? i : r.given;
+    else if (/da hoan thanh/u.test(h)) r.done = r.done < 0 ? i : r.done;
     else if (/k12|tak12|so cau|\bdung\b|correct/u.test(h)) r.k12 = r.k12 < 0 ? i : r.k12;
     else if (/ket qua|diem|score|result/u.test(h)) r.generic = r.generic < 0 ? i : r.generic;
     else if (/ho ten|ho va ten|\bten\b|hoc vien|hoc sinh|name|student/u.test(h)) r.name = r.name < 0 ? i : r.name;
@@ -184,9 +196,11 @@ const SKIP_NAMES = new Set(["tong", "trung binh", "average", "total", "stt", "no
  */
 export function readTable(table: string[][], isoWeek: string, hint?: ImportSource): ReadTable {
   const first = table.findIndex((r) => r.filter((c) => HEADER_WORDS.test(foldVi(c))).length >= 2 || (r.length >= 2 && r.some((c) => /^(ho ten|ho va ten|ten|name|hoc vien)/u.test(foldVi(c)))));
-  const roles = first >= 0 ? rolesOf(table[first] as string[]) : { name: -1, time: -1, k12: -1, generic: -1, shadowing: -1, summary: -1 };
+  const roles = first >= 0 ? rolesOf(table[first] as string[]) : NO_ROLES;
+  // The list K12 shows and exports of a class: "Số b/tập được giao", "Đã hoàn thành".
+  const counts = roles.given >= 0 && roles.done >= 0;
   const body = table.slice(first >= 0 ? first + 1 : 0);
-  const source: ImportSource | undefined = hint ?? (roles.shadowing >= 0 || roles.summary >= 0 ? "web" : roles.k12 >= 0 ? "k12" : body.some((r) => r.some((c) => /^\d{1,4}\s*\/\s*\d{1,4}$/u.test(c.trim()))) ? "k12" : undefined);
+  const source: ImportSource | undefined = hint ?? (roles.shadowing >= 0 || roles.summary >= 0 ? "web" : roles.k12 >= 0 || counts ? "k12" : body.some((r) => r.some((c) => /^\d{1,4}\s*\/\s*\d{1,4}$/u.test(c.trim()))) ? "k12" : undefined);
   const rows: ImportRow[] = [];
   let hasTimes = roles.time >= 0;
   for (const cells of body) {
@@ -206,7 +220,7 @@ export function readTable(table: string[][], isoWeek: string, hint?: ImportSourc
     const mark = (cellText: string, kind: "k12" | WebKind | "web"): void => {
       if (kind === "k12") {
         const r = readK12Cell(cellText);
-        if ("k12" in r) row.k12 = r.k12; else if ("unsure" in r) row.unsure = r.unsure; else row.noResult = true;
+        if ("k12" in r) row.k12 = r.k12; else if ("tasks" in r) row.tasks = r.tasks; else if ("unsure" in r) row.unsure = r.unsure; else row.noResult = true;
       } else if (kind === "web") {
         row.unsure = "không rõ là điểm Shadowing hay bài tóm tắt";
       } else {
@@ -224,7 +238,10 @@ export function readTable(table: string[][], isoWeek: string, hint?: ImportSourc
       if (row.web !== undefined) delete row.noResult;
     } else if (source === "k12" || source === undefined) {
       const c = roles.k12 >= 0 ? cell(roles.k12) : roles.generic >= 0 ? cell(roles.generic) : (rest.find((x) => /^\d{1,4}\s*\/\s*\d{1,4}/u.test(x.trim())) ?? rest.find((x) => /^\d{1,3}(?:[.,]\d)?$/u.test(x.trim())) ?? "");
-      if (source === undefined && c.trim() !== "" && !/\//u.test(c)) row.unsure = "không rõ đây là bảng K12 hay web";
+      if (counts) {
+        const [done, given] = [cell(roles.done), cell(roles.given)].map((x) => (/^\d{1,3}$/u.test(x.trim()) ? Number(x) : NaN)) as [number, number];
+        Object.assign(row, Number.isNaN(done + given) ? { unsure: "không rõ số bài" } : readTasks(done, given));
+      } else if (source === undefined && c.trim() !== "" && !/\//u.test(c)) row.unsure = "không rõ đây là bảng K12 hay web";
       else mark(c, "k12");
     }
     if (row.unsure === undefined && (row.k12 !== undefined || row.web !== undefined)) {

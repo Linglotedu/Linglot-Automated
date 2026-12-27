@@ -348,7 +348,13 @@ export class Notebook {
     return own.length === 1 ? own[0] : undefined;
   }
 
-  /** The students of a class somebody said are called this at home ("Bin"). */
+  /** The one class with a child of this name, when nobody said which class; none when two have one. */
+  private classWith(typed: string): string | undefined {
+    const found = this.d.classes.list({ status: "active" }).filter((c) => this.student(c.id, typed) !== undefined);
+    return found.length === 1 ? found[0]?.id : undefined;
+  }
+
+  /** The students of a class somebody said are called this at home ("Bin"), or on a site ("trên K12 là Lê Na"). */
   nicknamed(classId: string, typed: string): string[] {
     const t = typed.normalize("NFC").trim().toLowerCase();
     return t === "" ? [] : [...new Set(this.memories("person").flatMap((m) => (m.value?.facet === "nickname" && m.studentId !== undefined && m.classId === classId && m.text.toLowerCase().endsWith(`: ${t}`) ? [m.studentId] : [])))];
@@ -527,7 +533,7 @@ export class Notebook {
       return { ok: true, silent: true, id, reply: { vi: "{{Me}} nhớ rồi ạ.", en: "Noted." } };
     }
 
-    const classId = family ? child?.classId : this.classFor(r, a.classId);
+    const classId = family ? child?.classId : (this.classFor(r, a.classId) ?? (a.student === undefined ? undefined : this.classWith(a.student)));
     if (classId === undefined) return no("Bạn này học lớp nào ạ?", "Which class is this student in?", { why: "chưa rõ lớp", need: "lớp của bạn" });
     const role = this.authority(r, classId);
     if (!family && role === "self") return no(`Chuyện của học viên lớp ${classId} thì {{me}} chỉ ghi theo lời giáo viên của lớp hoặc ban quản lý ạ.`, `About students of ${classId} I only take notes from the class's teachers or the management.`, { why: "người này không dạy lớp đó", keep: false });

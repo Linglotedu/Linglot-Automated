@@ -366,6 +366,16 @@ describe("memory", () => {
     expect(about("đọc truyện")).toBe(about("tai nghe"));
   });
 
+  it("a second name told without the class goes to the one class with that child; two such children, and the class is asked", async () => {
+    const t = await start();
+    const says = async (who: string, value: string): Promise<unknown> => (await tell(t, BQL, `${who} là ${value}`, { kind: "nickname", value, who }, CONTROL)).result?.data;
+    await says("Hoài An", "Phan Mỹ Duyên");
+    expect(book.nicknamed(CLASS, "Phan Mỹ Duyên")).toEqual([an]);
+    new StudentStore(t.bot.services.db, t.clock).addMany(OTHER, [{ name: "Lê Hoài An", row: 1 }]);
+    expect(await says("Hoài An", "Sóc")).toMatchObject({ ok: false, need: "lớp của bạn" });
+    expect([book.nicknamed(CLASS, "Sóc"), book.nicknamed(OTHER, "Sóc")]).toEqual([[], []]);
+  });
+
   it("another class's people stay with its teachers and the management when a colleague names that class", async () => {
     const t = await start();
     await tell(t, GV, "Hoài An hay quên tai nghe", { kind: "about", value: "hay quên tai nghe", who: "Hoài An", scope: CLASS });

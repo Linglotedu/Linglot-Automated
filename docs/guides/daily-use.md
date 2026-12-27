@@ -67,7 +67,7 @@ This is the management's Zalo group; the dashboard calls it the **Control group*
 
 **Families' questions** about fees, complaints, changing class or private matters: Vinh brings them here. Reply to that message and he passes your exact words to the family.
 
-**K12 and LINGLOT web results.** Vinh cannot open these, so he reminds the person in charge on Friday at 19:30, Sunday at 20:00 and Monday at 05:30. Send screenshots, a pasted table, or an Excel or CSV file to the group; Vinh says what he recorded. Until they come he reminds every 10 minutes, for 2 hours at most.
+**K12 and LINGLOT web results.** Vinh cannot open these, so he reminds the person in charge on Friday at 19:30, Sunday at 20:00 and Monday at 05:30. Send screenshots, a pasted table, or an Excel or CSV file to the group; Vinh says what he recorded. Until the first list comes he reminds every 10 minutes, for 2 hours at most. K12's list of exercises has no hand-in times and is fine as it is: Vinh records who did everything and how many are missing. If a child has another name on the site, tell him ("Lan trên K12 là Nguyễn Hoa"); he remembers it and records the line at once.
 
 **Holidays.** One sentence for every class: “the centre is closed for Tết from 31/12 to 3/1”; name a class and it is only that one. Vinh changes the plan in the file as well, and on those days he reminds no student and asks the teachers for nothing. A holiday written in a class's plan counts the same way for that class. When the dates change, tell him the new ones; for a day with a lesson after all, say “there is a lesson on 2/1”. After a single lesson called off (“no class for B1.9 this Thursday”) the homework is still asked for.
 

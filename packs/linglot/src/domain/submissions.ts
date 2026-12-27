@@ -3,6 +3,7 @@ import { isoWeekVn, vnDate, type Clock, type Db } from "@linglot/core";
 import type { LinglotServices } from "../services.js";
 import { addDays, vnDay } from "./calendar.js";
 import type { AssignmentKind, LinglotEmit } from "./events.js";
+import { onlyLacks } from "./scores.js";
 import { parseHm } from "./text.js";
 import { mondayOfIsoWeek, type Assignment } from "./weeks.js";
 
@@ -427,7 +428,7 @@ export function missingFor(p: MissingStores, classId: string, week: string, at: 
       // The mark Vinh gave work that came too late does not make it done; a person's mark does.
       const scored = scores.some(
         (s) =>
-          s.studentId === st.id && (s.assignmentId === a.id || (s.assignmentId === undefined && s.kind === a.kind)) &&
+          s.studentId === st.id && !onlyLacks(s) && (s.assignmentId === a.id || (s.assignmentId === undefined && s.kind === a.kind)) &&
           (mine.length === 0 || (s.source !== "bot" && s.source !== "screenshot")),
       );
       if (scored) continue;

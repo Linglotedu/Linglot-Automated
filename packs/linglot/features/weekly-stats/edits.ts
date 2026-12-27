@@ -1,8 +1,11 @@
-import { foldVi, type Bi } from "@linglot/core";
+import { foldVi, isoWeekVn, vnParts, type Bi } from "@linglot/core";
 import { cutOriginal } from "../../src/words.js";
 import { STAT_NAMES, readWritten, type Cell, type StatKind } from "../../src/domain/stats-table.js";
 import { resolveName } from "../../src/matching.js";
-import { byPersonOf, propose, roundOf, settingsOf, statsTimes, type Ctx, type Round, type StatsArgs } from "./engine.js";
+import { K12_DONE } from "../../src/domain/scores.js";
+import { spanOf } from "../../src/stats.js";
+import { studentAmong } from "../../src/student-person.js";
+import { byPersonOf, propose, roundOf, settingsOf, statsTimes, statsWeekAt, type Ctx, type Round, type StatsArgs } from "./engine.js";
 
 /* What an approver changes in the table that waits for a yes: a cell, the notebook shown, a child praised by name. */
 
@@ -84,9 +87,47 @@ const HOW: Record<StatKind, Bi> = {
 type Edited = { ok: boolean; text: Bi; /** Not done: why, and what is missing. */ why?: string; need?: string };
 const no = (vi: string, en: string, why: string, need?: string): Edited => ({ ok: false, text: { vi, en }, why, ...(need !== undefined ? { need } : {}) });
 
-/** Changes the class's waiting table and shows the approvers the new version; a yes given before no longer counts. */
-export async function applyEdit(ctx: Ctx, classId: string, edit: Edit, shadow: boolean): Promise<Edited> {
+/** The name is nobody's in this class, or could be two children's. */
+function whoIs(classId: string, typed: string, options: readonly { name: string }[]): Edited {
+  const names = options.map((o) => o.name).join(", ");
+  return names === ""
+    ? no(`Lớp ${classId} chưa có bạn nào tên “${typed}” ạ.`, `${classId} has nobody called “${typed}”.`, "lớp không có tên này", "họ tên đúng của bạn")
+    : no(`“${typed}” là bạn nào ạ: ${names}?`, `Which “${typed}”: ${names}?`, "có nhiều bạn hợp với tên này", "họ tên đầy đủ");
+}
+
+/**
+ * From Friday until the table is made on Monday: work a colleague says was done ("cứ thống kê Lan đã hoàn thành") is recorded as handed
+ * in, and the table takes it from there. Undefined for anything else.
+ */
+function doneBeforeTable(ctx: Ctx, classId: string, edit: Edit, by: string): Edited | undefined {
+  const now = ctx.clock.now();
+  const day = vnParts(now).weekday;
+  if (edit.what !== "cell" || (day > 1 && day < 5)) return undefined;
+  const week = day === 1 ? statsWeekAt(now) : isoWeekVn(now);
+  if (byPersonOf(ctx, classId, week) !== undefined || roundOf(ctx, classId, week)?.status === "posted") return undefined;
+  const cell = parseCorrection(edit.kind, edit.value);
+  if (cell === undefined || (cell.state !== "done" && cell.text !== K12_DONE)) return undefined;
+  const work = ctx.pack.weeks.assignments(classId, week).filter((a) => a.kind === edit.kind);
+  if (work.length === 0) return undefined;
+  const who = studentAmong(ctx, ctx.pack.students.list(classId), edit.student);
+  if (!who.ok) return whoIs(classId, edit.student, who.options);
+  for (const a of work) ctx.pack.submissions.mark({ studentId: who.student.id, classId, isoWeek: week, assignmentId: a.id, onTime: true, by });
+  const { from, to } = spanOf(week);
+  const kind = STAT_NAMES[edit.kind];
+  return {
+    ok: true,
+    text: {
+      vi: `{{Me}} ghi ${kind.vi} tuần ${from} - ${to} của ${who.student.name} là ${cell.text.toLowerCase()} rồi ạ; bảng thống kê thứ 2 lấy theo đó.`,
+      en: `${who.student.name}'s ${kind.en} of ${from} - ${to} is recorded as done; Monday's table takes it from there.`,
+    },
+  };
+}
+
+/** Changes the class's waiting table and shows the approvers the new version; a yes given before no longer counts. `by`: who asked. */
+export async function applyEdit(ctx: Ctx, classId: string, edit: Edit, shadow: boolean, by: string): Promise<Edited> {
   const round = waitingRound(ctx, classId);
+  const kept = round === undefined ? doneBeforeTable(ctx, classId, edit, by) : undefined;
+  if (kept) return kept;
   if (!round) return no(`Lớp ${classId} hiện không có bảng thống kê nào sắp đăng ạ. Bảng đã đăng thì {{you}} sửa trong file của lớp giúp {{me}} nhé.`, `${classId} has no table about to be posted. A table already posted is corrected in the class's file.`, "không có bảng nào sắp đăng", "nếu là điểm mới thì ghi bằng scores.enter");
   const args: StatsArgs = structuredClone(round.args);
   let change: Bi;
@@ -96,12 +137,7 @@ export async function applyEdit(ctx: Ctx, classId: string, edit: Edit, shadow: b
     delete args.best;
   } else {
     const who = resolveName(edit.student, args.table.rows.map((r) => ({ id: r.studentId, name: r.name })));
-    if (!who.ok) {
-      const names = who.options.map((o) => o.name).join(", ");
-      return names === ""
-        ? no(`Bảng lớp ${classId} chưa có bạn nào tên “${edit.student}” ạ.`, `The table of ${classId} has nobody called “${edit.student}”.`, "bảng không có tên này", "họ tên đúng của bạn")
-        : no(`“${edit.student}” là bạn nào ạ: ${names}?`, `Which “${edit.student}”: ${names}?`, "có nhiều bạn hợp với tên này", "họ tên đầy đủ");
-    }
+    if (!who.ok) return whoIs(classId, edit.student, who.options);
     const row = args.table.rows.find((r) => r.studentId === who.student.id);
     if (edit.what === "praise") {
       args.mute = [...new Set([...args.mute, who.student.id])];

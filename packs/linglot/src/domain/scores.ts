@@ -22,9 +22,14 @@ export function k12Level(correct: number, assigned: number): K12Level {
   return "Không đạt";
 }
 
-/** Where a score came from. A person's (gv, ta, import) is never replaced by the bot's (bot, screenshot). */
+/** What a TAK12 result is called when the site says that every exercise was done and not how well. */
+export const K12_DONE = "Hoàn thành";
+
+/** Where a score came from. A person's (gv, ta, import) is never replaced by the bot's (bot, screenshot), except a count of K12 (`COUNT`). */
 export type ScoreSource = "bot" | "screenshot" | "gv" | "ta" | "import";
 const BY_BOT: ReadonlySet<ScoreSource> = new Set(["bot", "screenshot"]);
+/** The rows that K12's list of exercises left ("Hoàn thành", "thiếu 1 bài"): they say nothing of how well, so any result takes their place. */
+const COUNT = "(source = 'import' AND kind = 'k12' AND correct IS NULL)";
 
 /** A student's score for one kind of homework in a week (feature architecture §2.1, §2.3). */
 export type Score = {
@@ -44,6 +49,9 @@ export type Score = {
   reviewedBy?: string;
   returnedAt?: Date;
 };
+
+/** A TAK12 line that only says what is missing ("thiếu 1 bài"), with no result: the work is not done yet. */
+export const onlyLacks = (s: Score): boolean => s.kind === "k12" && s.level === undefined && s.correct === undefined;
 
 type ScoreRow = {
   class_id: string;
@@ -99,13 +107,15 @@ export class ScoreStore {
     // assignment of the kind, against a screenshot's row that has one, is still the same homework).
     const sameWork = "class_id = ? AND iso_week = ? AND student_id = ? AND kind = ? AND (assignment_id = ? OR assignment_id = '' OR ? = '')";
     const sameWorkArgs = [...key, key[4]] as const;
-    if (BY_BOT.has(s.source)) {
-      const person = this.db.prepare(`SELECT 1 FROM p_linglot_scores WHERE ${sameWork} AND source NOT IN ('bot', 'screenshot') LIMIT 1`).get(...sameWorkArgs);
-      if (person !== undefined) return;
-    } else {
-      // A person's score replaces the bot's reading of the same work, whichever row the reading sits in.
-      this.db.prepare(`DELETE FROM p_linglot_scores WHERE ${sameWork} AND source IN ('bot', 'screenshot') AND assignment_id <> ?`).run(...sameWorkArgs, key[4]);
+    const count = s.source === "import" && s.kind === "k12" && s.correct === undefined;
+    if (count || BY_BOT.has(s.source)) {
+      // A person's score stays when the bot reads the work again, and any result stays when only exercises were counted.
+      const stronger = count ? `NOT ${COUNT}` : `source NOT IN ('bot', 'screenshot') AND NOT ${COUNT}`;
+      if (this.db.prepare(`SELECT 1 FROM p_linglot_scores WHERE ${sameWork} AND ${stronger} LIMIT 1`).get(...sameWorkArgs) !== undefined) return;
     }
+    // A person's score replaces the bot's reading of the same work, and any result a count, whichever row that sits in.
+    const weaker = count || BY_BOT.has(s.source) ? COUNT : `(source IN ('bot', 'screenshot') OR ${COUNT})`;
+    this.db.prepare(`DELETE FROM p_linglot_scores WHERE ${sameWork} AND ${weaker} AND assignment_id <> ?`).run(...sameWorkArgs, key[4]);
     const row = [s.value ?? null, level ?? null, s.correct ?? null, s.assigned ?? null, s.remark ?? null, s.source, s.reviewedBy ?? null, s.returnedAt?.toISOString() ?? null] as const;
     if (prev && JSON.stringify([prev.value, prev.level, prev.correct, prev.assigned, prev.remark, prev.source, prev.reviewed_by, prev.returned_at]) === JSON.stringify(row)) return;
     this.db

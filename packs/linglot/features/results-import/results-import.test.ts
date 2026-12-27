@@ -2,7 +2,7 @@ import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, ImportStore, ScoreStore, StudentStore, WeekStore } from "../../src/index.js";
+import { ClassStore, createLinglotPack, ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore } from "../../src/index.js";
 import { resultsImportMigrations } from "./migrations.js";
 import { RESULTS_IMPORT_DEFAULTS } from "./settings.js";
 import { fileURLToPath } from "node:url";
@@ -160,22 +160,24 @@ describe("results-import: asking", () => {
     expect(later.at(-1)).not.toContain("K12");
   });
 
-  it("goes on asking until every class with such homework has its list in, and names the class still missing", async () => {
+  it.each([["both", "a class he works in"], ["one", "no class he has not begun with"]])("the reminders about a site end with its first list; he says once whose is still missing: %s classes started, %s", async (started) => {
     const { t, ids } = await start();
+    if (started === "one") t.bot.services.settings.setOverride("outbox", "classes", [CLASS], "test", "test");
     const weeks = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
     for (const classId of [CLASS, OTHER_CLASS]) weeks.addAssignment({ classId, isoWeek: WEEK, kind: "k12", title: "TAK12", dueAt: vnDate(2026, 12, 25, 23, 59) });
     await minutes(t, 12);
     expect(reminders(t).at(-1)).toContain("kết quả K12 và web LINGLOT");
     await send(t, COORDINATOR, `K12 ${CLASS}\n${PASTE}`);
-    await minutes(t, 12);
-    expect(reminders(t).at(-1)).toContain(`kết quả K12 lớp ${OTHER_CLASS} và web LINGLOT`);
-    // The site has the children's full names, this class's list the short ones.
-    t.bot.services.db.prepare("UPDATE p_linglot_students SET name = 'Thảo Vy' WHERE id = ?").run(ids["Hồ Thảo Vy"]);
-    await send(t, COORDINATOR, `K12 ${OTHER_CLASS}\nHọ tên;Kết quả;Thời gian nộp\nHồ Thảo Vy;18/20;25/12/2026 19:10`);
-    expect(reports(t).at(-1)).toContain("ghi 1 bạn");
+    const left = `Còn K12 lớp ${OTHER_CLASS} em chưa nhận được.`;
+    expect(reports(t).at(-1)?.includes(left)).toBe(started === "both");
     await minutes(t, 12);
     expect(reminders(t).at(-1)).toContain("kết quả web LINGLOT");
     expect(reminders(t).at(-1)).not.toContain("K12");
+    // The other class's list is read whenever it comes. The site has the children's full names, this class's list the short ones.
+    t.bot.services.db.prepare("UPDATE p_linglot_students SET name = 'Thảo Vy' WHERE id = ?").run(ids["Hồ Thảo Vy"]);
+    await send(t, COORDINATOR, `K12 ${OTHER_CLASS}\nHọ tên;Kết quả;Thời gian nộp\nHồ Thảo Vy;18/20;25/12/2026 19:10`);
+    expect(reports(t).at(-1)).toContain("ghi 1 bạn");
+    expect(reports(t).at(-1)).not.toContain("chưa nhận được");
   });
 
   it("does nothing while no class has students, and nothing when the feature is off", async () => {
@@ -243,11 +245,58 @@ describe("results-import: reading a table", () => {
     expect(reports(t)[0]).toContain("ghi 2 bạn");
   });
 
-  it("a page without hand-in times sent after 20:00 on Sunday is reported and not stored", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 27, 20, 10) });
-    await send(t, OWNER, `K12 ${CLASS}\nHọ tên;Kết quả\nPhạm Minh Khôi;18/20\nTrần Gia Hân;9/20`);
-    expect(scoresOf(t)).toEqual([]);
-    expect(reports(t)[0]).toContain("không có giờ nộp mà gửi sau 20:00 Chủ nhật");
+  it("K12's own list of a class: exercises done, no hand-in times, sent after Sunday 20:00 with a tag to him; a child he is told of later counts then", async () => {
+    const { t, ids } = await start({ at: vnDate(2026, 12, 27, 20, 54) });
+    t.bot.services.modes.set("notebook", "auto", { kind: "admin-page" }, "test");
+    const assignmentId = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "k12", title: "TAK12", dueAt: vnDate(2026, 12, 26, 23, 59) });
+    await minutes(t, 1);
+    const page = (done: Record<string, number>) => ({ source: "web", rows: Object.entries(done).map(([name, n]) => ({ name, given: 3, done: n })) });
+    // The look at the picture took it for the web page.
+    let shown = page({ "Phạm Minh Khôi": 3, "Nguyễn Bảo An": 1, "Trần Gia Hân": 0, "Lê Văn Minh": 3, "Phan Mỹ Duyên": 3 });
+    t.ai.reply(seesPicture, () => shown);
+    await send(t, COORDINATOR, `Đây @Linglot nhé, ${CLASS}`, [photo(t)]);
+    expect(t.ai.calls.filter((c) => seesPicture(c.input)).at(-1)?.input.system).not.toContain("The sender says");
+    expect(reports(t)).toEqual([expect.stringContaining(`${CLASS}, K12, tuần 21/12–27/12: ghi 2 bạn đã hoàn thành. Còn thiếu bài: Nguyễn Bảo An (2 bài). Chưa làm: Trần Gia Hân. Tên không có trong danh sách lớp: Phan Mỹ Duyên. `)]);
+    expect(reports(t)[0]).toContain("Chưa thấy: Trần Minh.");
+    const kept = (): Record<string, unknown> => Object.fromEntries(scoresOf(t).map((s) => [String(Object.keys(ids).find((n) => ids[n] === s.studentId)), [s.level, s.remark, s.assignmentId === assignmentId]]));
+    const done = ["Hoàn thành", undefined, true];
+    expect(kept()).toEqual({ "Phạm Minh Khôi": done, "Lê Văn Minh": done, "Nguyễn Bảo An": [undefined, "thiếu 2 bài", true] });
+
+    let [who, value] = ["", ""];
+    t.ai.reply(/\nTOLD:\n/u, () => ({ missed: "", told: "", wrong: false, kind: "nickname", tool: "", setting: "", value, left: "", who, scope: "", until: "", internal: false, ids: [] }));
+    const tell = async (child: string, called: string): Promise<void> => {
+      [who, value] = [child, called];
+      await t.bot.services.commands.run({ action: "memory.update", args: { text: `${child} là ${called}` }, requester: { kind: "person", zaloId: COORDINATOR, threadId: CONTROL }, reason: "test" });
+    };
+    await tell("Trần Minh", "Phan Mỹ Duyên");
+    await minutes(t, 2);
+    expect(kept()).toMatchObject({ "Trần Minh": done });
+    expect(imports(t).of(CLASS, WEEK, "k12")).toMatchObject({ rows: 5, complete: true, unplaced: [] });
+    expect([reports(t).length, reminders(t)]).toEqual([1, []]);
+
+    // A newer list replaces the count, and the line kept from the first one never comes back. Who did it with another account is not "chưa làm".
+    new SubmissionStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).mark({ studentId: ids["Trần Gia Hân"] as string, classId: CLASS, isoWeek: WEEK, assignmentId, onTime: true, by: OWNER });
+    shown = page({ "Nguyễn Bảo An": 3, "Phan Mỹ Duyên": 2, "Trần Gia Hân": 0 });
+    await send(t, COORDINATOR, "", [photo(t)]);
+    expect(reports(t).at(-1)).toContain("ghi 1 bạn đã hoàn thành. Còn thiếu bài: Trần Minh (1 bài). Danh sách đủ cả lớp.");
+    await minutes(t, 2);
+    expect(kept()).toMatchObject({ "Nguyễn Bảo An": done, "Trần Minh": [undefined, "thiếu 1 bài", true] });
+
+    // A child's own full name is theirs, whatever a classmate is called elsewhere.
+    await tell("Lê Văn Minh", "Trần Minh");
+    shown = page({ "Trần Minh": 3 });
+    await send(t, COORDINATOR, "", [photo(t)]);
+    expect(kept()).toMatchObject({ "Trần Minh": done, "Lê Văn Minh": done });
+  });
+
+  it("a count leaves the result a child has, and says beside it what is missing; a teacher's mark is not touched", async () => {
+    const { t, ids } = await start({ at: vnDate(2026, 12, 27, 20, 10) });
+    const store = new ScoreStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    const of = (name: string) => ({ classId: CLASS, isoWeek: WEEK, studentId: ids[name] as string, kind: "k12" as const, assigned: 20 });
+    store.record({ ...of("Phạm Minh Khôi"), correct: 17, source: "screenshot" });
+    store.record({ ...of("Nguyễn Bảo An"), correct: 10, source: "gv" });
+    await send(t, OWNER, `${CLASS}\nTên học sinh;Số b/tập được giao;Đã hoàn thành\nPhạm Minh Khôi;3;2\nNguyễn Bảo An;3;1`);
+    expect(scoresOf(t).map((s) => [s.studentId, s.level, s.correct, s.remark, s.source]).sort()).toEqual([[ids["Phạm Minh Khôi"], "Tốt", 17, "thiếu 1 bài", "screenshot"], [ids["Nguyễn Bảo An"], "Khá", 10, undefined, "gv"]].sort());
   });
 
   it("a mark a teacher typed stays", async () => {
@@ -280,13 +329,13 @@ describe("results-import: reading a table", () => {
   it("asks K12 or web when a picture does not say and both are being asked for, and goes on when the sender answers", async () => {
     const { t } = await start();
     await minutes(t, 2);
-    t.ai.reply(seesPicture, { classId: CLASS, rows: [{ name: "Phạm Minh Khôi", correct: 18, assigned: 20, handedIn: "25/12/2026 19:10" }] });
+    // Nobody has a result yet, so the figures do not tell.
+    t.ai.reply(seesPicture, { classId: CLASS, rows: NAMES.map((name) => ({ name, notDone: true })) });
     await send(t, OWNER, "", [photo(t)]);
-    expect(scoresOf(t)).toEqual([]);
+    expect(reports(t)).toEqual([]);
     expect(ownTexts(t).filter((x) => x.includes("K12 hay điểm trên web"))).toHaveLength(1);
     await send(t, OWNER, "k12");
-    expect(scoresOf(t)).toHaveLength(1);
-    expect(reports(t)).toHaveLength(1);
+    expect(reports(t)).toEqual([expect.stringContaining(`${CLASS}, K12, tuần 21/12–27/12: `)]);
     expect(imports(t).of(CLASS, WEEK, "k12")).toBeDefined();
     expect(imports(t).of(CLASS, WEEK, "web")).toBeUndefined();
   });

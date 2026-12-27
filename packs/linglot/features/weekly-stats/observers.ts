@@ -174,7 +174,7 @@ async function onEdit(ctx: Ctx, by: string, text: string, place: Place, key: str
     });
     return;
   }
-  const out = await applyEdit(ctx, classId, read.edit, false);
+  const out = await applyEdit(ctx, classId, read.edit, false, by);
   // In a group the new version, with what was changed, is the answer.
   if (!out.ok || place.threadKind === "user") reply(out.text);
 }

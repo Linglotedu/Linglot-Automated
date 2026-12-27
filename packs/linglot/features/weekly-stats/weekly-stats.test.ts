@@ -403,6 +403,20 @@ describe("weekly-stats: the week closes on Sunday at 20:00, and marks enter the 
     expect(t.channel.sent).toEqual([]);
   }, 240_000);
 
+  it("work a colleague says was done, before there is a table: it counts as handed in, and the table and the file take it from there", async () => {
+    const { t, fake, minh } = await start({ at: vnDate(2026, 12, 27, 21, 9), k12: false, mode: "shadow" });
+    const correct = async (student: string, value: string) => (await t.bot.services.commands.run({ action: "stats.correct", args: { classId: CLASS, student, kind: "k12", value }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" })).result;
+    expect((await correct("Minh", "Đã hoàn thành"))?.messageVi).toBe("{{Me}} ghi TAK12 tuần 21/12 - 27/12 của Đỗ Đức Minh là hoàn thành rồi ạ; bảng thống kê thứ 2 lấy theo đó.");
+    await until(t, 27, 21, 12);
+    expect(fake.sheets[SHEET]?.[OWN]?.find((r) => r[0] === "Đỗ Đức Minh")?.[2]).toBe("Hoàn thành");
+    // A result is entered with its own tool, a name nobody has is asked for, and on a Wednesday the last table is long posted.
+    expect((await correct("Minh", "Tốt"))?.data).toMatchObject({ ok: false, need: expect.stringContaining("scores.enter") as string });
+    expect((await correct("Quốc Khánh", "đã nộp"))?.data).toMatchObject({ ok: false, need: "họ tên đúng của bạn" });
+    await t.clock.leap(vnDate(2026, 12, 30, 9, 0).getTime() - t.clock.now().getTime());
+    expect((await correct("Hà", "Đã hoàn thành"))?.data).toMatchObject({ ok: false });
+    expect(new SubmissionStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).forWeek(CLASS, WEEK).filter((s) => s.sourceMsgId.startsWith("mark:")).map((s) => s.studentId)).toEqual([minh]);
+  }, 240_000);
+
   it("asked in the chat he writes now and says how the week stands; nothing where he does not take in the homework", async () => {
     const { t, fake, minh } = await start({ at: vnDate(2026, 12, 27, 19, 50), marked: false, mode: "shadow" });
     new SubmissionStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).record({ studentId: minh, classId: CLASS, isoWeek: WEEK, mediaIds: ["m2"], receivedAt: vnDate(2026, 12, 26, 9, 0), sourceMsgId: "loose", classifiedBy: "rule", confidence: 0.4 });

@@ -18,6 +18,7 @@ Quy định: BS-1 §5, §6, §9–§11, §14; BS-2; Điều 14.4, 19 b; Quy trì
 Giáo viên, trợ giảng của lớp, ban quản lý.
 
 - "sửa Workbook của An lớp B2.2 thành 8,6" (change the score); "sửa: bỏ khen vở".
+- "TAK12 của An lớp B2.2 đã hoàn thành" (done): từ thứ 6 tới lúc có bảng thì ghi là đã nộp, bảng lấy theo.
 - "thống kê B2.2 đăng rồi" (already posted).
 - "thống kê B2.2 đăng chưa" (was it posted).
 - "thống kê tuần này vào file lớp B2.2" (write the week into the file now); không nói lớp là mọi lớp.

@@ -18,7 +18,7 @@ import {
   type WeekWork,
 } from "../../src/domain/flags.js";
 import type { GradedPage } from "../../src/domain/gradings.js";
-import { k12Level } from "../../src/domain/scores.js";
+import { k12Level, onlyLacks } from "../../src/domain/scores.js";
 import { nextIsoWeek, sawWeek, weekClosesAt } from "../../src/domain/submissions.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
@@ -142,7 +142,7 @@ function studentWeek(ctx: Ctx, classId: string, studentId: string, week: string,
   const closesAt = closeOf(ctx, classId, week);
   const assignments = ctx.pack.weeks.assignments(classId, week).filter((a) => seen(a.kind));
   const subs = [week, nextIsoWeek(week)].flatMap((w) => ctx.pack.submissions.forWeek(classId, w)).filter((s) => s.studentId === studentId && s.forWeek === week);
-  const scores = ctx.pack.scores.forWeek(classId, week).filter((s) => s.studentId === studentId);
+  const scores = ctx.pack.scores.forWeek(classId, week).filter((s) => s.studentId === studentId && !onlyLacks(s));
   // Photos not yet matched to an assignment: Vinh cannot say what is missing, so nothing is.
   const unplaced = subs.some((s) => s.assignmentId === undefined);
   const missing: Bi[] = [];

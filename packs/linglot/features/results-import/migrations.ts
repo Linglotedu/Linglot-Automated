@@ -48,4 +48,26 @@ CREATE TABLE f_results_import_seen (
 );
 `,
   },
+  {
+    owner: "results-import",
+    id: "002_unplaced",
+    sql: `
+-- Lines of a list whose name he could not place, as read (an ImportRow without its hand-in time): they count as soon as he knows who it is.
+CREATE TABLE f_results_import_unplaced (
+  class_id TEXT NOT NULL,
+  iso_week TEXT NOT NULL,
+  source TEXT NOT NULL,
+  name TEXT NOT NULL,
+  row_json TEXT NOT NULL,
+  sent_by TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (class_id, iso_week, source, name)
+);
+
+-- K12's lists of the week that ended on 27/12/2026 came after Sunday 20:00 and were put aside, because they show no hand-in times. They are
+-- read once more. The report of each was already sent, so nothing is said a second time.
+UPDATE f_results_import_inbox SET state = 'open', outcome = NULL WHERE state = 'done' AND outcome = 'read' AND attachments_json <> '[]'
+  AND at >= '2026-12-27T13:00:00.000Z' AND at < '2026-12-27T17:00:00.000Z';
+`,
+  },
 ];
