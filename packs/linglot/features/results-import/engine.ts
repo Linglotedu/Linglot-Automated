@@ -160,7 +160,10 @@ function closeAsks(ctx: Ctx): Bi[] {
     ctx.db.prepare("UPDATE f_results_import_asks SET open_sources = ?, state = ? WHERE key = ?").run(left.join(","), left.length === 0 ? "done" : "open", a.key);
     return came.flatMap((s) => {
       const out = listless(ctx, a, s).join(", ");
-      return out === "" ? [] : [note(`Còn ${SOURCE_LABEL[s].vi} lớp ${out} {{me}} chưa nhận được.`, `${SOURCE_LABEL[s].en} of ${out} has not come yet.`)];
+      if (out === "") return [];
+      return [s === "k12"
+        ? note(`K12 lớp ${out} chưa có danh sách, {{me}} tính theo ảnh các bạn gửi trước nhé.`, `There is no K12 list of ${out} yet; until there is one I go by the pictures the children send.`)
+        : note(`Còn ${SOURCE_LABEL[s].vi} lớp ${out} {{me}} chưa nhận được.`, `${SOURCE_LABEL[s].en} of ${out} has not come yet.`)];
     });
   });
 }
@@ -237,14 +240,14 @@ const pageSchema = z.object({
   unreadable: z.boolean().optional(),
   source: z.enum(["k12", "web"]).nullable().optional(),
   classId: z.string().max(20).nullable().optional(),
+  /** The figures of a K12 list count exercises done and given, not right answers. */
+  exercises: z.boolean().optional(),
   rows: z
     .array(
       z.object({
         name: z.string().min(1).max(100),
         correct: z.number().int().min(0).max(1000).nullable().optional(),
         assigned: z.number().int().min(1).max(1000).nullable().optional(),
-        done: z.number().int().min(0).max(1000).nullable().optional(),
-        given: z.number().int().min(0).max(1000).nullable().optional(),
         shadowing: z.number().min(0).max(1000).nullable().optional(),
         summary: z.number().min(0).max(1000).nullable().optional(),
         handedIn: z.string().max(40).nullable().optional(),
@@ -259,11 +262,11 @@ type Page = z.infer<typeof pageSchema>;
 
 /** Names alone, with nothing beside any of them, are a class list ("Danh sách chính thức"), not results. */
 const namesOnly = (page: Page): boolean =>
-  page.rows.length > 0 && page.rows.every((r) => r.unsure !== true && r.notDone !== true && [r.correct, r.assigned, r.done, r.given, r.shadowing, r.summary].every((v) => v == null) && (r.handedIn ?? "").trim() === "");
+  page.rows.length > 0 && page.rows.every((r) => r.unsure !== true && r.notDone !== true && [r.correct, r.assigned, r.shadowing, r.summary].every((v) => v == null) && (r.handedIn ?? "").trim() === "");
 
 /** The site a read page is from: the kind of figures in its lines tells it better than any word. */
 const siteOf = (page: Page): ImportSource | undefined =>
-  page.rows.some((r) => r.given != null || r.assigned != null) ? "k12" : page.rows.some((r) => r.shadowing != null || r.summary != null) ? "web" : undefined;
+  page.exercises === true || page.rows.some((r) => r.assigned != null) ? "k12" : page.rows.some((r) => r.shadowing != null || r.summary != null) ? "web" : undefined;
 
 /** The lines of a read picture, checked like the lines of a table. */
 function rowsOfPage(page: Page, source: ImportSource, week: string): ImportRow[] {
@@ -272,8 +275,7 @@ function rowsOfPage(page: Page, source: ImportSource, week: string): ImportRow[]
     const row: ImportRow = { name: r.name.replace(/\s+/gu, " ").trim() };
     if (r.unsure === true) return { ...row, unsure: "ảnh không rõ" };
     if (source === "k12") {
-      if (r.done != null && r.given != null) Object.assign(row, readTasks(r.done, r.given));
-      else if (r.correct != null && r.assigned != null) Object.assign(row, readK12Cell(`${r.correct}/${r.assigned}`));
+      if (r.correct != null && r.assigned != null) Object.assign(row, page.exercises === true ? readTasks(r.correct, r.assigned) : readK12Cell(`${r.correct}/${r.assigned}`));
       else if (r.notDone === true) row.noResult = true;
       else row.unsure = "không thấy kết quả";
     } else {
@@ -423,13 +425,13 @@ function classIn(ctx: Ctx, text: string): string | undefined {
 const sameClass = (ctx: Ctx, id: string | null | undefined): string | undefined => (id ? activeClassIds(ctx).find((c) => foldVi(c) === foldVi(id)) : undefined);
 
 /**
- * The child a line of a site's list means: by their own full name, else by a name he was told is theirs ("Thanh Mai trên K12 là Lê Na"),
- * else by the end of a name only one child has.
+ * The child a line of a site's list means: by their own full name, else by a name a colleague said is theirs ("Thanh Mai trên K12 là Lê
+ * Na"), else by the end of a name only one child has.
  */
 function childOf(ctx: Ctx, classId: string, name: string): ReturnType<typeof resolveName> {
   const roster = ctx.pack.students.list(classId);
   const plain = (s: string): string => clean(s).normalize("NFC").toLowerCase();
-  const told = roster.some((s) => plain(s.name) === plain(name)) ? [] : ctx.pack.notebook.nicknamed(classId, name);
+  const told = roster.some((s) => plain(s.name) === plain(name)) ? [] : ctx.pack.notebook.nicknamed(classId, name, { byStaff: true });
   const student = told.length === 1 ? roster.find((s) => s.id === told[0]) : undefined;
   return student !== undefined ? { ok: true, student } : resolveName(name, roster);
 }
@@ -650,6 +652,10 @@ async function readMessage(ctx: Ctx, row: InboxRow): Promise<string> {
     if (rows.length === 0) {
       lines.push(note(`${b.label}: {{me}} không thấy dòng kết quả nào nên chưa ghi gì.`, `${b.label}: {{me}} saw no result lines, so I recorded nothing.`));
       continue;
+    }
+    if (b.kind === "page" && rows.every((r) => r.unsure !== undefined)) {
+      const fields = [...new Set(b.page.rows.flatMap((r) => Object.entries(r).flatMap(([k, v]) => (v == null ? [] : [k]))))];
+      ctx.log.warn({ source, fields, why: rows[0]?.unsure }, "no line of a result picture could be used");
     }
     const classId = hintClass ?? sameClass(ctx, b.kind === "page" ? b.page.classId : undefined) ?? classOfNames(ctx, rows.map((r) => r.name));
     if (classId === undefined || ctx.pack.students.list(classId).length === 0) {

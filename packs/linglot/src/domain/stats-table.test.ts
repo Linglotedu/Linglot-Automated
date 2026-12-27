@@ -127,6 +127,24 @@ describe("the week's table", () => {
     expect(w.row(w.table(), w.minh)).toEqual(["Chưa nộp", "", "Chưa làm"]);
   });
 
+  it("a picture of TAK12 without a mark is work done; a class that is not among the week's K12 lists goes by its pictures alone", () => {
+    const w = world();
+    const k12 = w.set("k12", 17);
+    w.hand(w.an, k12);
+    w.p.claims.add({ studentId: w.ha, classId: CLASS, isoWeek: WEEK, kind: "k12", day: "2026-12-18", sourceMsgId: "m-claim", at: vnDate(2026, 12, 18, 21, 0) });
+    const cells = (o: Parameters<typeof w.table>[0] = {}): string[] => [w.an, w.ha, w.minh].flatMap((id) => w.row(w.table(o), id));
+    // No list of any class yet: it may still come.
+    expect([cells(), blanksOf(w.table()).k12]).toEqual([["Hoàn thành", "", ""], true]);
+    const list = { isoWeek: WEEK, source: "k12" as const, by: "x", rows: 1, unplaced: [], late: 0, at: vnDate(2026, 12, 20, 20, 10) };
+    w.p.imports.record({ ...list, classId: "B1.8", complete: true });
+    expect([cells(), blanksOf(w.table()).k12]).toEqual([["Hoàn thành", "Đã nộp", "Chưa làm"], false]);
+    // Friday's table goes out without a teacher's yes, and the other lists may still be on their way.
+    expect(cells({ final: false, now: vnDate(2026, 12, 18, 20, 30) })).toEqual(["Hoàn thành", "", ""]);
+    // Its own list counts as soon as there is one, and then a part of it says nothing about the others.
+    w.p.imports.record({ ...list, classId: CLASS, complete: false });
+    expect([cells(), blanksOf(w.table()).k12]).toEqual([["Hoàn thành", "", ""], true]);
+  });
+
   it("two TAK12 papers: judged together, and one missing is said beside the level", () => {
     const w = world();
     const a = w.set("k12", 16);

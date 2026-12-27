@@ -70,4 +70,13 @@ UPDATE f_results_import_inbox SET state = 'open', outcome = NULL WHERE state = '
   AND at >= '2026-12-27T13:00:00.000Z' AND at < '2026-12-27T17:00:00.000Z';
 `,
   },
+  {
+    owner: "results-import",
+    id: "003_once_more",
+    sql: `
+-- The same lists again: the first time the figures of their lines were lost. Again nothing is said a second time.
+UPDATE f_results_import_inbox SET state = 'open', outcome = NULL WHERE state = 'done' AND outcome = 'read' AND attachments_json <> '[]'
+  AND at >= '2026-12-27T13:00:00.000Z' AND at < '2026-12-27T17:00:00.000Z';
+`,
+  },
 ];

@@ -371,6 +371,11 @@ describe("memory", () => {
     const says = async (who: string, value: string): Promise<unknown> => (await tell(t, BQL, `${who} là ${value}`, { kind: "nickname", value, who }, CONTROL)).result?.data;
     await says("Hoài An", "Phan Mỹ Duyên");
     expect(book.nicknamed(CLASS, "Phan Mỹ Duyên")).toEqual([an]);
+    // What a family calls a child at home does not place a line of a site's list.
+    const byStaff = (): string[] => book.nicknamed(CLASS, "Phan Mỹ Duyên", { byStaff: true });
+    expect(byStaff()).toEqual([an]);
+    t.bot.services.db.prepare("UPDATE f_notebook_memories SET by_role = 'self'").run();
+    expect([byStaff(), book.nicknamed(CLASS, "Phan Mỹ Duyên")]).toEqual([[], [an]]);
     new StudentStore(t.bot.services.db, t.clock).addMany(OTHER, [{ name: "Lê Hoài An", row: 1 }]);
     expect(await says("Hoài An", "Sóc")).toMatchObject({ ok: false, need: "lớp của bạn" });
     expect([book.nicknamed(CLASS, "Sóc"), book.nicknamed(OTHER, "Sóc")]).toEqual([[], []]);

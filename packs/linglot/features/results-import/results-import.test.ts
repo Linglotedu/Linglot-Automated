@@ -168,7 +168,7 @@ describe("results-import: asking", () => {
     await minutes(t, 12);
     expect(reminders(t).at(-1)).toContain("kết quả K12 và web LINGLOT");
     await send(t, COORDINATOR, `K12 ${CLASS}\n${PASTE}`);
-    const left = `Còn K12 lớp ${OTHER_CLASS} em chưa nhận được.`;
+    const left = `K12 lớp ${OTHER_CLASS} chưa có danh sách, em tính theo ảnh các bạn gửi trước nhé.`;
     expect(reports(t).at(-1)?.includes(left)).toBe(started === "both");
     await minutes(t, 12);
     expect(reminders(t).at(-1)).toContain("kết quả web LINGLOT");
@@ -177,7 +177,7 @@ describe("results-import: asking", () => {
     t.bot.services.db.prepare("UPDATE p_linglot_students SET name = 'Thảo Vy' WHERE id = ?").run(ids["Hồ Thảo Vy"]);
     await send(t, COORDINATOR, `K12 ${OTHER_CLASS}\nHọ tên;Kết quả;Thời gian nộp\nHồ Thảo Vy;18/20;25/12/2026 19:10`);
     expect(reports(t).at(-1)).toContain("ghi 1 bạn");
-    expect(reports(t).at(-1)).not.toContain("chưa nhận được");
+    expect(reports(t).at(-1)).not.toContain("chưa có danh sách");
   });
 
   it("does nothing while no class has students, and nothing when the feature is off", async () => {
@@ -250,9 +250,9 @@ describe("results-import: reading a table", () => {
     t.bot.services.modes.set("notebook", "auto", { kind: "admin-page" }, "test");
     const assignmentId = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "k12", title: "TAK12", dueAt: vnDate(2026, 12, 26, 23, 59) });
     await minutes(t, 1);
-    const page = (done: Record<string, number>) => ({ source: "web", rows: Object.entries(done).map(([name, n]) => ({ name, given: 3, done: n })) });
+    const page = (done: Record<string, number>, given = 3) => ({ source: "web", rows: Object.entries(done).map(([name, n]) => ({ name, correct: n, assigned: given })) });
     // The look at the picture took it for the web page.
-    let shown = page({ "Phạm Minh Khôi": 3, "Nguyễn Bảo An": 1, "Trần Gia Hân": 0, "Lê Văn Minh": 3, "Phan Mỹ Duyên": 3 });
+    let shown: object = { ...page({ "Phạm Minh Khôi": 3, "Nguyễn Bảo An": 1, "Trần Gia Hân": 0, "Lê Văn Minh": 3, "Phan Mỹ Duyên": 3 }), exercises: true };
     t.ai.reply(seesPicture, () => shown);
     await send(t, COORDINATOR, `Đây @Linglot nhé, ${CLASS}`, [photo(t)]);
     expect(t.ai.calls.filter((c) => seesPicture(c.input)).at(-1)?.input.system).not.toContain("The sender says");
@@ -282,9 +282,9 @@ describe("results-import: reading a table", () => {
     await minutes(t, 2);
     expect(kept()).toMatchObject({ "Nguyễn Bảo An": done, "Trần Minh": [undefined, "thiếu 1 bài", true] });
 
-    // A child's own full name is theirs, whatever a classmate is called elsewhere.
+    // A child's own full name is theirs, whatever a classmate is called elsewhere. Twelve exercises are no twelve right answers.
     await tell("Lê Văn Minh", "Trần Minh");
-    shown = page({ "Trần Minh": 3 });
+    shown = { ...page({ "Trần Minh": 12 }, 12), exercises: true };
     await send(t, COORDINATOR, "", [photo(t)]);
     expect(kept()).toMatchObject({ "Trần Minh": done, "Lê Văn Minh": done });
   });

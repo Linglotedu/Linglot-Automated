@@ -34,6 +34,11 @@ export class ImportStore {
   isComplete(classId: string, isoWeek: string, source: ImportSource): boolean {
     return this.of(classId, isoWeek, source)?.complete === true;
   }
+
+  /** The week's lists of this site came, and none of this class: whoever opens the site did not find the class there. */
+  elsewhere(classId: string, isoWeek: string, source: ImportSource): boolean {
+    return this.of(classId, isoWeek, source) === undefined && this.o.db.prepare("SELECT 1 FROM p_linglot_imports WHERE iso_week = ? AND source = ? LIMIT 1").get(isoWeek, source) !== undefined;
+  }
 }
 
 // --- reading what was sent (pure: no AI, no clock) ----------------------------------------------------------------------------

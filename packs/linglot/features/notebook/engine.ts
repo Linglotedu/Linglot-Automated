@@ -354,10 +354,10 @@ export class Notebook {
     return found.length === 1 ? found[0]?.id : undefined;
   }
 
-  /** The students of a class somebody said are called this at home ("Bin"), or on a site ("trên K12 là Lê Na"). */
-  nicknamed(classId: string, typed: string): string[] {
+  /** The students of a class somebody said are called this at home ("Bin"), or on a site ("trên K12 là Lê Na"); `byStaff`: a colleague said so. */
+  nicknamed(classId: string, typed: string, o: { byStaff?: boolean } = {}): string[] {
     const t = typed.normalize("NFC").trim().toLowerCase();
-    return t === "" ? [] : [...new Set(this.memories("person").flatMap((m) => (m.value?.facet === "nickname" && m.studentId !== undefined && m.classId === classId && m.text.toLowerCase().endsWith(`: ${t}`) ? [m.studentId] : [])))];
+    return t === "" ? [] : [...new Set(this.memories("person").flatMap((m) => (m.value?.facet === "nickname" && m.studentId !== undefined && m.classId === classId && !(o.byStaff === true && m.byRole === "self") && m.text.toLowerCase().endsWith(`: ${t}`) ? [m.studentId] : [])))];
   }
 
   /**

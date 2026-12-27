@@ -261,8 +261,11 @@ export function buildTable(
     // A page Vinh marked counts for families only once a teacher passed it on to the child.
     const unseen = o.staffOnly === true ? [] : counted.filter((s) => s.source === "bot" && s.returnedAt === undefined);
     const mine = counted.filter((s) => !unseen.includes(s));
+    const listed = SITE_KINDS.includes(kind) && p.imports.isComplete(classId, week, sourceOf(kind));
+    /** K12 of a class that is not among the lists sent that week: the children's own pictures are all there is. On Friday its list may still come. */
+    const byPictures = o.final && kind === "k12" && p.imports.elsewhere(classId, week, "k12");
     /** On a site nothing is seen to arrive: only the whole result list says that something was not done. */
-    const known = !SITE_KINDS.includes(kind) || p.imports.isComplete(classId, week, sourceOf(kind));
+    const known = !SITE_KINDS.includes(kind) || listed || byPictures;
     /** Work he did not receive in a week he saw only a part of: it may have been handed in before he came. */
     const unsure = !SITE_KINDS.includes(kind) && !sawWeek(p, classId, week, st.id);
     const file = o.file?.cells.get(st.id)?.[kind];
@@ -291,7 +294,8 @@ export function buildTable(
     if (came.length > 0) {
       if (isBook(kind)) return { state: "done", text: "Đã nộp" };
       if (kind === "workbook" || kind === "summary") return { state: "handed", text: "Đã nộp", owner: known ? "teacher" : sourceOf(kind) };
-      // A result picture nobody could read: the site's own list says what it was.
+      // A picture of K12 shows that the work was done, if not always a mark. Of other pictures nobody could read the site's own list says what it was.
+      if (kind === "k12" && !listed) return { state: "done", text: K12_DONE };
       if (!known) return { state: "handed", text: "Đã nộp", owner: sourceOf(kind) };
       notes.push({ vi: `${name.vi} của ${st.name}: em gửi ảnh kết quả mà {{me}} chưa đọc được, danh sách trên trang thì không có.`, en: `${st.name}'s ${name.en}: a result picture came that I could not read, and the site's list has no result.` });
       return { state: "missing", text: missingText(kind) };
@@ -300,8 +304,8 @@ export function buildTable(
     // Not due yet on a Friday.
     if (lost.length === 0 || unsure) return { state: "waiting", text: "" };
     if (!known) return { state: "waiting", text: "", owner: sourceOf(kind) };
-    // "Em nộp rồi" about writing, and the page shows no mark: the teacher has not marked it.
-    if (kind === "summary" && claims.some((c) => c.studentId === st.id && c.kind === "summary")) return { state: "handed", text: "Đã nộp", owner: "teacher" };
+    // "Em nộp rồi" about writing, and the page shows no mark: the teacher has not marked it. About K12 nothing else will tell.
+    if ((kind === "summary" || byPictures) && claims.some((c) => c.studentId === st.id && c.kind === kind)) return { state: "handed", text: "Đã nộp", ...(byPictures ? {} : { owner: "teacher" as const }) };
     return { state: "missing", text: missingText(kind) };
   };
 
