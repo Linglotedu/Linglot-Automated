@@ -18,7 +18,7 @@ itself every night, and its dashboard opens at a web address behind Cloudflare's
 | The bot holds the connection itself again | Take `LINGLOT_ZALO_BRIDGE` out of `/srv/linglot/docker-compose.yml`, `docker compose stop zalo`, `docker compose up -d linglot` |
 | A setting the dashboard does not offer, or for one class only | `docker exec linglot node /app/bot.mjs settings set teacher-watch.asked <Zalo id> --class B1.9`; `settings reset teacher-watch.asked --class B1.9` takes it back. Checked and written to the log of changes; Vinh keeps running |
 | New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |
-| The AI's money | Paid in advance at [Google AI Studio](https://aistudio.google.com/billing). Empty, every call fails with HTTP 402: Vinh answers nobody, keeps the homework for later and writes the admin one private message that day; [auto-reload](https://ai.google.dev/gemini-api/docs/billing) there prevents it. A trial (below) spends from it too |
+| The AI's money | Paid in advance at [OpenRouter](https://openrouter.ai/settings/credits), with a small reserve at [Google AI Studio](https://aistudio.google.com/billing). When the first is empty (HTTP 402), Vinh goes on talking and reading simple pictures on Google's, and marking waits. When both are, he answers nobody and keeps the homework for later. Each of the two gives the admin one private message that day. A trial (below) spends from it too |
 
 ## Before changing Vinh: read his problem list
 
@@ -51,6 +51,24 @@ for r in sqlite3.connect('file:/srv/linglot/data/db/linglot.sqlite?mode=ro', uri
 
 `msg_id` is the message in `messages`, and `msg:<msg_id>` the `correlation_id` of its answer in `outbox`. What a tool was
 given and what it found is in `audit`, under the `correlation_id` of the turn. Turns are kept as long as the logs.
+
+## Which model does what
+
+Each call asks the first model of its row, and the next one by itself when that fails (`packages/ai/src/settings.ts`).
+
+| Work | Asked in this order | USD per million tokens, in / out | A month with two classes |
+|---|---|---|---|
+| Talking, small checks, judging open answers (`writer`, `fast`) | DeepSeek v4.1 Flash; GPT-6 Luna; Gemini 3.5 Flash-Lite at Google | 0.14 / 0.42; 0.10 / 0.50; 0.30 / 2.50 | 1.5 to 3 USD |
+| Simple pictures: screens, lists, plans (`look`) | Qwen4 35B; Haiku 5.5; Gemini 3.5 Flash-Lite at Google | 0.06 / 0.36; 0.10 / 0.50; 0.30 / 2.50 | under 0.10 USD |
+| Handwriting: marking, answer keys (`vision`) | Mistral 5 Flash alone; while it is away, marking waits | 0.105 / 0.30 | about 2 USD |
+
+- They are the cheapest that did the work well in our own trial of 27 and 28/12/2026, on invented people, handwriting and screens. Gemini 3.8
+  Flash was a little surer of a blurred photo and costs more than twice as much a page even at half price.
+- All read tidy handwriting. The cheap ones go wrong in which gap a word belongs to, in where on the page it stands, in exercises nobody
+  began, which they solve themselves, and in putting a child's mistake right without a word. So handwriting has a model of its own, and the
+  code compares its two looks at each page (`packs/linglot/features/grading/look-again.ts`, [what comes of it](features/grading.md)).
+- A name with a date is the version that was tried. A newer one is another model and takes a trial of its own.
+- The hosts behind OpenRouter are asked cheapest first, and only those that learn nothing from what they are sent.
 
 ## Trying a version before installing it
 

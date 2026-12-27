@@ -48,6 +48,9 @@ export type PageError = {
 };
 export type PageResult = Page | PageError;
 
+/** The room and the time for an AI call that reads or solves a whole page. A model that thinks first does so in the same room. */
+export const PAGE_CALL = { maxTokens: 12_000, timeoutMs: 180_000 };
+
 type PagesOptions = {
   /** Where the page files go. Default: a `pages` folder beside each source file. */
   outDir?: string;

@@ -35,7 +35,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 /** A nightly backup older than this means at least one night was missed. */
 const BACKUP_STALE_MS = 36 * HOUR;
-const AI_KEYS = ["AI_GEMINI_KEY", "AI_GROQ_KEY", "AI_OPENROUTER_KEY", "AI_DEEPSEEK_KEY", "AI_CLAUDE_KEY"];
+const AI_KEYS = ["AI_OPENROUTER_KEY", "AI_GEMINI_KEY", "AI_CLAUDE_KEY"];
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const ago = (ms: number): string => (ms >= DAY ? `${Math.floor(ms / DAY)} ngày` : ms >= HOUR ? `${Math.floor(ms / HOUR)} giờ` : `${Math.max(0, Math.round(ms / 60_000))} phút`);
 

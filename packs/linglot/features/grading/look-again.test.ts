@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { AiInput } from "@linglot/core";
-import { addKey, CLASS, isRead, KEY_24, markingBot, MINH, read24, sendPhoto, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
+import { addKey, AN, CLASS, isRead, KEY_24, markingBot, MINH, read24, reads, sendPhoto, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
 
 /** Every exercise that was done is read once more, enlarged, before it is marked. */
 
@@ -11,7 +11,11 @@ afterEach(async () => {
 });
 
 const isAgain = (i: AiInput): boolean => (i.system ?? "").startsWith("ảnh / picture 1: bài / exercise ");
-type Seen = { item: string; answer: string; confidence?: number; struck?: string; other?: string };
+type Seen = { item: string; answer: string; confidence?: number; struck?: string; other?: string; box_2d?: number[] };
+/** Exercise 1 of `read24` is cut out from the page's left edge to 0.52 of its width, and from 0.05 to 0.68 of its height: a place on the page, on that piece. */
+const onPiece = (top: number, left: number, bottom: number, right: number): number[] => [(top - 0.05) / 0.63, left / 0.52, (bottom - 0.05) / 0.63, right / 0.52].map((v) => v * 1000);
+/** Where `read24` has question `n` of exercise 1. */
+const line = (n: number): number[] => onPiece(0.12 * n, 0.1, 0.12 * n + 0.04, 0.3);
 const closer = (...pictures: Seen[][]): unknown => ({ exercises: pictures.map((items, i) => ({ picture: i + 1, items: items.map((x) => ({ confidence: 0.95, ...x })) })) });
 
 describe("the closer look", () => {
@@ -55,8 +59,71 @@ describe("the closer look", () => {
     await until(w, 22, 10, 10);
     const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
     expect(items.map((i) => i.verdict)).toEqual(["right", "right", "right", "wrong", "wrong", "right", "right", "right", "right", "right"]);
-    expect(items.filter((i) => i.doubt === true).map((i) => i.answer)).toEqual([whole]);
-    expect(textsTo(w.t, MINH.group)).toEqual([expect.stringContaining("bài 2 câu 1 em viết “have you been” hay “have you ever been”?")]);
+    // The whole page surely showed "gone" there.
+    expect(items.filter((i) => i.doubt === true).map((i) => [i.item, i.answer, i.other])).toEqual([["3", been, gone], ["1", whole, "have you been"]]);
+    expect(textsTo(w.t, MINH.group)).toEqual([expect.stringMatching(/bài 1 câu 3 em viết “(?:been” hay “gone|gone” hay “been)”.*bài 2 câu 1 em viết “have you been” hay “have you ever been”\?/su)]);
+  }, 60_000);
+
+  it("counts an answer that was surely a mistake on the whole page and names it to the teachers, unless the difference explains itself", async () => {
+    w = await markingBot({ noKey: true });
+    const [first, second] = ["was running", "fell over"];
+    addKey(w, 24, KEY_24.map((k, i) => (i === 5 ? { ...k, answers: [first] } : i === 6 ? { ...k, answers: [second] } : k)));
+    w.t.ai
+      .reply(isRead, read24({
+        "1/1": { answer: "stealed" }, "1/2": { answer: "stealed", confidence: 0.8 }, "1/3": { answer: "she a3" }, "1/4": { answer: "goed" }, "1/5": { answer: "a9" },
+        "2/1": { answer: second }, "2/2": { answer: first },
+      }))
+      .reply(isAgain, closer(
+        [{ item: "1", answer: "a1" }, { item: "2", answer: "a2" }, { item: "3", answer: "a3" }, { item: "4", struck: "goed", answer: "a4" }, { item: "5", answer: "a5" }],
+        [{ item: "1", answer: first }, { item: "2", answer: second }, ...[3, 4, 5].map((n) => ({ item: String(n), answer: `b${n}` }))],
+      ));
+    await sendPhoto(w.t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 10);
+    const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
+    expect(items.map((i) => i.verdict)).toEqual(Array.from({ length: 10 }, () => "right"));
+    expect(items.filter((i) => i.doubt === true).map((i) => [i.exercise, i.item, i.answer, i.other])).toEqual([["1", "1", "a1", "stealed"]]);
+  }, 60_000);
+
+  it("says where an answer stands; two that only changed numbers are a doubt, two read another way where they stand are not", async () => {
+    w = await markingBot({ noKey: true });
+    const [been, gone] = ["been", "gone"];
+    addKey(w, 24, KEY_24.map((k, i) => (i < 4 ? { ...k, answers: [i === 0 || i === 3 ? gone : been] } : k)));
+    w.t.ai
+      .reply(isRead, read24({ "1/1": { answer: gone }, "1/2": { answer: been }, "1/3": { answer: gone }, "1/4": { answer: gone }, "2/1": { answer: "b1" }, "2/2": { answer: "b2" } }))
+      .reply(isAgain, closer([
+        { item: "1", answer: gone, box_2d: onPiece(0.13, 0.12, 0.15, 0.2) },
+        // The note with "gone" is taken for number 2 now, the one with "been" for number 3.
+        { item: "2", answer: gone, box_2d: line(3) }, { item: "3", answer: been, box_2d: line(2) },
+        { item: "4", answer: gone }, { item: "5", answer: "a5", box_2d: [900, 100, 300, 200] },
+      ], [
+        // The whole page had them the right way round, each on its own line.
+        { item: "1", answer: "b2", box_2d: [100, 300, 160, 700] }, { item: "2", answer: "b1", box_2d: [300, 300, 360, 700] }, ...[3, 4, 5].map((n) => ({ item: String(n), answer: `b${n}` })),
+      ]));
+    await sendPhoto(w.t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 10);
+    const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
+    expect(items.map((i) => i.verdict)).toEqual(["right", "right", "right", "right", "right", "wrong", "wrong", "right", "right", "right"]);
+    expect(items.filter((i) => i.doubt === true).map((i) => [i.exercise, i.item, i.answer, i.other])).toEqual([["1", "2", been, gone], ["1", "3", been, gone]]);
+    const place = (n: number): number[] => { const b = items[n]?.box; return b === undefined ? [] : [b.x, b.y, b.w, b.h].map((v) => Math.round(v * 1000) / 1000); };
+    expect(place(0)).toEqual([0.12, 0.13, 0.08, 0.02]);
+    // None given, or none that can be: where the whole page had it.
+    expect([place(3), place(4)]).toEqual([[0.1, 0.48, 0.2, 0.04], [0.1, 0.6, 0.2, 0.04]]);
+  }, 60_000);
+
+  it("reads a page once more when none of its answers is where they were said to be, and leaves the places out when that is no better", async () => {
+    w = await markingBot();
+    const nothing = closer([1, 2, 3, 4, 5].map((n) => ({ item: String(n), answer: "" })), []);
+    const plain = closer(...["a", "b"].map((x) => [1, 2, 3, 4, 5].map((n) => ({ item: String(n), answer: `${x}${n}` }))));
+    let look = 0;
+    w.t.ai.reply(isRead, read24()).reply(isAgain, () => (++look === 2 ? plain : nothing));
+    const marked = async (who: typeof MINH, id: string, seed: number, minute: number): Promise<unknown[]> => {
+      await sendPhoto((w as Marking).t, who.group, who.zaloId, seed);
+      await until(w as Marking, 22, 10, minute);
+      const items = (w as Marking).ctx.pack.gradings.ofStudent(CLASS, id)[0]?.pages[0]?.items ?? [];
+      return [items.filter((i) => i.verdict === "right" && i.doubt === undefined).length, items.filter((i) => i.box !== undefined).length];
+    };
+    expect([await marked(MINH, w.minh, 1, 10), look, reads(w.t)]).toEqual([[10, 10], 2, 2]);
+    expect([await marked(AN, w.an, 2, 25), look, reads(w.t)]).toEqual([[10, 0], 4, 4]);
   }, 60_000);
 
   it("takes an exercise whose only answer was the print as not done, and never drops an answer it no longer finds", async () => {

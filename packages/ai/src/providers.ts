@@ -51,6 +51,8 @@ const base = (p: ProviderConfig): string => p.baseUrl.replace(/\/$/, "");
 const GOOGLE = "generativelanguage.googleapis.com";
 const OPENROUTER = "openrouter.ai";
 const hostOf = (p: ProviderConfig): string => new URL(p.baseUrl).hostname;
+/** Whose bill it goes on: all the models at OpenRouter share one account. */
+export const accountOf = (p: ProviderConfig): string => (hostOf(p) === OPENROUTER ? "OpenRouter" : hostOf(p) === GOOGLE ? "Google AI Studio" : p.name);
 /**
  * The models behind one address take each other's messages, signatures and all: another one there can go on with a talk. At OpenRouter they come
  * from many makers, so there each takes only its own.

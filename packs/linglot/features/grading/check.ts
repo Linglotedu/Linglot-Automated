@@ -2,7 +2,7 @@ import { z } from "zod";
 import { aiIsAway } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import type { Box, Graded } from "../../src/domain/scoring.js";
-import { zoom, type Page } from "../../src/media/pages.js";
+import { PAGE_CALL, zoom, type Page } from "../../src/media/pages.js";
 import { FEATURE_ID, labelKey, type Ctx } from "./engine.js";
 
 const CHECK_PROMPT = "answer-check";
@@ -47,7 +47,7 @@ export async function checkWrong(ctx: Ctx, page: Page, items: readonly Graded[],
     const got = await ctx.ai.extract(
       checkSchema,
       { images: [lead, ...extras], system: header },
-      { tier: "vision", feature: FEATURE_ID, prompt: CHECK_PROMPT, effort: "low", maxTokens: 4096, timeoutMs: 120_000 },
+      { tier: "vision", feature: FEATURE_ID, prompt: CHECK_PROMPT, effort: "low", ...PAGE_CALL },
     );
     for (const g of got.items) {
       const ex = g.exercise ?? single;

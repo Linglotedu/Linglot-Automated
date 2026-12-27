@@ -54,9 +54,9 @@ describe("secrets on a Linux server", () => {
 
   it("still reads a value stored in clear by the first Linux store, and encrypts it at the next save", async () => {
     mkdirSync(join(dir, "data", "config"), { recursive: true });
-    writeFileSync(join(dir, "data", "config", "secrets.json"), JSON.stringify({ AI_GROQ_KEY: { blob: "old-plain", setAt: "2026-12-01T00:00:00Z" } }));
+    writeFileSync(join(dir, "data", "config", "secrets.json"), JSON.stringify({ AI_CLAUDE_KEY: { blob: "old-plain", setAt: "2026-12-01T00:00:00Z" } }));
     const h = createHost(cfg(), { env: {}, warn: () => {} });
-    expect(await h.secrets.get("AI_GROQ_KEY")).toBe("old-plain");
+    expect(await h.secrets.get("AI_CLAUDE_KEY")).toBe("old-plain");
     const codec = aesCodec(() => Promise.resolve(Buffer.alloc(32, 1)));
     expect(await codec.decode(await codec.encode("x"))).toBe("x");
   });

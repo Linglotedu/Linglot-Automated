@@ -6,7 +6,7 @@ import { Breaker } from "./breaker.js";
 import { AiBudgetError, AiSchemaError, AiUnavailableError } from "./errors.js";
 import { Ledger } from "./ledger.js";
 import { createPrompts, type Prompts } from "./prompts.js";
-import { apiOf, complete, listModels, type Completion, ProviderError, type Image, type Turn } from "./providers.js";
+import { accountOf, apiOf, complete, listModels, type Completion, ProviderError, type Image, type Turn } from "./providers.js";
 import type { AiSettings, ProviderConfig } from "./settings.js";
 import { providersForTier, providerState, type ProviderState } from "./tiers.js";
 
@@ -73,8 +73,13 @@ function parseJson(text: string): unknown {
 }
 
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-/** Errors that have nothing to do with what was asked: refused, busy, not reached. "Empty answer", "timed out" and a 400 or 500 may be about that one picture. */
-const AWAY = /HTTP (?:401|402|403|429|502|503|504)\b|circuit breaker open|: error (?!empty answer|timed out)/u;
+/** Errors that have nothing to do with what was asked: refused, gone, busy, not reached. "Empty answer", "timed out" and a 400 or 500 may be about that one picture. */
+const AWAY = /HTTP (?:401|402|403|404|429|502|503|504)\b|circuit breaker open|: error (?!empty answer|timed out)/u;
+/** An account that must be paid, a key that is refused, a model that is no longer there: only a person can help. */
+const NEEDS_A_PERSON = [401, 402, 403, 404];
+
+/** A form of answer as JSON Schema. */
+type Form = { properties?: Record<string, Form>; required?: string[]; items?: Form; anyOf?: Form[]; type?: unknown; [rule: string]: unknown };
 
 /** Tokens a model that cannot answer without thinking may spend on it. */
 const THINKS_ANYWAY = 1024;
@@ -165,22 +170,31 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   }
 
   /**
-   * An account is refused (not paid, or a bad key): nothing gets better by itself, so a person hears it at once, once a day. `other`: the
-   * provider that answered instead, so that he still works and it can wait for the morning.
+   * An account is refused (not paid, or a bad key) or a model is gone: nothing gets better by itself, so a person hears it at once, once a
+   * day. `by`: the one that answered instead. As long as anybody is left to ask, he goes on with that and it can wait for the morning.
    */
-  async function warnRefused(errors: readonly string[], other?: string): Promise<void> {
-    const [name, status] = errors.map((e) => /^(.+): HTTP (401|402|403)\b/u.exec(e)?.slice(1)).find((x) => x !== undefined) ?? [];
-    const period = `refused:${other === undefined ? "" : `${name}:`}${status}:${ledger.periods().day.key}`;
-    if (name === undefined || ledger.alertRaised(period)) return;
-    const unpaid = status === "402";
+  async function warnRefused(refused: readonly { p: ProviderConfig; status: number }[], tier: Tier, by?: ProviderConfig): Promise<void> {
+    const [first] = refused;
+    if (first === undefined) return;
+    const { p, status } = first;
+    const nameOf = (x: ProviderConfig, s: number): string => (s === 404 ? x.name : accountOf(x));
+    const who = nameOf(p, status);
+    let goesOn = by !== undefined;
+    for (const x of cfg().providers) goesOn ||= !refused.some((r) => nameOf(r.p, r.status) === nameOf(x, r.status)) && providerState(x, (await secret(x.keyName)) !== undefined, breaker.isOpen(x.name)) === "ready";
+    const period = `refused:${goesOn ? `${who}:` : ""}${status}:${ledger.periods().day.key}`;
+    if (ledger.alertRaised(period)) return;
+    const [key, titleVi, titleEn, doVi, doEn] =
+      status === 402 ? ["ai-unpaid", `Tài khoản AI “${who}” cần thanh toán`, `The AI account “${who}” needs a payment`, "Kiểm tra phần thanh toán của tài khoản AI.", "Check the billing of the AI account."]
+      : status === 404 ? ["ai-gone", `AI “${who}” không còn dùng được`, `The AI “${who}” is no longer there`, `Cần chọn mô hình khác thay cho ${p.model}.`, `Another model has to take the place of ${p.model}.`]
+      : ["ai-refused", `Khoá AI “${who}” bị từ chối`, `The AI key “${who}” is refused`, "Kiểm tra khoá AI trong mục Cài đặt.", "Check the AI key under Settings."];
+    const now = by !== undefined ? { vi: `Vinh đang chạy bằng “${nameOf(by, status)}”`, en: `and Vinh runs on “${nameOf(by, status)}”` }
+      : goesOn && tier === "vision" ? { vi: "nên Vinh chưa chấm bài được", en: "so Vinh cannot mark work" }
+      : { vi: "nên Vinh chưa trả lời hay đọc ảnh được", en: "so Vinh cannot answer or read pictures" };
     try {
       await deps.events.emit("alert.raised", {
-        level: other === undefined ? "critical" : "warn",
-        key: `${unpaid ? "ai-unpaid" : "ai-refused"}${other === undefined ? "" : `:${name}`}`,
-        titleVi: unpaid ? `Tài khoản AI “${name}” cần thanh toán` : `Khoá AI “${name}” bị từ chối`,
-        detailVi: `Nhà cung cấp AI từ chối mọi yêu cầu (HTTP ${status}), ${other === undefined ? "nên Vinh chưa trả lời hay đọc ảnh được" : `Vinh đang chạy bằng “${other}”`}. ${unpaid ? "Kiểm tra phần thanh toán của tài khoản AI." : "Kiểm tra khoá AI trong mục Cài đặt."}`,
-        titleEn: unpaid ? `The AI account “${name}” needs a payment` : `The AI key “${name}” is refused`,
-        detailEn: `The AI provider refuses every request (HTTP ${status}), ${other === undefined ? "so Vinh cannot answer or read pictures" : `and Vinh runs on “${other}”`}. ${unpaid ? "Check the billing of the AI account." : "Check the AI key under Settings."}`,
+        level: goesOn ? "warn" : "critical", key: `${key}${goesOn ? `:${who}` : ""}`,
+        titleVi, detailVi: `Nhà cung cấp AI từ chối mọi yêu cầu (HTTP ${status}), ${now.vi}. ${doVi}`,
+        titleEn, detailEn: `The AI provider refuses every request (HTTP ${status}), ${now.en}. ${doEn}`,
       });
       ledger.markAlertRaised(period);
     } catch (e) {
@@ -207,11 +221,12 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   };
 
   /** Tries the providers of the tier in order. Returns the first non-empty answer. */
-  async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }, json?: { room: number; schema?: object; onCut: () => void }, agent?: Pick<Parameters<AiClient["converse"]>[0], "tools" | "steps" | "mustCall">): Promise<Completion & { api: string }> {
+  async function run(system: string, turns: Turn[], o: AiCallOpts, prompt: { id: string; version: number }, json?: { room: number; schema?: object; onCut: () => void }, agent?: Pick<Parameters<AiClient["converse"]>[0], "tools" | "steps" | "mustCall">): Promise<Completion & { api: string }> {
     const s = cfg();
     assertBudget(s, o);
-    const candidates = providersForTier(s.providers, tier);
+    const candidates = providersForTier(s.providers, o.tier);
     const errors: string[] = [];
+    const refused: { p: ProviderConfig; status: number }[] = [];
     let tried = 0;
     const inChars = system.length + turns.reduce((n, t) => n + t.text.length, 0) + (agent ? JSON.stringify([agent.tools, agent.steps.map((x) => ({ ...x, raw: undefined }))]).length : 0);
     const imageCount = turns.reduce((n, t) => n + (t.images?.length ?? 0), 0);
@@ -223,17 +238,19 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         continue;
       }
       tried++;
-      const row = { at: deps.clock.now(), feature: o.feature, tier, provider: p.name, model: p.model, promptId: prompt.id, promptVersion: prompt.version };
+      const row = { at: deps.clock.now(), feature: o.feature, tier: o.tier, provider: p.name, model: p.model, promptId: prompt.id, promptVersion: prompt.version };
       const took = (): number => deps.clock.now().getTime() - row.at.getTime();
       const correlationId = currentCorrelationId();
       try {
-        const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: roomFor(p, o, (o.maxTokens ?? s.maxTokens) * (json?.room ?? 1)), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl, notTaken);
+        const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: roomFor(p, o, (o.maxTokens ?? s.maxTokens) * (json?.room ?? 1)), timeoutMs: o.timeoutMs ?? s.timeoutMs }, fetchImpl, notTaken);
         const text = r.text.trim();
         const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4) + imageCount * 1000;
         const outputTokens = r.outputTokens ?? Math.ceil((text.length + JSON.stringify(r.calls ?? "").length) / 4);
         const costUsd = r.costUsd ?? cost(s, p, inputTokens, outputTokens);
         const counted = { inputTokens, outputTokens, costUsd, ...(r.promptTokens !== undefined ? { promptTokens: r.promptTokens } : {}), ...(r.cachedTokens !== undefined ? { cachedTokens: r.cachedTokens } : {}), ms: took() };
-        if (!text && !r.calls?.length) {
+        // Thought so long that no room was left for the answer: like one cut off halfway, a form is asked for again with more.
+        const noRoom = r.cut === true && json !== undefined;
+        if (!text && !r.calls?.length && !noRoom) {
           // The provider still charged for the tokens it used.
           const msg = new ProviderError(p.name, 0, "empty answer").message;
           errors.push(msg);
@@ -244,12 +261,13 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         breaker.recordSuccess(p.name);
         ledger.record({ ...row, ...counted, ok: true, ...(correlationId ? { correlationId } : {}) });
         await warnSafely(s, o.feature);
-        await warnRefused(errors, p.name);
+        await warnRefused(refused, o.tier, p);
         if (r.cut === true) json?.onCut();
         return { ...r, text, api: apiOf(p) };
       } catch (e) {
         const msg = describe(e);
         errors.push(msg);
+        if (e instanceof ProviderError && NEEDS_A_PERSON.includes(e.status)) refused.push({ p, status: e.status });
         // Refused: the key may have been changed since it was read.
         if (e instanceof ProviderError && (e.status === 401 || e.status === 403)) keys.delete(p.keyName);
         breaker.recordFailure(p.name);
@@ -257,8 +275,8 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         deps.log.warn({ provider: p.name, feature: o.feature }, "AI provider failed, trying the next one");
       }
     }
-    if (tried === 0 && errors.length === 0) throw new AiUnavailableError(`No AI provider is ready for tier "${tier}". Check the keys and models in the AI settings.`);
-    await warnRefused(errors);
+    if (tried === 0 && errors.length === 0) throw new AiUnavailableError(`No AI provider is ready for tier "${o.tier}". Check the keys and models in the AI settings.`);
+    await warnRefused(refused, o.tier);
     throw Object.assign(new AiUnavailableError(`Every AI provider failed:\n  ${errors.join("\n  ")}`), { called: true, away: errors.every((e) => AWAY.test(e)) });
   }
 
@@ -268,23 +286,24 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     const system = [prompt.text, input.system, ...extraSystem].filter((x): x is string => !!x).join("\n\n");
     const text = input.text ?? "";
     const turns: Turn[] = [{ role: "user", text: text === "" && images.length === 0 ? "(empty)" : text, ...(images.length ? { images } : {}) }];
-    // A picture never goes to a model that only reads.
-    return { prompt, system, turns, tier: images.length > 0 && o.tier !== "look" ? ("vision" as const) : o.tier };
+    return { prompt, system, turns };
   }
 
-  async function structured<T>(schema: z.ZodType<T>, input: AiInput, o: AiCallOpts, hint: string): Promise<T> {
-    const { prompt, system, turns, tier } = await prepare(input, o, [hint]);
-    const form = describedSchema(schema);
+  async function structured<T>(schema: z.ZodType<T>, input: AiInput, o: AiCallOpts, hint?: string): Promise<T> {
+    const own = formOf(schema);
+    const full = own && everyField(own);
+    const { prompt, system, turns } = await prepare(input, o, [hint ?? formHint(full)]);
+    const form = full === undefined || isOpen(full) ? undefined : (withoutLimits(full) as object);
     let lastError = "";
     let room = 1;
     let asked = turns;
     // One retry: told what was wrong (or given double room if cut off). No third attempt burning extra tokens.
     for (let attempt = 1; attempt <= 2; attempt++) {
       let cut = false;
-      const { text: reply } = await run(system, asked, o, tier, prompt, { room, ...(form ? { schema: form } : {}), onCut: () => (cut = true) });
+      const { text: reply } = await run(system, asked, o, prompt, { room, ...(form ? { schema: form } : {}), onCut: () => (cut = true) });
       let hint: string;
       try {
-        const parsed = schema.safeParse(parseJson(reply));
+        const parsed = schema.safeParse(withoutEmpty(own, parseJson(reply)));
         if (parsed.success) return parsed.data;
         lastError = parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
         hint = lastError;
@@ -326,29 +345,42 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     return Object.fromEntries(Object.entries(x).flatMap(([k, v]) => (k === "properties" ? [[k, Object.fromEntries(Object.entries(v as object).map(([n, p]) => [n, withoutLimits(p)]))]] : drop.has(k) ? [] : [[k, withoutLimits(v)]])));
   }
 
-  /**
-   * The schema as JSON Schema, or undefined for one that cannot be described (with transforms). What has a default here is asked for
-   * all the same: a question the form leaves open is one the model skips.
-   */
-  function describedSchema(schema: z.ZodType): object | undefined {
+  /** The schema as JSON Schema, or undefined for one that cannot be described (with transforms). */
+  function formOf(schema: z.ZodType): Form | undefined {
     try {
-      const form = z.toJSONSchema(schema, { io: "output" }) as Record<string, unknown>;
+      const form = z.toJSONSchema(schema, { io: "output" }) as Form;
       delete form.$schema;
-      return isOpen(form) ? undefined : (withoutLimits(form) as object);
+      return form;
     } catch {
       return undefined;
     }
   }
 
-  function schemaHint(schema: z.ZodType): string {
-    let described = "";
-    try {
-      described = ` Schema: ${JSON.stringify(z.toJSONSchema(schema))}`;
-    } catch {
-      // Schemas that cannot be described (for example with transforms) are sent without the description.
-    }
-    return `Reply with a single JSON value only, with no Markdown and no commentary.${described}`;
+  /**
+   * Every field is asked for: one the form leaves open is one the model skips, first of all in front of one that must come. What was
+   * optional may be `null` instead, and is taken out again (`withoutEmpty`) before the answer is checked.
+   */
+  function everyField(x: unknown): unknown {
+    if (Array.isArray(x)) return x.map(everyField);
+    if (typeof x !== "object" || x === null) return x;
+    const { properties, required = [], ...rest } = x as Form;
+    const out = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, everyField(v)]));
+    if (properties === undefined) return out;
+    const takesNull = (f: Form): boolean => [f.type].flat().includes("null") || f.anyOf?.some(takesNull) === true;
+    const orNull = (f: Form): unknown => (takesNull(f) ? everyField(f) : { anyOf: [everyField(f), { type: "null" }] });
+    return { ...out, properties: Object.fromEntries(Object.entries(properties).map(([k, f]) => [k, required.includes(k) ? everyField(f) : orNull(f)])), required: Object.keys(properties) };
   }
+
+  function withoutEmpty(form: Form | undefined, v: unknown): unknown {
+    if (form === undefined || typeof v !== "object" || v === null) return v;
+    const f = [form, ...(form.anyOf ?? [])].find((x) => (Array.isArray(v) ? x.items : x.properties) !== undefined);
+    if (Array.isArray(v)) return v.map((x) => withoutEmpty(f?.items, x));
+    const optional = (k: string): boolean => f?.properties?.[k] !== undefined && f.required?.includes(k) !== true;
+    return Object.fromEntries(Object.entries(v).filter(([k, x]) => x !== null || !optional(k)).map(([k, x]) => [k, withoutEmpty(f?.properties?.[k], x)]));
+  }
+
+  /** Forms that cannot be described are sent without the description. */
+  const formHint = (form: unknown): string => `Reply with a single JSON value only, with no Markdown and no commentary.${form === undefined ? "" : ` Schema: ${JSON.stringify(form)}`}`;
 
   async function firstReady(): Promise<{ p: ProviderConfig; key: string | undefined } | undefined> {
     // As they are now: somebody may have just entered or taken one out.
@@ -364,17 +396,17 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     prompts,
 
     async extract<T>(schema: z.ZodType<T>, input: AiInput, o: AiCallOpts): Promise<T> {
-      return structured(schema, input, o, schemaHint(schema));
+      return structured(schema, input, o);
     },
 
     async write(input, o) {
-      const { prompt, system, turns, tier } = await prepare(input, o, []);
-      return (await run(system, turns, o, tier, prompt)).text;
+      const { prompt, system, turns } = await prepare(input, o, []);
+      return (await run(system, turns, o, prompt)).text;
     },
 
     async converse(input, o): Promise<AiAnswer> {
-      const { prompt, system, turns, tier } = await prepare(input, o, []);
-      const r = await run(system, turns, o, tier, prompt, undefined, { tools: input.tools.map((t) => ({ ...t, parameters: withoutLimits(t.parameters) as Record<string, unknown> })), steps: input.steps, ...(input.mustCall === true ? { mustCall: true } : {}) });
+      const { prompt, system, turns } = await prepare(input, o, []);
+      const r = await run(system, turns, o, prompt, undefined, { tools: input.tools.map((t) => ({ ...t, parameters: withoutLimits(t.parameters) as Record<string, unknown> })), steps: input.steps, ...(input.mustCall === true ? { mustCall: true } : {}) });
       return { text: r.text, calls: r.calls ?? [], ...(r.message !== undefined ? { raw: { api: r.api, message: r.message } } : {}) };
     },
 

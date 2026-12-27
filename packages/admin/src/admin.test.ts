@@ -232,7 +232,7 @@ describe("pages", () => {
     const page = (await get("/cai-dat")).body;
     const other = /<details class="fold"><summary>Khoá khác \(không bắt buộc\)<\/summary>[\s\S]*?<\/details>/.exec(page)?.[0] ?? "";
     // The rare keys wait in the closed fold; the essential ones (Gemini, Telegram, remote check) are outside it.
-    for (const name of ["GITHUB_READ_TOKEN", "AI_GROQ_KEY", "SMTP_URL", "GOOGLE_SA_JSON", "BACKUP_PASSPHRASE"]) expect(other).toContain(`value="${name}"`);
+    for (const name of ["GITHUB_READ_TOKEN", "AI_CLAUDE_KEY", "SMTP_URL", "GOOGLE_SA_JSON", "BACKUP_PASSPHRASE"]) expect(other).toContain(`value="${name}"`);
     for (const name of ["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL"]) {
       expect(other).not.toContain(`value="${name}"`);
       expect(page).toContain(`value="${name}"`);

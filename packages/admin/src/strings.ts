@@ -339,9 +339,7 @@ export const ZALO = {
 
 export const SECRET_LABEL: Record<string, T> = {
   AI_GEMINI_KEY: t("Khoá AI Gemini", "Gemini AI key"),
-  AI_GROQ_KEY: t("Khoá AI Groq", "Groq AI key"),
   AI_OPENROUTER_KEY: t("Khoá AI OpenRouter", "OpenRouter AI key"),
-  AI_DEEPSEEK_KEY: t("Khoá AI DeepSeek", "DeepSeek AI key"),
   AI_CLAUDE_KEY: t("Khoá AI Claude", "Claude AI key"),
   TELEGRAM_BOT_TOKEN: t("Telegram: mã bot (nhận báo động)", "Telegram: bot token (receives alerts)"),
   TELEGRAM_CHAT_ID: t("Telegram: mã cuộc trò chuyện nhận báo động", "Telegram: ID of the chat that receives alerts"),

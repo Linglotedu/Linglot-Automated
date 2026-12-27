@@ -332,7 +332,7 @@ export class Conversation {
     if (i.quoted !== undefined && !foldVi(i.quoted).includes(foldVi(i.offered.asked).slice(0, 40))) return undefined;
     try {
       const text = `ASKED:\n${cut(i.offered.asked, 1_500)}\n\nMESSAGE:\n${cut(saidBy(i), 1_000)}`;
-      const { agrees, rest } = await this.d.ai.extract(z.object({ agrees: z.boolean(), rest: z.string() }), { text }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: YES_PROMPT, effort: "none", maxTokens: 256, timeoutMs: 8_000 });
+      const { agrees, rest } = await this.d.ai.extract(z.object({ agrees: z.boolean(), rest: z.string() }), { text }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: YES_PROMPT, effort: "none", maxTokens: 256, timeoutMs: 12_000 });
       return agrees ? { kind: "agreed", ...(rest.trim() !== "" ? { more: rest.trim() } : {}) } : undefined;
     } catch (err) {
       this.d.log.info({ err: err instanceof Error ? err.name : "Error" }, "conversation: the answer to his question was not read by itself");
@@ -402,7 +402,7 @@ export class Conversation {
             steps.push(resultsStep(answer.calls, new Map([[look.id, "Ảnh đó em không mở lại được: nói thật và nhờ gửi lại."]])));
             continue;
           }
-          // The model that sees starts by itself; what the other one had looked up it reads in words.
+          // With the photo he starts anew; what he had looked up without it he reads in words.
           i = { ...i, images: [...seen.images, ...i.images], again: seen.images.length };
           first.push(...(seen.files ?? []), ...results.filter((r) => r.open !== true).map((r) => `Em vừa dùng ${r.action} ${resultText(r)}`));
           steps.length = 0;
@@ -549,7 +549,7 @@ export class Conversation {
     const heard = `CHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(saidBy(i), 1000)}${to}\n\nSTEPS:\n${steps.map((s, n) => `${n + 1}. ${s.line}`).join("\n")}`;
     let told: number[] = [];
     try {
-      told = (await this.d.ai.extract(z.object({ told: z.array(z.number().int()) }), { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: TOLD_PROMPT, effort: "none", maxTokens: 256, timeoutMs: 10_000 })).told;
+      told = (await this.d.ai.extract(z.object({ told: z.array(z.number().int()) }), { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: TOLD_PROMPT, effort: "none", maxTokens: 256, timeoutMs: 12_000 })).told;
     } catch (err) {
       this.d.log.warn({ err: err instanceof Error ? err.name : "Error" }, "conversation: a step was not taken, its order went unread");
     }
@@ -573,7 +573,7 @@ export class Conversation {
     const pictures = upToDate(results).flatMap((r) => r.images ?? []).length;
     const heard = `KNOWN:\n${known.join("\n") || "(nothing)"}\n\nCHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(saidBy(i), 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n(${pictures === 0 ? "no picture goes" : `${pictures} pictures go`} with the answer)\n\nANSWER:\n${text}`;
     try {
-      const { choice } = await this.d.ai.classify(["fine", "noted", "not_done"], { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: CLAIM_PROMPT, effort: "none", maxTokens: 128, timeoutMs: 10_000 });
+      const { choice } = await this.d.ai.classify(["fine", "noted", "not_done"], { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: CLAIM_PROMPT, effort: "none", maxTokens: 128, timeoutMs: 12_000 });
       return choice === "noted" && own.some((r) => partly(r.data) || onlyWritten(r.data)) ? "fine" : choice; // the tool wrote it down itself
     } catch (err) {
       this.d.log.info({ err: err instanceof Error ? err.name : "Error" }, "conversation: an answer went out unread");
@@ -719,9 +719,8 @@ export class Conversation {
       text: situationOf(turn, this.d.clock.now(), results, first, sent), system: `EM LÀM ĐƯỢC GÌ:\n${i.sheet}`, ...(sent ? { images: i.images } : {}),
       tools: aiTools(shown, { all: i.tools.length, maySilent: !i.mustAnswer, mayLike: i.audience !== "staff" && i.note === undefined, offered: i.offered !== undefined, lookAgain: i.lookAgain !== undefined, skills: i.tools.length > shown.length ? skillsOf(i.tools, this.d.skills) : [] }), steps, ...(mustCall ? { mustCall } : {}),
     };
-    // One model from the first step to the last, also when a tool looked at the pages: given what the good one saw in words, the
-    // cheap one answered wrongly. Low reasoning keeps chat fast and cheap while picking tools reliably.
-    const opts = { tier: turn.images.length > 0 ? ("look" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "low" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
+    // One model for the whole talk, with a picture or without. Low reasoning keeps chat fast and cheap while picking tools reliably.
+    const opts = { tier: "writer", feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "low", maxTokens: THINKING_ROOM } as const;
     const once = async (): Promise<AiAnswer> => {
       const ms = this.d.timeoutMs();
       const from = this.now();

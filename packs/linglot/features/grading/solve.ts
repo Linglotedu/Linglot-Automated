@@ -3,6 +3,7 @@ import type { Bi } from "@linglot/core";
 import { distinctExercises, normalizeLabel, type KeyItem, type Lack } from "../../src/domain/scoring.js";
 import type { Grading } from "../../src/domain/gradings.js";
 import type { SolvedKey } from "../../src/domain/solved-keys.js";
+import { PAGE_CALL } from "../../src/media/pages.js";
 import { FEATURE_ID, labelKey, type Ctx } from "./engine.js";
 
 /**
@@ -10,8 +11,6 @@ import { FEATURE_ID, labelKey, type Ctx } from "./engine.js";
  * not sure of is marked with all the same, as a doubt; one the page lacks something for has no answer. Scores are counted in code.
  */
 const SOLVE_PROMPT = "exercise-solve";
-/** A whole page of answers is longer, and takes longer, than an ordinary call. */
-export const LONG_CALL = { maxTokens: 12_000, timeoutMs: 180_000 };
 /** Solving is where a hasty answer harms a student: here the model takes its time ("high" takes minutes and is no better). */
 export const THINK_HARD = { effort: "medium" } as const;
 
@@ -54,7 +53,7 @@ export async function solvePictures(ctx: Ctx, images: string[], hint = ""): Prom
   const out = await ctx.ai.extract(
     solvedSchema,
     { images, system: `Giải bài trong ${images.length} ảnh / solve the exercises on ${images.length} picture(s).${hint}` },
-    { tier: "vision", feature: FEATURE_ID, prompt: SOLVE_PROMPT, ...LONG_CALL, ...THINK_HARD },
+    { tier: "vision", feature: FEATURE_ID, prompt: SOLVE_PROMPT, ...PAGE_CALL, ...THINK_HARD },
   );
   return out.pages.filter((p) => p.image <= images.length).map((p) => ({ image: p.image, ...(p.page != null ? { page: p.page } : {}), cut: p.cut === true, items: itemsOf(p.exercises) }));
 }

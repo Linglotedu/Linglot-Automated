@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { aiIsAway, coreMigrations, migrate, openDatabase, SettingsRegistry, type AlertEvent, type Db } from "@linglot/core";
+import { aiIsAway, coreMigrations, migrate, openDatabase, SettingsRegistry, type AlertEvent, type Db, type Tier } from "@linglot/core";
 import { FakeClock } from "@linglot/testkit";
 import { aiMigrations } from "./migrations.js";
 import { AiBudgetError, AiPromptError, AiSchemaError, AiUnavailableError } from "./errors.js";
@@ -92,11 +92,11 @@ describe("fallback and provider selection", () => {
       new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url).hostname.startsWith("slow")
         ? new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))
         : f(input, init);
-    settings.setOverride("ai", "timeoutMs", 40, "test", "test");
     useProviders([P("limit"), P("badkey"), P("empty"), P("slow"), P("good", { extra: { reasoning_effort: "low" } })]);
     const gw = createAiGateway({ db, clock, settings, fetchImpl: hanging, promptsRoot: dir, mediaRoot: dir, getSecret: (n) => Promise.resolve(secrets[n]), log: { warn: () => {} }, events: { emit: () => Promise.resolve() } });
 
-    expect(await gw.write({ text: "hi", system: "EXTRA" }, OPTS)).toBe("hello from good");
+    // A small check waits less long than the settings say, for each of them.
+    expect(await gw.write({ text: "hi", system: "EXTRA" }, { ...OPTS, timeoutMs: 40 })).toBe("hello from good");
 
     const req = callsOf("good")[0]!;
     expect(req.headers.authorization).toBe("Bearer secret-key");
@@ -119,7 +119,7 @@ describe("fallback and provider selection", () => {
     expect((await gw.status()).map((s) => s.state)).toEqual(["disabled", "no-model", "no-key", "ready"]);
   });
 
-  it("uses only providers that list the requested tier, and vision for images", async () => {
+  it("uses only providers that list the requested tier, with an image too", async () => {
     routes.fastonly = () => chat("fast");
     routes.seer = () => chat("saw it");
     useProviders([P("fastonly", { tiers: ["fast"] }), P("seer", { tiers: ["vision"] })]);
@@ -127,7 +127,7 @@ describe("fallback and provider selection", () => {
     expect(await gw.write({ text: "x" }, OPTS)).toBe("fast");
     const img = join(dir, "ảnh thử.png");
     writeFileSync(img, Buffer.from([1, 2, 3]));
-    expect(await gw.write({ text: "what is this", images: [img] }, OPTS)).toBe("saw it");
+    expect(await gw.write({ text: "what is this", images: [img] }, { ...OPTS, tier: "vision" })).toBe("saw it");
     const body = callsOf("seer")[0]!.json;
     expect(body.messages[1]!.content).toEqual([
       { type: "text", text: "what is this" },
@@ -135,11 +135,8 @@ describe("fallback and provider selection", () => {
     ]);
     expect(rows().at(-1)!.tier).toBe("vision");
     await expect(gw.write({ text: "x" }, { ...OPTS, tier: "writer" })).rejects.toThrow(AiUnavailableError);
-    // A picture anybody reads at a glance has a level of its own.
-    routes.glance = () => chat("a screen");
-    useProviders([P("glance", { tiers: ["look"] }), P("seer", { tiers: ["vision"] })]);
-    expect(await gw.write({ images: [img] }, { ...OPTS, tier: "look" })).toBe("a screen");
-    expect(await gw.write({ images: [img] }, OPTS)).toBe("saw it");
+    // The level is the one the caller names: a talk about a picture stays with the model that talks.
+    expect(await gw.write({ images: [img] }, OPTS)).toBe("fast");
   });
 
   it("sends Anthropic requests with their own headers, system field, image blocks and text-only answer", async () => {
@@ -204,13 +201,41 @@ describe("fallback and provider selection", () => {
     expect(alerts.map((a) => [a.level, a.key])).toEqual([["warn", "ai-unpaid:unpaid"], ["critical", "ai-unpaid"]]);
   });
 
+  it("tells once about an account several models share, and by name about each model that is gone", async () => {
+    const R = (name: string, tier: Tier) => P(name, { baseUrl: "https://openrouter.ai/api/v1", model: `maker/${name}`, tiers: [tier] });
+    useProviders([R("words", "fast"), R("words-2", "fast"), R("eyes", "vision"), P("good")]);
+    routes.good = () => chat("ok");
+    routes.openrouter = () => json({}, 402);
+    for (const tier of ["fast", "vision"] as const) expect(await gateway().write({ text: "x" }, { ...OPTS, tier })).toBe("ok");
+    expect(alerts).toMatchObject([{ level: "warn", key: "ai-unpaid:OpenRouter", titleVi: "Tài khoản AI “OpenRouter” cần thanh toán" }]);
+    alerts.length = 0;
+    routes.openrouter = (r) => (r.json.model === "maker/words-2" ? chat("second") : json({}, 404));
+    for (const tier of ["fast", "vision", "fast"] as const) await gateway().write({ text: "x" }, { ...OPTS, tier });
+    expect(alerts.map((a) => [a.level, a.key, a.detailVi])).toEqual([
+      ["warn", "ai-gone:words", expect.stringMatching(/chạy bằng “words-2”.*thay cho maker\/words\.$/u)],
+      ["warn", "ai-gone:eyes", expect.stringMatching(/chạy bằng “good”.*thay cho maker\/eyes\.$/u)],
+    ]);
+  });
+
+  it("says what waits when only one kind of work has nobody left, and that all of it stands still once nobody is", async () => {
+    useProviders([P("unpaid", { tiers: ["vision"] }), P("good", { tiers: ["writer"] })]);
+    routes.unpaid = () => json({}, 402);
+    const fails = (tier: Tier) => expect(gateway().write({ text: "x" }, { ...OPTS, tier })).rejects.toThrow(/402/);
+    await fails("vision");
+    expect(alerts).toMatchObject([{ level: "warn", key: "ai-unpaid:unpaid", detailVi: expect.stringContaining("nên Vinh chưa chấm bài được") as string }]);
+    routes.good = () => json({}, 402);
+    useProviders([P("unpaid"), P("good")]);
+    await fails("fast");
+    expect(alerts.slice(1)).toMatchObject([{ level: "critical", key: "ai-unpaid", detailVi: expect.stringContaining("nên Vinh chưa trả lời hay đọc ảnh được") as string }]);
+  });
+
   it("tells an AI that is away from one that could not answer this", async () => {
     const failed = async (reply: () => Response): Promise<unknown> => {
       routes.one = reply;
       useProviders([P("one")]);
       return gateway().write({ text: "x" }, OPTS).catch((e: unknown) => e);
     };
-    for (const status of [401, 402, 403, 429, 503]) expect(aiIsAway(await failed(() => json({}, status))), String(status)).toBe(true);
+    for (const status of [401, 402, 403, 404, 429, 503]) expect(aiIsAway(await failed(() => json({}, status))), String(status)).toBe(true);
     for (const status of [400, 500]) expect(aiIsAway(await failed(() => json({}, status))), String(status)).toBe(false);
     expect(aiIsAway(await failed(() => chat("")))).toBe(false);
     useProviders([P("nowhere")]);
@@ -281,6 +306,14 @@ describe("extract and classify", () => {
     };
     expect(await gateway().extract(schema, { text: "x" }, OPTS)).toEqual({ name: "Mai", age: 9 });
     expect(bodies.map((b) => [(b.messages as unknown[]).length, b.response_format])).toMatchObject([[2, { type: "json_schema", json_schema: { schema: { required: ["name", "age"] } } }], [2, { type: "json_schema" }]]);
+    // A model that thinks first may use up the whole room before it writes a word.
+    bodies.length = 0;
+    routes.generativelanguage = (req) => {
+      bodies.push(req.json);
+      return bodies.length === 1 ? json({ choices: [{ finish_reason: "length", message: { content: "" } }] }) : chat('{"name":"Mai","age":9}');
+    };
+    expect(await gateway().extract(schema, { text: "x" }, { ...OPTS, maxTokens: 500 })).toEqual({ name: "Mai", age: 9 });
+    expect(bodies.map((b) => b.max_tokens)).toEqual([500, 1000]);
     // A form the provider refuses: any JSON then.
     bodies.length = 0;
     routes.generativelanguage = (req) => {
@@ -301,6 +334,28 @@ describe("extract and classify", () => {
     const turn = z.object({ reply: z.string().nullable().optional(), tools: z.array(z.object({ action: z.string(), args: z.record(z.string(), z.unknown()).nullable().optional() })).optional() });
     expect(await gateway().extract(turn, { text: "x" }, OPTS)).toEqual({ tools: [{ action: "a", args: { classId: "B1.9" } }] });
     expect(formats).toEqual([{ type: "json_object" }]);
+  });
+
+  it("asks for every field, and takes out again what was only filled because of that", async () => {
+    settings.setOverride("ai", "providers", [P("generativelanguage", { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" })], "test", "test");
+    const line = z.object({ note: z.string().optional(), box: z.array(z.number()).nullish(), right: z.number().nullable(), name: z.string() });
+    const page = z.object({ unreadable: z.boolean().optional(), more: z.array(line).optional(), rows: z.array(line) });
+    let format: unknown;
+    routes.generativelanguage = (req) => {
+      format = req.json.response_format;
+      expect(req.json.messages[0]!.content).toContain('"required":["unreadable","more","rows"]');
+      return chat('{"unreadable":null,"more":[{"note":null,"box":null,"right":null,"name":"Bo"}],"rows":[{"note":null,"box":[1],"right":2,"name":"An"},{"right":null,"name":"Mai"}]}');
+    };
+    expect(await gateway().extract(page, { text: "x" }, OPTS)).toEqual({ more: [{ right: null, name: "Bo" }], rows: [{ box: [1], right: 2, name: "An" }, { right: null, name: "Mai" }] });
+    const [text, number, none] = [{ type: "string" }, { type: "number" }, { type: "null" }];
+    const asked = {
+      type: "object", required: ["note", "box", "right", "name"],
+      properties: { note: { anyOf: [text, none] }, box: { anyOf: [{ type: "array", items: number }, none] }, right: { type: ["number", "null"] }, name: text },
+    };
+    expect(format).toEqual({ type: "json_schema", json_schema: { name: "answer", schema: {
+      type: "object", required: ["unreadable", "more", "rows"],
+      properties: { unreadable: { anyOf: [{ type: "boolean" }, none] }, more: { anyOf: [{ type: "array", items: asked }, none] }, rows: { type: "array", items: asked } },
+    } } });
   });
 
   it("classify returns the choice and confidence, and rejects options outside the list", async () => {
@@ -610,6 +665,8 @@ describe("one address with models of many makers", () => {
     const gw = gateway();
     expect(await gw.extract(schema, { text: "x" }, OPTS)).toEqual({ name: "Mai" });
     expect(forms).toEqual(["json_schema", "json_object", undefined]);
+    // The model is there, only not for that form: nobody is told that it is gone.
+    expect(alerts).toEqual([]);
     // From then on it is asked in the form it takes.
     expect(await gw.extract(schema, { text: "x" }, OPTS)).toEqual({ name: "Mai" });
     expect(forms).toEqual(["json_schema", "json_object", undefined, undefined]);
@@ -673,7 +730,7 @@ describe("converse: the model calls tools by itself", () => {
     routes.one = (r) => (r.json.model === "big" ? json({ choices: [{ message: asked }] }) : chat("xong"));
     writeFileSync(join(dir, "a.png"), "PNG");
     const ai = gateway();
-    const first = await ai.converse({ text: "trong ảnh có gì", images: [join(dir, "a.png")], tools, steps: [] }, OPTS);
+    const first = await ai.converse({ text: "trong ảnh có gì", images: [join(dir, "a.png")], tools, steps: [] }, { ...OPTS, tier: "vision" });
     const steps = [{ kind: "asked" as const, ...first }, { kind: "results" as const, results: [{ id: "a1", name: "class.open", text: "20h" }] }];
     expect((await ai.converse({ text: "trong ảnh có gì", tools, steps }, { ...OPTS, tier: "writer" })).text).toBe("xong");
     expect(callsOf("one").map((c) => c.json.model)).toEqual(["big", "small"]);

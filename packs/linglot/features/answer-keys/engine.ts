@@ -1,4 +1,4 @@
-import { isPage, pagesOf } from "../../src/media/pages.js";
+import { isPage, PAGE_CALL, pagesOf } from "../../src/media/pages.js";
 import { z } from "zod";
 import { compactVi, MediaError, type ActionResult, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
@@ -128,7 +128,7 @@ export const readSheet = (ctx: Ctx, path: string, hint = ""): Promise<KeyPage> =
   ctx.ai.extract(
     keyPageSchema,
     { images: [path], system: `Trang đáp án trong sách giáo viên / a page of the teacher's book with the answers.${hint}` },
-    { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT },
+    { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, effort: "low", ...PAGE_CALL },
   );
 
 /** Reads the photo of one page of answers with the vision tier. `typedPage`: the workbook page the person named. */

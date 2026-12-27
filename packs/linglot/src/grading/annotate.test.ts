@@ -168,7 +168,7 @@ describe("annotate: the marks", () => {
   /** A page of print: lines every 40 px with 14 px of white between them, and a white margin of 200 px on the left. */
   const lined = (x0: number, y0: number, x1: number, y1: number): number => {
     if (x1 <= 200 || y1 <= 300 || y0 >= 1200) return 0;
-    for (let y = Math.max(300, Math.floor(y0)); y < Math.min(1200, y1); y++) if ((y - 300) % 40 < 26) return 0.3;
+    for (let y = Math.max(300, Math.floor(y0)); y < Math.min(1200, y1); y++) if ((y - 300) % 40 < 30) return 0.3;
     return 0;
   };
   const keysOf = (svg: string) => [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="([\d.]+)"[^>]*>([^<]+)</gu)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), px: Number(m[3]), text: m[4] ?? "" }));
@@ -216,6 +216,33 @@ describe("annotate: the marks", () => {
       expect(t.x).toBeGreaterThan(555);
       expect(t.x).toBeLessThan(600);
     });
+  });
+
+  it("writes an empty answer on its own line, also where the place is a little off, takes in a printed word or leans; what does not fit comes with its number", async () => {
+    const c = createCanvas(900, 1200);
+    const g = c.getContext("2d");
+    g.fillStyle = "#ffffff";
+    g.fillRect(0, 0, 900, 1200);
+    g.fillStyle = "#202020";
+    for (const y of [300, 500]) for (let x = 100; x < 190; x += 15) g.fillRect(x, y, 9, 22); // a printed word in front of each line
+    g.fillStyle = "#a8a8a8";
+    for (let x = 200; x < 560; x += 4) {
+      g.fillRect(x, 324, 2, 2);
+      g.fillRect(x, Math.round(524 - (x - 200) / 40), 2, 2);
+    }
+    const page = { path: join(tmp, "empty-lines.png"), width: 900, height: 1200 };
+    writeFileSync(page.path, await c.encode("png"));
+    const empty = (n: number, y: number, key: string): Graded => ({ exercise: "1", item: String(n), answer: "", verdict: "wrong", key, box: { x: 170 / 900, y: y / 1200, w: 390 / 900, h: 30 / 1200 } });
+    const out = join(tmp, "empty-lines-out.png");
+    await annotate({ page, items: [empty(1, 304, "if I had paid for the whole course"), empty(2, 484, "if I had paid for the whole course")], out });
+    const p = await pixels(out);
+    for (const y of [324, 520]) {
+      expect(redIn(p, 198, y - 26, 562, y + 8)).toBeGreaterThan(300);
+      expect(redIn(p, 90, y - 60, 194, y + 60)).toBe(0); // not over the word
+      expect(redIn(p, 90, y + 12, 900, y + 90) + redIn(p, 90, y - 100, 900, y - 32)).toBe(0); // nor off the line
+    }
+    const short = overlaySvg({ width: 900, height: 1200, items: [{ ...empty(4, 300, "how I was travelling to the country and how long I would stay there"), box: { x: 0.5, y: 0.25, w: 0.12, h: 0.025 } }] }, await fontMeasure("hand"));
+    expect(keysOf(short.svg)[0]?.text).toMatch(/^4\. how I was/u);
   });
 
   it("escapes the text it draws", async () => {

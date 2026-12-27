@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { aiIsAway } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
-import { matchesKey, normalizeAnswer, normalizeLabel, oneLetterApart, type AnswerKey, type ExtractedAnswer } from "../../src/domain/scoring.js";
-import { zoom, type Page } from "../../src/media/pages.js";
+import { matchesKey, normalizeAnswer, normalizeLabel, oneLetterApart, type AnswerKey, type Box, type ExtractedAnswer } from "../../src/domain/scoring.js";
+import { PAGE_CALL, zoom, type Page } from "../../src/media/pages.js";
 import { around } from "./check.js";
-import { FEATURE_ID, labelKey, type Ctx } from "./engine.js";
+import { boxOf, FEATURE_ID, labelKey, type Ctx } from "./engine.js";
 
 const AGAIN_PROMPT = "answers-again";
 /** The exercises of a page looked at once more at most. */
@@ -16,8 +16,8 @@ const PLAIN = 0.9;
 /** What a look at a page needs. */
 export type Looker = Pick<Ctx, "ai"> & { log: Pick<Ctx["log"], "warn"> };
 
-/** What the closer look read for one item. */
-export type SeenAgain = Pick<ExtractedAnswer, "answer" | "confidence" | "other">;
+/** What the closer look read for one item, and where on the page it saw it. */
+export type SeenAgain = Pick<ExtractedAnswer, "answer" | "confidence" | "other" | "box">;
 
 const againSchema = z.object({
   exercises: z
@@ -28,6 +28,8 @@ const againSchema = z.object({
         // Asked for first, or a crossed-out word ends up in the answer.
         struck: z.string().max(300).nullish(),
         answer: z.string().max(300), confidence: z.number().min(0).max(1), other: z.string().max(300).nullish(),
+        /** On the cut-out, not on the page. */
+        box_2d: z.array(z.number()).default([]),
       })).max(80),
     }))
     .max(MAX_EXERCISES + 2),
@@ -46,6 +48,24 @@ function meant(answer: string, choices: readonly string[]): string {
   return held.length === 1 && !choices.includes(normalizeAnswer(answer)) && !/[,;/]/u.test(answer) ? (held[0] as string) : answer;
 }
 
+const same = (a: string, b: string): boolean => normalizeAnswer(a) === normalizeAnswer(b);
+/** How far the middles of two places are from each other. */
+const apart = (a: Box, b: Box): number => Math.hypot(a.x + a.w / 2 - b.x - b.w / 2, a.y + a.h / 2 - b.y - b.h / 2);
+/** A place on a cut-out, as a place on its page. What is a line too high or too low on a whole page is hardly off from close up. */
+const onPage = (part: Box, at: Box): Box => ({ x: part.x + at.x * part.w, y: part.y + at.y * part.h, w: at.w * part.w, h: at.h * part.h });
+
+/** One item from close up, beside what the whole page showed for it. */
+type Twice = { answer: string; box: Box | undefined; before: ExtractedAnswer | undefined };
+/**
+ * The same two words at the same two places, each under the other's number: the numbers are small, or the gaps stand out of order. What is
+ * written there is sure then; which question it answers is not.
+ */
+function changedPlaces(a: Twice, b: Twice): boolean {
+  const [p, q] = [a.before, b.before];
+  if (a.box === undefined || b.box === undefined || p?.box === undefined || q?.box === undefined || a.answer.trim() === "" || b.answer.trim() === "") return false;
+  return same(a.answer, q.answer) && same(b.answer, p.answer) && !same(a.answer, b.answer) && apart(a.box, q.box) < apart(a.box, p.box) && apart(b.box, p.box) < apart(b.box, q.box);
+}
+
 /** One of the two readings has whole words the other has not ("have you ever bought", "have you bought"). */
 function wordsMore(a: string, b: string): boolean {
   const [x, y] = [a, b].map((s) => normalizeAnswer(s).split(" ")).sort((p, q) => p.length - q.length) as [string[], string[]];
@@ -55,13 +75,23 @@ function wordsMore(a: string, b: string): boolean {
 }
 
 /**
+ * A mistake the whole page surely showed (`before`), gone from close up: a reader puts a child's mistake right without noticing it. The answer
+ * counts, and the teachers hear of it. No doubt where the difference explains itself: a word that was crossed out, print taken into the
+ * answer, or the answer of another gap (`elsewhere`).
+ */
+function putRight(answer: string, struck: string, before: ExtractedAnswer, elsewhere: readonly string[]): boolean {
+  const [now, then] = [normalizeAnswer(answer), normalizeAnswer(before.answer)];
+  if (before.confidence < PLAIN || then === "" || then === normalizeAnswer(struck) || oneLetterApart(now, then) !== undefined) return false;
+  return !(then.length > now.length && wordsMore(now, then)) && !elsewhere.some((x) => normalizeAnswer(x) === then);
+}
+
+/**
  * What the closer look at one item says. Another reading (the right answer read at `first`, or its own second one) is a doubt unless this
  * one is plain; it stays a doubt when whole words tell it from the right answer, since a word crossed out and one put right look alike. No
  * doubt where one letter does: "sang" for "sung" is a letter hard to read, and the right one counts (asked, the child would name it);
  * "writen" is a letter left out, which nobody reads into a word that has it.
  */
-function readingOf(i: { answer: string; confidence: number; other?: string | null | undefined }, first: string, accepted: readonly string[], unsureBelow: number): SeenAgain {
-  const right = (s: string): boolean => matchesKey(s, accepted, { strictSpelling: true });
+function readingOf(i: { answer: string; confidence: number; other?: string | null | undefined }, first: string, right: (s: string) => boolean, unsureBelow: number): SeenAgain {
   const [answer, other] = [i.answer.normalize("NFC"), right(first) ? first : i.other?.normalize("NFC")];
   const plain = i.confidence >= PLAIN && !(right(first) && wordsMore(answer, first));
   if (!other || right(answer) || plain) return { answer, confidence: i.confidence };
@@ -80,9 +110,10 @@ function done(key: Pick<AnswerKey, "items">, read: readonly ExtractedAnswer[]): 
 /**
  * Reads every exercise that was done once more, enlarged, before it is marked. On a whole page a crossed-out word is taken for part of the
  * answer, gaps that stand out of order change places, and where the student underlined the wrong word the right one is read; from close up
- * they are read as they are. One call for all the exercises of the page. Returns what counts instead of the first reading, by `labelKey`.
+ * they are read as they are. One call for all the exercises of the page. Returns what counts instead of the first reading, by `labelKey`;
+ * undefined where not one of its answers is found again: they stand somewhere else, and other exercises were cut out.
  */
-export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, read: readonly ExtractedAnswer[], unsureBelow: number): Promise<Map<string, SeenAgain>> {
+export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, read: readonly ExtractedAnswer[], unsureBelow: number): Promise<Map<string, SeenAgain> | undefined> {
   const parts = done(key, read).flatMap((exercise) => {
     const part = around(read.filter((a) => normalizeLabel(a.exercise) === normalizeLabel(exercise)));
     return part === undefined ? [] : [{ exercise, part }];
@@ -92,29 +123,47 @@ export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "i
   const items = (exercise: string): string => key.items.filter((k) => k.exercise === exercise).map((k) => k.item).join(", ");
   const accepted = new Map(key.items.map((k) => [labelKey(k), k.answers]));
   const first = new Map(read.map((a) => [labelKey(a), a]));
+  const written = (exercise: string): number => read.filter((a) => normalizeLabel(a.exercise) === normalizeLabel(exercise) && a.answer.trim() !== "").length;
+  let found = 0;
   try {
     const images: string[] = [];
     for (const [i, p] of parts.entries()) images.push(await zoom(page, p.part, `again${i + 1}`));
     const system = parts.map((p, i) => `ảnh / picture ${i + 1}: bài / exercise ${p.exercise}, câu / items ${items(p.exercise)}`).join("\n");
-    const got = await ctx.ai.extract(againSchema, { images, system }, { tier: "vision", feature: FEATURE_ID, prompt: AGAIN_PROMPT, effort: "low", maxTokens: 8192, timeoutMs: 120_000 });
+    const got = await ctx.ai.extract(againSchema, { images, system }, { tier: "vision", feature: FEATURE_ID, prompt: AGAIN_PROMPT, effort: "low", ...PAGE_CALL });
     for (const e of got.exercises) {
-      const exercise = parts[e.picture - 1]?.exercise;
-      if (exercise === undefined) continue;
+      const cut = parts[e.picture - 1];
+      if (cut === undefined) continue;
+      const { exercise, part } = cut;
       // One answer in the whole exercise, and none from close up: that one was the print.
-      const undone = e.items.every((i) => i.answer.trim() === "") && read.filter((a) => normalizeLabel(a.exercise) === normalizeLabel(exercise) && a.answer.trim() !== "").length < 2;
+      const undone = e.items.every((i) => i.answer.trim() === "") && written(exercise) < 2;
       const choices = choicesOf(key, exercise);
-      for (const one of e.items) {
-        const i = { ...one, answer: meant(one.answer, choices) };
+      const items = e.items.map((i) => {
         const at = labelKey({ exercise, item: i.item });
-        const before = first.get(at)?.answer ?? "";
-        if (undone) seen.set(at, { answer: "", confidence: 1 });
-        else if (i.answer.trim() === "" && before.trim() !== "") seen.set(at, { answer: before, confidence: unsureBelow - 0.05 });
-        else seen.set(at, readingOf(i, before, accepted.get(at) ?? [], unsureBelow));
+        const place = boxOf(i);
+        const right = (s: string): boolean => matchesKey(s, accepted.get(at) ?? [], { strictSpelling: true });
+        return { ...i, at, right, before: first.get(at), answer: meant(i.answer, choices), box: place === undefined ? undefined : onPage(part, place) };
+      });
+      for (const i of items) {
+        const before = i.before?.answer ?? "";
+        if (before.trim() !== "" && i.answer.trim() !== "" && (same(i.answer, before) || oneLetterApart(i.answer, before) !== undefined || wordsMore(i.answer, before))) found++;
+        const other = items.find((x) => changedPlaces(i, x));
+        // Where there is only "been" and "gone" to choose from, every answer stands in another gap too.
+        const elsewhere = choices.length > 0 ? [] : items.filter((x) => x !== i).map((x) => x.answer);
+        if (undone) seen.set(i.at, { answer: "", confidence: 1 });
+        else if (i.answer.trim() === "" && before.trim() !== "") seen.set(i.at, { answer: before, confidence: unsureBelow - 0.05 });
+        // A right answer would be lost to a number taken for the one beside it: either way of numbering the two counts, and it is a doubt.
+        else if (other !== undefined && [i, other].some((x) => x.right(x.before?.answer ?? "") && !x.right(x.answer))) seen.set(i.at, { answer: before, other: i.answer, confidence: unsureBelow - 0.05 });
+        else {
+          const now = readingOf(i, before, i.right, unsureBelow);
+          const quiet = i.before !== undefined && i.right(now.answer) && !i.right(before) && putRight(now.answer, i.struck ?? "", i.before, elsewhere);
+          seen.set(i.at, { ...(quiet ? { answer: now.answer, other: before, confidence: unsureBelow - 0.05 } : now), ...(i.box === undefined ? {} : { box: i.box }) });
+        }
       }
     }
   } catch (err) {
     if (aiIsAway(err)) throw err;
     ctx.log.warn({ err: msgOf(err) }, "the closer look at a page failed; its first reading is kept");
+    return seen;
   }
-  return seen;
+  return found === 0 && parts.some((p) => written(p.exercise) > 1) ? undefined : seen;
 }

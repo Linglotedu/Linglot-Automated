@@ -51,7 +51,7 @@ export function readTold(ai: Pick<AiClient, "extract">, i: ToldInput): Promise<T
     `MESSAGE:\n${(i.message ?? i.told).trim().slice(0, 1500)}`,
     `TOLD:\n${i.told.trim()}`,
   ].join("\n\n");
-  return ai.extract(zTold, { text }, { tier: "fast", feature: FEATURE_ID, prompt: "told", effort: "none", maxTokens: 512, timeoutMs: 10_000 });
+  return ai.extract(zTold, { text }, { tier: "fast", feature: FEATURE_ID, prompt: "told", effort: "none", maxTokens: 512, timeoutMs: 12_000 });
 }
 
 const wordsIn = (s: string): string[] => s.normalize("NFC").toLowerCase().split(/\s+/u).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter((w) => w !== "");

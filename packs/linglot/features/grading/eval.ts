@@ -93,7 +93,8 @@ async function evalPage(dir: string, index: number, d: EvalDeps): Promise<EvalPa
   };
   let read;
   try {
-    read = await readClosely({ ai: d.ai, log: { warn: () => undefined } }, page, key, await readWhole(d.ai, page.path, extractSystem([{ page: truth.page, key }])), d.unsureBelow);
+    const look = (): ReturnType<typeof readWhole> => readWhole(d.ai, page.path, extractSystem([{ page: truth.page, key }]));
+    read = await readClosely({ ai: d.ai, log: { warn: () => undefined } }, page, key, await look(), d.unsureBelow, look);
   } catch (err) {
     if (isBudgetError(err)) throw err;
     return fail(`AI không đọc được trang / the AI did not read the page (${err instanceof Error ? err.name : "error"})`, truth.level);

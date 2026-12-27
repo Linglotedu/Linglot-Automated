@@ -188,17 +188,23 @@ describe("control-room: AI spending", () => {
     expect(textsTo(t, BQL).at(-1)).toContain("Chi phí AI tháng 12/2026");
   });
 
-  it("tells whoever looks after him, and nobody else, once a day when the AI's money is gone", async () => {
+  it("tells whoever looks after him, and nobody else, when the AI's money is gone: once a day that the second account carries him, once that he has stopped", async () => {
     const t = await start();
     const alert = (key: string) => t.bot.services.events.emit("alert.raised", { level: "critical", key, titleVi: "Tài khoản AI “gemini” cần thanh toán", detailVi: "x", titleEn: "The AI account “gemini” needs a payment", detailEn: "x" });
     const told = () => t.channel.sent.filter((m) => m.threadKind === "user").map((m) => [m.threadId, m.text]);
-    for (const key of ["ai-refused", "ai-unpaid:gemini", "ai-unpaid", "ai-unpaid"]) await alert(key);
+    const reserve = [ADMIN, expect.stringMatching(/^Tài khoản AI “gemini” cần thanh toán ạ\. Em vẫn trả lời tin bằng tài khoản dự phòng, nhưng có việc phải chờ, nhất là chấm bài\./u)];
+    const stopped = [ADMIN, expect.stringMatching(/^Tài khoản AI “gemini” cần thanh toán ạ, nên em đang chưa trả lời tin/u)];
+    // In the morning the first account is empty, in the evening the second one too.
+    for (const key of ["ai-refused", "ai-gone:gemini", "ai-unpaid:gemini", "ai-unpaid:other"]) await alert(key);
     await t.run(5 * 60_000);
-    expect(told()).toEqual([[ADMIN, expect.stringMatching(/^Tài khoản AI “gemini” cần thanh toán ạ, nên em đang chưa trả lời tin/u)]]);
+    expect(told()).toEqual([reserve]);
+    for (const key of ["ai-unpaid", "ai-unpaid", "ai-unpaid:gemini"]) await alert(key);
+    await t.run(5 * 60_000);
+    expect(told()).toEqual([reserve, stopped]);
     await t.clock.leap(24 * 3_600_000);
-    await alert("ai-unpaid");
+    await alert("ai-unpaid:gemini");
     await t.run(5 * 60_000);
-    expect(told().map(([to]) => to)).toEqual([ADMIN, ADMIN]);
+    expect(told()).toEqual([reserve, stopped, reserve]);
   });
 
   it("refuses someone who is not BQL", async () => {

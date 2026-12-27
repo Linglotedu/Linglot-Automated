@@ -2,10 +2,8 @@ import type { MachineConfig } from "@linglot/core";
 
 /** Secret names the platform knows about (Task 20 amendment M13). */
 export const KNOWN_SECRET_NAMES = [
-  "AI_GEMINI_KEY",
-  "AI_GROQ_KEY",
   "AI_OPENROUTER_KEY",
-  "AI_DEEPSEEK_KEY",
+  "AI_GEMINI_KEY",
   "AI_CLAUDE_KEY",
   "TELEGRAM_BOT_TOKEN",
   "TELEGRAM_CHAT_ID",

@@ -407,7 +407,7 @@ describe("grading: a submission becomes a draft scored in code", () => {
     t.ai.recover();
     await minutes(t, 12);
     expect(gradings(t).forSubmission(id)).toMatchObject({ score: 9.5 });
-  });
+  }, 60_000);
 
   it("drafts nothing in off mode", async () => {
     const w = await start({ mode: "off" });

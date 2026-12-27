@@ -14,7 +14,7 @@ import { workSetIn } from "../../src/grading/work-set.js";
 import type { Grading } from "../../src/domain/gradings.js";
 import type { QuestionPage } from "../../src/domain/library.js";
 import { recognizeGroup } from "../../src/recognition.js";
-import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
+import { isPage, PAGE_CALL, pagesOf, samePage, type Page } from "../../src/media/pages.js";
 import { answersOf, answersPageSchema, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, markedAlready, modeOf, readClosely, readWhole, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
 import { maySee, repliedTo } from "./corrections.js";
 import { handsIn, markedData, noteReturned, passedKey, takeBackUndelivered, toTeachers } from "./flow.js";
@@ -115,7 +115,7 @@ async function readAll(ctx: Ctx, pages: readonly Page[]): Promise<ReadPage[]> {
     const got = await ctx.ai.extract(
       readSchema,
       { images: part.map((p) => p.path), system: `Đọc bài đồng nghiệp gửi, ${part.length} ảnh / read the homework a colleague sent, ${part.length} picture(s).` },
-      { tier: "vision", feature: FEATURE_ID, prompt: READ_PROMPT, effort: "low", maxTokens: 8192, timeoutMs: 120_000 },
+      { tier: "vision", feature: FEATURE_ID, prompt: READ_PROMPT, effort: "low", ...PAGE_CALL },
     );
     part.forEach((_, i) => out.push(got.pages.find((p) => p.image === i + 1) ?? { top: "top", sheet: null, image: i + 1, unreadable: true, exercises: [], printed: null, tasks: [] }));
   }
@@ -179,7 +179,7 @@ async function matchBooks(ctx: Ctx, pages: readonly Page[], read: readonly ReadP
   if (found.length === 0) return [];
   const work = pages.slice(0, PER_CALL);
   const list = found.map((f, i) => `${work.length + i + 1}: ${f.title}, trang / page ${f.page}`).join("; ");
-  const got = await ctx.ai.extract(matchSchema, { images: [...work.map((p) => p.path), ...found.map((f) => f.path)], system: `Trang sách nào có đề của bài này? / Which book pages hold the questions of this homework? Ảnh / pictures 1–${work.length}: bài làm / the homework. Trang sách / book pages: ${list}.` }, { tier: "vision", feature: FEATURE_ID, prompt: "book-match", effort: "low", maxTokens: 1024 });
+  const got = await ctx.ai.extract(matchSchema, { images: [...work.map((p) => p.path), ...found.map((f) => f.path)], system: `Trang sách nào có đề của bài này? / Which book pages hold the questions of this homework? Ảnh / pictures 1–${work.length}: bài làm / the homework. Trang sách / book pages: ${list}.` }, { tier: "vision", feature: FEATURE_ID, prompt: "book-match", effort: "low", ...PAGE_CALL });
   return found
     .flatMap((q, i): BookMatch[] => {
       const its = got.matches.filter((x) => x.book === work.length + i + 1);
@@ -207,10 +207,11 @@ async function readAsHomework(ctx: Ctx, photos: readonly { photo: Page; first: E
   const read = await Promise.all(photos.map(async ({ photo, first }) => {
     try {
       if (first.length === 0) return { first };
-      const got = await readWhole(ctx.ai, photo.path, extractSystem([{ page: known.page, key }]), known.printed);
+      const look = (): ReturnType<typeof readWhole> => readWhole(ctx.ai, photo.path, extractSystem([{ page: known.page, key }]), known.printed);
+      const got = await look();
       // The page is found already: only a reading that calls it another one, or none of the book's (null), is not of this page.
       if ((got.page !== undefined && got.page !== known.page) || got.exercises.length === 0) return { first };
-      return { first, again: answersOf(await readClosely(ctx, photo, key, got, unsureBelow)).map((a) => ({ ...a, exercise: normalizeLabel(a.exercise) })) };
+      return { first, again: answersOf(await readClosely(ctx, photo, key, got, unsureBelow, look)).map((a) => ({ ...a, exercise: normalizeLabel(a.exercise) })) };
     } catch (err) {
       if (isBudgetError(err)) throw err;
       ctx.log.warn({ err: msgOf(err) }, "a page was not read again with its key; the first reading is kept");

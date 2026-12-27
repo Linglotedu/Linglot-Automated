@@ -12,7 +12,7 @@ import { placeAnswers } from "../../src/grading/answers-alone.js";
 import { countsOn } from "../../src/grading/one-page.js";
 import { distinctExercises, exercisesBegun, formatScore, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import { isToldOnly, type Submission } from "../../src/domain/submissions.js";
-import { isPage, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
+import { isPage, PAGE_CALL, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
@@ -86,7 +86,7 @@ export const answersPageSchema = z.object({
               confidence: z.number().min(0).max(1),
               other: z.string().max(200).optional(),
               /** Whole numbers, as the model was trained on: in fractions it loses a zero now and then (0.22 for 0.022). */
-              box_2d: z.array(z.number()).optional(),
+              box_2d: z.array(z.number()).default([]),
             }),
           )
           .max(80),
@@ -99,8 +99,8 @@ type AnswersPage = z.infer<typeof answersPageSchema>;
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
-/** A box inside the page (fractions 0–1); undefined when the reading gave none or nonsense. */
-function boxOf(i: Record<string, unknown>): Box | undefined {
+/** A box inside the picture (fractions 0–1); undefined when the reading gave none or nonsense. */
+export function boxOf(i: Record<string, unknown>): Box | undefined {
   const [top, left, bottom, right] = Array.isArray(i.box_2d) ? (i.box_2d as number[]).map((v) => v / 1000) : [];
   // Pages read before 21/12/2026 are kept with `box` in fractions.
   const b = top !== undefined && left !== undefined && bottom !== undefined && right !== undefined ? { x: left, y: top, w: right - left, h: bottom - top } : (i.box as Box | undefined);
@@ -138,14 +138,38 @@ export function answersOf(p: AnswersPage): ExtractedAnswer[] {
 export function readWhole(ai: Pick<Ctx["ai"], "extract">, path: string, system: string, printed?: string): Promise<AnswersPage> {
   const beside = printed !== undefined && existsSync(printed) ? [printed] : [];
   const input = { images: [path, ...beside], system: beside.length === 0 ? system : `${system}\nẢnh 2: trang đó in trong sách, chưa ai làm / picture 2: that page as the book prints it.` };
-  return ai.extract(answersPageSchema, input, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, maxTokens: 8192, timeoutMs: 120_000 });
+  return ai.extract(answersPageSchema, input, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, effort: "low", ...PAGE_CALL });
 }
 
-/** That reading with what the closer look at each exercise says instead (`look-again.ts`). */
-export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, got: AnswersPage, unsureBelow: number): Promise<AnswersPage> {
+/** That reading with what the closer look at each exercise says instead (`look-again.ts`), the place on the page too. */
+function withCloser(got: AnswersPage, seen: ReadonlyMap<string, SeenAgain>): AnswersPage {
+  const item = (exercise: string, i: AnswersPage["exercises"][number]["items"][number]): typeof i => {
+    const s = seen.get(labelKey({ exercise, item: i.item }));
+    if (s === undefined) return i;
+    const { box, ...says } = s;
+    return { ...i, other: undefined, ...says, ...(box === undefined ? {} : { box_2d: [box.y, box.x, box.y + box.h, box.x + box.w].map((v) => v * 1000) }) };
+  };
+  return { ...got, exercises: got.exercises.map((e) => ({ ...e, items: e.items.map((i) => item(e.exercise, i)) })) };
+}
+
+/**
+ * The page's reading (`got`), each exercise looked at once more from close up. `look` reads the page once again: now and then a reading puts
+ * all its answers too high by the same measure, and none is found where it says. Where that is no better, the reading stands without
+ * places, and its marks go into the list under the page instead of over another exercise.
+ */
+export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, got: AnswersPage, unsureBelow: number, look: () => Promise<AnswersPage>): Promise<AnswersPage> {
   const seen = await lookAgain(ctx, page, key, answersOf(got), unsureBelow);
-  const of = (exercise: string, item: string): SeenAgain | undefined => seen.get(labelKey({ exercise, item }));
-  return { ...got, exercises: got.exercises.map((e) => ({ ...e, items: e.items.map((i) => (of(e.exercise, i.item) === undefined ? i : { ...i, other: undefined, ...of(e.exercise, i.item) })) })) };
+  if (seen !== undefined) return withCloser(got, seen);
+  try {
+    ctx.log.warn({}, "the answers of a page are not where its reading put them; it is read once more");
+    const more = await look();
+    const again = await lookAgain(ctx, page, key, answersOf(more), unsureBelow);
+    if (again !== undefined && again.size > 0) return withCloser(more, again);
+  } catch (err) {
+    if (aiIsAway(err)) throw err;
+    ctx.log.warn({ err: msgOf(err) }, "a page was not read once more; its first reading is kept without places");
+  }
+  return { ...got, exercises: got.exercises.map((e) => ({ ...e, items: e.items.map((i) => ({ ...i, box_2d: [], box: undefined })) })) };
 }
 
 // --- which book pages the work may be ---------------------------------------------------------------------------------------
@@ -564,7 +588,7 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
     if (page.path !== sent.path) ctx.db.prepare("UPDATE f_grading_pages SET path = ?, width = ?, height = ? WHERE submission_id = ? AND idx = ?").run(page.path, page.width, page.height, row.submission_id, row.idx);
     const is = found !== undefined ? (offered[0] ?? null) : got.page != null && options.includes(got.page) ? got.page : null;
     const key = is === null ? undefined : keyOf(ctx, bookId, is);
-    const read = key === undefined ? got : await readClosely(ctx, page, key, got, unsureBelow);
+    const read = key === undefined ? got : await readClosely(ctx, page, key, got, unsureBelow, () => look(page.path));
     keep(found === undefined ? read : { ...read, page: is, printed: found }, is);
     return "ok";
   } catch (err) {

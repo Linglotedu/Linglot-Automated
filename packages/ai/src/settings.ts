@@ -16,7 +16,7 @@ const zTier = z.enum(["fast", "writer", "look", "vision"]);
 const zProvider = z.object({
   name: z.string().min(1),
   enabled: z.boolean(),
-  /** `openai` covers every OpenAI-style chat API (Gemini, Groq, OpenRouter, DeepSeek, Ollama); `anthropic` is Anthropic's own. */
+  /** `openai` covers every OpenAI-style chat API (OpenRouter, Gemini, Ollama); `anthropic` is Anthropic's own. */
   type: z.enum(["openai", "anthropic"]),
   baseUrl: z.string().refine(isSafeBaseUrl, "must be https, or http only for localhost"),
   /** Empty means "not chosen yet": the provider is skipped. */
@@ -48,43 +48,36 @@ export const aiSettingsSchema = z.object({
 export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export type ProviderConfig = AiSettings["providers"][number];
 
-/** One key for models of many makers. Only hosts that keep nothing of what they are sent and take every field of the request; of those the cheapest. */
-const OPENROUTER = {
-  enabled: true, type: "openai", baseUrl: "https://openrouter.ai/api/v1", keyName: "AI_OPENROUTER_KEY",
-  extra: { provider: { zdr: true, data_collection: "deny", require_parameters: true, sort: "price" } },
-} as const;
+type Model = Pick<ProviderConfig, "name" | "model" | "tiers"> & { price: [inputPerM: number, outputPerM: number] };
+
+/** One key for models of many makers, at hosts that learn nothing from what they are sent and take every field of the request. `host`: which of those. */
+const openRouter = ({ price: [inputPerM, outputPerM], ...model }: Model, extra: Record<string, unknown>, host: Record<string, unknown> = {}): ProviderConfig => ({
+  ...model, enabled: true, type: "openai", baseUrl: "https://openrouter.ai/api/v1", keyName: "AI_OPENROUTER_KEY",
+  extra: { provider: { data_collection: "deny", require_parameters: true, ...host }, ...extra }, price: { inputPerM, outputPerM },
+});
+const NO_THINKING = { reasoning: { effort: "none" } };
 
 export const AI_SETTINGS_DEFAULTS: AiSettings = {
+  // Tried from the top, the cheapest model that did a job well on our own trials first; none of the dear ones is needed. Google's own door
+  // stands last, for the day the first account is empty. The dated names are the versions that were tried: a newer one takes its own trial.
+  // What was tried for what, and what it costs: docs/server.md, "Which model does what".
   providers: [
+    openRouter({ name: "deepseek", model: "deepseek/deepseek-v4.1-flash-20260910", tiers: ["fast", "writer"], price: [0.14, 0.42] }, NO_THINKING, { sort: "price" }),
+    // Alone with a child's handwriting: while it is away the marking waits. It always thinks first; "low" is the least it knows.
+    openRouter({ name: "mistral", model: "mistralai/mistral-5-flash-20261217", tiers: ["vision"], price: [0.105, 0.3] }, { reasoning: { effort: "low" }, temperature: null }, { sort: "price" }),
+    openRouter({ name: "luna", model: "openai/gpt-6-luna-20260922", tiers: ["fast", "writer"], price: [0.1, 0.5] }, { ...NO_THINKING, temperature: null }, { sort: "price" }),
+    openRouter({ name: "qwen", model: "qwen/qwen4-35b-a3b-20261203", tiers: ["look"], price: [0.06, 0.36] }, NO_THINKING, { zdr: true, sort: "price" }),
+    openRouter({ name: "haiku", model: "anthropic/claude-haiku-5.5-20261007", tiers: ["look"], price: [0.1, 0.5] }, { ...NO_THINKING, temperature: null }),
     {
-      // The only one that looks at pictures: a child's handwriting is never left to a weaker reader. When it does not answer, the
-      // reading waits. Low reasoning by default; hard tasks (solving) opt into medium.
-      name: "gemini-vision", enabled: true, type: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-      model: "gemini-3.8-flash", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "low" }, tiers: ["vision", "look"],
-      // The price from 01/01/2027 (half of it until then), so the budget never counts too little.
-      price: { inputPerM: 1.5, outputPerM: 7.5 },
-    },
-    {
-      // Fast/writer default: no thinking tokens unless a caller explicitly requests effort.
+      // No thinking tokens unless a caller explicitly requests effort.
       name: "gemini", enabled: true, type: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-      model: "gemini-3.5-flash-lite", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "none" }, tiers: ["fast", "writer"],
+      model: "gemini-3.5-flash-lite", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "none" }, tiers: ["fast", "writer", "look"],
       // The provider's price list, read on 21/12/2026.
       price: { inputPerM: 0.3, outputPerM: 2.5 },
     },
     {
-      name: "groq", enabled: true, type: "openai", baseUrl: "https://api.groq.com/openai/v1",
-      model: "openai/gpt-oss-20b", keyName: "AI_GROQ_KEY", extra: { reasoning_effort: "low" }, tiers: ["fast", "writer"],
-    },
-    // No model yet, so neither is asked: each gets one, and its place in this list, once it did as well as the ones above on our own trials.
-    { ...OPENROUTER, name: "openrouter", model: "", tiers: ["fast", "writer", "look"] },
-    { ...OPENROUTER, name: "openrouter-eyes", model: "", tiers: ["vision"] },
-    {
-      name: "deepseek", enabled: true, type: "openai", baseUrl: "https://api.deepseek.com",
-      model: "deepseek-flash", keyName: "AI_DEEPSEEK_KEY", extra: { thinking: { type: "disabled" } }, tiers: ["fast", "writer"],
-    },
-    {
       name: "claude", enabled: true, type: "anthropic", baseUrl: "https://api.anthropic.com",
-      model: "claude-haiku-5-5", keyName: "AI_CLAUDE_KEY", extra: { temperature: null }, tiers: ["fast", "writer", "look", "vision"],
+      model: "claude-haiku-5-5", keyName: "AI_CLAUDE_KEY", extra: { temperature: null }, tiers: ["fast", "writer", "look"],
       price: { inputPerM: 0.1, outputPerM: 0.5 },
     },
     {

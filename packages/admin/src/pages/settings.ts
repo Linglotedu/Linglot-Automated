@@ -31,7 +31,7 @@ async function secretStatus(ctx: PageCtx, name: string): Promise<{ text: T; when
 }
 
 /** The keys most machines need, shown first; every other key waits under “Khoá khác” until Tri asks for it. */
-const ESSENTIAL_KEYS: readonly string[] = ["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL"];
+const ESSENTIAL_KEYS: readonly string[] = ["AI_OPENROUTER_KEY", "AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL"];
 
 /** One key: its name and state on the left, the write-only box and the button on the right. */
 async function keyRow(ctx: PageCtx, name: string): Promise<{ row: Safe; level: "ok" | "off" | "bad" }> {

@@ -37,6 +37,7 @@ photo and its number is missing. Nothing on the second picture is an answer, and
 - `other`: only when the writing could be read in two ways ("1999" or "1995"): `answer` is the likelier reading, `other` the
   second one, and `confidence` is below 0.8.
 - `box_2d`: where the student's answer sits (for an empty item, where it would go), as [top, left, bottom, right] in whole numbers from 0
-  to 1000 of the picture's height and width. Close around the writing. Leave it out when you cannot place it.
+  to 1000 of the picture's height and width. Close around the writing. Every item has one: where
+  you are not sure, the place it most likely stands.
 - Set `unreadable` to true, with no exercises, only when it is too blurred, dark or cut off to read, or shows no exercise
   and no answers at all.

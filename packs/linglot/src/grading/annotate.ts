@@ -46,6 +46,8 @@ type OverlayInput = {
   name?: string | undefined;
   /** How much of a region of the page is dark (0 to 1): marks go where the page is empty. Absent: an empty page. */
   ink?: ((x0: number, y0: number, x1: number, y1: number) => number) | undefined;
+  /** The printed line, solid or dotted, an answer at this place stands on, from its left end to its right one. Absent, or none there: not known. */
+  line?: ((place: Rect, reach: number) => readonly [Corners[number], Corners[number]] | undefined) | undefined;
   /** Where the sheet lies on a photo that also shows the table. Absent: it fills the photo. */
   sheet?: Corners | undefined;
 };
@@ -250,26 +252,30 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
       parts.push(stroke(`M ${r1(r.x)} ${r1(r.y)} L ${r1(r.x + r.w)} ${r1(r.y + r.h)} M ${r1(r.x + r.w)} ${r1(r.y + r.h * 0.05)} L ${r1(r.x)} ${r1(r.y + r.h * 0.95)}`));
       continue;
     }
-    // A blank line is where the answer goes, just above the line, when nothing is written there.
+    // A blank line is where the answer goes, small if it is long, when nothing is written there. The place read for it is a few pixels off
+    // or takes in a printed word: the line itself is on the page.
     if (blank && own.w > size) {
-      const fit = Math.min(1, (own.w * 1.05) / measure(key, px));
+      const [from, to] = o.line?.(own, size * 0.6) ?? [{ x: own.x, y: own.y + own.h * 0.85 }, { x: own.x + own.w, y: own.y + own.h * 0.85 }];
+      const [wide, fall] = [to.x - from.x, to.y - from.y];
+      const fit = Math.min(1, wide / measure(key, px));
       const [w, h] = [measure(key, px) * fit, px * fit];
-      const r: Rect = { x: own.x + Math.max(0, (own.w - w) / 2), y: own.y + own.h - h * 1.02, w, h };
-      if (fit >= 0.6 && ink(r.x, r.y, r.x + w, r.y + h * 0.75) < 0.02 && !taken.some((t) => shared(r, t) > 0 && !(Math.abs(t.x - own.x) < 1 && Math.abs(t.y - own.y) < 1))) {
+      const r: Rect = { x: from.x + (wide - w) / 2, y: Math.min(from.y, to.y) - h * 0.82, w, h };
+      if (h >= W * 0.0105 && ink(r.x, r.y, r.x + w, r.y + h * 0.65) < 0.02 && !taken.some((t) => shared(r, t) > 0 && !(Math.abs(t.x - own.x) < 1 && Math.abs(t.y - own.y) < 1))) {
         taken.push(r);
-        parts.push(write(key, r.x, r.y + h * 0.82, px * fit, 0.8 * j()));
+        parts.push(write(key, r.x, from.y + (fall * (r.x - from.x)) / wide, h, (Math.atan2(fall, wide) * 180) / Math.PI + 0.3 * j()));
         continue;
       }
     }
-    // In one line or in two, whichever finds a better place beside the answer. In a crowded text there is none: then it goes to the
-    // nearest empty part of the page with the number of its question, as in a margin ("3. a few").
+    // In one line or in two, whichever finds a better place right beside the answer. In a crowded text there is none, and beside an empty
+    // line it could be the answer to another: then it goes to the nearest empty part of the page with the number of its question, as in a
+    // margin ("3. a few").
     const tries = (text: string, smallest: number, reach: number) =>
       [[text], wrapText(text, px, Math.max(W * 0.12, measure(text, px) * 0.62), measure)].filter((l, n) => n === 0 || l.length === 2).flatMap((lines) => {
         const r = place(own, Math.max(...lines.map((t) => measure(t, px))) * 1.02, px * 0.98 * lines.length, smallest, reach);
         return r === undefined ? [] : [{ lines, r, cost: r.far / size + (1 - r.scale) * 5 + lines.length * 0.4 }];
       }).sort((a, b) => a.cost - b.cost)[0];
     const numbered = `${it.item}. ${key}`;
-    const found = tries(key, 0.57, size * 1.2) ?? tries(numbered, 0.66, size * 6) ?? tries(numbered, 0.57, W * 0.35);
+    const found = (blank ? undefined : tries(key, 0.57, size * 0.4)) ?? tries(numbered, 0.66, size * 6) ?? tries(numbered, 0.57, W * 0.35);
     if (found === undefined) {
       unplaced.push(unplacedLabel(it, key));
       continue;
@@ -353,12 +359,15 @@ type AnnotateInput = Omit<OverlayInput, "width" | "height" | "ink"> & {
 };
 
 const INK_SIDE = 1100;
+/** A line to write on is followed in steps of this many pixels of the grey copy. */
+const STEP = 8;
 
 /**
  * How much print and writing any region of the page holds, from a grey copy: a pixel clearly darker than its surroundings. A shaded box or
- * a shadow is no ink by itself, so that a correction can still go between the lines printed on it; a photo is full of it.
+ * a shadow is no ink by itself, so that a correction can still go between the lines printed on it; a photo is full of it. And where the
+ * lines to write on run: a dotted one is too faint to be ink, but it is thin, with paper right above and below it, which print never is.
  */
-function inkOf(lib: CanvasLib, page: Awaited<ReturnType<CanvasLib["loadImage"]>>, size: { width: number; height: number }): NonNullable<OverlayInput["ink"]> {
+function inkOf(lib: CanvasLib, page: Awaited<ReturnType<CanvasLib["loadImage"]>>, size: { width: number; height: number }): Required<Pick<OverlayInput, "ink" | "line">> {
   const k = Math.min(1, INK_SIDE / Math.max(size.width, size.height));
   const [w, h] = [Math.max(1, Math.round(size.width * k)), Math.max(1, Math.round(size.height * k))];
   const g = lib.createCanvas(w, h).getContext("2d");
@@ -383,10 +392,31 @@ function inkOf(lib: CanvasLib, page: Awaited<ReturnType<CanvasLib["loadImage"]>>
     const [a, b, c, e] = [Math.max(0, x - R), Math.max(0, y - R), Math.min(w, x + R + 1), Math.min(h, y + R + 1)];
     return (grey[i] ?? 255) < over(light, a, b, c, e) / ((c - a) * (e - b)) - 42 ? 1 : 0;
   });
-  return (x0, y0, x1, y1) => {
-    const [a, b, c, e] = [clamp(Math.floor(x0 * k), 0, w), clamp(Math.floor(y0 * k), 0, h), clamp(Math.ceil(x1 * k), 0, w), clamp(Math.ceil(y1 * k), 0, h)];
-    const area = (c - a) * (e - b);
-    return area <= 0 ? 0 : over(dark, a, b, c, e) / area;
+  return {
+    ink: (x0, y0, x1, y1) => {
+      const [a, b, c, e] = [clamp(Math.floor(x0 * k), 0, w), clamp(Math.floor(y0 * k), 0, h), clamp(Math.ceil(x1 * k), 0, w), clamp(Math.ceil(y1 * k), 0, h)];
+      const area = (c - a) * (e - b);
+      return area <= 0 ? 0 : over(dark, a, b, c, e) / area;
+    },
+    line: (place, reach) => {
+      /** How much darker this row is, for one step from `x`, than what is right above and below it. */
+      const thin = (x: number, row: number): number => {
+        if (x < 0 || x + STEP > w || row < 4 || row + 5 > h) return 0;
+        const mean = (from: number, to: number): number => over(light, x, from, x + STEP, to) / ((to - from) * STEP);
+        return Math.min(mean(row - 4, row - 2), mean(row + 3, row + 5)) - mean(row, row + 1);
+      };
+      /** Followed step by step to one end; on a photo a line leans a little. */
+      const end = (x: number, row: number, step: number, least: number): Corners[number] => {
+        const next = [row, row - 1, row + 1].reduce((best, r) => (thin(x + step, r) > thin(x + step, best) ? r : best));
+        return thin(x + step, next) < least ? { x: (step < 0 ? x : x + STEP) / k, y: (row + 0.5) / k } : end(x + step, next, step, least);
+      };
+      const [middle, foot, far] = [Math.round((place.x + place.w / 2) * k), (place.y + place.h * 0.75) * k, Math.ceil(reach * k)];
+      return Array.from({ length: far * 2 + 1 }, (_, n) => Math.round(foot) - far + n)
+        .filter((row) => thin(middle, row) >= 8)
+        .sort((p, q) => Math.abs(p - foot) - Math.abs(q - foot))
+        .map((row) => [end(middle, row, -STEP, thin(middle, row) * 0.4), end(middle, row, STEP, thin(middle, row) * 0.4)] as const)
+        .find(([from, to]) => to.x - from.x > place.w * 0.6);
+    },
   };
 }
 
@@ -394,7 +424,7 @@ function inkOf(lib: CanvasLib, page: Awaited<ReturnType<CanvasLib["loadImage"]>>
 export async function annotate(i: AnnotateInput): Promise<{ path: string; width: number; height: number }> {
   const lib = await loadMarks();
   const page = await lib.loadImage(i.page.path);
-  const overlay = overlaySvg({ width: i.page.width, height: i.page.height, items: i.items, score: i.score, comment: i.comment, name: i.name, sheet: i.sheet, ink: inkOf(lib, page, i.page) }, await fontMeasure("hand"));
+  const overlay = overlaySvg({ width: i.page.width, height: i.page.height, items: i.items, score: i.score, comment: i.comment, name: i.name, sheet: i.sheet, ...inkOf(lib, page, i.page) }, await fontMeasure("hand"));
   const marks = await lib.loadImage(Buffer.from(overlay.svg, "utf8"));
   const c = lib.createCanvas(overlay.width, overlay.height);
   const g = c.getContext("2d");

@@ -55,7 +55,7 @@ switched on, the lists go; comparing dates, times, amounts and links with the fa
 
 | Idea | Why not |
 |---|---|
-| Paying the provider to keep the start of the prompt ready | Saves under US$0.20 on the busiest day so far (estimate). The free kind comes with [no guarantee](https://ai.google.dev/gemini-api/docs/caching): a bonus, nothing to build on |
+| Paying the provider to keep the start of the prompt ready | The model he talks on keeps it by itself and charges less for it: in our trial 82 % of what it read. A bonus, nothing to build on |
 | Zalo's official account for the class groups | It works only in [groups it owns](https://docs.zaloplatforms.com/docs/OA/phu-luc/ma-loi) (error -403) and needs [a paid package](https://docs.zaloplatforms.com/docs/OA/nhom-chat-gmf/general), so every class would have to move to a new group. Zalo locking the personal account stays the biggest risk |
 | A second model that checks his replies | Slower, dearer and [poor at it](https://arxiv.org/abs/2606.09863). The one narrow question that is asked, whether he did what he says, is [built](architecture.md#4-how-a-message-flows) |
 | A vector store, splitting the bot into services | One centre, one small database |

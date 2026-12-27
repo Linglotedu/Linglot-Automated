@@ -49,14 +49,16 @@ with the finished version, at most 0.05 USD a day**. It spends the prepaid money
 comparison with the version before, no polishing of a wording on the real AI; every other change goes out on the free
 tests alone. More than this only after Tri has agreed to the price. What is easy to break:
 
-- **`effort: "none"` is not for every model.** `gemini-3.8-flash` refuses the call (400). `effortFor` in
-  `packages/ai/src/gateway.ts` sends "low" instead, unless the provider's own `reasoning_effort` (at OpenRouter
-  `reasoning.effort`) in `packages/ai/src/settings.ts` is `"none"`. Before changing a model there, ask it once with each effort.
+- **Every call names its `effort`.** One that names none runs with the provider's own setting, so another model reads the same
+  page less carefully and nobody sees why. "none" reaches only a provider set up with it (`reasoning_effort`, at OpenRouter
+  `reasoning.effort`, in `packages/ai/src/settings.ts`), the others get "low" (`effortFor` in `packages/ai/src/gateway.ts`).
+  Before changing a model there, ask it once with each effort; which model does what, and why, is in
+  [server.md](docs/server.md#which-model-does-what).
 - **At "low" he takes a tool he sees over opening a part.** What people report every day must be in `SKILLS.always`;
   otherwise he uses the nearest wrong tool, or says "đã ghi" with nothing recorded.
-- **A form (`ctx.ai.extract`) is filled in its own order**, and what may be left out gets passed over, first of all the optional
-  fields in front of one that is asked for. So the prompt names the fields in the form's order, and a field that must come back
-  has a default (`.nullable().default(null)`) instead of `.optional()`; best all of them.
+- **A form (`ctx.ai.extract`) is filled in its own order**, so the prompt names the fields in that order. The gateway asks for
+  every field, since what may be left out gets passed over, first of all in front of one that must come: an optional one may
+  come back as `null` and is taken out again (`everyField`).
 - **A description opens with the request it answers**, in the words people use ("Lịch thi của lớp: thêm, đổi…"), and tools
   that sound alike name each other: `class.request` is for the whole class, one
   student's leave is `student.absent`, an exam date is `exam.schedule`.

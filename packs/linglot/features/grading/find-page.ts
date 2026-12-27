@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Box } from "../../src/domain/scoring.js";
 import { whichPage } from "../../src/grading/which-page.js";
-import { cutOut, type Page } from "../../src/media/pages.js";
+import { cutOut, PAGE_CALL, type Page } from "../../src/media/pages.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
 import { standing } from "./upright.js";
 
@@ -61,7 +61,7 @@ export async function findPages(ctx: Ctx, photo: Page, bookId: string, likely: r
     ctx.ai.extract(
       findSchema,
       { images: [path], system: "Ảnh bài tập của học sinh trong sách bài tập / a photo of a student's homework in a workbook." },
-      { tier: "vision", feature: FEATURE_ID, prompt: FIND_PROMPT, effort: "low", maxTokens: 1500 },
+      { tier: "vision", feature: FEATURE_ID, prompt: FIND_PROMPT, effort: "low", ...PAGE_CALL },
     ),
   );
   const seen = got.pages.slice(0, 2);

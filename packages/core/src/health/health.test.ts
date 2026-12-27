@@ -155,7 +155,7 @@ describe("doctor", () => {
       dataDir: dir, clock, fetchImpl: dateFetch(T0.toUTCString()),
       hostChecks: () => Promise.resolve([{ ok: true, messageVi: "Dịch vụ đang chạy." }]),
       secrets: secrets(
-        { AI_GROQ_KEY: "k", TELEGRAM_BOT_TOKEN: "t", TELEGRAM_CHAT_ID: "c", SMTP_URL: "smtp://a@b" },
+        { AI_CLAUDE_KEY: "k", TELEGRAM_BOT_TOKEN: "t", TELEGRAM_CHAT_ID: "c", SMTP_URL: "smtp://a@b" },
       ),
       settingsProblems: () => Promise.resolve([]),
     });
