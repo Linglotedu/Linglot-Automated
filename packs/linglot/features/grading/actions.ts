@@ -15,6 +15,7 @@ import { markedData, rememberPages, sendMarked } from "./flow.js";
 import { accuracyLines } from "./accuracy.js";
 import { hereAction, sendMarkedAction } from "./here.js";
 import { waitsUntil } from "./questions.js";
+import { BEGUN } from "./unmarked.js";
 import { nameOf, weekWords } from "./work.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -113,7 +114,7 @@ function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "r
     async run(actx, a: StudentArgs): Promise<ActionResult> {
       const said = await oneRequest(needCtx(actx), whoOf(actx.requester), kind, a, actx.mode);
       if (said?.again === undefined) return quiet(said);
-      return { ...quiet(said), anew: said.again, data: { ok: true, state: "mới BẮT ĐẦU đọc và chấm lại, chưa xong, chưa có điểm mới: đừng nói là đã chấm lại. Vài phút nữa ảnh và điểm mới vào nhóm giáo viên" } };
+      return { ...quiet(said), anew: said.again, data: BEGUN };
     },
   }));
 }
@@ -132,8 +133,8 @@ const regradeAction = studentAction(
   "grading.regrade",
   "regrade",
   {
-    vi: "Đọc lại ảnh và chấm lại từ đầu bài tập về nhà {{me}} đã chấm của một bạn, kể cả bài bạn ấy đã nhận; bản mới vào nhóm giáo viên sau vài phút. Dùng khi họ bảo chấm lại, đọc lại, làm lại bài đó, hay bảo em tự chấm chỗ em chưa chắc; không dùng khi họ chỉ hỏi về điểm, về cách chấm, hay khi họ nói câu nào đúng, sai, cho điểm bao nhiêu (đó là grading.correct). student: tên học viên, nguyên văn; classId (không bắt buộc).",
-    en: "Reads the photos again and marks a student's homework I had marked from the start, also when they have it already; the new marking comes to the teachers' group in a few minutes. When they tell me to mark it, read it or do it again, or to decide by myself what I was not sure of; not when they only ask about the score or how I marked, nor when they say which items are right or wrong or give a score (that is grading.correct). student: the student's name, word for word; classId (optional).",
+    vi: "Đọc ảnh và chấm từ đầu bài tập về nhà một bạn đã nộp: chấm lại bài {{me}} đã chấm, kể cả bài bạn ấy đã nhận, hay chấm Workbook chưa ai chấm; ảnh và điểm vào nhóm giáo viên sau vài phút. Dùng khi họ bảo chấm bài của bạn nào, chấm lại, đọc lại, làm lại bài đó, hay bảo em tự chấm chỗ em chưa chắc; không dùng khi họ chỉ hỏi về điểm, về cách chấm, hay khi họ nói câu nào đúng, sai, cho điểm bao nhiêu (đó là grading.correct). student: tên học viên, nguyên văn; classId (không bắt buộc).",
+    en: "Reads the photos and marks from the start the homework a student handed in: again what I had marked, also when they have it already, or a Workbook nobody marked; pages and score come to the teachers' group in a few minutes. When they tell me to mark somebody's work, to mark it, read it or do it again, or to decide by myself what I was not sure of; not when they only ask about the score or how I marked, nor when they say which items are right or wrong or give a score (that is grading.correct). student: the student's name, word for word; classId (optional).",
   },
   [{ vi: "chấm lại bài của Hà", en: "grade Ha's work again" }, { vi: "em đọc lại ảnh bài Minh đi, sai nhiều quá", en: "read Minh's photos again, there are many mistakes" }],
 );

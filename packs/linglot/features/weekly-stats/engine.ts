@@ -488,10 +488,33 @@ async function followChanges(ctx: Ctx, round: Round, table: StatsTable, memory: 
   await propose(ctx, { ...round.args, table: next }, changesOf(round.args.table, next));
 }
 
+/**
+ * The students whose Workbook is his to mark (BS-2), not the teachers': nobody marked it although he has its photos (handed in before he
+ * was in their group, for one), or his marking is on its way. He is told once; after an hour it is the teachers' again.
+ */
+function mineToMark(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, now: Date, table: StatsTable): string[] {
+  if (ctx.pack.modeOf("grading", cls.id) !== "auto") return [];
+  const t = statsTimes(set, week);
+  const col = table.columns.indexOf("workbook");
+  const asked = new Set(table.rows.filter((r) => r.cells[col]?.owner === "teacher" && !ctx.pack.handMarked.holds(cls.id, week, r.studentId)).map((r) => r.studentId));
+  const came = ctx.pack.submissions.forWeek(cls.id, week).filter((s) => asked.has(s.studentId));
+  const unmarked = new Set(ctx.pack.gradings.unmarked(cls.id, { isoWeek: week }));
+  const left = came.filter((s) => unmarked.has(s.id));
+  const key = `mine-to-mark:${cls.id}:${week}`;
+  if (left.length > 0 && ledgerOf(ctx).claim(key, { dueAt: t.draftAt, until: t.until, now }) === "run") {
+    ctx.pack.emit("work.unmarked", { classId: cls.id, submissionIds: left.map((s) => s.id) });
+    ledgerOf(ctx).finish(key, "done");
+  }
+  if (now.getTime() >= t.draftAt.getTime() + HOUR) return [];
+  return [...left, ...came.filter((s) => ctx.pack.gradings.forSubmission(s.id)?.state === "draft")].map((s) => s.studentId);
+}
+
 /** Blanks are left: the teachers are asked for the marks that are theirs to give. Says what the operations group should know at 11:00. */
 function waiting(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, now: Date, table: StatsTable): Late {
   const t = statsTimes(set, week);
-  const work = stillFrom(table, "teacher");
+  const mine = mineToMark(ctx, cls, week, set, now, table);
+  const theirs = { ...table, rows: table.rows.map((r) => (mine.includes(r.studentId) ? { ...r, cells: r.cells.map((c, i) => (table.columns[i] === "workbook" ? { ...c, owner: undefined } : c)) } : r)) };
+  const work = stillFrom(theirs, "teacher");
   const due = now.getTime() >= t.postAt.getTime();
   const data = { ...addressOf(ctx, ctx.pack.people.askedOf(cls.id)), classId: cls.id, work, postAt: set.postAt };
   if (work.vi === "") closeTasks(ctx, cls.id, week, ["unmarked", "hourly"]);

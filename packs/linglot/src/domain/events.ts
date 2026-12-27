@@ -17,6 +17,7 @@ export const LINGLOT_EVENTS = [
   "score.recorded",
   "notice.added",
   "week.closed",
+  "work.unmarked",
   "stats.posted",
   "key.approved",
   "key.missing",
@@ -81,6 +82,8 @@ export type LinglotEvents = {
   "notice.added": { id: string; kind: NoticeKind; threadId: string; studentId?: string; classId?: string };
   /** The week of a class closed (Sunday 20:00): later work counts in a later week. */
   "week.closed": { classId: string; isoWeek: string; at: Date };
+  /** Monday's table waits for these Workbooks: nobody marked them, and Vinh has their photos. */
+  "work.unmarked": { classId: string; submissionIds: string[] };
   /** The week's stats reached the main group; `by` approved them. */
   "stats.posted": { classId: string; isoWeek: string; by: string; at: Date };
   /** A book page's key was approved, or an approved key was fixed (a new version): drafts made with an older one may be re-scored. */

@@ -7,6 +7,7 @@ import type { Graded, Grading } from "../../src/domain/gradings.js";
 import { formatScore } from "../../src/domain/scoring.js";
 import { isPage, pagesOf } from "../../src/media/pages.js";
 import type { LinglotServices } from "../../src/services.js";
+import { ddmmOf } from "../../src/stats.js";
 import { addressOf, awakeSince, calmNow, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
 import { backoff, blankExercises, drawGrading, FEATURE_ID, isPhotoOrFile, isStaff, labelKey, MAX_ATTEMPTS, modeOf, noteFailure, rowsOf, settingsOf, unreadPages, type Ctx } from "./engine.js";
 import { answersLine, lacksLine, solvedKeysOf, untoldKeys } from "./solve.js";
@@ -185,12 +186,12 @@ export async function toTeachers(ctx: Ctx, g: Grading): Promise<void> {
   for (const k of shown) ctx.pack.solved.tell(g.classId, k.bookId, k.page);
 }
 
-type DueRow = { submission_id: string; grading_id: string; attempts: number; clock_at: string | null; updated_at: string; last_at: string | null; received_at: string };
+type DueRow = { submission_id: string; grading_id: string; attempts: number; clock_at: string | null; wanted_at: string | null; updated_at: string; last_at: string | null; received_at: string };
 
-/** When the marked pages go: `sendAfterMin` after the last photo, answer or key; not while a question to the student is open. */
+/** When the marked pages go: `sendAfterMin` after the last photo, answer or key, at once when they were asked for since; not while a question to the student is open. */
 function dueAt(ctx: Ctx, r: DueRow, classId: string): Date {
   const from = Math.max(...[r.last_at ?? r.received_at, r.clock_at].flatMap((x) => (x === null ? [] : [Date.parse(x)])));
-  const due = from + settingsOf(ctx, classId).sendAfterMin * MIN;
+  const due = r.wanted_at !== null && Date.parse(r.wanted_at) >= from ? from : from + settingsOf(ctx, classId).sendAfterMin * MIN;
   return new Date(Math.max(due, waitsUntil(ctx, r.submission_id, classId)?.getTime() ?? 0));
 }
 
@@ -204,7 +205,7 @@ export async function sendDue(ctx: Ctx): Promise<void> {
   const now = ctx.clock.now().getTime();
   const rows = ctx.db
     .prepare(
-      `SELECT q.submission_id, q.grading_id, q.attempts, q.clock_at, q.updated_at, s.received_at,
+      `SELECT q.submission_id, q.grading_id, q.attempts, q.clock_at, q.wanted_at, q.updated_at, s.received_at,
               (SELECT MAX(m.at) FROM f_submissions_media m WHERE m.submission_id = q.submission_id) AS last_at
        FROM f_grading_queue q JOIN p_linglot_gradings g ON g.id = q.grading_id JOIN p_linglot_submissions s ON s.id = q.submission_id
        WHERE q.state = 'graded' AND g.state = 'draft' AND NOT EXISTS (SELECT 1 FROM f_grading_kept k WHERE k.grading_id = g.id) ORDER BY q.created_at, q.rowid`,
@@ -245,8 +246,8 @@ function failed(ctx: Ctx, r: DueRow, g: Grading, err: unknown): void {
 }
 
 /** Work of which no photo could be read, when the student cannot be asked for a new one: the teachers are told, once. */
-export function tellUnread(ctx: Ctx, sub: { id: string; classId: string; studentId: string }): void {
-  const text = ctx.templates.both("unread", { name: nameOf(ctx, sub.studentId), classId: sub.classId });
+export function tellUnread(ctx: Ctx, sub: { id: string; classId: string; studentId: string; receivedAt: Date }): void {
+  const text = ctx.templates.both("unread", { name: nameOf(ctx, sub.studentId), classId: sub.classId, sent: ddmmOf(vnDay(sub.receivedAt)) });
   const told = tellTeachers(ctx, { key: `${FEATURE_ID}:unread:${sub.classId}:${sub.id}`, classId: sub.classId, text, tag: ctx.pack.people.route("homework", sub.classId)[0] ?? false });
   if (!told.ok) nobody(ctx, sub.classId, told.reason);
 }

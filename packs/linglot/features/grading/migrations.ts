@@ -245,4 +245,13 @@ CREATE TABLE f_grading_solved (
 ALTER TABLE f_grading_pages ADD COLUMN found_json TEXT;
 `,
   },
+  {
+    owner: "grading",
+    id: "008_wanted",
+    sql: `
+-- When a teacher asked for this piece, or Monday's table waited for it: it is marked although it came after the week closed or was left to
+-- the teacher's hand, and goes to the teachers without the 30 minutes.
+ALTER TABLE f_grading_queue ADD COLUMN wanted_at TEXT;
+`,
+  },
 ];

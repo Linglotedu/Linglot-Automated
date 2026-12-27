@@ -18,10 +18,10 @@ describe("default AI providers", () => {
     expect(providersForTier(providers, "vision").map((p) => p.name)).toEqual(["mistral"]);
   });
 
-  it("asks no dear model, and no host that keeps what it is sent or learns from it", () => {
+  it("asks no dear model, and a host that keeps what it is sent only where that is cheaper", () => {
     for (const p of providers) expect(p.price?.outputPerM ?? 0, p.name).toBeLessThanOrEqual(2.5);
     for (const p of providers.filter((x) => x.keyName === "AI_OPENROUTER_KEY")) {
-      expect(p.extra.provider, p.name).toMatchObject({ zdr: true, data_collection: "deny", require_parameters: true });
+      expect(p.extra.provider, p.name).toEqual({ ...(p.name === "mistral" ? {} : { zdr: true, data_collection: "deny" }), require_parameters: true, sort: "price" });
       expect(p.model, p.name).toMatch(/-20\d{6}$/u);
     }
   });

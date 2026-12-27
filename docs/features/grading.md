@@ -22,7 +22,8 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 
 **Bài nào được chấm**
 
-- Bài được giao, nộp trước khi tuần chốt (sau đó thì khi thầy cô tính). Bài gửi trước khi Vinh vào nhóm riêng của em, hoặc lúc tính năng tắt, để thầy cô. Không chấm bài viết, bài tóm tắt, trang chỉ có bài đọc.
+- Bài được giao, nộp trước khi tuần chốt (sau đó thì khi thầy cô tính). Không chấm bài viết, bài tóm tắt, trang chỉ có bài đọc.
+- Workbook có ảnh mà chưa ai chấm (gửi trước khi Vinh vào nhóm riêng của em hoặc lúc tính năng tắt, nộp sau khi chốt, để thầy cô chấm tay): thầy cô bảo thì chấm ngay, xong là gửi. Bài nộp đúng hạn thì 09:00 thứ 2 Vinh tự chấm cho kịp [bảng tuần](weekly-stats.md).
 - Kế hoạch không ghi trang vẫn chấm được: Vinh tìm trang trong Workbook của lớp theo số trang, đề bài in trên trang và ảnh trang sách; bài gõ hay chép ra giấy thì theo chính các câu trả lời, so với đáp án, tờ sau làm tiếp bài dở của tờ trước. Không thấy thì hỏi thầy cô lớp có dùng sách khác không.
 - Thiếu đáp án thì bài chờ: kế hoạch có ghi trang thì Vinh hỏi thầy cô đáp án trang đó; không ghi trang mà cả quyển chưa có đáp án thì báo Tri [nạp sách](../server.md#adding-a-book). Thầy cô nói không có đáp án thì Vinh tự giải từ phần in và nói rõ.
 - Bài không thấy em làm trong ảnh thì không tính điểm và hỏi thầy cô có giao không, mỗi bài hỏi một lần trong 7 ngày.
@@ -44,7 +45,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 - “Cho xem lại bài của Minh”: đúng bản đã chấm. “Chấm lại”, “đọc lại bài”: bài nộp sau cùng, kể cả bài đã trả. Vinh đọc lại mọi ảnh, kể cả ảnh lần trước không mở được, vài phút sau bản mới vào nhóm giáo viên, điểm có thể khác; bài chấm xong mà chưa gửi thì gửi luôn.
 - AI lỗi khi thầy cô gửi ảnh vào nhóm riêng: coi mọi bài đang chờ của em là đã chuyển.
 
-**Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 10 trang): trả ngay ở nơi được nhờ, không ghi điểm, chạy cả khi ở nháp. Bài lấy từ nhóm riêng của em thì Vinh nói rõ bài đó gửi lúc nào. Thiếu đề hay đáp án thì dùng Workbook, Student's Book đang giữ, và khi biết là trang nào thì đọc lại ảnh kỹ như bài nộp; không có thì tự giải và nói rõ, hoặc hỏi. Bài nào để trống cả thì không tính và nói rõ.
+**Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 10 trang): trả ngay ở nơi được nhờ, không ghi điểm, chạy cả khi ở nháp. Bài lấy từ nhóm riêng của em thì Vinh nói rõ bài đó gửi lúc nào; là Workbook chưa ai chấm thì chấm như bài nộp, có ghi điểm, gửi vào nhóm giáo viên. Thiếu đề hay đáp án thì dùng Workbook, Student's Book đang giữ, và khi biết là trang nào thì đọc lại ảnh kỹ như bài nộp; không có thì tự giải và nói rõ, hoặc hỏi. Bài nào để trống cả thì không tính và nói rõ.
 
 **Bộ chấm thử**: `node apps/bot/dist/main.js grading-eval --folder <thư mục>`; mỗi trang một thư mục gồm ảnh sạch và `truth.json` (`level`, `page`, `items`: `exercise`, `item`, `answers`, `verdict`).
 

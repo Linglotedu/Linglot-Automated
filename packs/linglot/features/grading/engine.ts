@@ -235,6 +235,7 @@ type QueueRow = {
   attempts: number;
   grading_id: string | null;
   clock_at: string | null;
+  wanted_at: string | null;
   updated_at: string;
 };
 
@@ -935,13 +936,14 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
   const burst = rowsOf<{ state: string; kind: string | null }>(ctx, "SELECT state, kind FROM f_submissions_bursts WHERE submission_id = ?", sub.id)[0];
   if (burst !== undefined && burst.state !== "done") return; // more photos may still come, or they are being sorted
   if (!ctx.pack.classes.get(sub.classId)) return setState(ctx, sub.id, "skipped", { reason: "no-class" });
+  const wanted = row.wanted_at !== null;
   // Handed in after the week closed: not done, unless a teacher counts it within the next week.
-  if (sub.closed) return ctx.clock.now().getTime() - sub.receivedAt.getTime() > 7 * DAY_MS ? setState(ctx, sub.id, "skipped", { reason: "closed" }) : undefined;
+  if (sub.closed && !wanted) return ctx.clock.now().getTime() - sub.receivedAt.getTime() > 7 * DAY_MS ? setState(ctx, sub.id, "skipped", { reason: "closed" }) : undefined;
   const assignment = assignmentOf(ctx, sub);
   const kind = assignment?.kind ?? burst?.kind ?? undefined;
   if (kind !== "workbook" && kind !== "supplementary") return setState(ctx, sub.id, "skipped", { reason: "not-workbook" });
   // The teacher marks this student's Workbook by hand this week (hand-marked): it stays as it is, unmarked by the bot.
-  if (kind === "workbook" && ctx.pack.handMarked.holds(sub.classId, sub.isoWeek, sub.studentId)) return;
+  if (kind === "workbook" && !wanted && ctx.pack.handMarked.holds(sub.classId, sub.isoWeek, sub.studentId)) return;
   const pagesSet = setFor(ctx, sub, assignment);
   const plan = planOf(ctx, sub, kind, pagesSet);
   if (!plan.go) {

@@ -81,10 +81,11 @@ afterEach(() => {
 });
 
 describe("fallback and provider selection", () => {
-  it("falls through 429, 401, an empty answer and a timeout to the working provider", async () => {
+  it("falls through 429, 401, an empty answer, a tool call written as text and a timeout to the working provider", async () => {
     routes.limit = () => json({ error: { message: "quota" } }, 429);
     routes.badkey = () => json({}, 401);
     routes.empty = () => chat("");
+    routes.written = () => chat("<tool_call> open_skill {} </tool_call>");
     routes.good = () => chat(" hello from good ");
     routes.slow = () => new Promise(() => {}); // never answers; the abort signal ends the call
     const f = fetchImpl;
@@ -92,7 +93,7 @@ describe("fallback and provider selection", () => {
       new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url).hostname.startsWith("slow")
         ? new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))
         : f(input, init);
-    useProviders([P("limit"), P("badkey"), P("empty"), P("slow"), P("good", { extra: { reasoning_effort: "low" } })]);
+    useProviders([P("limit"), P("badkey"), P("empty"), P("written"), P("slow"), P("good", { extra: { reasoning_effort: "low" } })]);
     const gw = createAiGateway({ db, clock, settings, fetchImpl: hanging, promptsRoot: dir, mediaRoot: dir, getSecret: (n) => Promise.resolve(secrets[n]), log: { warn: () => {} }, events: { emit: () => Promise.resolve() } });
 
     // A small check waits less long than the settings say, for each of them.
@@ -104,7 +105,7 @@ describe("fallback and provider selection", () => {
     expect(req.json.reasoning_effort).toBe("low");
     expect(req.json.messages[0]).toEqual({ role: "system", content: "SYS PROMPT\n\nEXTRA" });
     expect(req.json.messages[1]).toEqual({ role: "user", content: "hi" });
-    expect(rows().map((r) => [r.provider, r.ok])).toEqual([["limit", 0], ["badkey", 0], ["empty", 0], ["slow", 0], ["good", 1]]);
+    expect(rows().map((r) => [r.provider, r.ok])).toEqual([["limit", 0], ["badkey", 0], ["empty", 0], ["written", 0], ["slow", 0], ["good", 1]]);
   });
 
   it("skips disabled, model-less and key-less providers without calling them, and status says why", async () => {

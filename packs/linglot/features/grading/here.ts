@@ -22,6 +22,7 @@ import { judged, judgeNew } from "./judge.js";
 import { checkWrong } from "./check.js";
 import type { GradingSettings } from "./settings.js";
 import { hisAnswer, lacksLine, solvePictures, surest, type SolvedPage } from "./solve.js";
+import { BEGUN, markingNow, unmarkedHomework, want } from "./unmarked.js";
 import { turnedOver, upright } from "./upright.js";
 import { doubtsLine, exerciseName, kindName, labelOf, nameOf, placesLine, slipsLine, workOf } from "./work.js";
 
@@ -29,7 +30,8 @@ import { doubtsLine, exerciseName, kindName, labelOf, nameOf, placesLine, slipsL
  * `grading.here`: a colleague shows a piece of work in a chat and asks to have it marked. It is read, marked with the teachers' key
  * when there is one for the page, else with Vinh's own answers, and the pages marked in red go back where they asked, and nowhere else:
  * the student's own group gets them when a colleague says so (`grading.sendMarked`). A try for a colleague: no student, no score kept,
- * no accuracy gate, and it works while the feature only drafts. Homework he has marked already is shown as it was marked.
+ * no accuracy gate, and it works while the feature only drafts. Homework he has marked already is shown as it was marked, and a Workbook
+ * nobody marked gets its mark as homework (`unmarked.ts`).
  */
 const READ_PROMPT = "page-read";
 const PICK_PROMPT = "piece-pick";
@@ -849,6 +851,13 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
       return no({ vi: `Zalo chưa cho {{me}} đọc lại tin cũ trong nhóm “${home.name}”, nên {{me}} chưa lấy được bài ạ.`, en: `Zalo did not let me read the earlier messages of “${home.name}”, so I do not have the work yet.` }, "Zalo chưa cho đọc lại tin cũ của nhóm", "thử lại sau, hoặc gửi ảnh bài vào đây");
     }
     if (refs.length === 0 && onFile !== undefined && r.kind === "person") return showMarked(ctx, r, onFile);
+    // Homework for Monday's table: its pages and score go to the teachers. In front of the family, or with the questions shown here, it is a favour.
+    const homework = child !== undefined && r.kind === "person" && maySee(ctx, r.zaloId, child.classId) && !FAMILY_KINDS.has(place?.kind ?? "") && shown.length === 0 && modeOf(ctx, child.classId) === "auto";
+    const left = homework ? unmarkedHomework(ctx, child, refs.map((x) => x.refId)) : [];
+    if (left[0] !== undefined) {
+      for (const s of left) want(ctx, s);
+      return { ...biMessage(markingNow(left, nameOf(ctx, left[0].studentId))), anew: left[0].id, data: BEGUN };
+    }
     if (refs.length === 0) return no({ vi: `Hai tuần nay {{me}} không thấy ảnh hay tệp bài nào nhà bạn gửi trong nhóm “${home.name}” ạ.`, en: `I see no photo or file from the family in “${home.name}” in the last two weeks.` }, "không thấy bài nào trong nhóm riêng của bạn này", "ảnh hoặc tệp bài");
   }
   if (refs.length === 0) return no({ vi: "{{Me}} chưa thấy ảnh hay tệp nào ạ. {{You}} gửi bài vào đây là {{me}} chấm.", en: "I see no photo or PDF. Send the work here and I will mark it." }, "chưa thấy ảnh hay tệp bài nào", "ảnh hoặc tệp PDF của bài");

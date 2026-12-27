@@ -3,10 +3,12 @@ import { msgOf } from "../../src/common.js";
 import { levelOf } from "../../src/domain/classes.js";
 import type { GradedPage, Grading, ItemCorrection } from "../../src/domain/gradings.js";
 import { formatScore, normalizeLabel, scoreOf } from "../../src/domain/scoring.js";
+import type { Submission } from "../../src/domain/submissions.js";
 import { resolveName } from "../../src/matching.js";
 import { AFTER_MARKED, FEATURE_ID, marksOf, openAgain, photosGone, reopen, stillMarking, type Ctx } from "./engine.js";
 import { markedData, noteSent, sendMarked, takeBackUndelivered, toTeachers } from "./flow.js";
 import { learnFrom, solvedKeysOf } from "./solve.js";
+import { markingNow, unmarkedHomework, want } from "./unmarked.js";
 import { exerciseName, itemsAt, itemsLine, labelOf, nameOf, type Located } from "./work.js";
 
 /**
@@ -397,7 +399,7 @@ export async function correctRequest(ctx: Ctx, who: Who, a: { changes: readonly 
 // --- one student's comment, by hand, again -----------------------------------------------------------------------------------
 
 /** The work a request about one student means, or what to say. */
-function findOne(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", o: { student?: string; classId?: string | undefined }): { ok: true; g: Grading; name: string } | { ok: false; why: Said } {
+function findOne(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", o: { student?: string; classId?: string | undefined }): { ok: true; g: Grading; name: string } | { ok: true; left: Submission[]; name: string } | { ok: false; why: Said } {
   const typed = o.student?.trim() ?? "";
   // The page this message replies to says which work it is, unless they name another student.
   const replied = (typed === "" ? boundGrading(ctx, who) : undefined) ?? repliedTo(ctx, who);
@@ -420,6 +422,9 @@ function findOne(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", o: { 
   // was to be marked by hand. A comment is meant of pages they have seen.
   const meant = (x: Grading): boolean => x.state === "sent" || x.state === "draft" || (kind === "regrade" && (x.state === "held" || recent(ctx, x)));
   const last = kind === "comment" ? undefined : all.filter(meant).sort((a, b) => handedIn(ctx, b) - handedIn(ctx, a))[0];
+  // Handed in since, and nobody marked it: that is the one.
+  const left = kind === "regrade" ? unmarkedHomework(ctx, { classId: cls.classId, studentId: r.student.id }) : [];
+  if (left[0] && (last === undefined || left[0].receivedAt.getTime() > handedIn(ctx, last))) return { ok: true, left, name: r.student.name };
   const g = last ?? candidates(ctx, cls.classId, r.student.id)[0] ?? all.find((x) => x.state === "draft");
   return g ? { ok: true, g, name: r.student.name } : { ok: false, why: unclear({ vi: `${r.student.name} chưa có bài nào {{me}} chấm gần đây ạ.`, en: `${r.student.name} has no work I marked lately.` }, "bạn này chưa có bài nào em chấm gần đây", "bài nào") };
 }
@@ -429,6 +434,12 @@ export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | 
   takeBackUndelivered(ctx);
   const found = findOne(ctx, who, kind, a);
   if (!found.ok) return found.why;
+  if ("left" in found) {
+    const b = markingNow(found.left, found.name);
+    if (mode === "shadow") return trial(b);
+    for (const s of found.left) want(ctx, s);
+    return { ...b, again: found.left[0]?.id ?? "" };
+  }
   const { g, name } = found;
   if (kind === "comment") {
     const text = (a.comment ?? "").trim();
@@ -465,9 +476,8 @@ export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | 
   // Photos of this homework that came after it was marked are taken in now.
   const of = sub?.assignmentId;
   for (const { id } of ctx.db.prepare("SELECT submission_id AS id FROM f_grading_queue WHERE student_id = ? AND class_id = ? AND state = 'skipped' AND reason = ?").all(g.studentId, g.classId, AFTER_MARKED) as { id: string }[]) {
-    if (of !== undefined && ctx.pack.submissions.get(id)?.assignmentId === of) ctx.db.prepare("UPDATE f_grading_queue SET state = 'pending', reason = NULL WHERE submission_id = ?").run(id);
+    if (of !== undefined && ctx.pack.submissions.get(id)?.assignmentId === of) want(ctx, { id, studentId: g.studentId, classId: g.classId });
   }
-  // The teacher waits for it: no 30 minutes this time.
-  ctx.db.prepare("UPDATE f_grading_queue SET clock_at = NULL WHERE submission_id = ?").run(g.submissionId);
+  want(ctx, { id: g.submissionId, studentId: g.studentId, classId: g.classId });
   return { ...b, again: g.submissionId };
 }

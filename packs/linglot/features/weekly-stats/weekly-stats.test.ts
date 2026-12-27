@@ -5,6 +5,7 @@ import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test
 import { ClassStore, createLinglotPack, DigestReads, ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore, type LinglotEmit, type LinglotEvents } from "../../src/index.js";
 import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
 import { parseCorrection, parseEdit } from "./edits.js";
+import type { Ctx } from "./engine.js";
 import { weeklyStatsMigrations } from "./migrations.js";
 import { looksLikeStats } from "./observers.js";
 
@@ -39,11 +40,11 @@ type World = { t: TestBot; fake: FakeSheets; an: string; ha: string; minh: strin
  * B2.2 on Monday 28/12 at 08:55, with its three groups, the private groups of An and Hà, and its file. Last week's plan set a
  * Workbook, TAK12 and the notebook. An did everything well; Hà lacks the notebook; Minh handed in his Workbook, marked or not.
  */
-async function start(o: { mode?: Mode; submissions?: Mode; at?: Date; marked?: boolean; k12?: boolean; teachers?: boolean } = {}): Promise<World> {
+async function start(o: { mode?: Mode; submissions?: Mode; grading?: Mode; at?: Date; marked?: boolean; k12?: boolean; teachers?: boolean } = {}): Promise<World> {
   const fake = new FakeSheets({ [SHEET]: { "THỐNG KÊ BÀI TẬP": [["Họ Tên", "Tuần 15 (14/12 - 20/12)"], ["", "Workbook", "K12"], ["Lê An", "9", "Tốt"]] } });
   tb = await createTestBot({
-    pack: createLinglotPack({ sheets: fake }), start: o.at ?? vnDate(2026, 12, 28, 8, 55), enabled: [FEATURE, "classes-timetable", "teacher-watch", "submissions"],
-    modes: { [FEATURE]: o.mode ?? "auto", "teacher-watch": "auto", submissions: o.submissions ?? "auto" }, heartbeatMs: 3_600_000,
+    pack: createLinglotPack({ sheets: fake }), start: o.at ?? vnDate(2026, 12, 28, 8, 55), enabled: [FEATURE, "classes-timetable", "teacher-watch", "submissions", ...(o.grading ? ["grading"] : [])],
+    modes: { [FEATURE]: o.mode ?? "auto", "teacher-watch": "auto", submissions: o.submissions ?? "auto", ...(o.grading ? { grading: o.grading } : {}) }, heartbeatMs: 3_600_000,
   });
   const t = tb;
   const db = t.bot.services.db;
@@ -280,6 +281,22 @@ describe("weekly-stats: a complete table", () => {
 
 describe("weekly-stats: marks are missing", () => {
   const asks = (t: TestBot): string[] => texts(t, TEACHERS).filter((x) => x.includes("chưa có thống kê tuần vì còn bài Workbook của Đỗ Đức Minh chưa chấm"));
+
+  it("a Workbook he has the photos of is his to mark: the teachers hear of it only when it is still unmarked at 10:00", async () => {
+    const { t } = await start({ marked: false, grading: "auto" });
+    // The class has its book and a key; the photo does not open, so he cannot mark it after all.
+    const { pack } = t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx;
+    pack.books.set(CLASS, "Prepare 5", GV);
+    pack.keys.approve(pack.keys.draft({ bookId: "Prepare 5", page: 24, items: [{ exercise: "1", item: "1", answers: ["went"] }], by: GV }).id, GV);
+    const his: LinglotEvents["work.unmarked"][] = [];
+    (t.bot.services.events as unknown as { on(n: "work.unmarked", f: (e: LinglotEvents["work.unmarked"]) => void): void }).on("work.unmarked", (e) => void his.push(e));
+    await until(t, 28, 9, 50);
+    expect(his).toEqual([{ classId: CLASS, submissionIds: [expect.any(String)] }]);
+    expect(texts(t, TEACHERS)).toEqual([]);
+    await until(t, 28, 10, 6);
+    expect(texts(t, TEACHERS)).toEqual([expect.stringContaining("còn bài Workbook của Đỗ Đức Minh chưa chấm")]);
+    expect(his).toHaveLength(1);
+  }, 60_000);
 
   it("09:00 what is unmarked with the note about pay; from 11:00 every hour until a teacher's picture of the table", async () => {
     const { t, posted } = await start({ marked: false });

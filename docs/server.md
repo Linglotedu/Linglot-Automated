@@ -60,7 +60,7 @@ Each call asks the first model of its row, and the next one by itself when that 
 |---|---|---|---|
 | Talking, small checks, judging open answers (`writer`, `fast`) | DeepSeek v4.1 Flash; GPT-6 Luna; Gemini 3.5 Flash-Lite at Google | 0.14 / 0.42; 0.10 / 0.50; 0.30 / 2.50 | 1.5 to 3 USD |
 | Simple pictures: screens, lists, plans (`look`) | Qwen4 35B; Haiku 5.5; Gemini 3.5 Flash-Lite at Google | 0.06 / 0.36; 0.10 / 0.50; 0.30 / 2.50 | under 0.10 USD |
-| Handwriting: marking, answer keys (`vision`) | Mistral 5 Flash alone; while it is away, marking waits | 0.105 / 0.30 | about 2 USD |
+| Handwriting: marking, answer keys (`vision`) | Mistral 5 Flash alone; while it is away, marking waits | 0.084 / 0.24 | under 2 USD |
 
 - They are the cheapest that did the work well in our own trial of 27 and 28/12/2026, on invented people, handwriting and screens. Gemini 3.8
   Flash was a little surer of a blurred photo and costs more than twice as much a page even at half price.
@@ -68,7 +68,8 @@ Each call asks the first model of its row, and the next one by itself when that 
   began, which they solve themselves, and in putting a child's mistake right without a word. So handwriting has a model of its own, and the
   code compares its two looks at each page (`packs/linglot/features/grading/look-again.ts`, [what comes of it](features/grading.md)).
 - A name with a date is the version that was tried. A newer one is another model and takes a trial of its own.
-- The hosts behind OpenRouter are asked cheapest first, and only those that keep nothing of what they are sent and learn nothing from it.
+- The hosts behind OpenRouter are asked cheapest first. One that keeps nothing of what it is sent and learns nothing from it is asked for where
+  that costs no more: today for every model but the one for handwriting.
 
 ## Trying a version before installing it
 

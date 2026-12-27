@@ -6,6 +6,7 @@ import { modeOf, onKeyApproved, onRecorded, type Ctx } from "./engine.js";
 import { onDispute } from "./family.js";
 import { noteCaption, onStaffPicture } from "./flow.js";
 import { onFamilyWords } from "./questions.js";
+import { onUnmarked } from "./unmarked.js";
 import { noteSet } from "./work.js";
 
 /** An observer whose work is done at once. */
@@ -24,6 +25,8 @@ function observe<E>(id: string, on: string, run: (ctx: Ctx, e: E) => void, filte
 export const gradingObservers: Observer[] = [
   // Homework recorded: queued, and graded by the tick once its burst of photos is over.
   observe("recorded", "submission.recorded", onRecorded),
+  // Last week's table waits for Workbooks nobody marked: he marks them.
+  observe("unmarked", "work.unmarked", onUnmarked),
   // A key approved or fixed: waiting work goes on at the next tick, and work on that page not passed on yet is graded again.
   observe("key-approved", "key.approved", onKeyApproved),
   // A teacher corrected a key Vinh solved himself: the same.

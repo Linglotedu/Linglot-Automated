@@ -413,7 +413,7 @@ describe("photos nobody can read, from a family not told about Vinh", () => {
     await sendPhoto(t, MINH.group, MINH.zaloId, 1);
     await until(w, 22, 10, 10);
     expect(textsTo(t, MINH.group)).toEqual([]);
-    expect(textsTo(t, TEACHERS)).toEqual([expect.stringContaining("Bài Workbook Đỗ Đức Minh lớp B2.2 vừa gửi em không đọc được chữ trong ảnh.")]);
+    expect(textsTo(t, TEACHERS)).toEqual([expect.stringContaining("Bài Workbook Đỗ Đức Minh lớp B2.2 gửi ngày 22/12 em không đọc được chữ trong ảnh.")]);
   }, 60_000);
 });
 

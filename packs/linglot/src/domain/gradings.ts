@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Bi, Clock, Db } from "@linglot/core";
+import { MEDIA_KEEP_DAYS, type Bi, type Clock, type Db } from "@linglot/core";
 import { levelOf } from "./classes.js";
 import type { LinglotEmit } from "./events.js";
 import { normalizeLabel, roundTenth, scoreOf, type Graded, type Verdict } from "./scoring.js";
@@ -332,6 +332,27 @@ export class GradingStore {
       .prepare(`SELECT g.* FROM f_grading_queue q JOIN p_linglot_gradings g ON g.id = q.grading_id WHERE ${where} AND q.state IN ('pending', 'waiting') AND g.state = 'superseded' ORDER BY g.created_at DESC LIMIT 1`)
       .get(...args) as GradingRow | undefined;
     return row ? toGrading(row) : undefined;
+  }
+
+  /**
+   * The Workbooks (submission ids, newest first) whose photos are here and which nobody marked: read back from before he was in the
+   * student's group, sent after the week closed, left to the teacher's hand, or given up. Not one that waits for a key, nor what came
+   * beside a marked piece of the same homework.
+   */
+  unmarked(classId: string, of: { studentId: string } | { isoWeek: string }): string[] {
+    const [column, value] = "studentId" in of ? ["student_id", of.studentId] : ["for_week", of.isoWeek];
+    const rows = this.db
+      .prepare(
+        `SELECT s.id FROM p_linglot_submissions s JOIN p_linglot_assignments a ON a.id = s.assignment_id
+         WHERE s.class_id = ? AND s.${column} = ? AND a.kind = 'workbook' AND s.media_json <> '[]' AND s.received_at > ?
+         AND NOT EXISTS (
+           SELECT 1 FROM p_linglot_submissions o LEFT JOIN p_linglot_gradings g ON g.submission_id = o.id LEFT JOIN f_grading_queue q ON q.submission_id = o.id
+           WHERE o.student_id = s.student_id AND o.assignment_id = s.assignment_id
+           AND (g.id IS NOT NULL OR q.state = 'waiting' OR q.reason IN ('after-marked', 'merged', 'duplicate')))
+         ORDER BY s.received_at DESC, s.rowid DESC`,
+      )
+      .all(classId, value, new Date(this.clock.now().getTime() - MEDIA_KEEP_DAYS * 86_400_000).toISOString()) as { id: string }[];
+    return rows.map((r) => r.id);
   }
 
   /** Marked work in the teacher group that no teacher has passed on yet (of one class, or of every class), oldest first. */

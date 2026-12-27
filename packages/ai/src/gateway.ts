@@ -75,6 +75,8 @@ function parseJson(text: string): unknown {
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 /** Errors that have nothing to do with what was asked: refused, gone, busy, not reached. "Empty answer", "timed out" and a 400 or 500 may be about that one picture. */
 const AWAY = /HTTP (?:401|402|403|404|429|502|503|504)\b|circuit breaker open|: error (?!empty answer|timed out)/u;
+/** A tool call written into the answer instead of made. Nobody may read that, so it is no answer. */
+const WRITTEN_CALL = /<\/?(?:tool_calls?|function_calls?|invoke)\b|<｜/iu;
 /** An account that must be paid, a key that is refused, a model that is no longer there: only a person can help. */
 const NEEDS_A_PERSON = [401, 402, 403, 404];
 
@@ -310,7 +312,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       const correlationId = currentCorrelationId();
       try {
         const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: roomFor(p, o, (o.maxTokens ?? s.maxTokens) * (json?.room ?? 1)), timeoutMs: o.timeoutMs ?? s.timeoutMs }, fetchImpl, notTaken);
-        const text = r.text.trim();
+        const text = WRITTEN_CALL.test(r.text) ? "" : r.text.trim();
         const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4) + imageCount * 1000;
         const outputTokens = r.outputTokens ?? Math.ceil((text.length + JSON.stringify(r.calls ?? "").length) / 4);
         const costUsd = r.costUsd ?? cost(s, p, inputTokens, outputTokens);
