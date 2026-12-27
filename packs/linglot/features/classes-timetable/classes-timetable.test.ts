@@ -598,6 +598,21 @@ describe("classes-timetable: the teacher's name never resolves to a parent", () 
     expect(classes(t).get("B2.2")?.gvId).toBe(GV_B22);
   });
 
+  it("asks which of two colleagues with the same first name is meant, and takes the one then named", async () => {
+    const t = await start();
+    t.channel.members.set("g-gv", [
+      { id: "ta-nguyen", displayName: "Nguyễn Nguyên", isSelf: false },
+      { id: "ta-binh-nguyen", displayName: "Đỗ Bình Nguyên", isSelf: false },
+    ]);
+    await tell(t, BQL, "lớp B2.2 trợ giảng là cô Nguyên", { op: "ta", classId: "B2.2", assistant: "cô Nguyên" });
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Có 2 người tên “cô Nguyên”"))).toBe(true);
+    expect(classes(t).get("B2.2")?.ta).toBe("bot");
+    await tell(t, BQL, "lớp B2.2 trợ giảng là cô Bình Nguyên", { op: "ta", classId: "B2.2", assistant: "cô Bình Nguyên" });
+    await t.flush();
+    expect(classes(t).get("B2.2")?.ta).toBe("ta-binh-nguyen");
+  });
+
   it("takes someone from a class group only when they already hold a staff role", async () => {
     const t = await start();
     t.channel.members.set("g-chinh-b2-2", [{ id: "ta-hoa-7777", displayName: "Đỗ Thu Hoa", isSelf: false }]);

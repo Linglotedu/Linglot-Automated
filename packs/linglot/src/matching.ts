@@ -40,14 +40,18 @@ export function cutShort(short: string, full: string): boolean {
   return a.length > 1 && a.length === b.length && a.join() !== b.join() && a.every((w, i) => w === b[i] || (i < a.length - 1 && cut(w, b[i] as string)));
 }
 
-/** Dice coefficient of the two token sets: 2 |A ∩ B| / (|A| + |B|). Word order does not matter. */
-function tokenSetSimilarity(a: string[], b: string[]): number {
-  const sa = new Set(a);
-  const sb = new Set(b);
-  if (sa.size === 0 || sb.size === 0) return 0;
+/** Dice coefficient of the words of two names: 2 |A ∩ B| / (|A| + |B|), each word as often as it stands there: "Nguyên" is not all of "Nguyễn Nguyên". Word order does not matter. */
+function wordSimilarity(a: string[], b: string[]): number {
+  if (a.length === 0 || b.length === 0) return 0;
+  const left = [...b];
   let common = 0;
-  for (const t of sa) if (sb.has(t)) common++;
-  return (2 * common) / (sa.size + sb.size);
+  for (const t of a) {
+    const at = left.indexOf(t);
+    if (at < 0) continue;
+    left.splice(at, 1);
+    common++;
+  }
+  return (2 * common) / (a.length + b.length);
 }
 
 /** How many of the student's last words the candidate is ("Minh Hiền" or "MinhHiền" of "Phạm Minh Hiền" is 2); 0 when it is not the end of the name. */
@@ -59,7 +63,7 @@ function tailLength(full: string[], cand: string[], compact: string): number {
 
 /**
  * How well a name from a group title (or a sheet) matches the students of a class. The score of a student is the highest of:
- * the token-set similarity of the folded names, 1 when the compact forms are equal ("NaUy" = "Na Uy"), and a bonus when the
+ * the similarity of the folded names word by word, 1 when the compact forms are equal ("NaUy" = "Na Uy"), and a bonus when the
  * candidate is the end of the student's name (given name, or middle and given name) and no other student's name ends the same way,
  * or the student's name as listed, two words or more, is the end of the candidate ("Nhật Hào" of "Trần Nhật Hào"; the longest such name),
  * or one is the other cut short (`cutShort`).
@@ -80,7 +84,7 @@ export function matchStudent(candidate: string, roster: RosterName[], th: MatchT
   const meant = ends.filter((x) => !ends.some((y) => y.tokens.length > x.tokens.length));
   const scored = rows
     .map(({ r, tokens }) => {
-      let score = tokenSetSimilarity(ct, tokens);
+      let score = wordSimilarity(ct, tokens);
       if (compact !== "" && compactVi(r.name) === compact) score = 1;
       const tail = tailLength(tokens, ct, compact);
       if (sharing === 1 && tail > 0) score = Math.max(score, tail === 1 ? UNIQUE_GIVEN_NAME_SCORE : UNIQUE_SUFFIX_SCORE);

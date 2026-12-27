@@ -61,6 +61,13 @@ describe("matchStudent", () => {
     expect(m.alternatives.length).toBeGreaterThanOrEqual(1);
   });
 
+  it("asks about a given name that reads like somebody's family name too, where another has it as well", () => {
+    const two = mk(["Nguyễn Nguyên", "Đỗ Bình Nguyên", "Phạm Bảo An"]);
+    for (const typed of ["Nguyên", "nguyen"]) expect([typed, matchStudent(typed, two).score < 0.9]).toEqual([typed, true]);
+    expect(matchStudent("Nguyễn Nguyên", two)).toMatchObject({ id: "s0", score: 1 });
+    expect(matchStudent("Bình Nguyên", two).id).toBe("s1");
+  });
+
   it("holds identical names back from automatic matching", () => {
     const same = mk(["Minh Trí", "Minh Trí"]);
     expect(matchStudent("Minh Trí", same).score).toBeLessThan(0.9);
