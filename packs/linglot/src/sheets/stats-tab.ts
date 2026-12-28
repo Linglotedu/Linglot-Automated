@@ -263,6 +263,8 @@ function wordFor(samples: Samples, kind: StatKind, c: Cell | undefined, final: b
 
 /** `final`: the week is over, so what is missing is written too. */
 type StatsWrite = { feature: string; mode: Mode; final: boolean };
+/** The name under which the week's cells are kept in the record of what was written (`ClassSheets.writtenAt`). */
+export const statsLabel = (isoWeek: string): string => `stats:${isoWeek}`;
 /** How a write of the week ended; `unclear`: students whose row nobody can tell from another's, so nothing was written for them. */
 export type StatsWritten = { state: WriteOutcome["state"]; unclear: string[] };
 
@@ -430,7 +432,7 @@ async function fill(d: StatsTabDeps, classId: string, t: Tab, people: Tab | unde
       else if (isHis(row, col)) cells.push({ a1: a1Of(row + 1, col + 1), value: "" });
     }
   });
-  const out = cells.length > 0 ? await d.sheets.writeCells(classId, t.title, cells, { feature: o.feature, mode: o.mode, label: `stats:${isoWeek}`, looks }) : undefined;
+  const out = cells.length > 0 ? await d.sheets.writeCells(classId, t.title, cells, { feature: o.feature, mode: o.mode, label: statsLabel(isoWeek), looks }) : undefined;
   return { state: out?.state ?? "done", unclear: [...unclear].filter((id) => table.rows.some((r) => r.studentId === id)) };
 }
 

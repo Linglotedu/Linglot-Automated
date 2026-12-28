@@ -194,6 +194,13 @@ describe("weekly-stats: a complete table", () => {
     expect([sent(t, MG).length, sent(t, PG_HA).length, posted.length]).toEqual([0, 0, 0]);
   }, 240_000);
 
+  it("a week the file never got, and nothing waits for any more, goes in after the next start", async () => {
+    const { t, fake } = await start({ at: vnDate(2026, 12, 28, 9, 20) });
+    t.bot.services.db.prepare("INSERT INTO f_weekly_stats_steps (key, state, at) VALUES (?, 'done', ?)").run(`file-week:${CLASS}:2026-W53`, vnDate(2026, 12, 28, 9, 0).toISOString());
+    await until(t, 28, 9, 23);
+    expect(fake.sheets[SHEET]?.[OWN]?.slice(0, 3)).toEqual([["Họ và tên", "Tuần 16 (21/12 - 27/12)"], ["", "Workbook", "K12", "Vở ghi"], ["Lê An", "9.5", "Rất tốt", "Đã nộp"]]);
+  }, 240_000);
+
   it("Google busy when the week is to be written, then the file not shared with him yet: it goes in by itself once it can, before the new week", async () => {
     const { t, fake, an } = await start();
     const { weeks, submissions } = (t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx).pack;

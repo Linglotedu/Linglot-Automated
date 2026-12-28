@@ -9,7 +9,7 @@ import { StepLedger } from "../../src/domain/steps.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
-import type { StatsWritten } from "../../src/sheets/stats-tab.js";
+import { statsLabel, type StatsWritten } from "../../src/sheets/stats-tab.js";
 import { drawTable, keepWord, loadTable, modelOf, spanOf, writeTable } from "../../src/stats.js";
 import type { TableModel } from "../../src/media/table-image.js";
 import { addressOf, teachersOff, tellTeachers, type TellTeachers } from "../../src/teachers.js";
@@ -661,19 +661,29 @@ async function writeOrAgain(ctx: Ctx, cls: ClassRecord, week: string, table: Sta
 /** He writes this class's statistics into its file: it has one, and he takes in the class's homework. */
 const keepsFile = (ctx: Ctx, cls: ClassRecord): boolean => (cls.sheetId ?? "") !== "" && !["off", "shadow"].includes(ctx.pack.sheets.mode(FEATURE_ID, cls.id));
 
+/** The steps of `newWeekStep` this run of the program has looked back at. */
+const lookedBack = new WeakMap<LinglotServices, Set<string>>();
+
 /**
  * From Monday morning the new week stands in the file, ready to be filled: once per class and week. Last week's work goes in
- * before it where it is not there yet (a class he has just begun with): an older week is never put behind a newer one.
+ * before it where it is not there yet (a class he has just begun with): an older week is never put behind a newer one. After a start
+ * the weeks the record does not show as written go once more: nothing else may still wait for them.
  */
 function newWeekStep(ctx: Ctx, cls: ClassRecord, set: WeeklyStatsSettings, now: Date): void {
   const week = isoWeekVn(now);
   const window = { dueAt: atTime(mondayOfIsoWeek(week), set.draftAt), until: closesAt(set, week), now };
   const key = `file-week:${cls.id}:${week}`;
-  if (now.getTime() >= window.until.getTime() || !keepsFile(ctx, cls) || ledgerOf(ctx).claim(key, window) !== "run") return;
+  if (now.getTime() >= window.until.getTime() || !keepsFile(ctx, cls)) return;
+  const claim = ledgerOf(ctx).claim(key, window);
+  const seen = lookedBack.get(ctx.pack) ?? new Set<string>();
+  lookedBack.set(ctx.pack, seen);
+  if (claim !== "run" && (claim !== "done" || seen.has(key))) return;
+  seen.add(key);
+  const isIn = (w: string): boolean => claim === "done" && ctx.pack.sheets.writtenAt(cls.id, [statsLabel(w)]) !== undefined;
   const last = statsWeekAt(now);
-  if (ctx.pack.weeks.assignments(cls.id, last).length > 0) writeSoon(ctx, cls.id, last);
-  writeSoon(ctx, cls.id, week);
-  ledgerOf(ctx).finish(key, "done");
+  if (ctx.pack.weeks.assignments(cls.id, last).length > 0 && !isIn(last)) writeSoon(ctx, cls.id, last);
+  if (!isIn(week)) writeSoon(ctx, cls.id, week);
+  if (claim === "run") ledgerOf(ctx).finish(key, "done");
 }
 
 /**
