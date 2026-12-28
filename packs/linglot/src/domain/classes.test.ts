@@ -172,4 +172,41 @@ describe("mainGroupOf", () => {
     mainGroup("g-chinh-b1-9", "B1.9", "main");
     expect(classes.mainGroupOf("B1.9")).toEqual({ ok: true, groupId: "g-11-b1-9" });
   });
+
+  describe("a class of one learner", () => {
+    const chat = (name: string): unknown => t.directory.upsertGroup({ zaloId: `g ${name}`, name, memberCount: 3 });
+
+    it("is there once a 1-1 group is named after the learner, and is found however it is said", () => {
+      expect(classes.possible("Minh Anh 1-1")).toBe(false);
+      chat("GV- MINH ÁNH 1-1");
+      chat("IELTS- Minh Ánh 1-1");
+      chat("B2 QUOC HUY 1-1");
+      chat("GV Quốc Huy 1-1");
+      chat("IELTS online 1-1");
+      for (const said of ["Minh Ánh 1-1", "Minh Anh 1-1", "MINH ANH", "Ánh 1-1", "Nguyễn Minh Ánh 1-1"]) expect(classes.named(said), said).toBe("Minh Ánh 1-1");
+      // The fuller spelling of the two groups is the learner's name.
+      expect(classes.named("Quoc Huy 1-1")).toBe("Quốc Huy 1-1");
+      // Two learners, or nobody: it stays as it was said.
+      for (const said of ["1-1", "Bảo Châu 1-1", "B2.2", "Z9.9"]) expect(classes.named(said), said).toBe(said);
+      expect(["Minh Ánh 1-1", "Bảo Châu 1-1", "Online 1-1", "B2.2", "Z9.9"].map((id) => classes.possible(id))).toEqual([true, false, false, true, false]);
+      expect(classes.oneToOnesIn("lớp minh anh tuần này nghỉ")).toEqual(["Minh Ánh 1-1"]);
+      expect(classes.oneToOnesIn("cô Minh Ánh nghỉ")).toEqual([]);
+    });
+
+    it("is made with one learner's kind and the level its group's name says, else IELTS", () => {
+      chat("IELTS- MINH ANH 1-1");
+      chat("B2 Quốc Huy 1-1");
+      expect(classes.ensure("Minh Anh 1-1", "bql-1")).toMatchObject({ kind: "one_to_one", level: "IELTS", status: "active" });
+      expect(classes.ensure("Quốc Huy 1-1", "bql-1")).toMatchObject({ kind: "one_to_one", level: "B2" });
+      expect(classes.isGroup("Minh Anh 1-1")).toBe(false);
+      expect(classes.isGroup("B1.9")).toBe(true);
+    });
+
+    it("keeps two learners apart whose names differ in accents only", () => {
+      chat("IELTS- MINH ANH 1-1");
+      chat("IELTS- MINH ÁNH 1-1");
+      expect(classes.named("Minh Ánh 1-1")).toBe("Minh Ánh 1-1");
+      expect(classes.named("Minh Anh 1-1")).toBe("Minh Anh 1-1");
+    });
+  });
 });

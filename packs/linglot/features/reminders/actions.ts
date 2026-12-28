@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { biMessage, biText, defineAction, type ActionCtx, type ActionResult, type ActionView, type AnyActionDef, type Bi } from "@linglot/core";
+import { isOneToOne } from "../../src/class-id.js";
 import { FEATURE_ID, hhmm, soonKey, SOON_ACTION, type Ctx } from "./engine.js";
 
 const sessionArgs = z.object({ sessionId: z.string().min(1) });
@@ -11,9 +12,12 @@ function parseSessionId(id: string): { classId: string; date: string; time: stri
   return m ? { classId: m[1] as string, date: `${m[3] as string}/${m[2] as string}`, time: `${m[4] as string}:${m[5] as string}` } : { classId: "", date: "", time: "" };
 }
 
+/** The line itself: to a class, or to its one learner. */
+const lineFor = (templates: ActionView["templates"], classId: string): Bi => templates.both("reminder-session-soon", { one: isOneToOne(classId), many: !isOneToOne(classId) });
+
 function approvalText(view: ActionView, a: SessionArgs): Bi {
   const s = parseSessionId(a.sessionId);
-  return view.templates.both("reminder-approval", { ...s, text: view.templates.both("reminder-session-soon", {}) });
+  return view.templates.both("reminder-approval", { ...s, text: lineFor(view.templates, s.classId) });
 }
 
 const TOO_LATE: Bi = {
@@ -39,7 +43,7 @@ function soonRun(actx: ActionCtx, a: SessionArgs): Promise<ActionResult> {
   const main = ctx.pack.classes.mainGroupOf(s.classId);
   if (!main.ok) return Promise.resolve(biMessage(main.reason));
   actx.send(
-    { threadId: main.groupId, threadKind: "group", ...biText(ctx.templates.both("reminder-session-soon", {})) },
+    { threadId: main.groupId, threadKind: "group", ...biText(lineFor(ctx.templates, s.classId)) },
     { priority: 0, idempotencyKey: `${FEATURE_ID}:${soonKey(s.id)}`, deadline: s.startAt, cleared: "lesson-reminder" },
   );
   return Promise.resolve(biMessage({ vi: `Đã nhắc lớp ${s.classId} buổi học ${hhmm(s.startAt)}.`, en: `Class ${s.classId} was reminded of its ${hhmm(s.startAt)} lesson.` }));

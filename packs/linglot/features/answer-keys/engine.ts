@@ -4,7 +4,7 @@ import { compactVi, MediaError, type ActionResult, type AttachmentRef, type Bi, 
 import { msgOf } from "../../src/common.js";
 import { normalClassId } from "../../src/class-id.js";
 import { notDone } from "../../src/coping.js";
-import { isPossibleClass, levelOf, LEVELS } from "../../src/domain/classes.js";
+import { LEVELS } from "../../src/domain/classes.js";
 import { distinctExercises, labelKey, normalizeLabel, type AnswerKey, type KeyItem } from "../../src/domain/scoring.js";
 import type { LinglotServices } from "../../src/services.js";
 import { bookName } from "./parse.js";
@@ -194,7 +194,7 @@ export function mayKeyBook(ctx: Ctx, by: string, bookId: string): boolean {
   const scopes = new Set(roles.map((r) => r.classId).filter((c): c is string => c !== undefined));
   return ctx.pack.classes
     .list({ status: "active" })
-    .some((c) => (c.gvId === by || c.ta === by || c.chuyenMonId === by || scopes.has(c.id) || scopes.has(levelOf(c.id) ?? "")) && ctx.pack.books.of(c.id) === bookId);
+    .some((c) => (c.gvId === by || c.ta === by || c.chuyenMonId === by || scopes.has(c.id) || scopes.has(c.level)) && ctx.pack.books.of(c.id) === bookId);
 }
 
 /** The answer when the book is not one of the person's classes'. A class of theirs with no book on record may well use it: that is asked. */
@@ -222,10 +222,10 @@ export function pickBook(ctx: Ctx, named: string | undefined, by: string): BookP
     const want = compactVi(named);
     const hit = known.find((b) => compactVi(b) === want);
     if (hit) return { ok: true, bookId: hit };
-    const byCode = ctx.pack.books.of(named.trim().replace(/^(?:lớp|lop|class)\s+/iu, "").toUpperCase().replace(/\s+/gu, ""));
+    const code = ctx.pack.classes.named(normalClassId(named));
+    const byCode = ctx.pack.books.of(code);
     if (byCode) return { ok: true, bookId: byCode };
-    const code = normalClassId(named);
-    if (isPossibleClass(code) || (LEVELS as readonly string[]).includes(code)) return { ok: false, why: "class", classId: code };
+    if (ctx.pack.classes.possible(code) || (LEVELS as readonly string[]).includes(code)) return { ok: false, why: "class", classId: code };
     return { ok: false, why: "unknown", named: named.trim(), known };
   }
   const mine = [...new Set(classesOf(ctx, by).map((c) => ctx.pack.books.of(c)).filter((b): b is string => b !== undefined))].sort();

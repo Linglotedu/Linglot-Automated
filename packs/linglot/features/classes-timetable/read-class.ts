@@ -5,7 +5,6 @@ import { zSaidClass } from "../../src/class-id.js";
 import { pictureOf, pictureText } from "../../src/class-picture.js";
 import { byOf, msgOf, needCtx } from "../../src/common.js";
 import { notDone, staffTool, unknownClass } from "../../src/coping.js";
-import { isPossibleClass } from "../../src/domain/classes.js";
 import { troubleOf, type SheetTrouble } from "../../src/sheets/errors.js";
 import { troubleText } from "../../src/sheets/trouble.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
@@ -74,7 +73,7 @@ export const readClassAction = staffTool(defineAction({
   idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
   async run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
-    if (!isPossibleClass(a.classId)) return unknownClass(ctx, a.classId);
+    if (!ctx.pack.classes.possible(a.classId)) return unknownClass(ctx, a.classId);
     ctx.pack.classes.ensure(a.classId, byOf(actx.requester));
     const trouble = await readWholeClass(ctx, a.classId, actx.requester, { groups: a.groups || actx.requester.kind !== "scheduler" });
     const text = await foundText(ctx, a.classId, trouble);

@@ -412,6 +412,15 @@ describe("CommandBus", () => {
     expect(ask.opened).toHaveLength(1);
   });
 
+  it("runs without an approval where the action's own question finds nothing to ask about: it says why itself", async () => {
+    bus.register(greet({ id: "x/asks", requiresApproval: { role: "bql" }, readBack: (a) => (a.name === "nobody" ? undefined : { vi: `Chào ${a.name} nhé?`, en: `Greet ${a.name}?` }) }));
+    const say = (name: string) => bus.run({ action: "x/asks", args: { name }, requester: person("bqlPerson"), reason: "" });
+    expect((await say("nobody")).status).toBe("done");
+    expect(ask.opened).toEqual([]);
+    expect((await say("Lan")).status).toBe("awaiting_confirmation");
+    expect(ask.opened.map((o) => o.textVi)).toEqual(["Chào Lan nhé?"]);
+  });
+
   it("requiresApproval applies even in auto mode", async () => {
     bus.register(greet({ id: "x/must", requiresApproval: (a) => ({ zaloIds: [a.name] }) }));
     const o = await bus.run({ ...cmd({ name: "boss" }), action: "x/must" });

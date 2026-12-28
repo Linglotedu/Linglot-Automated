@@ -1,6 +1,6 @@
 import { foldVi, PERSONA_SCOPE, personaOf, vnParts, type Bi, type NotebookPort, type Requester } from "@linglot/core";
 import type { WorkingHours } from "../../src/domain/people.js";
-import { isPossibleClass, levelOf } from "../../src/domain/classes.js";
+import { levelOf } from "../../src/domain/classes.js";
 import { audienceFor, type Note as Fact, type NoteScope } from "../../src/domain/notes.js";
 import { onlyMorning } from "../../src/domain/when.js";
 import { almostNamed, bareStudentName, matchStudent, resolveName } from "../../src/matching.js";
@@ -85,7 +85,7 @@ export class Notebook {
     if (this.isManagement(id)) return [];
     const set = this.d.classes.list({ status: "active" }).filter((c) => this.authority({ kind: "person", zaloId: id, threadId: id }, c.id) !== "self").map((c) => c.id);
     // A class a teacher has the role for, though nobody has set it up yet, is theirs too.
-    const granted = this.d.directory.rolesOf(id).flatMap((r) => ((r.role === "gv" || r.role === "ta") && r.classId !== undefined && isPossibleClass(r.classId) && !this.d.classes.get(r.classId) ? [r.classId] : []));
+    const granted = this.d.directory.rolesOf(id).flatMap((r) => ((r.role === "gv" || r.role === "ta") && r.classId !== undefined && this.d.classes.possible(r.classId) && !this.d.classes.get(r.classId) ? [r.classId] : []));
     return [...new Set([...set, ...granted])];
   }
 
@@ -569,7 +569,7 @@ export class Notebook {
     const all = this.d.notes.active(this.now());
     if (r.kind !== "person" || this.d.directory.rolesOf(r.zaloId).some((x) => ["admin", "bql", "chuyen_mon"].includes(x.role))) return all;
     const mine = this.classesOf(r.zaloId);
-    return all.filter((n) => (n.scope.classId !== undefined ? mine.includes(n.scope.classId) : n.scope.level === undefined || mine.some((c) => levelOf(c) === n.scope.level)));
+    return all.filter((n) => (n.scope.classId !== undefined ? mine.includes(n.scope.classId) : n.scope.level === undefined || mine.some((c) => this.d.classes.view(c).level === n.scope.level)));
   }
 
   /**
@@ -582,7 +582,7 @@ export class Notebook {
     if (!group) return facts;
     const pin = this.d.pinned();
     const managers = group.zaloId === pin.controlGroupId || group.zaloId === pin.testGroupId;
-    const own = (n: Fact): boolean => (n.scope.classId !== undefined ? n.scope.classId === group.classId : n.scope.level === undefined || n.scope.level === levelOf(group.classId ?? ""));
+    const own = (n: Fact): boolean => (n.scope.classId !== undefined ? n.scope.classId === group.classId : n.scope.level === undefined || (group.classId !== undefined && n.scope.level === this.d.classes.view(group.classId).level));
     return facts.filter((n) => n.audience === "family" || (!this.isFamilyThread(group.zaloId) && (managers || own(n))));
   }
 
@@ -759,7 +759,7 @@ export class Notebook {
     // In a family's group its own class, whatever the caller says.
     const classId = family && group ? group.classId : (q.classId ?? group?.classId);
     // Colleagues speak of other classes too: a class the message names brings its notes along.
-    const named = new Set(classesIn(q.text ?? ""));
+    const named = new Set([...classesIn(q.text ?? ""), ...this.d.classes.oneToOnesIn(q.text ?? "")]);
     const words = contentWords(q.text ?? "");
     const near = (t: string): number => Math.min(2, contentWords(t).filter((w) => words.includes(w)).length);
     const manages = q.personId !== undefined && this.d.directory.rolesOf(q.personId).some((r) => ["bql", "admin", "owner"].includes(r.role) && r.classId === undefined);
@@ -777,7 +777,7 @@ export class Notebook {
       if (named.has(m.classId) && (m.kind !== "person" || manages)) return 3;
       return m.classId !== classId ? 0 : m.kind === "person" ? 2 : 3;
     };
-    const levels = new Set([...named, classId ?? ""].map((c) => levelOf(c)));
+    const levels = new Set([...named, ...(classId === undefined ? [] : [classId])].map((c) => this.d.classes.view(c).level));
     const bearing = (n: Fact): number => (n.scope.classId !== undefined ? (named.has(n.scope.classId) || n.scope.classId === classId ? 3 : 0) : n.scope.level === undefined ? 1 : [...levels].includes(n.scope.level as never) ? 2 : 0);
     const facts = q.facts !== true ? [] : family ? (classId === undefined ? [] : this.factsForFamily(classId)) : this.factsHere({ kind: "person", zaloId: q.personId ?? "", threadId: q.threadId ?? "" });
     const all = [

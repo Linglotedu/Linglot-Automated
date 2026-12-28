@@ -1,7 +1,8 @@
 import { foldVi, type GroupKind, type GroupRecord, type MemberInfo } from "@linglot/core";
+import { learnerOf, oneToOneId } from "../../src/class-id.js";
 import { matchStudent } from "../../src/matching.js";
 import { plainName, recognizeGroup, type Recognition } from "../../src/recognition.js";
-import { settingsOf, storeOf, thresholdsOf, type Ctx } from "./engine.js";
+import { settingsOf, settleAs, storeOf, thresholdsOf, type Ctx } from "./engine.js";
 
 /*
  * What a Zalo group is, from its name. A plain name settles it at once, with nobody asked, when
@@ -50,8 +51,17 @@ export function changeMembers(ctx: Ctx, groupId: string, ids: readonly string[],
 
 // --- what the name says -----------------------------------------------------------------------------------------------------------------
 
-/** The one child of the centre a 1-1 learner's name means; undefined when none or more than one fits. */
+/** The class of this one learner, once somebody has spoken of it. */
+const classOfLearner = (ctx: Ctx, learner: string): string | undefined => {
+  const id = ctx.pack.classes.named(oneToOneId(learner));
+  return ctx.pack.classes.get(id)?.kind === "one_to_one" ? id : undefined;
+};
+
+/** The one child of the centre a 1-1 learner's name means, the learner of a 1-1 class before a namesake in a group class; undefined when none or more than one fits. */
 function childOfLearner(ctx: Ctx, learner: string): { id: string; classId: string; name: string; score: number } | undefined {
+  const own = classOfLearner(ctx, learner);
+  const only = own === undefined ? [] : ctx.pack.students.list(own);
+  if (only.length === 1 && only[0] !== undefined) return { ...only[0], score: 1 };
   const all = ctx.pack.students.classes().flatMap((c) => ctx.pack.students.list(c));
   const th = thresholdsOf(ctx);
   const m = matchStudent(learner, all, th);
@@ -103,10 +113,10 @@ function readByRule(ctx: Ctx, group: GroupRecord): Read {
   if (rec.kind === "staff") return { rec, sure: { kind: "staff", score: 1, detail: rec.reason } };
   if (rec.kind === "teachers" && rec.learnerName !== undefined) {
     const chat = chatOf(ctx, rec.learnerName);
-    if (chat === undefined) return { rec, ask: { classId: "", score: rec.confidence, learner: rec.learnerName } };
-    // A 1-1 class has these as its teachers; a learner who also sits in a group class leaves that class its own.
-    const own = chat.classId !== undefined && ctx.pack.classes.get(chat.classId)?.kind === "one_to_one" ? chat.classId : undefined;
-    return { rec, sure: { kind: "teachers", ...(own ? { classId: own } : {}), ...(chat.subjectId ? { subjectId: chat.subjectId } : {}), who: rec.learnerName, score: 1, detail: `${rec.reason}, đi cùng nhóm “${chat.name}”` } };
+    // A 1-1 class has these as its teachers; a learner who only sits in a group class leaves that class its own.
+    const own = chat?.classId !== undefined && ctx.pack.classes.get(chat.classId)?.kind === "one_to_one" ? chat.classId : classOfLearner(ctx, rec.learnerName);
+    if (chat === undefined && own === undefined) return { rec, ask: { classId: "", score: rec.confidence, learner: rec.learnerName } };
+    return { rec, sure: { kind: "teachers", ...(own ? { classId: own } : {}), ...(chat?.subjectId ? { subjectId: chat.subjectId } : {}), who: rec.learnerName, score: 1, detail: chat ? `${rec.reason}, đi cùng nhóm “${chat.name}”` : rec.reason } };
   }
   if ((rec.kind === "main" || rec.kind === "teachers") && rec.classId !== undefined) return { rec, sure: { kind: rec.kind, classId: rec.classId, score: rec.confidence, detail: rec.reason } };
   if (rec.kind === "one_to_one") {
@@ -347,6 +357,26 @@ export function classifyAll(ctx: Ctx, only: (g: GroupRecord) => boolean = () => 
 
 /** The groups nobody is sure of yet, once more: a role was given, a list came, the chat a group goes with was made. No Zalo call. */
 export const recheckDoubtful = (ctx: Ctx): void => classifyAll(ctx, (g) => !g.confirmed);
+
+/**
+ * Somebody spoke of a class of one learner for the first time: the learner is its only student, and the two groups named after them are
+ * its own, whatever they were taken for until now. What a person said about such a group stands, with the class added to it.
+ */
+export function takeLearner(ctx: Ctx, classId: string, by: string): void {
+  const learner = learnerOf(classId);
+  if (ctx.pack.students.list(classId, { includeInactive: true }).length === 0) ctx.pack.students.addMany(classId, [{ name: learner, row: 1 }]);
+  const student = ctx.pack.students.list(classId)[0];
+  const { names } = settingsOf(ctx);
+  const theirs = ctx.directory.activeGroups().filter((g) => {
+    const said = recognizeGroup(g.name, names).learnerName;
+    return said !== undefined && classOfLearner(ctx, said) === classId;
+  });
+  for (const g of theirs) dropAnchor(ctx, g.zaloId);
+  for (const g of theirs.filter((x) => x.confirmed && x.evidence?.source === "person" && x.classId === undefined && (x.kind === "one_to_one" || x.kind === "teachers"))) {
+    settleAs(ctx, g.zaloId, { kind: g.kind, classId, ...(student && g.kind === "one_to_one" ? { subjectId: student.id } : {}) }, g.evidence?.detail ?? "", by);
+  }
+  classifyAll(ctx, (g) => theirs.some((x) => x.zaloId === g.zaloId));
+}
 
 /** The class's list came or changed: its groups are read again at once. */
 export function rereadClass(ctx: Ctx, classId: string): void {

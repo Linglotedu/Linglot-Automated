@@ -4,7 +4,6 @@ import { defineAction, foldVi, vnParts, type ActionCtx, type ActionResult, type 
 import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { hearClass, noClasses, notDone, staffTool, unknownClass } from "../../src/coping.js";
-import { isPossibleClass } from "../../src/domain/classes.js";
 import { readClock } from "../../src/domain/when.js";
 import { givenIn, namedIn } from "../../src/matching.js";
 import { columnLetters } from "../../src/sheets/client.js";
@@ -38,10 +37,10 @@ const MOST_STUDENTS = 3;
  * named last before it. Without this he answers about a child from the record of whichever class came up before.
  */
 function spokenOf(seen: Seen, feature: unknown): { classes: string[]; students: StudentRecord[] } {
-  const { students: store } = needCtx({ feature }).pack;
+  const { students: store, classes: known } = needCtx({ feature }).pack;
   const everyone = store.classes().flatMap((c) => store.list(c));
   const read = (line: string): { classes: string[]; students: StudentRecord[] } => {
-    const codes = codesIn(line);
+    const codes = [...codesIn(line), ...known.oneToOnesIn(line)];
     const all = namedIn(line, everyone);
     const here = all.filter((s) => (codes.length > 0 ? codes.includes(s.classId) : s.classId === seen.classId));
     const students = here.length > 0 || codes.length > 0 ? here : all;
@@ -60,7 +59,7 @@ function spokenOf(seen: Seen, feature: unknown): { classes: string[]; students: 
 
 /** The class, when this person may read it; else what to tell them. */
 function readable(actx: ActionCtx, ctx: Ctx, classId: string): ActionResult | undefined {
-  if (!isPossibleClass(classId) && !ctx.pack.classes.get(classId)) return unknownClass(ctx, classId);
+  if (!ctx.pack.classes.possible(classId)) return unknownClass(ctx, classId);
   hearClass(ctx, actx, classId);
   return maySeeClass(ctx, actx.requester, classId) ? undefined : say(`Lớp ${classId} không phải lớp của người này nên không xem được.`);
 }

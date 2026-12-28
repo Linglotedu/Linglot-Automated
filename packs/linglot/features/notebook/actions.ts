@@ -3,7 +3,6 @@ import { biMessage, biText, defineAction, foldVi, type ActionCtx, type ActionRes
 import { normalClassId, zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool, unknownClass } from "../../src/coping.js";
 import { tellTeachers } from "../../src/teachers.js";
-import { isPossibleClass } from "../../src/domain/classes.js";
 import { peopleOfGroup, pickStaff, staffCandidates } from "../../src/staff-person.js";
 import { memoryActions, result } from "./memory.js";
 import { reminderActions } from "./reminders.js";
@@ -51,14 +50,14 @@ export const askAction = staffTool(defineAction({
     const book = ctx.pack.notebook;
     const r = actx.requester;
     const inWho = CLASS_IN.exec(a.who)?.[0];
-    const named = inWho !== undefined ? normalClassId(inWho) : a.classId;
+    const named = inWho !== undefined ? normalClassId(inWho) : (a.classId ?? ctx.pack.classes.oneToOnesIn(a.who)[0]);
     const who = foldVi(a.who);
     let to: AskTo;
     if (/\b(?:ban quan ly|quan ly|van hanh|bql|management|managers?|operations)\b/u.test(who)) to = "operations";
     else if (CLASS_IN.test(a.who) || /^(?:cac )?(?:giao vien|thay co|teachers?|the teachers?)\b/u.test(who)) {
       const classId = book.classFor(r, named);
       if (classId === undefined) return notDone({ vi: "{{You}} muốn {{me}} hỏi giáo viên lớp nào ạ?", en: "The teachers of which class should I ask?" }, { why: "chưa rõ lớp nào", need: "lớp cần hỏi" });
-      if (!isPossibleClass(classId)) return unknownClass(ctx, classId);
+      if (!ctx.pack.classes.possible(classId)) return unknownClass(ctx, classId);
       to = { class: classId };
     } else {
       const found = pickStaff(await staffCandidates(ctx, named), a.who, { vi: "các nhóm nhân viên", en: "the staff groups" });
@@ -126,7 +125,7 @@ const tellAction = staffTool(defineAction({
     const ctx = ctxOf(actx);
     const classId = ctx.pack.notebook.classFor(actx.requester, a.classId);
     if (classId === undefined) return notDone({ vi: "{{Me}} nhắn nhóm giáo viên lớp nào ạ?", en: "The teachers of which class?" }, { why: "chưa rõ lớp nào", need: "lớp cần nhắn" });
-    if (!isPossibleClass(classId)) return unknownClass(ctx, classId);
+    if (!ctx.pack.classes.possible(classId)) return unknownClass(ctx, classId);
     const tags = await tagsOf(ctx, classId, a.tag ?? []);
     if (!tags.ok) return notDone(tags.reply, { why: `chưa rõ “${tags.who}” là ai trong nhóm giáo viên lớp ${classId}, nên chưa nhắn gì`, need: "đúng tên người cần tag", facts: { candidates: tags.names } });
     // Not started with this class, though he works elsewhere: only the management's own order goes out.

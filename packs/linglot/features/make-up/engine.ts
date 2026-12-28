@@ -278,7 +278,8 @@ export async function tick(ctx: Ctx): Promise<void> {
   const today = vnDay(ctx.clock.now());
   // A teacher who has seen the order plans the lesson in their own time: the hourly follow-ups stop, the reminders below go on.
   for (const t of ctx.pack.teacherTasks.openTasks()) if (t.key.startsWith(`${FEATURE_ID}:give:`) && t.ackedAt !== undefined) ctx.pack.teacherTasks.done(t.key);
-  for (const { id } of ctx.pack.classes.list({ status: "active" })) {
+  // Without its one learner there was no lesson, so nothing to make up.
+  for (const { id } of ctx.pack.classes.list({ status: "active" }).filter((c) => c.kind === "group")) {
     try {
       const off = ctx.pack.classes.offOn(id, today);
       if (!off) remindLessons(ctx, id, today);

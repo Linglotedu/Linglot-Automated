@@ -1,5 +1,5 @@
 import { vnParts, type Bi } from "@linglot/core";
-import { CLASS_ID_PATTERN } from "./class-id.js";
+import { CLASS_ID_PATTERN, isOneToOne } from "./class-id.js";
 import type { Ctx } from "./common.js";
 import { addDays, vnDay } from "./domain/calendar.js";
 import { recognizeGroup, type RecognitionConfig } from "./recognition.js";
@@ -63,7 +63,7 @@ export function pictureOf(ctx: Ctx, classId: string): ClassPicture {
   const groups = ctx.directory.activeGroups().filter((g) => g.zaloId !== pin.controlGroupId && g.zaloId !== pin.testGroupId);
   const sure = groups.filter((g) => g.confirmed && g.classId === classId);
   const of = (...kinds: string[]): number => sure.filter((g) => kinds.includes(g.kind)).length;
-  const open = groups.filter((g) => !g.confirmed && (g.classId ?? recognizeGroup(g.name, names).classId ?? codeIn(g.name)) === classId);
+  const open = groups.filter((g) => !g.confirmed && (g.classId ?? ctx.pack.classes.ofGroup(recognizeGroup(g.name, names)) ?? codeIn(g.name)) === classId);
   const guesses = open.flatMap((g): Guess[] => {
     if (g.classId !== classId) return [];
     // Another group is that already, or says so too: which one it is takes more than a yes to a start.
@@ -115,16 +115,18 @@ export function pictureText(p: ClassPicture, counted = false): Bi {
     ...(p.assistant !== undefined ? [{ vi: `trợ giảng ${p.assistant}`, en: `assistant ${p.assistant}` }] : []),
   ];
   const { main, teachers, families, unsure, guesses } = p.groups;
+  // A class of one learner has no main group.
+  const mains: Bi = isOneToOne(p.classId) ? { vi: "", en: "" } : { vi: `${main} nhóm chính, `, en: `${main} main, ` };
   const vi = [
     ...(known.length > 0 ? [`Lớp ${p.classId} {{me}} thấy: ${known.map((k) => k.vi).join("; ")}.`] : []),
-    ...(!counted && main + teachers + families > 0 ? [`Nhóm Zalo {{me}} đã nhận ra: ${main} nhóm chính, ${teachers} nhóm giáo viên, ${families} nhóm riêng.`] : []),
+    ...(!counted && main + teachers + families > 0 ? [`Nhóm Zalo {{me}} đã nhận ra: ${mains.vi}${teachers} nhóm giáo viên, ${families} nhóm riêng.`] : []),
     ...(guesses.length > 0 ? [`{{Me}} đoán ${guesses.map((g) => guessText(g).vi).join("; ")} của lớp.`] : []),
     ...(unsure.length > 0 ? [`Nhóm {{me}} đang ở mà chưa chắc là của ai: ${unsure.slice(0, 5).map((n) => `“${n}”`).join(", ")}${unsure.length > 5 ? ` và ${unsure.length - 5} nhóm nữa` : ""}.`] : []),
     ...(p.missing.length > 0 ? [lacksText(p, known.length === 0).vi] : []),
   ];
   const en = [
     ...(known.length > 0 ? [`Class ${p.classId} as I see it: ${known.map((k) => k.en).join("; ")}.`] : []),
-    ...(!counted && main + teachers + families > 0 ? [`Zalo groups I recognise: ${main} main, ${teachers} teacher, ${families} private.`] : []),
+    ...(!counted && main + teachers + families > 0 ? [`Zalo groups I recognise: ${mains.en}${teachers} teacher, ${families} private.`] : []),
     ...(guesses.length > 0 ? [`I take it that ${guesses.map((g) => guessText(g).en).join("; ")}.`] : []),
     ...(unsure.length > 0 ? [`Groups I am in and cannot place for sure: ${unsure.slice(0, 5).map((n) => `“${n}”`).join(", ")}${unsure.length > 5 ? ` and ${unsure.length - 5} more` : ""}.`] : []),
     ...(p.missing.length > 0 ? [lacksText(p, known.length === 0).en] : []),

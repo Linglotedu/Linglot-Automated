@@ -4,7 +4,6 @@ import { biMessage, defineAction, type ActionResult, type AnyActionDef } from "@
 import { zSaidClass } from "../../src/class-id.js";
 import { needCtx } from "../../src/common.js";
 import { notDone, staffTool, unknownClass } from "../../src/coping.js";
-import { isPossibleClass } from "../../src/domain/classes.js";
 import { dropList, FEATURE_ID, SOURCE_LABEL } from "./engine.js";
 
 const dropArgs = z.object({ classId: zSaidClass, source: z.enum(["k12", "web"]), nonce: z.string().min(1).default(() => randomUUID()) });
@@ -33,7 +32,7 @@ const dropAction = staffTool(defineAction({
   run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const label = SOURCE_LABEL[a.source];
-    if (!isPossibleClass(a.classId)) return Promise.resolve(unknownClass(ctx, a.classId));
+    if (!ctx.pack.classes.possible(a.classId)) return Promise.resolve(unknownClass(ctx, a.classId));
     const got = dropList(ctx, a.classId, a.source);
     if (got === undefined) {
       return Promise.resolve(notDone(

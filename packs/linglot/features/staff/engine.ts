@@ -1,7 +1,7 @@
 import { biMessage, biText, vnParts, type ActionCtx, type ActionResult, type AlertEvent, type Bi, type FeatureCtx, type Mode, type Requester } from "@linglot/core";
 import { normalClassId } from "../../src/class-id.js";
 import { decides, notDone, saidBy } from "../../src/coping.js";
-import { isPossibleClass, LEVELS, levelOf, type ClassLevel } from "../../src/domain/classes.js";
+import { LEVELS, levelOf, type ClassLevel } from "../../src/domain/classes.js";
 import type { Unreachable, WorkingHours } from "../../src/domain/people.js";
 import { readClock } from "../../src/domain/when.js";
 import type { LinglotServices } from "../../src/services.js";
@@ -23,10 +23,10 @@ export type Scope = { kind: "class"; classId: string } | { kind: "level"; level:
 const levelNamed = (s: string): ClassLevel | undefined => LEVELS.find((l) => l === s);
 
 /** "b2" → level B2, "b2.2" → class B2.2, "ielts" → level IELTS, nothing → every class; anything else is "bad". */
-function readScope(raw: string | undefined): Scope | "bad" {
-  const s = normalClassId((raw ?? "").replace(/^\s*(?:khối|khoi|trình độ|trinh do|level|các lớp|cac lop|mọi lớp|moi lop|tất cả|tat ca|all|every class)(?=\s|$)/iu, ""));
+function readScope(ctx: Ctx, raw: string | undefined): Scope | "bad" {
+  const s = ctx.pack.classes.named(normalClassId((raw ?? "").replace(/^\s*(?:khối|khoi|trình độ|trinh do|level|các lớp|cac lop|mọi lớp|moi lop|tất cả|tat ca|all|every class)(?=\s|$)/iu, "")));
   if (s === "") return { kind: "all" };
-  if (isPossibleClass(s)) return { kind: "class", classId: s };
+  if (ctx.pack.classes.possible(s)) return { kind: "class", classId: s };
   const level = levelNamed(s);
   return level !== undefined ? { kind: "level", level } : "bad";
 }
@@ -168,7 +168,7 @@ export async function prepare(ctx: Ctx, c: CommandArgs): Promise<Prepared> {
     return { ok: true, action: "staff.setHours", args: { zaloId: who.id, from, to, name: who.name, foundIn: who.foundIn, before } };
   }
 
-  const scope = role === "staff" ? ({ kind: "all" } as const) : readScope(c.scope);
+  const scope = role === "staff" ? ({ kind: "all" } as const) : readScope(ctx, c.scope);
   if (scope === "bad") {
     const raw = (c.scope ?? "").toUpperCase();
     return { ok: false, result: notDone({ vi: `“${raw}” là trình độ hay lớp nào ạ? Trung tâm có các trình độ ${LEVELS.join(", ")}.`, en: `Which level or class is “${raw}”? The levels are ${LEVELS.join(", ")}.` }, { why: "không có trình độ hay lớp này", need: "trình độ hoặc mã lớp" }) };

@@ -130,7 +130,7 @@ export const t6: PilotPart = {
     {
       at: "Thu 21:50",
       async do({ t, check, sentTo }) {
-        const reminder = sentTo(TEACHERS, vnDate(2026, 12, 24, 19, 45)).filter((x) => x.includes("chưa thấy chuyển cho các em"));
+        const reminder = sentTo(TEACHERS, vnDate(2026, 12, 24, 19, 45)).filter((x) => x.includes("chưa thấy chuyển cho"));
         check("2 giờ chưa chuyển bài: nhắc một lần, chỉ nêu em chưa được trả", reminder.length === 1 && reminder[0]?.includes(KHOI.name) === true && !reminder[0].includes(HAN.name), reminder.join(" | "));
         await sendSheet(t, KHOI.threadId, GV, 5, "Cô gửi bài nhé");
       },

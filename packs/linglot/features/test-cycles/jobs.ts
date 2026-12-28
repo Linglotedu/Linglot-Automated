@@ -40,7 +40,8 @@ export function tick(ctx: Ctx): void {
     }
   };
   attempt("follow-ups", undefined, () => settleSeen(ctx));
-  const classIds = ctx.pack.classes.list({ status: "active" }).map((c) => c.id).filter((id) => inHours(now, ctx.settings.get<TestCyclesSettings>(id).askAt) && !ctx.pack.classes.offOn(id, today));
+  // One learner's lessons are counted skill by skill, not as a course of so many.
+  const classIds = ctx.pack.classes.list({ status: "active" }).filter((c) => c.kind === "group").map((c) => c.id).filter((id) => inHours(now, ctx.settings.get<TestCyclesSettings>(id).askAt) && !ctx.pack.classes.offOn(id, today));
   for (const id of classIds) {
     for (const cycle of cyclesOf(ctx, id)) {
       attempt("midterm", id, () => examStep(ctx, id, cycle, "midterm", today));

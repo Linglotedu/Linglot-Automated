@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { MEDIA_KEEP_DAYS, type Bi, type Clock, type Db } from "@linglot/core";
-import { levelOf } from "./classes.js";
+import { levelIn } from "./classes.js";
 import type { LinglotEmit } from "./events.js";
 import { normalizeLabel, roundTenth, scoreOf, type Graded, type Verdict } from "./scoring.js";
 
@@ -236,7 +236,7 @@ export class GradingStore {
              late, bot_score, score, comment_json, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, '', 'draft', ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(id, n.submissionId, n.studentId, n.classId, n.isoWeek, levelOf(n.classId) ?? null, JSON.stringify(n.pages), versions, n.late === true ? 1 : 0, computed ?? null, computed ?? null, JSON.stringify(n.comment), at, at);
+        .run(id, n.submissionId, n.studentId, n.classId, n.isoWeek, levelIn(this.db, n.classId) ?? null, JSON.stringify(n.pages), versions, n.late === true ? 1 : 0, computed ?? null, computed ?? null, JSON.stringify(n.comment), at, at);
     })();
     const g = this.mustGet(id);
     this.emit("grading.drafted", { gradingId: id, submissionId: n.submissionId, studentId: n.studentId, classId: n.classId, isoWeek: n.isoWeek });

@@ -1,4 +1,7 @@
-import type { Bi, Clock, Db, Directory, VnWeekday } from "@linglot/core";
+import { foldVi, normalizeVi, type Bi, type Clock, type Db, type Directory, type VnWeekday } from "@linglot/core";
+import { CLASS_ID_PATTERN, isOneToOne, learnerName, learnerOf, oneToOneId } from "../class-id.js";
+import { resolveName } from "../matching.js";
+import { plainName, recognizeGroup } from "../recognition.js";
 import { addDays, assertDate, DEFAULT_CYCLE_LENGTH, vnDay, weekdayOf } from "./calendar.js";
 import type { LinglotEmit } from "./events.js";
 import { parseHm } from "./text.js";
@@ -62,15 +65,25 @@ function toClass(r: ClassRow): ClassRecord {
   return c;
 }
 
-/** The level a class code names: "B2.2" → B2, "IE4" → IELTS. */
+/** The level a class code names: "B2.2" → B2, "IE4" → IELTS. A 1-1 class names none and is IELTS here; its own stands on record (`levelIn`). */
 export function levelOf(id: string): ClassLevel | undefined {
-  if (/^IE\d+$/.test(id)) return "IELTS";
+  if (/^IE\d+$/.test(id) || isOneToOne(id)) return "IELTS";
   const l = /^([ABC][12])\./.exec(id)?.[1];
   return LEVELS.find((x) => x === l);
 }
 
-/** A code a class of the centre can have: a level it teaches and a number up to 99. Whether anyone has set the class up is another matter. */
-export const isPossibleClass = (id: string): boolean => levelOf(id) !== undefined && /(?:\.|IE)[1-9]\d?$/.test(id);
+/** The level of a class: as on record, else as its code names it. */
+export const levelIn = (db: Db, id: string): ClassLevel | undefined =>
+  (db.prepare("SELECT level FROM p_linglot_classes WHERE id = ?").get(id) as { level: ClassLevel } | undefined)?.level ?? levelOf(id);
+
+/**
+ * A class of the centre can be called this: a level it teaches and a number up to 99, or a learner's name and "1-1". Whether anyone
+ * has set the class up is another matter, and whether there is such a learner too (`ClassStore.possible`).
+ */
+export const isPossibleClass = (id: string): boolean => isOneToOne(id) || (levelOf(id) !== undefined && /(?:\.|IE)[1-9]\d?$/.test(id));
+
+/** How many accents a name is written with: of two spellings of one learner the fuller is the right one. */
+const accents = (name: string): number => normalizeVi(name).normalize("NFD").match(/\p{M}|đ/giu)?.length ?? 0;
 
 /** Field of ClassRecord → column of p_linglot_classes. */
 const COLUMNS = {
@@ -101,12 +114,12 @@ type WorkedOut = (typeof WORKED_OUT)[number];
 export class ClassStore {
   private readonly db: Db;
   private readonly clock: Pick<Clock, "now">;
-  private readonly directory: Pick<Directory, "groupsOfClass" | "grantRole" | "revokeRole">;
+  private readonly directory: Pick<Directory, "activeGroups" | "groupsOfClass" | "grantRole" | "revokeRole">;
   private readonly emit: LinglotEmit;
   private readonly newClass: () => Partial<Omit<ClassRecord, "id">>;
 
   /** `newClass`: what a class made by `ensure` starts with (the length of a course, from the settings). */
-  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "groupsOfClass" | "grantRole" | "revokeRole">; emit: LinglotEmit; newClass?: () => Partial<Omit<ClassRecord, "id">> }) {
+  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "activeGroups" | "groupsOfClass" | "grantRole" | "revokeRole">; emit: LinglotEmit; newClass?: () => Partial<Omit<ClassRecord, "id">> }) {
     this.db = o.db;
     this.clock = o.clock;
     this.directory = o.directory;
@@ -116,7 +129,8 @@ export class ClassStore {
 
   /**
    * The class, made when nobody has set it up yet: speaking about "IE8" is enough for it to exist, whatever is still unknown
-   * about it. Every feature makes classes this way. Throws only for a code no class can have (`isPossibleClass`).
+   * about it. Every feature makes classes this way. Throws only for a code no class can have (`isPossibleClass`). Whether a 1-1
+   * learner is there is asked first (`possible`).
    */
   ensure(id: string, by: string): ClassRecord {
     return this.get(id) ?? this.upsert(id, this.newClass(), by);
@@ -124,12 +138,85 @@ export class ClassStore {
 
   /** The class as it stands, or as it would be when made now: for reading about a class nobody has set up. Changes nothing. */
   view(id: string): ClassRecord {
-    return this.get(id) ?? { id, level: levelOf(id) ?? "B1", kind: "group", ta: "bot", status: "active", cycleLength: DEFAULT_CYCLE_LENGTH, cycleOffset: 0, ...this.newClass() };
+    return this.get(id) ?? { id, level: this.levelNamed(id) ?? "B1", kind: isOneToOne(id) ? "one_to_one" : "group", ta: "bot", status: "active", cycleLength: DEFAULT_CYCLE_LENGTH, cycleOffset: 0, ...this.newClass() };
   }
 
   get(id: string): ClassRecord | undefined {
     const r = this.db.prepare("SELECT * FROM p_linglot_classes WHERE id = ?").get(id) as ClassRow | undefined;
     return r ? toClass(r) : undefined;
+  }
+
+  /** False for a class of one learner. */
+  isGroup(id: string): boolean {
+    return this.view(id).kind === "group";
+  }
+
+  /**
+   * The classes of one learner: those on record, and those a 1-1 group he is in is named after (the learner's own or their teachers').
+   * Two spellings are one learner, the one with more accents counts; two chats that differ in accents only are two learners.
+   */
+  private oneToOnes(): { id: string; name: string; level: ClassLevel }[] {
+    const known = this.list().filter((c) => isOneToOne(c.id)).map((c) => ({ id: c.id, name: learnerOf(c.id), level: c.level }));
+    const seen = new Map<string, { name: string; chat: boolean; group: string }[]>();
+    for (const g of this.directory.activeGroups()) {
+      const r = recognizeGroup(g.name, { control: [], test: [], staff: [] });
+      const key = foldVi(r.learnerName ?? "");
+      if (r.learnerName === undefined || !plainName(r.learnerName) || known.some((k) => foldVi(k.name) === key)) continue;
+      seen.set(key, [...(seen.get(key) ?? []), { name: learnerName(r.learnerName), chat: r.kind === "one_to_one", group: g.name }]);
+    }
+    const named = [...seen.values()].flatMap((all) => {
+      const chats = [...new Set(all.filter((s) => s.chat).map((s) => s.name))];
+      const names = chats.length > 1 ? chats : [all.map((s) => s.name).reduce((x, y) => (accents(y) > accents(x) ? y : x))];
+      const said = all.map((s) => /(?<![\p{L}\p{N}])[abc][12](?![\p{L}\p{N}])/iu.exec(s.group)?.[0].toUpperCase());
+      return names.map((name) => ({ id: oneToOneId(name), name, level: LEVELS.find((l) => said.includes(l)) ?? ("IELTS" as const) }));
+    });
+    return [...known, ...named];
+  }
+
+  /** What a class not on record would be: by its code, or for a 1-1 class by its group's name. */
+  private levelNamed(id: string): ClassLevel | undefined {
+    return (isOneToOne(id) ? this.oneToOnes().find((x) => x.id === id)?.level : undefined) ?? levelOf(id);
+  }
+
+  /** Is there, or can there be, a class of this name? One of a single learner only when he is in a 1-1 group of theirs. */
+  possible(id: string): boolean {
+    return this.get(id) !== undefined || (isOneToOne(id) ? this.oneToOnes().some((x) => x.id === id) : isPossibleClass(id));
+  }
+
+  /**
+   * The class somebody means: a 1-1 class also without accents, without "1-1", by the learner's full or given name. Anything else, and
+   * what could be two of them, stays as it was said.
+   */
+  named(said: string): string {
+    if (CLASS_ID_PATTERN.test(said) || this.get(said) !== undefined) return said;
+    const all = this.oneToOnes();
+    if (said === "1-1") return all.length === 1 ? (all[0]?.id ?? said) : said;
+    const learner = foldVi(learnerOf(said));
+    const same = all.filter((x) => foldVi(x.name) === learner);
+    if (same.length > 1) return same.find((x) => x.id === oneToOneId(learnerOf(said)))?.id ?? said;
+    const longer = all.filter((x) => learner.endsWith(` ${foldVi(x.name)}`));
+    const hit = same[0] ?? (longer.length === 1 ? longer[0] : undefined);
+    if (hit !== undefined) return hit.id;
+    const r = resolveName(learner, all);
+    return r.ok ? r.student.id : said;
+  }
+
+  /** The class a group's name says it is of: by its code, or by the one learner it is named after. */
+  ofGroup(r: { classId?: string; learnerName?: string }): string | undefined {
+    if (r.classId !== undefined || r.learnerName === undefined) return r.classId;
+    const id = this.named(oneToOneId(r.learnerName));
+    return this.possible(id) ? id : undefined;
+  }
+
+  /** The classes of one learner a sentence names: "lớp Minh Anh", "Minh Anh 1-1". */
+  oneToOnesIn(text: string): string[] {
+    const t = ` ${foldVi(text).split(/[^\p{L}\p{N}-]+/u).join(" ")} `;
+    return / (?:lop|kem|class|1-1) /u.test(t) ? this.oneToOnes().filter((x) => t.includes(` ${foldVi(x.name)} `)).map((x) => x.id) : [];
+  }
+
+  /** The 1-1 classes there are or can be, for whoever named one that is not. */
+  oneToOneIds(): string[] {
+    return this.oneToOnes().map((x) => x.id);
   }
 
   list(o: { status?: ClassRecord["status"] } = {}): ClassRecord[] {
@@ -196,11 +283,11 @@ export class ClassStore {
       const before = this.get(id);
       const fields: string[] = [];
       if (!before) {
-        const level = patch.level ?? levelOf(id);
+        const level = patch.level ?? this.levelNamed(id);
         if (level === undefined) throw new Error(`The level of class "${id}" is not known; give it with the class`);
         this.db
-          .prepare("INSERT INTO p_linglot_classes (id, level, cycle_length, updated_at) VALUES (?, ?, ?, ?)")
-          .run(id, level, DEFAULT_CYCLE_LENGTH, this.clock.now().toISOString());
+          .prepare("INSERT INTO p_linglot_classes (id, level, kind, cycle_length, updated_at) VALUES (?, ?, ?, ?, ?)")
+          .run(id, level, isOneToOne(id) ? "one_to_one" : "group", DEFAULT_CYCLE_LENGTH, this.clock.now().toISOString());
         fields.push("created");
       }
       const current = this.get(id) as ClassRecord;

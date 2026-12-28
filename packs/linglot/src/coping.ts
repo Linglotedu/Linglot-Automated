@@ -1,5 +1,5 @@
 import { biMessage, type ActionCtx, type ActionDef, type ActionResult, type Bi, type CommandOutcome, type FeatureCtx, type Requester } from "@linglot/core";
-import { saysEveryClass } from "./class-id.js";
+import { isOneToOne, learnerOf, saysEveryClass } from "./class-id.js";
 import { isPossibleClass, LEVELS } from "./domain/classes.js";
 import type { LinglotServices } from "./services.js";
 
@@ -7,7 +7,8 @@ import type { LinglotServices } from "./services.js";
  * How a tool of the staff copes instead of refusing. The conversation reads every message first and phrases every answer; a
  * tool gives it facts. So, for every tool made with `staffTool`:
  * - a class nobody has set up is no reason to stop: a tool that changes something makes the class (`classes.ensure`), one that
- *   reads says what is known and what is missing. Only a code no class can have is unknown, with the closest classes;
+ *   reads says what is known and what is missing. Only a code no class can have is unknown, with the closest classes, and a 1-1
+ *   learner none of his groups is named after; a class named another way ("lớp minh anh") is the one meant (`classes.named`);
  * - what could not be done is said as `notDone`: `ok: false`, `why`, `need`; what the person said is then kept in the
  *   notebook for the class, and the result says so. Nothing a person told him is lost.
  */
@@ -64,6 +65,16 @@ export function unknownClass(ctx: Ctx, code: string): ActionResult {
     return notDone(
       { vi: `${code} là cả khối ạ, {{you}} nói lớp nào ạ?`, en: `${code} is a whole level; which class do you mean?` },
       { why: `${code} là cả khối, không phải một lớp`, need: "điều chung của cả khối thì ghi bằng memory.update; việc của một lớp thì mã lớp", keep: false },
+    );
+  }
+  if (isOneToOne(code) || code === "1-1") {
+    const there = ctx.pack.classes.oneToOneIds();
+    const who = isOneToOne(code) ? { vi: ` của ${learnerOf(code)}`, en: ` of ${learnerOf(code)}` } : { vi: "", en: "" };
+    return notDone(
+      there.length > 0
+        ? { vi: `{{Me}} chưa ở nhóm kèm 1-1 nào${who.vi} ạ. {{You}} muốn nói lớp ${there.join(", ")} ạ?`, en: `I am in no 1-1 group${who.en}. Do you mean ${there.join(", ")}?` }
+        : { vi: `{{Me}} chưa ở nhóm kèm 1-1 nào${who.vi} ạ. {{You}} thêm tài khoản Linglot vào nhóm đó giúp {{me}} nhé.`, en: `I am in no 1-1 group${who.en}. Please add the Linglot account to it.` },
+      { why: "không ở nhóm 1-1 nào mang tên này", need: "đúng tên học viên như trong tên nhóm 1-1, hoặc thêm tài khoản Linglot vào nhóm", facts: { unknownClass: code, closest: there } },
     );
   }
   const close = closestClasses(ctx, code);
@@ -123,7 +134,7 @@ export function saidLately(ctx: Ctx, r: Requester): string {
 
 /** Makes the class a colleague speaks about when nobody has set it up. In trial mode, or for anyone else, nothing changes. */
 export function hearClass(ctx: Ctx, actx: ActionCtx, classId: string): void {
-  if (actx.mode === "shadow" || ctx.pack.classes.get(classId) !== undefined || !isPossibleClass(classId) || !speaksFor(ctx, actx.requester, classId)) return;
+  if (actx.mode === "shadow" || ctx.pack.classes.get(classId) !== undefined || !ctx.pack.classes.possible(classId) || !speaksFor(ctx, actx.requester, classId)) return;
   ctx.pack.classes.ensure(classId, actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
 }
 
@@ -145,7 +156,7 @@ function kept(ctx: Ctx, actx: ActionCtx, d: Pick<ActionDef<unknown>, "id" | "des
   const own = plainOf(a)?.text;
   const words = messageOf(ctx, actx) ?? (typeof own === "string" ? own : d.describeVi?.(a, undefined as never));
   if (words === undefined) return { ...out, data };
-  const note = ctx.pack.notebook.keepSaid(actx.requester, { action: d.id, words, classId: classId !== undefined && isPossibleClass(classId) ? classId : undefined, why: typeof data.why === "string" ? data.why : undefined });
+  const note = ctx.pack.notebook.keepSaid(actx.requester, { action: d.id, words, classId: classId !== undefined && ctx.pack.classes.possible(classId) ? classId : undefined, why: typeof data.why === "string" ? data.why : undefined });
   if (!note) return { ...out, data };
   return {
     ...out,
@@ -159,15 +170,25 @@ function kept(ctx: Ctx, actx: ActionCtx, d: Pick<ActionDef<unknown>, "id" | "des
  * `everyClass`: the tool takes the word for all classes itself (`saysEveryClass`).
  */
 export function staffTool<A>(d: ActionDef<A>, o: { everyClass?: true } = {}): ActionDef<A> {
+  /** The same with the class that is meant ("minh anh 1-1" is "Minh Ánh 1-1"). */
+  const meant = (a: A, ctx: Ctx | undefined): A => {
+    const said = plainOf(a)?.classId;
+    const named = typeof said === "string" ? ctx?.pack.classes.named(said) : undefined;
+    return named === undefined || named === said ? a : { ...a, classId: named };
+  };
+  const { prepare, readBack } = d;
   return {
     ...d,
-    async run(actx, a): Promise<ActionResult> {
+    ...(prepare ? { prepare: (a, feature) => prepare(meant(a, feature as Ctx | undefined), feature) } : {}),
+    ...(readBack ? { readBack: (a, feature, asker) => readBack(meant(a, feature as Ctx | undefined), feature, asker) } : {}),
+    async run(actx, typed): Promise<ActionResult> {
       const ctx = actx.feature as Ctx | undefined;
-      if (!ctx) return d.run(actx, a);
+      if (!ctx) return d.run(actx, typed);
+      const a = meant(typed, ctx);
       const said = plainOf(a)?.classId;
       const classId = typeof said === "string" ? said : undefined;
       const all = o.everyClass === true && classId !== undefined && saysEveryClass(classId);
-      if (classId !== undefined && !all && !isPossibleClass(classId) && !ctx.pack.classes.get(classId)) {
+      if (classId !== undefined && !all && !ctx.pack.classes.possible(classId)) {
         const unknown = unknownClass(ctx, classId);
         return d.readOnly === true ? unknown : kept(ctx, actx, d as ActionDef<unknown>, a, undefined, unknown);
       }

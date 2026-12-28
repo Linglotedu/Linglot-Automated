@@ -156,7 +156,8 @@ export function tick(ctx: Ctx): void {
   const mode = modeOf(ctx);
   if (mode === "off") return;
   const now = ctx.clock.now();
-  for (const cls of ctx.pack.classes.list({ status: "active" })) {
+  // Turns are for a class of several: one learner's Workbook would never be his again.
+  for (const cls of ctx.pack.classes.list({ status: "active" }).filter((c) => c.kind === "group")) {
     try {
       classStep(ctx, cls, ctx.settings.get<HandMarkedSettings>(cls.id), now, mode);
     } catch (err) {

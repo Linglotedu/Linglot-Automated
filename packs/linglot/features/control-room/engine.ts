@@ -1,7 +1,6 @@
 import { biMessage, biText, canFinishBeforeQuiet, foldVi, same, vnDate, vnParts, type ActionCtx, type Bi, type ActionResult, type ActionView, type FeatureCtx, type GroupRecord, type Mode, type OutboxSettings, type Requester } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { normalClassId } from "../../src/class-id.js";
-import { isPossibleClass } from "../../src/domain/classes.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { ControlRoomSettings } from "./settings.js";
 
@@ -317,9 +316,11 @@ export function resolveTargets(ctx: Ctx, typed: string): Resolved {
         };
       }
       add(g);
-    } else if (isPossibleClass(classOfToken(token))) {
-      const classId = classOfToken(token);
-      const mains = ctx.directory.groupsOfClass(classId).filter((g) => g.kind === "main");
+    } else if (ctx.pack.classes.possible(ctx.pack.classes.named(classOfToken(token)))) {
+      const classId = ctx.pack.classes.named(classOfToken(token));
+      // A class of one learner has only the learner's own group.
+      const kind = ctx.pack.classes.isGroup(classId) ? "main" : "one_to_one";
+      const mains = ctx.directory.groupsOfClass(classId).filter((g) => g.kind === kind);
       if (mains.length === 0) missing.push({ vi: `nhóm chính của lớp ${classId}`, en: `the main group of class ${classId}` });
       mains.forEach(add);
     } else {

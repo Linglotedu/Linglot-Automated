@@ -84,7 +84,7 @@ async function react(t: TestBot, by: string, targetMsgId: string, emoji: string)
 
 const LINK_ASK = "Cô Lan ơi, lớp B1.9 học lúc 20:00 hôm nay mà em chưa thấy link phòng học trên nhóm chính. Cô gửi link giúp em nhé.";
 const REPORT_ASK = "Cô Lan ơi, em chưa thấy báo cáo buổi học hôm nay của lớp B1.9 trên nhóm chính. Cô gửi giúp để phụ huynh nắm được bài nhé.";
-const RECORD_ASK = "Cô Lan ơi, em chưa thấy link record trong báo cáo buổi học hôm nay của lớp B1.9. Cô bổ sung giúp để các em vắng xem lại nhé.";
+const RECORD_ASK = "Cô Lan ơi, em chưa thấy link record trong báo cáo buổi học hôm nay của lớp B1.9. Cô bổ sung giúp để học viên xem lại nhé.";
 const SEEN = "Cô Lan ơi, cô đã nhận được tin nhắn chưa ạ?";
 const AGAIN = "Cô Lan ơi, em nhắc lại việc này với ạ: gửi báo cáo buổi học ngày 22/12 lớp B1.9 lên nhóm chính. Cô làm sớm giúp em nhé.";
 

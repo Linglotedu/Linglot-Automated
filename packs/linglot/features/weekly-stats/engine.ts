@@ -154,15 +154,16 @@ export function markByPerson(ctx: Ctx, classId: string, week: string, by: string
 
 /** The words under the table in the main group: how the class did, the best students, the best notebook. Nothing critical about a child. */
 export function commentOf(ctx: Pick<Ctx, "templates" | "pack">, a: StatsArgs): Bi {
-  const group = ctx.pack.classes.get(a.classId)?.kind !== "one_to_one";
+  const group = ctx.pack.classes.isGroup(a.classId);
   const full = completeCount(a.table);
   const total = a.table.rows.length;
   const best = bestOf(a.table, a.mute).map((b) => `${b.name} (${b.what})`).join(", ");
   return ctx.templates.both("post", {
     classId: a.classId, ...spanOf(a.isoWeek),
     all: group && full === total, some: group && full > 0 && full < total, full, total,
-    hasBest: best !== "", best,
-    hasBook: a.best !== undefined, bookOf: a.best?.name ?? "", book: a.best === undefined ? "" : namesOf([a.best.kind]),
+    many: group,
+    hasBest: group && best !== "", best,
+    hasBook: group && a.best !== undefined, bookOf: a.best?.name ?? "", book: a.best === undefined ? "" : namesOf([a.best.kind]),
   });
 }
 
@@ -339,7 +340,8 @@ function keepCorrections(ctx: Ctx, a: StatsArgs, by: string | undefined): void {
  *. Only where the family switched Vinh on and the child is not ill.
  */
 function sendNotes(ctx: Ctx, a: Pick<StatsArgs, "classId" | "isoWeek" | "table">): void {
-  if (!settingsOf(ctx, a.classId).notes) return;
+  // One learner has just been shown the table, in the same chat.
+  if (!settingsOf(ctx, a.classId).notes || !ctx.pack.classes.isGroup(a.classId)) return;
   const shadow = modeOf(ctx, a.classId) === "shadow";
   const deadline = atTime(statsDay(a.isoWeek), "21:00");
   if (!shadow && ctx.clock.now().getTime() >= deadline.getTime()) return;

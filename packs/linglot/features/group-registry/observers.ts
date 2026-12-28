@@ -1,12 +1,14 @@
 import type { ChannelStatus, IncomingEvent, Observer } from "@linglot/core";
+import { isOneToOne } from "../../src/class-id.js";
 import { msgOf } from "../../src/common.js";
+import type { LinglotEvents } from "../../src/domain/events.js";
 import { onUnknownWriter } from "./groups.js";
-import { changeMembers, classifyOne, readMembers, recheckDoubtful } from "./classify.js";
+import { changeMembers, classifyOne, readMembers, recheckDoubtful, takeLearner } from "./classify.js";
 import { readUnplaced } from "./read-names.js";
 import { answerPending, modeOf, refreshMembers, storeOf, syncQuietly, type Ctx } from "./engine.js";
 
 /** The ids of the observers, for the admin page and tests. */
-export const OBSERVERS = { reclassify: "reclassify", answers: "answers", unknownWriter: "unknown-writer", teacherWriter: "teacher-writer", unknownGroup: "unknown-group", syncOnConnect: "sync-on-connect" } as const;
+export const OBSERVERS = { reclassify: "reclassify", answers: "answers", unknownWriter: "unknown-writer", teacherWriter: "teacher-writer", unknownGroup: "unknown-group", syncOnConnect: "sync-on-connect", learner: "learner" } as const;
 
 /** A reconnect within this long of the last sync does not sync again (a flapping connection must not hammer Zalo). */
 const CONNECT_SYNC_GAP_MS = 10 * 60_000;
@@ -75,11 +77,21 @@ export const registryObservers: Observer[] = [
         changeMembers(ctx, e.threadId, e.groupEvent.memberIds, type === "member_joined");
         if (!group.confirmed) classifyOne(ctx, group);
       }
-      // member_joined / member_left: roles in private groups follow who is there now
-      if (group.kind === "private") {
+      // member_joined / member_left: roles in a family's group follow who is there now
+      if (group.kind === "private" || group.kind === "one_to_one") {
         const studentName = group.subjectId ? ctx.pack.students.get(group.subjectId)?.name : undefined;
         if (studentName) await refreshMembers(ctx, group, studentName);
       }
+    },
+  },
+  {
+    // A class of one learner is on record now: its student and its groups.
+    id: OBSERVERS.learner,
+    on: "class.changed",
+    filter: (e: LinglotEvents["class.changed"]) => e.fields.includes("created") && isOneToOne(e.classId),
+    handle(c, e: LinglotEvents["class.changed"]) {
+      takeLearner(c as Ctx, e.classId, e.by);
+      return Promise.resolve();
     },
   },
   {

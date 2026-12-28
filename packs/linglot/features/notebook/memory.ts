@@ -2,7 +2,7 @@ import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type Requester } from "@linglot/core";
 import { normalClassId, zClassId } from "../../src/class-id.js";
 import { hearClass, messageOf, notDone, staffTool, together, unknownClass } from "../../src/coping.js";
-import { isPossibleClass, levelOf, LEVELS } from "../../src/domain/classes.js";
+import { levelOf, LEVELS } from "../../src/domain/classes.js";
 import { KEEP_ACTION } from "../../src/domain/notes.js";
 import { namesSpeaker, pickStaff, staffCandidates, staffMeant } from "../../src/staff-person.js";
 import { contentWords } from "../../src/words.js";
@@ -61,10 +61,10 @@ async function update(actx: ActionCtx, a: { text: string; nonce: string }): Prom
   // What a fact is made of may stand a message or two before the one that asks to remember it.
   const talk = ctx.pack.archive.recent(r.threadId, 20, new Date(now.getTime() - 2 * 3_600_000)).map((m) => m.text ?? "").join("\n");
   const words = wordsOf(saidOnly(a.text, told.told, talk), told.missed);
-  const said = normalClassId(told.scope);
+  const said = ctx.pack.classes.named(normalClassId(told.scope));
   const level = LEVELS.find((l) => l === said);
   const classId = level === undefined && levelOf(said) !== undefined ? said : undefined;
-  if (classId !== undefined && !isPossibleClass(classId)) return unknownClass(ctx, classId);
+  if (classId !== undefined && !ctx.pack.classes.possible(classId)) return unknownClass(ctx, classId);
   if (classId !== undefined) hearClass(ctx, actx, classId);
 
   const facet = FACET[told.kind];
@@ -126,7 +126,7 @@ async function update(actx: ActionCtx, a: { text: string; nonce: string }): Prom
 async function changeSettings(
   ctx: Ctx, r: Requester, a: { text: string; nonce: string }, told: Told, words: string, classId: string | undefined, level: string | undefined, sort: (matter: string) => Promise<Told>,
 ): Promise<ActionResult> {
-  const named = classId !== undefined ? [classId] : level !== undefined ? ctx.pack.classes.list({ status: "active" }).filter((c) => levelOf(c.id) === level).map((c) => c.id) : classesIn(words);
+  const named = classId !== undefined ? [classId] : level !== undefined ? ctx.pack.classes.list({ status: "active" }).filter((c) => c.level === level).map((c) => c.id) : classesIn(words);
   if (level !== undefined || named.length > 1) {
     return notDone({ vi: `Cái này {{me}} đổi được cho từng lớp hoặc cho mọi lớp. {{You}} muốn đổi ở những lớp nào ạ${named.length > 0 ? `: ${named.join(", ")}` : ""}?`, en: `I can change this for one class or for every class. Which classes do you mean${named.length > 0 ? `: ${named.join(", ")}` : ""}?` }, { why: "cài đặt này đổi từng lớp một, chưa đổi lớp nào", need: "gọi lại công cụ này một lần cho mỗi lớp họ muốn", facts: { classes: named }, keep: false });
   }

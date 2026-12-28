@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { foldVi, type Bi, type Clock, type Db } from "@linglot/core";
+import { levelIn } from "./classes.js";
 import type { LinglotEmit } from "./events.js";
 import type { Graded } from "./scoring.js";
 
@@ -72,9 +73,6 @@ function toFlag(r: FlagRow): Flag {
   return f;
 }
 
-/** The level of a class code ("B2.2" → "B2"), for `open({ level })`. */
-const levelOfClass = (classId: string): string => (/^IE\d+$/u.test(classId) ? "IELTS" : (/^([ABC][12])\./u.exec(classId)?.[1] ?? ""));
-
 /**
  * Risk flags (pack table `p_linglot_flags`): one open flag per student, type and shadow at a time. A flag is raised by
  * the rules below (code, never a model), told to the GV and BQL by the risk-flags feature, and closed by a person or after
@@ -118,7 +116,7 @@ export class FlagStore {
     const rows = this.db.prepare("SELECT * FROM p_linglot_flags WHERE closed_at IS NULL AND shadow = ? ORDER BY raised_at, rowid").all(o.shadow === true ? 1 : 0) as FlagRow[];
     return rows
       .map(toFlag)
-      .filter((f) => (o.classId === undefined || f.classId === o.classId) && (o.studentId === undefined || f.studentId === o.studentId) && (o.level === undefined || levelOfClass(f.classId) === o.level));
+      .filter((f) => (o.classId === undefined || f.classId === o.classId) && (o.studentId === undefined || f.studentId === o.studentId) && (o.level === undefined || levelIn(this.db, f.classId) === o.level));
   }
 
   /** The student's open flag of a type, if any. */

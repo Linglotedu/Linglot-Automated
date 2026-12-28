@@ -89,7 +89,7 @@ export async function refreshChangedMembers(ctx: Ctx, limit = MEMBER_REFRESHES_P
   let done = 0;
   for (const group of ctx.directory.activeGroups()) {
     if (done >= limit) break;
-    if (group.kind !== "private" || !group.classId) continue;
+    if ((group.kind !== "private" && group.kind !== "one_to_one") || !group.classId) continue;
     const key = `members:${group.zaloId}`;
     if (store.getState(key) === String(group.memberCount)) continue;
     const studentName = (group.subjectId ? ctx.pack.students.get(group.subjectId)?.name : undefined) ?? recognizeGroup(group.name, settingsOf(ctx).names).studentName;

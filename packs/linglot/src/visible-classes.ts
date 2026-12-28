@@ -1,5 +1,4 @@
 import type { FeatureCtx, Requester } from "@linglot/core";
-import { isPossibleClass } from "./domain/classes.js";
 import type { LinglotServices } from "./services.js";
 
 /** Roles that see every class (the management, the admins, chuyên môn). */
@@ -22,7 +21,7 @@ export function visibleClasses(ctx: FeatureCtx<LinglotServices>, r: Requester): 
   if (seesAllClasses(ctx, r)) return all.map((c) => c.id);
   if (r.kind !== "person") return [];
   const mine = all.filter((c) => c.gvId === r.zaloId || c.ta === r.zaloId || ctx.directory.hasRole(r.zaloId, "gv", c.id) || ctx.directory.hasRole(r.zaloId, "ta", c.id) || ctx.pack.people.inTeacherGroup(r.zaloId, c.id)).map((c) => c.id);
-  const granted = ctx.directory.rolesOf(r.zaloId).flatMap((x) => ((x.role === "gv" || x.role === "ta") && x.classId !== undefined && isPossibleClass(x.classId) && !ctx.pack.classes.get(x.classId) ? [x.classId] : []));
+  const granted = ctx.directory.rolesOf(r.zaloId).flatMap((x) => ((x.role === "gv" || x.role === "ta") && x.classId !== undefined && ctx.pack.classes.possible(x.classId) && !ctx.pack.classes.get(x.classId) ? [x.classId] : []));
   return [...new Set([...mine, ...granted])];
 }
 

@@ -1,4 +1,5 @@
 import type { Db } from "@linglot/core";
+import { CLASS_ID_PATTERN, isOneToOne } from "../class-id.js";
 
 /**
  * A TAK12 or shadowing result screenshot scores-capture could not read (blurred, the download or the AI failed, the bot
@@ -20,15 +21,14 @@ export type FamiliesWaiting = { classId: string; waiting: number; openCases: num
 export type SkippedStep = { feature: string; step: string; classId?: string; key: string; dueAt: Date };
 
 const STEP_TABLE = /^f_([a-z0-9_]+)_steps$/;
-const CLASS_KEY = /^(?:[ABC][12]\.\d+|IE\d+)$/;
 /** A session id, `<classId>-<date>-<hhmm>`: the key of the steps that belong to one lesson. */
-const SESSION_KEY = /^((?:[ABC][12]\.\d+|IE\d+))-\d{4}-\d{2}-\d{2}-\d{4}$/;
+const SESSION_KEY = /^(.+)-\d{4}-\d{2}-\d{2}-\d{4}$/;
 
 /** The class a step key names: its second part is a class id (`deadline:B1.7:2026-W51`) or a session id (`link-nudge:B2.2-2026-12-20-2000`). */
 function classOfKey(second: string | undefined): string | undefined {
   if (second === undefined) return undefined;
-  if (CLASS_KEY.test(second)) return second;
-  return SESSION_KEY.exec(second)?.[1];
+  const id = SESSION_KEY.exec(second)?.[1] ?? second;
+  return CLASS_ID_PATTERN.test(id) || isOneToOne(id) ? id : undefined;
 }
 
 /**

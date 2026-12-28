@@ -1,1 +1,1 @@
-{ "classId": "B1.9", "from": "14/12", "to": "20/12", "all": false, "some": true, "full": 9, "total": 12, "hasBest": true, "best": "Lê An (Workbook 9,5; TAK12 Rất tốt)", "hasBook": true, "bookOf": "Phạm Minh Hiền", "book": { "vi": "vở ghi", "en": "notebook" } }
+{ "classId": "B1.9", "from": "14/12", "to": "20/12", "all": false, "some": true, "many": true, "full": 9, "total": 12, "hasBest": true, "best": "Lê An (Workbook 9,5; TAK12 Rất tốt)", "hasBook": true, "bookOf": "Phạm Minh Hiền", "book": { "vi": "vở ghi", "en": "notebook" } }

@@ -1,6 +1,6 @@
 import { biMessage, biText, foldVi, vnDate, type ActionCtx, type ActionResult, type Bi, type FeatureCtx, type Mode, type Requester, type VnWeekday } from "@linglot/core";
 import { z } from "zod";
-import { EVERY_CLASS } from "../../src/class-id.js";
+import { EVERY_CLASS, normalClassId } from "../../src/class-id.js";
 import { byOf } from "../../src/common.js";
 import { addDays, assertDate, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import { decides, notDone, saidBy, unknownClass } from "../../src/coping.js";
@@ -299,9 +299,9 @@ const aiRequestSchema = z.object({
 type AiRequest = z.infer<typeof aiRequestSchema>;
 
 /** The AI's answer as a request, or undefined when it misses something the action needs. */
-function requestFromAi(a: AiRequest, today: string, defaultDurationMin: number): Request | undefined {
-  const classId = a.classId?.toUpperCase().replace(/\s+/g, "");
-  if (classId === undefined || !isPossibleClass(classId)) return undefined;
+function requestFromAi(ctx: Ctx, a: AiRequest, today: string, defaultDurationMin: number): Request | undefined {
+  const classId = a.classId === undefined ? undefined : ctx.pack.classes.named(normalClassId(a.classId));
+  if (classId === undefined || !ctx.pack.classes.possible(classId)) return undefined;
   switch (a.action) {
     case "setSlots":
       return a.slots && a.slots.length > 0
@@ -352,7 +352,7 @@ export function prepare(ctx: Ctx, req: Request): Prepared {
   const today = todayOf(ctx);
   const c = ctx.pack.classes.get(req.classId);
   const every = req.classId === EVERY_CLASS;
-  if (!c && !every && !isPossibleClass(req.classId)) return { ok: false, result: unknownClass(ctx, req.classId) };
+  if (!every && !ctx.pack.classes.possible(req.classId)) return { ok: false, result: unknownClass(ctx, req.classId) };
   switch (req.op) {
     case "slots": {
       if (req.fromDate < today) return { ok: false, result: pastDay(req.fromDate) };
@@ -666,7 +666,7 @@ export async function readWithAi(ctx: Ctx, text: string, op: Op): Promise<{ ok: 
     ctx.log.warn({ err: err instanceof Error ? err.message : String(err) }, "timetable request not read by the AI");
     return { ok: false, result: askFor(op) };
   }
-  const req = requestFromAi(answer, today, s.defaultDurationMin);
+  const req = requestFromAi(ctx, answer, today, s.defaultDurationMin);
   return req ? { ok: true, req } : { ok: false, result: askFor(op) };
 }
 

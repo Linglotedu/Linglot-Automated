@@ -1,5 +1,5 @@
 import { foldVi, type Clock, type Db } from "@linglot/core";
-import { levelOf } from "./classes.js";
+import { levelIn } from "./classes.js";
 import type { LinglotEmit } from "./events.js";
 
 /** Who a note may answer: families (and staff), or staff only (fees, refunds, staff matters, complaints). */
@@ -83,7 +83,7 @@ export class NoteStore {
     if (n.expiresAt !== undefined && n.expiresAt.getTime() <= now.getTime()) throw new RangeError("The note's end date is already past");
     const audience = audienceFor(text, n.audience);
     const classId = n.scope.classId ?? null;
-    const level = classId !== null ? (levelOf(classId) ?? n.scope.level ?? null) : (n.scope.level ?? null);
+    const level = classId !== null ? (levelIn(this.db, classId) ?? n.scope.level ?? null) : (n.scope.level ?? null);
     const id = this.db.transaction((): number => {
       const added = this.db
         .prepare('INSERT INTO p_linglot_notes (text, class_id, level, audience, expires_at, "by", created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -111,7 +111,7 @@ export class NoteStore {
    * class's own; a family is answered only from `family` notes, staff from both. Expired and forgotten notes never.
    */
   inScope(o: { classId: string; audience: NoteAudience; at?: Date }): Note[] {
-    const level = levelOf(o.classId);
+    const level = levelIn(this.db, o.classId);
     return this.active(o.at).filter((n) => {
       if (o.audience === "family" && n.audience !== "family") return false;
       if (n.scope.classId !== undefined) return n.scope.classId === o.classId;

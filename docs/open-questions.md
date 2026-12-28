@@ -23,7 +23,7 @@ the dashboard or into Tri's private notes.
 | Marking: do spelling, capital letters and full stops count? | Spelling only |
 | When is a student a worry? | 3 of the last 4 lessons missed, 2 of the last 4 weeks with work missing, or marks falling 3 weeks running ([risk-flags](features/risk-flags.md)) |
 | A teacher who misses the weekly hand-marked student: also a lapse? | Only a reminder |
-| 1-1 classes, and other subjects? | English group classes only |
+| Other subjects than English? | English only |
 
 ## Decisions for Tri
 

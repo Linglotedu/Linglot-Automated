@@ -5,7 +5,7 @@ import { lacksText, pictureOf, pictureText, type Guess } from "../../src/class-p
 import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
-import { notDone, staffTool } from "../../src/coping.js";
+import { notDone, staffTool, unknownClass } from "../../src/coping.js";
 import { FEATURE_ID, getState, setState, type Ctx } from "./engine.js";
 
 /*
@@ -18,7 +18,7 @@ const PERMISSION = ["role:bql", "role:admin"] as const;
 
 const startArgs = z.object({
   /** Said before he asks for a yes: a yes to a class he cannot work in is worth nothing. */
-  classes: z.array(zSaidClass.refine(isPossibleClass, { error: (i) => `lớp “${String(i.input)}” chưa làm được: mới làm được lớp nhóm có mã như B1.7, lớp kèm 1-1 thì chưa. Nói thẳng như vậy, đừng hỏi có bắt đầu không` })).max(40).optional(),
+  classes: z.array(zSaidClass.refine(isPossibleClass, { error: (i) => `không có lớp “${String(i.input)}”: lớp nhóm ghi mã như B1.7, lớp kèm 1-1 ghi tên học viên như “Minh Anh 1-1”. Nói thẳng như vậy, đừng hỏi có bắt đầu không` })).max(40).optional(),
   nonce,
 });
 type StartArgs = z.infer<typeof startArgs>;
@@ -26,12 +26,15 @@ type StartArgs = z.infer<typeof startArgs>;
 const titles = (list: { title: Bi }[]): Bi => ({ vi: list.map((f) => f.title.vi).join(", "), en: list.map((f) => f.title.en).join(", ") });
 const onlyFor = (classes: string[]): Bi => (classes.length === 0 ? { vi: "tất cả các lớp", en: "every class" } : { vi: `riêng lớp ${classes.join(", ")}`, en: `${classes.join(", ")} only` });
 
-/** What he does by himself, in people's words: a list of twenty feature names is read by nobody. */
-const WORK: { features: string[]; vi: string; en: string }[] = [
+/** The classes a person named, each as the one that is meant ("minh anh" is "Minh Ánh 1-1"). */
+const classesOf = (ctx: Ctx, a: StartArgs): string[] => [...new Set((a.classes ?? []).map((c) => ctx.pack.classes.named(c)))];
+
+/** What he does by himself, in people's words: a list of twenty feature names is read by nobody. `one`: the same for classes of one learner. */
+const WORK: { features: string[]; vi: string; en: string; one?: Bi }[] = [
   { features: ["reminders", "late-students", "teacher-watch", "weekly-plan"], vi: "nhắc lịch học, link Zoom và báo cáo", en: "lesson, Zoom link and report reminders" },
   { features: ["submissions", "nudges", "scores-capture", "results-import"], vi: "nhận và nhắc bài tập", en: "taking in and chasing homework" },
   { features: ["grading", "answer-keys", "hand-marked"], vi: "chấm bài (thầy cô xem trước khi trả)", en: "marking (teachers look before it goes back)" },
-  { features: ["friday-progress", "weekly-stats"], vi: "bảng thống kê thứ 6 và thứ 2", en: "the Friday and Monday tables" },
+  { features: ["friday-progress", "weekly-stats"], vi: "bảng thống kê thứ 6 và thứ 2", en: "the Friday and Monday tables", one: { vi: "bảng thống kê thứ 2", en: "the Monday table" } },
   { features: ["risk-flags", "make-up", "test-cycles"], vi: "theo dõi bạn vắng, kèm bù, lịch thi và học phí", en: "absences, make-up lessons, exams and fees" },
   { features: ["family-qa", "handoff"], vi: "chuyển lời gia đình cho thầy cô", en: "passing on what families write to the teachers" },
 ];
@@ -47,17 +50,22 @@ function joining(ctx: Ctx, classes: string[]): string[] {
   return left.length > 0 ? left : classes;
 }
 
-/** What a start will do, as the question it is asked back with. */
-function startQuestion(ctx: Ctx, classes: string[]): Bi {
+/** Only classes of one learner: they have no main group, and their table comes on Monday only. */
+const allOne = (ctx: Ctx, classes: string[]): boolean => classes.length > 0 && !classes.some((c) => ctx.pack.classes.isGroup(c));
+
+/** What a start will do, as the question it is asked back with; none for a class that is not there: the tool says so. */
+function startQuestion(ctx: Ctx, classes: string[]): Bi | undefined {
+  if (!classes.every((c) => ctx.pack.classes.possible(c))) return undefined;
   const p = ctx.pack.start.preview(classes);
   const on = new Set(p.running.map((f) => f.feature));
-  const work = WORK.filter((w) => w.features.some((f) => on.has(f)));
+  const one = allOne(ctx, p.classes);
+  const work = WORK.filter((w) => w.features.some((f) => on.has(f))).map((w) => (one ? (w.one ?? w) : w));
   const what = { vi: work.map((w) => w.vi).join("; "), en: work.map((w) => w.en).join("; ") };
   const who = onlyFor(p.classes);
   const off = titles(p.state.off);
   const held = titles(p.state.drafting.filter((f) => !on.has(f.feature)));
   // What he read of each of these by himself, and what nothing told him.
-  const pictures = joining(ctx, classes).filter(isPossibleClass).map((c) => pictureOf(ctx, c));
+  const pictures = joining(ctx, classes).map((c) => pictureOf(ctx, c));
   // The yes to the start is a yes to what he takes these groups for, so they count.
   const guesses = pictures.flatMap((x) => x.groups.guesses);
   setState(ctx, SHOWN, JSON.stringify(guesses));
@@ -67,7 +75,7 @@ function startQuestion(ctx: Ctx, classes: string[]): Bi {
   const nobody = main + teachers + families === 0;
   const where = nobody
     ? { vi: "Nhưng {{me}} chưa nhận ra nhóm Zalo nào ở đó nên chưa nhắn được ai; nhận ra nhóm nào thì {{me}} nhắn nhóm đó.", en: "But I recognise no Zalo group there yet, so I can write to nobody; I write in each group as soon as I recognise it." }
-    : { vi: `Từ lúc đó {{me}} tự nhắn trong ${main} nhóm chính, ${teachers} nhóm giáo viên và ${families} nhóm riêng.`, en: `From then on I write by myself in ${main} main group(s), ${teachers} teacher group(s) and ${families} private group(s).` };
+    : { vi: `Từ lúc đó {{me}} tự nhắn trong ${one ? "" : `${main} nhóm chính, `}${teachers} nhóm giáo viên và ${families} nhóm riêng.`, en: `From then on I write by myself in ${one ? "" : `${main} main group(s), `}${teachers} teacher group(s) and ${families} private group(s).` };
   const known = pictures.map((x) => pictureText(x, true)).filter((x) => x.vi !== "");
   const seen: Bi = known.length === 0 ? { vi: "", en: "" } : { vi: `${known.map((x) => x.vi).join(" ")} `, en: `${known.map((x) => x.en).join(" ")} ` };
   const unsure = pictures.some((x) => x.groups.unsure.length > 0);
@@ -82,7 +90,7 @@ function startQuestion(ctx: Ctx, classes: string[]): Bi {
 }
 
 async function readClasses(ctx: Ctx, classes: string[]): Promise<void> {
-  for (const classId of classes.filter(isPossibleClass)) await ctx.pack.run({ action: "class.read", args: { classId, groups: true }, requester: { kind: "scheduler" }, reason: "about to start with the class" });
+  for (const classId of classes.filter((c) => ctx.pack.classes.possible(c))) await ctx.pack.run({ action: "class.read", args: { classId, groups: true }, requester: { kind: "scheduler" }, reason: "about to start with the class" });
 }
 
 export const startAction = staffTool(defineAction<StartArgs>({
@@ -98,14 +106,14 @@ export const startAction = staffTool(defineAction<StartArgs>({
   permission: [...PERMISSION],
   requiresApproval: { role: "bql" },
   // He looks before he asks: the groups, the file and the teachers of the classes named, as they are now.
-  prepare: (a, feature) => readClasses(feature as Ctx, a.classes ?? []),
-  readBack: (a, feature) => startQuestion(feature as Ctx, a.classes ?? []),
+  prepare: (a, feature) => readClasses(feature as Ctx, classesOf(feature as Ctx, a)),
+  readBack: (a, feature) => startQuestion(feature as Ctx, classesOf(feature as Ctx, a)),
   idempotencyKey: (a) => a.nonce,
   async run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
-    const classes = a.classes ?? [];
-    const unknown = classes.filter((c) => !isPossibleClass(c));
-    if (unknown.length > 0) return notDone({ vi: `Trung tâm không có lớp ${unknown.join(", ")} ạ. {{Me}} chưa bắt đầu gì.`, en: `There is no class ${unknown.join(", ")}. I have not started anything.` }, { why: "không có lớp này", need: "mã lớp đúng" });
+    const classes = classesOf(ctx, a);
+    const unknown = classes.find((c) => !ctx.pack.classes.possible(c));
+    if (unknown !== undefined) return unknownClass(ctx, unknown);
     if (actx.mode === "shadow") return notDone({ vi: "Phòng điều khiển đang ở mức nháp nên {{me}} chưa bắt đầu được ạ. Trên Bảng điều khiển, mục Tính năng, có nút “Bắt đầu”.", en: "The control room itself only drafts, so I cannot start from here. The dashboard has a “Start” button under Features." }, { why: "phòng điều khiển đang ở mức nháp", need: "nút Bắt đầu trên Bảng điều khiển" });
     // Read once more before anything goes out: the groups, the students and the plan as they are now.
     for (const classId of classes) await ctx.pack.run({ action: "class.read", args: { classId }, requester: actx.requester, reason: "starting with the class" });
@@ -124,8 +132,8 @@ export const startAction = staffTool(defineAction<StartArgs>({
     const lacks = joined.map((c) => lacksText(pictureOf(ctx, c), true)).filter((x) => x.vi !== "");
     return {
       ...biMessage({
-        vi: `Dạ {{me}} bắt đầu rồi ạ, cho ${who.vi}${none ? "; {{me}} chưa nhận ra nhóm Zalo nào ở đó nên chưa nhắn ai" : `: ${reach.main} nhóm chính, ${reach.teachers} nhóm giáo viên, ${reach.families} nhóm riêng`}.${lacks.map((x) => ` ${x.vi}`).join("")} Cần dừng thì {{you}} nhắn “Vinh tạm nghỉ”, {{me}} quay về soạn nháp.`,
-        en: `Started, for ${who.en}${none ? "; I recognise no Zalo group there yet, so I write to nobody so far" : `: ${reach.main} main group(s), ${reach.teachers} teacher group(s), ${reach.families} private group(s)`}.${lacks.map((x) => ` ${x.en}`).join("")} To stop, say “Vinh pause” and I go back to drafting.`,
+        vi: `Dạ {{me}} bắt đầu rồi ạ, cho ${who.vi}${none ? "; {{me}} chưa nhận ra nhóm Zalo nào ở đó nên chưa nhắn ai" : `: ${allOne(ctx, s.classes) ? "" : `${reach.main} nhóm chính, `}${reach.teachers} nhóm giáo viên, ${reach.families} nhóm riêng`}.${lacks.map((x) => ` ${x.vi}`).join("")} Cần dừng thì {{you}} nhắn “Vinh tạm nghỉ”, {{me}} quay về soạn nháp.`,
+        en: `Started, for ${who.en}${none ? "; I recognise no Zalo group there yet, so I write to nobody so far" : `: ${allOne(ctx, s.classes) ? "" : `${reach.main} main group(s), `}${reach.teachers} teacher group(s), ${reach.families} private group(s)`}.${lacks.map((x) => ` ${x.en}`).join("")} To stop, say “Vinh pause” and I go back to drafting.`,
       }),
       data: { started: true, classes: s.classes, ...reach },
     };
@@ -151,7 +159,7 @@ export const pauseAction = staffTool(defineAction({
     const ctx = needCtx(actx);
     const s = ctx.pack.start.state();
     if (s.running.length === 0) return Promise.resolve(biMessage({ vi: "{{Me}} đang chỉ soạn nháp rồi ạ, chưa tự nhắn gì.", en: "I am only drafting already; I send nothing by myself." }));
-    const named = a.classes ?? [];
+    const named = classesOf(ctx, a);
     const classes = named.filter((c) => s.classes.length === 0 || s.classes.includes(c));
     if (named.length > 0 && classes.length === 0) return Promise.resolve(biMessage({ vi: `{{Me}} chưa bắt đầu ở lớp ${named.join(", ")}, ở đó {{me}} vốn chỉ soạn nháp ạ.`, en: `I have not started in ${named.join(", ")}; there I only draft.` }));
     const { state, withdrawn } = ctx.pack.start.pause(actx.requester, classes);

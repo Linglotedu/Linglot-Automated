@@ -432,7 +432,7 @@ describe("marked pages nobody passed on", () => {
     expect(textsTo(t, TEACHERS)).toHaveLength(2);
     await until(w, 22, 12, 40);
     const [reminder] = sentTo(t, TEACHERS).slice(2);
-    expect(reminder?.text).toContain(`lớp ${CLASS} còn bài đã chấm mà em chưa thấy chuyển cho các em: Đỗ Đức Minh.`);
+    expect(reminder?.text).toContain(`lớp ${CLASS} còn bài đã chấm mà em chưa thấy chuyển cho Đỗ Đức Minh.`);
     expect(reminder?.text).not.toContain("Lê An");
     expect(reminder?.mentionIds).toEqual([GV]);
     expect(w.ctx.pack.teacherTasks.openTasks(CLASS).map((x) => x.text.vi)).toEqual([`chuyển bài Workbook đã chấm cho Đỗ Đức Minh lớp ${CLASS}`]);
@@ -544,7 +544,7 @@ describe("“tự chấm đi” under his own post", () => {
     expect(pictures(m, TEACHERS)).toHaveLength(3);
     expect(pictures(m, MINH.group)).toHaveLength(1);
     await until(m, 22, 13, 10);
-    expect(textsTo(t, TEACHERS).at(-1)).toContain("còn bài đã chấm mà em chưa thấy chuyển cho các em: Đỗ Đức Minh.");
+    expect(textsTo(t, TEACHERS).at(-1)).toContain("còn bài đã chấm mà em chưa thấy chuyển cho Đỗ Đức Minh.");
   }, 90_000);
 
   it("given and taken back twice, days apart: the first time says nothing of the second", async () => {

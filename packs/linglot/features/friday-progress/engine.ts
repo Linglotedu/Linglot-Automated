@@ -119,7 +119,8 @@ export async function tick(ctx: Ctx): Promise<void> {
   const mode = modeOf(ctx);
   if (mode === "off") return;
   const now = ctx.clock.now();
-  for (const cls of ctx.pack.classes.list({ status: "active" })) {
+  // One learner needs no table on Friday: what is missing is in the reminders.
+  for (const cls of ctx.pack.classes.list({ status: "active" }).filter((c) => c.kind === "group")) {
     try {
       await tableStep(ctx, cls, ctx.settings.get<FridayProgressSettings>(cls.id), now, mode);
     } catch (err) {

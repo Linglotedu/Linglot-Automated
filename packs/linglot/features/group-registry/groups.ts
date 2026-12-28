@@ -1,4 +1,5 @@
 import { compactVi, foldVi, type Bi, type GroupRecord, type IncomingEvent } from "@linglot/core";
+import { isOneToOne } from "../../src/class-id.js";
 import { DEFAULT_THRESHOLDS, matchStudent } from "../../src/matching.js";
 import { inferMemberRole, looksLikeStaffName, staffNameOf } from "../../src/member-roles.js";
 import { recognizeGroup, type Recognition } from "../../src/recognition.js";
@@ -30,7 +31,7 @@ function candidates(ctx: Ctx, classId: string): Candidate[] {
   return ctx.directory
     .activeGroups()
     .map((group) => ({ group, rec: recognizeGroup(group.name, names) }))
-    .filter((x) => (x.group.classId === classId && x.group.kind !== "unknown") || x.rec.classId === classId);
+    .filter((x) => (x.group.classId === classId && x.group.kind !== "unknown") || ctx.pack.classes.ofGroup(x.rec) === classId);
 }
 
 /**
@@ -77,13 +78,13 @@ function confirmOne(ctx: Ctx, c: Candidate, classId: string, by: string, out: Ad
     (kind === "main" ? out.main : out.teachers).push(group.name);
     return;
   }
-  if (kind !== "private") return;
+  if (kind !== "private" && kind !== "one_to_one") return;
   let g = group;
   if (g.confirmed && g.kind === "unknown") {
     // Taken out by a person before and asked for again: its name is read afresh.
-    const hit = matchStudent(rec.studentName ?? g.name, ctx.pack.students.list(classId));
+    const hit = matchStudent(rec.studentName ?? rec.learnerName ?? g.name, ctx.pack.students.list(classId));
     const sure = hit.id !== undefined && hit.score >= DEFAULT_THRESHOLDS.apply;
-    ctx.directory.classifyGroup(g.zaloId, { kind: "private", classId, ...(sure ? { subjectId: hit.id as string } : {}), confidence: 1, evidence: person(by, at, "thêm lại nhóm") });
+    ctx.directory.classifyGroup(g.zaloId, { kind, classId, ...(sure ? { subjectId: hit.id as string } : {}), confidence: 1, evidence: person(by, at, "thêm lại nhóm") });
     ctx.directory.setVoice(g.zaloId, true, by);
   } else if (!g.confirmed) classifyOne(ctx, g);
   g = ctx.directory.group(g.zaloId) as GroupRecord;
@@ -91,7 +92,7 @@ function confirmOne(ctx: Ctx, c: Candidate, classId: string, by: string, out: Ad
   if (student) {
     if (!byPerson(g)) ctx.directory.confirmGroup(g.zaloId, by);
     storeOf(ctx).close(g.zaloId, "confirmed", at, by);
-    ctx.pack.groupClassified({ groupId: g.zaloId, kind: "private", classId });
+    ctx.pack.groupClassified({ groupId: g.zaloId, kind, classId });
     out.families.push(student.name);
     return;
   }
@@ -183,7 +184,8 @@ export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }
         en: `Done: “${only.name}” is the centre-wide staff group. I only read the absence and lateness lines in it and write nothing there by myself.`,
       };
     }
-    classId = rec.classId ?? only.classId;
+    classId = ctx.pack.classes.ofGroup(rec) ?? only.classId;
+    if (classId !== undefined && isOneToOne(classId)) ctx.pack.classes.ensure(classId, by); // named by a person: the class is there from now on
     if (classId === undefined && (rec.learnerName !== undefined || only.kind === "one_to_one")) {
       const kind = rec.kind === "teachers" ? "teachers" : "one_to_one";
       settleAs(ctx, only.zaloId, { kind, ...(only.kind === kind && only.subjectId ? { subjectId: only.subjectId } : {}) }, `xác nhận nhóm 1-1, theo ${by}`, by);
@@ -206,7 +208,7 @@ export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }
       if (same.length > 1 && settled.length !== 1) out.twice.push({ vi: kind === "main" ? "nhóm chính" : "nhóm giáo viên", en: kind === "main" ? "main groups" : "teacher groups", names: same.map((x) => x.group.name) });
       else for (const x of settled.length === 1 ? settled : same) confirmOne(ctx, x, classId, by, out);
     }
-    for (const x of found.filter((y) => kindOf(y) === "private")) confirmOne(ctx, x, classId, by, out);
+    for (const x of found.filter((y) => kindOf(y) === "private" || kindOf(y) === "one_to_one")) confirmOne(ctx, x, classId, by, out);
   }
   if (classId === undefined) return undone({ vi: "Nhóm nào, hay các nhóm của lớp nào ạ?", en: "Which group, or the groups of which class?" }, "chưa rõ nhóm nào", "tên nhóm hoặc lớp");
 
@@ -266,13 +268,16 @@ export function setGroup(ctx: Ctx, o: { name: string; kind: "main" | "teachers" 
     return undone({ vi: `Nhóm “${g.name}” là nhóm chung của trung tâm nên {{me}} không gắn vào lớp được ạ.`, en: `“${g.name}” is a centre-wide group, so it cannot belong to one class.` }, "đây là nhóm chung của trung tâm");
   }
   let student: StudentRecord | undefined;
-  if (o.kind === "private") {
+  // A class of one learner has the learner's own chat, whichever of the two it is called.
+  const kind = o.kind !== "teachers" && !ctx.pack.classes.isGroup(o.classId) ? "one_to_one" : o.kind;
+  if (kind === "one_to_one") student = ctx.pack.students.list(o.classId)[0];
+  else if (o.kind === "private") {
     if (o.student === undefined) return undone({ vi: `Nhóm “${g.name}” là của bạn nào lớp ${o.classId} ạ?`, en: `Whose group is “${g.name}” in ${o.classId}?` }, "chưa rõ của bạn nào", "tên học viên");
     const r = studentAmong(ctx, ctx.pack.students.list(o.classId), o.student);
     if (!r.ok) return undone({ vi: `“${o.student}” là bạn nào trong lớp ${o.classId} ạ? {{Me}} chưa thấy tên này trong danh sách lớp.`, en: `Who is “${o.student}” in ${o.classId}? I do not see the name on the class list.` }, "tên này chưa khớp danh sách lớp", "họ tên đầy đủ, hoặc danh sách lớp");
     student = r.student;
   }
-  settleAs(ctx, g.zaloId, { kind: o.kind, classId: o.classId, ...(student ? { subjectId: student.id } : {}) }, `gắn nhóm, theo ${by}`, by);
+  settleAs(ctx, g.zaloId, { kind, classId: o.classId, ...(student ? { subjectId: student.id } : {}) }, `gắn nhóm, theo ${by}`, by);
   settleTwins(ctx, g.zaloId, by);
   if (student) return { vi: `Dạ {{me}} ghi nhận “${g.name}” là nhóm riêng của ${student.name} lớp ${o.classId} ạ.`, en: `Noted: “${g.name}” is the private group of ${student.name} in ${o.classId}.` };
   return { vi: `Dạ {{me}} ghi nhận “${g.name}” là ${o.kind === "main" ? "nhóm chính" : "nhóm giáo viên"} lớp ${o.classId} ạ.`, en: `Noted: “${g.name}” is the ${o.kind === "main" ? "main" : "teacher"} group of ${o.classId}.` };
@@ -350,7 +355,7 @@ export function familyVoice(ctx: Ctx, o: { classId: string; students?: string[];
  */
 export function onUnknownWriter(ctx: Ctx, e: IncomingEvent): void {
   const g = ctx.directory.group(e.threadId);
-  if (g?.kind !== "private" || !g.confirmed || g.classId === undefined || g.subjectId === undefined || !ctx.directory.voiceOn(g.zaloId)) return;
+  if ((g?.kind !== "private" && g?.kind !== "one_to_one") || !g.confirmed || g.classId === undefined || g.subjectId === undefined || !ctx.directory.voiceOn(g.zaloId)) return;
   if (e.fromSelf || ctx.directory.rolesOf(e.senderId).length > 0 || ctx.pack.people.isStaffOf(e.senderId, g.classId)) return;
   const known = ctx.directory.memberRole(g.zaloId, e.senderId);
   if (known !== null && (known.role === "hs" || known.role === "ph")) return;

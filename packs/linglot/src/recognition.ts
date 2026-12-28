@@ -1,5 +1,5 @@
 import { compactVi, foldVi, namedForTeachers, normalizeVi, type GroupKind } from "@linglot/core";
-import { CLASS_ID_PATTERN } from "./class-id.js";
+import { CLASS_ID_PATTERN, learnerIn, ONE_TO_ONE } from "./class-id.js";
 
 /** The group names the rules look for. A class, private or staff group whose name is plain counts as confirmed (group-registry): the control and test groups are pinned by id (M5). */
 export type RecognitionConfig = { control: string[]; test: string[]; staff: string[] };
@@ -18,7 +18,6 @@ export type Recognition = {
 
 /** Where the name starts with a class code: "b1.10", "ie9". Not followed by a letter or digit ("b1.10" is not "b1.1"). */
 const CLASS_PREFIX = new RegExp(String.raw`^(${CLASS_ID_PATTERN.source.slice(1, -1)})(?![\p{L}\p{N}])`, "iu");
-const ONE_TO_ONE = /(?:^|[^\d])1\s*-\s*1(?:[^\d]|$)/u;
 const SEPARATORS = /^[\s.\-–—_:,;|]+/u;
 
 /**
@@ -36,16 +35,6 @@ export function plainName(name: string): boolean {
   const f = foldVi(name).replace(/\([^)]*\)/gu, " ").trim();
   const words = f.split(/\s+/u);
   return words.length <= 6 && /^[\p{L}\s]+$/u.test(f) && f.replace(/\s/gu, "").length >= 2 && !NOT_A_NAME.test(f);
-}
-
-/** The child's name in a 1-1 group's name ("IELTS - BẢO CHÂU 1-1"): what is left without the class, "1-1" and general words. */
-function nameInOneToOne(name: string): string {
-  return normalizeVi(name)
-    .replace(/1\s*-\s*1/gu, " ")
-    .replace(/(?<![\p{L}\p{N}])(?:[abc][12]\s?\.\s?\d+|ie\s?\d+|ielts|linglot|gv|nhóm|nhom|lớp|lop|riêng|rieng)(?![\p{L}\p{N}])/giu, " ")
-    .replace(/[.\-–—_:,;|()]+/gu, " ")
-    .replace(/\s+/gu, " ")
-    .trim();
 }
 
 /** foldVi for one code point, without trimming (a space stays a space). */
@@ -91,10 +80,10 @@ export function recognizeGroup(name: string, cfg: RecognitionConfig): Recognitio
   // "GV- MINH ANH 1-1" is the teachers' group of that 1-1 learner: a name that starts with GV is never a family's.
   if (namedForTeachers(text)) {
     return ONE_TO_ONE.test(folded)
-      ? { kind: "teachers", learnerName: nameInOneToOne(text), confidence: 0.85, reason: "tên có dạng GV <tên học viên> 1-1" }
+      ? { kind: "teachers", learnerName: learnerIn(text), confidence: 0.85, reason: "tên có dạng GV <tên học viên> 1-1" }
       : { kind: "unknown", confidence: 0.2, reason: "nhóm giáo viên nhưng chưa rõ của lớp nào" };
   }
-  if (ONE_TO_ONE.test(folded)) return { kind: "one_to_one", learnerName: nameInOneToOne(text), confidence: 0.85, reason: "tên có dạng 1-1" };
+  if (ONE_TO_ONE.test(folded)) return { kind: "one_to_one", learnerName: learnerIn(text), confidence: 0.85, reason: "tên có dạng 1-1" };
 
   const m = CLASS_PREFIX.exec(folded);
   if (!m) return { kind: "unknown", confidence: 0, reason: "tên không theo mẫu nào" };

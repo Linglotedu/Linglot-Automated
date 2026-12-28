@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Clock, Db } from "@linglot/core";
-import { levelOf } from "./classes.js";
+import { levelIn } from "./classes.js";
 import type { LinglotEmit } from "./events.js";
 import { normalizeLabel, type AnswerKey, type KeyItem, type KeyState } from "./scoring.js";
 
@@ -268,7 +268,7 @@ export class ClassBooks {
   /** The book of a class, or of a level by its own code ("B2"). Undefined for a level without one (IELTS) until somebody names it: the teachers are asked once. */
   of(code: string): string | undefined {
     const own = this.db.prepare("SELECT book_id FROM p_linglot_class_books WHERE class_id = ?").get(code) as { book_id: string } | undefined;
-    return own?.book_id ?? this.configured()[levelOf(code) ?? code];
+    return own?.book_id ?? this.configured()[levelIn(this.db, code) ?? code];
   }
 
   /** Every book a class may be on: the levels' and those chosen for a class. */

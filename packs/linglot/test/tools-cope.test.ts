@@ -388,7 +388,7 @@ describe("days, times and codes as people write them", () => {
     ["nhắc bài vào 9h sáng chủ nhật", true], ["sáng chủ nhật nhắc lúc 9h", true], ["9h sang chu nhat nhac bai", true], ["remind them at 9am on Sunday", true],
     ["nhắc bài lúc 8h", false], ["đổi giờ nhắc sang 8h", false], ["8 rưỡi tối", false], ["từ 9h sáng đổi sang 8h tối", false], ["muộn hơn 1 giờ", false], ["nhắc bài sớm hơn", false],
   ])("knows whether “%s” speaks of a morning only: %s", (typed, morning) => expect(onlyMorning(typed)).toBe(morning));
-  it.each([["lớp b1.7", "B1.7"], ["B1 7", "B1.7"], ["b1,07", "B1.7"], ["ie 8", "IE8"], ["IELTS 8", "IE8"], ["Z9.99", "Z9.99"]])("reads the class “%s”", (typed, id) => expect(normalClassId(typed)).toBe(id));
+  it.each([["lớp b1.7", "B1.7"], ["B1 7", "B1.7"], ["b1,07", "B1.7"], ["ie 8", "IE8"], ["IELTS 8", "IE8"], ["Z9.99", "Z9.99"], ["kèm 1-1 bạn Minh Anh", "Minh Anh 1-1"]])("reads the class “%s”", (typed, id) => expect(normalClassId(typed)).toBe(id));
 });
 
 describe("what the conversation reads about each tool", () => {

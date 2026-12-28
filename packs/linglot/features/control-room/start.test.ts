@@ -206,10 +206,10 @@ describe("“Vinh bắt đầu đi”", () => {
       const before = resultsOf(i).find((r) => r.action === "vinh.start");
       if (before === undefined) return { tools: [{ action: "vinh.start", args: { classes: ["B1.9", "IELTS MINH ANH 1-1"] } }] };
       seen.push(before.text);
-      return { reply: "Lớp kèm 1-1 em chưa làm được ạ." };
+      return { reply: "Em chưa ở nhóm nào của Minh Anh ạ." };
     });
-    expect(await say(t, "Vinh làm lớp kèm của Minh Anh nhé")).toBe("Lớp kèm 1-1 em chưa làm được ạ.");
-    expect(seen[0]).toContain("lớp “IELTS MINH ANH 1-1” chưa làm được");
+    expect(await say(t, "Vinh làm lớp kèm của Minh Anh nhé")).toBe("Em chưa ở nhóm nào của Minh Anh ạ.");
+    expect(seen[0]).toContain("chưa ở nhóm kèm 1-1 nào của Minh Anh");
     expect(t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM asks").get()).toEqual({ n: 0 });
     expect(modes(t).get("reminders")).toBe("shadow");
   });

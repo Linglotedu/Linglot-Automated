@@ -1,1 +1,1 @@
-Các em nhớ lịch học hôm nay nhé!
+{{#if many}}Các em{{/if}}{{#if one}}Em{{/if}} nhớ lịch học hôm nay nhé!

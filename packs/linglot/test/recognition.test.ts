@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { zClassId } from "../src/class-id.js";
+import { normalClassId, zClassId } from "../src/class-id.js";
 import { recognizeGroup, type RecognitionConfig } from "../src/recognition.js";
 
 const cfg: RecognitionConfig = { control: ["XÂY ZALO LÀM VIỆC"], test: ["Linglot – Thử nghiệm", "Testing ground"], staff: ["GV LINGLOT ONLINE"] };
@@ -31,6 +31,18 @@ describe("recognizeGroup", () => {
     expect(recognizeGroup("gv linglot online", cfg).kind).toBe("staff");
   });
 
+  it("finds the learner of a 1-1 group, and calls the class by the same name however it is said", () => {
+    for (const name of ["IELTS- MINH ANH 1-1", "GV- MINH ANH 1-1", "GV Minh Anh 1-1", "Minh Anh 1 - 1", "B2 Minh Anh 1-1"]) {
+      expect(recognizeGroup(name, cfg).learnerName?.toLowerCase(), name).toBe("minh anh");
+    }
+    for (const said of ["Minh Anh 1-1", "IELTS- MINH ANH 1-1", "lớp kèm 1-1 Minh Anh", "lớp kèm 1-1 của bạn Minh Anh", "minh anh 1:1", "Minh Anh 1 kèm 1", "GV Minh Anh 1-1"]) {
+      expect(normalClassId(said), said).toBe("Minh Anh 1-1");
+    }
+    expect(normalClassId("lớp 1-1")).toBe("1-1");
+    // "1:1" in a group's own name says nothing: a group of flyers may be called so.
+    expect(recognizeGroup("Flyers 1:1 online", cfg).kind).toBe("unknown");
+  });
+
   it("reads a class's teacher group, and never takes the centre-wide one for it", () => {
     expect(recognizeGroup("GV B2.11", cfg)).toMatchObject({ kind: "teachers", classId: "B2.11" });
     expect(recognizeGroup("gv b1.9", cfg)).toMatchObject({ kind: "teachers", classId: "B1.9" });
@@ -50,5 +62,7 @@ describe("recognizeGroup", () => {
     expect(zClassId.safeParse("IE9").success).toBe(true);
     expect(zClassId.safeParse("b1.10").success).toBe(false);
     expect(zClassId.safeParse("D1.1").success).toBe(false);
+    expect(zClassId.safeParse("Minh Anh 1-1").success).toBe(true);
+    for (const no of ["Minh Anh", "1-1", "Minh Anh 1:1", "Minh Anh, lớp 1-1"]) expect(zClassId.safeParse(no).success, no).toBe(false);
   });
 });

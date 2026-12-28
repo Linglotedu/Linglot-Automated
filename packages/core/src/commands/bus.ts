@@ -341,7 +341,10 @@ export class CommandBus {
         this.deps.log.error({ action: def.id }, "approver needs a class but the action has no scope");
         return this.finish(cmd, correlationId, "error", say({ vi: "{{Me}} chưa xác định được người duyệt.", en: "I could not work out who should approve this." }));
       }
-      if (spec && !(said && this.deps.ask?.mayApprove?.(spec, person.zaloId, person.threadId) === true)) return this.openApproval(cmd, def, args, key, spec, correlationId);
+      if (spec && !(said && this.deps.ask?.mayApprove?.(spec, person.zaloId, person.threadId) === true)) {
+        const opened = await this.openApproval(cmd, def, args, key, spec, correlationId);
+        if (opened !== undefined) return opened;
+      }
     }
 
     const run = (): Promise<CommandOutcome> => askedOf.run(asked ? def.feature : undefined, () => this.execRun(cmd, def, args, key, mode, correlationId));
@@ -363,6 +366,7 @@ export class CommandBus {
     return cls === undefined ? "unresolvable" : { ...spec, classId: cls };
   }
 
+  /** Undefined: the action's own question finds nothing to ask about, so there is nothing to approve either; it runs, changes nothing and says why. */
   private async openApproval(
     cmd: CommandInput,
     def: AnyActionDef,
@@ -370,7 +374,7 @@ export class CommandBus {
     key: string,
     approver: ApproverSpec,
     correlationId: string,
-  ): Promise<CommandOutcome> {
+  ): Promise<CommandOutcome | undefined> {
     if (!this.deps.ask) {
       this.deps.log.error({ action: def.id }, "approval needed but no ask port is wired");
       return this.finish(cmd, correlationId, "error", say(CANNOT_ASK));
@@ -379,6 +383,7 @@ export class CommandBus {
       const now = this.deps.clock.now();
       const deadline = new Date(now.getTime() + (this.deps.approvalHours?.() ?? 24) * 3_600_000);
       const own = def.readBack?.(args, undefined, cmd.requester);
+      if (def.readBack !== undefined && own === undefined) return undefined;
       const ask = this.deps.ask.openApproval({
         approver,
         textVi: own?.vi ?? def.describeVi?.(args, this.viewFor(def)) ?? `Xác nhận thực hiện "${def.id}"?`,
