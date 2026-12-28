@@ -8,7 +8,7 @@ Quy định: Điều 14.4, 16; Quy trình trợ giảng 7.
 
 - Ảnh chụp do [nhận bài nộp](submissions.md) chuyển sang, đọc trong vòng một phút, mỗi ảnh một lần.
 - Điểm gõ: ghi ngay khi nhắn và đọc lại cho người nhắn.
-- Ảnh, tệp thầy cô gửi kèm lời nhờ ghi điểm: danh sách của K12, web LINGLOT thì ghi như khi [gửi vào nhóm vận hành](results-import.md), nêu cả bạn chưa nộp; ảnh điểm khác thì ghi các điểm Vinh đọc được.
+- Ảnh, tệp thầy cô gửi kèm lời nhờ ghi điểm: danh sách của K12, web LINGLOT thì ghi như khi [gửi vào nhóm vận hành](results-import.md), nêu cả bạn chưa nộp; ảnh điểm khác thì ghi các điểm Vinh đọc được. Tên nào Vinh hỏi lại thì trả lời "đúng rồi" là đủ, không phải gõ lại điểm.
 
 ## Lệnh
 

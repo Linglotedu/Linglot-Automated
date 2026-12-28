@@ -418,8 +418,8 @@ export class Pipeline {
     const own = keyOf(e.threadId, e.senderId);
     for (const [k, p] of this.pending) if (k !== own && k.startsWith(`${e.threadId}\u0000`)) Object.assign(p, { interrupted: true, interruptedBy: p.interruptedBy ?? e.msgId });
     // Only where the account speaks: nothing of other threads is kept, not even in memory.
-    if (mayAnswerIn(cls, e.threadId, this.d.settings.effective<PipelineSettings>("pipeline"), this.d.directory)) this.memory.hear(e);
-    else if (isFamilyPlace(cls)) this.memory.see(e); // a colleague may ask him to mark it
+    if (mayAnswerIn(cls, e.threadId, this.d.settings.effective<PipelineSettings>("pipeline"), this.d.directory)) this.memory.hear(e, this.d.meId());
+    else if (isFamilyPlace(cls)) this.memory.see(e, this.d.meId()); // a colleague may ask him to mark it
   }
 
   /** When he asked the newest question here that still waits for its yes, whoever it was put to. */

@@ -41,6 +41,23 @@ describe("the piece of work a message is about", () => {
     expect(piece(m, reply(90, red))).toEqual(["red"]);
   });
 
+  it("a picture they replied to stays what they speak of, also one from before a restart, until somebody shows another; never one of his", () => {
+    const m = new ThreadMemory();
+    const says = (s: number, more: Partial<IncomingEvent> = {}): IncomingEvent => ({ ...photo(9, s), attachments: [], ...more });
+    const reply = (s: number, senderId: string, refId: string): IncomingEvent =>
+      says(s, { quote: { msgId: "old", senderId, at: at(-9000), attachments: [{ kind: "photo", refId, url: "" }] } as unknown as NonNullable<IncomingEvent["quote"]> });
+    m.hear(photo(1, 0));
+    const about = reply(60, "khac", "list");
+    m.hear(about, "vinh");
+    expect([piece(m, about), piece(m, says(90)), piece(m, says(90, { senderId: "khac" }))]).toEqual([["list"], ["list"], ["list"]]);
+    m.answered("g", m.photosFor(about).photos);
+    expect(m.photosFor(says(20 * 60), true)).toMatchObject({ photos: [], before: [{ refId: "list" }] });
+    m.hear(photo(2, 300));
+    expect(piece(m, says(310))).toEqual(["p2"]);
+    m.hear(reply(320, "vinh", "red"), "vinh");
+    expect(piece(m, says(330))).toEqual(["p2"]);
+  });
+
   it("a colleague's question is about what somebody else showed for an hour; a piece to mark is found for longer", () => {
     const m = new ThreadMemory();
     m.hear(photo(1, 0));

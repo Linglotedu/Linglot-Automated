@@ -6,7 +6,7 @@ import type { LinglotServices } from "../services.js";
 import { addDays, vnDay } from "./calendar.js";
 import type { ImportSource } from "./imports.js";
 import { K12_DONE, k12Level, type Score } from "./scores.js";
-import { BOOK_KINDS, isToldOnly, missingFor, sawWeek, SITE_KINDS, siteOf, wholeListAt } from "./submissions.js";
+import { BOOK_KINDS, isToldOnly, missingFor, sawWeek, SITE_KINDS, siteOf, toldBySite } from "./submissions.js";
 import { mondayOfIsoWeek } from "./weeks.js";
 
 /*
@@ -260,7 +260,7 @@ export function buildTable(
   const claims = p.claims.forWeek(classId, week);
   const subs = p.submissions.forWeek(classId, week, { closed: true }).filter((s) => s.counts);
   const kindOf = new Map(set.map((a) => [a.id, a.kind]));
-  const whole = new Set(columns.filter((k) => SITE_KINDS.includes(k) && wholeListAt(p, classId, week, k) !== undefined));
+  const sites = new Map(columns.filter((k) => SITE_KINDS.includes(k)).map((k) => [k, toldBySite(p, classId, week, k)]));
   const notes: Bi[] = [];
 
   const cell = (st: { id: string; name: string }, kind: StatKind): Cell => {
@@ -272,10 +272,10 @@ export function buildTable(
     // A page Vinh marked counts for families only once a teacher passed it on to the child.
     const unseen = o.staffOnly === true ? [] : counted.filter((s) => s.source === "bot" && s.returnedAt === undefined);
     const mine = counted.filter((s) => !unseen.includes(s));
-    const listed = whole.has(kind);
+    const listed = sites.get(kind)?.(st.id) !== undefined;
     /** K12 of a class that is not among the lists sent that week: the children's own pictures are all there is. On Friday its list may still come. */
     const byPictures = o.final && kind === "k12" && p.imports.elsewhere(classId, week, "k12");
-    /** On a site nothing is seen to arrive: only the whole result list says that something was not done. */
+    /** On a site nothing is seen to arrive: only its own list says that something was not done. */
     const known = !SITE_KINDS.includes(kind) || listed || byPictures;
     /** Work he did not receive in a week he saw only a part of: it may have been handed in before he came. */
     const unsure = !SITE_KINDS.includes(kind) && !sawWeek(p, classId, week, st.id);

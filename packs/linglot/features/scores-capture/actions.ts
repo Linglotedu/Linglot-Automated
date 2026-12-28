@@ -170,16 +170,21 @@ function weekFor(ctx: Ctx, classId: string, kind: EnterKind, students: ReadonlyS
 const SITE: Partial<Record<EnterKind, "k12" | "web">> = { k12: "k12", shadowing: "web", summary: "web" };
 const numbersIn = (text: string): number[] => (foldVi(text).match(/\d+(?:[.,]\d+)?/gu) ?? []).map((n) => Number(n.replace(",", ".")));
 
-/** What a colleague wrote and the site's list shows otherwise ("An 90 nhé, trên web ghi thiếu"): their word counts. */
-function writtenOtherwise(ctx: Ctx, a: EnterArgs, isoWeek: string, written: ReadonlySet<number>): SavedEntry[] {
+/** The marks as the conversation put them together, each with the child it names; what is not clear is left out. */
+function clearOnes(ctx: Ctx, a: EnterArgs): SavedEntry[] {
   const roster = ctx.pack.students.list(a.classId);
-  const marks = ctx.pack.scores.forWeek(a.classId, isoWeek).filter((m) => m.kind === a.kind);
   return parseEntries(a.scores).entries.flatMap((e) => {
     const who = studentAmong(ctx, roster, e.name);
     const s = scoreFor(a.kind, e);
-    if (!who.ok || !s.ok || s.value === undefined || !written.has(s.value) || marks.some((m) => m.studentId === who.student.id && m.value === s.value)) return [];
-    return [{ studentId: who.student.id, name: who.student.name, value: s.value }];
+    if (!who.ok || !s.ok) return [];
+    return [{ studentId: who.student.id, name: who.student.name, ...(s.value !== undefined ? { value: s.value } : {}), ...(s.correct !== undefined ? { correct: s.correct, assigned: s.assigned } : {}) }];
   });
+}
+
+/** What a colleague wrote and the site's list shows otherwise ("An 90 nhé, trên web ghi thiếu"): their word counts. */
+function writtenOtherwise(ctx: Ctx, a: EnterArgs, isoWeek: string, written: ReadonlySet<number>): SavedEntry[] {
+  const marks = ctx.pack.scores.forWeek(a.classId, isoWeek).filter((m) => m.kind === a.kind);
+  return clearOnes(ctx, a).filter((e) => e.value !== undefined && written.has(e.value) && !marks.some((m) => m.studentId === e.studentId && m.value === e.value));
 }
 
 async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
@@ -199,7 +204,8 @@ async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
   // A site's own list is read from the picture or file itself, with who has not handed in and who is not in the class, also when its marks were typed before.
   const source = SITE[a.kind];
   if (pictures.length > 0 && source !== undefined && actx.mode !== "shadow") {
-    const out = await ctx.pack.run({ action: "results.take", args: { classId: a.classId, source, ...(named === undefined ? {} : { week: named }), nonce: a.nonce }, requester: actx.requester, agreed: true, attachments: pictures, ...(actx.words === undefined ? {} : { words: actx.words }), reason: actx.reason });
+    const read = clearOnes(ctx, a).map(({ studentId, value, correct }) => ({ studentId, value, correct }));
+    const out = await ctx.pack.run({ action: "results.take", args: { classId: a.classId, source, ...(named === undefined ? {} : { week: named }), read, nonce: a.nonce }, requester: actx.requester, agreed: true, attachments: pictures, ...(actx.words === undefined ? {} : { words: actx.words }), reason: actx.reason });
     if (out.status === "done" && out.messageVi !== undefined) {
       const said = saidBy(out);
       const week = (out.result?.data as { week?: string } | undefined)?.week;
@@ -209,8 +215,9 @@ async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
       return { ...said, messageVi: `${said.messageVi ?? ""}\n${more.messageVi ?? ""}`.trim(), messageEn: `${said.messageEn ?? ""}\n${more.messageEn ?? ""}`.trim() };
     }
   }
-  // A mark must be one a colleague gave, here and lately: the conversation may put the list together, never a number. Where most of them were not written
-  // by anybody, they stand in the picture that was shown.
+  // A mark must stand in this chat: the conversation may put the list together, never a number. What he said himself counts too ("bạn này là An, 80
+  // điểm, đúng không ạ?" "đúng rồi"), for they have read it. Where most of them were not written by anybody, they stand in the picture that was shown.
+  const stands = new Set([...numbers, ...numbersIn(saidLately(ctx, actx.requester, { his: true }))]);
   const given = numbersIn(a.scores);
   const fromPicture = pictures.length > 0 && given.filter((n) => numbers.has(n)).length * 2 < Math.max(1, given.length);
   const parsed = await entriesOf(ctx, a.scores);
@@ -224,7 +231,7 @@ async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
     const who = studentAmong(ctx, roster, e.name);
     return who.ok ? [who.student.id] : [];
   })));
-  const invented = heard === "" || fromPicture ? [] : parsed.entries.filter((e) => [e.value, e.correct, e.assigned].some((n) => n !== undefined && !numbers.has(n)));
+  const invented = heard === "" || fromPicture ? [] : parsed.entries.filter((e) => [e.value, e.correct, e.assigned].some((n) => n !== undefined && !stands.has(n)));
   if (invented.length === parsed.entries.length) return notDone({ vi: `${invented.map((e) => e.name).join(", ")} được mấy điểm ạ?`, en: `What did ${invented.map((e) => e.name).join(", ")} get?` }, { why: "điểm này không có trong tin của người nhắn", need: "điểm của các bạn đó", keep: false });
   const found: SavedEntry[] = [];
   const twice = new Set<string>();

@@ -53,21 +53,25 @@ export function attachmentNote(e: Pick<IncomingEvent, "attachments">): string {
 export class ThreadMemory {
   private readonly lines = new Map<string, Line[]>();
   private readonly photos = new Map<string, Photo[]>();
+  /** The last piece somebody replied to, and when: what they say next is about it too, also when it was sent before a restart. */
+  private readonly pointed = new Map<string, Photo>();
 
   add(threadId: string, line: Line): void {
     const since = line.at.getTime() - KEEP_LINES_MS;
     this.lines.set(threadId, [...(this.lines.get(threadId) ?? []).filter((l) => l.at.getTime() >= since), line].slice(-HISTORY_LINES));
   }
 
-  /** Remembers a message of a person: its text (with what it carries) and its photos. */
-  hear(e: IncomingEvent): void {
-    this.see(e);
+  /** Remembers a message of a person: its text (with what it carries) and its photos. `me`: his own id, for a picture of his is no piece of work. */
+  hear(e: IncomingEvent, me?: string): void {
+    this.see(e, me);
     const text = [e.text ?? "", attachmentNote(e)].filter((x) => x !== "").join(" ");
     if (text !== "") this.add(e.threadId, { at: e.at, msgId: e.msgId, senderId: e.senderId, senderName: e.senderName, text, mine: false });
   }
 
   /** Remembers only where the photos and files of a message are, so that a colleague can ask about them. */
-  see(e: IncomingEvent): void {
+  see(e: IncomingEvent, me?: string): void {
+    const piece = me === undefined || e.quote === undefined || e.quote.senderId === me ? [] : this.quotedPiece(e);
+    if (piece.length > 0) this.pointed.set(e.threadId, { at: e.at.getTime(), msgId: "", cliMsgId: "", senderId: e.senderId, refs: piece, words: true });
     const refs = photosOf(e);
     if (refs.length > 0) {
       this.photos.set(e.threadId, [...(this.photos.get(e.threadId) ?? []), { at: e.at.getTime(), msgId: e.msgId, cliMsgId: e.ref.cliMsgId, senderId: e.senderId, refs, words: (e.text ?? "").trim() !== "" }].slice(-KEEP_PHOTOS));
@@ -87,8 +91,24 @@ export class ThreadMemory {
     return row.slice(from, to + 1);
   }
 
-  /** The last piece anybody showed in the thread, for a colleague who sent none himself and quotes none. */
+  /** The photos or files it replies to, with those sent in a row with them; as the channel repeats them when memory has them no longer. */
+  private quotedPiece(e: IncomingEvent): AttachmentRef[] {
+    const all = this.photos.get(e.threadId) ?? [];
+    const quoted = all.filter((p) => isQuoted(p, e.quote));
+    return quoted.length > 0 ? [...new Set(quoted.flatMap((p) => this.burstOf(e.threadId, p, all)))].flatMap((p) => p.refs) : quotedPhotos(e);
+  }
+
+  /** The piece this person, or anybody (`by` undefined), replied to since `since`, when no newer photo of `all` came after that. */
+  private pointedAt(e: IncomingEvent, all: readonly Photo[], within: number, by?: string): Photo | undefined {
+    const p = this.pointed.get(e.threadId);
+    const fits = p !== undefined && (by === undefined || p.senderId === by) && p.at <= e.at.getTime() && e.at.getTime() - p.at <= within && !all.some((x) => x.at > p.at && x.at <= e.at.getTime());
+    return fits ? p : undefined;
+  }
+
+  /** The last piece anybody showed in the thread or replied to, for a colleague who sent none himself and quotes none. */
   private lastPiece(e: IncomingEvent, all: readonly Photo[], within: number): Photo[] {
+    const pointed = this.pointedAt(e, all, within);
+    if (pointed !== undefined) return [pointed];
     const last = all.filter((p) => p.at <= e.at.getTime() && e.at.getTime() - p.at <= within).sort((a, b) => a.at - b.at).at(-1);
     return last === undefined ? [] : this.burstOf(e.threadId, last, all);
   }
@@ -100,7 +120,7 @@ export class ThreadMemory {
    */
   photosFor(e: IncomingEvent, others = false): { photos: AttachmentRef[]; before: AttachmentRef[] } {
     const all = this.photos.get(e.threadId) ?? [];
-    const refs = (of: readonly Photo[]): AttachmentRef[] => [...of].sort((a, b) => a.at - b.at).flatMap((p) => p.refs).slice(-MAX_PHOTOS);
+    const refs = (of: readonly Photo[]): AttachmentRef[] => [...new Set([...of].sort((a, b) => a.at - b.at).flatMap((p) => p.refs))].slice(-MAX_PHOTOS);
     const quoted = all.filter((p) => isQuoted(p, e.quote));
     if (quoted.length > 0) return { photos: refs(quoted), before: [] };
     const old = quotedPhotos(e);
@@ -112,25 +132,24 @@ export class ThreadMemory {
 
   /** The people of this thread have had his answer to these photos. */
   answered(threadId: string, refs: readonly AttachmentRef[]): void {
-    for (const p of this.photos.get(threadId) ?? []) if (p.refs.some((r) => refs.includes(r))) p.answered = true;
+    for (const p of [this.pointed.get(threadId) ?? [], this.photos.get(threadId) ?? []].flat()) if (p.refs.some((r) => refs.includes(r))) p.answered = true;
   }
 
   /**
    * The one piece of work this message asks to have done: the photo it quotes with those sent in a row with it, else the last ones
-   * this person sent in a row (a piece sent earlier is not mixed in), else the last piece anybody showed. At most `max`, oldest first.
+   * this person sent in a row or replied to (a piece sent earlier is not mixed in), else the last piece anybody showed. At most `max`, oldest first.
    * `his`: it replies to something he sent. A picture there is no piece of work, or what he drew on it is read as the student's: only photos
    * this person sent after it are.
    */
   pieceFor(e: IncomingEvent, max: number, his = false): AttachmentRef[] {
     const all = this.photos.get(e.threadId) ?? [];
-    const quoted = all.filter((p) => isQuoted(p, e.quote));
-    if (quoted.length > 0) return [...new Set(quoted.flatMap((p) => this.burstOf(e.threadId, p, all)))].flatMap((p) => p.refs).slice(0, max);
     const old = quotedPhotos(e);
-    if (old.length > 0 && !his) return old.slice(0, max);
+    if ((old.length > 0 && !his) || all.some((p) => isQuoted(p, e.quote))) return this.quotedPiece(e).slice(0, max);
     const since = old.length > 0 ? (e.quote?.at?.getTime() ?? 0) : 0;
     const own = all.filter((p) => p.senderId === e.senderId && p.at >= since && Math.abs(e.at.getTime() - p.at) <= PHOTO_WINDOW_MS).sort((a, b) => a.at - b.at);
     const last = own.at(-1);
-    const piece = last !== undefined ? this.burstOf(e.threadId, last, own) : old.length > 0 ? [] : this.lastPiece(e, all, LAST_PIECE_MS);
+    const pointed = old.length > 0 ? undefined : this.pointedAt(e, all, LAST_PIECE_MS, e.senderId);
+    const piece = pointed !== undefined ? [pointed] : last !== undefined ? this.burstOf(e.threadId, last, own) : old.length > 0 ? [] : this.lastPiece(e, all, LAST_PIECE_MS);
     return piece.flatMap((p) => p.refs).slice(0, max);
   }
 

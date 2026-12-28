@@ -51,7 +51,13 @@ const dropAction = staffTool(defineAction({
   },
 }));
 
-const takeArgs = z.object({ classId: zClassId, source: z.enum(["k12", "web"]), week: z.string().regex(/^\d{4}-W\d{2}$/u).optional(), nonce: z.string().min(1) });
+const takeArgs = z.object({
+  classId: zClassId,
+  source: z.enum(["k12", "web"]),
+  week: z.string().regex(/^\d{4}-W\d{2}$/u).optional(),
+  read: z.array(z.object({ studentId: z.string(), value: z.number().optional(), correct: z.number().optional() })).max(60).default([]),
+  nonce: z.string().min(1),
+});
 
 /** The list in the pictures or files a colleague gives him as the class's results: a step of `scores.enter`. `ok: false`: no such list in them. */
 const takeAction = defineAction({
@@ -66,8 +72,8 @@ const takeAction = defineAction({
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `Ghi kết quả ${SOURCE_LABEL[a.source].vi} của lớp ${a.classId} từ ảnh`,
   describeEn: (a) => `Record the ${SOURCE_LABEL[a.source].en} results of ${a.classId} from a picture`,
-  async run(actx, { classId, source, week }: z.infer<typeof takeArgs>): Promise<ActionResult> {
-    const taken = actx.requester.kind === "person" ? await takeShown(needCtx(actx), { classId, source, week, items: actx.attachments ?? [], words: actx.words ?? "", by: actx.requester.zaloId }) : undefined;
+  async run(actx, { classId, source, week, read }: z.infer<typeof takeArgs>): Promise<ActionResult> {
+    const taken = actx.requester.kind === "person" ? await takeShown(needCtx(actx), { classId, source, week, items: actx.attachments ?? [], words: actx.words ?? "", by: actx.requester.zaloId, read }) : undefined;
     if (taken === undefined) return { data: { ok: false } };
     return { ...biMessage({ vi: taken.said.map((x) => x.vi).join("\n"), en: taken.said.map((x) => x.en).join("\n") }), data: { ok: true, ...(taken.week === undefined ? {} : { week: taken.week }) } };
   },

@@ -5,9 +5,9 @@ import { biText, classOpen, foldVi, isoWeekVn, MediaError, vnDate, vnParts, type
 import { capital, msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import { parseHm } from "../../src/domain/text.js";
-import { K12_QUESTIONS_MIN, parseHandIn, readK12Cell, readTable, readTasks, readWebCell, splitTable, timeVerdict, weekPrinted, type ImportRow, type ImportSource, type WebKind } from "../../src/domain/imports.js";
+import { K12_QUESTIONS_MIN, parseHandIn, readK12Cell, readTable, readTasks, readWebCell, splitTable, timeVerdict, weekPrinted, type ImportRow, type ImportSource, type NoResult, type WebKind } from "../../src/domain/imports.js";
 import { K12_DONE, onlyLacks, type Score } from "../../src/domain/scores.js";
-import { isToldOnly } from "../../src/domain/submissions.js";
+import { isToldOnly, toldBySite } from "../../src/domain/submissions.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { resolveName } from "../../src/matching.js";
@@ -477,8 +477,33 @@ const isList = (ctx: Ctx, table: readonly (readonly string[])[]): boolean => {
 
 const sameMark = (a: Score, b: Pick<Score, "correct" | "assigned" | "value">): boolean => a.correct === b.correct && a.assigned === b.assigned && a.value === b.value;
 
-/** `at`: when the list came, if that was not now. */
-type ListIn = { classId: string; source: ImportSource; week: string; rows: ImportRow[]; by: string; saysWhole: boolean; at?: Date };
+/** What the conversation read in the same picture: whose mark it is, by the class list. */
+export type SecondReading = { studentId: string; value?: number | undefined; correct?: number | undefined };
+
+/** `at`: when the list came, if that was not now. `kinds`: the kinds of work it shows, where its lines do not say it. */
+type ListIn = { classId: string; source: ImportSource; week: string; rows: ImportRow[]; by: string; saysWhole: boolean; at?: Date; kinds?: AssignmentKind[] | undefined; read?: SecondReading[] | undefined };
+
+const figureOf = (r: ImportRow): number | undefined => r.k12?.correct ?? r.web?.shadowing ?? r.web?.summary;
+
+/**
+ * A picture is read twice, for the conversation and here. A name this reading got wrong is the child whom the other one names with the very same
+ * mark, when that child has no line of their own and nobody else fits.
+ */
+function otherReading(ctx: Ctx, o: ListIn): (row: ImportRow) => string | undefined {
+  const strange: ImportRow[] = [];
+  const here = new Set<string>();
+  for (const r of o.rows) {
+    const c = childOf(ctx, o.classId, r.name);
+    if (c.ok) here.add(c.student.id);
+    else if (c.options.length <= 1) strange.push(r);
+  }
+  return (row) => {
+    const mark = figureOf(row);
+    if (mark === undefined || strange.filter((r) => figureOf(r) === mark).length !== 1) return undefined;
+    const fits = [...new Set((o.read ?? []).filter((x) => !here.has(x.studentId) && (x.correct ?? x.value) === mark).map((x) => x.studentId))];
+    return fits.length === 1 ? fits[0] : undefined;
+  };
+}
 
 /**
  * K12's count of exercises done. A mark the child has stays, with what is missing beside it; without one the count is kept, in place of
@@ -510,13 +535,19 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
   const placed = new Map<string, ImportRow>();
   const conflicted = new Set<string>();
   const undone = new Set<string>();
+  const tooLate = new Set<string>();
   const nameOf = (id: string): string => clean(roster.find((s) => s.id === id)?.name ?? "");
   const marks = ctx.pack.scores.forWeek(o.classId, o.week);
   const assignments = ctx.pack.weeks.assignments(o.classId, o.week);
   const lateCounts = ctx.pack.submissions.weekTimes(o.classId).lateCounts === true;
-  /** The kinds of work it shows. A page of the web has one: a mark for the other is no sign that this one was done. */
-  const shown = KINDS_OF[o.source].filter((k) => k === "k12" || o.rows.some((r) => r.web?.[k as WebKind] !== undefined));
-  const kindsHere = shown.length > 0 ? shown : KINDS_OF[o.source];
+  /** The kinds of work it shows. A page of the web has one: a mark for the other is no sign that this one was done. Without a mark it is of the only kind the class had. */
+  const all = KINDS_OF[o.source];
+  const shown = all.filter((k) => k === "k12" || o.rows.some((r) => r.web?.[k as WebKind] !== undefined));
+  const had = all.filter((k) => assignments.some((a) => a.kind === k));
+  const kinds = shown.length > 0 ? shown : (o.kinds ?? (had.length === 1 ? had : []));
+  const kindsHere = kinds.length > 0 ? kinds : all;
+  const twin = otherReading(ctx, o);
+  const twins: Bi[] = [];
   /** Done by a colleague's word ("bạn làm bằng tài khoản khác"): the list need not show it. */
   const told = new Set(ctx.pack.submissions.forWeek(o.classId, o.week).filter((s) => isToldOnly(s) && assignments.some((a) => a.id === s.assignmentId && a.kind === "k12")).map((s) => s.studentId));
   const keep = ctx.db.prepare("INSERT INTO f_results_import_unplaced (class_id, iso_week, source, name, row_json, sent_by, at) VALUES (?, ?, ?, ?, ?, ?, ?)");
@@ -526,7 +557,10 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
     const name = clean(row.name);
     // The newest list counts: a line kept from an earlier one never comes after it.
     forget.run(o.classId, o.week, o.source, foldVi(row.name));
-    const r = childOf(ctx, o.classId, row.name);
+    const own = childOf(ctx, o.classId, row.name);
+    const same = own.ok || own.options.length > 1 ? undefined : roster.find((s) => s.id === twin(row));
+    const r = same === undefined ? own : { ok: true as const, student: same };
+    if (same !== undefined) twins.push({ vi: `“${name}” trong ảnh {{me}} hiểu là ${clean(same.name)}.`, en: `I take “${name}” in the picture to be ${clean(same.name)}.` });
     if (row.unsure !== undefined && (r.ok || r.options.length > 1)) {
       unplaced.push(`${name} (${row.unsure})`);
       continue;
@@ -538,7 +572,7 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
       else strangers.push(name);
       const line = { ...row };
       delete line.handedIn;
-      if (row.unsure === undefined && v !== "late" && v !== "vague") keep.run(o.classId, o.week, o.source, foldVi(row.name), JSON.stringify(line), o.by, ctx.clock.now().toISOString());
+      if (row.unsure === undefined && v !== "late" && v !== "vague") keep.run(o.classId, o.week, o.source, foldVi(row.name), JSON.stringify({ ...line, kinds } satisfies KeptLine), o.by, ctx.clock.now().toISOString());
       continue;
     }
     const id = r.student.id;
@@ -551,6 +585,7 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
       if (v === "late") {
         late++;
         seen.add(id);
+        tooLate.add(id);
         continue;
       }
       if (v === "vague") {
@@ -601,15 +636,28 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
     }
     if (wrote) stored++;
   }
-  const insert = ctx.db.prepare("INSERT OR IGNORE INTO f_results_import_seen (class_id, iso_week, source, student_id) VALUES (?, ?, ?, ?)");
-  for (const id of seen) insert.run(o.classId, o.week, o.source, id);
-  const seenAll = new Set((ctx.db.prepare("SELECT student_id FROM f_results_import_seen WHERE class_id = ? AND iso_week = ? AND source = ?").all(o.classId, o.week, o.source) as { student_id: string }[]).map((r) => r.student_id));
-  const missing = roster.filter((s) => !seenAll.has(s.id)).map((s) => clean(s.name));
-  const whole = missing.length === 0 || (o.saysWhole && unplaced.length + strangers.length === 0);
   const prev = ctx.pack.imports.of(o.classId, o.week, o.source);
+  // Who is on the list without a result, with what earlier lists of the week said: the newest one counts for each child.
+  const results = ctx.pack.scores.forWeek(o.classId, o.week);
+  const none: NoResult = {};
+  for (const k of all) {
+    const before = prev?.none === undefined ? roster.filter((s) => !results.some((m) => m.studentId === s.id && m.kind === k) && toldBySite(ctx.pack, o.classId, o.week, k)(s.id) !== undefined).map((s) => s.id) : (prev.none[k] ?? []);
+    const without = new Set(before);
+    if (kinds.includes(k)) {
+      for (const [id, row] of placed) if (k === "k12" || row.web?.[k as WebKind] !== undefined) without.delete(id);
+      else without.add(id);
+      for (const id of [...undone, ...tooLate]) without.add(id);
+    }
+    if (without.size > 0 || kinds.includes(k)) none[k] = [...without];
+  }
+  const known = (id: string): boolean => seen.has(id) || told.has(id) || kinds.some((k) => none[k]?.includes(id) === true) || results.some((m) => m.studentId === id && kindsHere.includes(m.kind));
+  const missing = roster.filter((s) => !known(s.id));
+  const saidWhole = o.saysWhole && unplaced.length + strangers.length === 0;
+  if (saidWhole) for (const k of kinds) none[k] = [...(none[k] ?? []), ...missing.map((s) => s.id)];
+  const whole = missing.length === 0 || saidWhole;
   const sentNow = new Set(o.rows.map((r) => foldVi(r.name)));
   const unplacedNames = [...new Set([...(prev?.unplaced ?? []).filter((n) => !sentNow.has(foldVi(n))), ...strangers, ...unplaced.map((u) => u.replace(/ \([^)]*\)$/u, ""))])];
-  ctx.pack.imports.record({ classId: o.classId, isoWeek: o.week, source: o.source, by: o.by, rows: seenAll.size, unplaced: unplacedNames, late: Math.max(prev?.late ?? 0, late), complete: whole, ...(o.at === undefined ? {} : { at: o.at }) });
+  ctx.pack.imports.record({ classId: o.classId, isoWeek: o.week, source: o.source, by: o.by, rows: roster.length - missing.length, unplaced: unplacedNames, late: Math.max(prev?.late ?? 0, late), complete: whole, none, ...(o.at === undefined ? {} : { at: o.at }) });
   const parts: Bi[] = [];
   if (finished !== undefined) parts.push({ vi: `ghi ${finished} bạn đã hoàn thành.`, en: `recorded ${finished} who did everything.` });
   else parts.push({ vi: `ghi ${stored} bạn.`, en: `recorded ${stored} ${stored === 1 ? "child" : "children"}.` });
@@ -617,6 +665,7 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
   if (undone.size > 0) parts.push({ vi: `${o.source === "k12" ? "Chưa làm" : "Chưa nộp"}: ${some([...undone].map(nameOf))}.`, en: `Not done: ${some([...undone].map(nameOf))}.` });
   if (late > 0) parts.push({ vi: `Bỏ ${late} dòng nộp sau ${set.closesAt} Chủ nhật.`, en: `Left out ${late} ${late === 1 ? "line" : "lines"} handed in after ${set.closesAt} on Sunday.` });
   if (kept > 0) parts.push({ vi: `Giữ điểm giáo viên đã nhập của ${kept} bạn.`, en: `Kept the marks a teacher typed for ${kept} ${kept === 1 ? "child" : "children"}.` });
+  parts.push(...twins);
   if (unplaced.length > 0) parts.push({ vi: `Chưa ghi được: ${some(unplaced)}.`, en: `Not recorded: ${some(unplaced)}.` });
   if (strangers.length > 0) {
     parts.push({
@@ -625,7 +674,7 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
     });
   }
   if (whole) parts.push({ vi: "Danh sách đủ cả lớp.", en: "The list covers the whole class." });
-  else if (missing.length > 0) parts.push({ vi: `Chưa thấy: ${some(missing)}.`, en: `Not on the list yet: ${some(missing)}.` });
+  else if (missing.length > 0) parts.push({ vi: `Chưa thấy: ${some(missing.map((s) => clean(s.name)))}.`, en: `Not on the list yet: ${some(missing.map((s) => clean(s.name)))}.` });
   return { vi: `${o.classId}, ${label.vi}, tuần ${from}–${to}: ${parts.map((x) => x.vi).join(" ")}`, en: `${o.classId}, ${label.en}, week ${from}–${to}: ${parts.map((x) => x.en).join(" ")}` };
 }
 
@@ -640,7 +689,7 @@ export function dropList(ctx: Ctx, classId: string, source: ImportSource): { fro
   const week = last.isoWeek;
   const children = ctx.pack.scores.dropImported(classId, week, KINDS_OF[source]).length;
   ctx.pack.imports.forget(classId, week, source);
-  for (const table of ["f_results_import_seen", "f_results_import_unplaced"]) ctx.db.prepare(`DELETE FROM ${table} WHERE class_id = ? AND iso_week = ? AND source = ?`).run(classId, week, source);
+  ctx.db.prepare("DELETE FROM f_results_import_unplaced WHERE class_id = ? AND iso_week = ? AND source = ?").run(classId, week, source);
   const a = ctx.db
     .prepare("SELECT * FROM f_results_import_asks WHERE iso_week = ? AND (',' || asked_sources || ',') LIKE ? ORDER BY started_at DESC LIMIT 1")
     .get(week, `%,${source},%`) as AskRow | undefined;
@@ -651,15 +700,18 @@ export function dropList(ctx: Ctx, classId: string, source: ImportSource): { fro
   return { ...rangeOf(week), children, missing: [...new Set([classId, ...(a === undefined ? [] : listless(ctx, a, source))])] };
 }
 
+/** A line as it is kept until he knows who it is. `kinds`: what the list was of. */
+type KeptLine = ImportRow & { kinds?: AssignmentKind[] };
+
 /** A line whose name he did not know counts once he was told who it is ("Lê Na trên K12 là Thanh Mai"), or the child is on the class's list. */
 function placeLines(ctx: Ctx): void {
   ctx.db.prepare("DELETE FROM f_results_import_unplaced WHERE at < ?").run(new Date(ctx.clock.now().getTime() - KEEP_MS).toISOString());
   const lines = ctx.db.prepare("SELECT * FROM f_results_import_unplaced").all() as { class_id: string; iso_week: string; source: ImportSource; row_json: string; sent_by: string }[];
   for (const l of lines) {
-    const row = JSON.parse(l.row_json) as ImportRow;
+    const { kinds, ...row } = JSON.parse(l.row_json) as KeptLine;
     if (!childOf(ctx, l.class_id, row.name).ok) continue;
     const at = ctx.pack.imports.of(l.class_id, l.iso_week, l.source)?.at;
-    applyList(ctx, { classId: l.class_id, source: l.source, week: l.iso_week, rows: [row], by: l.sent_by, saysWhole: false, ...(at === undefined ? {} : { at }) });
+    applyList(ctx, { classId: l.class_id, source: l.source, week: l.iso_week, rows: [row], by: l.sent_by, saysWhole: false, kinds, ...(at === undefined ? {} : { at }) });
   }
 }
 
@@ -671,7 +723,7 @@ const expecting = (ctx: Ctx): boolean =>
   ctx.db.prepare("SELECT 1 FROM f_results_import_asks WHERE started_at >= ? LIMIT 1").get(new Date(ctx.clock.now().getTime() - EXPECT_DAYS * DAY).toISOString()) !== undefined;
 
 /** What a list came with: the site and the class as far as the words say them, the words themselves, and who sent it. `week`: the one the sender named. */
-type Sent = { hint: ImportSource | undefined; classId: string | undefined; words: string; by: string; saysWhole: boolean; week?: string | undefined };
+type Sent = { hint: ImportSource | undefined; classId: string | undefined; words: string; by: string; saysWhole: boolean; week?: string | undefined; read?: SecondReading[] | undefined };
 
 /** Records one list, or says why not; `week`: the one it was recorded for. Undefined: nothing tells whether it is K12's or the web's. */
 function record(ctx: Ctx, b: Block, o: Sent): { said: Bi; week?: string } | undefined {
@@ -703,14 +755,14 @@ function record(ctx: Ctx, b: Block, o: Sent): { said: Bi; week?: string } | unde
     ) };
   }
   if (!maySendFor(ctx, o.by, classId)) return { said: note(`${b.label}: người gửi không có quyền gửi kết quả của lớp ${classId} nên {{me}} chưa ghi gì.`, `${b.label}: the sender may not send results for class ${classId}, so {{me}} recorded nothing.`) };
-  return { said: applyList(ctx, { classId, source, week, rows, by: o.by, saysWhole: o.saysWhole }), week };
+  return { said: applyList(ctx, { classId, source, week, rows, by: o.by, saysWhole: o.saysWhole, read: o.read }), week };
 }
 
 /**
  * A list of results a colleague shows him in another chat, such as the class's teachers' group: read and recorded like one sent to the operations
  * group. Undefined when what was shown is no such list, most of its names are not of this class, or it cannot be read now.
  */
-export async function takeShown(ctx: Ctx, o: { classId: string; source: ImportSource; week?: string | undefined; items: AttachmentRef[]; words: string; by: string }): Promise<{ said: Bi[]; week?: string } | undefined> {
+export async function takeShown(ctx: Ctx, o: { classId: string; source: ImportSource; week?: string | undefined; items: AttachmentRef[]; words: string; by: string; read?: SecondReading[] }): Promise<{ said: Bi[]; week?: string } | undefined> {
   const { blocks } = await gather(ctx, "", o.items, o.source);
   const itsOwn = blocks.filter((b) => {
     const lines = b.kind === "page" ? b.page.rows : readTable(b.table, o.week ?? weekFor(ctx, o.source), o.source).rows;

@@ -375,14 +375,20 @@ export const SITE_KINDS: readonly AssignmentKind[] = ["k12", "shadowing", "summa
 export const siteOf = (kind: AssignmentKind): ImportSource => (kind === "k12" ? "k12" : "web");
 
 /**
- * When the site's whole list for this kind of work came: who has no result there did not do it. A page of the web shows one kind, Shadowing or
- * writing, and says nothing of the other; so where the class had both that week, a list counts for the kind it gave marks of.
+ * When the site's own list told of a child's work of this kind, with a result or without one; undefined for a child it said nothing of. A page of
+ * the web shows one kind, Shadowing or writing, and says nothing of the other.
  */
-export function wholeListAt(p: Pick<LinglotServices, "imports" | "scores" | "weeks">, classId: string, week: string, kind: AssignmentKind): Date | undefined {
+export function toldBySite(p: Pick<LinglotServices, "imports" | "scores" | "weeks">, classId: string, week: string, kind: AssignmentKind): (studentId: string) => Date | undefined {
   const list = p.imports.of(classId, week, siteOf(kind));
-  if (list?.complete !== true) return undefined;
+  if (list === undefined) return () => undefined;
+  const results = p.scores.forWeek(classId, week).filter((s) => s.kind === kind && s.source === "import");
+  if (list.none !== undefined) {
+    const told = new Set([...(list.none[kind] ?? []), ...results.map((s) => s.studentId)]);
+    return (id) => (told.has(id) ? list.at : undefined);
+  }
+  // A list from before that was kept says only whether the whole class was on it; where the class had both kinds that week, it was of the one it gave marks of.
   const both = p.weeks.assignments(classId, week).some((a) => a.kind !== kind && SITE_KINDS.includes(a.kind) && siteOf(a.kind) === siteOf(kind));
-  return !both || p.scores.forWeek(classId, week).some((s) => s.kind === kind && s.source === "import") ? list.at : undefined;
+  return () => (list.complete && (!both || results.length > 0) ? list.at : undefined);
 }
 
 /** The three books a child photographs; one is easily taken for another. */
@@ -435,8 +441,9 @@ export function missingFor(p: MissingStores, classId: string, week: string, at: 
   const all = p.submissions.forWeek(classId, week, { closed: true }).filter((s) => s.receivedAt.getTime() <= t);
   const scores = p.scores.forWeek(classId, week);
   const claims = p.claims.forWeek(classId, week).filter((c) => c.at.getTime() <= t);
-  const listOf = (kind: AssignmentKind): Date | undefined => {
-    const at = wholeListAt(p, classId, week, kind);
+  const sites = new Map(SITE_KINDS.map((k) => [k, toldBySite(p, classId, week, k)]));
+  const listOf = (kind: AssignmentKind, studentId: string): Date | undefined => {
+    const at = sites.get(kind)?.(studentId);
     return at !== undefined && at.getTime() <= t ? at : undefined;
   };
   const joined = new Map(p.students.joinedSince(classId, new Date(0)).map((s) => [s.id, vnDay(s.joinedAt)]));
@@ -462,7 +469,7 @@ export function missingFor(p: MissingStores, classId: string, week: string, at: 
       if (scored) continue;
       const site = SITE_KINDS.includes(a.kind);
       const said = claims.filter((c) => c.studentId === st.id && c.kind === a.kind && c.day === vnDay(a.dueAt)).at(-1);
-      const list = said !== undefined && site ? listOf(a.kind) : undefined;
+      const list = said !== undefined && site ? listOf(a.kind, st.id) : undefined;
       (said !== undefined && (list === undefined || list.getTime() <= said.at.getTime()) ? claimed : items).push(item);
     }
     const byDue = (x: MissingItem, y: MissingItem): number => x.dueAt.getTime() - y.dueAt.getTime();

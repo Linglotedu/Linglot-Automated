@@ -127,13 +127,13 @@ export const decides = (ctx: Ctx, r: Requester): boolean => r.kind === "person" 
 
 /**
  * What was written to him in this chat in the last two hours, newest last; empty when it is not in the archive. In a group of colleagues every one's
- * words count: one gives a list, another settles what was not clear in it.
+ * words count: one gives a list, another settles what was not clear in it. `his`: what he said there himself instead.
  */
-export function saidLately(ctx: Ctx, r: Requester): string {
+export function saidLately(ctx: Ctx, r: Requester, o: { his?: boolean } = {}): string {
   if (r.kind !== "person") return "";
   const since = new Date(ctx.clock.now().getTime() - 2 * 3_600_000).toISOString();
   const together = ["teachers", "control", "staff"].includes(ctx.directory.group(r.threadId)?.kind ?? "");
-  return (ctx.db.prepare("SELECT text FROM messages WHERE thread_id = ? AND at >= ? AND text IS NOT NULL AND direction = 'in' AND (? OR sender_id = ?) ORDER BY at").all(r.threadId, since, together ? 1 : 0, r.zaloId) as { text: string }[]).map((x) => x.text).join("\n");
+  return (ctx.db.prepare("SELECT text FROM messages WHERE thread_id = ? AND at >= ? AND text IS NOT NULL AND direction = ? AND (? OR sender_id = ?) ORDER BY at").all(r.threadId, since, o.his === true ? "out" : "in", together || o.his === true ? 1 : 0, r.zaloId) as { text: string }[]).map((x) => x.text).join("\n");
 }
 
 /** Makes the class a colleague speaks about when nobody has set it up. In trial mode, or for anyone else, nothing changes. */

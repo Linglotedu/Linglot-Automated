@@ -506,6 +506,37 @@ describe("results-import: files and pictures", () => {
     expect(imports(t).of(CLASS, WEEK, "web")).toMatchObject({ rows: 5, complete: true });
   });
 
+  it("a name one reading of the picture got wrong is settled by the other one or by a yes, and who has not handed in counts all the same", async () => {
+    const { t, ids } = await start({ at: vnDate(2026, 12, 28, 20, 0) });
+    t.bot.services.modes.set("scores-capture", "auto", { kind: "admin-page" }, "test");
+    const [TEACHERS, HIS] = ["g-gv-b19", "Bạn “Nguyễn Bảo Yên” 81 điểm là bạn nào của lớp ạ?"];
+    const d = t.bot.services.directory;
+    d.upsertGroup({ zaloId: TEACHERS, name: TEACHERS, memberCount: 3 });
+    d.classifyGroup(TEACHERS, { kind: "teachers", classId: CLASS, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "shadowing", title: "Shadowing", dueAt: vnDate(2026, 12, 25, 23, 59) });
+    const rows = [{ name: "Phạm Minh Khôi", shadowing: 92 }, { name: "Nguyễn Bảo Yên", shadowing: 81 }, { name: "Lê Văn Minh", notDone: true }, { name: "khách thử", shadowing: 64 }];
+    t.ai.reply(seesPicture, () => ({ source: "web", rows }));
+    const enter = async (scores: string, attachments: AttachmentRef[], words: string): Promise<string> =>
+      (await t.bot.services.commands.run({ action: "scores.enter", args: { classId: CLASS, kind: "shadowing", scores }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, attachments, words, reason: "test" })).messageVi ?? "";
+    const marks = (): unknown[] => scoresOf(t).map((s) => [s.studentId, s.value, s.source]).sort();
+    const [khoi, an, minh] = [ids["Phạm Minh Khôi"], ids["Nguyễn Bảo An"], ids["Lê Văn Minh"]];
+
+    // Only one reading has it: the name is not known, and still the list says who has not handed in.
+    await t.say(TEACHERS, GV, "em ghi kết quả trong ảnh này nhé");
+    expect(await enter("Khôi 92", [photo(t)], "em ghi kết quả trong ảnh này nhé")).toMatch(/ghi 1 bạn\. Chưa nộp: Lê Văn Minh\. .*Nguyễn Bảo Yên.*Chưa thấy: Nguyễn Bảo An, Trần Gia Hân, Trần Minh\./su);
+    expect(imports(t).of(CLASS, WEEK, "web")).toMatchObject({ complete: false, none: { shadowing: [minh] } });
+    // Asked who it is, a colleague says yes: the mark stands in his own question.
+    t.bot.services.outbox.enqueue({ threadId: TEACHERS, threadKind: "group", text: HIS }, { priority: 1, idempotencyKey: "q", feature: "core-admin", correlationId: "q", cleared: "core-admin", reader: { audience: "staff" } });
+    await t.flush();
+    await t.say(TEACHERS, GV, "đúng là An nhé");
+    expect(await enter("An 81", [], "đúng là An nhé")).toContain("Nguyễn Bảo An 81");
+    expect(await enter("Hân 77", [], "đúng là An nhé")).toContain("Hân được mấy điểm");
+    expect(marks()).toEqual([[khoi, 92, "import"], [an, 81, "gv"]].sort());
+
+    // Both readings have the mark, and one of them the name.
+    expect(await enter("Khôi 92, An 81", [photo(t)], "em đọc lại ảnh nhé")).toMatch(/ghi 2 bạn\. .*“Nguyễn Bảo Yên” trong ảnh \S+ hiểu là Nguyễn Bảo An\..*khách thử/su);
+  });
+
   it("where a class counts late work, a line handed in after Sunday 20:00 is recorded like the others", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 28, 6, 0) });
     t.bot.services.settings.setOverride("weekly-stats", "lateCounts", true, "test", "test", CLASS);

@@ -817,4 +817,12 @@ INSERT INTO p_linglot_teacher_task_links (outbox_id, key) SELECT outbox_id, key 
 ALTER TABLE p_linglot_plan_days ADD COLUMN off INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "021_no_result",
+    sql: `
+-- Who is on the site's list without a result, by kind of work: {"shadowing": [student ids]}. NULL: a list from before this was kept.
+ALTER TABLE p_linglot_imports ADD COLUMN none_json TEXT;
+`,
+  },
 ];

@@ -155,6 +155,18 @@ describe("the week's table", () => {
     expect(claimed()).toEqual([]);
   });
 
+  it("a site's list counts for each child on it, also while others of the class are not on it", () => {
+    const w = world();
+    w.set("shadowing", 17);
+    w.mark(w.an, "shadowing", { value: 90, source: "import" });
+    const list = { classId: CLASS, isoWeek: WEEK, source: "web" as const, by: "x", rows: 2, unplaced: ["Hồ Lạ"], late: 0, complete: false, at: vnDate(2026, 12, 21, 5, 40) };
+    w.p.imports.record({ ...list, none: { shadowing: [w.ha] } });
+    expect([w.an, w.ha, w.minh].map((id) => w.row(w.table(), id))).toEqual([["90%"], ["Chưa nộp"], [""]]);
+    // A later list that says nothing new of them keeps it.
+    w.p.imports.record(list);
+    expect(w.row(w.table(), w.ha)).toEqual(["Chưa nộp"]);
+  });
+
   it("what is still to come is said with whose it is; no names where it is everybody's, a number when they are many", () => {
     const w = world();
     const wb = w.set("workbook", 17);
