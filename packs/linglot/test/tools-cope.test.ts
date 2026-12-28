@@ -45,7 +45,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "grading.correct": { classId: "IE8", changes: [{ student: "An", items: ["3"], is: "right" }] },
   "grading.here": {},
   "grading.sendMarked": { student: "An" },
-  "grading.hold": { classId: "IE8", student: "An" },
+  "grading.hold": { classId: "IE8", student: "An", why: "by-hand" },
   "grading.regrade": { classId: "IE8", student: "An" },
   "grading.show": { classId: "IE8", student: "An" },
   "grading.status": { classId: "IE8" },

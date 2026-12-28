@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../db/database.js";
 import { purgeDrafts } from "./drafts.js";
 import { outboxFixture } from "./fixture.test-helper.js";
-import { Outbox, type EnqueueOptions } from "./outbox.js";
+import { Outbox, UNSEEN, type EnqueueOptions } from "./outbox.js";
 
 let now = new Date("2026-12-18T03:00:00Z");
 const clock = { now: () => now };
@@ -39,6 +39,16 @@ describe("Outbox", () => {
     db.prepare("UPDATE outbox SET state = 'sent', sent_at = ? WHERE idempotency_key IN ('p1', 'p3')").run(now.toISOString());
     expect(outbox.sentFromDashboard(now)).toEqual([{ threadId: "g1", at: now, text: "từ trang quản lý" }]);
     expect(outbox.sentFromDashboard(new Date(now.getTime() + 1))).toEqual([]);
+  });
+
+  it("tells what went into a group lately, also what Zalo showed to nobody", () => {
+    for (const [i, text] of ["cũ", "một", "hai", "ba"].entries()) outbox.enqueue(msg(text), opts(`s${i}`));
+    db.prepare("UPDATE outbox SET state = 'sent', updated_at = ?").run(now.toISOString());
+    db.prepare("UPDATE outbox SET state = 'skipped', reason = ? WHERE idempotency_key = 's2'").run(UNSEEN);
+    outbox.enqueue(msg("còn chờ"), opts("s4"));
+    expect(outbox.sentInto("g1", now).map((m) => [m.text, m.unseen])).toEqual([["một", false], ["hai", true], ["ba", false]]);
+    expect(outbox.sentInto("g1", new Date(now.getTime() + 1))).toEqual([]);
+    expect(outbox.sentInto("g2", now)).toEqual([]);
   });
 
   it("treats a cancelled key as used", () => {

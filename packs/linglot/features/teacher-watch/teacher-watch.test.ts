@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type IncomingEvent, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import type { Ctx } from "../../src/common.js";
 import { ClassStore, createLinglotPack, SessionCalendar, StudentStore, WeekStore, type Slot } from "../../src/index.js";
 import { ScoreStore } from "../../src/domain/scores.js";
 import { TeacherTasks, type TeacherTask } from "../../src/domain/teacher-tasks.js";
@@ -40,13 +41,13 @@ const classes = (t: TestBot) => new ClassStore({ db: t.bot.services.db, clock: t
 const calendar = (t: TestBot) => new SessionCalendar({ db: t.bot.services.db, clock: t.clock, classes: classes(t), emit: () => {} });
 const tasks = (t: TestBot) => new TeacherTasks({ db: t.bot.services.db, clock: t.clock });
 
-type Options = { mode?: Mode; start?: Date; ta?: boolean; teacherGroup?: boolean; slots?: Slot[]; sheet?: Record<string, string[][]>; confirmedMain?: boolean };
+type Options = { mode?: Mode; modes?: Record<string, Mode>; start?: Date; ta?: boolean; teacherGroup?: boolean; slots?: Slot[]; sheet?: Record<string, string[][]>; confirmedMain?: boolean };
 async function start(o: Options = {}): Promise<TestBot> {
   const t = (tb = await createTestBot({
     pack: createLinglotPack({ sheets: new FakeSheets({ [SHEET]: o.sheet ?? {} }) }),
     start: o.start ?? vnDate(2026, 12, 22, 19, 0),
-    enabled: [FEATURE, "control-room"],
-    modes: { [FEATURE]: o.mode ?? "auto" },
+    enabled: [FEATURE, "control-room", ...Object.keys(o.modes ?? {})],
+    modes: { [FEATURE]: o.mode ?? "auto", ...o.modes },
     heartbeatMs: 3_600_000,
   }));
   const d = t.bot.services.directory;
@@ -581,6 +582,20 @@ describe("Saturday 21:30 and the class file", () => {
     await until(t, 27, 23, 0);
     expect(toTeachers(t).slice(1)).toEqual(["Cô (Thầy) ơi, thầy (cô) đã nhận được tin nhắn chưa ạ?"]);
     expect(sentTo(t, CONTROL).filter((x) => x.includes("hai lần"))).toEqual([]);
+  });
+
+  it("he marks the Workbooks himself: only the one left to the teacher's own hand is named, to the main teacher, and not once it has its mark", async () => {
+    const t = await start({ ...SATURDAY, modes: { grading: "auto", "hand-marked": "auto" } });
+    const db = t.bot.services.db;
+    const o = { db, clock: t.clock, emit: () => {} };
+    const [an, minh] = new StudentStore(db, t.clock).addMany(CLASS, [{ name: "Lê An", row: 1 }, { name: "Phạm Minh Khôi", row: 2 }]).map((s) => s.id) as [string, string];
+    const assignmentId = new WeekStore(o).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: "Workbook", dueAt: vnDate(2026, 12, 25, 23, 59) });
+    const { handMarked, submissions } = (t.bot.services.plugins.ctxOf("teacher-watch") as unknown as Ctx).pack;
+    for (const studentId of [an, minh]) submissions.record({ studentId, classId: CLASS, isoWeek: WEEK, assignmentId, mediaIds: ["m"], receivedAt: vnDate(2026, 12, 25, 20, 0), sourceMsgId: studentId, classifiedBy: "rule", confidence: 1 });
+    handMarked.replace(CLASS, WEEK, [an], "bot");
+    await until(t, 26, 21, 31);
+    expect(toTeachers(t).at(-1)).toBe("Cô Lan ơi, đang thiếu một số bài chưa chấm (Workbook chấm tay của Lê An), cô chấm ngay để thống kê kịp thời vào tối chủ nhật.");
+    expect(t.channel.sent.findLast((m) => m.threadId === TEACHERS)?.mentionIds).toEqual([GV]);
   });
 
   it("no such work, or every child has a mark: nothing", async () => {

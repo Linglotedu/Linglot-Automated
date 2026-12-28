@@ -1011,6 +1011,31 @@ describe("when he speaks", () => {
     expect(t.ai.calls.at(-1)?.input.text).not.toContain("«Mai lớp nghỉ nhé»");
   });
 
+  it("knows in a class's teachers' group what he just posted in its main group, and whether Zalo shows it", async () => {
+    const t = await start();
+    const s = t.bot.services;
+    s.directory.upsertGroup({ zaloId: "g-teachers", name: "GV B1.1", memberCount: 3 });
+    s.directory.classifyGroup("g-teachers", { kind: "teachers", classId: "B1.1", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    s.directory.grantRole("gv-an", "gv", { classId: "B1.1" });
+    const post = async (text: string): Promise<void> => {
+      s.outbox.enqueue({ threadId: MAIN, threadKind: "group", text }, { priority: 1, idempotencyKey: `post:${text}`, feature: "core-admin", correlationId: "post", cleared: "core-admin", reader: { audience: "staff" } });
+      await t.flush();
+    };
+    await post("Các em nhớ lịch học hôm nay nhé!");
+    t.channel.hides.add(MAIN);
+    await post("Thống kê bài tập tuần trước");
+    t.ai.reply(hears(/./), says("Dạ em đăng rồi ạ."));
+    const asked = async (thread: string, who: string): Promise<string> => {
+      await t.say(thread, who, "Vinh ơi đăng lên nhóm chính chưa em");
+      await t.flush();
+      return t.ai.calls.filter((c) => isTurn(c.input)).at(-1)?.input.text ?? "";
+    };
+    expect(await asked("g-teachers", "gv-an")).toMatch(/Em vừa đăng lên nhóm chính của lớp: 10:\d\d 21\/12: «Các em nhớ lịch học hôm nay nhé!»; 10:\d\d 21\/12: «Thống kê bài tập tuần trước» \(Zalo không hiện tin này cho ai thấy\)/u);
+    expect(await asked(CONTROL, BQL)).not.toContain("Em vừa đăng lên nhóm chính");
+    await t.run(3 * 3_600_000);
+    expect(await asked("g-teachers", "gv-an")).not.toContain("Em vừa đăng lên nhóm chính");
+  });
+
   it("hears the untagged answer to a question sent as him from the dashboard, hours later", async () => {
     const t = await start();
     t.ai.reply((i) => isTurn(i) && (i.text ?? "").includes("một khóa bao nhiêu buổi vậy cô?"), says("Dạ vâng, em cảm ơn cô ạ."));

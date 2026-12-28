@@ -221,6 +221,21 @@ export class SubmissionStore {
     }
   }
 
+  /** The student's Workbook for that week had come in by `at`. */
+  workbookIn(classId: string, isoWeek: string, studentId: string, at: Date): boolean {
+    return this.forWeek(classId, isoWeek, { closed: true }).some((s) => s.studentId === studentId && s.receivedAt.getTime() <= at.getTime() && this.kindOf(s) === "workbook");
+  }
+
+  /** What was handed in: the homework it was taken for, else what the photos were found to be. */
+  private kindOf(s: Submission): string | undefined {
+    if (s.assignmentId !== undefined) return (this.db.prepare("SELECT kind FROM p_linglot_assignments WHERE id = ?").get(s.assignmentId) as { kind: string } | undefined)?.kind;
+    try {
+      return (this.db.prepare("SELECT kind FROM f_submissions_bursts WHERE submission_id = ?").get(s.id) as { kind: string | null } | undefined)?.kind ?? undefined;
+    } catch {
+      return undefined; // the submissions feature is not loaded
+    }
+  }
+
   bySource(sourceMsgId: string): Submission | undefined {
     const r = this.db.prepare("SELECT * FROM p_linglot_submissions WHERE source_msg_id = ?").get(sourceMsgId) as SubmissionRow | undefined;
     return r ? this.read(r) : undefined;

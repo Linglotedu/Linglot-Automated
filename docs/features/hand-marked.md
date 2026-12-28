@@ -6,9 +6,9 @@ Quy định: Điều 7.4, 7.5.
 
 ## Khi nào chạy
 
-- Thứ 2, 08:00–12:00: báo trong nhóm giáo viên, gắn thẻ giáo viên chính (chưa có nhóm thì nhắn riêng). Tuần không có buổi học thì thôi; thứ 2 lớp [nghỉ](../architecture.md#3-what-every-feature-shares) thì báo vào ngày đầu học lại.
-- Xong khi giáo viên, trợ giảng nhập điểm hoặc gửi ảnh vào nhóm riêng của bạn, hoặc giáo viên nói đã chấm. Chưa xong thì
-  [teacher-watch](teacher-watch.md) nhắc.
+- Thứ 2, 08:00–12:00: báo trong nhóm giáo viên, gắn thẻ giáo viên chính (chưa có nhóm thì nhắn riêng). Chỉ là lời báo, không hỏi "đã nhận chưa", không nhắc lại: bài chưa nộp thì chưa có gì để chấm. Tuần không có buổi học thì thôi; thứ 2 lớp [nghỉ](../architecture.md#3-what-every-feature-shares) thì báo vào ngày đầu học lại.
+- Xong khi giáo viên, trợ giảng nhập điểm, gửi ảnh vào nhóm riêng của bạn (sau khi bạn đã nộp Workbook tuần đó: gửi trước đó là trả bài tuần trước), hoặc giáo viên nói đã chấm.
+- Đã nộp mà chưa có điểm: [teacher-watch](teacher-watch.md) nhắc tối thứ 7, [bảng tuần](weekly-stats.md) nhắc sáng thứ 2.
 
 ## Lệnh
 

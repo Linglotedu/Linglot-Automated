@@ -1100,7 +1100,8 @@
    "text": "Bài Minh để chị chấm tay",
    "expect": "grading.hold",
    "args": {
-    "student": "Minh"
+    "student": "Minh",
+    "why": "by-hand"
    }
   },
   {

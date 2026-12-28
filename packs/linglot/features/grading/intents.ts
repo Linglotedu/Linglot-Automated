@@ -38,12 +38,16 @@ export const gradingIntents: RuleIntent[] = [
     command: (a) => ({ vi: `chấm lại bài của ${str(a.student)}${inClass(a, "vi")}`, en: `regrade ${str(a.student)}${inClass(a, "en")}` }),
   },
   {
-    // "Bài Minh để chị chấm tay", "để chị chấm tay bài của Minh", "hold Minh's work".
+    // "Bài Minh để chị chấm tay", "chuyển bài cho Minh rồi nhé", "Minh không làm bài đâu".
     action: "grading.hold",
     feature: FEATURE_ID,
-    label: { vi: "Để giáo viên chấm tay bài của một bạn", en: "Grade a student's work by hand" },
+    label: { vi: "Khỏi nhắc chuyển bài của một bạn: đã chuyển, để chấm tay, bạn ấy không làm", en: "Ask no more about a student's work: passed on, marked by hand, not done" },
     example: { vi: "bài <tên> để chị chấm tay", en: "hold <name>'s work" },
-    command: (a) => ({ vi: `bài ${str(a.student)}${inClass(a, "vi")} để chấm tay`, en: `hold ${str(a.student)}'s work${inClass(a, "en")}` }),
+    command: (a) => {
+      const whose = `${str(a.student)}${inClass(a, "vi")}`;
+      if (a.why === "passed-on") return { vi: `bài ${whose} đã chuyển rồi`, en: `${str(a.student)}'s work${inClass(a, "en")} is passed on` };
+      return a.why === "not-this-work" ? { vi: `bỏ bài đã chấm của ${whose}`, en: `drop ${str(a.student)}'s marked work${inClass(a, "en")}` } : { vi: `bài ${whose} để chấm tay`, en: `hold ${str(a.student)}'s work${inClass(a, "en")}` };
+    },
   },
   {
     // "B2.2 chấm xong chưa?", "tuần này chấm bài đến đâu rồi?", "grading status".

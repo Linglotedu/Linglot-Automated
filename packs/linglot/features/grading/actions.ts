@@ -94,7 +94,7 @@ const commentAction = staffTool(defineAction({
 
 const studentArgs = z.object({ classId: zSaidClass.optional(), student: z.string().max(100).default(""), nonce });
 type StudentArgs = z.infer<typeof studentArgs>;
-const holdArgs = studentArgs.extend({ why: z.enum(["by-hand", "not-this-work"]).default("by-hand") });
+const holdArgs = studentArgs.extend({ why: z.enum(["passed-on", "by-hand", "not-this-work"]) });
 
 function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "regrade", description: Bi, examples: Bi[]): AnyActionDef {
   return staffTool(defineAction({
@@ -124,10 +124,10 @@ const holdAction = studentAction(
   "grading.hold",
   "hold",
   {
-    vi: "Giáo viên bảo bỏ bài {{me}} đã chấm của một bạn, khỏi chuyển: {{me}} không nhắc bài đó nữa. why: by-hand = giáo viên tự chấm tay, điểm nhập sau; not-this-work = bạn ấy không làm bài này, hay ảnh đó là bài cũ, bài khác: {{me}} không tính điểm, không tính là đã nộp. Nhiều bạn thì gọi mỗi bạn một lần. student: tên học viên, nguyên văn; classId (không bắt buộc).",
-    en: "The teacher takes a piece I marked from me, nobody passes it on, and I ask about it no more. why: by-hand = they mark it themselves and enter the score later; not-this-work = the student did not do this homework, or the photos are of older or other work: it gets no mark and does not count as handed in. Several students: one call each. student: the student's name, word for word; classId (optional).",
+    vi: "Bài {{me}} đã chấm, thầy cô nói khỏi nhắc chuyển nữa. why: passed-on = đã chuyển cho bạn ấy rồi (“chuyển rồi nhé”; không nói tên ai thì bỏ trống student: mọi bài {{me}} đang nhờ chuyển); by-hand = giáo viên tự chấm tay, điểm nhập sau (bạn đến lượt chấm tay tuần này đã chấm xong thì dùng handmarked.done); not-this-work = bạn ấy không làm bài này, hay ảnh đó là bài cũ, bài khác: {{me}} không tính điểm, không tính là đã nộp. Nhiều bạn thì gọi mỗi bạn một lần. student: tên học viên, nguyên văn; classId (không bắt buộc).",
+    en: "Work I marked that the teachers say need not be asked about any more. why: passed-on = the student has it from them already (“passed it on”; when they name nobody leave student empty: everything I asked them to pass on); by-hand = they mark it themselves and enter the score later (this week's student marked by hand, once that is done: handmarked.done); not-this-work = the student did not do this homework, or the photos are of older or other work: it gets no mark and does not count as handed in. Several students: one call each. student: the student's name, word for word; classId (optional).",
   },
-  [{ vi: "Bài Minh để chị chấm tay", en: "I will grade Minh's work by hand" }, { vi: "Minh không làm bài đâu, bài cũ đấy", en: "Minh did not do it, that is old work" }],
+  [{ vi: "Chị chuyển bài cho Minh rồi nhé", en: "I passed Minh's work on" }, { vi: "Bài Minh để chị chấm tay", en: "I will grade Minh's work by hand" }, { vi: "Minh không làm bài đâu, bài cũ đấy", en: "Minh did not do it, that is old work" }],
 );
 
 const regradeAction = studentAction(

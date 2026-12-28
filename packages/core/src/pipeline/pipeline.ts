@@ -40,7 +40,7 @@ import { leadingName, relevance, stripLeadingName, threadClassOf, type Pinned, t
 type PipelineDeps = {
   archive: Pick<Archive, "record"> & Partial<Pick<Archive, "lastTypedByAccount" | "lastSentByAccount" | "recent">>;
   /** `memberRole` (optional): a person's role in a family group (parent, student), for the access table. */
-  directory: Pick<Directory, "group" | "upsertGroup" | "setGroupActive" | "rolesOf"> & Partial<Pick<Directory, "memberRole" | "voiceOn">>;
+  directory: Pick<Directory, "group" | "upsertGroup" | "setGroupActive" | "rolesOf"> & Partial<Pick<Directory, "memberRole" | "voiceOn" | "groupsOfClass">>;
   events: Pick<EventBus<CoreEvents>, "emit">;
   /** Answers an open ask before observers and intents see the message. */
   asks: {
@@ -64,6 +64,8 @@ type PipelineDeps = {
     pageQuestionOpen?(threadId: string, since: Date): boolean;
     /** What people sent as him from the dashboard since then, newest first. */
     sentFromDashboard?(since: Date): { threadId: string; at: Date; text: string }[];
+    /** What went out into this thread since then, the oldest first. */
+    sentInto?(threadId: string, since: Date): { at: Date; text: string; unseen: boolean }[];
     /** Is this the last thing he said in the thread? */
     isLastSaid?(threadId: string, msgId: string): boolean;
     /** What features already queued for the thread in answer to the message with this correlation id. */
@@ -141,6 +143,8 @@ type Late = { answered: boolean };
 /** How far back the earlier lines of a thread go. */
 const HISTORY_MS = 12 * 3_600_000;
 const DAY_MS = 24 * 3_600_000;
+/** How long what he posted in the class's main group is news to its teachers. */
+const POSTS_MS = 3 * 3_600_000;
 /** What he is told when a family's message went to a person: he only says so. */
 const PASSED_ON =
   "Việc này người của trung tâm trả lời, không phải em, và em đã báo cô phụ trách rồi. Chỉ nói một hai câu: em nhận được tin, đã báo cô phụ trách, cô sẽ trả lời trực tiếp. Không giải thích, không cãi, không hứa gì thêm.";
@@ -754,15 +758,27 @@ export class Pipeline {
     return { notes: gone.map((f) => this.oneLanguage(f.note, o)), images: (made.images ?? []).filter((p) => !gone.some((f) => f.images.includes(p))) };
   }
 
+  /** In a class's teachers' group: what he posted in the class's main group in the last hours, which is not in his history here. */
+  private lastPosts(o: Asked): string[] {
+    const classId = o.cls === "teachers" ? o.group?.classId : undefined;
+    const main = classId === undefined ? undefined : this.d.directory.groupsOfClass?.(classId).find((g) => g.kind === "main" && g.active);
+    const since = new Date(this.d.clock.now().getTime() - POSTS_MS);
+    return (main === undefined ? [] : (this.d.outbox.sentInto?.(main.zaloId, since) ?? [])).map((m) => `${this.saidAt(m)}${m.unseen ? " (Zalo không hiện tin này cho ai thấy)" : ""}`);
+  }
+
+  /** "11:40 28/12 «…»". */
+  private saidAt(m: { at: Date; text: string }, where = ""): string {
+    const { hh, mm, d, m: month } = vnParts(m.at);
+    const text = m.text.replace(/\s+/gu, " ").trim();
+    return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")} ${d}/${month}${where}: «${text.length > 120 ? `${text.slice(0, 120)}…` : text}»`;
+  }
+
   /** What people sent as him from the dashboard in the last day: the management hears of every group, others of this one and the staff's group. */
   private sentByHand(threadId: string, rank: Rank): string[] {
     const since = new Date(this.d.clock.now().getTime() - DAY_MS);
     return (this.d.outbox.sentFromDashboard?.(since) ?? []).flatMap((m) => {
       const g = this.d.directory.group(m.threadId);
-      if (!g || !(rank === "bql" || rank === "admin" || m.threadId === threadId || g.kind === "staff")) return [];
-      const { hh, mm, d, m: month } = vnParts(m.at);
-      const text = m.text.replace(/\s+/gu, " ").trim();
-      return [`${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")} ${d}/${month}, nhóm "${g.name}": «${text.length > 120 ? `${text.slice(0, 120)}…` : text}»`];
+      return g && (rank === "bql" || rank === "admin" || m.threadId === threadId || g.kind === "staff") ? [this.saidAt(m, `, nhóm "${g.name}"`)] : [];
     });
   }
 
@@ -790,6 +806,7 @@ export class Pipeline {
     const label = (name: string, r: Rank): string => `${name || "(không rõ tên)"}${r === "unknown" ? "" : ` (${ROLE_VI[r]})`}`;
     const waiting = family ? (this.d.outbox.waitingTexts?.(e.threadId, `${FAMILY_ANSWER}:`) ?? []) : [];
     const byHand = family || o.stranger !== undefined ? [] : this.sentByHand(e.threadId, rank);
+    const posts = family || o.stranger !== undefined ? [] : this.lastPosts(o);
     const title = persona.titles[e.senderId];
     const classes = [...new Set(roles.map((r) => r.classId).filter((c): c is string => c !== undefined))];
     const situation = [
@@ -806,6 +823,7 @@ export class Pipeline {
       ...(waiting.length > 0 ? [`Em đã viết cho nhóm này mà CHƯA GỬI. Tin mới không cần gì thêm thì đừng viết nữa (im lặng hay just_like), câu cũ tự gửi. Cần viết thì viết MỘT câu gộp đủ ý cả hai: câu mới thay câu cũ. Câu cũ: ${waiting.map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}`] : []),
       ...(!family && carried.some((t) => t !== "") ? [`Người này nhắn liền mấy tin, em CHƯA làm và chưa trả lời tin trước: ${carried.filter((t) => t !== "").map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}. Đọc chung với tin mới, làm đủ mọi việc trong đó, trả lời MỘT câu`] : []),
       ...(byHand.length > 0 ? [`Trong một ngày qua, ban quản lý tự viết và gửi các tin này bằng tài khoản của em, từ Bảng điều khiển (không phải em gửi nhầm; ai hỏi thì nói vậy): ${byHand.join("; ")}`] : []),
+      ...(posts.length > 0 ? [`Em vừa đăng lên nhóm chính của lớp: ${posts.join("; ")}`] : []),
       ...(mode === "followup" && o.overheard !== true && o.rest === undefined && !goesOn ? ["Người này vừa nói chuyện với em, nên thường là họ nói tiếp với em"] : []),
       `Trả lời bằng: ${o.lang === "en" ? "tiếng Anh" : "tiếng Việt"}`,
     ];

@@ -6,7 +6,7 @@ import { formatScore, normalizeLabel, scoreOf } from "../../src/domain/scoring.j
 import { missingFor, sawWeek, type Submission } from "../../src/domain/submissions.js";
 import { resolveName } from "../../src/matching.js";
 import { AFTER_MARKED, FEATURE_ID, marksOf, openAgain, photosGone, reopen, stillMarking, type Ctx } from "./engine.js";
-import { markedData, noteSent, sendMarked, takeBackUndelivered, toTeachers } from "./flow.js";
+import { askedToPassOn, markedData, noteReturned, noteSent, sendMarked, takeBackUndelivered, toTeachers } from "./flow.js";
 import { learnFrom, solvedKeysOf } from "./solve.js";
 import { markingNow, unmarkedHomework, want } from "./unmarked.js";
 import { exerciseName, itemsAt, itemsLine, kindName, labelOf, nameOf, weekWords, workOf, type Located } from "./work.js";
@@ -429,8 +429,33 @@ function findOne(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", o: { 
   return g ? { ok: true, g, name: r.student.name } : { ok: false, why: unclear({ vi: `${r.student.name} chưa có bài nào {{me}} chấm gần đây ạ.`, en: `${r.student.name} has no work I marked lately.` }, "bạn này chưa có bài nào em chấm gần đây", "bài nào") };
 }
 
-/** Why a teacher takes a marked piece from him: they mark it themselves, or it is no work of that homework (never done; the photos are of older work). */
-export type HoldWhy = "by-hand" | "not-this-work";
+/**
+ * Why nobody is to be asked any more to pass a marked piece on: they did it themselves, they mark it themselves, or it is no work of that
+ * homework (never done; the photos are of older work).
+ */
+export type HoldWhy = "passed-on" | "by-hand" | "not-this-work";
+
+/** “Chuyển rồi nhé”: only they know, when it went another way than through the student's group. Without a name: what he asked them to pass on. */
+function passedOn(ctx: Ctx, who: Who, a: { student?: string; classId?: string | undefined }, mode: Mode): Said {
+  let pieces: Grading[];
+  if ((a.student?.trim() ?? "") !== "" || boundGrading(ctx, who) !== undefined || repliedTo(ctx, who) !== undefined) {
+    const found = findOne(ctx, who, "hold", a);
+    if (!found.ok) return found.why;
+    pieces = "g" in found ? [found.g] : [];
+  } else {
+    const cls = pickClass(ctx, who, { named: a.classId, names: [] });
+    if (!cls.ok) return cls.why;
+    const waiting = ctx.pack.gradings.waiting(cls.classId);
+    const asked = waiting.filter((g) => askedToPassOn(ctx, g));
+    pieces = asked.length > 0 ? asked : waiting;
+  }
+  if (pieces.length === 0) return unclear({ vi: "{{Me}} không chờ thầy cô chuyển bài nào ạ.", en: "I am waiting for no marked work to be passed on." }, "không có bài nào đang chờ chuyển", "bài của bạn nào");
+  const names = [...new Set(pieces.map((g) => nameOf(ctx, g.studentId)))].join(", ");
+  const b: Bi = { vi: `Dạ, {{me}} ghi là bài của ${names} đã chuyển rồi ạ, {{me}} không nhắc nữa.`, en: `Noted: the work of ${names} is passed on. I will not ask again.` };
+  if (mode === "shadow") return trial(b);
+  for (const g of pieces) noteReturned(ctx, g.id, ctx.clock.now());
+  return b;
+}
 
 /** It counts for nothing, nobody is asked to pass it on, and the homework is still to be handed in. */
 function notThisWork(ctx: Ctx, g: Grading, name: string, mode: Mode): Said {
@@ -451,6 +476,7 @@ function notThisWork(ctx: Ctx, g: Grading, name: string, mode: Mode): Said {
 export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", a: { student?: string; classId?: string | undefined; comment?: string; why?: HoldWhy; nonce: string }, mode: Mode): Promise<Said | undefined> {
   if (quietPlace(ctx, who)) return undefined;
   takeBackUndelivered(ctx);
+  if (kind === "hold" && a.why === "passed-on") return passedOn(ctx, who, a, mode);
   const found = findOne(ctx, who, kind, a);
   if (!found.ok) return found.why;
   if ("left" in found) {

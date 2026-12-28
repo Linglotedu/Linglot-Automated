@@ -152,8 +152,8 @@ export const doneAction = staffTool(defineAction({
   id: "handmarked.done",
   feature: FEATURE_ID,
   description: {
-    vi: "Giáo viên nói đã chấm tay xong bài Workbook của bạn được chọn tuần này (“chị chấm Minh rồi”): {{me}} ghi là xong và thôi nhắc. Gửi ảnh bài đã chấm vào nhóm riêng của bạn đó hoặc nhập điểm cũng tự tính là xong. student: tên học viên nguyên văn nếu có; classId: mã lớp nếu có.",
-    en: "The teacher says they finished marking this week's chosen student's Workbook by hand (“I marked Minh's”): I note it and stop reminding. Sending the marked pages to that student's private group or entering the score counts by itself. student: the name word for word when given; classId: the class code when given.",
+    vi: "Giáo viên nói đã tự chấm tay xong bài Workbook của bạn được chọn tuần này (“chị chấm Minh rồi”): {{me}} ghi là xong. Gửi ảnh bài đã chấm vào nhóm riêng của bạn đó hoặc nhập điểm cũng tự tính là xong. Đã chuyển bài {{me}} chấm thì là grading.hold. student: tên học viên nguyên văn nếu có; classId: mã lớp nếu có.",
+    en: "The teacher says they finished marking this week's chosen student's Workbook by hand (“I marked Minh's”): I note it. Sending the marked pages to that student's private group or entering the score counts by itself. That they passed on work I marked is grading.hold. student: the name word for word when given; classId: the class code when given.",
   },
   examples: [
     { vi: "Chị chấm tay bài Minh xong rồi", en: "I finished marking Minh's work by hand" },
@@ -194,7 +194,9 @@ export const doneAction = staffTool(defineAction({
     const name = nameOf(ctx, t.studentId);
     if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: `${TRIAL.vi}{{Me}} chưa ghi gì ạ.`, en: `${TRIAL.en}Nothing was noted.` }));
     markDone(ctx, c.classId, w, t.studentId, byOf(actx));
-    return Promise.resolve({ ...biMessage({ vi: `Dạ {{me}} ghi là ${name} lớp ${c.classId} đã được chấm tay xong ạ. Cảm ơn {{you}}.`, en: `Noted: ${name}'s work in ${c.classId} is marked by hand. Thank you.` }), data: { classId: c.classId, student: name } });
+    // Their word counts; what he sees is said beside it, so a misunderstanding shows.
+    const unseen = ctx.pack.submissions.workbookIn(c.classId, w, t.studentId, ctx.clock.now()) ? { vi: "", en: "" } : { vi: `, dù {{me}} chưa thấy bạn ấy nộp Workbook tuần này`, en: ", though I have not seen this week's Workbook handed in" };
+    return Promise.resolve({ ...biMessage({ vi: `Dạ {{me}} ghi là ${name} lớp ${c.classId} đã được chấm tay xong ạ${unseen.vi}.`, en: `Noted: ${name}'s work in ${c.classId} is marked by hand${unseen.en}.` }), data: { classId: c.classId, student: name } });
   },
 }));
 

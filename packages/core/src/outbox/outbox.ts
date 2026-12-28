@@ -337,6 +337,14 @@ export class Outbox {
     return rows.map((r) => ({ threadId: r.thread_id, at: new Date(r.sent_at), text: (JSON.parse(r.message_json) as { text?: string }).text ?? "" }));
   }
 
+  /** What went out into this thread since then, the oldest first, at most the last three; `unseen`: Zalo showed it to nobody. */
+  sentInto(threadId: string, since: Date): { at: Date; text: string; unseen: boolean }[] {
+    const rows = this.db
+      .prepare("SELECT updated_at, message_json, reason FROM outbox WHERE thread_id = ? AND purpose = 'message' AND (state = 'sent' OR reason = ?) AND updated_at >= ? ORDER BY updated_at DESC, seq DESC LIMIT 3")
+      .all(threadId, UNSEEN, since.toISOString()) as { updated_at: string; message_json: string; reason: string | null }[];
+    return rows.reverse().map((r) => ({ at: new Date(r.updated_at), text: (JSON.parse(r.message_json) as { text?: string }).text ?? "", unseen: r.reason === UNSEEN }));
+  }
+
   /** What features have already queued for this thread in answer to the message being processed. */
   saidFor(correlationId: string, threadId: string): string[] {
     const rows = this.db

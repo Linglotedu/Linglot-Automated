@@ -8,9 +8,9 @@ import type { SkillSet } from "@linglot/core";
 export const SKILLS: SkillSet = {
   always: [
     "class.open", "student.open", "sheet.open", "zalo.open",
-    "homework.missing", "student.absent", "grading.here", "grading.correct", "grading.regrade", "grading.sendMarked", "handoff.answer", "zalo.unsend",
+    "homework.missing", "student.absent", "grading.here", "grading.correct", "grading.regrade", "grading.sendMarked", "grading.hold", "handoff.answer", "zalo.unsend",
     "memory.update", "notebook.note", "notebook.remind",
-    "exam.schedule", "class.request", "fees.collected", "handmarked.done", "stats.file", "control.broadcast",
+    "exam.schedule", "class.request", "fees.collected", "stats.file", "control.broadcast",
   ],
   skills: [
     {
@@ -18,8 +18,8 @@ export const SKILLS: SkillSet = {
       tools: ["submission.mark", "submission.extend", "homework.remindClass", "homework.remindStudent", "student.pause", "student.resume", "stats.status", "stats.seen", "stats.correct", "week.summary", "progress.overview"],
     },
     {
-      id: "marking", what: "chấm bài: xem lại bài đã chấm, nhận xét, bỏ bài đã chấm (khỏi chuyển, bạn ấy không làm), bài thầy cô chấm tay",
-      tools: ["grading.show", "grading.comment", "grading.hold", "grading.status", "grading.accuracy", "handmarked.who", "handmarked.set"],
+      id: "marking", what: "chấm bài: xem lại bài đã chấm, nhận xét, bài thầy cô chấm tay theo lượt (bạn nào, đổi bạn, đã chấm xong)",
+      tools: ["grading.show", "grading.comment", "grading.status", "grading.accuracy", "handmarked.who", "handmarked.set", "handmarked.done"],
     },
     { id: "books", what: "sách và đáp án: em có sách nào, sách mới gửi ai, xem, thêm, sửa đáp án", tools: ["key.show", "key.add", "key.fix", "key.none", "key.book", "book.list"] },
     { id: "scores", what: "điểm, kết quả K12 và web em đã ghi, lịch và kết quả thi của các lớp, báo cáo tháng", tools: ["scores.enter", "results.drop", "tests.status", "report.monthly"] },

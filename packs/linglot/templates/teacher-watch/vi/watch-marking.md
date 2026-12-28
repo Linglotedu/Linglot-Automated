@@ -1,1 +1,1 @@
-{{teacher}} ơi, đang thiếu một số bài chưa chấm, {{addr}} chấm ngay để thống kê kịp thời vào tối chủ nhật.
+{{teacher}} ơi, đang thiếu một số bài chưa chấm{{#if byHand}} (Workbook chấm tay của {{names}}){{/if}}, {{addr}} chấm ngay để thống kê kịp thời vào tối chủ nhật.

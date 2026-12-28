@@ -57,15 +57,11 @@ function hasLessons(ctx: Ctx, classId: string, week: string): boolean {
   return ctx.pack.calendar.list(classId, atTime(monday, "00:00"), atTime(addDays(monday, 7), "00:00"), { status: ["planned", "held"] }).length > 0;
 }
 
-/** Closes the teachers' tasks of the week: the work is done, or the choice was replaced. */
-function closeTasks(ctx: Ctx, classId: string, week: string, except?: string): void {
-  for (const key of ctx.pack.handMarked.messageKeys(classId, week)) if (key !== except) ctx.pack.teacherTasks.done(key);
-}
-
 /**
- * Tells the class's teachers, tagging the main teacher, which students they mark by hand this week, and opens a task so the usual
- * ladder of reminders follows. A choice that changed after the first message closes the earlier task and asks again. In trial
- * mode the message is a draft and nothing is stored. Returns true when the message was handed to the outbox.
+ * Tells the class's teachers, tagging the main teacher, which students they mark by hand this week; a choice that changed is told again.
+ * A note, no task: there is nothing to mark before the homework is in, and what is still unmarked is asked for on Saturday evening
+ * (teacher-watch) and with Monday's statistics. In trial mode the message is a draft and nothing is stored. Returns true when the
+ * message was handed to the outbox.
  */
 function announce(ctx: Ctx, cls: ClassRecord, week: string, turns: HandMarkedTurn[], o: { first: boolean; mode: Mode }): boolean {
   const classId = cls.id;
@@ -82,12 +78,7 @@ function announce(ctx: Ctx, cls: ClassRecord, week: string, turns: HandMarkedTur
     them: many ? { vi: "các bạn ấy", en: "them" } : { vi: "bạn ấy", en: "them" },
     each: many ? { vi: "từng bạn", en: "each of them" } : { vi: "bạn ấy", en: "them" },
   };
-  const told = tellTeachers(ctx, {
-    key,
-    classId,
-    text: ctx.templates.both(o.first ? "announce" : "changed", data),
-    task: { text: { vi: `chấm tay Workbook của ${who.vi} lớp ${classId} tuần ${data.week}`, en: `mark ${who.en}'s Workbook by hand for ${classId}, week of ${data.week}` } },
-  });
+  const told = tellTeachers(ctx, { key, classId, text: ctx.templates.both(o.first ? "announce" : "changed", data) });
   if (!told.ok) {
     ctx.pack.askOperations({ key: `${FEATURE_ID}:nobody:${classId}:${week}`, feature: FEATURE_ID, classId, text: told.reason });
     return false;
@@ -95,7 +86,6 @@ function announce(ctx: Ctx, cls: ClassRecord, week: string, turns: HandMarkedTur
   if (o.mode === "shadow" || told.send.dropped) return !told.send.dropped;
   ctx.pack.handMarked.recordMessage(key, classId, week);
   ctx.pack.handMarked.announced(classId, week);
-  closeTasks(ctx, classId, week, key);
   return true;
 }
 
@@ -168,12 +158,8 @@ export function tick(ctx: Ctx): void {
 
 // --- done -----------------------------------------------------------------------------------------------------------------------
 
-/** The teacher marked this student's work: the turn is done, and the task is closed once every student of the week is. */
-export function markDone(ctx: Ctx, classId: string, week: string, studentId: string, by: string): boolean {
-  if (!ctx.pack.handMarked.done(classId, week, studentId, by)) return false;
-  if (ctx.pack.handMarked.turnsOf(classId, week).every((t) => t.doneAt !== undefined)) closeTasks(ctx, classId, week);
-  return true;
-}
+/** The teacher marked this student's work: the turn is done. */
+export const markDone = (ctx: Ctx, classId: string, week: string, studentId: string, by: string): boolean => ctx.pack.handMarked.done(classId, week, studentId, by);
 
 /** The GV or TA entered the Workbook score of a student they mark by hand: the turn is done. */
 export function onScore(ctx: Ctx, e: { classId: string; isoWeek: string; studentId: string; kind: string; source: string }): void {
@@ -182,8 +168,8 @@ export function onScore(ctx: Ctx, e: { classId: string; isoWeek: string; student
 }
 
 /**
- * A picture or file from staff in the student's private group, in the week: the marked work, passed on. It is the turn done for
- * a student the teacher marks by hand.
+ * A picture or file from staff in the student's private group, once the week's Workbook is in: the marked work, passed on. It is the turn
+ * done for a student the teacher marks by hand. One that comes before is last week's.
  */
 export function onPicture(ctx: Ctx, e: IncomingEvent): void {
   if (modeOf(ctx) === "off" || e.fromSelf === true || !e.attachments.some((a) => a.kind === "photo" || a.kind === "file")) return;
@@ -191,7 +177,7 @@ export function onPicture(ctx: Ctx, e: IncomingEvent): void {
   if (!child || !FAMILY_KINDS.has(ctx.directory.group(e.threadId)?.kind ?? "")) return;
   if (!ctx.pack.people.isStaffOf(e.senderId, child.classId) && !ctx.directory.rolesOf(e.senderId).some((r) => STAFF_ROLES.has(r.role))) return;
   const week = isoWeekVn(e.at);
-  markDone(ctx, child.classId, week, child.studentId, e.senderId);
+  if (ctx.pack.submissions.workbookIn(child.classId, week, child.studentId, e.at)) markDone(ctx, child.classId, week, child.studentId, e.senderId);
 }
 
 // --- the week closed -----------------------------------------------------------------------------------------------------------

@@ -736,11 +736,27 @@ describe("a teacher corrects", () => {
   it("takes work to mark by hand: nobody is reminded of it", async () => {
     w = await start();
     const { t } = w;
-    t.ai.reply(hears(/bai minh de chi cham tay/), does("grading.hold", { student: "Minh" }));
+    t.ai.reply(hears(/bai minh de chi cham tay/), does("grading.hold", { student: "Minh", why: "by-hand" }));
     await t.say(TEACHERS, GV, "Bài Minh để chị chấm tay", { mentions: ["fake-account"] });
     await until(w, 22, 14, 0);
     expect(latest(w, w.minh)?.state).toBe("held");
     expect(textsTo(t, TEACHERS).filter((x) => x.includes("chưa thấy chuyển"))).toEqual([]);
+  }, 60_000);
+
+  it("believes a teacher who has passed the work on: it is with the student, and nobody is asked again", async () => {
+    w = await start();
+    const { t } = w;
+    await until(w, 22, 13, 0);
+    const reminded = () => textsTo(t, TEACHERS).filter((x) => x.includes("chưa thấy chuyển") || x.includes("chuyển bài"));
+    expect(reminded()).toHaveLength(1);
+    const run = (args: Record<string, unknown>) => t.bot.services.commands.run({ action: "grading.hold", args: { why: "passed-on", ...args }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" });
+    // Nobody named: what he asked them to pass on.
+    expect((await run({})).messageVi).toBe("Dạ, {{me}} ghi là bài của Đỗ Đức Minh đã chuyển rồi ạ, {{me}} không nhắc nữa.");
+    expect(latest(w, w.minh)?.state).toBe("returned");
+    await until(w, 23, 12, 0);
+    expect(reminded()).toHaveLength(1);
+    expect((await run({})).messageVi).toContain("không chờ thầy cô chuyển bài nào");
+    expect(textsTo(t, MINH.group)).toEqual([]);
   }, 60_000);
 
   it("drops what the teacher says is none of this homework: no mark, no reminder, still to be handed in", async () => {

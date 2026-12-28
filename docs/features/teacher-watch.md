@@ -10,7 +10,7 @@ Quy định: BS-1 §6, §11–§14; BS-8; Điều 19 b, 22; Quy trình giáo vi�
 - Sau buổi học 1 giờ chưa có báo cáo: nhắc.
 - Báo cáo lên rồi 5 phút chưa có link record: nhắc. Đầu báo cáo sai ngày hoặc số buổi: hỏi ngay.
 - 08:00 hôm sau: kiểm tra file lớp có báo cáo và điểm danh (chỉ đọc).
-- Thứ 7 21:30: nhắc bài chưa chấm (trợ giảng, không có thì giáo viên).
+- Thứ 7 21:30: nhắc bài chưa chấm (trợ giảng, không có thì giáo viên). Vinh chấm Workbook thì chỉ còn bài của bạn được [chấm tay](hand-marked.md): nhắc giáo viên chính, nêu tên bạn.
 
 ## Lưu ý
 

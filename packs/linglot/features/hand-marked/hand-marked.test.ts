@@ -72,7 +72,7 @@ async function start(at: Date, o: { mode?: Mode; enabled?: string[]; grading?: b
 }
 
 describe("hand-marked: Monday's message", () => {
-  it("tells the teacher group once at 08:00, tagging the main teacher, even after a restart; the student is stored and a task opened", async () => {
+  it("tells the teacher group once at 08:00, tagging the main teacher, even after a restart; the student is stored, and nobody is reminded of it", async () => {
     const { t, ids } = await start(vnDate(2026, 12, 21, 7, 58));
     await until(t, 21, 8, 0, 30);
     await t.restart();
@@ -84,7 +84,10 @@ describe("hand-marked: Monday's message", () => {
     expect(sent[0]?.mentionIds).toEqual([GV]);
     expect(turns(t)).toMatchObject([{ student_id: ids[0], set_by: "bot" }]);
     expect(turns(t)[0]?.announced_at).not.toBeNull();
-    expect(tasks(t)).toEqual([expect.stringContaining("Lê An")]);
+    // The homework is not even in: no "did you get it?", no reminder, nothing for the management.
+    await until(t, 21, 21, 0);
+    expect(tasks(t)).toEqual([]);
+    expect(t.channel.sent.filter((m) => (m.text ?? "").includes("chấm tay"))).toHaveLength(1);
   }, 120_000);
 
   it("a class with no lesson that week is not told; nobody is told before 08:00", async () => {
@@ -134,7 +137,7 @@ describe("hand-marked: the rotation", () => {
 });
 
 describe("hand-marked: changing it by saying so", () => {
-  it("the teacher sets two students; the group is told again, the earlier task closes and a new one opens", async () => {
+  it("the teacher sets two students; the group is told again, once", async () => {
     const { t, ids } = await start(vnDate(2026, 12, 21, 7, 58));
     await until(t, 21, 8, 10);
     expect(textsTo(t, TEACHERS)).toHaveLength(1);
@@ -146,8 +149,6 @@ describe("hand-marked: changing it by saying so", () => {
     const told = textsTo(t, TEACHERS);
     expect(told).toHaveLength(2);
     expect(told[1]).toContain("Đỗ Đức Minh và Trần Thu Hà");
-    expect(tasks(t)).toHaveLength(1);
-    expect(tasks(t)[0]).toContain("Đỗ Đức Minh và Trần Thu Hà");
     // Saying the same again changes nothing and tells nobody.
     const again = await say(t, GV, "handmarked.set", { classId: CLASS, students: ["Minh", "Hà"] });
     expect(again.messageVi).toContain("đã là");
@@ -172,10 +173,9 @@ describe("hand-marked: changing it by saying so", () => {
 });
 
 describe("hand-marked: done", () => {
-  it("the teacher's Workbook score makes it done and ends the reminders", async () => {
+  it("the teacher's Workbook score makes it done", async () => {
     const { t, ids } = await start(vnDate(2026, 12, 21, 7, 58));
     await until(t, 21, 8, 10);
-    expect(tasks(t)).toHaveLength(1);
     // A score from the bot, or for another student, does not count.
     await bus(t).emit("score.recorded", { classId: CLASS, isoWeek: WEEK, studentId: ids[0] as string, kind: "workbook", source: "bot", value: 8 });
     await bus(t).emit("score.recorded", { classId: CLASS, isoWeek: WEEK, studentId: ids[1] as string, kind: "workbook", source: "gv", value: 8 });
@@ -184,25 +184,32 @@ describe("hand-marked: done", () => {
     await bus(t).emit("score.recorded", { classId: CLASS, isoWeek: WEEK, studentId: ids[0] as string, kind: "workbook", source: "gv", value: 8 });
     await t.flush();
     expect(turns(t)[0]?.done_at).not.toBeNull();
-    expect(tasks(t)).toEqual([]);
   }, 120_000);
 
-  it("the teacher's marked picture in the student's private group makes it done; the teacher can also say so", async () => {
+  it("the teacher's marked picture in the student's private group makes it done, once the week's Workbook is in; the teacher can also say so", async () => {
     const { t, ids } = await start(vnDate(2026, 12, 21, 7, 58));
     const d = t.bot.services.directory;
     d.upsertGroup({ zaloId: "g-pg-an", name: "B1.9 Lê An", memberCount: 3 });
     d.classifyGroup("g-pg-an", { kind: "private", classId: CLASS, subjectId: ids[0] as string, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
     await until(t, 21, 8, 10);
+    const passOn = async (n: number): Promise<void> => {
+      await t.say("g-pg-an", GV, "bài đã chấm của An đây ạ", { attachments: [{ kind: "photo", refId: `p${n}`, url: `https://photo.example.test/p${n}.jpg` }] });
+      await t.flush();
+    };
+    const given = { studentId: ids[0] as string, classId: CLASS, mediaIds: ["m-1"], classifiedBy: "rule" as const, confidence: 0.9 };
+    // On Monday that is last week's work, given back.
+    await passOn(1);
     expect(turns(t)[0]?.done_at).toBeNull();
-    await t.say("g-pg-an", GV, "bài đã chấm của An đây ạ", { attachments: [{ kind: "photo", refId: "p1", url: "https://photo.example.test/p1.jpg" }] });
-    await t.flush();
+    const workbook = new WeekStore({ db: db(t), clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: "Workbook trang 24", dueAt: vnDate(2026, 12, 25, 23, 59) });
+    new SubmissionStore({ db: db(t), clock: t.clock, emit: () => {} }).record({ ...given, isoWeek: WEEK, assignmentId: workbook, receivedAt: t.clock.now(), sourceMsgId: "m-1" });
+    await t.run(60_000);
+    await passOn(2);
     expect(turns(t)[0]?.done_at).not.toBeNull();
-    expect(tasks(t)).toEqual([]);
 
     // By saying so: with two students, the one named is done and the other is still asked for.
     await say(t, GV, "handmarked.set", { classId: CLASS, students: ["Minh", "Hà"] });
     const o = await say(t, GV, "handmarked.done", { classId: CLASS, student: "Hà" });
-    expect(o.messageVi).toContain("Trần Thu Hà");
+    expect(o.messageVi).toBe("Dạ {{me}} ghi là Trần Thu Hà lớp B1.9 đã được chấm tay xong ạ, dù {{me}} chưa thấy bạn ấy nộp Workbook tuần này.");
     expect(turns(t).map((x) => x.done_at !== null)).toEqual([true, false, true]);
     const left = await say(t, GV, "handmarked.done", { classId: CLASS });
     expect(left.messageVi).toContain("Đỗ Đức Minh");
