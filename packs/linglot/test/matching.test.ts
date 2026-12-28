@@ -111,6 +111,8 @@ describe("a name in the other spelling", () => {
     // One word alone may be somebody else, and so may a name two of them have.
     expect([found("Vi"), found("Thảo Vi", [...roster, { id: "x", name: "Lê Thảo Vy" }])]).toEqual([undefined, undefined]);
     expect(found("Thảo Vi", [...roster, { id: "x", name: "Bùi Thảo Vi" }])).toBe("Bùi Thảo Vi");
+    // A site has the full name where the class list has the short one.
+    expect([found("Hồ Thảo Vi", mk(["Thảo Vy", "Minh Thy"])), found("Hồ Vi", mk(["Thảo Vy", "Vy"]))]).toEqual(["Thảo Vy", undefined]);
   });
 });
 

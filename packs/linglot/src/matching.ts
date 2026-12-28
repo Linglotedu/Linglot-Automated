@@ -183,9 +183,11 @@ export function resolveName<S extends RosterName>(name: string, roster: S[]): { 
   });
   if (tails.length === 1) return { ok: true, student: tails[0] as S };
   if (tails.length > 1) return { ok: false, options: tails };
+  // Either may be the end of the other: "Thảo Vi" of "Hồ Thảo Vy", or "Hồ Thảo Vi" where the list has only "Thảo Vy".
   const alike = roster.filter((s) => {
     const full = foldTokens(s.name);
-    return typed.length > 1 && typed.length <= full.length && typed.every((t, i) => sameSound(full[full.length - typed.length + i] as string) === sameSound(t));
+    const n = Math.min(typed.length, full.length);
+    return n > 1 && typed.slice(-n).map(sameSound).join(" ") === full.slice(-n).map(sameSound).join(" ");
   });
   if (alike.length === 1) return { ok: true, student: alike[0] as S };
   const close = [m.id, ...m.alternatives.map((a) => a.id)].flatMap((id) => roster.filter((s) => s.id === id));
