@@ -399,7 +399,7 @@ export async function correctRequest(ctx: Ctx, who: Who, a: { changes: readonly 
 // --- one student's comment, by hand, again -----------------------------------------------------------------------------------
 
 /** The work a request about one student means, or what to say. */
-function findOne(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", o: { student?: string; classId?: string | undefined }): { ok: true; g: Grading; name: string } | { ok: true; left: Submission[]; name: string } | { ok: false; why: Said } {
+function findOne(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade" | "passed-on", o: { student?: string; classId?: string | undefined }): { ok: true; g: Grading; name: string } | { ok: true; left: Submission[]; name: string } | { ok: false; why: Said } {
   const typed = o.student?.trim() ?? "";
   // The page this message replies to says which work it is, unless they name another student.
   const replied = (typed === "" ? boundGrading(ctx, who) : undefined) ?? repliedTo(ctx, who);
@@ -407,7 +407,8 @@ function findOne(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", o: { 
   if (typed === "" && !bound) return { ok: false, why: whoseWork() };
   const cls = pickClass(ctx, who, { named: o.classId, bound, names: typed === "" ? [] : [typed] });
   if (!cls.ok) return cls;
-  if (bound) return bound.state === "superseded" ? { ok: false, why: stillMarking(nameOf(ctx, bound.studentId)) } : { ok: true, g: bound, name: nameOf(ctx, bound.studentId) };
+  if (bound?.state === "superseded") return { ok: false, why: stillMarking(nameOf(ctx, bound.studentId)) };
+  if (bound) return kind === "passed-on" && bound.state === "draft" ? { ok: false, why: notSeenYet(nameOf(ctx, bound.studentId)) } : { ok: true, g: bound, name: nameOf(ctx, bound.studentId) };
   const r = resolveName(typed, ctx.pack.students.list(cls.classId));
   if (!r.ok) {
     if (r.options.length > 1) {
@@ -419,15 +420,23 @@ function findOne(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", o: { 
   if (ctx.pack.gradings.markedAgain({ classId: cls.classId, studentId: r.student.id }) !== undefined) return { ok: false, why: stillMarking(r.student.name) };
   const all = ctx.pack.gradings.ofStudent(cls.classId, r.student.id);
   // To mark again or by hand is meant of what was handed in last, with them already or not; to mark again, also of what the student has or
-  // was to be marked by hand. A comment is meant of pages they have seen.
-  const meant = (x: Grading): boolean => x.state === "sent" || x.state === "draft" || (kind === "regrade" && (x.state === "held" || recent(ctx, x)));
+  // was to be marked by hand. A comment is meant of pages they have seen, and only those can they have passed on.
+  const meant = (x: Grading): boolean => x.state === "sent" || (kind !== "passed-on" && x.state === "draft") || (kind === "regrade" && (x.state === "held" || recent(ctx, x)));
   const last = kind === "comment" ? undefined : all.filter(meant).sort((a, b) => handedIn(ctx, b) - handedIn(ctx, a))[0];
   // Handed in since, and nobody marked it: that is the one.
   const left = kind === "regrade" ? unmarkedHomework(ctx, { classId: cls.classId, studentId: r.student.id }) : [];
   if (left[0] && (last === undefined || left[0].receivedAt.getTime() > handedIn(ctx, last))) return { ok: true, left, name: r.student.name };
   const g = last ?? candidates(ctx, cls.classId, r.student.id)[0] ?? all.find((x) => x.state === "draft");
+  if (kind === "passed-on" && g?.state === "draft") return { ok: false, why: notSeenYet(r.student.name) };
   return g ? { ok: true, g, name: r.student.name } : { ok: false, why: unclear({ vi: `${r.student.name} chưa có bài nào {{me}} chấm gần đây ạ.`, en: `${r.student.name} has no work I marked lately.` }, "bạn này chưa có bài nào em chấm gần đây", "bài nào") };
 }
+
+/** Marked, and not with the teachers yet: it comes to them first, whatever they passed on. */
+const notSeenYet = (name: string): Said => ({
+  vi: `Bài của ${name} {{me}} chấm xong mà chưa gửi thầy cô xem, nên {{me}} chưa ghi là đã chuyển ạ. Lát nữa {{me}} gửi vào nhóm giáo viên.`,
+  en: `${name}'s work is marked but has not come to the teachers yet, so I have not noted it as passed on. It comes to the teachers' group in a while.`,
+  not: { why: "bài mới chấm chưa gửi thầy cô xem nên chưa ghi là đã chuyển" },
+});
 
 /**
  * Why nobody is to be asked any more to pass a marked piece on: they did it themselves, they mark it themselves, or it is no work of that
@@ -439,7 +448,7 @@ export type HoldWhy = "passed-on" | "by-hand" | "not-this-work";
 function passedOn(ctx: Ctx, who: Who, a: { student?: string; classId?: string | undefined }, mode: Mode): Said {
   let pieces: Grading[];
   if ((a.student?.trim() ?? "") !== "" || boundGrading(ctx, who) !== undefined || repliedTo(ctx, who) !== undefined) {
-    const found = findOne(ctx, who, "hold", a);
+    const found = findOne(ctx, who, "passed-on", a);
     if (!found.ok) return found.why;
     pieces = "g" in found ? [found.g] : [];
   } else {

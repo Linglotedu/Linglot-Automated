@@ -759,6 +759,25 @@ describe("a teacher corrects", () => {
     expect(textsTo(t, MINH.group)).toEqual([]);
   }, 60_000);
 
+  it("takes only work the teachers have for passed on: a newer piece they have not seen yet still comes to them", async () => {
+    w = await start();
+    const { t, ctx, minh } = w;
+    const { pack } = ctx;
+    const first = latest(w, minh);
+    const extra = pack.weeks.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "supplementary", title: "Bài bổ trợ 3", dueAt: vnDate(2026, 12, 26, 23, 59) });
+    const sub = pack.submissions.record({ studentId: minh, classId: CLASS, isoWeek: WEEK, assignmentId: extra, mediaIds: [], receivedAt: t.clock.now(), sourceMsgId: "x1", classifiedBy: "rule", confidence: 1 });
+    const newer = pack.gradings.draft({ submissionId: sub.id, studentId: minh, classId: CLASS, isoWeek: WEEK, pages: first?.pages ?? [], score: first?.score, comment: { vi: "", en: "" }, keyVersions: [], late: false });
+    const passed = () => t.bot.services.commands.run({ action: "grading.hold", args: { why: "passed-on", student: "Minh" }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" });
+    const states = () => [first, newer].map((g) => pack.gradings.get(g?.id ?? "")?.state);
+    expect((await passed()).messageVi).toBe("Dạ, {{me}} ghi là bài của Đỗ Đức Minh đã chuyển rồi ạ, {{me}} không nhắc nữa.");
+    expect(states()).toEqual(["returned", "draft"]);
+    // With nothing else of this student's: what they have not seen is not passed on either.
+    t.bot.services.db.prepare("DELETE FROM p_linglot_gradings WHERE id = ?").run(first?.id);
+    const again = await passed();
+    expect([again.messageVi, (again.result?.data as { ok?: boolean } | undefined)?.ok]).toEqual(["Bài của Đỗ Đức Minh {{me}} chấm xong mà chưa gửi thầy cô xem, nên {{me}} chưa ghi là đã chuyển ạ. Lát nữa {{me}} gửi vào nhóm giáo viên.", false]);
+    expect(states()).toEqual([undefined, "draft"]);
+  }, 60_000);
+
   it("drops what the teacher says is none of this homework: no mark, no reminder, still to be handed in", async () => {
     w = await start();
     const { t, ctx } = w;
