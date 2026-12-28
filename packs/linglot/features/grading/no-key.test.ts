@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { ChannelSendError, lintAdditive, lintFeatureTables, type AiInput } from "@linglot/core";
 import { calls, hears, isTurn, resultsOf } from "@linglot/testkit/test-bot";
+import { bookPage } from "../../test/fixtures/book-page.js";
 import { addKey, AN, BOOK, CLASS, GV, isRead, KEY_24, lastPicture, markingBot, MINH, pagePhoto, photo, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
 import type { LibrarySheet } from "../../src/domain/library.js";
 import type { Graded } from "../../src/domain/scoring.js";
@@ -591,7 +592,7 @@ describe("a piece a colleague shows him in a chat", () => {
     const id = lib.idFor(BOOK, "Workbook Prepare 5");
     lib.put(id, { bookId: BOOK, title: "Workbook Prepare 5", by: GV, sheets: [{ pages: [36] }] });
     mkdirSync(lib.folderOf(id), { recursive: true });
-    writeFileSync(lib.sheetPath(id, 0), await pagePhoto(300));
+    writeFileSync(lib.sheetPath(id, 0), await bookPage(300));
     const work = [{ exercise: "2", items: ["D", "B"].map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }];
     const withBook = (i: AiInput): boolean => isSolve(i) && (i.images ?? []).includes(lib.sheetPath(id, 0));
     t.ai.reply(withBook, { pages: [{ image: 2, exercises: [{ exercise: "2", items: [["1", "D"], ["2", "B"]].map(([item, a]) => ({ item, answers: [a], sure: true })) }] }] })
@@ -614,7 +615,7 @@ describe("a piece a colleague shows him in a chat", () => {
     const id = lib.idFor(BOOK, "Workbook Prepare 5");
     lib.put(id, { bookId: BOOK, title: "Workbook Prepare 5", by: GV, sheets: [{ pages: [36] }, { pages: [40] }] });
     mkdirSync(lib.folderOf(id), { recursive: true });
-    for (const i of [0, 1]) writeFileSync(lib.sheetPath(id, i), await pagePhoto(440 + i));
+    for (const i of [0, 1]) writeFileSync(lib.sheetPath(id, i), await bookPage(440 + i));
     const work = [{ exercise: "2", items: ["D", "B"].map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }];
     const has = (i: AiInput, sheet: number): boolean => (i.images ?? []).includes(lib.sheetPath(id, sheet));
     t.ai.reply((i) => isSolve(i) && has(i, 0), { pages: [{ image: 2, exercises: [{ exercise: "2", items: [["1", "D"], ["2", "B"]].map(([item, a]) => ({ item, answers: [a], sure: true })) }] }] })
@@ -646,7 +647,7 @@ describe("a piece a colleague shows him in a chat", () => {
       const id = lib.idFor(BOOK, title);
       lib.put(id, { bookId: BOOK, title, by: GV, sheets });
       mkdirSync(lib.folderOf(id), { recursive: true });
-      for (const i of sheets.keys()) writeFileSync(lib.sheetPath(id, i), await pagePhoto(400 + i));
+      for (const i of sheets.keys()) writeFileSync(lib.sheetPath(id, i), await bookPage(400 + i));
       return id;
     };
     const tasks = "Read the article about shoes. Are these sentences true or false?";
@@ -691,7 +692,7 @@ describe("a piece a colleague shows him in a chat", () => {
     const right = [["1a", "has injured"], ["1b", "fell over"], ["1c", "was running"], ["2", "I've cut"]] as const;
     lib.put(id, { bookId: BOOK, title: "Student's Book Prepare 5", by: GV, sheets: [{ pages: [44], key: right.map(([item, a]) => ({ exercise: "1", item, answers: [a] })) }] });
     mkdirSync(lib.folderOf(id), { recursive: true });
-    writeFileSync(lib.sheetPath(id, 0), await pagePhoto(420));
+    writeFileSync(lib.sheetPath(id, 0), await bookPage(420));
     const read = (said: Record<string, string>) => [{ exercise: "1", items: Object.entries(said).map(([item, answer], i) => ({ item, answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }];
     // At first the underlined choice was missed, and the next ones took its place.
     t.ai.reply((i) => (i.system ?? "").includes("Which book pages"), { matches: [{ book: 2, work: [1] }] })
@@ -716,7 +717,7 @@ describe("a piece a colleague shows him in a chat", () => {
     const right = [["1", "1", "sung"], ["1", "2", "made"], ["3", "1", "bought"], ["3", "2", "taken"], ["3", "5a", "has never asked"], ["3", "5b", "has given"]] as const;
     lib.put(id, { bookId: BOOK, title: "Workbook Prepare 5", by: GV, sheets: [{ pages: [38], key: right.map(([exercise, item, a]) => ({ exercise, item, answers: [a] })) }] });
     mkdirSync(lib.folderOf(id), { recursive: true });
-    writeFileSync(lib.sheetPath(id, 0), await pagePhoto(430));
+    writeFileSync(lib.sheetPath(id, 0), await bookPage(430));
     const read = (said: Record<string, Record<string, string>>) => Object.entries(said).map(([exercise, items]) => ({ exercise, items: Object.entries(items).map(([item, answer], i) => ({ item, answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }));
     // Exercise 3 goes on on the second photo: its question 2 is on both, and the two gaps of question 5 were first taken for one.
     const top = { 1: { 1: "sung", 2: "maked" }, 3: { 1: "bought", 2: "" } };

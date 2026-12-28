@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AiInput } from "@linglot/core";
-import { addKey, BOOK, CLASS, GV, isRead, KEY_24, markingBot, MINH, pagePhoto, read24, reads, sendPhoto, TEACHERS, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
+import { bookPage } from "../../test/fixtures/book-page.js";
+import { addKey, BOOK, CLASS, GV, isRead, KEY_24, markingBot, MINH, read24, reads, sendPhoto, TEACHERS, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
 import type { KeyItem } from "../../src/domain/scoring.js";
 import { imageSize } from "../../src/media/pages.js";
 
@@ -37,7 +38,7 @@ async function start(title = "Workbook"): Promise<Marking> {
   const id = library.idFor(BOOK, `Workbook ${BOOK}`);
   library.put(id, { bookId: BOOK, title: `Workbook ${BOOK}`, by: "test", sheets: [23, 24, 25, 26].map((page) => ({ pages: [page], tasks: TASKS[page as 24].join("\n") })) });
   mkdirSync(library.folderOf(id), { recursive: true });
-  for (const i of [0, 1, 2, 3]) writeFileSync(library.sheetPath(id, i), await pagePhoto(500 + i));
+  for (const i of [0, 1, 2, 3]) writeFileSync(library.sheetPath(id, i), await bookPage(500 + i));
   return m;
 }
 const marked = (m: Marking) => m.ctx.pack.gradings.ofStudent(CLASS, m.minh)[0];

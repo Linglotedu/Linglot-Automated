@@ -19,6 +19,7 @@ import type { LinglotServices } from "../../src/services.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
 import { commentFactsOf, writeComment, type CommentFacts } from "./comment.js";
 import { findPages } from "./find-page.js";
+import { pagesLately } from "./flat.js";
 import { lookAgain, type Looker, type SeenAgain } from "./look-again.js";
 import { tellLatePhoto, tellUnread } from "./flow.js";
 import { judged, judgeNew, type OpenAnswer } from "./judge.js";
@@ -557,9 +558,10 @@ function keepPages(ctx: Ctx, sub: Submission, made: readonly Made[]): void {
 
 /**
  * Finds which page of the class's workbook each photo not read yet shows (`find-page.ts`) and keeps the page alone in its place; an open
- * book gives a second page, after the others. `likely`: the pages set for this work.
+ * book gives a second page, after the others. `likely`: the pages set for this work; of an open book only those are the homework.
  */
-async function findAll(ctx: Ctx, submissionId: string, bookId: string, likely: readonly number[]): Promise<"ok" | "budget"> {
+async function findAll(ctx: Ctx, { id: submissionId, classId }: Submission, bookId: string, likely: readonly number[]): Promise<"ok" | "budget"> {
+  const recent = pagesLately(ctx, classId, bookId);
   for (const { idx } of pageRows(ctx, submissionId)) {
     const rows = pageRows(ctx, submissionId);
     const r = rows.find((x) => x.idx === idx) as PageRow;
@@ -569,14 +571,15 @@ async function findAll(ctx: Ctx, submissionId: string, bookId: string, likely: r
     if (!budgetLeft(ctx)) return "budget";
     let found;
     try {
-      found = await findPages(ctx, asPage(r), bookId, [...likely, ...beside]);
+      found = await findPages(ctx, asPage(r), bookId, [...likely, ...beside], recent);
     } catch (err) {
       if (isBudgetError(err)) return "budget";
       throw err;
     }
     if (found === undefined) return "ok";
+    const set = found.filter((f) => f.page !== undefined && likely.includes(f.page));
     ctx.db.transaction(() => {
-      for (const [i, { picture, page }] of found.entries()) {
+      for (const [i, { picture, page }] of (set.length > 0 ? set : found).entries()) {
         const at = [picture.path, picture.width, picture.height, JSON.stringify({ book: bookId, page: page ?? null })];
         if (i === 0) ctx.db.prepare("UPDATE f_grading_pages SET path = ?, width = ?, height = ?, found_json = ? WHERE submission_id = ? AND idx = ?").run(...at, r.submission_id, r.idx);
         else {
@@ -718,8 +721,9 @@ function openAnswers(ctx: Ctx, bookId: string, pages: readonly ReadPage[]): Open
 /**
  * The graded pages, scored in code against the current approved keys. Only the exercises that were set count, when they were
  * named. When they were not, an exercise left blank as a whole beside others that were done is not counted and left to the
- * teacher (it may not have been set). A page matched to no key page is all unsure with no page number: the teacher's too. An
- * exercise begun on another photo of its page is begun on this one.
+ * teacher (it may not have been set); so is a page with nothing on it that only lay open beside the homework. A page matched to
+ * no key page is all unsure with no page number: the teacher's too. An exercise begun on another photo of its page is begun on
+ * this one.
  */
 function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, o: { set: readonly SetPage[]; said: readonly Said[] }): { pages: GradedPage[]; versions: string[]; unreadable: number[] } {
   const read = readPages(ctx, rows, bookId, o.said);
@@ -742,7 +746,8 @@ function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, 
       lost,
       judge: (i) => judged(ctx, { samples: samples.get(labelKey(i)) ?? [], answer: i.answer }),
     }).items;
-    pages.push({ page: p.key.page, hash: p.row.hash ?? "", path: p.row.path ?? "", items: known ? graded : leaveBlankExercises(graded, begun) });
+    const beside = !o.set.some((s) => s.page === p.key.page) && read.keyed.some((x) => x.row.hash === p.row.hash && x.answers.some((a) => a.answer.trim() !== ""));
+    pages.push({ page: p.key.page, hash: p.row.hash ?? "", path: p.row.path ?? "", items: known ? graded : leaveBlankExercises(graded, begun, beside) });
   }
   for (const u of read.unknown) {
     const items = u.answers.map((a): Graded => ({ exercise: a.exercise, item: a.item, answer: a.answer, verdict: "unsure", confidence: a.confidence, ...(a.box !== undefined ? { box: a.box } : {}) }));
@@ -754,9 +759,9 @@ function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, 
 /** Nothing written there, or nothing seen of it: the photo may not show it. */
 const isBlank = (i: Graded): boolean => i.answer.trim() === "" && i.unclear !== true;
 
-/** Exercises with no answer at all on a page where others were done: not counted until a teacher says they were set, nor asked about. */
-function leaveBlankExercises(items: Graded[], begun: ReadonlySet<string>): Graded[] {
-  if (begun.size === 0 && items.every(isBlank)) return items;
+/** Exercises with no answer at all on a page where others were done (or `beside` one, on its photo): not counted until a teacher says they were set, nor asked about. */
+function leaveBlankExercises(items: Graded[], begun: ReadonlySet<string>, beside: boolean): Graded[] {
+  if (begun.size === 0 && !beside && items.every(isBlank)) return items;
   return items.map((i) => {
     if (begun.has(normalizeLabel(i.exercise)) || i.verdict !== "wrong") return i;
     const left: Graded = { ...i, verdict: "unsure" };
@@ -965,7 +970,7 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
     if (!budgetLeft(ctx)) return noBudget();
     rows = await makePages(ctx, sub, set);
     if (rows.length === 0) return setState(ctx, sub.id, "skipped", { reason: "no-pages" });
-    if ((await findAll(ctx, sub.id, plan.bookId, sure ? plan.options : [])) === "budget") return noBudget();
+    if ((await findAll(ctx, sub, plan.bookId, sure ? plan.options : [])) === "budget") return noBudget();
     rows = pageRows(ctx, sub.id);
     // Pages without a key are solved first, so that the answers are read against their exercises.
     const first = sure ? await solvePages(ctx, unread(rows), plan.bookId, plan.options) : await solvePages(ctx, printedBefore, plan.bookId, printedPages(printedBefore));

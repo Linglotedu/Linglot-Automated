@@ -20,6 +20,7 @@ import { mayAct, maySee, repliedTo } from "./corrections.js";
 import { handsIn, markedData, noteReturned, passedKey, takeBackUndelivered, toTeachers } from "./flow.js";
 import { judged, judgeNew } from "./judge.js";
 import { checkWrong } from "./check.js";
+import { facing, flattener, isFlat, pagesLately, type Flattener } from "./flat.js";
 import type { GradingSettings } from "./settings.js";
 import { hisAnswer, lacksLine, solvePictures, surest, type SolvedPage } from "./solve.js";
 import { BEGUN, markingNow, unmarkedHomework, want } from "./unmarked.js";
@@ -95,11 +96,43 @@ async function pagesFor(ctx: Ctx, refs: readonly AttachmentRef[]): Promise<{ pag
   return { pages, problems };
 }
 
+/**
+ * The photos as they are marked, and what is on each. A page of the centre's books is pulled flat before it is read (`flat.ts`): at once when it
+ * was named or the class works on it, else when its first reading tells which pages it may be. `on`: that page of the book.
+ */
+type Seen = { pages: Page[]; read: ReadPage[]; on: (QuestionPage | undefined)[] };
+async function lookAt(ctx: Ctx, sent: readonly Page[], classId: string | undefined, said: string): Promise<Seen> {
+  const { library } = ctx.pack;
+  const bookId = bookOf(ctx, said, classId);
+  const named = workSetIn(said).map((p) => p.page);
+  const works = classId === undefined || bookId === undefined ? [] : [...setLately(ctx, classId), ...pagesLately(ctx, classId, bookId)];
+  const expected = library.questionPages(bookId, [...named, ...named.map(facing), ...works]).filter((q) => q.workbook || named.includes(q.page));
+  const sheets: { photo: Page; flat: Flattener<QuestionPage>; on?: QuestionPage }[] = [];
+  for (const photo of sent) {
+    const flat = flattener<QuestionPage>(ctx, photo);
+    const found = await flat(expected);
+    sheets.push(...(found.length > 0 ? found.map((f) => ({ photo: f.picture, flat, on: f.at })) : [{ photo, flat }]));
+  }
+  const { pages, read } = await readUpright(ctx, sheets.map((s) => s.photo));
+  const all: { page: Page; read: ReadPage; on: QuestionPage | undefined }[] = [];
+  for (const [i, { flat, on }] of sheets.entries()) {
+    const [page, r] = [pages[i] as Page, read[i] as ReadPage];
+    const may = on !== undefined || r.exercises.length === 0 ? [] : library.likelyPages(bookOf(ctx, [said, r.book ?? ""].join(" "), classId), { seen: [r.tasks.join(" ")], named: r.printed == null ? [] : [r.printed], near: r.printed == null ? [] : [facing(r.printed)] }, MAX_BOOK_PAGES);
+    const found = await flat(may);
+    if (found.length === 0) all.push({ page, read: r, on });
+    else for (const [n, again] of (await readAll(ctx, found.map((f) => f.picture))).entries()) all.push({ page: found[n]?.picture as Page, read: again, on: found[n]?.at });
+  }
+  // What the book says of a page is surer than what was read of its number.
+  const told = all.map(({ page, read: r, on }) => ({ page, on, read: on === undefined ? r : { ...r, printed: on.page, book: on.title } }));
+  if (told.every((s) => s.read.printed != null)) told.sort((a, b) => (a.read.printed ?? 0) - (b.read.printed ?? 0));
+  return { pages: told.map((s) => s.page), read: told.map((s, i) => ({ ...s.read, image: i + 1 })), on: told.map((s) => s.on) };
+}
+
 /** The pages the right way up and what is on them, or the marks would lie across it. */
 async function readUpright(ctx: Ctx, sent: readonly Page[]): Promise<{ pages: Page[]; read: ReadPage[] }> {
   const pages = await Promise.all(sent.map((p) => upright(ctx, p)));
   const read = await readAll(ctx, pages);
-  const lying = read.flatMap((r, i) => (r.top === "bottom" && !isTyped(pages[i] as Page) ? [i] : []));
+  const lying = read.flatMap((r, i) => (r.top === "bottom" && !isTyped(pages[i] as Page) && !isFlat(pages[i] as Page) ? [i] : []));
   for (const i of lying) {
     const over = await turnedOver(ctx, pages[i] as Page);
     if (over.path === pages[i]?.path) continue;
@@ -169,6 +202,21 @@ const matchSchema = z.object({ matches: z.array(z.object({ book: z.number().int(
 /** A page of the centre's book this work answers, and the pages of the work (from 0) that do. */
 type BookMatch = { q: QuestionPage; page: Page; work: number[] };
 
+const asBook = (q: QuestionPage): Page => ({ path: q.path, width: 0, height: 0, hash: q.path, from: { mediaPath: q.path } });
+/** The pages the teachers set for the class lately. */
+const setLately = (ctx: Ctx, classId: string): number[] => (ctx.db.prepare("SELECT page FROM f_grading_set WHERE class_id = ? ORDER BY at DESC, page LIMIT 6").all(classId) as { page: number }[]).map((r) => r.page);
+
+/** The book's page of each part of the work: known for one that was pulled flat, looked for otherwise. */
+async function booksOf(ctx: Ctx, { pages, read, on }: Seen, classId: string | undefined, said: string): Promise<BookMatch[]> {
+  const open = pages.flatMap((_, i) => (on[i] === undefined ? [i] : []));
+  const looked = open.length === 0 ? [] : await matchBooks(ctx, open.map((i) => pages[i] as Page), open.map((i) => read[i] as ReadPage), classId, said);
+  const all = [...on.flatMap((q, i) => (q === undefined ? [] : [{ q, page: asBook(q), work: [i] }])), ...looked.map((m) => ({ ...m, work: m.work.map((i) => open[i] as number) }))];
+  // Two photos of one page are one page.
+  const by = new Map<string, BookMatch>();
+  for (const m of all) by.set(m.q.path, { ...m, work: [...new Set([...(by.get(m.q.path)?.work ?? []), ...m.work])].sort((a, b) => a - b) });
+  return [...by.values()];
+}
+
 /**
  * The pages of the centre's book with the questions this work answers. Which pages it may be comes from the numbers written or printed on
  * the work, from what was said, from the wording of its exercises, and from the pages set lately; he then looks which of them really fit. Empty when none does.
@@ -178,7 +226,7 @@ async function matchBooks(ctx: Ctx, pages: readonly Page[], read: readonly ReadP
   const bookId = bookOf(ctx, [said, ...read.map((r) => r.book ?? "")].join(" "), classId);
   if (library.ready(bookId).length === 0) return [];
   const named = [...new Set([...workSetIn(said).map((p) => p.page), ...read.flatMap((r) => [...(r.refers ?? []), ...(r.printed != null ? [r.printed] : [])])])];
-  const set = classId === undefined ? [] : (ctx.db.prepare("SELECT page FROM f_grading_set WHERE class_id = ? ORDER BY at DESC, page LIMIT 6").all(classId) as { page: number }[]).map((r) => r.page);
+  const set = classId === undefined ? [] : setLately(ctx, classId);
   // A text is often on the page beside its questions.
   const near = [...named.flatMap((p) => [p - 1, p + 1]), ...set];
   const found = library.likelyPages(bookId, { seen: read.map((r) => r.tasks.join(" ")), named, near }, MAX_BOOK_PAGES);
@@ -190,7 +238,7 @@ async function matchBooks(ctx: Ctx, pages: readonly Page[], read: readonly ReadP
     .flatMap((q, i): BookMatch[] => {
       const its = got.matches.filter((x) => x.book === work.length + i + 1);
       const on = work.length === 1 ? [1] : [...new Set(its.flatMap((x) => x.work))].filter((n) => n <= work.length).sort((a, b) => a - b);
-      return its.length === 0 ? [] : [{ q, page: { path: q.path, width: 0, height: 0, hash: q.path, from: { mediaPath: q.path } }, work: on.map((n) => n - 1) }];
+      return its.length === 0 ? [] : [{ q, page: asBook(q), work: on.map((n) => n - 1) }];
     })
     .slice(0, PER_CALL);
 }
@@ -198,13 +246,13 @@ async function matchBooks(ctx: Ctx, pages: readonly Page[], read: readonly ReadP
 /** A book page whose answers are known, the photos of the work (from 0) that show it, and its own picture when the book is kept. */
 type KnownPage = { page: number; items: KeyItem[]; on: number[]; printed?: string };
 /** The pages that are read again. None that shares a photo with another page: which of the two an exercise is on cannot be told. */
-function knownPages(ctx: Ctx, stored: readonly ({ page: number; items: KeyItem[] } | undefined)[], matches: readonly BookMatch[]): KnownPage[] {
+function knownPages(ctx: Ctx, stored: readonly ({ page: number; items: KeyItem[] } | undefined)[], matches: readonly BookMatch[], on: Seen["on"]): KnownPage[] {
   const books = matches.flatMap((m) => {
     const alone = m.work.every((i) => stored[i] === undefined && matches.every((x) => x === m || !x.work.includes(i)));
     const items = alone ? (printedKeyOf(ctx.pack, m.q)?.items ?? []) : [];
     return items.length === 0 ? [] : [{ page: m.q.page, items, on: m.work, printed: m.q.path }];
   });
-  return [...stored.flatMap((s, i) => (s === undefined ? [] : [{ page: s.page, items: s.items, on: [i] }])), ...books];
+  return [...stored.flatMap((s, i) => (s === undefined ? [] : [{ page: s.page, items: s.items, on: [i], ...(on[i] === undefined ? {} : { printed: on[i].path }) }])), ...books];
 }
 
 /** The photos of a known page, read as homework is: with the book's exercises and questions beside each, then each exercise from close up. */
@@ -280,13 +328,6 @@ function answersText(solved: readonly SolvedPage[], problems: readonly Bi[]): Ac
   };
 }
 
-/** The pages in the order of the book when each shows its number: photos sent together may arrive in any order. */
-function inBookOrder(x: { pages: Page[]; read: ReadPage[] }): { pages: Page[]; read: ReadPage[] } {
-  if (x.read.some((r) => r.printed == null)) return x;
-  const order = x.read.map((_, i) => i).sort((a, b) => (x.read[a]?.printed ?? 0) - (x.read[b]?.printed ?? 0));
-  return { pages: order.map((i) => x.pages[i] as Page), read: order.map((i, to) => ({ ...(x.read[i] as ReadPage), image: to + 1 })) };
-}
-
 type Marked = { page: Page; n: number; printed?: number; sheet?: Corners | undefined; items: Graded[]; key: { own: boolean; page?: number; book?: string; printed?: string } };
 
 /**
@@ -306,7 +347,8 @@ function begunIn(seen: readonly ExtractedAnswer[][], known: readonly KnownPage[]
 type Request = { classId: string | undefined; named: boolean; group: string; shown: readonly Page[]; sentAt: string; said: string };
 
 async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, named, group, shown, sentAt, said }: Request): Promise<ActionResult> {
-  const { pages, read } = inBookOrder(await readUpright(ctx, sent));
+  const looked = await lookAt(ctx, sent, classId, said);
+  const { pages, read } = looked;
   // Taken from the child's group, the piece is named by its time: whoever asks may have meant another one.
   const piece: Bi = sentAt === "" ? { vi: "Bài này", en: "this work" } : { vi: `Bài gửi lúc ${sentAt}`, en: `the work sent at ${sentAt}` };
   const first = read.map((r) => answersOf(r));
@@ -326,9 +368,9 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
   const written = begunIn(first).answers.map((a) => a.length > 0);
   const stored = read.map((r, i) => (written[i] === true ? storedKey(ctx, r, first[i] ?? [], classId) : undefined));
   // The pages go together: the text of one page may be needed for the questions of another.
-  const matches = written.some((w, i) => w && stored[i] === undefined) ? await matchBooks(ctx, pages, read, classId, said) : [];
+  const matches = written.some((w, i) => w && stored[i] === undefined) ? await booksOf(ctx, looked, classId, said) : [];
   const set = ctx.settings.get<GradingSettings>(classId);
-  const known = knownPages(ctx, stored, matches).filter((k) => k.on.some((i) => written[i] === true));
+  const known = knownPages(ctx, stored, matches, looked.on).filter((k) => k.on.some((i) => written[i] === true));
   const again = await Promise.all(known.map(async (k) => {
     const got = await readAsHomework(ctx, k.on.map((i) => ({ photo: pages[i] as Page, first: first[i] ?? [] })), k, set.unsureBelow);
     return k.on.map((i, at) => [i, got[at] ?? []] as const);
