@@ -305,6 +305,10 @@ describe("weekly-stats: marks are missing", () => {
     pack.busy.add("grading:tick"); // the pieces before this one take him that long
     await until(t, 28, 10, 20);
     expect(texts(t, TEACHERS)).toEqual([]);
+    // Two tries met a busy model: he has it again in a moment.
+    t.bot.services.db.prepare("UPDATE f_grading_queue SET attempts = 2").run();
+    await until(t, 28, 10, 30);
+    expect(texts(t, TEACHERS)).toEqual([]);
     pack.busy.delete("grading:tick");
     await until(t, 28, 10, 45);
     expect(texts(t, TEACHERS)).toEqual([expect.stringContaining("còn bài Workbook của Đỗ Đức Minh chưa chấm")]);
