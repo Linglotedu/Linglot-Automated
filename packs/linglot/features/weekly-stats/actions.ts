@@ -158,7 +158,8 @@ const seenAction = staffTool(defineAction({
 
 const fileArgs = z.object({ classId: zSaidClass.optional(), week: z.string().max(4000).optional(), nonce });
 
-const EMPTY_CELLS = "Ô trống là em chưa thấy nộp hay chưa có kết quả, đừng nói là chưa nộp.";
+/** The picture and the Word file have no empty cell since each says why (`whyEmpty` in src/stats.ts). */
+const CELLS = "Trong ảnh và tệp Word không có ô trống. “Chưa có điểm”, “Chưa rõ”, “Chưa đến hạn” không phải là chưa nộp.";
 
 /** A day or two and nothing else. In a whole sentence such words say something else as well ("bảng để đăng thứ 2"). */
 const DAYS_ALONE = /^(?:(?:từ|đến|ngày|from|to|last|this|week)|[\d\s/.–—-])+$/iu;
@@ -257,7 +258,7 @@ const fileAction = defineAction(staffTool({
           en: [`The homework stats of ${from} - ${to} for ${made.filter((m) => m.shown).map((m) => m.classId).join(", ")} are in this Word file and in each class's own file.`, ...without.map((x) => `- ${x.en}`)].join("\n"),
         }),
         files: [file],
-        data: { ok: true, week: `${from} - ${to}`, note: EMPTY_CELLS },
+        data: { ok: true, week: `${from} - ${to}`, note: CELLS },
       };
     }
     const open = openIn(ctx, one.classId, week, one.shown.table);
@@ -268,7 +269,7 @@ const fileAction = defineAction(staffTool({
       }),
       images: [await one.shown.picture()],
       files: [file],
-      data: { ok: true, week: `${from} - ${to}`, ...(one.link === undefined ? {} : { link: one.link }), note: EMPTY_CELLS },
+      data: { ok: true, week: `${from} - ${to}`, ...(one.link === undefined ? {} : { link: one.link }), note: CELLS },
     };
   },
 }));

@@ -83,7 +83,7 @@ describe("friday-progress: the provisional table", () => {
     expect(more).toEqual([]);
     expect(post?.images).toHaveLength(1);
     expect(existsSync(post?.images?.[0] ?? "")).toBe(true);
-    expect(post?.text).toBe("Thống kê bài tập tạm thời lớp B2.2, tuần 21/12 - 27/12. Ô trống là chưa có kết quả.");
+    expect(post?.text).toBe("Thống kê bài tập tạm thời lớp B2.2, tuần 21/12 - 27/12.");
     expect(done.map((e) => [e.classId, e.isoWeek])).toEqual([[CLASS, WEEK]]);
     expect(step(t)).toEqual({ state: "done", by: null });
 

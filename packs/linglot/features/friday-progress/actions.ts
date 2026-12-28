@@ -41,7 +41,7 @@ async function tableRun(actx: ActionCtx, a: TableArgs): Promise<ActionResult> {
   const span = spanOf(a.isoWeek);
   const image = await drawTable(ctx, table, {
     classId: a.classId, week: a.isoWeek, name: "tam-thoi",
-    title: `Thống kê tạm thời lớp ${a.classId}`, subtitle: `Tuần ${span.from} - ${span.to}. Ô trống: chưa có kết quả.`,
+    title: `Thống kê tạm thời lớp ${a.classId}`, subtitle: `Tuần ${span.from} - ${span.to}`,
   });
   // Still queued when the window closes (quiet hours, "dừng gửi", an outage): dropped by `send.late`.
   actx.send(
