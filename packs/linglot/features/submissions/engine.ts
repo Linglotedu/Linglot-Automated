@@ -51,8 +51,9 @@ const KIND_ORDER: readonly AssignmentKind[] = [...PAGE_KINDS, ...SCREEN_KINDS];
 
 /** dd/mm of a Vietnam instant. */
 export const ddmmAt = (d: Date): string => ddmmOf(vnDay(d));
-/** The ISO week a week before `at` (Vietnam has no daylight saving). */
+/** The ISO week a week before `at` (Vietnam has no daylight saving), and the one after. */
 export const weekBefore = (at: Date): string => isoWeekVn(new Date(at.getTime() - 7 * 24 * 60 * MIN));
+const weekAfter = (at: Date): string => isoWeekVn(new Date(at.getTime() + 7 * 24 * 60 * MIN));
 
 /** Staff (any staff role, or the class's GV or TA): their photos and words are never a student's. */
 const isStaff = (ctx: Ctx, zaloId: string, classId: string): boolean =>
@@ -155,31 +156,58 @@ function looksLikeScreenshot(atts: AttachmentRef[]): boolean {
 
 type Child = Pick<Source, "studentId" | "classId">;
 
+/** What a page may be: homework of the plan, or a Workbook page in a week whose plan asks for none (`UNPLANNED`), which is marked all the same. */
+type Work = Pick<Assignment, "id" | "isoWeek" | "kind" | "title"> & { dueAt?: Date };
+const UNPLANNED = "unplanned";
+const isPlanned = (a: Work): boolean => a.id !== UNPLANNED;
+const placeOf = (a: Work): { isoWeek: string; assignmentId?: string } => ({ isoWeek: a.isoWeek, ...(isPlanned(a) ? { assignmentId: a.id } : {}) });
+
 /**
- * The assignments that work of a student received at `at` is for: the class's of the week it is sent in (work after Sunday's
- * close stays in that week and counts as not done, it does not move on), and older ones this student still has more time for.
- * Work never goes to a closed week by guesswork. `earlier`: also last week's, for the vision tier alone, which may see that
- * the pages are plainly that week's; such work counts as late and never makes that week done.
+ * What work of a student received at `at` may be: the class's homework of the week it is sent in (work after Sunday's close stays in that
+ * week and counts as not done, it does not move on), and older ones this student still has more time for. Work never goes to a closed week by
+ * guesswork, but where the calendar knows the lesson the Workbook or the notes come from, that lesson decides: before it begins they are the
+ * last lesson's, so last week's, late; once it has ended (on a Sunday evening), what comes from who has handed this week's in is next week's.
+ * `earlier`: also the rest of last week's, for the vision tier alone, which may see that the pages are plainly that week's; such work counts
+ * as late and never makes that week done. `except`: the submissions being looked at.
  */
-function openAssignments(ctx: Ctx, child: Child, at: Date, o: { earlier?: boolean } = {}): Assignment[] {
-  const weeks = o.earlier === true ? [weekBefore(at), isoWeekVn(at)] : [isoWeekVn(at)];
-  const extended = ctx.pack.submissions.runningExtensions(child.studentId, at);
-  const older = [...new Set(extended.map((x) => x.isoWeek))].filter((w) => !weeks.includes(w));
-  return [
-    ...older.flatMap((w) => ctx.pack.weeks.assignments(child.classId, w).filter((a) => extended.some((x) => x.assignmentId === a.id))),
-    ...weeks.flatMap((w) => ctx.pack.weeks.assignments(child.classId, w)),
-  ];
+function openWork(ctx: Ctx, child: Child, at: Date, o: { earlier?: boolean; except?: readonly string[] } = {}): Work[] {
+  const { calendar, submissions } = ctx.pack;
+  const [last, now, next] = [weekBefore(at), isoWeekVn(at), weekAfter(at)].map((w) => ctx.pack.weeks.assignments(child.classId, w)) as [Assignment[], Assignment[], Assignment[]];
+  const isOut = (a: Assignment): boolean => (calendar.lessonOf(a)?.startAt ?? at) <= at;
+  /** No lesson has begun since the one last week's work of this kind comes from, so nothing newer can be meant. */
+  const stillLast = (kind: AssignmentKind): boolean => {
+    const [mine, before] = [now.filter((a) => a.kind === kind), last.find((a) => a.kind === kind)];
+    const lesson = before && calendar.lessonOf(before);
+    return mine.length > 0 ? !mine.some(isOut) : lesson !== undefined && calendar.lessonsIn(child.classId, lesson.startAt, at).length <= 1;
+  };
+  const handed = new Set(submissions.forWeek(child.classId, isoWeekVn(at), { closed: true }).flatMap((s) => (s.studentId === child.studentId && o.except?.includes(s.id) !== true ? [s.assignmentId] : [])));
+  const given = next.filter((a) => {
+    const lesson = calendar.lessonOf(a);
+    return lesson !== undefined && lesson.endAt <= at && now.every((b) => b.kind !== a.kind || handed.has(b.id));
+  });
+  const moved = (a: Assignment): boolean => given.some((b) => b.kind === a.kind);
+  const extended = submissions.runningExtensions(child.studentId, at);
+  const work = [
+    ...[...new Set(extended.map((x) => x.isoWeek))].flatMap((w) => ctx.pack.weeks.assignments(child.classId, w).filter((a) => extended.some((x) => x.assignmentId === a.id))),
+    ...last.filter((a) => stillLast(a.kind) || (o.earlier === true && !moved(a))),
+    ...now.filter((a) => !moved(a)),
+    ...given,
+  ].filter(isOut);
+  const once: Work[] = work.filter((a, i) => work.findIndex((b) => b.id === a.id) === i).sort((a, b) => a.isoWeek.localeCompare(b.isoWeek));
+  const early = stillLast("workbook");
+  if ((early ? last : [...now, ...given]).some((a) => a.kind === "workbook")) return once;
+  return [...once, { id: UNPLANNED, isoWeek: early ? weekBefore(at) : isoWeekVn(at), kind: "workbook", title: "Workbook" }];
 }
 
 /** Those of them the student handed something in for; `except`: submissions not counted (the ones being looked at). */
-function handedIn(ctx: Ctx, child: Child, list: Assignment[], except: readonly string[] = []): Set<string> {
+function handedIn(ctx: Ctx, child: Child, list: Work[], except: readonly string[] = []): Set<string> {
   const subs = [...new Set(list.map((a) => a.isoWeek))].flatMap((w) => ctx.pack.submissions.forWeek(child.classId, w));
   return new Set(subs.flatMap((s) => (s.studentId === child.studentId && s.assignmentId !== undefined && !except.includes(s.id) ? [s.assignmentId] : [])));
 }
 
-/** Nearest due time first (the student's own extension counts); equally near, the kind order (workbook first). */
-function nearest(ctx: Ctx, child: Child, list: Assignment[], at: Date): Assignment[] {
-  const far = (a: Assignment): number => Math.abs((ctx.pack.submissions.extensionOf(child.studentId, a.id)?.dueAt ?? a.dueAt).getTime() - at.getTime());
+/** Nearest due time first (the student's own extension counts), work without one last; equally near, the kind order (workbook first). */
+function nearest(ctx: Ctx, child: Child, list: Work[], at: Date): Work[] {
+  const far = (a: Work): number => Math.abs((ctx.pack.submissions.extensionOf(child.studentId, a.id)?.dueAt ?? a.dueAt ?? new Date(8.64e15)).getTime() - at.getTime());
   return [...list].sort((a, b) => far(a) - far(b) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
 }
 
@@ -187,7 +215,7 @@ function nearest(ctx: Ctx, child: Child, list: Assignment[], at: Date): Assignme
  * `mayBeScreen`: no caption and no screenshot-style file name, while a TAK12 or shadowing result is still open for the
  * student. The photo could be that screenshot as easily as a page, so the vision tier decides whatever the confidence.
  */
-type Guess = { kind?: AssignmentKind; kindNamed: boolean; assignment?: Assignment; confidence: number; options: Assignment[]; mayBeScreen?: boolean };
+type Guess = { kind?: AssignmentKind; kindNamed: boolean; assignment?: Work; confidence: number; options: Work[]; mayBeScreen?: boolean };
 
 /**
  * The rules' reading, kept when the vision tier is not needed or cannot answer. Cheapest first: a caption naming the kind (a TAK12 or shadowing result, "vở",
@@ -195,12 +223,12 @@ type Guess = { kind?: AssignmentKind; kindNamed: boolean; assignment?: Assignmen
  * go to the nearest page assignment by due date and kind order, but while a TAK12 or shadowing result is still open the
  * page reading stays below `minConfidence` and the vision tier decides (an uncaptioned screenshot is not a workbook page).
  * Assignments the student already handed something in for are passed over while another is open. `options` are what the
- * vision tier may choose from.
+ * vision tier may choose from. `except`: the submission the photo is added to.
  */
-export function guess(ctx: Ctx, src: Source, text: string | undefined, atts: AttachmentRef[], at: Date): Guess {
-  const all = openAssignments(ctx, src, at);
+export function guess(ctx: Ctx, src: Child, text: string | undefined, atts: AttachmentRef[], at: Date, except: readonly string[] = []): Guess {
+  const all = openWork(ctx, src, at, { except });
   const done = handedIn(ctx, src, all);
-  const open = (list: Assignment[]): Assignment[] => {
+  const open = (list: Work[]): Work[] => {
     const left = list.filter((a) => !done.has(a.id));
     return left.length > 0 ? left : list;
   };
@@ -219,10 +247,11 @@ export function guess(ctx: Ctx, src: Source, text: string | undefined, atts: Att
   // An address says nothing about the work.
   if (atts.every(isLink)) return { kindNamed: false, confidence: SURE.nothing, options: all };
   if (looksLikeScreenshot(atts)) return { kindNamed: false, confidence: SURE.screenshot, options: all };
-  const pages = nearest(ctx, src, open(all.filter((a) => PAGE_KINDS.includes(a.kind))), at);
+  // Only its words, or a look at it, make a page a Workbook the plan does not ask for. While it may be one, or last week's work, the only page homework is not sure either.
+  const pages = nearest(ctx, src, open(all.filter((a) => isPlanned(a) && PAGE_KINDS.includes(a.kind))), at);
   const top = pages[0];
   if (!top) return { kindNamed: false, confidence: SURE.nothing, options: all };
-  const byPages = pages.length === 1 ? SURE.onlyOne : SURE.unsure;
+  const byPages = pages.length === 1 && all.every(isPlanned) && top.isoWeek >= isoWeekVn(at) ? SURE.onlyOne : SURE.unsure;
   const screenOpen = all.some((a) => SCREEN_KINDS.includes(a.kind) && !done.has(a.id));
   if (screenOpen) return { kind: top.kind, kindNamed: false, assignment: top, confidence: Math.min(byPages, SURE.unsure), options: all, mayBeScreen: true };
   return { kind: top.kind, kindNamed: false, assignment: top, confidence: byPages, options: all };
@@ -308,13 +337,13 @@ export function onMedia(ctx: Ctx, e: IncomingEvent, o: { later?: boolean; given?
   const burst = ctx.db
     .prepare("SELECT * FROM f_submissions_bursts WHERE student_id = ? AND thread_id = ? AND state = 'open' AND last_at >= ? ORDER BY last_at DESC LIMIT 1")
     .get(src.studentId, e.threadId, new Date(e.at.getTime() - set.burstMinutes * MIN).toISOString()) as BurstRow | undefined;
-  const g = guess(ctx, src, words, atts, e.at);
+  const g = guess(ctx, src, words, atts, e.at, burst ? [burst.submission_id] : []);
   if (burst && (named === undefined || burst.kind_named === 0 || burst.kind === named)) {
     ctx.pack.submissions.addMedia(burst.submission_id, atts.map((a) => a.refId));
     keepMedia(ctx, e.msgId, burst.submission_id, atts, e.at.toISOString());
     // A caption on a later photo ("K12 đây ạ") is the rules' reading of the whole burst.
     const nowNamed = named !== undefined && burst.kind_named === 0;
-    if (nowNamed && g.assignment) ctx.pack.submissions.reclassify(burst.submission_id, { assignmentId: g.assignment.id, isoWeek: g.assignment.isoWeek, classifiedBy: "rule", confidence: g.confidence });
+    if (nowNamed && g.assignment) ctx.pack.submissions.reclassify(burst.submission_id, { ...placeOf(g.assignment), classifiedBy: "rule", confidence: g.confidence });
     // A photo captioned otherwise than the ones before it: the pages may be of several assignments.
     const alike = burst.kind_named === 1 ? namesOne : words === "";
     ctx.db
@@ -325,8 +354,7 @@ export function onMedia(ctx: Ctx, e: IncomingEvent, o: { later?: boolean; given?
   const sub = ctx.pack.submissions.record({
     studentId: src.studentId,
     classId: src.classId,
-    isoWeek: g.assignment?.isoWeek ?? isoWeekVn(e.at),
-    ...(g.assignment ? { assignmentId: g.assignment.id } : {}),
+    ...(g.assignment ? placeOf(g.assignment) : { isoWeek: isoWeekVn(e.at) }),
     mediaIds: atts.map((a) => a.refId),
     receivedAt: e.at,
     sourceMsgId: e.msgId,
@@ -387,7 +415,7 @@ function askAgain(ctx: Ctx, row: BurstRow): void {
 }
 
 /** What the vision tier says of one page: its assignment, or why it has none; `unsure` when it is not sure enough. */
-type Reading = { is: Assignment | "which-book" | "unreadable" | "none" | "unsure"; confidence: number; neat: boolean };
+type Reading = { is: Work | "which-book" | "unreadable" | "none" | "unsure"; confidence: number; neat: boolean };
 type Look = { outcome: string; read: Map<Piece, Reading[]> };
 
 const zLook = (choices: string[]) =>
@@ -430,8 +458,8 @@ async function look(ctx: Ctx, rows: BurstRow[], pieces: Piece[], words: Said[]):
   if (!row || !first) return { outcome: "gone", read };
   const child = childOf(row);
   const set = settingsOf(ctx, row.class_id);
-  const options = openAssignments(ctx, child, new Date(first.at), { earlier: true });
-  if (options.length === 0) return { outcome: "no-options", read };
+  const own = rows.map((r) => r.submission_id);
+  const options = openWork(ctx, child, new Date(first.at), { earlier: true, except: own });
   const { seen, failed, made } = await picturesOf(ctx, pieces, set.visionPages);
   try {
     const links = pieces.filter((p) => isLink(p.att));
@@ -454,12 +482,13 @@ async function look(ctx: Ctx, rows: BurstRow[], pieces: Piece[], words: Said[]):
     ].sort((a, b) => a.at.localeCompare(b.at));
     const labels = options.map((_, i) => `a${i + 1}`);
     const books = new Set(options.filter((a) => BOOK_KINDS.includes(a.kind)).map((a) => a.kind)).size > 1;
-    const done = handedIn(ctx, child, options, rows.map((r) => r.submission_id));
+    const done = handedIn(ctx, child, options, own);
     const system = [
       "Bài tập đang mở / open assignments:",
       ...options.map((a, i) => {
         const more = ctx.pack.submissions.extensionOf(child.studentId, a.id);
-        return `a${i + 1}: ${a.title} (${a.kind}, hạn / due ${ddmmAt(a.dueAt)}${more ? `, được gia hạn đến / extended to ${ddmmAt(more.dueAt)}` : ""}${done.has(a.id) ? ", đã nộp trước đó / something was handed in before" : ""})`;
+        const due = a.dueAt === undefined ? "kế hoạch không ghi hạn / no due day in the plan" : `hạn / due ${ddmmAt(a.dueAt)}`;
+        return `a${i + 1}: ${a.title} (${a.kind}, ${due}${more ? `, được gia hạn đến / extended to ${ddmmAt(more.dueAt)}` : ""}${done.has(a.id) ? ", đã nộp trước đó / something was handed in before" : ""})`;
       }),
       ...(books ? ["which-book: một quyển vở, không rõ là quyển nào / a notebook page, unclear which book"] : []),
       "",
@@ -496,7 +525,7 @@ type Filed = { row: BurstRow; kind: AssignmentKind | null; outcome: string; neat
 function file(ctx: Ctx, rows: BurstRow[], pieces: Piece[], seen: Look): Filed[] {
   const store = ctx.pack.submissions;
   const placed = [...seen.read.values()].flat().filter((r) => typeof r.is === "object");
-  const assignmentOf = (r: BurstRow): string => store.get(r.submission_id)?.assignmentId ?? "";
+  const assignmentOf = (r: BurstRow): string => store.get(r.submission_id)?.assignmentId ?? (r.kind_named === 1 && r.kind === "workbook" ? UNPLANNED : "");
   /** The assignments a page belongs under; "" for none. */
   const keysOf = (p: Piece): string[] => {
     const readings = seen.read.get(p) ?? [];
@@ -523,8 +552,9 @@ function file(ctx: Ctx, rows: BurstRow[], pieces: Piece[], seen: Look): Filed[] 
         let source = piece.msgId;
         for (let n = 2; store.bySource(source); n++) source = `${piece.msgId}#${n}`;
         const at = new Date(piece.at);
+        const work = weekOf.get(key);
         const sub = store.record({
-          studentId: piece.row.student_id, classId: piece.row.class_id, isoWeek: weekOf.get(key)?.isoWeek ?? isoWeekVn(at), ...(key !== "" ? { assignmentId: key } : {}),
+          studentId: piece.row.student_id, classId: piece.row.class_id, ...(work === undefined ? { isoWeek: isoWeekVn(at) } : placeOf(work)),
           mediaIds: [], receivedAt: at, sourceMsgId: source, classifiedBy: "ai", confidence: SURE.nothing,
         });
         row = { ...piece.row, submission_id: sub.id, first_msg_id: piece.msgId, kind: null, kind_named: 0, needs_vision: 0 };
@@ -551,7 +581,7 @@ function file(ctx: Ctx, rows: BurstRow[], pieces: Piece[], seen: Look): Filed[] 
     const sure = readings.filter((r) => typeof r.is === "object");
     const chosen = weekOf.get(key);
     const was = store.get(id);
-    if (chosen && sure.length > 0) store.reclassify(id, { assignmentId: key, isoWeek: chosen.isoWeek, classifiedBy: "ai", confidence: Math.min(...sure.map((r) => r.confidence)) });
+    if (chosen && sure.length > 0) store.reclassify(id, { ...placeOf(chosen), classifiedBy: "ai", confidence: Math.min(...sure.map((r) => r.confidence)) });
     else if (was && key === "" && was.assignmentId !== undefined) store.reclassify(id, { isoWeek: isoWeekVn(was.receivedAt), classifiedBy: "ai", confidence: SURE.nothing });
     const outcome = sure.length > 0 ? "ai" : row.kind_named === 1 && key !== "" ? "rule" : (["which-book", "unreadable", "none"].find((o) => readings.some((r) => r.is === o)) ?? seen.outcome);
     return { row, outcome, neat: readings.some((r) => r.neat), kind: chosen && sure.length > 0 ? chosen.kind : key === "" && (placed.length > 0 || outcome === "none") ? null : (row.kind as AssignmentKind | null) };
@@ -584,7 +614,7 @@ function tellStudent(ctx: Ctx, studentId: string, template: string, data: Record
 
 /** Nobody can tell which book it is: the child is asked, once for this photo, and the next words naming one book are the answer. */
 function askWhichBook(ctx: Ctx, row: BurstRow, at: Date): void {
-  const kinds = BOOK_KINDS.filter((k) => openAssignments(ctx, childOf(row), at).some((a) => a.kind === k));
+  const kinds = BOOK_KINDS.filter((k) => openWork(ctx, childOf(row), at).some((a) => a.kind === k));
   if (kinds.length < 2 || !isFresh(ctx, row) || !talksWithFamilies(ctx.pack, row.class_id)) return;
   const names = kinds.map((k) => BOOK_NAMES[k] as Bi);
   const or = (xs: string[], word: string): string => `${xs.slice(0, -1).join(", ")} ${word} ${xs.at(-1) ?? ""}`;
@@ -609,10 +639,10 @@ export function onBookAnswer(ctx: Ctx, e: IncomingEvent): void {
   const named = [...new Set(kindsIn(e.text).filter((k) => BOOK_KINDS.includes(k)))];
   const kind = named[0];
   if (kind === undefined || named.length > 1) return;
-  const pick = nearest(ctx, sub, openAssignments(ctx, sub, sub.receivedAt).filter((a) => a.kind === kind), sub.receivedAt)[0];
+  const pick = nearest(ctx, sub, openWork(ctx, sub, sub.receivedAt).filter((a) => a.kind === kind), sub.receivedAt)[0];
   if (!pick) return;
   if (ctx.db.prepare("UPDATE f_submissions_book_questions SET state = 'answered', answer = ? WHERE submission_id = ? AND state = 'open'").run(kind, q.submission_id).changes === 0) return;
-  ctx.pack.submissions.reclassify(sub.id, { assignmentId: pick.id, isoWeek: pick.isoWeek, classifiedBy: "rule", confidence: SURE.named });
+  ctx.pack.submissions.reclassify(sub.id, { ...placeOf(pick), classifiedBy: "rule", confidence: SURE.named });
   ctx.db.prepare("UPDATE f_submissions_bursts SET kind = ? WHERE submission_id = ?").run(kind, sub.id);
   ctx.react(e.ref, "👍", { idempotencyKey: `${FEATURE_ID}:react:${sub.classId}:${e.msgId}` });
 }
@@ -688,18 +718,36 @@ export async function tick(ctx: Ctx): Promise<void> {
 
 /**
  * Homework taken out of the plan leaves its work without a place. Set again later, it is new homework, and what he had seen to be of that kind
- * goes to it; homework that stood beside it all along gets none of it, and with two of the kind in the week nobody can say which.
+ * goes to it; homework that stood beside it all along gets none of it, and with two of the kind in the week nobody can say which. Nor does
+ * homework of a lesson that began after the work was sent. What was filed late although it came from the next week's lesson (its plan was
+ * written after it) goes there too.
  */
 function placeAgain(ctx: Ctx): void {
   const found = ctx.db
     .prepare(
-      `SELECT s.id, s.iso_week AS isoWeek, s.classified_by AS classifiedBy, s.confidence, MIN(a.id) AS assignmentId FROM p_linglot_submissions s
+      `SELECT s.id, s.class_id AS classId, s.received_at AS receivedAt, s.iso_week AS isoWeek, s.classified_by AS classifiedBy, s.confidence, MIN(a.id) AS assignmentId FROM p_linglot_submissions s
        JOIN f_submissions_bursts b ON b.submission_id = s.id AND b.state = 'done' AND b.outcome IN ('ai', 'rule')
        JOIN p_linglot_assignments a ON a.class_id = s.class_id AND a.iso_week = s.iso_week AND a.kind = b.kind
        WHERE s.assignment_id IS NULL GROUP BY s.id HAVING COUNT(*) = 1 AND MIN(a.created_at) > s.received_at`,
     )
-    .all() as { id: string; isoWeek: string; classifiedBy: "rule" | "ai"; confidence: number; assignmentId: string }[];
-  for (const { id, ...place } of found) ctx.pack.submissions.reclassify(id, place);
+    .all() as { id: string; classId: string; receivedAt: string; isoWeek: string; classifiedBy: "rule" | "ai"; confidence: number; assignmentId: string }[];
+  for (const { id, classId, receivedAt, ...place } of found) {
+    const homework = ctx.pack.weeks.assignments(classId, place.isoWeek).find((a) => a.id === place.assignmentId);
+    const lesson = homework && ctx.pack.calendar.lessonOf(homework);
+    if (lesson === undefined || lesson.startAt.getTime() <= Date.parse(receivedAt)) ctx.pack.submissions.reclassify(id, place);
+  }
+  const late = ctx.db
+    .prepare(
+      `SELECT s.id, s.student_id AS studentId, s.class_id AS classId, s.iso_week AS isoWeek, s.received_at AS receivedAt, s.classified_by AS classifiedBy, s.confidence, a.kind FROM p_linglot_submissions s
+       JOIN p_linglot_assignments a ON a.id = s.assignment_id AND a.kind IN ('workbook', 'notebook')
+       WHERE s.late = 1 AND s.on_time_by IS NULL AND s.classified_by <> 'person' AND s.received_at > ?`,
+    )
+    .all(new Date(ctx.clock.now().getTime() - 7 * 24 * 60 * MIN).toISOString()) as (Child & { id: string; isoWeek: string; receivedAt: string; classifiedBy: "rule" | "ai"; confidence: number; kind: AssignmentKind })[];
+  for (const s of late) {
+    const at = new Date(s.receivedAt);
+    const next = s.isoWeek === isoWeekVn(at) ? openWork(ctx, s, at, { except: [s.id] }).find((a) => a.kind === s.kind && a.isoWeek === weekAfter(at)) : undefined;
+    if (next) ctx.pack.submissions.reclassify(s.id, { ...placeOf(next), classifiedBy: s.classifiedBy, confidence: s.confidence });
+  }
 }
 
 /** The photos of a student that have been quiet for `burstMinutes` are finished, oldest first; `threadId`: only those of one group. */

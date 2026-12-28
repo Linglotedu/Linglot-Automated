@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
-import { ClaimStore, ClassStore, createLinglotPack, ScoreStore, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
+import { ClaimStore, ClassStore, createLinglotPack, ScoreStore, SessionCalendar, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import { parseUntil } from "./actions.js";
-import { captionKind } from "./engine.js";
+import { captionKind, guess, type Ctx } from "./engine.js";
 import { submissionsMigrations } from "./migrations.js";
 
 const FEATURE = "submissions";
@@ -513,6 +513,81 @@ async function withBooks(): Promise<World & { books: Record<"notebook" | "workbo
   for (const id of [k12, workbook]) subs(t).mark({ studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: id, by: GV });
   return { ...w, books };
 }
+
+describe("submissions: the lesson the work comes from", () => {
+  /** The class's lessons, 20:00 to 21:45 on these weekdays, from the start of December on. */
+  const lessonsOn = (t: TestBot, ...weekdays: (1 | 4 | 7)[]): SessionCalendar => {
+    const db = t.bot.services.db;
+    const classes = new ClassStore({ db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
+    classes.setSlots(CLASS, weekdays.map((weekday) => ({ weekday, start: "20:00", durationMin: 105 })), "2026-12-01", "test");
+    const calendar = new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} });
+    calendar.generate(CLASS, "2026-12-01", 42);
+    return calendar;
+  };
+  const homework = (t: TestBot, isoWeek: string, kind: "workbook" | "notebook", title: string, dueAt: Date): string =>
+    new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek, kind, title, dueAt });
+  const rules = (t: TestBot, studentId: string, [day, h, m]: [number, number, number], text = "") =>
+    guess(t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx, { studentId, classId: CLASS }, text, [photo(1)], vnDate(2026, 12, day, h, m));
+  /** Which homework a photo with these words is, sent at that time in December. */
+  const takenFor = (...of: Parameters<typeof rules>): string | undefined => rules(...of).assignment?.title;
+  const kindOf = (t: TestBot, msgId: string) => t.bot.services.db.prepare("SELECT kind, outcome FROM f_submissions_bursts WHERE first_msg_id = ?").get(msgId);
+
+  it("what is sent before the week's lesson begins is of the lesson before, and stays so where the lesson is moved", async () => {
+    const { t, hien } = await start();
+    homework(t, "2026-W51", "workbook", "Workbook buổi 11 (14/12)", vnDate(2026, 12, 18, 23, 59));
+    homework(t, "2026-W51", "notebook", "Vở ghi buổi 11", vnDate(2026, 12, 14, 23, 59));
+    homework(t, WEEK, "notebook", "Vở ghi buổi 12", vnDate(2026, 12, 22, 23, 59));
+    const calendar = lessonsOn(t, 1);
+    expect(["workbook ạ", "vở ghi ạ"].map((text) => takenFor(t, hien, [21, 18, 56], text))).toEqual(["Workbook buổi 11 (14/12)", "Vở ghi buổi 11"]);
+    expect(["workbook ạ", "vở ghi ạ"].map((text) => takenFor(t, hien, [21, 20, 10], text))).toEqual(["Workbook buổi 12 (21/12)", "Vở ghi buổi 12"]);
+    calendar.cancel(`${CLASS}-2026-12-21-2000`, "cô bận", "test");
+    calendar.says(CLASS, { date: "2026-12-23", lessons: [{ start: "20:00" }], texts: [], reason: "dời", by: "test" });
+    expect([takenFor(t, hien, [22, 10, 0], "workbook ạ"), takenFor(t, hien, [23, 20, 10], "workbook ạ")]).toEqual(["Workbook buổi 11 (14/12)", "Workbook buổi 12 (21/12)"]);
+  });
+
+  it("with two lessons in the week nobody can say which one it is from: it is this week's", async () => {
+    const { t, hien } = await start();
+    homework(t, "2026-W51", "workbook", "Workbook buổi 11 (14/12)", vnDate(2026, 12, 18, 23, 59));
+    lessonsOn(t, 1, 4);
+    expect(takenFor(t, hien, [21, 18, 56], "workbook ạ")).toBe("Workbook buổi 12 (21/12)");
+  });
+
+  it("after a Sunday lesson, more from who has handed this week's in is next week's, also when its plan is written later", async () => {
+    const { t, hien, workbook } = await start("auto", vnDate(2026, 12, 27, 21, 50));
+    lessonsOn(t, 7);
+    subs(t).mark({ studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: workbook, by: GV });
+    await send(t, PG, STUDENT, 1, "workbook ạ");
+    await send(t, PG_AN, "ph-me-an", 2, "workbook ạ");
+    await minutes(t, 5);
+    for (const id of ["m1", "m2"]) expect(subs(t).bySource(id)).toMatchObject({ assignmentId: workbook, late: true });
+    const next = homework(t, "2026-W53", "workbook", "Workbook buổi 13", vnDate(2026, 12, 30, 23, 59));
+    await minutes(t, 2);
+    expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: next, isoWeek: "2026-W53", late: false });
+    expect(subs(t).bySource("m2")).toMatchObject({ assignmentId: workbook, isoWeek: WEEK, late: true });
+    expect([takenFor(t, hien, [27, 21, 0], "workbook ạ"), takenFor(t, hien, [27, 21, 50], "workbook ạ")]).toEqual(["Workbook buổi 12 (21/12)", "Workbook buổi 13"]);
+  });
+
+  it("a Workbook page in a week whose plan names none is a Workbook all the same: last week's until the lesson, then this week's", async () => {
+    const { t, hien } = await start("auto", vnDate(2026, 12, 29, 10, 0));
+    lessonsOn(t, 1);
+    homework(t, "2026-W53", "notebook", "Vở ghi buổi 13", vnDate(2026, 12, 28, 23, 59));
+    expect([takenFor(t, hien, [28, 18, 0], "workbook ạ"), takenFor(t, hien, [28, 20, 10], "workbook ạ")]).toEqual(["Workbook buổi 12 (21/12)", "Workbook"]);
+    // One page homework can be meant each time, last week's Workbook and this week's notes, and still a photo without words is looked at.
+    expect([rules(t, hien, [28, 18, 0]), rules(t, hien, [29, 10, 0])].map((g) => [g.assignment?.title, g.confidence < 0.7])).toEqual([["Workbook buổi 12 (21/12)", true], ["Vở ghi buổi 13", true]]);
+    t.channel.addMedia("p1", "trang", "image/jpeg");
+    t.ai.reply(isVision, (i: AiInput) => sorted([/^(a\d+): Workbook \(workbook, kế hoạch không ghi hạn/mu.exec(i.system ?? "")?.[1] ?? "none", [1]]));
+    await send(t, PG, STUDENT, 1);
+    await send(t, PG_AN, "ph-me-an", 2, "workbook ạ");
+    await minutes(t, 5);
+    await vi.waitFor(() => expect(kindOf(t, "m1")).toEqual({ kind: "workbook", outcome: "ai" }));
+    expect(kindOf(t, "m2")).toEqual({ kind: "workbook", outcome: "rule" });
+    expect(t.ai.calls).toHaveLength(1);
+    for (const id of ["m1", "m2"]) {
+      expect(subs(t).bySource(id)).toMatchObject({ isoWeek: "2026-W53", late: false });
+      expect(subs(t).bySource(id)?.assignmentId).toBeUndefined();
+    }
+  });
+});
 
 describe("submissions: the three books", () => {
   it("asks the child which book it is, in private, and files it by the answer", async () => {

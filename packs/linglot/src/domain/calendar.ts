@@ -333,6 +333,27 @@ export class SessionCalendar {
     }));
   }
 
+  /** The lessons that begin between two instants, called-off ones left out: those of the days before he came to a class stand in its plan only. */
+  lessonsIn(classId: string, from: Date, to: Date): Pick<SessionRecord, "date" | "startAt" | "endAt">[] {
+    const [first, last] = [vnDay(from), vnDay(to)];
+    const known = this.list(classId, atTime(first, "00:00"), atTime(addDays(last, 1), "00:00"));
+    return [...known.filter((s) => s.status === "planned" || s.status === "held"), ...this.written(classId, first, last).filter((l) => !known.some((s) => s.date === l.date))]
+      .filter((l) => l.startAt >= from && l.startAt <= to)
+      .sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+  }
+
+  /**
+   * The lesson a piece of homework comes from, as far as the calendar tells: the Workbook is given out at the one lesson in the seven days
+   * before the day it is due, lesson notes are of the last lesson up to that day. Undefined when no lesson, or more than one, could be meant, and for all other work.
+   */
+  lessonOf(a: { classId: string; kind: string; dueAt: Date }): Pick<SessionRecord, "date" | "startAt" | "endAt"> | undefined {
+    if (a.kind !== "workbook" && a.kind !== "notebook") return undefined;
+    const due = vnDay(a.dueAt);
+    const end = atTime(a.kind === "workbook" ? due : addDays(due, 1), "00:00");
+    const lessons = this.lessonsIn(a.classId, atTime(addDays(due, -7), "00:00"), new Date(end.getTime() - 1));
+    return a.kind === "notebook" ? lessons.at(-1) : lessons.length === 1 ? lessons[0] : undefined;
+  }
+
   /** The days from `from` on that the plan in the class's file speaks for. */
   plannedDays(classId: string, from: string): string[] {
     return (this.db.prepare("SELECT date FROM p_linglot_plan_days WHERE class_id = ? AND date >= ? ORDER BY date").all(classId, from) as { date: string }[]).map((r) => r.date);

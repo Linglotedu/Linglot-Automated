@@ -282,6 +282,18 @@ describe("grading: a submission becomes a draft scored in code", () => {
     expect(gradings(t).forSubmission(after)).toMatchObject({ state: "draft", score: 9.5 });
   });
 
+  it("marks a Workbook page in a week whose plan asks for none", async () => {
+    const { t } = await start();
+    new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).replaceAssignments(CLASS, WEEK, [{ kind: "notebook", title: "Vở ghi", dueAt: vnDate(2026, 12, 22, 23, 59) }], "test");
+    t.ai.reply(isAnswersRead, READ_24);
+    t.channel.addMedia("p1", await pagePhoto(1), "image/jpeg");
+    await t.say(PG, STUDENT, "workbook ạ", { msgId: "m1", attachments: [photo("p1")] });
+    await minutes(t, 5);
+    const id = subs(t).bySource("m1")?.id ?? "";
+    expect(subs(t).get(id)?.assignmentId).toBeUndefined();
+    expect(gradings(t).forSubmission(id)).toMatchObject({ isoWeek: WEEK, late: false, score: 9.5 });
+  });
+
   it("marks the work of a class with an assistant too", async () => {
     const w = await start();
     const { t } = w;
