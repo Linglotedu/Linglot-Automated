@@ -153,20 +153,25 @@ export class ClassStore {
 
   /**
    * The classes of one learner: those on record, and those a 1-1 group he is in is named after (the learner's own or their teachers').
-   * Two spellings are one learner, the one with more accents counts; two chats that differ in accents only are two learners.
+   * Two spellings are one learner, the one with more accents counts; two chats that differ in accents only are two learners, also when one
+   * of them has their class already.
    */
   private oneToOnes(): { id: string; name: string; level: ClassLevel }[] {
     const known = this.list().filter((c) => isOneToOne(c.id)).map((c) => ({ id: c.id, name: learnerOf(c.id), level: c.level }));
-    const seen = new Map<string, { name: string; chat: boolean; group: string }[]>();
+    const seen = new Map<string, { name: string; chat: boolean; group: string; classId: string | undefined }[]>();
     for (const g of this.directory.activeGroups()) {
       const r = recognizeGroup(g.name, { control: [], test: [], staff: [] });
-      const key = foldVi(r.learnerName ?? "");
-      if (r.learnerName === undefined || !plainName(r.learnerName) || known.some((k) => foldVi(k.name) === key)) continue;
-      seen.set(key, [...(seen.get(key) ?? []), { name: learnerName(r.learnerName), chat: r.kind === "one_to_one", group: g.name }]);
+      if (r.learnerName === undefined || !plainName(r.learnerName)) continue;
+      const key = foldVi(r.learnerName);
+      seen.set(key, [...(seen.get(key) ?? []), { name: learnerName(r.learnerName), chat: r.kind === "one_to_one", group: g.name, classId: g.classId }]);
     }
-    const named = [...seen.values()].flatMap((all) => {
-      const chats = [...new Set(all.filter((s) => s.chat).map((s) => s.name))];
-      const names = chats.length > 1 ? chats : [all.map((s) => s.name).reduce((x, y) => (accents(y) > accents(x) ? y : x))];
+    const named = [...seen].flatMap(([key, all]) => {
+      const chats = all.filter((s) => s.chat);
+      const spelt = [...new Set(chats.map((s) => s.name))];
+      const have = known.filter((k) => foldVi(k.name) === key);
+      // The chat of a class on record: the one it was given, else the one spelt like it, else the only one.
+      const theirs = have.flatMap((k) => [k.name, (chats.find((s) => s.classId === k.id) ?? (spelt.includes(k.name) || spelt.length > 1 ? undefined : chats[0]))?.name ?? k.name]);
+      const names = have.length > 0 ? spelt.filter((n) => !theirs.includes(n)) : spelt.length > 1 ? spelt : [all.map((s) => s.name).reduce((x, y) => (accents(y) > accents(x) ? y : x))];
       const said = all.map((s) => /(?<![\p{L}\p{N}])[abc][12](?![\p{L}\p{N}])/iu.exec(s.group)?.[0].toUpperCase());
       return names.map((name) => ({ id: oneToOneId(name), name, level: LEVELS.find((l) => said.includes(l)) ?? ("IELTS" as const) }));
     });

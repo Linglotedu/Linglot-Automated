@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 /** The two groups of the learner, and a group class with a namesake; the id of a group is its name. */
-async function start(o: { at?: Date } = {}): Promise<TestBot> {
+async function start(o: { at?: Date; other?: string } = {}): Promise<TestBot> {
   tb = await createTestBot({ pack: createLinglotPack(), start: o.at ?? vnDate(2026, 12, 21, 10, 0), heartbeatMs: 3_600_000 });
   const t = tb;
   const { db, directory } = t.bot.services;
@@ -33,7 +33,7 @@ async function start(o: { at?: Date } = {}): Promise<TestBot> {
   new ClassStore({ db, clock: t.clock, directory, emit: () => {} }).upsert("B1.9", { startDate: "2026-12-01" }, "test");
   new StudentStore(db, t.clock).addMany("B1.9", [{ name: "Nguyễn Minh Anh", row: 1 }, { name: "Lê Bảo An", row: 2 }]);
   t.channel.groups = [{ id: CONTROL, name: "Vận hành", memberCount: 2, memberIds: [BOSS, "u-phu"] }];
-  for (const [name, who] of [[CHAT, [BOSS, "gv-lan", "hs-minh-anh"]], [TEACHERS, [BOSS, "gv-lan"]], [OTHER, [BOSS, "ph-khac"]]] as const) {
+  for (const [name, who] of [[CHAT, [BOSS, "gv-lan", "hs-minh-anh"]], [TEACHERS, [BOSS, "gv-lan"]], [o.other ?? OTHER, [BOSS, "ph-khac"]]] as const) {
     t.channel.groups.push({ id: name, name, memberCount: who.length + 1 });
     t.channel.members.set(name, who.map((x): MemberInfo => ({ id: x, displayName: x, isSelf: false })));
   }
@@ -62,6 +62,16 @@ describe("a class of one learner", () => {
     expect(pack(t).students.get(group(t, OTHER)?.subjectId ?? "")?.name).toBe("Nguyễn Minh Anh");
     expect(pack(t).families.familyOf(learner?.id ?? "")?.threadId).toBe(CHAT);
     expect(out.messageVi).not.toContain("nhóm chính");
+  });
+
+  it("leaves the chat of another learner alone whose name differs in accents only", async () => {
+    const other = "IELTS- MINH ÁNH 1-1";
+    const t = await start({ other });
+    await run(t, "class.read", { classId: CLASS });
+    const [learner] = pack(t).students.list(CLASS);
+    expect(pack(t).families.familyOf(learner?.id ?? "")?.threadId).toBe(CHAT);
+    expect(group(t, TEACHERS)?.classId).toBe(CLASS);
+    expect([group(t, other)?.classId, group(t, other)?.subjectId]).toEqual([undefined, undefined]);
   });
 
   it("says which learners he knows when he is in no such group, and makes nothing", async () => {

@@ -205,8 +205,18 @@ describe("mainGroupOf", () => {
     it("keeps two learners apart whose names differ in accents only", () => {
       chat("IELTS- MINH ANH 1-1");
       chat("IELTS- MINH ÁNH 1-1");
-      expect(classes.named("Minh Ánh 1-1")).toBe("Minh Ánh 1-1");
-      expect(classes.named("Minh Anh 1-1")).toBe("Minh Anh 1-1");
+      const apart = (): void => {
+        expect(classes.named("Minh Ánh 1-1")).toBe("Minh Ánh 1-1");
+        expect(classes.named("Minh Anh 1-1")).toBe("Minh Anh 1-1");
+      };
+      apart();
+      classes.ensure("Minh Anh 1-1", "bql-1");
+      apart();
+      // One whose chat is spelt otherwise than the class is still one learner.
+      chat("IELTS- QUOC HUY 1-1");
+      chat("GV Quốc Huy 1-1");
+      classes.ensure("Quốc Huy 1-1", "bql-1");
+      expect(classes.named("Quoc Huy 1-1")).toBe("Quốc Huy 1-1");
     });
   });
 });

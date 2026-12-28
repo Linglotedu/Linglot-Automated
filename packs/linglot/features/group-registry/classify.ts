@@ -1,5 +1,5 @@
 import { foldVi, type GroupKind, type GroupRecord, type MemberInfo } from "@linglot/core";
-import { learnerOf, oneToOneId } from "../../src/class-id.js";
+import { learnerName, learnerOf, oneToOneId } from "../../src/class-id.js";
 import { matchStudent } from "../../src/matching.js";
 import { plainName, recognizeGroup, type Recognition } from "../../src/recognition.js";
 import { settingsOf, settleAs, storeOf, thresholdsOf, type Ctx } from "./engine.js";
@@ -69,15 +69,17 @@ function childOfLearner(ctx: Ctx, learner: string): { id: string; classId: strin
   return hit && { id: hit.id, classId: hit.classId, name: hit.name, score: m.score };
 }
 
-/** The 1-1 chat of a learner, by the name in both groups' names (accents and case aside); undefined when there is none or more than one. */
+/** The 1-1 chat of a learner, by the name in both groups' names: the one spelt the same, else the only one accents aside; undefined when there is none or more than one. */
 function chatOf(ctx: Ctx, learner: string): GroupRecord | undefined {
   const { names } = settingsOf(ctx);
   const want = foldVi(learner);
-  const chats = ctx.directory.activeGroups().filter((g) => {
+  const chats = ctx.directory.activeGroups().flatMap((g) => {
     const rec = recognizeGroup(g.name, names);
-    return rec.kind === "one_to_one" && foldVi(rec.learnerName ?? "") === want;
+    return rec.kind === "one_to_one" && foldVi(rec.learnerName ?? "") === want ? [{ g, same: learnerName(rec.learnerName ?? "") === learnerName(learner) }] : [];
   });
-  return want !== "" && chats.length === 1 ? chats[0] : undefined;
+  const same = chats.filter((c) => c.same);
+  const [only, ...more] = same.length > 0 ? same : chats;
+  return want !== "" && more.length === 0 ? only?.g : undefined;
 }
 
 // --- a name the model read ----------------------------------------------------------------------------------------------------------------
