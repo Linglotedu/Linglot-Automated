@@ -19,10 +19,10 @@ Quy định: BS-1 §8, §10, §15; BS-8.
 ## Lưu ý
 
 - Trang hoặc bảng ghi ngày của tuần khác ("Tuần 14/12-20/12") thì không ghi, Vinh nói đó là tuần nào và đợi tiếp. Bảng tuần của lớp (Bài chữa, Workbook, Vở ghi … cạnh nhau) không phải danh sách kết quả.
-- Chỉ đọc tin của quản lý và nhân viên trong nhóm vận hành; người phụ trách một lớp hoặc khối chỉ gửi được cho lớp mình.
+- Tự đọc tin của quản lý và nhân viên trong nhóm vận hành; ở nhóm khác thì khi thầy cô [nhờ ghi điểm](scores-capture.md). Người phụ trách một lớp hoặc khối chỉ gửi được cho lớp mình.
 - Không rõ K12 hay web thì hỏi "k12 or web" (chờ trả lời 30 phút).
 - Danh sách bài tập của K12 chỉ có số bài được giao và số bài đã hoàn thành: đủ bài thì ghi "Hoàn thành", còn thiếu thì ghi "Thiếu n bài" và vẫn nhắc, chưa bài nào thì là chưa làm. Bạn đã có điểm (ảnh bạn gửi, thầy cô gõ) thì giữ điểm đó, thêm "thiếu n bài".
-- Bài nộp sau chủ nhật 20:00 bị bỏ. Trang không có giờ nộp thì tính như trang ghi.
+- Bài nộp sau chủ nhật 20:00 bị bỏ, trừ lớp [được tính bài nộp muộn](weekly-stats.md#lệnh). Trang không có giờ nộp thì tính như trang ghi.
 - Không ghi và nêu tên: học viên trùng tên, không có trong danh sách, hoặc hai dòng khác nhau. Nói cho Vinh tên đó là bạn nào ("Lan trên K12 là Nguyễn Hoa") thì Vinh nhớ, và ghi luôn dòng đã gửi trong 14 ngày.
 - Thầy cô nói bạn đã làm (bằng tài khoản khác), hoặc bạn gửi ảnh K12 không có số câu đúng, thì tính là hoàn thành; danh sách đủ cả lớp mà không thấy bạn thì ảnh đó không tính.
 - Điểm giáo viên tự gõ không bị ghi đè; bản gửi lại thay bản cũ.

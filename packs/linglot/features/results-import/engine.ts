@@ -513,6 +513,7 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
   const nameOf = (id: string): string => clean(roster.find((s) => s.id === id)?.name ?? "");
   const marks = ctx.pack.scores.forWeek(o.classId, o.week);
   const assignments = ctx.pack.weeks.assignments(o.classId, o.week);
+  const lateCounts = ctx.pack.submissions.weekTimes(o.classId).lateCounts === true;
   /** Done by a colleague's word ("bạn làm bằng tài khoản khác"): the list need not show it. */
   const told = new Set(ctx.pack.submissions.forWeek(o.classId, o.week).filter((s) => isToldOnly(s) && assignments.some((a) => a.id === s.assignmentId && a.kind === "k12")).map((s) => s.studentId));
   const keep = ctx.db.prepare("INSERT INTO f_results_import_unplaced (class_id, iso_week, source, name, row_json, sent_by, at) VALUES (?, ?, ?, ?, ?, ?, ?)");
@@ -527,7 +528,8 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
       unplaced.push(`${name} (${row.unsure})`);
       continue;
     }
-    const v = row.handedIn === undefined ? undefined : timeVerdict(row.handedIn, o.week, set.closesAt);
+    const verdict = row.handedIn === undefined ? undefined : timeVerdict(row.handedIn, o.week, set.closesAt);
+    const v = verdict === "late" && lateCounts ? undefined : verdict;
     if (!r.ok) {
       if (r.options.length > 1) unplaced.push(`${name} (trùng tên ${r.options.length} bạn)`);
       else strangers.push(name);
@@ -539,7 +541,7 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
     const id = r.student.id;
     if (row.k12 === undefined && row.web === undefined && (row.tasks === undefined || (told.has(id) && row.tasks.done < row.tasks.given))) {
       seen.add(id);
-      if (o.source === "k12" && !told.has(id) && !marks.some((s) => s.studentId === id && s.kind === "k12" && !onlyLacks(s))) undone.add(id);
+      if (!told.has(id) && !marks.some((s) => s.studentId === id && KINDS_OF[o.source].includes(s.kind) && !onlyLacks(s))) undone.add(id);
       continue;
     }
     if (v !== undefined) {
@@ -609,7 +611,7 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
   if (finished !== undefined) parts.push({ vi: `ghi ${finished} bạn đã hoàn thành.`, en: `recorded ${finished} who did everything.` });
   else parts.push({ vi: `ghi ${stored} bạn.`, en: `recorded ${stored} ${stored === 1 ? "child" : "children"}.` });
   if (short.length > 0) parts.push({ vi: `Còn thiếu bài: ${some(short)}.`, en: `Not everything yet: ${some(short)}.` });
-  if (undone.size > 0) parts.push({ vi: `Chưa làm: ${some([...undone].map(nameOf))}.`, en: `Not done: ${some([...undone].map(nameOf))}.` });
+  if (undone.size > 0) parts.push({ vi: `${o.source === "k12" ? "Chưa làm" : "Chưa nộp"}: ${some([...undone].map(nameOf))}.`, en: `Not done: ${some([...undone].map(nameOf))}.` });
   if (late > 0) parts.push({ vi: `Bỏ ${late} dòng nộp sau ${set.closesAt} Chủ nhật.`, en: `Left out ${late} ${late === 1 ? "line" : "lines"} handed in after ${set.closesAt} on Sunday.` });
   if (kept > 0) parts.push({ vi: `Giữ điểm giáo viên đã nhập của ${kept} bạn.`, en: `Kept the marks a teacher typed for ${kept} ${kept === 1 ? "child" : "children"}.` });
   if (unplaced.length > 0) parts.push({ vi: `Chưa ghi được: ${some(unplaced)}.`, en: `Not recorded: ${some(unplaced)}.` });
@@ -665,6 +667,52 @@ type InboxRow = { msg_id: string; thread_id: string; sender_id: string; text: st
 const expecting = (ctx: Ctx): boolean =>
   ctx.db.prepare("SELECT 1 FROM f_results_import_asks WHERE started_at >= ? LIMIT 1").get(new Date(ctx.clock.now().getTime() - EXPECT_DAYS * DAY).toISOString()) !== undefined;
 
+/** What a list came with: the site and the class as far as the words say them, the words themselves, and who sent it. `week`: the one the sender named. */
+type Sent = { hint: ImportSource | undefined; classId: string | undefined; words: string; by: string; saysWhole: boolean; week?: string | undefined };
+
+/** Records one list, or says why not. Undefined: nothing tells whether it is K12's or the web's. */
+function record(ctx: Ctx, b: Block, o: Sent): Bi | undefined {
+  // Which source: the figures of a page, the words, what the page or the table looks like, then the one thing Vinh is waiting for.
+  const looks = b.kind === "page" ? (b.page.source ?? undefined) : readTable(b.table, weekFor(ctx, "k12")).source;
+  const source = (b.kind === "page" ? siteOf(b.page) : undefined) ?? o.hint ?? looks ?? onlyOpenSource(ctx);
+  if (source === undefined) return undefined;
+  const week = o.week ?? weekFor(ctx, source);
+  // Of another week than he asked for: it says nothing of this one, and he goes on waiting.
+  const said = weekSaid(b, o.words, week);
+  if (said !== undefined && said !== week) {
+    const [is, wanted] = [rangeOf(said), rangeOf(week)];
+    return note(
+      `${b.label}: đây là kết quả tuần ${is.from}–${is.to}, {{me}} đang cần tuần ${wanted.from}–${wanted.to} nên chưa ghi gì.`,
+      `${b.label}: this is about the week ${is.from}–${is.to} and I need ${wanted.from}–${wanted.to}, so I recorded nothing.`,
+    );
+  }
+  const rows = b.kind === "page" ? rowsOfPage(b.page, source, week) : readTable(b.table, week, source).rows;
+  if (rows.length === 0) return note(`${b.label}: {{me}} không thấy dòng kết quả nào nên chưa ghi gì.`, `${b.label}: {{me}} saw no result lines, so I recorded nothing.`);
+  if (b.kind === "page" && rows.every((r) => r.unsure !== undefined)) {
+    const fields = [...new Set(b.page.rows.flatMap((r) => Object.entries(r).flatMap(([k, v]) => (v == null || v === false ? [] : [k]))))];
+    ctx.log.warn({ source, fields, why: rows[0]?.unsure }, "no line of a result picture could be used");
+  }
+  const classId = o.classId ?? sameClass(ctx, b.kind === "page" ? b.page.classId : undefined) ?? classOfNames(ctx, rows.map((r) => r.name));
+  if (classId === undefined || ctx.pack.students.list(classId).length === 0) {
+    return note(
+      `${b.label}: {{me}} không nhận ra bảng này của lớp nào (tên trong bảng không khớp rõ với lớp nào) nên chưa ghi gì. Ghi thêm mã lớp, ví dụ "B1.9", rồi gửi lại giúp {{me}} nhé.`,
+      `${b.label}: {{me}} cannot tell which class this list is for (the names do not clearly match one class), so I recorded nothing. Please add the class code, for example "B1.9", and send it again.`,
+    );
+  }
+  if (!maySendFor(ctx, o.by, classId)) return note(`${b.label}: người gửi không có quyền gửi kết quả của lớp ${classId} nên {{me}} chưa ghi gì.`, `${b.label}: the sender may not send results for class ${classId}, so {{me}} recorded nothing.`);
+  return applyList(ctx, { classId, source, week, rows, by: o.by, saysWhole: o.saysWhole });
+}
+
+/**
+ * A list of results a colleague shows him in another chat, such as the class's teachers' group: read and recorded like one sent to the operations
+ * group. Undefined when what was shown is no such list, or cannot be read now.
+ */
+export async function takeShown(ctx: Ctx, o: { classId: string; source: ImportSource; week?: string | undefined; items: AttachmentRef[]; words: string; by: string }): Promise<Bi[] | undefined> {
+  const { blocks } = await gather(ctx, "", o.items, o.source);
+  const said = blocks.flatMap((b) => record(ctx, b, { ...o, hint: o.source, saysWhole: false }) ?? []);
+  return said.length === 0 ? undefined : said;
+}
+
 /** Reads one message and answers it in the operations group. */
 async function readMessage(ctx: Ctx, row: InboxRow): Promise<string> {
   const text = row.text;
@@ -681,46 +729,9 @@ async function readMessage(ctx: Ctx, row: InboxRow): Promise<string> {
   for (const b of got.blocks) {
     // Words in lines ("1. ...", "2. ...") cut like a table but name nobody: something said, which the conversation answers.
     if (b.kind === "table" && b.label === PASTED && !isList(ctx, b.table)) continue;
-    // Which source: the figures of a page, the words, what the page or the table looks like, then the one thing Vinh is waiting for.
-    const looks = b.kind === "page" ? (b.page.source ?? undefined) : readTable(b.table, weekFor(ctx, "k12")).source;
-    const source = (b.kind === "page" ? siteOf(b.page) : undefined) ?? hint ?? looks ?? onlyOpenSource(ctx);
-    if (source === undefined) {
-      needsSource = true;
-      continue;
-    }
-    const week = weekFor(ctx, source);
-    // Of another week than he asked for: it says nothing of this one, and he goes on waiting.
-    const said = weekSaid(b, words, week);
-    if (said !== undefined && said !== week) {
-      const [is, wanted] = [rangeOf(said), rangeOf(week)];
-      lines.push(note(
-        `${b.label}: đây là kết quả tuần ${is.from}–${is.to}, {{me}} đang cần tuần ${wanted.from}–${wanted.to} nên chưa ghi gì.`,
-        `${b.label}: this is about the week ${is.from}–${is.to} and I need ${wanted.from}–${wanted.to}, so I recorded nothing.`,
-      ));
-      continue;
-    }
-    const rows = b.kind === "page" ? rowsOfPage(b.page, source, week) : readTable(b.table, week, source).rows;
-    if (rows.length === 0) {
-      lines.push(note(`${b.label}: {{me}} không thấy dòng kết quả nào nên chưa ghi gì.`, `${b.label}: {{me}} saw no result lines, so I recorded nothing.`));
-      continue;
-    }
-    if (b.kind === "page" && rows.every((r) => r.unsure !== undefined)) {
-      const fields = [...new Set(b.page.rows.flatMap((r) => Object.entries(r).flatMap(([k, v]) => (v == null || v === false ? [] : [k]))))];
-      ctx.log.warn({ source, fields, why: rows[0]?.unsure }, "no line of a result picture could be used");
-    }
-    const classId = hintClass ?? sameClass(ctx, b.kind === "page" ? b.page.classId : undefined) ?? classOfNames(ctx, rows.map((r) => r.name));
-    if (classId === undefined || ctx.pack.students.list(classId).length === 0) {
-      lines.push(note(
-        `${b.label}: {{me}} không nhận ra bảng này của lớp nào (tên trong bảng không khớp rõ với lớp nào) nên chưa ghi gì. Ghi thêm mã lớp, ví dụ "B1.9", rồi gửi lại giúp {{me}} nhé.`,
-        `${b.label}: {{me}} cannot tell which class this list is for (the names do not clearly match one class), so I recorded nothing. Please add the class code, for example "B1.9", and send it again.`,
-      ));
-      continue;
-    }
-    if (!maySendFor(ctx, row.sender_id, classId)) {
-      lines.push(note(`${b.label}: người gửi không có quyền gửi kết quả của lớp ${classId} nên {{me}} chưa ghi gì.`, `${b.label}: the sender may not send results for class ${classId}, so {{me}} recorded nothing.`));
-      continue;
-    }
-    lines.push(applyList(ctx, { classId, source, week, rows, by: row.sender_id, saysWhole }));
+    const said = record(ctx, b, { hint, classId: hintClass, words, by: row.sender_id, saysWhole });
+    if (said === undefined) needsSource = true;
+    else lines.push(said);
   }
   // Pages sent one after the other: what is still missing is said after the last of them.
   if (allRead(ctx)) lines.push(...closeAsks(ctx));

@@ -32,7 +32,7 @@ While something is at **drafts**, Vinh only writes it; nobody receives it.
 | Sunday 08:00 | Copies the new week's plan | Teacher group |
 | Sunday 09:00 | Names the missing work, due by 20:00 that evening | Private groups |
 | Sunday 11:10 | Table of which classes posted their extra homework and weekly plan in the main group; again at 20:00 if something is missing | Operations group |
-| Sunday 20:00 | The week closes: work handed in later counts as not done | |
+| Sunday 20:00 | The week closes: work handed in later counts as not done (the management can tell Vinh to count it for a class) | |
 | Monday 08:00 | The week before an exam week: asks whether the exam stays as planned or moves. In the exam week: reminds to prepare the paper. Says whose Workbook the teacher marks by hand this week | Teacher group |
 | Monday 09:00 | Shows last week's table in advance, reminds about unmarked work | Teacher group, operations group |
 | Monday 11:00 | Posts the table and praises good work; a gentle note to those with missing work | Main group; private groups |
@@ -68,7 +68,7 @@ This is the management's Zalo group; the dashboard calls it the **Control group*
 
 **Families' questions** about fees, complaints, changing class or private matters: Vinh brings them here. Reply to that message and he passes your exact words to the family.
 
-**K12 and LINGLOT web results.** Vinh cannot open these, so he reminds the person in charge on Friday at 19:30, Sunday at 20:00 and Monday at 05:30. Send screenshots, a pasted table, or an Excel or CSV file to the group; Vinh says what he recorded. Until the first list comes he reminds once an hour, for 2 hours at most. K12's list of exercises has no hand-in times and is fine as it is: Vinh records who did everything and how many are missing. For a class the centre's K12 account does not show nothing needs to be sent: Vinh goes by the pictures the children send. If a child has another name on the site, tell him ("Lan trên K12 là Nguyễn Hoa"); he remembers it and records the line at once.
+**K12 and LINGLOT web results.** Vinh cannot open these, so he reminds the person in charge on Friday at 19:30, Sunday at 20:00 and Monday at 05:30. Send screenshots, a pasted table, or an Excel or CSV file to the group; Vinh says what he recorded. A class's teacher group works too, when you ask him there to record the scores. Until the first list comes he reminds once an hour, for 2 hours at most. K12's list of exercises has no hand-in times and is fine as it is: Vinh records who did everything and how many are missing. For a class the centre's K12 account does not show nothing needs to be sent: Vinh goes by the pictures the children send. If a child has another name on the site, tell him ("Lan trên K12 là Nguyễn Hoa"); he remembers it and records the line at once.
 
 **Checking the classes' main groups.** Vinh looks at every main group and 1-1 group he is in, also of classes he does not work for. Besides the two tables of the week you can ask at any time: “which classes have not posted their weekly plan?”, “check last week's lesson reports”. A “?” means he is not sure; the reason is in the notes. He reminds no teacher about it.
 
@@ -92,7 +92,7 @@ Teachers just answer in the "GV <class>" group, no codes. A heart or a reply tel
 - **No key yet**: send a photo of the key page and confirm the list Vinh read. If there is no key, tell Vinh to solve it himself; he says which answers he is not sure of.
 - **Marking one piece right away**: send a photo or PDF (up to 10 pages) and ask Vinh. He returns it in the same chat and records no score. For work written in an exercise book add the page numbers. To have it marked again, reply to the picture he returned: “mark it again”.
 
-**The Monday table.** If a cell is wrong, tell Vinh before 11:00, or tell him to hold the table. It needs no approval. When the marks are complete only after 11:00, Vinh posts it half an hour later, 22:00 at the latest.
+**The Monday table.** Ask for it at any time (“the B2.2 table of last week, please”): he sends the picture and a Word file with the figures of that moment. If a cell is wrong, tell Vinh before 11:00, or tell him to hold the table. It needs no approval. When the marks are complete only after 11:00, Vinh posts it half an hour later, 22:00 at the latest.
 
 ## Each student's private group
 

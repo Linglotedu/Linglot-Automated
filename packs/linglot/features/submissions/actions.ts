@@ -217,6 +217,8 @@ type MissingWork = {
   /** Nothing received, no result, no more time given. */
   missing: string[];
   late: string[];
+  /** Handed in after the week closed, where that does not count. */
+  afterClose: string[];
   /** Not in yet, and the teacher gave more time. */
   extended: { name: string; until: string }[];
   /** They say it is done on its site; no result list has shown it yet. */
@@ -240,7 +242,7 @@ function missingReport(ctx: Ctx, classId: string, isoWeek: string, kind: Assignm
   const now = ctx.clock.now();
   const roster = ctx.pack.students.list(classId);
   const left = missingFor(ctx.pack, classId, isoWeek, now, { upcoming: true });
-  const subs = ctx.pack.submissions.forWeek(classId, isoWeek);
+  const subs = ctx.pack.submissions.forWeek(classId, isoWeek, { closed: true });
   const namesOf = (list: Submission[]): string[] => roster.filter((st) => list.some((s) => s.studentId === st.id)).map((st) => st.name);
   const all = ctx.pack.weeks.assignments(classId, isoWeek);
   const partly = roster.filter((st) => !sawWeek(ctx.pack, classId, isoWeek, st.id)).map((st) => st.name);
@@ -254,7 +256,8 @@ function missingReport(ctx: Ctx, classId: string, isoWeek: string, kind: Assignm
       return {
         kind: a.kind, title: a.title, due: ddmmAt(a.dueAt),
         missing: open.filter((o) => !o.more).map((o) => o.name),
-        late: namesOf(subs.filter((s) => s.assignmentId === a.id && s.late)),
+        late: namesOf(subs.filter((s) => s.assignmentId === a.id && s.late && s.counts)),
+        afterClose: namesOf(subs.filter((s) => s.assignmentId === a.id && !s.counts)),
         extended: open.filter((o) => o.more).map(({ name, until }) => ({ name, until })),
         claimed: left.filter((m) => m.claimed.some((i) => i.assignment.id === a.id)).map((m) => m.name),
       };
@@ -288,6 +291,7 @@ function missingText(r: MissingReport, isoWeek: string, kind: AssignmentKind | u
     ];
     if (parts.length === 0) parts.push({ vi: "đủ cả lớp", en: "everyone" });
     if (a.late.length > 0) parts.push({ vi: `nộp muộn: ${a.late.join(", ")}`, en: `late: ${a.late.join(", ")}` });
+    if (a.afterClose.length > 0) parts.push({ vi: `nộp sau giờ chốt tuần nên tính là chưa làm: ${a.afterClose.join(", ")}`, en: `sent after the week closed, so counted as not done: ${a.afterClose.join(", ")}` });
     vi.push(`- ${KIND_NAMES[a.kind].vi} (${a.title}, hạn ${a.due}): ${parts.map((p) => p.vi).join("; ")}`);
     en.push(`- ${KIND_NAMES[a.kind].en} (${a.title}, due ${a.due}): ${parts.map((p) => p.en).join("; ")}`);
   }

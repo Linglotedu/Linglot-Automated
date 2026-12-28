@@ -162,6 +162,9 @@ export function almostNamed<S extends RosterName>(typed: string, roster: S[]): S
   });
 }
 
+/** "Vy" and "Vi", "Thy" and "Thi", "Quý" and "Quí": one name in two spellings. */
+const sameSound = (w: string): string => w.replace(/^(qu|[^aeiou]+)y$/u, "$1i");
+
 const foldTokens = (s: string): string[] => foldVi(s).split(/[^\p{L}\p{N}]+/u).filter((t) => t !== "");
 
 /**
@@ -180,6 +183,11 @@ export function resolveName<S extends RosterName>(name: string, roster: S[]): { 
   });
   if (tails.length === 1) return { ok: true, student: tails[0] as S };
   if (tails.length > 1) return { ok: false, options: tails };
+  const alike = roster.filter((s) => {
+    const full = foldTokens(s.name);
+    return typed.length > 1 && typed.length <= full.length && typed.every((t, i) => sameSound(full[full.length - typed.length + i] as string) === sameSound(t));
+  });
+  if (alike.length === 1) return { ok: true, student: alike[0] as S };
   const close = [m.id, ...m.alternatives.map((a) => a.id)].flatMap((id) => roster.filter((s) => s.id === id));
   return { ok: false, options: close };
 }

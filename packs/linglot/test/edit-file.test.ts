@@ -126,10 +126,22 @@ describe("who left and who joined", () => {
     expect(sheets.sheets.s1?.[LIST]?.[3]?.[3]).toBe("ok");
   });
 
-  it("moves nobody when one name is not clear, and says so when the file cannot be changed", async () => {
-    const { sheets, names, run } = await start();
-    expect((await run("registry.changeStudents", { leave: ["Bảo An", "Hải Yến"] })).result?.data).toMatchObject({ ok: false });
+  it("somebody who is on no list need not be taken off it: he says so, and moves the others", async () => {
+    const { names, run } = await start();
+    const out = await run("registry.changeStudents", { leave: ["Hải Yến"] });
+    expect(out.messageVi).toContain("Hải Yến vốn không có trong danh sách lớp");
+    expect(out.result?.data).toMatchObject({ ok: true, notOnTheList: ["Hải Yến"] });
     expect(names()).toHaveLength(3);
+    expect((await run("registry.changeStudents", { leave: ["Gia Khôi", "Hải Yến"] })).messageVi).toMatch(/đã cho nghỉ Phạm Gia Khôi.*Hải Yến vốn không có trong danh sách/su);
+    expect(names()).toHaveLength(2);
+  });
+
+  it("moves nobody when one name is not clear, and says so when the file cannot be changed", async () => {
+    const { t, sheets, names, run } = await start();
+    new StudentStore(t.bot.services.db, t.clock).addMany(CLASS, [{ name: "Vũ Đức Minh", row: 9 }]);
+    expect((await run("registry.changeStudents", { leave: ["Bảo An", "Đức Minh"] })).result?.data).toMatchObject({ ok: false });
+    expect(names()).toHaveLength(4);
+    await run("registry.changeStudents", { leave: ["Vũ Đức Minh"] });
     sheets.failing = new Error("down");
     expect((await run("registry.changeStudents", { leave: ["Bảo An"] })).messageVi).toContain("chưa sửa được trong file");
     expect(names()).toHaveLength(2);

@@ -43,6 +43,7 @@ export const weeklyStats = defineFeature({
     defaults: WEEKLY_STATS_DEFAULTS,
     fields: {
       weekClosesAt: { labelVi: "Giờ chốt tuần tối Chủ nhật (bài nộp sau giờ này coi như không làm)", labelEn: "Time the week closes on Sunday evening (later work counts as not done)", edit: "page" },
+      lateCounts: { labelVi: "Bài nộp sau giờ chốt tuần vẫn tính là đã nộp (thầy cô bảo thì Vinh mới chấm)", labelEn: "Work handed in after the week closed counts as handed in (marked only when a teacher asks)", edit: "page" },
       draftAt: { labelVi: "Giờ lập thống kê sáng thứ 2 và nhắc bài chưa chấm", labelEn: "Time the stats are made on Monday and unmarked work is asked for", edit: "page" },
       postAt: { labelVi: "Giờ đăng thống kê thứ 2 lên nhóm chính", labelEn: "Time the Monday stats are posted in the main group", edit: "page" },
       until: { labelVi: "Sau giờ này thứ 2 không đăng nữa", labelEn: "After this time on Monday the stats are no longer posted", edit: "page" },

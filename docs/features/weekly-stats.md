@@ -20,9 +20,9 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 - "sửa Workbook của An lớp B2.2 thành 8,6" (change the score); "sửa: bỏ khen vở".
 - "TAK12 của An lớp B2.2 đã hoàn thành" (done): từ thứ 6 tới lúc có bảng thì ghi là đã nộp, bảng lấy theo.
 - "thống kê B2.2 đăng rồi" (already posted).
-- "thống kê B2.2 đăng chưa" (was it posted); "làm lại bảng B2.2 cho cô xem" (show it): ảnh và tệp Word của bảng theo số liệu lúc đó.
-- "xuất thống kê B2.2 ra file word" (as a Word file, to download or print): tệp Word của bảng đó; không nói lớp thì một tệp mọi lớp, mỗi lớp một trang.
-- "thống kê tuần này vào file lớp B2.2" (write the week into the file now); không nói lớp là mọi lớp.
+- "thống kê B2.2 đăng chưa" (was it posted).
+- "làm lại bảng B2.2 cho cô xem", "xuất thống kê B2.2 tuần 21-27/12 ra file word" (make it, show it, export it): ảnh và tệp Word của bảng theo số liệu lúc đó; bảng tuần này, tuần trước ghi luôn vào file lớp. Vinh nói thêm bài nào chờ chấm, kết quả nào chưa có, bài nào gửi sau giờ chốt, ảnh của bạn nào chưa rõ là bài gì. Không nói lớp thì một tệp mọi lớp, mỗi lớp một trang. Không nói tuần thì từ thứ 2 đến thứ 5 là tuần trước, từ thứ 6 là tuần này.
+- "bài nộp sau 20h chủ nhật lớp B2.2 vẫn tính là đã nộp nhé" (late work counts): ban quản lý, cho một lớp hoặc mọi lớp. Bảng ghi "Đã nộp", không chờ điểm.
 
 ## Trong file lớp
 
@@ -31,7 +31,6 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 - Ô trống là chưa thấy nộp hoặc chưa có điểm. "Chưa nộp" chỉ ghi khi Vinh nhận bài của lớp từ đầu tuần đó.
 - Dòng thêm cho bạn mới có số thứ tự và kiểu như các dòng khác.
 - Google bận hay file chưa chia sẻ quyền sửa cho Vinh: cứ 10 phút Vinh thử ghi lại.
-- Hỏi trong chat thì Vinh gửi đường dẫn mở đúng tab, và nói tên bạn có ảnh chưa rõ là bài nào (ảnh đó chưa được tính).
 - Hai bạn trùng tên ngắn: nhận ra nhờ tên đầy đủ cùng dòng ở tab của thầy cô; vẫn không rõ thì để trống và nói tên.
 - Chạy với lớp đang cho Vinh [nhận bài](submissions.md), kể cả khi việc đăng bảng còn ở "nháp".
 
@@ -51,6 +50,7 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
 | `weekClosesAt` | 20:00 | Giờ chốt chủ nhật |
+| `lateCounts` | false | Bài nộp sau giờ chốt vẫn tính là đã nộp |
 | `draftAt` / `postAt` / `until` | 09:00 / 11:00 / 22:00 | Lịch thứ 2 |
 | `hourlyMinutes` | 60 | Nhắc lại khi chưa chấm |
 | `kinds` | 7 loại bật | Cột của bảng |

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, normalizeVi, type ActionCtx, type ActionResult } from "@linglot/core";
+import { biMessage, defineAction, normalizeVi, type ActionCtx, type ActionResult, type Bi } from "@linglot/core";
 import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { decides, notDone, saidBy, staffTool } from "../../src/coping.js";
@@ -149,11 +149,19 @@ const changeStudentsAction = staffTool(defineAction({
     const busy = { busy: { vi: `{{Me}} đang sửa danh sách lớp ${a.classId} rồi ạ.`, en: `I am already changing the list of ${a.classId}.` } };
     const out = await exclusive(ctx, `roster:${a.classId}`, busy, async (): Promise<ActionResult> => {
       const leave: StudentRecord[] = [];
+      const absent: string[] = [];
       for (const name of a.leave) {
+        const all = ctx.pack.students.list(a.classId, { includeInactive: true });
         const now = findStudent(ctx, a.classId, name);
         // Somebody who left before: their row in the file may still stand among the others.
-        const gone = now.ok ? now : studentAmong(ctx, ctx.pack.students.list(a.classId, { includeInactive: true }).filter((s) => !s.active), name);
+        const gone = now.ok ? now : studentAmong(ctx, all.filter((s) => !s.active), name);
         const f = gone.ok ? gone : now;
+        // Nobody of the class is called that, or nearly: there is nobody to take off the list.
+        const near = gone.ok ? undefined : studentAmong(ctx, all, name);
+        if (near?.ok === false && near.options.length === 0 && all.some((s) => s.active)) {
+          absent.push(name);
+          continue;
+        }
         // One name that is not clear: nobody is moved, or half of what was said would be done.
         if (!f.ok) return f.result;
         if (!leave.some((s) => s.id === f.student.id)) leave.push(f.student);
@@ -162,7 +170,9 @@ const changeStudentsAction = staffTool(defineAction({
       const names = [...new Set(a.join.map((n) => normalizeVi(n)))];
       const already = names.filter((n) => here.some((s) => normalizeVi(s.name).toLowerCase() === n.toLowerCase()));
       const join = names.filter((n) => !already.includes(n));
+      const nobody: Bi = { vi: `${absent.join(", ")} vốn không có trong danh sách lớp ${a.classId} nên không phải bỏ gì ạ.`, en: `${absent.join(", ")} was not on the list of ${a.classId}, so there is nothing to remove.` };
       if (leave.length + join.length === 0) {
+        if (absent.length > 0) return { ...biMessage(nobody), data: { ok: true, notOnTheList: absent } };
         return already.length > 0
           ? { ...biMessage({ vi: `${already.join(", ")} có trong danh sách lớp ${a.classId} rồi ạ.`, en: `${already.join(", ")} is on the list of ${a.classId} already.` }), data: { already } }
           : notDone({ vi: `Lớp ${a.classId} bạn nào nghỉ, bạn nào vào ạ?`, en: `Who left ${a.classId}, and who joined?` }, { why: "chưa có tên bạn nào", need: "tên các bạn" });
@@ -174,8 +184,8 @@ const changeStudentsAction = staffTool(defineAction({
       const part = (n: string[], vi: string): string[] => (n.length > 0 ? [`${vi} ${n.join(", ")}`] : []);
       return {
         ...biMessage({
-          vi: `Lớp ${a.classId}: ${[...part(r.left, "đã cho nghỉ"), ...part(r.joined, "đã thêm")].join("; ")}. Giờ lớp có ${r.count} bạn. ${fileVi}${r.file === "changed" && r.left.length > 0 ? " Bạn nghỉ {{me}} chuyển xuống cuối tab, có ghi ngày nghỉ." : ""}${r.file === "changed" && r.missing.length > 0 ? ` Riêng ${r.missing.join(", ")} {{me}} chưa sửa được trong tab đó, {{you}} xem giúp {{me}}.` : ""}`,
-          en: `${a.classId}: ${[...part(r.left, "removed"), ...part(r.joined, "added")].join("; ")}. The class now has ${r.count} students. ${fileEn}${r.file === "changed" && r.left.length > 0 ? " Those who left are at the bottom of the tab, with the date." : ""}${r.file === "changed" && r.missing.length > 0 ? ` In that tab I could not change ${r.missing.join(", ")}; please have a look.` : ""}`,
+          vi: `Lớp ${a.classId}: ${[...part(r.left, "đã cho nghỉ"), ...part(r.joined, "đã thêm")].join("; ")}. Giờ lớp có ${r.count} bạn. ${fileVi}${r.file === "changed" && r.left.length > 0 ? " Bạn nghỉ {{me}} chuyển xuống cuối tab, có ghi ngày nghỉ." : ""}${r.file === "changed" && r.missing.length > 0 ? ` Riêng ${r.missing.join(", ")} {{me}} chưa sửa được trong tab đó, {{you}} xem giúp {{me}}.` : ""}${absent.length > 0 ? ` ${nobody.vi}` : ""}`,
+          en: `${a.classId}: ${[...part(r.left, "removed"), ...part(r.joined, "added")].join("; ")}. The class now has ${r.count} students. ${fileEn}${r.file === "changed" && r.left.length > 0 ? " Those who left are at the bottom of the tab, with the date." : ""}${r.file === "changed" && r.missing.length > 0 ? ` In that tab I could not change ${r.missing.join(", ")}; please have a look.` : ""}${absent.length > 0 ? ` ${nobody.en}` : ""}`,
         }),
         data: { ...r, file: fileVi.replaceAll("{{me}}", "em").replaceAll("{{Me}}", "Em"), ...(already.length > 0 ? { already } : {}) },
       };

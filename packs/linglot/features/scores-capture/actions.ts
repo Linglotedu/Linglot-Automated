@@ -4,8 +4,9 @@ import { biMessage, defineAction, foldVi, isoWeekVn, type ActionCtx, type Action
 import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { notDone, saidBy, saidLately, staffTool } from "../../src/coping.js";
-import { addDays } from "../../src/domain/calendar.js";
+import { addDays, vnDay } from "../../src/domain/calendar.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
+import { weekIn } from "../../src/domain/when.js";
 import { studentAmong } from "../../src/student-person.js";
 import { FEATURE_ID, previousIsoWeek, type Ctx } from "./engine.js";
 import { appearsIn, ENTER_KINDS, parseEntries, scoreFor, typedScoresSchema, type EnterKind, type Entry } from "./parse.js";
@@ -119,7 +120,7 @@ const saveAction = defineAction({
 
 // --- scores.enter (step one) -----------------------------------------------------------------------------------------------
 
-const enterArgs = z.object({ classId: zSaidClass, kind: zKind, scores: z.string().min(1).max(2000), week: z.enum(["this", "last"]).optional(), nonce });
+const enterArgs = z.object({ classId: zSaidClass, kind: zKind, scores: z.string().min(1).max(2000), week: z.string().max(4000).optional(), nonce });
 type EnterArgs = z.infer<typeof enterArgs>;
 
 /** The typed scores as entries: the rules first; pieces they cannot split go to the fast tier, whose names and numbers must be the person's own. */
@@ -143,18 +144,26 @@ async function entriesOf(ctx: Ctx, text: string): Promise<{ ok: true; entries: E
   return { ok: false, bad: ruled.bad.length > 0 ? ruled.bad : [text] };
 }
 
+/** The week the person named in their own words. */
+function weekNamed(ctx: Ctx, said: string | undefined): string | undefined {
+  const monday = said === undefined ? undefined : weekIn(said, vnDay(ctx.clock.now()));
+  return monday === undefined ? undefined : isoWeekVn(new Date(`${monday}T12:00:00+07:00`));
+}
+
 /**
- * The week typed scores are for. Without "this" or "last", the week whose assignment of the kind they score: this week's
- * when it has one, else last week's (scores typed on Monday for the week just closed). The read-back names the week.
+ * The week typed scores are for, when nobody named it: the week whose assignment of the kind they score, this week's when it has
+ * one, else last week's (scores typed on Monday for the week just closed). The read-back names the week.
  */
-function weekFor(ctx: Ctx, classId: string, kind: EnterKind, which: "this" | "last" | undefined): string {
+function weekFor(ctx: Ctx, classId: string, kind: EnterKind): string {
   const now = isoWeekVn(ctx.clock.now());
   const last = previousIsoWeek(now);
-  if (which === "this") return now;
-  if (which === "last") return last;
   const has = (w: string): boolean => ctx.pack.weeks.assignments(classId, w).some((x) => x.kind === kind);
   return !has(now) && has(last) ? last : now;
 }
+
+/** The site a kind of homework has its results on: its lists are read by the feature that takes them in. */
+const SITE: Partial<Record<EnterKind, "k12" | "web">> = { k12: "k12", shadowing: "web", summary: "web" };
+const numbersIn = (text: string): number[] => (foldVi(text).match(/\d+(?:[.,]\d+)?/gu) ?? []).map((n) => Number(n.replace(",", ".")));
 
 async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
@@ -165,7 +174,21 @@ async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
       { why: `lớp ${a.classId} chưa có danh sách học viên`, need: "danh sách học viên hoặc bảng tính của lớp", facts: { classId: a.classId, kind: a.kind } },
     );
   }
-  const isoWeek = weekFor(ctx, a.classId, a.kind, a.week);
+  // A mark must be one a colleague gave, here and lately: the conversation may put the list together, never a number. Where none of them was written,
+  // they stand in the picture or file that was shown: a site's own list is read from it, with who has not handed in and who is not in the class.
+  const heard = saidLately(ctx, actx.requester);
+  const numbers = new Set(numbersIn(heard));
+  const pictures = (actx.attachments ?? []).filter((x) => x.kind === "photo" || x.kind === "file");
+  const given = numbersIn(a.scores);
+  const typedNow = parseEntries(actx.words ?? "").entries.some((e) => studentAmong(ctx, roster, e.name).ok);
+  const fromPicture = pictures.length > 0 && !typedNow && given.filter((n) => numbers.has(n)).length * 2 < Math.max(1, given.length);
+  const named = weekNamed(ctx, a.week);
+  const source = SITE[a.kind];
+  if (fromPicture && source !== undefined && actx.mode !== "shadow") {
+    const out = await ctx.pack.run({ action: "results.take", args: { classId: a.classId, source, ...(named === undefined ? {} : { week: named }), nonce: a.nonce }, requester: actx.requester, agreed: true, attachments: pictures, ...(actx.words === undefined ? {} : { words: actx.words }), reason: actx.reason });
+    if (out.status === "done" && out.messageVi !== undefined) return saidBy(out);
+  }
+  const isoWeek = named ?? weekFor(ctx, a.classId, a.kind);
   const parsed = await entriesOf(ctx, a.scores);
   if (!parsed.ok) {
     return notDone(
@@ -173,14 +196,16 @@ async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
       { why: "chưa đọc ra tên và điểm ở một chỗ", need: "tên và điểm của chỗ đó", facts: { unread: parsed.bad } },
     );
   }
-  // A mark must be one the person said, here and lately: the conversation may put the list together, never a number.
-  const heard = saidLately(ctx, actx.requester);
-  const numbers = new Set((foldVi(heard).match(/\d+(?:[.,]\d+)?/gu) ?? []).map((n) => Number(n.replace(",", "."))));
-  const invented = heard === "" ? [] : parsed.entries.filter((e) => [e.value, e.correct, e.assigned].some((n) => n !== undefined && !numbers.has(n)));
-  if (invented.length > 0) return notDone({ vi: `${invented.map((e) => e.name).join(", ")} được mấy điểm ạ?`, en: `What did ${invented.map((e) => e.name).join(", ")} get?` }, { why: "điểm này không có trong tin của người nhắn", need: "điểm của các bạn đó", keep: false });
+  const invented = heard === "" || fromPicture ? [] : parsed.entries.filter((e) => [e.value, e.correct, e.assigned].some((n) => n !== undefined && !numbers.has(n)));
+  if (invented.length === parsed.entries.length) return notDone({ vi: `${invented.map((e) => e.name).join(", ")} được mấy điểm ạ?`, en: `What did ${invented.map((e) => e.name).join(", ")} get?` }, { why: "điểm này không có trong tin của người nhắn", need: "điểm của các bạn đó", keep: false });
   const found: SavedEntry[] = [];
+  const twice = new Set<string>();
   const asks: Bi[] = [];
   for (const e of parsed.entries) {
+    if (invented.includes(e)) {
+      asks.push({ vi: `“${e.name}” được mấy điểm`, en: `what did “${e.name}” get` });
+      continue;
+    }
     const s = scoreFor(a.kind, e);
     if (!s.ok) {
       asks.push({ vi: `“${e.name}”: ${KIND_NAMES[a.kind].vi} ghi bằng ${HOW[a.kind].vi}`, en: `“${e.name}”: ${KIND_NAMES[a.kind].en} is written as ${HOW[a.kind].en}` });
@@ -196,18 +221,23 @@ async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
       );
       continue;
     }
-    if (found.some((f) => f.studentId === who.student.id)) {
+    const entry = { studentId: who.student.id, name: who.student.name, ...(s.value !== undefined ? { value: s.value } : {}), ...(s.correct !== undefined ? { correct: s.correct, assigned: s.assigned } : {}) };
+    const before = found.findIndex((f) => f.studentId === who.student.id);
+    if (twice.has(who.student.id) || (before >= 0 && JSON.stringify(found[before]) === JSON.stringify(entry))) continue;
+    if (before >= 0) {
+      found.splice(before, 1);
+      twice.add(who.student.id);
       asks.push({ vi: `${who.student.name} có hai điểm`, en: `${who.student.name} has two scores` });
       continue;
     }
-    found.push({ studentId: who.student.id, name: who.student.name, ...(s.value !== undefined ? { value: s.value } : {}), ...(s.correct !== undefined ? { correct: s.correct, assigned: s.assigned } : {}) });
+    found.push(entry);
   }
-  // All or nothing: one unclear line holds the whole list, so a list is never half saved. What was read is given back, so only
-  // the unclear names have to be said.
-  if (asks.length > 0) {
+  // What is clear is recorded; only the rest is asked.
+  const unclear: Bi = { vi: `${asks.map((x) => x.vi).join("; ")} ạ?`.replace("? ạ?", "?"), en: asks.map((x) => x.en).join("; ") };
+  if (found.length === 0) {
     return notDone(
-      { vi: `${KIND_NAMES[a.kind].vi} lớp ${a.classId}: ${asks.map((x) => x.vi).join("; ")} ạ?`.replace("? ạ?", "?"), en: `${KIND_NAMES[a.kind].en} for ${a.classId}: ${asks.map((x) => x.en).join("; ")}` },
-      { why: "có tên hoặc điểm chưa rõ", need: "chỉ những chỗ chưa rõ", facts: { clear: found.map(shown), unclear: asks.map((x) => x.vi) } },
+      { vi: `${KIND_NAMES[a.kind].vi} lớp ${a.classId}: ${unclear.vi}`, en: `${KIND_NAMES[a.kind].en} for ${a.classId}: ${unclear.en}` },
+      { why: "có tên hoặc điểm chưa rõ", need: "chỉ những chỗ chưa rõ", facts: { unclear: asks.map((x) => x.vi) } },
     );
   }
   const save = { classId: a.classId, isoWeek, kind: a.kind, entries: found };
@@ -223,7 +253,11 @@ async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
       data: { askCode: out.askCode },
     };
   }
-  if (out.messageVi !== undefined) return saidBy(out);
+  if (out.messageVi !== undefined) {
+    const said = saidBy(out);
+    if (asks.length === 0 || out.status !== "done") return said;
+    return { ...said, messageVi: `${said.messageVi ?? ""} Còn chỗ chưa rõ: ${unclear.vi}`, messageEn: `${said.messageEn ?? ""} Not clear yet: ${unclear.en}`, data: { ok: true, unclear: asks.map((x) => x.vi) } };
+  }
   return notDone({ vi: "{{Me}} chưa ghi được điểm này ạ.", en: "I could not record these scores." }, { why: `lệnh không chạy (${out.status})` });
 }
 
@@ -232,13 +266,14 @@ const enterAction = staffTool(defineAction({
   id: "scores.enter",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi điểm giáo viên, trợ giảng nói ra, một hay nhiều học viên của một lớp (Workbook, TAK12, Shadowing, bài viết). {{Me}} tìm từng tên trong danh sách lớp, ghi ngay rồi nói lại họ tên kèm điểm; tên không rõ thì hỏi lại. classId: mã lớp như B2.2; kind: workbook, k12 (TAK12), shadowing, summary (bài viết, tóm tắt, điểm trên 10) hoặc test (bài kiểm tra giữa kỳ, cuối kỳ, điểm trên 10); scores: danh sách tên và điểm, nguyên văn như người gõ; week: this (tuần này) hoặc last (tuần trước); bỏ trống thì {{me}} lấy tuần có bài loại đó (tuần này, chưa có thì tuần trước).",
-    en: "Records scores a teacher or TA gives, for one or several students of a class (Workbook, TAK12, Shadowing, writing). Each name is found on the class list, recorded at once and said back with the full name; an unclear name is asked. classId: a class code such as B2.2; kind: workbook, k12 (TAK12), shadowing, summary (writing, out of 10) or test (a midterm or final test, out of 10); scores: the names and scores, word for word as typed; week: this or last; when empty, the week that has an assignment of the kind (this week, else last week).",
+    vi: "Ghi điểm giáo viên, trợ giảng nói ra hay gửi trong ảnh, tệp, một hay nhiều học viên của một lớp (Workbook, TAK12, Shadowing, bài viết). {{Me}} tìm từng tên trong danh sách lớp, ghi ngay rồi nói lại họ tên kèm điểm; chỉ hỏi lại chỗ chưa rõ. classId: mã lớp như B2.2; kind: workbook, k12 (TAK12), shadowing, summary (bài viết, tóm tắt, điểm trên 10) hoặc test (bài kiểm tra giữa kỳ, cuối kỳ, điểm trên 10); scores: danh sách tên và điểm, nguyên văn như người gõ hay như trong ảnh; week: tuần nào, nguyên văn lời họ (“tuần trước”, “tuần 21-27/12”), họ không nói thì bỏ trống.",
+    en: "Records scores a teacher or TA gives in words, a picture or a file, for one or several students of a class (Workbook, TAK12, Shadowing, writing). Each name is found on the class list, recorded at once and said back with the full name; only what is unclear is asked. classId: a class code such as B2.2; kind: workbook, k12 (TAK12), shadowing, summary (writing, out of 10) or test (a midterm or final test, out of 10); scores: the names and scores, word for word as typed or as in the picture; week: which week, in their own words (“last week”, “21-27/12”), empty when they do not say.",
   },
   examples: [
     { vi: "Shadowing B2.2: Minh 95, An 80", en: "Shadowing B2.2: Minh 95, An 80" },
     { vi: "K12 lớp B1.7 tuần trước: Hà 18/20, Lan 15/20", en: "K12 for B1.7 last week: Ha 18/20, Lan 15/20" },
   ],
+  verbatim: ["week"],
   reach: "class",
   args: enterArgs,
   permission: [...CLASS_STAFF],

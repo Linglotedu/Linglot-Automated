@@ -1,16 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { biMessage, defineAction, isoWeekVn, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
-import { STAT_KINDS, STAT_NAMES } from "../../src/domain/stats-table.js";
+import { STAT_KINDS, STAT_NAMES, stillFrom, type StatKind, type StatsTable } from "../../src/domain/stats-table.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { vnDay } from "../../src/domain/calendar.js";
-import type { TableModel } from "../../src/media/table-image.js";
+import { readWeek, weekIn } from "../../src/domain/when.js";
 import { ddmmOf, keepWord, spanOf } from "../../src/stats.js";
 import { applyEdit } from "./edits.js";
-import { byPersonOf, FEATURE_ID, hhmm, markByPerson, pageAsOfNow, POST_ACTION, postFrom, postRound, roundOf, settingsOf, statsTimes, statsWeekAt, tableAsOfNow, writeWeek, type Ctx } from "./engine.js";
+import { atTime, byPersonOf, FEATURE_ID, figuresFor, hhmm, markByPerson, POST_ACTION, postFrom, postRound, roundOf, settingsOf, shownNow, statsTimes, statsWeekAt, writeWeek, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const zWeek = z.string().regex(/^\d{4}-W\d{2}$/u);
@@ -156,66 +156,126 @@ const seenAction = staffTool(defineAction({
 
 // --- stats.file -----------------------------------------------------------------------------------------------------------
 
-const fileArgs = z.object({ classId: zSaidClass.optional(), week: z.enum(["this", "last"]).default("this"), nonce });
+const fileArgs = z.object({ classId: zSaidClass.optional(), week: z.string().max(4000).optional(), nonce });
 
-const EMPTY_CELLS = "Ô trống là em chưa thấy nộp hay chưa có kết quả; 'chưa nộp' chỉ được ghi sau khi chốt tuần tối Chủ nhật, và chỉ khi em nhận bài của lớp từ đầu tuần đó. Ô người ta gõ thì giữ nguyên.";
+const EMPTY_CELLS = "Ô trống là em chưa thấy nộp hay chưa có kết quả, đừng nói là chưa nộp.";
 
-/** Writes one class's week into its file now, and says how the week stands there, or why it is not written. */
-async function fileNow(ctx: Ctx, cls: ClassRecord, which: "this" | "last"): Promise<Record<string, unknown>> {
-  const no = (why: string): Record<string, unknown> => ({ classId: cls.id, ok: false, why });
-  if ((cls.sheetId ?? "") === "") return no("lớp chưa có link file; cần link file và quyền chỉnh sửa cho địa chỉ của em");
-  const mode = ctx.pack.sheets.mode(FEATURE_ID, cls.id);
-  if (mode === "off") return no("việc ghi thống kê vào file đang tắt ở Bảng điều khiển");
-  if (mode === "shadow") return no("em chưa bắt đầu nhận bài của lớp này nên chưa có số liệu để ghi; quản lý cho bắt đầu lớp này thì em tự ghi");
-  const now = ctx.clock.now();
-  const week = which === "last" ? statsWeekAt(now) : isoWeekVn(now);
-  const { table, written } = await writeWeek(ctx, cls, week);
-  if (!table) return no("tuần đó chưa có bài tập nào trong kế hoạch và chưa có bài nộp");
-  if (written === undefined || written.state === "queued") return no("chưa mở được file (Google không trả lời hoặc file chưa chia sẻ quyền chỉnh sửa cho em); khi mở được em tự ghi");
-  if (written.state !== "done") return no("trong tab chưa có tuần đó mà đã có tuần sau, nên em không chèn vào giữa");
-  const { from, to } = spanOf(week);
-  const tab = ctx.pack.sheets.ownTab(cls.id);
-  const loose = ctx.pack.submissions.forWeek(cls.id, week, { closed: true }).filter((s) => s.assignmentId === undefined);
-  const count = (i: number, states: string[]): number => table.rows.filter((r) => states.includes(r.cells[i]?.state ?? "")).length;
+/** A day or two and nothing else. In a whole sentence such words say something else as well ("bảng để đăng thứ 2"). */
+const DAYS_ALONE = /^(?:(?:từ|đến|ngày|from|to|last|this|week)|[\d\s/.–—-])+$/iu;
+
+/** The week they name in their own words. Not named: from Monday to Thursday the one that ended, whose table is due; from Friday this one. */
+function weekAsked(said: string | undefined, now: Date): string {
+  const monday = said === undefined ? undefined : (weekIn(said, vnDay(now)) ?? (DAYS_ALONE.test(said.normalize("NFC")) ? readWeek(said, vnDay(now)) : undefined));
+  if (monday !== undefined) return isoWeekVn(atTime(monday, "12:00"));
+  return vnParts(now).weekday <= 4 ? statsWeekAt(now) : isoWeekVn(now);
+}
+
+type Made = { classId: string; why?: Bi; shown?: ReturnType<typeof shownNow>; file?: Bi; link?: string | undefined };
+
+/** One class's table of the week as it stands now, written into its file too; or why there is none. */
+async function make(ctx: Ctx, cls: ClassRecord, week: string): Promise<Made> {
+  const classId = cls.id;
+  const hasFile = (cls.sheetId ?? "") !== "";
+  const mode = ctx.pack.sheets.mode(FEATURE_ID, classId);
+  if (mode === "shadow") return { classId, why: { vi: "{{me}} chưa bắt đầu nhận bài của lớp này nên chưa có số liệu, quản lý cho bắt đầu lớp này thì {{me}} làm được", en: "I have not started with this class, so I have no figures; I can once the management starts me there" } };
+  // A week further back is shown, and its cells in the file stay as they are.
+  const writes = hasFile && mode !== "off" && week >= statsWeekAt(ctx.clock.now());
+  const { table, written } = writes ? await writeWeek(ctx, cls, week) : { table: await figuresFor(ctx, classId, week), written: undefined };
+  if (!table) return { classId, why: { vi: "tuần đó chưa có bài tập nào trong kế hoạch và chưa có bài nộp", en: "there is no homework in the plan of that week and none was handed in" } };
+  const shown = shownNow(ctx, classId, week, table);
+  const tab = ctx.pack.sheets.ownTab(classId);
+  if (written?.state === "done") return { classId, shown, link: await ctx.pack.sheets.linkTo(classId, tab), file: { vi: `{{Me}} ghi luôn vào tab ${tab} trong file của lớp.`, en: `It is in the tab ${tab} of the class's file too.` } };
+  if (!writes) return { classId, shown, ...(hasFile ? {} : { file: { vi: "Lớp chưa có link file nên {{me}} chưa ghi vào file được.", en: "The class has no file link, so it is not in a file." } }) };
   return {
-    classId: cls.id, ok: true, tab, link: await ctx.pack.sheets.linkTo(cls.id, tab), week: `${from} - ${to}`, students: table.rows.length,
-    work: table.columns.map((k, i) => ({ name: STAT_NAMES[k].vi, marked: count(i, ["mark"]), handedIn: count(i, ["done", "handed", "partial"]), empty: count(i, ["waiting", "none", "missing"]) })),
-    ...(written.unclear.length > 0 ? { sameName: table.rows.filter((r) => written.unclear.includes(r.studentId)).map((r) => r.name), sameNameNote: "các bạn này trùng tên ngắn trong tab nên em để trống, cần ghi đủ họ tên ở cột tên" } : {}),
-    ...(loose.length > 0 ? { notSorted: loose.map((s) => `${ctx.pack.students.get(s.studentId)?.name ?? ""} (${ddmmOf(vnDay(s.receivedAt))})`), notSortedNote: "bài các bạn này gửi mà em chưa rõ là bài nào nên chưa ghi vào bảng; ai biết là bài gì thì nói em xếp vào" } : {}),
+    classId, shown,
+    file: written === undefined || written.state === "queued"
+      ? { vi: "{{Me}} chưa ghi được vào file của lớp (Google không trả lời, hoặc file chưa cho {{me}} quyền chỉnh sửa); mở được là {{me}} tự ghi.", en: "It is not in the class's file yet (Google does not answer, or I may not edit the file); I write it as soon as I can." }
+      : { vi: "Trong file đã có tuần sau mà chưa có tuần này nên {{me}} không chèn vào giữa.", en: "The file has the following week and not this one, so I did not put it in between." },
   };
+}
+
+/** What a table still waits for, in words: whose work a teacher marks, whose results are to come from the sites. */
+function openIn(ctx: Ctx, classId: string, week: string, table: StatsTable): Bi[] {
+  const waits = (owner: "teacher" | "k12" | "web", vi: string, en: string): Bi[] => {
+    const of = stillFrom(table, owner);
+    return of.vi === "" ? [] : [{ vi: `${vi} ${of.vi}`, en: `${en} ${of.en}` }];
+  };
+  const nameOf = (id: string): string => ctx.pack.students.get(id)?.name ?? "";
+  const came = ctx.pack.submissions.forWeek(classId, week, { closed: true });
+  const who = [...new Set(came.filter((s) => s.assignmentId === undefined).map((s) => `${nameOf(s.studentId)} (${ddmmOf(vnDay(s.receivedAt))})`))].join(", ");
+  const kinds = new Map(ctx.pack.weeks.assignments(classId, week).map((x) => [x.id, x.kind]));
+  const tooLate = Map.groupBy(came.filter((s) => !s.counts && kinds.has(s.assignmentId ?? "") && !came.some((x) => x.counts && x.studentId === s.studentId && x.assignmentId === s.assignmentId)), (s) => s.studentId);
+  const late = [...tooLate].map(([id, list]) => `${nameOf(id)} (${[...new Set(list.map((s) => STAT_NAMES[kinds.get(s.assignmentId ?? "") as StatKind].vi))].join(", ")})`).join(", ");
+  return [
+    ...waits("teacher", "chờ chấm", "to be marked:"), ...waits("k12", "chưa có", "to come:"), ...waits("web", "chưa có", "to come:"),
+    ...(late === "" ? [] : [{ vi: `bài gửi sau giờ chốt tuần nên bảng tính là chưa làm: ${late}`, en: `work sent after the week closed, which the table counts as not done: ${late}` }]),
+    ...(who === "" ? [] : [{ vi: `ảnh {{me}} chưa rõ là bài nào: ${who}`, en: `pictures I could not place: ${who}` }]),
+  ];
 }
 
 const fileAction = defineAction(staffTool({
   id: "stats.file",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi ngay thống kê bài tập tuần vào tab THỬ NGHIỆM TRỢ GIẢNG trong file lớp, chưa có tuần đó thì tự thêm tuần mới; trả về link và tuần đó đã có gì. Sau đó {{me}} tự ghi tiếp hằng ngày. classId: mã lớp như B2.2, bỏ trống = mọi lớp. week: this, last.",
-    en: "Writes the weekly homework stats into the tab THỬ NGHIỆM TRỢ GIẢNG of the class's file now, adding the week when it is not there; gives the link and how the week stands. I keep it up every day from then on. classId: a class code such as B2.2, empty = every class. week: this, last.",
+    vi: "Bảng thống kê bài tập tuần theo số liệu lúc này: {{me}} gửi vào đây ảnh bảng và tệp Word, ghi luôn vào tab THỬ NGHIỆM TRỢ GIẢNG trong file lớp. Dùng khi họ bảo làm, làm lại, cập nhật, xuất, đưa hay cho xem thống kê. classId: mã lớp như B2.2, bỏ trống = mọi lớp (một tệp Word). week: tuần nào, nguyên văn lời họ (“tuần rồi”, “tuần 21-27/12”), họ không nói thì bỏ trống.",
+    en: "The table of a week's homework from the figures as they are now: I send its picture and a Word file here and write it into the tab THỬ NGHIỆM TRỢ GIẢNG of the class's file. For whoever wants the stats made, made again, updated, exported or shown. classId: a class code such as B2.2, empty = every class (one Word file). week: which week, in their own words (“last week”, “21-27/12”), empty when they do not say.",
   },
-  examples: [{ vi: "mỗi file lớp có sheet thử nghiệm trợ giảng, thống kê tuần này vào đó nhé", en: "put this week's stats into the trial tab of each class file" }, { vi: "copy ra tuần mới trong file B2.2 để thống kê giúp cô", en: "add the new week in the B2.2 file" }],
+  examples: [
+    { vi: "lập giúp cô bảng thống kê của B2.2", en: "make the homework stats of B2.2 for me" },
+    { vi: "cho cô xin thống kê B2.2 tuần trước, có file word càng tốt", en: "last week's stats of B2.2 please, best with a Word file" },
+    { vi: "mỗi file lớp có sheet thử nghiệm trợ giảng, thống kê tuần này vào đó nhé", en: "put this week's stats into the trial tab of each class file" },
+  ],
   reach: "class",
   args: fileArgs,
   permission: ["role:bql", "role:admin", "role:chuyen_mon", "role:gv(own-class)", "role:ta(own-class)"],
   scope: (a) => a.classId,
   noConfirm: true,
   bookkeeping: true,
+  verbatim: ["week"],
   idempotencyKey: (a) => a.nonce,
-  describeVi: (a) => `cập nhật thống kê tuần của ${a.classId === undefined ? "các lớp" : `lớp ${a.classId}`} vào file`,
-  describeEn: (a) => `bring the weekly stats of ${a.classId ?? "every class"} in the class file up to date`,
+  describeVi: (a) => `làm bảng thống kê tuần của ${a.classId === undefined ? "các lớp" : `lớp ${a.classId}`} và ghi vào file`,
+  describeEn: (a) => `make the weekly stats of ${a.classId ?? "every class"} and write them into the class file`,
   async run(actx, a: z.infer<typeof fileArgs>): Promise<ActionResult> {
     const ctx = needCtx(actx);
+    const week = weekAsked(a.week, ctx.clock.now());
+    const { from, to } = spanOf(week);
     const classes = a.classId !== undefined ? [ctx.pack.classes.view(a.classId)] : ctx.pack.classes.list({ status: "active" });
     if (classes.length === 0) return noClasses(ctx, actx.requester);
-    const done: Record<string, unknown>[] = [];
-    for (const c of classes) done.push(await fileNow(ctx, c, a.week));
-    const note = done.some((x) => x.ok === true) ? { note: EMPTY_CELLS } : {};
-    return { data: a.classId !== undefined ? { ...done[0], ...note } : { classes: done, ...note } };
+    const made: Made[] = [];
+    for (const c of classes) made.push(await make(ctx, c, week));
+    const pages = made.flatMap((m) => m.shown?.page ?? []);
+    const without = made.flatMap((m) => (m.why === undefined ? [] : [{ vi: `${m.classId}: ${m.why.vi}`, en: `${m.classId}: ${m.why.en}` }]));
+    if (pages.length === 0) {
+      return notDone({ vi: `Chưa có bảng thống kê tuần ${from} - ${to} ạ. ${without.map((x) => x.vi).join("; ")}.`, en: `There is no table for ${from} - ${to}. ${without.map((x) => x.en).join("; ")}.` }, { why: "chưa có số liệu của tuần đó", keep: false });
+    }
+    const file = await keepWord(ctx, `Thong-ke-bai-tap-${a.classId ?? "cac-lop"}`, week, pages);
+    const [one] = made;
+    if (a.classId === undefined || one?.shown === undefined) {
+      return {
+        ...biMessage({
+          vi: [`Thống kê bài tập tuần ${from} - ${to} của lớp ${made.filter((m) => m.shown).map((m) => m.classId).join(", ")} trong tệp Word này ạ, {{me}} ghi cả vào file của từng lớp.`, ...without.map((x) => `- ${x.vi}`)].join("\n"),
+          en: [`The homework stats of ${from} - ${to} for ${made.filter((m) => m.shown).map((m) => m.classId).join(", ")} are in this Word file and in each class's own file.`, ...without.map((x) => `- ${x.en}`)].join("\n"),
+        }),
+        files: [file],
+        data: { ok: true, week: `${from} - ${to}`, note: EMPTY_CELLS },
+      };
+    }
+    const open = openIn(ctx, one.classId, week, one.shown.table);
+    return {
+      ...biMessage({
+        vi: [`Thống kê bài tập lớp ${one.classId} tuần ${from} - ${to} trong ảnh và tệp Word này ạ.`, ...(open.length > 0 ? [`Còn ${open.map((x) => x.vi).join("; ")}.`] : []), ...(one.file ? [one.file.vi] : [])].join(" "),
+        en: [`The homework stats of ${one.classId} for ${from} - ${to} are in this picture and Word file.`, ...(open.length > 0 ? [`Still open: ${open.map((x) => x.en).join("; ")}.`] : []), ...(one.file ? [one.file.en] : [])].join(" "),
+      }),
+      images: [await one.shown.picture()],
+      files: [file],
+      data: { ok: true, week: `${from} - ${to}`, ...(one.link === undefined ? {} : { link: one.link }), note: EMPTY_CELLS },
+    };
   },
 }));
 
 // --- stats.status ---------------------------------------------------------------------------------------------------------
 
-const statusArgs = z.object({ classId: zSaidClass.optional(), picture: z.boolean().default(false), word: z.boolean().default(false), nonce });
+const statusArgs = z.object({ classId: zSaidClass.optional(), nonce });
 type StatusArgs = z.infer<typeof statusArgs>;
 
 /** One line about a class's table of `week`: posted (when), approved, waiting, not posted, or not made yet. */
@@ -227,7 +287,9 @@ function statusLine(ctx: Ctx, classId: string, week: string, now: Date): Bi {
   if (!round) {
     return now.getTime() < statsTimes(set, week).draftAt.getTime()
       ? say(`chưa đến giờ làm bảng (${set.draftAt} thứ 2)`, `not made yet (Monday ${set.draftAt})`)
-      : say("chưa có bảng: còn thiếu điểm, hoặc tuần đó lớp không có bài", "no table yet: marks are missing, or there was no homework that week");
+      : ctx.pack.weeks.assignments(classId, week).length === 0
+        ? say("tuần đó kế hoạch không có bài tập nào", "there was no homework in the plan of that week")
+        : say("chưa đăng, còn chờ điểm hoặc kết quả", "not posted, marks or results are still to come");
   }
   switch (round.status) {
     case "posted":
@@ -249,14 +311,12 @@ export const statusAction = staffTool(defineAction({
   id: "stats.status",
   feature: FEATURE_ID,
   description: {
-    vi: "Thống kê bài tập tuần (đăng sáng thứ 2) của các lớp đã duyệt, đã đăng chưa. Chỉ đọc. classId (không bắt buộc): mã lớp như B2.2; bỏ trống = mọi lớp (chỉ ban quản lý, chuyên môn). picture: true khi họ muốn xem bảng của lớp, hay bảo làm lại bảng cho xem: gửi vào đây ảnh bảng theo số liệu lúc này. word: true khi họ muốn tệp Word (để tải về, in); bỏ trống classId = một tệp mọi lớp.",
-    en: "Whether each class's weekly homework stats (posted on Monday morning) were approved and posted. Read-only. classId (optional): a class code such as B2.2; empty = every class (management and chuyên môn only). picture: true when they want to see the class's table, or have it made again to look at: sends the picture here, from the figures as they are now. word: true when they want a Word file (to download, print); empty classId = one file of all classes.",
+    vi: "Thống kê bài tập tuần trước của các lớp đã duyệt, đã đăng lên nhóm chính chưa. Chỉ đọc; muốn có bảng thì stats.file. classId (không bắt buộc): mã lớp như B2.2; bỏ trống = mọi lớp (chỉ ban quản lý, chuyên môn).",
+    en: "Whether each class's homework stats of last week were approved and posted in the main group. Read-only; stats.file gives the table itself. classId (optional): a class code such as B2.2; empty = every class (management and chuyên môn only).",
   },
   examples: [
     { vi: "Cô Lan tuần này duyệt thống kê chưa?", en: "has the B2.2 GV approved the stats this week?" },
     { vi: "thống kê B2.2 đăng chưa", en: "were the B2.2 stats posted?" },
-    { vi: "làm lại bảng B2.2 cho cô xem", en: "make the B2.2 table again and show me" },
-    { vi: "xuất thống kê B2.2 ra file word", en: "export the B2.2 stats as a Word file" },
   ],
   readOnly: true,
   reach: "read",
@@ -265,40 +325,20 @@ export const statusAction = staffTool(defineAction({
   scope: (a) => a.classId,
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  async run(actx, a: StatusArgs): Promise<ActionResult> {
+  run(actx, a: StatusArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const now = ctx.clock.now();
     const week = statsWeekAt(now);
     const classes = a.classId !== undefined ? [ctx.pack.classes.view(a.classId)] : ctx.pack.classes.list({ status: "active" });
-    if (classes.length === 0) return noClasses(ctx, actx.requester);
+    if (classes.length === 0) return Promise.resolve(noClasses(ctx, actx.requester));
     const lines = classes.map((c) => statusLine(ctx, c.id, week, now));
     const { from, to } = spanOf(week);
-    const image = a.picture && a.classId !== undefined ? await tableAsOfNow(ctx, a.classId, week) : undefined;
-    // The Word file goes with the picture, for whoever wants to print the table or work on in it.
-    const pages: TableModel[] = [];
-    const without: string[] = [];
-    if (a.word || image !== undefined) {
-      for (const c of classes) {
-        const page = await pageAsOfNow(ctx, c.id, week);
-        if (page) pages.push(page);
-        else without.push(c.id);
-      }
-    }
-    const file = pages.length > 0 ? await keepWord(ctx, `Thong-ke-bai-tap-${a.classId ?? "cac-lop"}`, week, pages) : undefined;
-    const data = {
-      ...(a.picture && image === undefined ? { noPicture: a.classId === undefined ? "phải nói lớp nào mới gửi được ảnh bảng" : "tuần đó lớp không có bài tập nào nên chưa có bảng" } : {}),
-      ...(a.word && file === undefined ? { noWord: "tuần đó không có bài tập nào nên chưa có bảng để làm tệp" } : {}),
-      ...(file !== undefined && without.length > 0 ? { notInFile: without, notInFileNote: "các lớp này chưa có bảng nên không có trong tệp" } : {}),
-    };
-    return {
-      ...biMessage({
+    return Promise.resolve(
+      biMessage({
         vi: [`Thống kê bài tập tuần ${from} - ${to}:`, ...lines.map((l) => `- ${l.vi}`)].join("\n"),
         en: [`Homework stats for ${from} - ${to}:`, ...lines.map((l) => `- ${l.en}`)].join("\n"),
       }),
-      ...(image !== undefined ? { images: [image] } : {}),
-      ...(file !== undefined ? { files: [file] } : {}),
-      ...(Object.keys(data).length > 0 ? { data } : {}),
-    };
+    );
   },
 }));
 

@@ -293,6 +293,23 @@ export async function follow(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: 
 }
 
 /**
+ * A week that is over keeps the plan it had, whatever is written over its cells since. Only what its words mean is read anew: where a rule of his
+ * was wrong, the week's homework is set right before its table goes out.
+ */
+export async function readAgain(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: PlanWeek[]): Promise<void> {
+  const row = rowOf(ctx, cls.id, week.monday);
+  if (row === undefined) return;
+  const before = JSON.parse(row.days_json) as FollowedDay[];
+  const { days, followed: next } = await daysOf(ctx, cls, week, weeks);
+  const sameWords = before.length === next.length && before.every((d, i) => d.date === next[i]?.date && d.text === next[i]?.text);
+  if (!sameWords || before.every((d, i) => JSON.stringify(d.work) === JSON.stringify(next[i]?.work))) return;
+  ctx.pack.weeks.replaceAssignments(cls.id, isoWeekOf(week.monday), dueWork(days).map((w) => ({ kind: w.kind, title: w.title, dueAt: dueAt(ctx, cls.id, w.date, week.monday) })), FEATURE_ID);
+  ctx.db
+    .prepare("UPDATE f_weekly_plan_file SET days_json = ?, applied_at = ? WHERE class_id = ? AND monday = ?")
+    .run(JSON.stringify(before.map((d, i) => ({ ...d, work: next[i]?.work ?? d.work }))), ctx.clock.now().toISOString(), cls.id, week.monday);
+}
+
+/**
  * The class has another file: what the old one planned from now on counts no more. Its lessons go at once; its homework when the new file is
  * read (`follow`, `dropOldWeeks`), so what was handed in and marked for a week both files have stays on that week's homework.
  */

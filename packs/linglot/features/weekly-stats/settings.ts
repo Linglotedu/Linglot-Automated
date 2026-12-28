@@ -8,6 +8,8 @@ import { zTime } from "@linglot/core";
 export const weeklyStatsSettingsSchema = z.object({
   /** Sunday: the week closes; work received from then on counts as not done (20:00). Read by the submissions service too. */
   weekClosesAt: zTime,
+  /** Work that came after the close counts as handed in all the same; nobody marks it unless told to. Read by the submissions service too. */
+  lateCounts: z.boolean(),
   /** Monday: the table is made and shown to the teachers and the operations group, or the teachers hear what is not marked yet (09:00). */
   draftAt: zTime,
   /** Monday: the table is posted; with work unmarked, the teachers and the operations group are told (11:00). */
@@ -44,6 +46,7 @@ export type WeeklyStatsSettings = z.infer<typeof weeklyStatsSettingsSchema>;
 
 export const WEEKLY_STATS_DEFAULTS: WeeklyStatsSettings = {
   weekClosesAt: "20:00",
+  lateCounts: false,
   draftAt: "09:00",
   postAt: "11:00",
   until: "22:00",

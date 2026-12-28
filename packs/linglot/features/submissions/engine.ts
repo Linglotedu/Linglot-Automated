@@ -128,15 +128,18 @@ function correctionsSaid(text: string): boolean {
 
 const WRITING = /\b(?:bai viet|writing|tom tat|summary|essay|letter)\b/u;
 
-/** Every kind a text names: "K12", "TAK12", "shadowing", "vở ghi", "workbook", "bài viết", "tóm tắt", "vở chữa Workbook", "vở chữa bài viết". */
+/** Corrected work copied into a book, said without "chữa": "vở chép bài viết". "Vở chép" alone is what was copied down in the lesson. */
+const COPIED_WORK = /\bvo chep (?:bai )?(?:viet|writing|tom tat|essay|letter|workbook|wb)\b/u;
+
+/** Every kind a text names: "K12", "TAK12", "shadowing", "vở ghi", "vở chép", "workbook", "bài viết", "tóm tắt", "vở chữa Workbook", "vở chữa bài viết". */
 export function kindsIn(text: string | undefined): AssignmentKind[] {
   if (!text) return [];
   const f = foldVi(text);
   const out: AssignmentKind[] = [];
-  const fix = correctionsSaid(text);
+  const fix = correctionsSaid(text) || COPIED_WORK.test(f);
   if (/\b(?:ta\s?)?k\s?12\b/u.test(f)) out.push("k12");
   if (/\bshadow(?:ing)?\b/u.test(f)) out.push("shadowing");
-  if (/\bvo ghi\b|\bnotebook\b|\bghi chep\b/u.test(f) || (!fix && /\b(?:anh|chup|trang) vo\b/u.test(f))) out.push("notebook");
+  if (/\bvo ghi\b|\bnotebook\b|\bghi chep\b/u.test(f) || (!fix && /\b(?:anh|chup|trang) vo\b|\bvo chep\b/u.test(f))) out.push("notebook");
   if (WRITING.test(f) && !fix) out.push("summary");
   if (/\bworkbook\b|\bwb\b|\bsach bai tap\b/u.test(f)) out.push(fix ? "workbook_fix" : "workbook");
   if (fix && WRITING.test(f)) out.push("writing_fix");
@@ -301,12 +304,13 @@ type BurstRow = {
   last_at: string;
   state: string;
   outcome: string | null;
+  looked_at: string | null;
 };
 const childOf = (r: BurstRow): Child => ({ studentId: r.student_id, classId: r.class_id });
 
 const settingsOf = (ctx: Ctx, classId: string): SubmissionsSettings => ctx.settings.get<SubmissionsSettings>(classId);
 
-function openBurst(ctx: Ctx, r: Omit<BurstRow, "state" | "outcome">): void {
+function openBurst(ctx: Ctx, r: Omit<BurstRow, "state" | "outcome" | "looked_at">): void {
   ctx.db
     .prepare(
       "INSERT INTO f_submissions_bursts (submission_id, student_id, class_id, thread_id, first_msg_id, kind, kind_named, needs_vision, may_write, last_at, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')",
@@ -677,7 +681,7 @@ async function finish(ctx: Ctx, rows: BurstRow[], away: boolean): Promise<boolea
   }
   const filed = ctx.db.transaction(() => {
     const all = seen.read.size > 0 ? file(ctx, rows, pieces, seen) : rows.map((row): Filed => ({ row, kind: row.kind as AssignmentKind | null, outcome: seen.outcome, neat: false }));
-    for (const f of all) ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'done', kind = ?, outcome = ? WHERE submission_id = ?").run(f.kind, f.outcome, f.row.submission_id);
+    for (const f of all) ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'done', kind = ?, outcome = ?, looked_at = ? WHERE submission_id = ?").run(f.kind, f.outcome, ctx.clock.now().toISOString(), f.row.submission_id);
     return all;
   })();
   const blurred = pieces.find((p) => p.row.kind_named === 0 && seen.read.get(p)?.some((r) => r.is === "unreadable"));
@@ -710,10 +714,49 @@ async function finish(ctx: Ctx, rows: BurstRow[], away: boolean): Promise<boolea
 export async function tick(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off") return;
   // Cut off by a stop: the rules' reading stays.
-  ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'done', outcome = 'interrupted' WHERE state = 'reading'").run();
+  ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'done', outcome = 'interrupted', looked_at = ? WHERE state = 'reading'").run(ctx.clock.now().toISOString());
   await finishQuiet(ctx);
   await readBack(ctx);
   placeAgain(ctx);
+  await lookOnceMore(ctx);
+}
+
+/** So many bursts are sorted once more in a minute, of work sent in the last two weeks. */
+const ONCE_MORE = 5;
+const ONCE_MORE_DAYS = 14;
+
+/**
+ * What fitted no homework is sorted once more when the homework of its week has changed since: the plan was written, or understood, only
+ * afterwards. Photos that came together are looked at together, and the oldest first, for whether a page is this lesson's or the next one's
+ * depends on what the student had already handed in. Nobody is told anything of it.
+ */
+async function lookOnceMore(ctx: Ctx): Promise<void> {
+  const since = new Date(ctx.clock.now().getTime() - ONCE_MORE_DAYS * 24 * 60 * MIN).toISOString();
+  const rows = ctx.db
+    .prepare(
+      `SELECT b.* FROM f_submissions_bursts b JOIN p_linglot_submissions s ON s.id = b.submission_id
+       WHERE b.state = 'done' AND s.assignment_id IS NULL AND s.classified_by <> 'person' AND COALESCE(b.kind, '') <> 'workbook' AND b.last_at > ?
+         AND EXISTS (SELECT 1 FROM p_linglot_assignments a WHERE a.class_id = s.class_id AND a.iso_week = s.iso_week AND a.created_at > b.looked_at)
+       ORDER BY b.last_at, b.rowid`,
+    )
+    .all(since) as BurstRow[];
+  const bursts: BurstRow[][] = [];
+  for (const row of rows) {
+    const near = bursts.find(([b]) => b?.student_id === row.student_id && b.thread_id === row.thread_id && Date.parse(row.last_at) - Date.parse(b.last_at) <= settingsOf(ctx, row.class_id).burstMinutes * MIN);
+    if (near) near.push(row);
+    else bursts.push([row]);
+  }
+  for (const burst of bursts.slice(0, ONCE_MORE)) {
+    try {
+      for (const row of burst) ctx.db.prepare("UPDATE f_submissions_bursts SET needs_vision = 1 WHERE submission_id = ?").run(row.submission_id);
+      if (!(await finish(ctx, burst.map((row) => ({ ...row, needs_vision: 1 })), false))) continue;
+      // The AI is away: they have their turn when it is back.
+      for (const row of burst) ctx.db.prepare("UPDATE f_submissions_bursts SET looked_at = ? WHERE submission_id = ?").run(row.looked_at, row.submission_id);
+      return;
+    } catch (err) {
+      ctx.log.error({ err: msgOf(err), submission: burst[0]?.submission_id }, "work without a place not sorted once more");
+    }
+  }
 }
 
 /**

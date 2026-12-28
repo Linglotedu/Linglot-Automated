@@ -624,18 +624,21 @@ function remember(ctx: Ctx, r: ActionCtx["requester"], out: ActionResult, of: Pi
   return { ...out, forFamily: { ...out.forFamily, delivered: () => noteGiven(ctx, id, placeOf(r)) } };
 }
 
+/** Two children may have one name: a piece known to be of another class is not the one meant. */
+const inClass = (p: Kept, classId: string | undefined): boolean => classId === undefined || p.classId === undefined || p.classId === classId;
+
 /** The piece marked here lately that they mean: the named child's, else one nobody said whose it is; without a name the last one. `back`: how far a piece known to be that child's is looked for. */
-function justMarked(ctx: Ctx, r: Person, named: string | undefined, back = KEEP_MARKED_MS): Kept | undefined {
+function justMarked(ctx: Ctx, r: Person, named: string | undefined, back = KEEP_MARKED_MS, classId?: string): Kept | undefined {
   const all = keptSince(ctx, back);
   const last = (fits: (p: Kept) => boolean): Kept | undefined => all.findLast((p) => fits(p) && p.threadId === placeOf(r)) ?? all.findLast((p) => fits(p) && p.by === r.zaloId);
   const fresh = (p: Kept): boolean => ctx.clock.now().getTime() - p.at.getTime() <= KEEP_MARKED_MS;
-  return named === undefined ? last(fresh) : (last((p) => p.student !== undefined && isSame(p.student, named)) ?? last((p) => p.student === undefined && fresh(p)));
+  return named === undefined ? last(fresh) : (last((p) => p.student !== undefined && isSame(p.student, named) && inClass(p, classId)) ?? last((p) => p.student === undefined && fresh(p)));
 }
 
 /** The piece whose picture they reply to, unless they name another child; with the photos they sent since, when there are any. */
-function repliedKept(ctx: Ctx, { repliesTo, attachments = [] }: ActionCtx, student: string | undefined): Kept | undefined {
+function repliedKept(ctx: Ctx, { repliesTo, attachments = [] }: ActionCtx, student: string | undefined, classId?: string): Kept | undefined {
   const kept = repliesTo === undefined ? undefined : keptIn(ctx, repliesTo);
-  if (kept === undefined || (kept.student !== undefined && student !== undefined && !isSame(kept.student, student))) return undefined;
+  if (kept === undefined || !inClass(kept, classId) || (kept.student !== undefined && student !== undefined && !isSame(kept.student, student))) return undefined;
   return attachments.length === 0 ? kept : { ...kept, gradingId: undefined, refs: attachments };
 }
 
@@ -920,7 +923,7 @@ export const MARKING: Bi = { vi: "{{Me}} chấm liền, chờ {{me}} một chút
 
 /** Handed-in work that could not be marked is said in these very words: the person counts on it being done. */
 async function hereRun(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
-  const out = await markHere(actx, a, repliedKept(needCtx(actx), actx, a.student));
+  const out = await markHere(actx, a, repliedKept(needCtx(actx), actx, a.student, a.classId));
   return a.sentByFamily && (out.data as { ok?: boolean } | undefined)?.ok === false ? { ...out, final: true } : out;
 }
 
@@ -933,8 +936,8 @@ export async function markAgainHere(actx: ActionCtx, a: { student: string; class
   const r = actx.requester;
   if (r.kind !== "person" || quietPlace(ctx, { by: r.zaloId, threadId: r.threadId })) return undefined;
   const student = a.student.trim() === "" ? undefined : a.student;
-  const replied = repliedKept(ctx, actx, student);
-  const kept = replied ?? justMarked(ctx, r, student, WORK_BACK_MS);
+  const replied = repliedKept(ctx, actx, student, a.classId);
+  const kept = replied ?? justMarked(ctx, r, student, WORK_BACK_MS, a.classId ?? ctx.directory.group(r.threadId)?.classId);
   if (kept === undefined || kept.gradingId !== undefined) return undefined;
   if (replied === undefined && homeworkSince(ctx, kept, student ?? kept.student, a.classId ?? kept.classId ?? ctx.directory.group(r.threadId)?.classId)) return undefined;
   return markHere(actx, { solve: false, sentByFamily: false, student, classId: a.classId, nonce: a.nonce }, kept);
@@ -950,11 +953,12 @@ async function markHere(actx: ActionCtx, asked: HereArgs, again: Kept | undefine
   const replied = r.kind === "person" && !a.solve ? (repliedMarking(ctx, r, a.student) ?? asItStands(ctx, again?.gradingId)) : undefined;
   if (replied !== undefined && r.kind === "person" && maySee(ctx, r.zaloId, replied.classId)) return showMarked(ctx, r, replied);
   // What he marked here of this child stands beside what the family sent: either may be the piece they mean.
-  const here = again !== undefined || a.sentByFamily || a.student === undefined || r.kind !== "person" ? undefined : justMarked(ctx, r, a.student, WORK_BACK_MS);
   const fitting = groupsOf(ctx, r, a.student, a.classId);
   const thisOne = fitting.filter((g) => g.id === place?.zaloId);
   const homes = thisOne.length > 0 ? thisOne : fitting;
   const [home] = homes;
+  const its = a.classId ?? (home === undefined ? undefined : ctx.directory.group(home.id)?.classId) ?? place?.classId;
+  const here = again !== undefined || a.sentByFamily || a.student === undefined || r.kind !== "person" ? undefined : justMarked(ctx, r, a.student, WORK_BACK_MS, its);
   let refs = again?.refs ?? actx.attachments ?? [];
   if (refs.length === 0 && home === undefined && here !== undefined) refs = here.refs;
   // With work taken from the child's group, a picture shown here is the book page with its questions.

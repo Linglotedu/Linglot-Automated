@@ -356,7 +356,7 @@ describe("how to work", () => {
   });
 
   it("every setting he may change exists and takes the values it offers", async () => {
-    const t = await start({ features: ["notebook", "nudges", "reminders", "late-students", "teacher-watch", "test-cycles"] });
+    const t = await start({ features: ["notebook", "nudges", "reminders", "late-students", "teacher-watch", "test-cycles", "weekly-stats"] });
     const { settings } = t.bot.services;
     for (const [id, item] of Object.entries(ADJUSTABLE)) {
       for (const value of item.takes.startsWith("a time") ? ["20:00"] : item.takes.startsWith("on") ? ["off", "on"] : ["20", "+1"]) {

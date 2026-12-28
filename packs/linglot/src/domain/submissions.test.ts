@@ -159,6 +159,16 @@ describe("missingFor", () => {
     expect(kinds(vnDate(2026, 12, 28, 9, 0), hien).items).toEqual(["notebook", "k12", "workbook"]);
   });
 
+  it("where the class counts late work, what came after the close is not missing, and stays unmarked", () => {
+    const { pack, an, work } = world();
+    const counting = new SubmissionStore({ db: t.db, clock: t.clock, emit: t.emit, times: () => ({ saturdayDeadline: "23:59", weekClosesAt: "20:00", lateCounts: true }) });
+    subs.record(sub(vnDate(2026, 12, 27, 20, 5), { studentId: an, assignmentId: work.workbook }));
+    const [monday, of] = [vnDate(2026, 12, 28, 9, 0), { studentId: an }];
+    expect(missingFor(pack, CLASS, WEEK, monday, of)[0]?.items.map((i) => i.assignment.kind)).toEqual(["notebook", "k12", "workbook"]);
+    expect(missingFor({ ...pack, submissions: counting }, CLASS, WEEK, monday, of)[0]?.items.map((i) => i.assignment.kind)).toEqual(["notebook", "k12"]);
+    expect(counting.forWeek(CLASS, WEEK, { closed: true })).toMatchObject([{ closed: true, counts: true, late: true }]);
+  });
+
   it("a child who joined on Friday owes nothing that was due before", () => {
     const { pack, kinds } = world();
     t.clock.set(vnDate(2026, 12, 25, 9, 0));

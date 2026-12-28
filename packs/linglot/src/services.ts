@@ -237,15 +237,19 @@ function askedInstead(platform: Platform, classId: string): string {
  * Sunday close from `weekly-stats.weekClosesAt` once that feature exists; the built-in times otherwise.
  */
 function weekTimesOf(platform: Platform, classId: string): WeekTimes {
-  const read = <K extends keyof WeekTimes>(scope: string, key: K): string => {
+  const set = (scope: string): Partial<WeekTimes> => {
     try {
-      const v = platform.settings.effective<Partial<WeekTimes>>(scope, classId)[key];
-      return typeof v === "string" ? v : DEFAULT_WEEK_TIMES[key];
+      return platform.settings.effective<Partial<WeekTimes>>(scope, classId);
     } catch {
-      return DEFAULT_WEEK_TIMES[key];
+      return {};
     }
   };
-  return { saturdayDeadline: read("weekly-plan", "saturdayDeadline"), weekClosesAt: read("weekly-stats", "weekClosesAt") };
+  const stats = set("weekly-stats");
+  return {
+    saturdayDeadline: set("weekly-plan").saturdayDeadline ?? DEFAULT_WEEK_TIMES.saturdayDeadline,
+    weekClosesAt: stats.weekClosesAt ?? DEFAULT_WEEK_TIMES.weekClosesAt,
+    lateCounts: stats.lateCounts === true,
+  };
 }
 
 /** What Vinh may write in a class's file (settings of `classes-timetable`, per class); his own tab only when it is not loaded. */

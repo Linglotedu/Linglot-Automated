@@ -32,7 +32,7 @@ Việc nào còn ở mức **nháp** thì Vinh chỉ soạn, không ai nhận.
 | Chủ nhật, 8h | Chép kế hoạch tuần mới | Nhóm giáo viên |
 | Chủ nhật, 9h | Nêu bài còn thiếu, hạn 20h tối đó | Nhóm riêng |
 | Chủ nhật, 11h10 | Bảng lớp nào đã đưa bài tập bổ trợ và kế hoạch tuần lên nhóm chính; còn thiếu thì 20h kiểm tra lại | Nhóm vận hành |
-| Chủ nhật, 20h | Chốt tuần: bài nộp sau giờ này coi như không làm | |
+| Chủ nhật, 20h | Chốt tuần: bài nộp sau giờ này coi như không làm (lớp nào vẫn tính thì ban quản lý bảo Vinh) | |
 | Thứ 2, 8h | Trước tuần thi: hỏi thi đúng kế hoạch hay dời. Tuần thi: nhắc chuẩn bị đề. Báo tuần này thầy cô chấm tay Workbook của bạn nào | Nhóm giáo viên |
 | Thứ 2, 9h | Gửi trước bảng thống kê tuần trước, nhắc bài chưa chấm | Nhóm giáo viên, nhóm vận hành |
 | Thứ 2, 11h | Đăng bảng thống kê, khen bạn làm tốt; nhắn nhẹ bạn còn thiếu bài | Nhóm chính; nhóm riêng |
@@ -68,7 +68,7 @@ Ban quản lý đổi được mọi lớp; giáo viên đổi được việc c
 
 **Câu hỏi của gia đình** về học phí, khiếu nại, đổi lớp, chuyện riêng: Vinh chuyển lên đây. Cô trả lời thẳng tin đó, Vinh gửi nguyên lời cô cho gia đình.
 
-**Kết quả K12 và web LINGLOT.** Vinh không tự mở được, nên nhắc người phụ trách vào thứ 6 lúc 19h30, Chủ nhật lúc 20h và thứ 2 lúc 5h30. Gửi ảnh chụp, bảng dán, file Excel hoặc CSV vào nhóm; Vinh báo lại đã ghi được những gì. Chưa có danh sách nào thì Vinh nhắc 1 giờ một lần, tối đa 2 giờ. Danh sách bài tập của K12 không có giờ nộp vẫn dùng được: Vinh ghi bạn nào đã hoàn thành, còn thiếu mấy bài. Lớp nào không có trên K12 của trung tâm thì khỏi gửi, Vinh tính theo ảnh các bạn gửi. Trên trang bạn dùng tên khác thì nói cho Vinh, ví dụ "Lan trên K12 là Nguyễn Hoa"; Vinh nhớ và ghi luôn.
+**Kết quả K12 và web LINGLOT.** Vinh không tự mở được, nên nhắc người phụ trách vào thứ 6 lúc 19h30, Chủ nhật lúc 20h và thứ 2 lúc 5h30. Gửi ảnh chụp, bảng dán, file Excel hoặc CSV vào nhóm; Vinh báo lại đã ghi được những gì. Gửi trong nhóm giáo viên của lớp cũng được, nhớ gọi Vinh ghi điểm. Chưa có danh sách nào thì Vinh nhắc 1 giờ một lần, tối đa 2 giờ. Danh sách bài tập của K12 không có giờ nộp vẫn dùng được: Vinh ghi bạn nào đã hoàn thành, còn thiếu mấy bài. Lớp nào không có trên K12 của trung tâm thì khỏi gửi, Vinh tính theo ảnh các bạn gửi. Trên trang bạn dùng tên khác thì nói cho Vinh, ví dụ "Lan trên K12 là Nguyễn Hoa"; Vinh nhớ và ghi luôn.
 
 **Kiểm tra nhóm chính của các lớp.** Vinh xem mọi nhóm chính và nhóm 1-1 Vinh ở trong đó, kể cả lớp Vinh chưa làm. Ngoài hai bảng trong tuần, cô hỏi lúc nào cũng được: “lớp nào chưa đưa kế hoạch tuần?”, “kiểm tra báo cáo buổi học tuần trước”. Chỗ ghi “?” là Vinh chưa chắc, lý do ở cột ghi chú. Vinh không nhắc giáo viên về việc này.
 
@@ -92,7 +92,7 @@ Thầy cô cứ trả lời ngay trong nhóm "GV <lớp>", không cần mã. Th�
 - **Chưa có đáp án**: gửi ảnh trang đáp án rồi xác nhận danh sách Vinh đọc được. Không có đáp án thì bảo Vinh tự giải; Vinh nói rõ câu nào chưa chắc.
 - **Chấm ngay một bài**: gửi ảnh hoặc PDF (tối đa 10 trang) và nhờ Vinh. Vinh trả bài tại chỗ, không ghi điểm. Bài chép vào vở thì ghi thêm số trang. Muốn chấm lại: trả lời vào ảnh Vinh trả, nhắn “chấm lại”.
 
-**Bảng thứ 2.** Sai ô nào thì nói với Vinh trước 11h, hoặc bảo Vinh chưa đăng. Bảng không cần duyệt. Đủ điểm sau 11h thì Vinh đăng nửa giờ sau, muộn nhất 22h.
+**Bảng thứ 2.** Cần xem lúc nào thì bảo (“cho cô xin thống kê B2.2 tuần trước”): Vinh gửi ảnh và tệp Word theo số liệu lúc đó. Sai ô nào thì nói với Vinh trước 11h, hoặc bảo Vinh chưa đăng. Bảng không cần duyệt. Đủ điểm sau 11h thì Vinh đăng nửa giờ sau, muộn nhất 22h.
 
 ## Nhóm riêng của từng bạn
 

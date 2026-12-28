@@ -56,7 +56,10 @@ describe("readCell", () => {
     expect(kinds("Shadowing")).toEqual(["shadowing:Shadowing"]);
     expect(kinds("Chép lại bài tóm tắt đã sửa")).toEqual(["writing_fix:Vở chữa bài viết (weak)"]);
     expect(kinds("Nộp vở chép chữa viết của tuần trước")).toEqual(["writing_fix:Vở chữa bài viết"]);
-    expect(kinds("Nộp vở chép  của tuần trước")).toEqual(["writing_fix:Vở chữa bài viết"]);
+    expect(kinds("Nộp vở chép bài viết")).toEqual(["writing_fix:Vở chữa bài viết"]);
+    // By itself it is what was copied down in the lesson, whatever else is handed in that day.
+    for (const said of ["Nộp vở chép  của tuần trước", "Nộp vở chép buổi học hôm trước"]) expect(kinds(said), said).toEqual(["notebook:Vở chép"]);
+    expect(kinds("Nộp vở chép và Workbook 12")).toEqual(["notebook:Vở chép", "workbook:Workbook 12"]);
     expect(kinds("Nộp vở chép chữa Workbook")).toEqual(["workbook_fix:Vở chữa Workbook"]);
     expect(kinds("Xem lại và nộp hết bài còn thiếu")).toEqual([]);
     expect(readCell("Nộp phiếu từ vựng Unit 3").unread).toEqual(["nop phieu tu vung unit 3"]);

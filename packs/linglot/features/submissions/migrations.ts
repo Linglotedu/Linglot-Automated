@@ -68,4 +68,13 @@ CREATE TABLE f_submissions_read_back (
 );
 `,
   },
+  {
+    owner: "submissions",
+    id: "004_looked_at",
+    sql: `
+-- When the photos were last sorted. Work without a place is sorted once more when the homework of its week has changed since.
+ALTER TABLE f_submissions_bursts ADD COLUMN looked_at TEXT;
+UPDATE f_submissions_bursts SET looked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE state = 'done';
+`,
+  },
 ];

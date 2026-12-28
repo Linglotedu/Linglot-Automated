@@ -180,23 +180,11 @@ const imagesOf = async (ctx: Ctx, a: StatsArgs): Promise<string[]> => [await dra
 /** The table as a Word file: it goes with the picture to teachers and management. The families get the picture alone. */
 const wordOf = (ctx: Ctx, classId: string, week: string, table: StatsTable): Promise<string> => keepWord(ctx, `Thong-ke-bai-tap-${classId}`, week, [modelOf(table, headingOf(classId, week))]);
 
-/** A class's table from the figures as they are now, the approvers' corrections on top. Undefined when the week had no homework. */
-async function figuresNow(ctx: Ctx, classId: string, week: string): Promise<StatsTable | undefined> {
-  const table = await loadTable(ctx, classId, week, { final: true, kinds: settingsOf(ctx, classId).kinds });
+/** A class's table for the staff who ask for it, what was corrected in the one shown before on top: drawn, and as a page of a Word file. */
+export function shownNow(ctx: Ctx, classId: string, week: string, figures: StatsTable): { table: StatsTable; picture: () => Promise<string>; page: TableModel } {
   const round = roundOf(ctx, classId, week);
-  return table && (round ? withCorrections(table, round.args.table) : table);
-}
-
-/** The picture of it, for somebody who wants to see it. */
-export async function tableAsOfNow(ctx: Ctx, classId: string, week: string): Promise<string | undefined> {
-  const table = await figuresNow(ctx, classId, week);
-  return table && drawn(ctx, classId, week, table, "xem");
-}
-
-/** The same as a page of a Word file. */
-export async function pageAsOfNow(ctx: Ctx, classId: string, week: string): Promise<TableModel | undefined> {
-  const table = await figuresNow(ctx, classId, week);
-  return table && modelOf(table, headingOf(classId, week));
+  const table = round ? withCorrections(figures, round.args.table) : figures;
+  return { table, picture: () => drawn(ctx, classId, week, table, "xem"), page: modelOf(table, headingOf(classId, week)) };
 }
 
 /** Writes to the class's teachers; with nobody to write to, the operations group is told once. */
@@ -686,17 +674,21 @@ function newWeekStep(ctx: Ctx, cls: ClassRecord, set: WeeklyStatsSettings, now: 
   if (claim === "run") ledgerOf(ctx).finish(key, "done");
 }
 
+const weekClosed = (ctx: Ctx, classId: string, week: string): boolean => ctx.clock.now().getTime() >= closesAt(settingsOf(ctx, classId), week).getTime();
+
+/** A class's week for its teachers as it stands now: marks not passed on yet count, and "not handed in" is said only once the week is closed. */
+export const figuresFor = (ctx: Ctx, classId: string, week: string): Promise<StatsTable | undefined> =>
+  loadTable(ctx, classId, week, { final: weekClosed(ctx, classId, week), kinds: settingsOf(ctx, classId).kinds, staffOnly: true });
+
 /**
  * Writes a class's week into Vinh's tab of its file as it stands now. "Not handed in" is written only once the week is closed, and
  * only when he took in the class's homework from the start of that week: what came before he never saw.
  */
 export async function writeWeek(ctx: Ctx, cls: ClassRecord, week: string): Promise<{ table?: StatsTable; written?: StatsWritten | undefined }> {
-  const set = settingsOf(ctx, cls.id);
-  const closed = ctx.clock.now().getTime() >= closesAt(set, week).getTime();
   const first = ctx.pack.submissions.firstOf(cls.id);
   const sawAll = first !== undefined && first.getTime() < atTime(addDays(mondayOfIsoWeek(week), 1), "00:00").getTime();
-  const table = await loadTable(ctx, cls.id, week, { final: closed, kinds: set.kinds, staffOnly: true });
-  return table ? { table, written: await writeOrAgain(ctx, cls, week, table, closed && sawAll) } : {};
+  const table = await figuresFor(ctx, cls.id, week);
+  return table ? { table, written: await writeOrAgain(ctx, cls, week, table, weekClosed(ctx, cls.id, week) && sawAll) } : {};
 }
 
 /** What came in since: each class's week is written into its file again, a few classes a minute. */

@@ -77,7 +77,7 @@ const GIVEN = /\b(?:nhan|lay)\b/u;
 /** Words about homework in general, and about nothing at all: nothing to hand in by themselves. */
 const GENERAL = /\b(?:con thieu|btvn|bai tap ve nha|cac bai|het bai|day du|kiem tra lai|bo sung|xem lai|on (?:bai|tap|thi)|chuan bi|tu hoc|doc truoc|nghi ngoi)\b/u;
 
-const FIX = /\b(?:(?:vo|bai)\s*(?:chep\s*)?(?:bai\s*)?(?:chua|sua)|chep\s*(?:lai\s*)?(?:bai\s*|vo\s*)?.*\b(?:chua|sua)|chep\s+lai|vo\s*chep|da\s+(?:chua|sua))\b/u;
+const FIX = /\b(?:(?:vo|bai)\s*(?:chep\s*)?(?:bai\s*)?(?:chua|sua)|chep\s*(?:lai\s*)?(?:bai\s*|vo\s*)?.*\b(?:chua|sua)|chep\s+lai|vo\s*chep\s+(?:bai\s*)?(?:tap\s*)?(?:viet|tom tat|writing|essay|letter|email|wb|workbook|work book)|da\s+(?:chua|sua))\b/u;
 const IS_WORKBOOK = /\b(?:workbook|work book|wb)\b/u;
 const IS_WRITING = /\b(?:viet|tom tat|writing|essay|letter|email|summary)\b/u;
 
@@ -85,7 +85,7 @@ const IS_WRITING = /\b(?:viet|tom tat|writing|essay|letter|email|summary)\b/u;
 function objectsOf(c: string): PlanWork[] {
   if (FIX.test(c)) {
     const wb = IS_WORKBOOK.test(c);
-    // "Vở chép" by itself is the book a corrected piece of writing is copied into.
+    // "Vở chép chữa" by itself is the book a corrected piece of writing is copied into.
     const writing = IS_WRITING.test(c) || (!wb && /\bvo\s*chep\b/u.test(c));
     return [...(wb ? [{ kind: "workbook_fix" as const, title: "Vở chữa Workbook" }] : []), ...(writing ? [{ kind: "writing_fix" as const, title: "Vở chữa bài viết" }] : [])];
   }
@@ -96,7 +96,9 @@ function objectsOf(c: string): PlanWork[] {
   if (/\bshadow(?:ing)?\b/u.test(c)) out.push({ kind: "shadowing", title: "Shadowing" });
   const writing = /\b(tom tat|summary)\b|\b(essay)\b|\b(letter)\b|\b(email)\b|\b(review)\b|\b(bai viet|writing)\b/u.exec(c);
   if (writing) out.push({ kind: "summary", title: ["Bài tóm tắt", "Essay", "Letter", "Email", "Review", "Bài viết"][writing.slice(1).findIndex((x) => x !== undefined)] ?? "Bài viết" });
-  if (/\bvo\s*ghi\b|\bvo\b(?=\s*(?:bai hoc)?$)/u.test(c)) out.push({ kind: "notebook", title: "Vở ghi" });
+  // "Vở chép của buổi học tuần trước": what was copied down in the lesson. Only "chữa", or a piece of work named with it, makes it the book of corrections.
+  const book = /\bvo\s*(ghi|chep)\b|\bvo\b(?=\s*(?:bai hoc)?$)/u.exec(c);
+  if (book) out.push({ kind: "notebook", title: book[1] === "chep" ? "Vở chép" : "Vở ghi" });
   if (/\bbo tro\b/u.test(c)) out.push({ kind: "supplementary", title: "Bài bổ trợ" });
   return out;
 }

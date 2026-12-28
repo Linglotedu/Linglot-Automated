@@ -567,6 +567,24 @@ describe("submissions: the lesson the work comes from", () => {
     expect([takenFor(t, hien, [27, 21, 0], "workbook ạ"), takenFor(t, hien, [27, 21, 50], "workbook ạ")]).toEqual(["Workbook buổi 12 (21/12)", "Workbook buổi 13"]);
   });
 
+  it("photos that fitted no homework are looked at once more when the week's homework has changed, with no like and no word", async () => {
+    const { t, hien } = await start("auto", vnDate(2026, 12, 22, 10, 0));
+    for (const n of [1, 2]) t.channel.addMedia(`p${n}`, `trang vở ${n}`, "image/jpeg");
+    t.ai.reply(isVision, (i: AiInput) => sorted([/^(a\d+): Vở chép/mu.exec(i.system ?? "")?.[1] ?? "none", [1]]));
+    await send(t, PG, STUDENT, 1);
+    await minutes(t, 5);
+    await vi.waitFor(() => expect(kindOf(t, "m1")).toEqual({ kind: null, outcome: "none" }));
+    const before = t.channel.sent.length;
+    await minutes(t, 60);
+    expect(t.ai.calls).toHaveLength(1);
+    const notes = homework(t, WEEK, "notebook", "Vở chép", vnDate(2026, 12, 22, 23, 59));
+    await minutes(t, 2);
+    await vi.waitFor(() => expect(kindOf(t, "m1")).toEqual({ kind: "notebook", outcome: "ai" }));
+    expect(subs(t).bySource("m1")).toMatchObject({ studentId: hien, assignmentId: notes });
+    await minutes(t, 10);
+    expect([t.ai.calls.length, t.channel.sent.length]).toEqual([2, before]);
+  });
+
   it("a Workbook page in a week whose plan names none is a Workbook all the same: last week's until the lesson, then this week's", async () => {
     const { t, hien } = await start("auto", vnDate(2026, 12, 29, 10, 0));
     lessonsOn(t, 1);

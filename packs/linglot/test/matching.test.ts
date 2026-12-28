@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { givenIn, matchStudent, namedIn, speaksOf } from "../src/matching.js";
+import { givenIn, matchStudent, namedIn, resolveName, speaksOf } from "../src/matching.js";
 
 const mk = (names: string[]) => names.map((name, i) => ({ id: `s${i}`, name }));
 
@@ -96,6 +96,21 @@ describe("matchStudent", () => {
   it("takes the thresholds as given", () => {
     const m = matchStudent("An", roster, { apply: 0.7, confirm: 0.5 });
     expect(m.score).toBe(0.75);
+  });
+});
+
+describe("a name in the other spelling", () => {
+  const roster = mk(["Hồ Thảo Vy", "Lý Minh Thy", "Đặng Quý An", "Trần My"]);
+  const found = (typed: string, among = roster): string | undefined => {
+    const r = resolveName(typed, among);
+    return r.ok ? r.student.name : undefined;
+  };
+
+  it("“Vi” is “Vy” when more of the name is said and it is one student's", () => {
+    expect(["Thảo Vi", "hồ thảo vi", "Minh Thi", "Quí An"].map((n) => found(n))).toEqual(["Hồ Thảo Vy", "Hồ Thảo Vy", "Lý Minh Thy", "Đặng Quý An"]);
+    // One word alone may be somebody else, and so may a name two of them have.
+    expect([found("Vi"), found("Thảo Vi", [...roster, { id: "x", name: "Lê Thảo Vy" }])]).toEqual([undefined, undefined]);
+    expect(found("Thảo Vi", [...roster, { id: "x", name: "Bùi Thảo Vi" }])).toBe("Bùi Thảo Vi");
   });
 });
 

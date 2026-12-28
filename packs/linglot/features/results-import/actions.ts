@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionResult, type AnyActionDef } from "@linglot/core";
-import { zSaidClass } from "../../src/class-id.js";
+import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { needCtx } from "../../src/common.js";
 import { notDone, staffTool, unknownClass } from "../../src/coping.js";
-import { dropList, FEATURE_ID, SOURCE_LABEL } from "./engine.js";
+import { dropList, FEATURE_ID, SOURCE_LABEL, takeShown } from "./engine.js";
 
 const dropArgs = z.object({ classId: zSaidClass, source: z.enum(["k12", "web"]), nonce: z.string().min(1).default(() => randomUUID()) });
 
@@ -51,4 +51,26 @@ const dropAction = staffTool(defineAction({
   },
 }));
 
-export const resultsImportActions: AnyActionDef[] = [dropAction];
+const takeArgs = z.object({ classId: zClassId, source: z.enum(["k12", "web"]), week: z.string().regex(/^\d{4}-W\d{2}$/u).optional(), nonce: z.string().min(1) });
+
+/** The list in the pictures or files a colleague gives him as the class's results: a step of `scores.enter`. `ok: false`: no such list in them. */
+const takeAction = defineAction({
+  id: "results.take",
+  feature: FEATURE_ID,
+  internal: true,
+  args: takeArgs,
+  permission: ["role:bql", "role:admin", "role:gv(own-class)", "role:ta(own-class)"],
+  scope: (a) => a.classId,
+  noConfirm: true,
+  bookkeeping: true,
+  idempotencyKey: (a) => a.nonce,
+  describeVi: (a) => `Ghi kết quả ${SOURCE_LABEL[a.source].vi} của lớp ${a.classId} từ ảnh`,
+  describeEn: (a) => `Record the ${SOURCE_LABEL[a.source].en} results of ${a.classId} from a picture`,
+  async run(actx, { classId, source, week }: z.infer<typeof takeArgs>): Promise<ActionResult> {
+    const said = actx.requester.kind === "person" ? await takeShown(needCtx(actx), { classId, source, week, items: actx.attachments ?? [], words: actx.words ?? "", by: actx.requester.zaloId }) : undefined;
+    if (said === undefined) return { data: { ok: false } };
+    return biMessage({ vi: said.map((x) => x.vi).join("\n"), en: said.map((x) => x.en).join("\n") });
+  },
+});
+
+export const resultsImportActions: AnyActionDef[] = [dropAction, takeAction];

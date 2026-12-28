@@ -37,7 +37,7 @@ Nói tự nhiên. Trả lời câu Vinh hỏi không cần mã; trích câu hỏ
 |---|---|
 | Giờ nhắc bài tối (16:00–21:00), hỏi lại lần hai, nhắc từng loại bài | giáo viên, trợ giảng của lớp; ban quản lý |
 | Số phút nhắc lịch học (10–180), báo khi em vắng im lặng (3–60), tạm không nhắc một bạn | như trên |
-| Trả lời gia đình ở nhóm riêng, số phút nhắc gửi link (3–60), nhắc báo cáo buổi học, [nhắc thu học phí](test-cycles.md) từ buổi mấy và nhắc ai | ban quản lý |
+| Trả lời gia đình ở nhóm riêng, số phút nhắc gửi link (3–60), nhắc báo cáo buổi học, [nhắc thu học phí](test-cycles.md) từ buổi mấy và nhắc ai, [tính bài nộp muộn](weekly-stats.md#lệnh) | ban quản lý |
 
 - Một câu có hai cài đặt ("đến buổi 22 nhắc cô thu tiền, chỉ nhắn riêng cô") thì đổi cả hai. Phần chưa làm được ("trừ hôm lớp thi") thì Vinh nói rõ và ghi vào danh sách vấn đề.
 - Không đổi được bằng lời: chi phí, khóa, quyền, việc phải duyệt, chế độ, dừng gửi, giờ im lặng.

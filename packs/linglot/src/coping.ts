@@ -125,11 +125,15 @@ function speaksFor(ctx: Ctx, r: Requester, classId: string): boolean {
  */
 export const decides = (ctx: Ctx, r: Requester): boolean => r.kind === "person" && ctx.directory.rolesOf(r.zaloId).some((x) => x.classId === undefined && (x.role === "bql" || x.role === "admin"));
 
-/** What the person wrote in this thread in the last two hours, newest last; empty when it is not in the archive. */
+/**
+ * What was written to him in this chat in the last two hours, newest last; empty when it is not in the archive. In a group of colleagues every one's
+ * words count: one gives a list, another settles what was not clear in it.
+ */
 export function saidLately(ctx: Ctx, r: Requester): string {
   if (r.kind !== "person") return "";
   const since = new Date(ctx.clock.now().getTime() - 2 * 3_600_000).toISOString();
-  return (ctx.db.prepare("SELECT text FROM messages WHERE sender_id = ? AND thread_id = ? AND at >= ? AND text IS NOT NULL ORDER BY at").all(r.zaloId, r.threadId, since) as { text: string }[]).map((x) => x.text).join("\n");
+  const together = ["teachers", "control", "staff"].includes(ctx.directory.group(r.threadId)?.kind ?? "");
+  return (ctx.db.prepare("SELECT text FROM messages WHERE thread_id = ? AND at >= ? AND text IS NOT NULL AND direction = 'in' AND (? OR sender_id = ?) ORDER BY at").all(r.threadId, since, together ? 1 : 0, r.zaloId) as { text: string }[]).map((x) => x.text).join("\n");
 }
 
 /** Makes the class a colleague speaks about when nobody has set it up. In trial mode, or for anyone else, nothing changes. */

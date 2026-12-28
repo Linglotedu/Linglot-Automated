@@ -14,7 +14,7 @@ export const SKILLS: SkillSet = {
   ],
   skills: [
     {
-      id: "homework", what: "bài tập: ghi đã nộp, gia hạn, nhắc nộp, tạm nghỉ nhắc, bảng thống kê tuần (cả trong file lớp), tiến độ",
+      id: "homework", what: "bài tập: ghi đã nộp, gia hạn, nhắc nộp, tạm nghỉ nhắc, bảng thống kê tuần đã đăng chưa, sửa một ô của bảng, tiến độ",
       tools: ["submission.mark", "submission.extend", "homework.remindClass", "homework.remindStudent", "student.pause", "student.resume", "stats.status", "stats.seen", "stats.correct", "week.summary", "progress.overview"],
     },
     {

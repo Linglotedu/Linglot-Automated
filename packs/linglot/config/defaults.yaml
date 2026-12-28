@@ -167,6 +167,7 @@ friday-progress:
 
 weekly-stats:
   weekClosesAt: "20:00"
+  lateCounts: false
   draftAt: "09:00"
   postAt: "11:00"
   until: "22:00"
@@ -180,6 +181,7 @@ weekly-stats:
   pictureReads: 6
   _source:
     weekClosesAt: "BS-1 (§7): 20h Chủ nhật chốt số liệu"
+    lateCounts: "BS-1 (§7): nộp sau giờ chốt coi như không làm; bật cho lớp nào thì bài đó tính là đã nộp"
     draftAt: "BS-1 (§6, §10): 9h thứ 2 lập thống kê, nhắc bài chưa chấm"
     postAt: "BS-1 (§6, §10): 11h thứ 2 đăng lên nhóm chính"
     until: "BS-1 (§10, §14): duyệt muộn thì đăng ngay khi có người duyệt, trong ngày thứ 2"

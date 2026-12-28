@@ -146,14 +146,59 @@ describe("scores-capture: result screenshots", () => {
   });
 });
 
+/** The group of the class's teachers, and what somebody asks for there. */
+const TG = "g-gv-b2-2";
+const BQL = "ql-co-mai";
+function teachersGroup(t: TestBot): (zaloId: string) => { kind: "person"; zaloId: string; threadId: string } {
+  const d = t.bot.services.directory;
+  d.upsertGroup({ zaloId: TG, name: TG, memberCount: 3 });
+  d.classifyGroup(TG, { kind: "teachers", classId: CLASS, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+  d.grantRole(BQL, "bql");
+  return (zaloId) => ({ kind: "person", zaloId, threadId: TG });
+}
+
 describe("scores-capture: scores the GV types", () => {
-  it("asks which Minh when two students could be meant, and records nothing", async () => {
-    const { t } = await start();
+  it("records what is clear and asks only for the rest: which Minh, or which of two scores", async () => {
+    const { t, an } = await start();
     const out = await enter(t, { kind: "shadowing", scores: "Minh 95, An 80" });
-    expect(out.result?.messageVi).toContain("“Minh” là bạn nào: Lê Văn Minh, Trần Minh?");
-    expect(out.result?.data).toMatchObject({ ok: false, clear: ["Lê An 80"], need: "chỉ những chỗ chưa rõ" });
+    expect(out.result?.messageVi).toContain("Lê An 80");
+    expect(out.result?.messageVi).toContain("Còn chỗ chưa rõ: “Minh” là bạn nào: Lê Văn Minh, Trần Minh?");
+    expect(out.result?.data).toMatchObject({ ok: true, unclear: [expect.stringContaining("“Minh”")] });
+    expect(scores(t).map((s) => [s.studentId, s.value])).toEqual([[an, 80]]);
+    const twice = await enter(t, { kind: "shadowing", scores: "Hiền 90, Hiền 70, An 85, An 85" });
+    expect(twice.result?.messageVi).toContain("Phạm Minh Hiền có hai điểm");
+    expect(scores(t).map((s) => [s.studentId, s.value])).toEqual([[an, 85]]);
+    expect((await enter(t, { kind: "shadowing", scores: "Minh 95" })).result?.data).toMatchObject({ ok: false, need: "chỉ những chỗ chưa rõ" });
     expect(openAsks(t)).toBe(0);
-    expect(scores(t)).toEqual([]);
+  });
+
+  it("among colleagues one gives the list and another settles it; a number none of them wrote is asked for", async () => {
+    const { t } = await start();
+    const by = teachersGroup(t);
+    await t.say(TG, GV, "Shadowing: Hiền 93, An 82, Thanh Lam 71");
+    const first = await enter(t, { kind: "shadowing", scores: "Hiền 93, An 82, Thanh Lam 71" }, by(GV));
+    expect(first.result?.messageVi).toMatch(/Phạm Minh Hiền 93, Lê An 82.*“Thanh Lam”/su);
+    await t.say(TG, BQL, "bạn Lam học lớp khác từ tháng trước");
+    expect((await enter(t, { kind: "shadowing", scores: "Hiền 93, An 82" }, by(BQL))).result?.messageVi).toContain("Phạm Minh Hiền 93, Lê An 82");
+    expect((await enter(t, { kind: "shadowing", scores: "An 99" }, by(BQL))).result?.data).toMatchObject({ ok: false, need: "điểm của các bạn đó" });
+  });
+
+  it("numbers that stand only in the picture he was shown are taken as he read them", async () => {
+    const { t } = await start();
+    const by = teachersGroup(t);
+    const words = "điểm Workbook của lớp trong ảnh này";
+    await t.say(TG, GV, words);
+    const args = { classId: CLASS, kind: "workbook", scores: "Hiền 8,5; An 7" };
+    expect((await enter(t, args, by(GV))).result?.data).toMatchObject({ ok: false });
+    const out = await t.bot.services.commands.run({ action: "scores.enter", args, requester: by(GV), attachments: [photo(1)], words, reason: "test" });
+    expect(out.messageVi).toContain("Phạm Minh Hiền 8.5, Lê An 7");
+  });
+
+  it("takes the week they name, in their words or by its days; not named, the one that has such homework", async () => {
+    const { t } = await start("auto", vnDate(2026, 12, 28, 9, 0));
+    new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: "2026-W53", kind: "shadowing", title: "Shadowing buổi 13", dueAt: vnDate(2027, 1, 1, 23, 59) });
+    for (const week of ["tuần rồi", "Shadowing tuần 21-27/12: An 9/12 câu"]) expect((await enter(t, { kind: "shadowing", scores: "An 80", week })).messageVi, week).toContain("(tuần 21/12–27/12)");
+    expect((await enter(t, { kind: "shadowing", scores: "An 80" })).messageVi).toMatch(/\(tuần 28\/12–0?3\/0?1\)/u);
   });
 
   it("records them at once and says the full names back", async () => {

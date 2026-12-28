@@ -101,11 +101,50 @@ export function readDate(text: string, today: string, o: { end?: boolean; past?:
   return undefined;
 }
 
-/** The Monday of the week a person names: “tuần trước”, “tuần này”, “tuần sau”, or a day of it (“7/12”); undefined when it is none of these. */
+/** "21-27/12", "28/12 - 3/1/2027", "từ 21/12 đến 27/12": the month and the year of the first day may stand only at the second. */
+const DAYS_OF_WEEK = /(?<![\p{L}\d/.-])(\d{1,2})(?:\s*[/.]\s*(\d{1,2})(?:\s*[/.]\s*(\d{4}))?)?\s*(?:[-–—]|den|to)\s*\d{1,2}\s*[/.]\s*(\d{1,2})(?!\d)(?:\s*[/.]\s*(\d{4}))?/u;
+function firstDayOf(span: RegExpExecArray): string {
+  const [, day = "", month = span[4] ?? "", own, last = "", year] = span;
+  const its = own ?? (year === undefined ? undefined : String(Number(year) - (Number(month) > Number(last) ? 1 : 0)));
+  return [day, month, ...(its === undefined ? [] : [its])].join("/");
+}
+
+/**
+ * The Monday of the week a person names, also inside a sentence: “tuần trước”, “tuần rồi”, “tuần này”, “tuần sau”, its days (“21-27/12”) or one
+ * of them (“7/12”); undefined when it is none of these. A day without a year is the nearest one: on 4/1, “28/12” is last week's.
+ */
 export function readWeek(text: string, today: string): string | undefined {
-  if (/^(?:tuan (?:vua )?(?:truoc|roi|qua)|last week)$/u.test(foldVi(text).trim())) return addDays(mondayOf(today), -7);
-  const day = readDate(text, today, { past: 400 });
-  return day === undefined ? undefined : mondayOf(day);
+  const t = foldVi(text).replace(/\s+/gu, " ").trim();
+  if (/\btuan (?:(?:vua )?(?:truoc|roi|qua) nua|kia)\b/u.test(t)) return addDays(mondayOf(today), -14);
+  if (/\btuan (?:vua )?(?:truoc|roi|qua)\b|\blast week\b|^last$/u.test(t)) return addDays(mondayOf(today), -7);
+  if (/\btuan moi\b|^this$/u.test(t)) return mondayOf(today);
+  const span = DAYS_OF_WEEK.exec(t);
+  const said = span === null ? text : firstDayOf(span);
+  const day = readDate(said, today, { past: 400 });
+  if (day === undefined) return undefined;
+  const far = !/\d{4}/u.test(said) && day > addDays(today, 180);
+  const near = far ? (real(Number(day.slice(0, 4)) - 1, Number(day.slice(5, 7)), Number(day.slice(8, 10))) ?? day) : day;
+  // Some count a week from Sunday to Sunday: it is the one its middle is in.
+  return mondayOf(span === null ? near : addDays(near, 3));
+}
+
+/** "tuần rồi", "tuần 21-27/12": where a sentence names a week. */
+const NAMED_WEEK = /(?<!\p{L})tuần\s+(?:này|trước(?:\s+nữa)?|rồi|qua|vừa\s+(?:rồi|qua|trước)|sau|mới|(?:từ\s+)?\d{1,2}(?:\s*[/.]\s*\d{1,2}(?:\s*[/.]\s*\d{2,4})?)?(?:\s*(?:-|–|—|đến)\s*\d{1,2}\s*[/.]\s*\d{1,2}(?:\s*[/.]\s*\d{2,4})?)?)/iu;
+
+/** The days of a week without the word: "21-27/12". Fewer days ("8-9/10") are no week. */
+function daysIn(text: string): string | undefined {
+  const span = DAYS_OF_WEEK.exec(foldVi(text));
+  if (span === null) return undefined;
+  const [, day, month, , last] = span;
+  const end = /(\d{1,2})\s*[/.]\s*\d{1,2}(?:\s*[/.]\s*\d{4})?$/u.exec(span[0])?.[1];
+  const apart = (Date.UTC(2025, Number(last) - 1, Number(end)) - Date.UTC(2025, Number(month ?? last) - 1, Number(day))) / 86_400_000;
+  return [apart, apart + 365].some((n) => n >= 4 && n <= 7) ? span[0] : undefined;
+}
+
+/** The Monday of the week a sentence names, by the word "tuần" or by its days ("21-27/12"); its other figures ("Hà 9/12") are never taken for a day. */
+export function weekIn(text: string, today: string): string | undefined {
+  const named = NAMED_WEEK.exec(text.normalize("NFC"))?.[0] ?? daysIn(text);
+  return named === undefined ? undefined : readWeek(named, today);
 }
 
 /** Folded text with its spoken times written as digits: "8 rưỡi" → "8h30", "8h kém 15" → "7h45", "8 giờ" → "8h". */

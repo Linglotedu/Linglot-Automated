@@ -31,7 +31,7 @@ export function want(ctx: Ctx, s: { id: string; studentId: string; classId: stri
 
 /** What whoever asked for it hears. */
 export function markingNow(work: readonly Submission[], name: string): Bi {
-  const late: Bi = work.every((s) => s.closed)
+  const late: Bi = work.every((s) => !s.counts)
     ? { vi: " Bài này nộp sau khi chốt tuần nên bảng thống kê vẫn tính là chưa làm; muốn tính thì {{you}} bảo {{me}} nhé.", en: " It came after the week closed, so the table still counts it as not done; tell me if it should count." }
     : { vi: "", en: "" };
   return { vi: `Dạ, {{me}} đọc và chấm bài của ${name} ngay ạ, vài phút nữa xong {{me}} gửi vào nhóm giáo viên.${late.vi}`, en: `I am reading and marking ${name}'s work now; it comes to the teachers' group in a few minutes.${late.en}` };

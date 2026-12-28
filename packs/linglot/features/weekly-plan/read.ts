@@ -7,7 +7,7 @@ import { inFewLines, parsePlanTab, statsHeaderProblems, type PlanWeek } from "..
 import { calmNow, tellTeachers } from "../../src/teachers.js";
 import { calledOff, copyNextWeek, copyWindow, render } from "./copy.js";
 import { atTime, copyKey, FEATURE_ID, ledgerOf, modeOf, PLAN_TAB, settingsOf, thisMonday, type Ctx } from "./engine.js";
-import { dropOldWeeks, follow, followed, hashOf, stillOpen } from "./follow.js";
+import { dropOldWeeks, follow, followed, hashOf, readAgain, stillOpen } from "./follow.js";
 import { comparePosts, postedSince, postsToCompare, readPictures } from "./posted.js";
 
 /** The statistics tab goes by one of these names. */
@@ -133,6 +133,8 @@ async function readClass(ctx: Ctx, cls: ClassRecord, s: Seen): Promise<void> {
   const coming = weeks.filter((w) => w.monday >= thisMonday(now));
   const posts = postsToCompare(ctx, cls.id, thisMonday(now), new Date(s.at));
   for (const w of coming) await follow(ctx, cls, w, weeks, posts.has(w.monday));
+  const lastWeek = weeks.find((w) => w.monday === addDays(thisMonday(now), -7));
+  if (lastWeek !== undefined) await readAgain(ctx, cls, lastWeek, weeks);
   // What the file has answered meanwhile is not asked any more. (Of the statistics tab only when it was read.)
   const open = new Set([...wrong.map((p) => p.key), ...comparePosts(ctx, cls, posts)]);
   const days = coming.flatMap((w) => followed(ctx, cls.id, w.monday) ?? []);

@@ -18,8 +18,10 @@ export type Submission = {
   isoWeek: string;
   /** The same week, under the name older readers use. */
   forWeek: string;
-  /** Received after its week closed: it is kept, and counts as not done. */
+  /** Received after its week closed: it is kept, and not marked any more unless somebody says so. */
   closed: boolean;
+  /** It counts as handed in: it came before the week closed, or the class counts what comes later too. */
+  counts: boolean;
   assignmentId?: string;
   mediaIds: string[];
   receivedAt: Date;
@@ -36,8 +38,8 @@ const TOLD = "mark:";
 /** Handed in by a teacher's word only (in a chat, in the class's file): nothing of it reached him, and nobody said when. */
 export const isToldOnly = (s: Pick<Submission, "sourceMsgId">): boolean => s.sourceMsgId.startsWith(TOLD);
 
-/** The times that close a week (Vietnam time): homework is late after `saturdayDeadline`, and counts as not done from Sunday `weekClosesAt`. */
-export type WeekTimes = { saturdayDeadline: string; weekClosesAt: string };
+/** The times that close a week (Vietnam time): homework is late after `saturdayDeadline`, and counts as not done from Sunday `weekClosesAt`, or with `lateCounts` as handed in without a mark. */
+export type WeekTimes = { saturdayDeadline: string; weekClosesAt: string; lateCounts?: boolean };
 
 /** Feature architecture §2.2 and §4.5: hạn tối thứ 7 23:59; the week closes Sunday 20:00 (BS-1). */
 export const DEFAULT_WEEK_TIMES: WeekTimes = { saturdayDeadline: "23:59", weekClosesAt: "20:00" };
@@ -91,7 +93,7 @@ type SubmissionRow = {
   on_time_by: string | null;
 };
 
-function toSubmission(r: SubmissionRow, closed: boolean): Submission {
+function toSubmission(r: SubmissionRow, closed: boolean, lateCounts: boolean): Submission {
   const s: Submission = {
     id: r.id,
     studentId: r.student_id,
@@ -99,6 +101,7 @@ function toSubmission(r: SubmissionRow, closed: boolean): Submission {
     isoWeek: r.for_week,
     forWeek: r.for_week,
     closed,
+    counts: !closed || lateCounts,
     mediaIds: JSON.parse(r.media_json) as string[],
     receivedAt: new Date(r.received_at),
     sourceMsgId: r.source_msg_id,
@@ -134,7 +137,7 @@ export class SubmissionStore {
   private readonly clock: Pick<Clock, "now">;
   private readonly emit: LinglotEmit;
   private readonly times: (classId: string) => WeekTimes;
-  private readonly read = (r: SubmissionRow): Submission => toSubmission(r, this.isClosed(r));
+  private readonly read = (r: SubmissionRow): Submission => toSubmission(r, this.isClosed(r), this.times(r.class_id).lateCounts === true);
 
   constructor(o: { db: Db; clock: Pick<Clock, "now">; emit: LinglotEmit; times?: (classId: string) => WeekTimes }) {
     this.db = o.db;
@@ -403,7 +406,7 @@ type MissingStores = Pick<LinglotServices, "weeks" | "students" | "submissions" 
  * Per active student of the class, the week's work that nothing was received for by `at`: no submission that counts, no
  * score. Only work due up to the day of `at`, so Saturday's is not missing on a Friday, and a lesson's notes not before that lesson is
  * over; `upcoming` takes the whole week.
- * Work that came after the week closed stays missing. Students with nothing missing and nothing claimed are left out, and so is what was
+ * Work that came after the week closed stays missing, unless the class counts it (`counts`). Students with nothing missing and nothing claimed are left out, and so is what was
  * due before a student joined the class. For a week he did not see whole (`sawWeek`), "missing" is only what he has not received.
  *
  * "Em nộp rồi", once written down (`homework.claim` decides which words are), moves the work to `claimed`; work on a site only until that
@@ -434,7 +437,7 @@ export function missingFor(p: MissingStores, classId: string, week: string, at: 
       if (o.upcoming !== true && (vnDay(item.dueAt) > today || (lessonToCome && a.kind === "notebook" && vnDay(a.dueAt) === today))) continue;
       if (vnDay(item.dueAt) < (joined.get(st.id) ?? "")) continue;
       const mine = all.filter((s) => s.studentId === st.id && s.assignmentId === a.id);
-      if (mine.some((s) => !s.closed)) continue;
+      if (mine.some((s) => s.counts)) continue;
       // The mark Vinh gave work that came too late does not make it done; a person's mark does.
       const scored = scores.some(
         (s) =>

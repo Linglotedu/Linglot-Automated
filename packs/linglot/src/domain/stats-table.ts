@@ -259,7 +259,7 @@ export function buildTable(
   const joined = new Map(p.students.joinedSince(classId, new Date(0)).map((s) => [s.id, vnDay(s.joinedAt)]));
   const missing = new Map(missingFor(p, classId, week, now, { upcoming: o.final }).map((m) => [m.studentId, [...m.items, ...m.claimed]]));
   const claims = p.claims.forWeek(classId, week);
-  const subs = p.submissions.forWeek(classId, week);
+  const subs = p.submissions.forWeek(classId, week, { closed: true }).filter((s) => s.counts);
   const kindOf = new Map(set.map((a) => [a.id, a.kind]));
   const notes: Bi[] = [];
 
@@ -267,7 +267,7 @@ export function buildTable(
     const since = joined.get(st.id);
     const asked = set.filter((a) => a.kind === kind && (since === undefined || vnDay(a.dueAt) >= since));
     const lost = (missing.get(st.id) ?? []).filter((i) => asked.some((a) => a.id === i.assignment.id));
-    // Work that came after the week closed has no mark in this table, unless a person gave one.
+    // Work that came after the week closed has no mark in this table, unless a person gave one or the class counts it.
     const counted = scores.filter((s) => s.studentId === st.id && s.kind === kind && !(BY_BOT.has(s.source) && lost.some((i) => i.assignment.id === s.assignmentId)));
     // A page Vinh marked counts for families only once a teacher passed it on to the child.
     const unseen = o.staffOnly === true ? [] : counted.filter((s) => s.source === "bot" && s.returnedAt === undefined);
@@ -303,7 +303,8 @@ export function buildTable(
     if (guessed) return { state: "waiting", text: "", owner: "teacher" };
     if (asked.length === 0) return { state: "none", text: "" };
     if (came.length > 0) {
-      if (isBook(kind)) return { state: "done", text: "Đã nộp" };
+      // What came after the week closed is handed in, and nobody marks it any more: no result is waited for.
+      if (isBook(kind) || came.every((s) => s.closed)) return { state: "done", text: kind === "k12" ? K12_DONE : "Đã nộp" };
       if (kind === "workbook" || kind === "summary") return { state: "handed", text: "Đã nộp", owner: known ? "teacher" : sourceOf(kind) };
       // A picture of K12 shows that the work was done, if not always a mark. Of other pictures nobody could read the site's own list says what it was.
       if (kind === "k12" && !listed) return { state: "done", text: K12_DONE };

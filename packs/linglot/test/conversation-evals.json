@@ -631,6 +631,29 @@
    "note": "tagged: untagged in a family group only a sure read-only tool runs; the read-back goes by direct message"
   },
   {
+   "section": "3",
+   "who": "gv",
+   "where": "dm",
+   "tagged": false,
+   "text": "cho cô xin bảng thống kê B2.2 tuần 21-27/12 bằng file word",
+   "expect": "stats.file",
+   "args": {
+    "classId": "B2.2",
+    "week": "tuần 21-27/12"
+   }
+  },
+  {
+   "section": "6",
+   "who": "bql",
+   "where": "cg",
+   "tagged": true,
+   "text": "Lập lại bảng thống kê lớp B2.2 giúp cô",
+   "expect": "stats.file",
+   "args": {
+    "classId": "B2.2"
+   }
+  },
+  {
    "section": "6",
    "who": "bql",
    "where": "cg",

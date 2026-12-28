@@ -1,4 +1,5 @@
 import { createCanvas } from "@napi-rs/canvas";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { ChannelSendError, lintAdditive, lintFeatureTables, type AiInput } from "@linglot/core";
@@ -783,14 +784,17 @@ describe("a piece a colleague shows him in a chat", () => {
     mkdirSync(lib.folderOf(id), { recursive: true });
     writeFileSync(lib.sheetPath(id, 0), await bookPage(430));
     const read = (said: Record<string, Record<string, string>>) => Object.entries(said).map(([exercise, items]) => ({ exercise, items: Object.entries(items).map(([item, answer], i) => ({ item, answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }));
+    const photos = [await pagePhoto(431), await pagePhoto(432)];
+    const first = createHash("sha256").update(photos[0] as Buffer).digest("hex");
     // Exercise 3 goes on on the second photo: its question 2 is on both, and the two gaps of question 5 were first taken for one.
     const top = { 1: { 1: "sung", 2: "maked" }, 3: { 1: "bought", 2: "" } };
     t.ai.reply((i) => (i.system ?? "").includes("Which book pages"), { matches: [{ book: 3, work: [1] }, { book: 3, work: [2] }] })
       .reply(isSolve, () => { throw new Error("the book has every answer"); })
       .reply(isHereRead, { pages: [{ image: 1, printed: null, exercises: read(top) }, { image: 2, printed: 38, exercises: read({ 3: { 2: "taken", 5: "has never asked, gives" } }) }] })
-      .reply(isRead, () => ({ exercises: read(countOf(m, isRead) === 1 ? top : { 3: { 2: "taken", "5a": "has never asked", "5b": "gives" } }) }))
+      // Both photos are read at the same time: which one is asked about is seen by its file.
+      .reply(isRead, (i: AiInput) => ({ exercises: read(i.images?.some((p) => p.includes(first)) === true ? top : { 3: { 2: "taken", "5a": "has never asked", "5b": "gives" } }) }))
       .reply(hears(/cham bai nay/), calls("grading.here", { classId: CLASS }));
-    for (const [i, name] of ["wb-38a", "wb-38b"].entries()) t.channel.addMedia(name, await pagePhoto(431 + i), "image/jpeg");
+    for (const [i, name] of ["wb-38a", "wb-38b"].entries()) t.channel.addMedia(name, photos[i] as Buffer, "image/jpeg");
     await t.say(STAFF_GROUP, GV, "Vinh chấm bài này nhé", { attachments: [photo("wb-38a"), photo("wb-38b")] });
     await t.flush();
     expect(countOf(m, isRead)).toBe(2);

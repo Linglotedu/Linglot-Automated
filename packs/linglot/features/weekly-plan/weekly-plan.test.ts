@@ -99,6 +99,24 @@ describe("weekly-plan: the file is followed", () => {
     expect(said()).toEqual(["Thầy cô ơi, em xem file lớp B1.9: Thứ 5 (24/12) đang để trống, trước đó ghi “Nạp BT wb”, hôm đó bỏ hết ạ?"]);
   });
 
+  it("a week that is over keeps its plan, but not what a rule of his took it for wrongly: its hand-ins go to the right homework", async () => {
+    await start({ plan: [...w51, ...block("KẾ HOẠCH TUẦN 12 LỚP B1.9 (21/12 - 27/12)", { ...USUAL, 2: "Nộp vở chép của tuần trước" })], people: false });
+    await until(21, 9, 2);
+    expect(homework()).toContain("Vở chép 12-21T23:59");
+    // As the version before read it.
+    const { db } = t.bot.services;
+    const row = db.prepare("SELECT days_json AS d FROM f_weekly_plan_file WHERE class_id = ? AND monday = '2026-12-21'").get(CLASS) as { d: string };
+    db.prepare("UPDATE f_weekly_plan_file SET days_json = ? WHERE class_id = ? AND monday = '2026-12-21'").run(row.d.replace('"kind":"notebook","title":"Vở chép"', '"kind":"writing_fix","title":"Vở chữa bài viết"'), CLASS);
+    db.prepare("UPDATE p_linglot_assignments SET kind = 'writing_fix', title = 'Vở chữa bài viết' WHERE class_id = ? AND kind = 'notebook'").run(CLASS);
+    await passTo(t, vnDate(2026, 12, 28, 9, 2));
+    expect(homework()).toContain("Vở chép 12-21T23:59");
+    expect(homework().join()).not.toContain("Vở chữa bài viết");
+    // What somebody writes over the old cells changes nothing any more.
+    edit("Thứ 2", "Nộp TAK12");
+    await until(28, 9, 25);
+    expect(homework()).toContain("Vở chép 12-21T23:59");
+  });
+
   it("asks once about a lesson that is gone or moved by hours, and not while the teacher is still typing", async () => {
     await start();
     await until(21, 9, 2);

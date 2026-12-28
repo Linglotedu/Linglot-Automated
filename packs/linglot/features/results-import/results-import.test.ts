@@ -463,6 +463,40 @@ describe("results-import: files and pictures", () => {
     expect((await drop(OWNER, "web")).result?.data).toMatchObject({ ok: false });
   });
 
+  it("a list a teacher shows in another chat is read the same way, with who has not handed in; what is written out beside a picture counts before it", async () => {
+    const { t, ids } = await start({ at: vnDate(2026, 12, 28, 19, 0) });
+    t.bot.services.modes.set("scores-capture", "auto", { kind: "admin-page" }, "test");
+    const [khoi, an, han] = NAMES.map((n) => ids[n]);
+    let shown: object = {
+      source: "web",
+      rows: [{ name: "Phạm Minh Khôi", shadowing: 92 }, { name: "Nguyễn Bảo An", shadowing: 81 }, { name: "Trần Gia Hân", shadowing: 70 }, { name: "Lê Văn Minh", notDone: true }, { name: "Trần Minh", notDone: true }, { name: "khách thử", notDone: true }],
+    };
+    t.ai.reply(seesPicture, () => shown);
+    // The conversation hands on what it read itself; nobody wrote these numbers.
+    const show = (scores: string, words: string) =>
+      t.bot.services.commands.run({ action: "scores.enter", args: { classId: CLASS, kind: "shadowing", scores }, requester: { kind: "person", zaloId: GV, threadId: "g-gv-b1-9" }, attachments: [photo(t)], words, reason: "test" });
+    const marks = (): unknown[] => scoresOf(t).map((s) => [s.studentId, s.value, s.source]).sort();
+    const out = await show("Khôi 92, An 81", "bảng điểm web của lớp đây em");
+    expect(out.messageVi).toContain(`${CLASS}, web LINGLOT, tuần 21/12–27/12: ghi 3 bạn. Chưa nộp: Lê Văn Minh, Trần Minh. Tên không có trong danh sách lớp: khách thử.`);
+    expect(marks()).toEqual([[khoi, 92, "import"], [an, 81, "import"], [han, 70, "import"]].sort());
+    expect(imports(t).of(CLASS, WEEK, "web")).toMatchObject({ rows: 5, complete: true });
+
+    const looks = t.ai.calls.length;
+    expect((await show("Khôi 95, An 90", "chấm lại rồi: Khôi 95, An 90")).messageVi).toContain("Phạm Minh Khôi 95, Nguyễn Bảo An 90");
+    expect(t.ai.calls).toHaveLength(looks);
+    // A picture that is no list of the site: the numbers he read in it are taken.
+    shown = { otherPicture: true, rows: [] };
+    expect((await show("Hân 80", "điểm của Hân trong ảnh này em")).messageVi).toContain("Trần Gia Hân 80");
+  });
+
+  it("where a class counts late work, a line handed in after Sunday 20:00 is recorded like the others", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 28, 6, 0) });
+    t.bot.services.settings.setOverride("weekly-stats", "lateCounts", true, "test", "test", CLASS);
+    await send(t, OWNER, `K12 ${CLASS}\n${PASTE}`);
+    expect(reports(t)[0]).not.toContain("Bỏ");
+    expect(scoresOf(t)).toHaveLength(4);
+  });
+
   it("asks for every field of a page: one that may be left out gets lost (a child's exercises done, the class code)", () => {
     type Form = { required: string[]; properties: Record<string, { items?: Form }> };
     const form = z.toJSONSchema(pageSchema, { io: "output" }) as unknown as Form;

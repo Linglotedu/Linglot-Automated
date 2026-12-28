@@ -256,7 +256,7 @@ describe("weekly-stats: a complete table", () => {
 
   it("the table as a Word file, of every class that has one", async () => {
     const { t } = await start();
-    const out = await t.bot.services.commands.run({ action: "stats.status", args: { word: true }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" });
+    const out = await t.bot.services.commands.run({ action: "stats.file", args: {}, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" });
     expect(out.result?.images).toBeUndefined();
     const [file] = out.result?.files ?? [];
     expect(basename(file ?? "")).toBe("Thong-ke-bai-tap-cac-lop-tuan-21-12-den-27-12.docx");
@@ -269,15 +269,18 @@ describe("weekly-stats: a complete table", () => {
     const { t, fake } = await start();
     const sheet = fake.sheets[SHEET] as Record<string, string[][]>;
     sheet["THỐNG KÊ BÀI TẬP"] = [["Họ Tên", "Tuần 16 (21/12 - 27/12)", ""], ["", "Workbook", "K12"], ["Lê An", "9", "Tốt, thiếu 1 bài"]];
-    const ask = async (args: object): Promise<string[]> => {
-      const out = await t.bot.services.commands.run({ action: "stats.status", args, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" });
+    const ask = async (week: string) => {
+      const out = await t.bot.services.commands.run({ action: "stats.file", args: { classId: CLASS, week }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" });
       expect(out.status).toBe("done");
-      // The Word file goes with the picture.
-      expect(out.result?.files?.length).toBe(out.result?.images?.length);
-      return out.result?.images ?? [];
+      return out.result;
     };
-    expect(await ask({ classId: CLASS })).toEqual([]);
-    const [picture] = await ask({ classId: CLASS, picture: true });
+    // The week in their own words, or their whole message; of one without homework there is nothing to show.
+    for (const said of ["tuần rồi", "tuần 21-27/12", "cho cô xem bảng của tuần 21/12 - 27/12", "lập giúp cô bảng thống kê lớp B2. 2"]) expect((await ask(said))?.messageVi, said).toContain("tuần 21/12 - 27/12");
+    expect(await ask("thống kê tuần này nhé")).toMatchObject({ data: { ok: false }, messageVi: expect.stringContaining("tuần 28/12 - 03/01") as string });
+    const shown = await ask("tuần rồi");
+    // The Word file goes with the picture.
+    expect([shown?.images?.length, shown?.files?.map((f) => basename(f))]).toEqual([1, ["Thong-ke-bai-tap-B2.2-tuan-21-12-den-27-12.docx"]]);
+    const [picture] = shown?.images ?? [];
     const img = await loadImage(picture as string);
     const g = createCanvas(img.width, img.height).getContext("2d");
     g.drawImage(img, 0, 0);
@@ -576,6 +579,19 @@ describe("weekly-stats: the week closes on Sunday at 20:00, and marks enter the 
     expect(new SubmissionStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).forWeek(CLASS, WEEK).filter((s) => s.sourceMsgId.startsWith("mark:")).map((s) => s.studentId)).toEqual([minh]);
   }, 240_000);
 
+  it("work sent after the week closed: the answer names whose it is, and where the class counts it the table does too", async () => {
+    const { t, ha } = await start();
+    const s = t.bot.services;
+    const assignmentId = (s.db.prepare("SELECT id FROM p_linglot_assignments WHERE class_id = ? AND kind = 'notebook'").get(CLASS) as { id: string }).id;
+    new SubmissionStore({ db: s.db, clock: t.clock, emit: () => {} }).record({ studentId: ha, classId: CLASS, isoWeek: WEEK, assignmentId, mediaIds: ["m9"], receivedAt: vnDate(2026, 12, 27, 20, 5), sourceMsgId: "late", classifiedBy: "rule", confidence: 0.9 });
+    const ask = async () => (await s.commands.run({ action: "stats.file", args: { classId: CLASS }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" })).result?.messageVi ?? "";
+    expect(await ask()).toContain("bài gửi sau giờ chốt tuần nên bảng tính là chưa làm: Trần Thu Hà (Vở ghi)");
+    s.settings.setOverride("weekly-stats", "lateCounts", true, "test", "test", CLASS);
+    expect(await ask()).not.toContain("giờ chốt tuần");
+    await until(t, 28, 9, 2);
+    expect(table(t)[1]).toEqual(["Trần Thu Hà", "8", "Rất tốt", "Đã nộp"]);
+  }, 120_000);
+
   it("asked in the chat he writes now and says how the week stands; nothing where he does not take in the homework", async () => {
     const { t, fake, minh } = await start({ at: vnDate(2026, 12, 27, 19, 50), marked: false, mode: "shadow" });
     new SubmissionStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).record({ studentId: minh, classId: CLASS, isoWeek: WEEK, mediaIds: ["m2"], receivedAt: vnDate(2026, 12, 26, 9, 0), sourceMsgId: "loose", classifiedBy: "rule", confidence: 0.4 });
@@ -585,9 +601,15 @@ describe("weekly-stats: the week closes on Sunday at 20:00, and marks enter the 
     expect((await ask({}, GV)).status).toBe("denied");
     expect((await ask({ classId: "B1.7" }, GV)).status).toBe("denied");
     expect(fake.sheets[SHEET]).toEqual(untouched);
-    expect((await ask()).result?.data).toMatchObject({ ok: true, tab: OWN, week: "21/12 - 27/12", students: 3, work: [{ name: "Workbook", marked: 2, handedIn: 1, empty: 0 }, { name: "TAK12", marked: 3 }, { name: "Vở ghi", handedIn: 2, empty: 1 }], link: expect.stringMatching(/#gid=\d+$/u) as string, notSorted: ["Đỗ Đức Minh (26/12)"] });
+    const own = (await ask()).result;
+    expect(own?.data).toMatchObject({ ok: true, week: "21/12 - 27/12", link: expect.stringMatching(/#gid=\d+$/u) as string });
+    expect(own?.messageVi).toContain("chờ chấm bài Workbook của Đỗ Đức Minh");
+    expect(own?.messageVi).toContain("chưa rõ là bài nào: Đỗ Đức Minh (26/12)");
+    expect(own?.messageVi).toContain(`ghi luôn vào tab ${OWN} trong file của lớp`);
     expect(fake.sheets[SHEET]?.[OWN]?.[2]).toEqual(["Lê An", "9.5", "Rất tốt", "Đã nộp"]);
-    expect((await ask({})).result?.data).toMatchObject({ classes: [{ classId: CLASS, ok: true }] }); // no class named: every class
+    // No class named: every class, a page each in one Word file.
+    const all = (await ask({})).result;
+    expect([all?.images, all?.files?.length, all?.messageVi?.includes(`của lớp ${CLASS} trong tệp Word này`)]).toEqual([undefined, 1, true]);
     t.bot.services.modes.set("submissions", "shadow", { kind: "scheduler" }, "test");
     const before = structuredClone(fake.sheets[SHEET]);
     (fake.sheets[SHEET]?.[OWN]?.[2] as string[])[1] = "";
