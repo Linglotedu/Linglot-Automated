@@ -13,7 +13,7 @@ import { drawGrading, FEATURE_ID, photosGone, waitingOf, VIEWERS, type Ctx } fro
 import { mineAnswer } from "./family.js";
 import { markedData, rememberPages, sendMarked } from "./flow.js";
 import { accuracyLines } from "./accuracy.js";
-import { hereAction, sendMarkedAction } from "./here.js";
+import { hereAction, markAgainHere, MARKING, sendMarkedAction } from "./here.js";
 import { waitsUntil } from "./questions.js";
 import { BEGUN } from "./unmarked.js";
 import { nameOf, weekWords } from "./work.js";
@@ -110,9 +110,11 @@ function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "r
     noConfirm: true,
     bookkeeping: true,
     // A new score comes of it: “chấm lại xong chưa em” is no order.
-    ...(kind === "regrade" ? { onlyWhenTold: true } : {}),
+    ...(kind === "regrade" ? { onlyWhenTold: true, waitLine: MARKING } : {}),
     idempotencyKey: (a) => a.nonce,
     async run(actx, a: StudentArgs & { why?: HoldWhy }): Promise<ActionResult> {
+      const here = kind === "regrade" ? await markAgainHere(actx, a) : undefined;
+      if (here !== undefined) return here;
       const said = await oneRequest(needCtx(actx), whoOf(actx.requester), kind, a, actx.mode);
       if (said?.again === undefined) return quiet(said);
       return { ...quiet(said), anew: said.again, data: BEGUN };

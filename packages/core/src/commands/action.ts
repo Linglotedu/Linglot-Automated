@@ -29,8 +29,13 @@ export type ActionCtx = {
   approvedBy?: string;
   /** The owning feature's context (its db, settings, templates and pack services). Set by the plugin host when it registers the action. */
   feature?: FeatureCtx;
-  /** The photos and PDF files the person's message is about (its own, the quoted ones, or their last ones); only in a conversation with staff. */
+  /**
+   * The photos and PDF files the person's message is about (its own, the quoted ones, or their last ones); only in a conversation with staff.
+   * In a reply to a picture of his: only what they sent since.
+   */
   attachments?: AttachmentRef[];
+  /** The sending of his own the message replies to (its id in the outbox); only in a conversation with staff. */
+  repliesTo?: string;
   /** What the person wrote, word for word; only in a conversation with staff. */
   words?: string;
 };

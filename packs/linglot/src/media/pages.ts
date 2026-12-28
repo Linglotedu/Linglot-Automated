@@ -480,6 +480,28 @@ export async function zoom(page: Pick<Page, "path">, part: { x: number; y: numbe
 }
 
 /**
+ * A picture for a model that is to say where something stands on it. On a wide one it now and then measures the height by the width, and every
+ * place comes out too high; on a square both are the same. So a picture wider than high gets white paper below it. `high`: how much of the
+ * square's height is the picture.
+ */
+export async function asSquare(path: string): Promise<{ path: string; high: number }> {
+  const lib = await loadCanvas();
+  const img = await lib.loadImage(await readFile(path));
+  if (img.height >= img.width) return { path, high: 1 };
+  const c = lib.createCanvas(img.width, img.width);
+  const g = c.getContext("2d");
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0);
+  const to = path.replace(/\.\w+$/u, "-square.jpg");
+  await writeFile(to, await c.encode("jpeg", 90));
+  return { path: to, high: img.height / img.width };
+}
+
+/** A place read on such a square, `[top, left, bottom, right]` or a corner `[y, x]` in thousandths, as the place on the picture itself. */
+export const offSquare = (at: readonly number[], high: number): number[] => at.map((v, i) => (i % 2 === 0 ? Math.min(1000, v / high) : v));
+
+/**
  * The page alone, cut out of a photo that also shows the table or the page beside it, and enlarged: the same handwriting is read much
  * better. `part`: where it lies (fractions of the photo); a little more is kept around it. The hash stays the sent picture's.
  */

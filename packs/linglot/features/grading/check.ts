@@ -16,9 +16,9 @@ export function around(items: readonly { box?: Box }[]): Box | undefined {
   const b = items.flatMap((i) => (i.box === undefined ? [] : [i.box]));
   if (b.length === 0) return undefined;
   const [x0, y0, x1, y1] = [Math.min(...b.map((r) => r.x)), Math.min(...b.map((r) => r.y)), Math.max(...b.map((r) => r.x + r.w)), Math.max(...b.map((r) => r.y + Math.min(r.h, 0.05)))];
-  // The sentence stands left and right of the answer, the instructions above.
+  // The sentence stands left and right of the answer, the instructions above; below goes on what was placed a line too high.
   const [x, y] = [Math.max(0, x0 - 0.22), Math.max(0, y0 - 0.07)];
-  return { x, y, w: Math.min(1, x1 + 0.22) - x, h: Math.min(1, y1 + 0.04) - y };
+  return { x, y, w: Math.min(1, x1 + 0.22) - x, h: Math.min(1, y1 + 0.07) - y };
 }
 
 /**

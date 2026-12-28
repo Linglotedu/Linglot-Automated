@@ -46,6 +46,11 @@ export class Archive {
     return result.changes > 0;
   }
 
+  /** The sending of his that has this number in Zalo (one with several pictures has several): its id in the outbox. Not what people type on the account. */
+  sendingOf(msgId: string): string | undefined {
+    return (this.db.prepare("SELECT outbox_id AS id FROM messages WHERE msg_id = ? AND direction = 'out'").get(msgId) as { id: string | null } | undefined)?.id ?? undefined;
+  }
+
   has(msgId: string): boolean {
     return this.db.prepare("SELECT 1 FROM messages WHERE msg_id = ?").get(msgId) !== undefined;
   }

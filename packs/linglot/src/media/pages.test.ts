@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { imageSize, isPage, pagesOf, pdfOpenOptions, photoFormat, pagesSelfTest, samePage, samplePdf, skewAngle, lieOf, turnPage, type Page, type PageError } from "./pages.js";
+import { asSquare, imageSize, isPage, offSquare, pagesOf, pdfOpenOptions, photoFormat, pagesSelfTest, samePage, samplePdf, skewAngle, lieOf, turnPage, type Page, type PageError } from "./pages.js";
 import * as canvasLib from "@napi-rs/canvas";
 
 let dir: string;
@@ -270,6 +270,32 @@ it("the Linglot pack's self-test covers the pages and the JPEG XL decoder, so `s
   await expect(pack.selfTest?.()).resolves.toBeUndefined();
   expect(pack.convertMedia).toBeDefined();
 }, 90_000);
+
+describe("asSquare", () => {
+  it("puts white paper below a picture that is wider than high, and says what a place there is on the picture; any other stays as it is", async () => {
+    const save = async (name: string, w: number, h: number): Promise<string> => {
+      const c = createCanvas(w, h);
+      const g = c.getContext("2d");
+      g.fillStyle = "#3060a0";
+      g.fillRect(0, 0, w, h);
+      await writeFile(join(dir, name), await c.encode("jpeg", 90));
+      return join(dir, name);
+    };
+    const { path, high } = await asSquare(await save("wide.jpg", 400, 100));
+    const img = await loadImage(path);
+    expect([img.width, img.height, high]).toEqual([400, 400, 0.25]);
+    const c = createCanvas(400, 400);
+    c.getContext("2d").drawImage(img, 0, 0);
+    const red = (y: number): number => c.getContext("2d").getImageData(200, y, 1, 1).data[0] ?? 0;
+    expect([red(90) < 80, red(110) > 240, red(390) > 240]).toEqual([true, true, true]);
+    // Half way down the picture; a corner; a place that reaches into the white.
+    expect(offSquare([100, 300, 125, 600], high)).toEqual([400, 300, 500, 600]);
+    expect(offSquare([250, 1000], high)).toEqual([1000, 1000]);
+    expect(offSquare([200, 0, 300, 500], high)).toEqual([800, 0, 1000, 500]);
+    const tall = await save("tall.jpg", 300, 400);
+    expect(await asSquare(tall)).toEqual({ path: tall, high: 1 });
+  });
+});
 
 describe("turnPage", () => {
   /** The corner a page's black square sits in. */

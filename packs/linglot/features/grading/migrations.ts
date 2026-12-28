@@ -254,4 +254,28 @@ ALTER TABLE f_grading_pages ADD COLUMN found_json TEXT;
 ALTER TABLE f_grading_queue ADD COLUMN wanted_at TEXT;
 `,
   },
+  {
+    owner: "grading",
+    id: "009_here",
+    sql: `
+-- What he marked, or showed as it was marked, in a chat: the photos and files it came in (refs_json), what was said of it, and the pictures
+-- with the red marks that went out (images_json). "Mark it again" goes back to the photos, "send it to the family" to the pictures.
+CREATE TABLE f_grading_here (
+  id          TEXT PRIMARY KEY,
+  by_id       TEXT NOT NULL,
+  thread_id   TEXT NOT NULL,
+  at          TEXT NOT NULL,
+  student     TEXT,
+  class_id    TEXT,
+  grading_id  TEXT,
+  refs_json   TEXT NOT NULL,
+  words       TEXT NOT NULL,
+  images_json TEXT NOT NULL,
+  family_json TEXT NOT NULL,
+  given_to    TEXT,
+  given_at    TEXT
+);
+CREATE INDEX f_grading_here_at ON f_grading_here (at);
+`,
+  },
 ];

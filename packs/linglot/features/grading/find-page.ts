@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Box } from "../../src/domain/scoring.js";
 import { pageParts } from "../../src/grading/page-parts.js";
 import { whichPage } from "../../src/grading/which-page.js";
-import { cutOut, isTyped, PAGE_CALL, textOn, type Page } from "../../src/media/pages.js";
+import { asSquare, cutOut, isTyped, offSquare, PAGE_CALL, textOn, type Page } from "../../src/media/pages.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
 import { facing, flattener } from "./flat.js";
 import { standing } from "./upright.js";
@@ -57,13 +57,15 @@ export async function findPages(ctx: Ctx, photo: Page, bookId: string, likely: r
   const among = async (pages: readonly number[]): Promise<FoundPage[]> => (await flat([...new Set(pages)].flatMap((n) => book.filter((b) => b.page === n)))).map(({ picture, at }) => ({ picture, page: at.page }));
   const known = await among([...likely, ...likely.map(facing), ...lately]);
   if (known.length > 0) return known;
-  const { page: sheet, got } = await standing(ctx, photo, (path) =>
-    ctx.ai.extract(
+  const { page: sheet, got } = await standing(ctx, photo, async (path) => {
+    const shown = await asSquare(path);
+    const said = await ctx.ai.extract(
       findSchema,
-      { images: [path], system: "Ảnh bài tập của học sinh trong sách bài tập / a photo of a student's homework in a workbook." },
+      { images: [shown.path], system: "Ảnh bài tập của học sinh trong sách bài tập / a photo of a student's homework in a workbook." },
       { tier: "vision", feature: FEATURE_ID, prompt: FIND_PROMPT, effort: "low", ...PAGE_CALL },
-    ),
-  );
+    );
+    return { ...said, pages: said.pages.map((p) => ({ ...p, box_2d: offSquare(p.box_2d ?? [], shown.high) })) };
+  });
   const told = got.pages.slice(0, isTyped(sheet) ? 1 : 2);
   if (told.length === 0) return [{ picture: sheet }];
   const parts = pageParts(sheet, told.map((s) => boxOf(s.box_2d)), isTyped(sheet) ? [] : await textOn(sheet));

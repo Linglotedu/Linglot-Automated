@@ -90,7 +90,7 @@ Teachers just answer in the "GV <class>" group, no codes. A heart or a reply tel
 - **Not that week's work**: say “Minh did not do this one, that is old work”. Vinh drops the mark and stops asking you to pass it on.
 - **New book**: send it to Tri, not to Vinh. Vinh can mark with it once Tri has prepared it.
 - **No key yet**: send a photo of the key page and confirm the list Vinh read. If there is no key, tell Vinh to solve it himself; he says which answers he is not sure of.
-- **Marking one piece right away**: send a photo or PDF (up to 10 pages) and ask Vinh. He returns it in the same chat and records no score.
+- **Marking one piece right away**: send a photo or PDF (up to 10 pages) and ask Vinh. He returns it in the same chat and records no score. For work written in an exercise book add the page numbers. To have it marked again, reply to the picture he returned: “mark it again”.
 
 **The Monday table.** If a cell is wrong, tell Vinh before 11:00, or tell him to hold the table. It needs no approval. When the marks are complete only after 11:00, Vinh posts it half an hour later, 22:00 at the latest.
 

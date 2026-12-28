@@ -27,12 +27,13 @@ const headingOf = (exercise: string): string => exercise.split(" ").slice(0, -1)
  * Answers handed in without the pages of the book (typed, or written on a sheet of paper), each exercise under the page and the label of the
  * key it answers. The answers themselves tell it: a page is found by those in words that are its key's, or are wrong and still have its telling
  * word ("will not carry" for "won't be able to carry"): who gets most of it wrong is marked too. The other exercises are looked for there and
- * on the pages beside it, and one with little right goes by its heading or by what stands beside it. `rest` fits nowhere, or in more than one
- * place.
+ * on the pages beside it, and one with little right goes by its heading or by what stands beside it. `named`: the pages somebody said the work
+ * is from, looked at first. `rest` fits nowhere, or in more than one place.
  */
-export function placeAnswers<K extends { page: number; items: readonly KeyItem[] }>(sheets: readonly (readonly ExtractedAnswer[])[], book: readonly K[]): { placed: { key: K; answers: ExtractedAnswer[] }[]; rest: ExtractedAnswer[] }[] {
+export function placeAnswers<K extends { page: number; items: readonly KeyItem[] }>(sheets: readonly (readonly ExtractedAnswer[])[], book: readonly K[], named: readonly number[] = []): { placed: { key: K; answers: ExtractedAnswer[] }[]; rest: ExtractedAnswer[] }[] {
+  // The second "1" on a sheet was named "1 phần 2" (`distinctExercises`): it is headed "1" all the same.
   const blocks = sheets.flatMap((answers, sheet) =>
-    [...new Set(answers.map((a) => a.exercise))].map((exercise): Block => ({ sheet, label: normalizeLabel(exercise), answers: answers.filter((a) => a.exercise === exercise) })),
+    [...new Set(answers.map((a) => a.exercise))].map((exercise): Block => ({ sheet, label: normalizeLabel(exercise).replace(/ phần \d+$/u, ""), answers: answers.filter((a) => a.exercise === exercise) })),
   );
   const places = book.flatMap((key) =>
     [...new Set(key.items.map((i) => i.exercise))].map((exercise): Place<K> => ({ key, exercise, items: new Map(key.items.filter((i) => i.exercise === exercise).map((i) => [normalizeLabel(i.item), i])) })),
@@ -64,7 +65,7 @@ export function placeAnswers<K extends { page: number; items: readonly KeyItem[]
     return right.reduce((n, a) => n + (inWords(a) ? ENOUGH : 1), 0) + 2 * close - wrong + (!headed(b, p) ? 0 : telling(b) ? 3 : 1);
   };
 
-  const near = new Set<number>();
+  const near = new Set<number>(named);
   for (;;) {
     const left = blocks.filter((b) => !at.has(b));
     const [next] = left

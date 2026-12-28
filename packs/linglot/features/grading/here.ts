@@ -6,21 +6,24 @@ import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { clearOld } from "../../src/conversation/chat-pages.js";
-import { distinctExercises, formatScore, normalizeLabel, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
+import { distinctExercises, exercisesBegun, formatScore, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { annotate, type Corners } from "../../src/grading/annotate.js";
+import { placeAnswers } from "../../src/grading/answers-alone.js";
 import { joinReadings } from "../../src/grading/one-page.js";
 import { alignKey, isPrinted, printedKeyOf } from "../../src/grading/printed-key.js";
 import { workSetIn } from "../../src/grading/work-set.js";
 import type { Grading } from "../../src/domain/gradings.js";
 import type { QuestionPage } from "../../src/domain/library.js";
+import { resolveName } from "../../src/matching.js";
 import { recognizeGroup } from "../../src/recognition.js";
-import { isPage, isTyped, PAGE_CALL, pagesOf, samePage, type Page } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, asRead, asTyped, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, markedAlready, modeOf, readClosely, readWhole, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
-import { mayAct, maySee, repliedTo } from "./corrections.js";
+import { asSquare, isPage, isTyped, PAGE_CALL, pagesOf, samePage, type Page } from "../../src/media/pages.js";
+import { answersOf, answersPageSchema, approvedKeys, asRead, asTyped, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, itemsPerPhoto, markedAlready, modeOf, onPicture, readClosely, readWhole, rowsOf, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
+import { mayAct, maySee, quietPlace, repliedTo } from "./corrections.js";
 import { handsIn, markedData, noteReturned, passedKey, takeBackUndelivered, toTeachers } from "./flow.js";
 import { judged, judgeNew } from "./judge.js";
 import { checkWrong } from "./check.js";
 import { facing, flattener, isFlat, pagesLately, type Flattener } from "./flat.js";
+import { keep, keptIn, keptOf, keptSince, noteGiven, type Kept } from "./kept.js";
 import type { GradingSettings } from "./settings.js";
 import { hisAnswer, lacksLine, solvePictures, surest, type SolvedPage } from "./solve.js";
 import { BEGUN, markingNow, unmarkedHomework, want } from "./unmarked.js";
@@ -147,14 +150,15 @@ async function readAll(ctx: Ctx, pages: readonly Page[]): Promise<ReadPage[]> {
   const out: ReadPage[] = [];
   for (let from = 0; from < pages.length; from += PER_CALL) {
     const part = pages.slice(from, from + PER_CALL);
+    const shown = await Promise.all(part.map((p) => asSquare(p.path)));
     const got = await ctx.ai.extract(
       readSchema,
-      { images: part.map((p) => p.path), system: `Đọc bài đồng nghiệp gửi, ${part.length} ảnh / read the homework a colleague sent, ${part.length} picture(s).` },
+      { images: shown.map((s) => s.path), system: `Đọc bài đồng nghiệp gửi, ${part.length} ảnh / read the homework a colleague sent, ${part.length} picture(s).` },
       { tier: "vision", feature: FEATURE_ID, prompt: READ_PROMPT, effort: "low", ...PAGE_CALL },
     );
     for (const [i, page] of part.entries()) {
       const one = got.pages.find((p) => p.image === i + 1) ?? { top: "top", sheet: null, image: i + 1, unreadable: true, exercises: [], printed: null, tasks: [] };
-      const named = { ...one, exercises: distinctExercises(one.exercises) };
+      const named = onPicture({ ...one, exercises: distinctExercises(one.exercises) }, shown[i]?.high ?? 1);
       out.push((await asTyped(page, named)) ?? named);
     }
   }
@@ -328,6 +332,23 @@ function answersText(solved: readonly SolvedPage[], problems: readonly Bi[]): Ac
   };
 }
 
+/**
+ * Photos that show no page of the book (an exercise book, a typed list): their answers under the pages and exercises they are of, as with
+ * homework, and what fits none (`rest`). `items`: the questions a sheet is marked for; of an exercise it only goes on with, its own part.
+ */
+type OwnSheet = { i: number; key: AnswerKey; answers: ExtractedAnswer[]; items: KeyItem[] };
+function placeSheets(ctx: Ctx, bookId: string | undefined, named: readonly number[], sheets: readonly (readonly ExtractedAnswer[])[]): { placed: OwnSheet[]; rest: ExtractedAnswer[][] } {
+  if (bookId === undefined || sheets.every((a) => a.length === 0)) return { placed: [], rest: sheets.map((a) => [...a]) };
+  const found = placeAnswers(sheets, approvedKeys(ctx, bookId), named);
+  const placed = found.flatMap((f, i) => f.placed.map((p) => ({ i, ...p })));
+  const mine = itemsPerPhoto(placed);
+  const items = (p: (typeof placed)[number]): KeyItem[] => {
+    const begun = exercisesBegun(placed.flatMap((x) => (x.key.page === p.key.page ? x.answers : [])));
+    return p.key.items.filter((k) => mine.get(p)?.has(labelKey(k)) === true && begun.has(normalizeLabel(k.exercise)));
+  };
+  return { placed: placed.map((p) => ({ ...p, items: items(p) })).filter((p) => p.items.length > 0), rest: found.map((f) => f.rest) };
+}
+
 type Marked = { page: Page; n: number; printed?: number; sheet?: Corners | undefined; items: Graded[]; key: { own: boolean; page?: number; book?: string; printed?: string } };
 
 /**
@@ -370,7 +391,13 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
   // The pages go together: the text of one page may be needed for the questions of another.
   const matches = written.some((w, i) => w && stored[i] === undefined) ? await booksOf(ctx, looked, classId, said) : [];
   const set = ctx.settings.get<GradingSettings>(classId);
-  const known = knownPages(ctx, stored, matches, looked.on).filter((k) => k.on.some((i) => written[i] === true));
+  // Answers to several pages of the book on one sheet of paper: which exercise is on which page, they tell themselves.
+  const bookId = bookOf(ctx, [said, ...read.map((r) => r.book ?? "")].join(" "), classId);
+  const toldPages = workSetIn(said);
+  const place = (of: readonly ExtractedAnswer[][], known: readonly KnownPage[]): ReturnType<typeof placeSheets> =>
+    placeSheets(ctx, bookId, toldPages.map((p) => p.page), of.map((a, i) => (looked.on[i] !== undefined || stored[i] !== undefined || known.some((k) => k.on.includes(i)) ? [] : a)));
+  const early = place(first, []).placed;
+  const known = knownPages(ctx, stored, matches, looked.on).filter((k) => k.on.some((i) => written[i] === true) && !k.on.some((i) => early.filter((s) => s.i === i).length > 1));
   const again = await Promise.all(known.map(async (k) => {
     const got = await readAsHomework(ctx, k.on.map((i) => ({ photo: pages[i] as Page, first: first[i] ?? [] })), k, set.unsureBelow);
     return k.on.map((i, at) => [i, got[at] ?? []] as const);
@@ -382,11 +409,13 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
     return [[i, answersOf(await readClosely(ctx, page, asRead(got), got, set.unsureBelow, async () => (await readAll(ctx, [page]))[0] as ReadPage))] as const];
   }));
   const counted = new Map([...again, ...alone].flat());
-  const seen = first.map((a, i) => counted.get(i) ?? a);
+  const close = first.map((a, i) => counted.get(i) ?? a);
+  const { placed, rest } = place(close, known);
+  const seen = close.map((a, i) => (placed.some((s) => s.i === i) ? (rest[i] ?? []) : a));
   // The number is on one half of a page photographed in two; the book tells it for the other.
   const pageOf = (i: number): number | undefined => read[i]?.printed ?? known.find((k) => k.on.includes(i))?.page;
   const { begun, answers } = begunIn(seen, known);
-  if (answers.every((a) => a.length === 0)) {
+  if (placed.length === 0 && answers.every((a) => a.length === 0)) {
     return {
       ...biMessage({ vi: `${piece.vi} còn trống ạ, {{me}} chưa thấy câu trả lời nào của học sinh nên chưa chấm được. {{You}} cần thì {{me}} giải luôn cho.`, en: `I looked at ${piece.en}: it is still blank, I see no student's answer, so there is nothing to mark. I can solve it if you like.` }),
       data: { ok: false, blank: true },
@@ -398,8 +427,17 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
     const at = pages.length < 2 ? { vi: "", en: "" } : page === undefined ? { vi: `ảnh ${i + 1} `, en: `photo ${i + 1} ` } : { vi: `trang ${page} `, en: `page ${page} ` };
     if (names !== "") problems.push({ vi: `${at.vi}bài ${names} {{me}} không thấy làm nên không tính`, en: `${at.en}exercise ${names}: I see no answers, so it is not counted` });
   });
+  // On paper of their own nothing shows what was left out: an exercise of those pages that is nowhere, of the ones named for the page if any were.
+  for (const [page, key] of new Map(placed.map((p) => [p.key.page, p.key]))) {
+    const done = new Set(placed.flatMap((p) => (p.key.page === page ? p.items.map((x) => normalizeLabel(x.exercise)) : [])));
+    const all = [...new Set(key.items.map((x) => x.exercise))];
+    const told = toldPages.find((p) => p.page === page)?.exercises?.map(normalizeLabel) ?? [];
+    const set = all.filter((x) => told.includes(normalizeLabel(x)));
+    const names = (set.length > 0 ? set : all).filter((x) => !done.has(normalizeLabel(x))).map(exerciseName).join(", ");
+    if (names !== "") problems.push({ vi: `trang ${page} bài ${names} {{me}} không thấy làm nên không tính`, en: `page ${page} exercise ${names}: I see no answers, so it is not counted` });
+  }
   const printed = printedFor(ctx, matches, seen).map((p, i) => ({ ...p, items: p.items.filter(begun(i)) }));
-  const byBook = printed.some((p) => p.items.length > 0);
+  const byBook = placed.length > 0 || printed.some((p) => p.items.length > 0);
   // What no key and no book answers is his to solve.
   const toSolve = answers.map((a, i) => {
     const has = new Set(printed[i]?.items.map(labelKey));
@@ -418,7 +456,13 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
   }
   // An answer the solver put under the book page, where the question stands, is this work's all the same.
   const onBook = solved.filter((s) => s.image > pages.length).flatMap((s) => s.items);
-  const keyed = answers.flatMap((a, i) => {
+  const titleOf = (page: number): string => ctx.pack.library.questionPages(bookId, [page]).find((q) => q.workbook)?.title ?? bookId ?? "";
+  type Keyed = { page: Page; n: number; printed: number | undefined; answers: ExtractedAnswer[]; items: KeyItem[]; key: Marked["key"]; inPrint: ReadonlySet<string> };
+  const byAnswers = placed.flatMap(({ i, key, answers: its, items }): Keyed[] => {
+    const page = pages[i];
+    return page === undefined ? [] : [{ page, n: i + 1, printed: key.page, answers: its, items, key: { own: false, ...(isPrinted(key) ? { printed: titleOf(key.page) } : { page: key.page }) }, inPrint: new Set(items.map(labelKey)) }];
+  });
+  const keyed = [...byAnswers, ...answers.flatMap((a, i): Keyed[] => {
     const page = pages[i];
     if (a.length === 0 || page === undefined) return [];
     const from = stored[i];
@@ -431,16 +475,15 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
     // An item he gave no answer for is told as not marked, never left out in silence.
     const rest = from ? [] : [...new Map(a.filter((x) => !has.has(labelKey(x))).map((x) => [labelKey(x), x])).values()].map((x): KeyItem => ({ exercise: x.exercise, item: x.item, answers: [], unsure: true }));
     const key: Marked["key"] = from ?? { own: items.length + rest.length > print.items.length, ...(print.items.length > 0 ? { printed: print.title } : {}) };
-    return [{ page, n: i + 1, answers: a, items: [...items, ...rest], key, inPrint }];
-  });
+    return [{ page, n: i + 1, printed: pageOf(i), answers: a, items: [...items, ...rest], key, inPrint }];
+  })].sort((x, y) => x.n - y.n);
   await judgeNew(ctx, keyed.flatMap((k) => k.items.flatMap((i) => (i.open !== true ? [] : k.answers.filter((a) => labelKey(a) === labelKey(i) && a.answer.trim() !== "").map((a) => ({ samples: i.answers, answer: a.answer }))))));
   const marked = await Promise.all(keyed.map(async (k): Promise<Marked> => {
     const samples = new Map(k.items.map((i) => [labelKey(i), i.answers]));
     const { items } = scoreItems({ items: k.items }, k.answers, { strictSpelling: set.strictSpelling, unsureBelow: set.unsureBelow, judge: (i) => judged(ctx, { samples: samples.get(labelKey(i)) ?? [], answer: i.answer }) });
-    const printed = pageOf(k.n - 1);
     // What the book prints is right: only an answer of his own is looked at again before it counts as wrong.
     const checked = k.key.own ? await checkWrong(ctx, k.page, items, [...pages, ...book], (i) => !k.inPrint.has(labelKey(i))) : items;
-    return { page: k.page, n: k.n, ...(printed !== undefined ? { printed } : {}), sheet: sheetOf(read[k.n - 1]), items: checked, key: k.key };
+    return { page: k.page, n: k.n, ...(k.printed !== undefined ? { printed: k.printed } : {}), sheet: sheetOf(read[k.n - 1]), items: checked, key: k.key };
   }));
   const all = scoreOf(marked.flatMap((m) => m.items));
   // Only the answers and not the questions, or nothing he could settle: a page without a mark helps nobody, so it goes nowhere and he says what he needs.
@@ -507,9 +550,11 @@ async function markedBefore(ctx: Ctx, g: Grading): Promise<ActionResult> {
 /** The pages with the red marks, the score on the first; the same piece gives the same files. */
 async function draw(marked: readonly Marked[], score: number | undefined): Promise<string[]> {
   const out: string[] = [];
-  for (const m of marked) {
+  for (const [i, m] of marked.entries()) {
+    // Answers to two pages of the book on one sheet: it is drawn once, with all of them.
+    if (marked.findIndex((x) => x.page.path === m.page.path) < i) continue;
     const file = join(dirname(m.page.path), "annotated", `${createHash("sha256").update(m.page.path).digest("hex").slice(0, 16)}.png`);
-    await annotate({ page: m.page, items: m.items, sheet: m.sheet, out: file, ...(out.length === 0 && score !== undefined ? { score: formatScore(score, "vi") } : {}) });
+    await annotate({ page: m.page, items: marked.flatMap((x) => (x.page.path === m.page.path ? x.items : [])), sheet: m.sheet, out: file, ...(out.length === 0 && score !== undefined ? { score: formatScore(score, "vi") } : {}) });
     out.push(file);
   }
   return out;
@@ -570,22 +615,40 @@ function hereData(marked: readonly Marked[], unsolved: readonly KeyItem[], total
 
 // --- the piece just marked, to its family ----------------------------------------------------------------------------------------
 
-/** `student`, `classId`: whose it is, as far as that was said. `gradingId`: it is homework he had marked. `given`: the family's group that has it. */
-type Shown = { by: string; threadId: string; at: number; student: string | undefined; classId: string | undefined; gradingId?: string | undefined; images: string[]; forFamily: NonNullable<ActionResult["forFamily"]>; given?: { groupId: string; at: Date } };
-/** The pieces marked in chats lately, newest last: "gửi vào nhóm phụ huynh nhé" is about one of them. In memory: after a restart it is marked again. */
-const lately = new WeakMap<object, Shown[]>();
+/** "Gửi vào nhóm phụ huynh nhé" is about a piece marked here within this time. */
 const KEEP_MARKED_MS = 12 * 3_600_000;
-function latelyMarked(ctx: Ctx): Shown[] {
-  const kept = (lately.get(ctx.pack) ?? []).filter((p) => ctx.clock.now().getTime() - p.at <= KEEP_MARKED_MS).slice(-50);
-  lately.set(ctx.pack, kept);
-  return kept;
+
+function remember(ctx: Ctx, r: ActionCtx["requester"], out: ActionResult, of: Pick<Kept, "student" | "classId" | "gradingId" | "refs" | "words">): ActionResult {
+  if (r.kind !== "person" || out.forFamily === undefined || out.images === undefined) return out;
+  const id = keep(ctx, { by: r.zaloId, threadId: placeOf(r), ...of, images: out.images, forFamily: out.forFamily });
+  return { ...out, forFamily: { ...out.forFamily, delivered: () => noteGiven(ctx, id, placeOf(r)) } };
 }
 
-function remember(ctx: Ctx, r: ActionCtx["requester"], out: ActionResult, of: Pick<Shown, "student" | "classId" | "gradingId">): ActionResult {
-  if (r.kind !== "person" || out.forFamily === undefined || out.images === undefined) return out;
-  const piece: Shown = { by: r.zaloId, threadId: placeOf(r), at: ctx.clock.now().getTime(), ...of, images: out.images, forFamily: out.forFamily };
-  latelyMarked(ctx).push(piece);
-  return { ...out, forFamily: { ...out.forFamily, delivered: () => void (piece.given = { groupId: placeOf(r), at: ctx.clock.now() }) } };
+/** The piece marked here lately that they mean: the named child's, else one nobody said whose it is; without a name the last one. `back`: how far a piece known to be that child's is looked for. */
+function justMarked(ctx: Ctx, r: Person, named: string | undefined, back = KEEP_MARKED_MS): Kept | undefined {
+  const all = keptSince(ctx, back);
+  const last = (fits: (p: Kept) => boolean): Kept | undefined => all.findLast((p) => fits(p) && p.threadId === placeOf(r)) ?? all.findLast((p) => fits(p) && p.by === r.zaloId);
+  const fresh = (p: Kept): boolean => ctx.clock.now().getTime() - p.at.getTime() <= KEEP_MARKED_MS;
+  return named === undefined ? last(fresh) : (last((p) => p.student !== undefined && isSame(p.student, named)) ?? last((p) => p.student === undefined && fresh(p)));
+}
+
+/** The piece whose picture they reply to, unless they name another child; with the photos they sent since, when there are any. */
+function repliedKept(ctx: Ctx, { repliesTo, attachments = [] }: ActionCtx, student: string | undefined): Kept | undefined {
+  const kept = repliesTo === undefined ? undefined : keptIn(ctx, repliesTo);
+  if (kept === undefined || (kept.student !== undefined && student !== undefined && !isSame(kept.student, student))) return undefined;
+  return attachments.length === 0 ? kept : { ...kept, gradingId: undefined, refs: attachments };
+}
+
+/** Homework that was marked, or came in, after that piece was marked here: "chấm lại" is about what is newer. */
+function homeworkSince(ctx: Ctx, kept: Kept, student: string | undefined, classId: string | undefined): boolean {
+  if (classId === undefined) return false;
+  const after = (d: Date | undefined): boolean => d !== undefined && d.getTime() > kept.at.getTime();
+  // Nobody said whose that piece is: pages that came to the teachers since are nearer.
+  if (student === undefined) return ctx.pack.gradings.waiting(classId).some((g) => after(g.sentAt));
+  const child = resolveName(student, ctx.pack.students.list(classId));
+  if (!child.ok) return false;
+  const of = { classId, studentId: child.student.id };
+  return ctx.pack.gradings.markedAgain(of) !== undefined || ctx.pack.gradings.ofStudent(classId, of.studentId).some((g) => after(g.createdAt)) || unmarkedHomework(ctx, of).some((s) => after(s.receivedAt));
 }
 
 /** Where it was asked: in a group families read, that group, though the answer goes to the colleague alone. */
@@ -595,8 +658,7 @@ const placeOf = (r: { threadId: string; askedIn?: string }): string => r.askedIn
 function repliedMarking(ctx: Ctx, r: { zaloId: string; threadId: string; askedIn?: string }, student: string | undefined): Grading | undefined {
   const g = repliedTo(ctx, { by: r.zaloId, threadId: placeOf(r) });
   if (g === undefined || student === undefined) return g;
-  const name = nameOf(ctx, g.studentId);
-  return isCalled(name, student) || isCalled(student, name) ? g : undefined;
+  return isSame(nameOf(ctx, g.studentId), student) ? g : undefined;
 }
 
 /** Groups families read. */
@@ -614,6 +676,7 @@ const isCalled = (name: string, called: string): boolean => {
   const [has, want] = [wordsOf(name), wordsOf(called)];
   return want.length > 0 && want.every((w) => has.includes(w));
 };
+const isSame = (a: string, b: string): boolean => isCalled(a, b) || isCalled(b, a);
 
 const sendArgs = z.object({ student: z.string().min(1).max(100).optional(), classId: zSaidClass.optional(), again: z.boolean().optional(), photosOnly: z.boolean().optional(), nonce: z.string().min(1).default(() => randomUUID()) });
 
@@ -645,7 +708,7 @@ function groupsOf(ctx: Ctx, r: ActionCtx["requester"], student: string | undefin
 type SendArgs = z.infer<typeof sendArgs>;
 type Person = Extract<ActionCtx["requester"], { kind: "person" }>;
 /** One marked piece and the family's group it goes to. `graded`: homework, sent as it stands then; else the `piece` just shown. */
-type Sending = { group: { id: string; name: string }; student: string; graded?: Grading | undefined; piece?: Shown | undefined };
+type Sending = { group: { id: string; name: string }; student: string; graded?: Grading | undefined; piece?: Kept | undefined };
 /** What he asked about, by the command's nonce: the yes sends that piece to that group, whatever was said or handed in since. In memory, like the question. */
 const askedAbout = new WeakMap<object, Map<string, Sending>>();
 const KEEP_ASKED = 50;
@@ -657,13 +720,9 @@ function sendingOf(ctx: Ctx, r: Person, a: SendArgs): Sending | { no: ActionResu
   if (kept !== undefined) return mayGo(ctx, a, kept);
   takeBackUndelivered(ctx);
   const replied = repliedMarking(ctx, r, a.student);
-  const last = (fits: (p: Shown) => boolean): Shown | undefined => {
-    const all = latelyMarked(ctx).filter(fits);
-    return all.findLast((p) => p.threadId === placeOf(r)) ?? all.findLast((p) => p.by === r.zaloId);
-  };
   // A piece known to be another child's is never the one meant.
   const named = a.student;
-  let piece = replied !== undefined ? undefined : named === undefined ? last(() => true) : (last((p) => p.student !== undefined && (isCalled(p.student, named) || isCalled(named, p.student))) ?? last((p) => p.student === undefined));
+  let piece = replied !== undefined ? undefined : justMarked(ctx, r, named);
   const student = named ?? (replied === undefined ? piece?.student : ctx.pack.students.get(replied.studentId)?.name);
   if (student === undefined) return { no: no({ vi: "Bài này của bạn nào, lớp nào ạ? {{Me}} gửi vào nhóm riêng của nhà bạn ấy ngay.", en: "Whose work is this, and in which class? I will send it to that family's group at once." }, "chưa biết bài của bạn nào", "tên học viên và lớp") };
   const groups = groupsOf(ctx, r, student, a.classId ?? replied?.classId ?? (named === undefined ? piece?.classId : undefined));
@@ -673,11 +732,11 @@ function sendingOf(ctx: Ctx, r: Person, a: SendArgs): Sending | { no: ActionResu
   const child = ctx.pack.families.childOf(group.id);
   const marked = child === undefined ? [] : ctx.pack.gradings.ofStudent(child.classId, child.studentId);
   const homework = replied === undefined ? marked[0] : marked.find((g) => g.id === replied.id);
-  const another = (p: Shown): boolean => {
+  const another = (p: Kept): boolean => {
     // Two children may have one name.
     if (p.student !== undefined) return p.gradingId !== undefined && child !== undefined ? !marked.some((g) => g.id === p.gradingId) : p.classId !== undefined && p.classId !== ctx.directory.group(group.id)?.classId;
     // Nobody said whose it is: this child's homework is meant when it was shown here after it, or waits to be passed on and somebody else had this piece marked.
-    return homework !== undefined && ((homework.sentAt !== undefined && homework.sentAt.getTime() > p.at && ctx.directory.group(r.threadId)?.classId === homework.classId) || (homework.state === "sent" && p.by !== r.zaloId));
+    return homework !== undefined && ((homework.sentAt !== undefined && homework.sentAt.getTime() > p.at.getTime() && ctx.directory.group(r.threadId)?.classId === homework.classId) || (homework.state === "sent" && p.by !== r.zaloId));
   };
   if (piece !== undefined && another(piece)) piece = undefined;
   if (replied?.state === "superseded" || (piece === undefined && replied === undefined && child !== undefined && ctx.pack.gradings.markedAgain(child) !== undefined)) return { no: beingMarkedAgain(student) };
@@ -693,15 +752,21 @@ const beingMarkedAgain = (student: string): ActionResult => ({
 
 const nothingAtHand = (student: string): ActionResult => no({ vi: `{{Me}} không còn giữ bài nào đã chấm của ${student} ạ. {{You}} gửi bài vào đây, {{me}} chấm rồi {{you}} bảo {{me}} gửi vào nhóm nhé.`, en: `I have no marked work of ${student} at hand. Send it here, I mark it, and then tell me to send it to the group.` }, "chưa có bài nào đã chấm của bạn này", "ảnh bài");
 
+/** Homework in its newest marking; the old one while it is being marked again. */
+function asItStands(ctx: Ctx, gradingId: string | undefined): Grading | undefined {
+  const then = gradingId === undefined ? undefined : ctx.pack.gradings.get(gradingId);
+  return then?.state === "superseded" ? (ctx.pack.gradings.forSubmission(then.submissionId) ?? then) : then;
+}
+
 /** The piece as it stands now, in its newest marking: not one being marked again or marked by hand, nor one the family has. */
 function mayGo(ctx: Ctx, a: SendArgs, s: Sending): Sending | { no: ActionResult } {
-  const then = s.graded === undefined ? undefined : ctx.pack.gradings.get(s.graded.id);
-  const graded = then?.state === "superseded" ? (ctx.pack.gradings.forSubmission(then.submissionId) ?? then) : then;
+  const graded = asItStands(ctx, s.graded?.id);
   if (graded === undefined && s.piece === undefined) return { no: nothingAtHand(s.student) };
   if (graded?.state === "superseded") return { no: beingMarkedAgain(s.student) };
   if (graded?.state === "held") return { no: no({ vi: `Bài này của ${s.student} thầy cô bảo để chấm tay, nên {{me}} không gửi bản {{me}} chấm ạ.`, en: `The teacher marks this work of ${s.student}'s by hand, so I am not sending my marking.` }, "thầy cô giữ bài này để chấm tay") };
   // A family gets a piece once, however often it is asked about. Homework's own record says so: what was sent may have been taken back since.
-  const given = graded !== undefined ? (graded.state === "returned" ? graded.returnedAt : undefined) : s.piece?.given?.groupId === s.group.id ? s.piece.given.at : undefined;
+  const had = s.piece === undefined ? undefined : keptOf(ctx, s.piece.id)?.given;
+  const given = graded !== undefined ? (graded.state === "returned" ? graded.returnedAt : undefined) : had?.groupId === s.group.id ? had.at : undefined;
   if (given !== undefined && a.again !== true) return { no: no({ vi: `Bài này gửi vào nhóm “${s.group.name}” từ lúc ${dayOf(given)} rồi ạ, {{me}} không gửi lại.`, en: `This work went to the group “${s.group.name}” at ${dayOf(given)} already, so I am not sending it again.` }, "bài này đã ở trong nhóm đó rồi", "họ bảo gửi lại thì mới gửi (again: true)") };
   return { ...s, graded };
 }
@@ -711,7 +776,7 @@ function sendingQuestion(ctx: Ctx, a: SendArgs, s: Sending): Bi {
   const { graded, piece } = s;
   const of = graded !== undefined
     ? { vi: `bài ${kindName(workOf(ctx, graded).kind).vi} của ${nameOf(ctx, graded.studentId)}${graded.score === undefined ? "" : ` (${formatScore(graded.score, "vi")} điểm)`}`, en: `${nameOf(ctx, graded.studentId)}'s ${kindName(workOf(ctx, graded).kind).en}${graded.score === undefined ? "" : ` (${formatScore(graded.score, "en")} points)`}` }
-    : { vi: `bài {{me}} chấm lúc ${dayOf(new Date(piece?.at ?? ctx.clock.now().getTime()))} của ${s.student}`, en: `the work of ${s.student} I marked at ${dayOf(new Date(piece?.at ?? ctx.clock.now().getTime()))}` };
+    : { vi: `bài {{me}} chấm lúc ${dayOf(piece?.at ?? ctx.clock.now())} của ${s.student}`, en: `the work of ${s.student} I marked at ${dayOf(piece?.at ?? ctx.clock.now())}` };
   const alone = a.photosOnly === true ? { vi: ", chỉ ảnh, không kèm lời", en: ", the pictures alone without a word" } : { vi: "", en: "" };
   return { vi: `{{Me}} gửi ${a.again === true ? "lại " : ""}${of.vi} vào nhóm riêng “${s.group.name}”${alone.vi} nhé?`, en: `Shall I send ${of.en} to the private group “${s.group.name}”${a.again === true ? " again" : ""}${alone.en}?` };
 }
@@ -762,9 +827,9 @@ export const sendMarkedAction = staffTool(defineAction({
       const why = sent.refused === undefined ? { vi: "phần chấm bài đang tắt", en: "marking is switched off" } : REFUSAL_TEXT[sent.refused];
       return no({ vi: `{{Me}} chưa gửi được vào nhóm “${group.name}” ạ: ${why.vi}.`, en: `I could not send it to the group “${group.name}”: ${why.en}.` }, `chưa gửi: ${why.vi}`);
     }
-    if (piece !== undefined) piece.given = { groupId: group.id, at: ctx.clock.now() };
+    if (piece !== undefined) noteGiven(ctx, piece.id, group.id);
     if (graded !== undefined) noteReturned(ctx, graded.id, ctx.clock.now());
-    const at = dayOf(graded?.sentAt ?? (piece === undefined ? ctx.clock.now() : new Date(piece.at)));
+    const at = dayOf(graded?.sentAt ?? piece?.at ?? ctx.clock.now());
     const alone = a.photosOnly === true ? { vi: ", chỉ ảnh, không kèm lời", en: ", the pictures alone" } : { vi: "", en: "" };
     return biMessage({ vi: `Dạ {{me}} gửi bài chấm lúc ${at} vào nhóm “${group.name}” rồi ạ${alone.vi}.`, en: `Sent the work marked at ${at} to the group “${group.name}”${alone.en}.` });
   },
@@ -780,6 +845,10 @@ const ONE_PIECE_MS = 30 * 60_000;
 
 type Piece = { refs: AttachmentRef[]; at: Date; words: string };
 
+/** A result screen (TAK12, shadowing) the student handed in: nothing on it can be marked. */
+const isScreen = (ctx: Ctx, msgId: string): boolean =>
+  rowsOf(ctx, "SELECT 1 FROM f_submissions_media m JOIN f_submissions_bursts b ON b.submission_id = m.submission_id WHERE m.msg_id = ? AND b.kind IN ('k12', 'shadowing') LIMIT 1", msgId).length > 0;
+
 /** The pieces of work the family sent in the student's private group, newest first, read from Zalo itself: they may have come before Vinh knew the group. */
 async function worksIn(ctx: Ctx, groupId: string): Promise<Piece[]> {
   const classId = ctx.directory.group(groupId)?.classId;
@@ -791,7 +860,7 @@ async function worksIn(ctx: Ctx, groupId: string): Promise<Piece[]> {
   for (let i = 0; i < HISTORY_PAGES; i++) {
     if (!ctx.pack.channel.oldMessages) throw new Error("this channel cannot read earlier messages");
     const page = await ctx.pack.channel.oldMessages(groupId, next);
-    sent.push(...page.messages.filter((e) => e.fromSelf !== true && e.at.getTime() >= since && theirs(e)));
+    sent.push(...page.messages.filter((e) => e.fromSelf !== true && e.at.getTime() >= since && theirs(e) && !isScreen(ctx, e.msgId)));
     next = page.next;
     if (next === undefined || page.messages.some((e) => e.at.getTime() < since)) break;
   }
@@ -846,29 +915,53 @@ function askTeachers(ctx: Ctx, r: ActionCtx["requester"], out: ActionResult, stu
 
 const NO_BUDGET: Bi = { vi: "Tháng này hết phần chi phí AI dành cho chấm bài rồi ạ, nên {{me}} chưa chấm được.", en: "This month's AI budget for marking is used up, so I cannot mark this now." };
 
+/** Said when the marking takes longer than a moment. */
+export const MARKING: Bi = { vi: "{{Me}} chấm liền, chờ {{me}} một chút nhé.", en: "I am on it, give me a moment." };
+
 /** Handed-in work that could not be marked is said in these very words: the person counts on it being done. */
 async function hereRun(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
-  const out = await markHere(actx, a);
+  const out = await markHere(actx, a, repliedKept(needCtx(actx), actx, a.student));
   return a.sentByFamily && (out.data as { ok?: boolean } | undefined)?.ok === false ? { ...out, final: true } : out;
 }
 
-async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
+/**
+ * "Chấm lại" of a piece he marked in a chat as a favour, which the marking of homework knows nothing of: it is marked again here and now. It is
+ * meant by a reply to its picture, else when it is newer than any homework of that student. Undefined: homework is meant.
+ */
+export async function markAgainHere(actx: ActionCtx, a: { student: string; classId?: string | undefined; nonce: string }): Promise<ActionResult | undefined> {
   const ctx = needCtx(actx);
   const r = actx.requester;
+  if (r.kind !== "person" || quietPlace(ctx, { by: r.zaloId, threadId: r.threadId })) return undefined;
+  const student = a.student.trim() === "" ? undefined : a.student;
+  const replied = repliedKept(ctx, actx, student);
+  const kept = replied ?? justMarked(ctx, r, student, WORK_BACK_MS);
+  if (kept === undefined || kept.gradingId !== undefined) return undefined;
+  if (replied === undefined && homeworkSince(ctx, kept, student ?? kept.student, a.classId ?? kept.classId ?? ctx.directory.group(r.threadId)?.classId)) return undefined;
+  return markHere(actx, { solve: false, sentByFamily: false, student, classId: a.classId, nonce: a.nonce }, kept);
+}
+
+/** `again`: the piece is one he marked or showed in a chat before. It is marked from the photos it came in. */
+async function markHere(actx: ActionCtx, asked: HereArgs, again: Kept | undefined): Promise<ActionResult> {
+  const ctx = needCtx(actx);
+  const r = actx.requester;
+  const a: HereArgs = again === undefined ? asked : { ...asked, student: asked.student ?? again.student, classId: asked.classId ?? again.classId };
   const place = r.kind === "person" ? ctx.directory.group(placeOf(r)) : null;
   // A reply to a page he marked is about that marking.
-  const replied = r.kind === "person" && !a.solve ? repliedMarking(ctx, r, a.student) : undefined;
+  const replied = r.kind === "person" && !a.solve ? (repliedMarking(ctx, r, a.student) ?? asItStands(ctx, again?.gradingId)) : undefined;
   if (replied !== undefined && r.kind === "person" && maySee(ctx, r.zaloId, replied.classId)) return showMarked(ctx, r, replied);
+  // What he marked here of this child stands beside what the family sent: either may be the piece they mean.
+  const here = again !== undefined || a.sentByFamily || a.student === undefined || r.kind !== "person" ? undefined : justMarked(ctx, r, a.student, WORK_BACK_MS);
   const fitting = groupsOf(ctx, r, a.student, a.classId);
   const thisOne = fitting.filter((g) => g.id === place?.zaloId);
   const homes = thisOne.length > 0 ? thisOne : fitting;
   const [home] = homes;
-  let refs = actx.attachments ?? [];
+  let refs = again?.refs ?? actx.attachments ?? [];
+  if (refs.length === 0 && home === undefined && here !== undefined) refs = here.refs;
   // With work taken from the child's group, a picture shown here is the book page with its questions.
   let shown: readonly AttachmentRef[] = [];
   let sentAt = "";
-  let words = "";
-  if (a.student !== undefined && (a.sentByFamily || refs.length === 0)) {
+  let words = (again ?? (refs === here?.refs ? here : undefined))?.words ?? "";
+  if (a.student !== undefined && (refs.length === 0 || (a.sentByFamily && again === undefined))) {
     if (home === undefined || homes.length > 1) {
       const which = homes.map((g) => `“${g.name}”`).join(", ");
       return home === undefined
@@ -879,14 +972,16 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
     const child = a.solve ? undefined : ctx.pack.families.childOf(home.id);
     const onFile = child === undefined ? undefined : ctx.pack.gradings.markedAgain(child) ?? ctx.pack.gradings.ofStudent(child.classId, child.studentId).find((g) => g.state !== "held" && ctx.clock.now().getTime() - g.createdAt.getTime() < WORK_BACK_MS);
     try {
-      const pieces = await worksIn(ctx, home.id);
+      const sent = await worksIn(ctx, home.id);
+      const alsoHere = here !== undefined && here.refs.length > 0 && !sent.some((p) => p.refs.some((x) => here.refs.some((y) => y.refId === x.refId)));
+      const pieces: Piece[] = [...sent, ...(alsoHere ? [here] : [])].sort((x, y) => y.at.getTime() - x.at.getTime());
       shown = refs;
       refs = [];
       if (pieces.length > 0) {
         const piece = await meantPiece(ctx, pieces, a.which ?? "");
         refs = piece.refs;
         words = piece.words;
-        sentAt = dayOf(piece.at);
+        sentAt = piece === here ? "" : dayOf(piece.at);
       }
     } catch (err) {
       if (isBudgetError(err)) return no(NO_BUDGET, "hết chi phí AI chấm bài tháng này");
@@ -914,7 +1009,9 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
     const before = markedAlready(ctx, pages);
     if (before !== undefined && r.kind === "person" && maySee(ctx, r.zaloId, before.classId)) return await showMarked(ctx, r, before);
     const family = place !== null && FAMILY_KINDS.has(place.kind);
-    const out = remember(ctx, r, await mark(ctx, pages, problems, { classId: a.classId ?? place?.classId, named: a.student !== undefined, group: family ? place.name : "", shown: book, sentAt, said: [a.which ?? "", actx.words ?? "", words].join(". ") }), { student: a.student, classId: a.classId ?? (homes.length === 1 && home !== undefined ? ctx.directory.group(home.id)?.classId : undefined) });
+    const said = [a.which ?? "", actx.words ?? "", words].join(". ");
+    const of = { student: a.student, classId: a.classId ?? (homes.length === 1 && home !== undefined ? ctx.directory.group(home.id)?.classId : undefined), refs: [...refs], words: said.slice(0, 1000) };
+    const out = remember(ctx, r, await mark(ctx, pages, problems, { classId: a.classId ?? place?.classId, named: a.student !== undefined, group: family ? place.name : "", shown: book, sentAt, said }), of);
     if (sentAt !== "" && home !== undefined && (out.data as { teachersKnow?: Bi } | undefined)?.teachersKnow !== undefined) return askTeachers(ctx, r, out, a.student ?? "", home, sentAt);
     // Another child's work asked for in front of this family, or of the whole class: the colleague alone gets it.
     return family && a.student !== undefined && thisOne.length === 0 ? alone(out) : out;
@@ -933,7 +1030,7 @@ async function showMarked(ctx: Ctx, r: Extract<ActionCtx["requester"], { kind: "
     await toTeachers(ctx, g);
     return { data: { ok: true, sent: "bài này là bài tập về nhà {{me}} chấm rồi; ảnh và điểm vừa gửi vào đây, không nhắc lại" } };
   }
-  const out = remember(ctx, r, await markedBefore(ctx, g), { student: nameOf(ctx, g.studentId), classId: g.classId, gradingId: g.id });
+  const out = remember(ctx, r, await markedBefore(ctx, g), { student: nameOf(ctx, g.studentId), classId: g.classId, gradingId: g.id, refs: [], words: "" });
   if (place === null || !FAMILY_KINDS.has(place.kind)) return out;
   if (out.forFamily === undefined || ctx.pack.families.childOf(placeOf(r))?.studentId !== g.studentId) return alone(out);
   return { ...out, forFamily: { ...out.forFamily, delivered: () => noteReturned(ctx, g.id, ctx.clock.now()) } };
@@ -958,7 +1055,7 @@ export const hereAction = staffTool(defineAction({
   permission: [...VIEWERS, "role:staff"],
   scope: (a) => a.classId,
   noConfirm: true,
-  waitLine: { vi: "{{Me}} chấm liền, chờ {{me}} một chút nhé.", en: "I am on it, give me a moment." },
+  waitLine: MARKING,
   idempotencyKey: (a) => a.nonce,
   run: hereRun,
 }));

@@ -38,7 +38,7 @@ import { FAMILY_REPLY_KINDS, mayAnswerIn, type ArchiveSettings, type PipelineSet
 import { leadingName, relevance, stripLeadingName, threadClassOf, type Pinned, type ThreadClass } from "./relevance.js";
 
 type PipelineDeps = {
-  archive: Pick<Archive, "record"> & Partial<Pick<Archive, "lastTypedByAccount" | "lastSentByAccount" | "recent">>;
+  archive: Pick<Archive, "record"> & Partial<Pick<Archive, "lastTypedByAccount" | "lastSentByAccount" | "recent" | "sendingOf">>;
   /** `memberRole` (optional): a person's role in a family group (parent, student), for the access table. */
   directory: Pick<Directory, "group" | "upsertGroup" | "setGroupActive" | "rolesOf"> & Partial<Pick<Directory, "memberRole" | "voiceOn" | "groupsOfClass">>;
   events: Pick<EventBus<CoreEvents>, "emit">;
@@ -871,9 +871,10 @@ export class Pipeline {
         const line = family ? undefined : t?.info.waitLine;
         const to = answerPlace(e, privately);
         const stop = line === undefined ? undefined : this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + WAIT_LINE_MS), () => this.answerTo(o, to, this.oneLanguage(line, o), "wait"));
-        const attachments = family ? [] : this.memory.pieceFor(e, MAX_PIECE);
+        const repliesTo = family || e.quote === undefined ? undefined : this.d.archive.sendingOf?.(e.quote.msgId);
+        const attachments = family ? [] : this.memory.pieceFor(e, MAX_PIECE, repliesTo !== undefined);
         try {
-          return await this.d.commands.run({ action, args, requester: askerOf(t?.where), reason: `conversation, message ${e.msgId}`, ...(agreed === true ? { agreed } : {}), ...(attachments.length > 0 ? { attachments } : {}), ...(family ? {} : { words: [...carried, o.rest ?? e.text ?? ""].join("\n").trim() }) });
+          return await this.d.commands.run({ action, args, requester: askerOf(t?.where), reason: `conversation, message ${e.msgId}`, ...(agreed === true ? { agreed } : {}), ...(attachments.length > 0 ? { attachments } : {}), ...(family ? {} : { words: [...carried, o.rest ?? e.text ?? ""].join("\n").trim() }), ...(repliesTo === undefined ? {} : { repliesTo }) });
         } finally {
           stop?.();
         }

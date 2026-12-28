@@ -62,6 +62,8 @@ export type CommandInput = {
   ownQuestion?: boolean;
   /** The photos and files the person's message is about (`ActionCtx.attachments`). */
   attachments?: AttachmentRef[];
+  /** What of his it replies to (`ActionCtx.repliesTo`). */
+  repliesTo?: string;
   /** What they wrote (`ActionCtx.words`). */
   words?: string;
 };
@@ -447,6 +449,7 @@ export class CommandBus {
     const ctx: ActionCtx = {
       mode, requester: cmd.requester, correlationId, reason: cmd.reason, log: this.deps.log,
       ...(cmd.attachments ? { attachments: cmd.attachments } : {}),
+      ...(cmd.repliesTo !== undefined ? { repliesTo: cmd.repliesTo } : {}),
       ...(cmd.words !== undefined ? { words: cmd.words } : {}),
       ...(approvedBy !== undefined ? { approvedBy } : {}),
       send: (m, o) => {

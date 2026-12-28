@@ -1,8 +1,11 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AiInput } from "@linglot/core";
 import { addKey, AN, CLASS, GV, isRead, KEY_24, markingBot, MINH, read24, reads, sendPhoto, TEACHERS, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
+import type { Box } from "../../src/domain/scoring.js";
+import { imageSize } from "../../src/media/pages.js";
+import { around } from "./check.js";
 
 /** Every exercise that was done is read once more, enlarged, before it is marked. */
 
@@ -14,8 +17,8 @@ afterEach(async () => {
 
 const isAgain = (i: AiInput): boolean => (i.system ?? "").startsWith("ảnh / picture 1: bài / exercise ");
 type Seen = { item: string; answer: string; confidence?: number; struck?: string; other?: string; box_2d?: number[] };
-/** Exercise 1 of `read24` is cut out from the page's left edge to 0.52 of its width, and from 0.05 to 0.68 of its height: a place on the page, on that piece. */
-const onPiece = (top: number, left: number, bottom: number, right: number): number[] => [(top - 0.05) / 0.63, left / 0.52, (bottom - 0.05) / 0.63, right / 0.52].map((v) => v * 1000);
+/** Exercise 1 of `read24` is cut out from the page's left edge to 0.52 of its width, and from 0.05 to 0.71 of its height: a place on the page, on that piece. */
+const onPiece = (top: number, left: number, bottom: number, right: number): number[] => [(top - 0.05) / 0.66, left / 0.52, (bottom - 0.05) / 0.66, right / 0.52].map((v) => v * 1000);
 /** Where `read24` has question `n` of exercise 1. */
 const line = (n: number): number[] => onPiece(0.12 * n, 0.1, 0.12 * n + 0.04, 0.3);
 const closer = (...pictures: Seen[][]): unknown => ({ exercises: pictures.map((items, i) => ({ picture: i + 1, items: items.map((x) => ({ confidence: 0.95, ...x })) })) });
@@ -84,6 +87,32 @@ describe("the closer look", () => {
     const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
     expect(items.map((i) => i.verdict)).toEqual(Array.from({ length: 10 }, () => "right"));
     expect(items.filter((i) => i.doubt === true).map((i) => [i.exercise, i.item, i.answer, i.other])).toEqual([["1", "1", "a1", "stealed"]]);
+  }, 60_000);
+
+  it("is given pictures no wider than high, where a model puts every place right, and its places are taken back onto the page", async () => {
+    w = await markingBot();
+    // An open book, 1800 x 1200: on the square he is shown it takes the upper two thirds. The answers of an exercise stand in one line.
+    const row = (y: number): Box[] => [0, 1, 2, 3, 4].map((i) => ({ x: 0.1 + 0.15 * i, y, w: 0.1, h: 0.03 }));
+    const rows = [row(0.3), row(0.75)];
+    const onSquare = (b: Box, part: Box, high: number): number[] =>
+      [((b.y - part.y) / part.h) * high, (b.x - part.x) / part.w, ((b.y + b.h - part.y) / part.h) * high, (b.x + b.w - part.x) / part.w].map((v) => v * 1000);
+    const cuts = rows.map((r) => around(r.map((box) => ({ box }))) as Box).map((part) => ({ part, high: (part.h * 1200) / (part.w * 1800) }));
+    // The closer look finds each a little lower than the first reading did.
+    const lower = (b: Box): Box => ({ ...b, y: b.y + 0.02 });
+    w.t.ai
+      .reply(isRead, { page: 24, exercises: ["a", "b"].map((x, e) => ({ exercise: String(e + 1), items: (rows[e] ?? []).map((b, i) => ({ item: String(i + 1), answer: `${x}${i + 1}`, confidence: 0.95, box_2d: onSquare(b, { x: 0, y: 0, w: 1, h: 1 }, 2 / 3) })) })) })
+      .reply(isAgain, closer(...cuts.map(({ part, high }, e) => (rows[e] ?? []).map((b, i) => ({ item: String(i + 1), answer: `${"ab"[e] ?? ""}${i + 1}`, box_2d: onSquare(lower(b), part, high) })))));
+    await sendPhoto(w.t, MINH.group, MINH.zaloId, 1, "", 900, 2);
+    await until(w, 22, 10, 10);
+    const shapes = w.t.ai.calls.filter((c) => isRead(c.input) || isAgain(c.input)).flatMap((c) => (c.input.images ?? []).map((p) => imageSize(readFileSync(p)))).map((s) => (s?.height ?? 0) / (s?.width ?? 1));
+    expect(shapes).toEqual([1, 1, 1]);
+    const boxes = (w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? []).map((i) => i.box);
+    expect(boxes).toHaveLength(10);
+    for (const [n, b] of rows.flat().map(lower).entries()) {
+      expect(boxes[n]?.x).toBeCloseTo(b.x, 2);
+      expect(boxes[n]?.y).toBeCloseTo(b.y, 2);
+      expect(boxes[n]?.h).toBeCloseTo(b.h, 2);
+    }
   }, 60_000);
 
   it("says where an answer stands; two that only changed numbers are a doubt, two read another way where they stand are not", async () => {

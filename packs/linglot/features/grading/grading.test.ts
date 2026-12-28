@@ -381,12 +381,16 @@ describe("grading: a submission becomes a draft scored in code", () => {
     expect(t.ai.calls.filter((c) => isJudge(c.input))).toHaveLength(1);
   });
 
-  it("marks a page it cannot match to a key page all unsure, with no page number ('trang?')", async () => {
+  it("marks a page it cannot match to a key page all unsure, with no page number ('trang?'); one with the answers of the page that was set is that page", async () => {
     const w = await start();
     const { t } = w;
-    t.ai.reply(isAnswersRead, { ...READ_24, page: null });
+    const pages = [{ ...READ_24, page: null, exercises: READ_24.exercises.map((x) => ({ ...x, items: x.items.map((i) => ({ ...i, answer: `c${i.item}` })) })) }, { ...READ_24, page: null }];
+    t.ai.reply(isAnswersRead, () => pages.shift());
     const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
     await minutes(t, 2);
+    const own = await handIn(t, w, { ref: "p2", seed: 2, at: vnDate(2026, 12, 22, 10, 5), studentId: w.an });
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(own)?.pages.map((p) => p.page)).toEqual([24]);
     const g = gradings(t).forSubmission(id);
     expect(g?.pages[0]?.page).toBeUndefined();
     expect(g?.pages[0]?.items.every((i) => i.verdict === "unsure")).toBe(true);

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { aiIsAway } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { matchesKey, normalizeAnswer, normalizeLabel, oneLetterApart, type AnswerKey, type Box, type ExtractedAnswer } from "../../src/domain/scoring.js";
-import { PAGE_CALL, zoom, type Page } from "../../src/media/pages.js";
+import { asSquare, offSquare, PAGE_CALL, zoom, type Page } from "../../src/media/pages.js";
 import { around } from "./check.js";
 import { boxOf, FEATURE_ID, labelKey, type Ctx } from "./engine.js";
 
@@ -126,12 +126,12 @@ export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "i
   const written = (exercise: string): number => read.filter((a) => normalizeLabel(a.exercise) === normalizeLabel(exercise) && a.answer.trim() !== "").length;
   let found = 0;
   try {
-    const images: string[] = [];
-    for (const [i, p] of parts.entries()) images.push(await zoom(page, p.part, `again${i + 1}`));
+    const cuts: { path: string; high: number }[] = [];
+    for (const [i, p] of parts.entries()) cuts.push(await asSquare(await zoom(page, p.part, `again${i + 1}`)));
     const system = parts.map((p, i) => `ảnh / picture ${i + 1}: bài / exercise ${p.exercise}, câu / items ${items(p.exercise)}`).join("\n");
-    const got = await ctx.ai.extract(againSchema, { images, system }, { tier: "vision", feature: FEATURE_ID, prompt: AGAIN_PROMPT, effort: "low", ...PAGE_CALL });
+    const got = await ctx.ai.extract(againSchema, { images: cuts.map((c) => c.path), system }, { tier: "vision", feature: FEATURE_ID, prompt: AGAIN_PROMPT, effort: "low", ...PAGE_CALL });
     for (const e of got.exercises) {
-      const cut = parts[e.picture - 1];
+      const [cut, high] = [parts[e.picture - 1], cuts[e.picture - 1]?.high ?? 1];
       if (cut === undefined) continue;
       const { exercise, part } = cut;
       // One answer in the whole exercise, and none from close up: that one was the print.
@@ -139,7 +139,7 @@ export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "i
       const choices = choicesOf(key, exercise);
       const items = e.items.map((i) => {
         const at = labelKey({ exercise, item: i.item });
-        const place = boxOf(i);
+        const place = boxOf({ box_2d: offSquare(i.box_2d, high) });
         const right = (s: string): boolean => matchesKey(s, accepted.get(at) ?? [], { strictSpelling: true });
         return { ...i, at, right, before: first.get(at), answer: meant(i.answer, choices), box: place === undefined ? undefined : onPage(part, place) };
       });

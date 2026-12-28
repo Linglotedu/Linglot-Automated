@@ -468,6 +468,70 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(t.channel.sent).toHaveLength(before);
   }, 60_000);
 
+  it("marks a piece again from the photo it came in, never from his own picture with the red marks, also after a restart; homework that came later is what is meant from then on", async () => {
+    const m = await markingBot({ noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const { t } = m;
+    t.ai.reply(isCheck, stillWrong).reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "1", items: [{ item: "1", answers: ["went"], sure: true }] }] }] })
+      .reply(isHereRead, { pages: [{ image: 1, exercises: [{ exercise: "1", items: [{ item: "1", answer: "goed", confidence: 0.95, box }] }] }] })
+      .reply(hears(/cham bai nay/), calls("grading.here", { student: "Minh" })).reply(hears(/cham lai/), calls("grading.regrade", { student: "Minh" })).reply(hears(/xem lai anh nay/), calls("grading.here"));
+    const seen = (): string[][] => t.ai.calls.filter((c) => isHereRead(c.input)).map((c) => [...(c.input.images ?? [])] as string[]);
+    const says = async (text: string, more: object = {}): Promise<void> => {
+      await t.say(TEACHERS, GV, `@Linglot ${text}`, { mentions: ["fake-account"], ...more });
+      await t.flush();
+    };
+    t.channel.addMedia("bai-minh", await pagePhoto(91), "image/jpeg");
+    t.channel.addMedia("quote:red", await pagePhoto(92), "image/jpeg");
+    await says("chấm bài này của Minh nhé", { attachments: [photo("bai-minh")] });
+    const { id: red } = t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE thread_id = ? AND json_extract(message_json, '$.images') IS NOT NULL").get(TEACHERS) as { id: string };
+    await t.restart();
+    // The photo of another child stands there last.
+    t.channel.addMedia("bai-khac", await pagePhoto(93), "image/jpeg");
+    await t.say(TEACHERS, GV, "bài của An", { attachments: [photo("bai-khac")] });
+    await t.run(11 * 60_000);
+    const quote = { msgId: red, senderId: "fake-account", at: t.clock.now(), attachments: [photo("quote:red")] };
+    await says("em xem lại ảnh này đi, sai rồi", { quote });
+    await says("chấm lại nhé", { quote });
+    await says("chấm lại bài của Minh nhé");
+    const [first] = seen();
+    expect(first).toHaveLength(1);
+    expect(seen()).toEqual([first, first, first, first]);
+    expect(pictures(m, TEACHERS)).toHaveLength(4);
+    // A clearer photo in the reply is marked instead.
+    t.channel.addMedia("ro-hon", await pagePhoto(94), "image/jpeg");
+    await t.say(TEACHERS, GV, "", { attachments: [photo("ro-hon")] });
+    await says("chấm lại nhé", { quote });
+    expect(seen()).toHaveLength(5);
+    expect(seen().at(-1)).not.toEqual(first);
+    // Homework of his that came in since is what "again" means.
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await t.run(2 * 60_000);
+    await says("chấm lại bài của Minh nhé");
+    expect(seen()).toHaveLength(5);
+  }, 60_000);
+
+  it("places what is written in an exercise book by the answers: two pages of the book on one sheet, each marked with its own key", async () => {
+    const m = await markingBot({ noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const { t } = m;
+    const keyed = (exercises: Record<string, string[]>) => Object.entries(exercises).flatMap(([exercise, answers]) => answers.map((a, i) => ({ exercise, item: String(i + 1), answers: [a] })));
+    addKey(m, 30, keyed({ "1": ["river", "window", "garden", "market"], "2": ["walked", "jumped"], "3": ["who", "which"] }));
+    addKey(m, 31, keyed({ "1": ["purple", "seven", "castle", "winter"] }));
+    const ex = (exercise: string, ...answers: string[]): object => ({ exercise, items: answers.map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box_2d: [100 + 20 * i, 100, 115 + 20 * i, 300] })) });
+    t.ai.reply(isHereRead, { pages: [{ image: 1, exercises: [ex("1", "river", "window", "gardin", "market"), ex("2", "walked", "jump"), ex("1", "purple", "seven", "castle", "summer")] }] })
+      .reply(hears(/cham giup/), calls("grading.here", { student: "Minh" }));
+    t.channel.addMedia("vo-minh", await pagePhoto(95), "image/jpeg");
+    await t.say(TEACHERS, GV, "@Linglot chấm giúp bài của Minh, trang 30 và 31", { mentions: ["fake-account"], attachments: [photo("vo-minh")] });
+    await t.flush();
+    const [out] = pictures(m, TEACHERS);
+    expect(out?.images).toHaveLength(1);
+    expect(out?.text).toContain("7 điểm, đúng 7/10 câu");
+    // Exercise 3 is nowhere on the sheet: it is not counted, and that is said.
+    expect(out?.text).toMatch(/trang 30 bài 3 em không thấy làm nên không tính/iu);
+    expect(out?.text).toContain("trang 30 bài 1 câu 3 “gardin”, đúng là “garden”; trang 30 bài 2 câu 2 “jump”, đúng là “jumped”; trang 31 bài 1 câu 4 “summer”, đúng là “winter”");
+    expect(countOf(m, isSolve)).toBe(0);
+  }, 60_000);
+
   it("shows the marked pages also when his answer ends in a question about something else", async () => {
     const m = await start(["B", "goed", "True", "saw", "x"], "shadow", { handoff: "auto" });
     const { t } = m;

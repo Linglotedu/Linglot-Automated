@@ -27,6 +27,20 @@ describe("the piece of work a message is about", () => {
     expect(piece(m, photo(3, 65))).toEqual(["p2", "p3"]);
   });
 
+  it("a picture of his own that a message replies to is no piece: only what they sent after it is", () => {
+    const m = new ThreadMemory();
+    m.hear(photo(1, 0));
+    const reply = (s: number, attachments: unknown[]): IncomingEvent => ({ ...photo(9, s), attachments: [], quote: { msgId: "v60", senderId: "vinh", at: at(60), attachments } as unknown as NonNullable<IncomingEvent["quote"]> });
+    const [red, his] = [[{ kind: "photo", refId: "red", url: "" }], (e: IncomingEvent): string[] => m.pieceFor(e, 10, true).map((r) => r.refId)];
+    expect(his(reply(90, red))).toEqual([]);
+    // The photo was there before the picture with his marks; a reply to his words alone goes back to it.
+    expect(his(reply(90, []))).toEqual(["p1"]);
+    m.hear(photo(2, 120));
+    expect(his(reply(130, red))).toEqual(["p2"]);
+    // Typed by a person on the account: a photo like anybody's.
+    expect(piece(m, reply(90, red))).toEqual(["red"]);
+  });
+
   it("a colleague's question is about what somebody else showed for an hour; a piece to mark is found for longer", () => {
     const m = new ThreadMemory();
     m.hear(photo(1, 0));

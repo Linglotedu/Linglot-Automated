@@ -13,7 +13,7 @@ import { countsOn } from "../../src/grading/one-page.js";
 import { placeTyped } from "../../src/grading/typed.js";
 import { distinctExercises, exercisesBegun, formatScore, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import { isToldOnly, type Submission } from "../../src/domain/submissions.js";
-import { isPage, linesOf, PAGE_CALL, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
+import { asSquare, isPage, linesOf, offSquare, PAGE_CALL, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
@@ -23,6 +23,7 @@ import { pagesLately } from "./flat.js";
 import { lookAgain, type Looker, type SeenAgain } from "./look-again.js";
 import { tellLatePhoto, tellUnread } from "./flow.js";
 import { judged, judgeNew, type OpenAnswer } from "./judge.js";
+import { forgetKept } from "./kept.js";
 import { askPhoto, askUnclear, moveQuestion, saidOf, type Said } from "./questions.js";
 import type { GradingSettings } from "./settings.js";
 import { solvePictures, surest } from "./solve.js";
@@ -164,10 +165,18 @@ export const asRead = (got: Pick<AnswersPage, "exercises">): Pick<AnswerKey, "it
  */
 export async function readWhole(ai: Pick<Ctx["ai"], "extract">, path: string, system: string, printed?: string): Promise<AnswersPage> {
   const beside = printed !== undefined && existsSync(printed) ? [printed] : [];
-  const input = { images: [path, ...beside], system: beside.length === 0 ? system : `${system}\nẢnh 2: trang đó in trong sách, chưa ai làm / picture 2: that page as the book prints it.` };
+  const shown = await asSquare(path);
+  const input = { images: [shown.path, ...beside], system: beside.length === 0 ? system : `${system}\nẢnh 2: trang đó in trong sách, chưa ai làm / picture 2: that page as the book prints it.` };
   const got = await ai.extract(answersPageSchema, input, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, effort: "low", ...PAGE_CALL });
-  return { ...got, exercises: distinctExercises(got.exercises) };
+  return onPicture({ ...got, exercises: distinctExercises(got.exercises) }, shown.high);
 }
+
+/** What was read on a page shown as a square (`asSquare`), with its places on the page itself. */
+export const onPicture = <T extends Pick<AnswersPage, "sheet" | "exercises">>(got: T, high: number): T => ({
+  ...got,
+  sheet: got.sheet?.map((corner) => offSquare(corner, high)) ?? null,
+  exercises: got.exercises.map((e) => ({ ...e, items: e.items.map((i) => ({ ...i, box_2d: offSquare(i.box_2d, high) })) })),
+});
 
 /** That reading with what the closer look at each exercise says instead (`look-again.ts`), the place on the page too. */
 function withCloser(got: AnswersPage, seen: ReadonlyMap<string, SeenAgain>): AnswersPage {
@@ -659,8 +668,11 @@ async function solvePages(ctx: Ctx, rows: readonly PageRow[], bookId: string, pa
 /** One photo of a keyed page with the answers read on it (what the student said when asked in place of an unclear reading). */
 type ReadPage = { row: PageRow; key: AnswerKey; answers: ExtractedAnswer[] };
 
-/** The keyed pages of the work, in order, and the photos that match no key page. */
-function readPages(ctx: Ctx, rows: PageRow[], bookId: string, said: readonly Said[]): { keyed: ReadPage[]; unknown: { row: PageRow; answers: ExtractedAnswer[] }[]; unreadable: number[] } {
+/** Every key of the book, as it was printed there or approved by its teachers. */
+export const approvedKeys = (ctx: Ctx, bookId: string): AnswerKey[] => ctx.pack.keys.approvedPages(bookId).flatMap((page) => ctx.pack.keys.forPage(bookId, page) ?? []);
+
+/** The keyed pages of the work, in order, and the photos that match no key page. `named`: the pages that were set for it. */
+function readPages(ctx: Ctx, rows: PageRow[], bookId: string, said: readonly Said[], named: readonly number[]): { keyed: ReadPage[]; unknown: { row: PageRow; answers: ExtractedAnswer[] }[]; unreadable: number[] } {
   const out = { keyed: [] as ReadPage[], unknown: [] as { row: PageRow; answers: ExtractedAnswer[] }[], unreadable: [] as number[] };
   const keyed = (row: PageRow, key: AnswerKey, answers: readonly ExtractedAnswer[]): ReadPage => ({
     row,
@@ -682,8 +694,7 @@ function readPages(ctx: Ctx, rows: PageRow[], bookId: string, said: readonly Sai
     else out.keyed.push(keyed(r, key, answers));
   }
   if (out.unknown.some((u) => u.answers.length > 0)) {
-    const book = ctx.pack.keys.approvedPages(bookId).flatMap((page) => ctx.pack.keys.forPage(bookId, page) ?? []);
-    const found = placeAnswers(out.unknown.map((u) => u.answers), book);
+    const found = placeAnswers(out.unknown.map((u) => u.answers), approvedKeys(ctx, bookId), named);
     out.unknown = out.unknown.flatMap(({ row }, i) => {
       const { placed, rest } = found[i] ?? { placed: [], rest: [] };
       out.keyed.push(...placed.map((p) => keyed(row, p.key, p.answers)));
@@ -694,8 +705,8 @@ function readPages(ctx: Ctx, rows: PageRow[], bookId: string, said: readonly Sai
 }
 
 /** The items each photo is marked for. An item no photo of its page shows goes with the last one. */
-function itemsPerPhoto(pages: readonly ReadPage[]): Map<ReadPage, Set<string>> {
-  const out = new Map<ReadPage, Set<string>>(pages.map((p) => [p, new Set()]));
+export function itemsPerPhoto<P extends { key: Pick<AnswerKey, "page" | "items">; answers: ExtractedAnswer[] }>(pages: readonly P[]): Map<P, Set<string>> {
+  const out = new Map<P, Set<string>>(pages.map((p) => [p, new Set()]));
   for (const page of new Set(pages.map((p) => p.key.page))) {
     const photos = pages.filter((p) => p.key.page === page);
     for (const k of photos[0]?.key.items ?? []) {
@@ -726,7 +737,7 @@ function openAnswers(ctx: Ctx, bookId: string, pages: readonly ReadPage[]): Open
  * this one.
  */
 function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, o: { set: readonly SetPage[]; said: readonly Said[] }): { pages: GradedPage[]; versions: string[]; unreadable: number[] } {
-  const read = readPages(ctx, rows, bookId, o.said);
+  const read = readPages(ctx, rows, bookId, o.said, o.set.map((s) => s.page));
   const mine = itemsPerPhoto(read.keyed);
   const pages: GradedPage[] = [];
   const versions = new Set<string>();
@@ -1003,7 +1014,7 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
   }
   rows = pageRows(ctx, sub.id);
   const said = saidOf(ctx, sub.id);
-  await judgeNew(ctx, openAnswers(ctx, plan.bookId, readPages(ctx, rows, plan.bookId, said).keyed));
+  await judgeNew(ctx, openAnswers(ctx, plan.bookId, readPages(ctx, rows, plan.bookId, said, pagesSet.pages.map((p) => p.page)).keyed));
   const built = build(ctx, rows, plan.bookId, set, { set: pagesSet.pages, said });
   const problems = problemsOf(rows, built.unreadable);
   const asked = askPhoto(ctx, sub, problems);
@@ -1136,6 +1147,7 @@ export async function sweepPages(ctx: Ctx): Promise<number> {
     }
   }
   ctx.db.prepare("DELETE FROM f_grading_solved WHERE at < ?").run(cutoff);
+  forgetKept(ctx, cutoff);
   for (const r of old) {
     try {
       await rm(r.path, { force: true });
