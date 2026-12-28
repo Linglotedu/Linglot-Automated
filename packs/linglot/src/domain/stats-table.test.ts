@@ -136,6 +136,25 @@ describe("the week's table", () => {
     expect(w.row(w.table(), w.minh)).toEqual(["Chưa nộp", "", "Chưa làm"]);
   });
 
+  it("a page of the web shows one kind of work: the whole list of Shadowing says nothing of the writing", () => {
+    const w = world();
+    w.set("summary", 16);
+    w.set("shadowing", 17);
+    w.p.claims.add({ studentId: w.minh, classId: CLASS, isoWeek: WEEK, kind: "summary", day: "2026-12-16", sourceMsgId: "c1", at: vnDate(2026, 12, 16, 20, 0) });
+    w.mark(w.an, "shadowing", { value: 90, source: "import" });
+    w.p.imports.record({ classId: CLASS, isoWeek: WEEK, source: "web", by: "x", rows: 3, unplaced: [], late: 0, complete: true, at: vnDate(2026, 12, 21, 5, 40) });
+    const rows = (t: StatsTable): string[][] => [w.an, w.ha, w.minh].map((id) => w.row(t, id));
+    expect(w.table().columns).toEqual(["summary", "shadowing"]);
+    expect(rows(w.table())).toEqual([["", "90%"], ["", "Chưa nộp"], ["", "Chưa nộp"]]);
+    expect(stillFrom(w.table(), "web").vi).toBe("điểm Bài viết trên web LINGLOT");
+    // The child's own word for the writing stands until a list of the writing comes.
+    const claimed = (): string[] => missingFor(w.p, CLASS, WEEK, MONDAY).find((m) => m.studentId === w.minh)?.claimed.map((i) => i.assignment.kind) ?? [];
+    expect(claimed()).toEqual(["summary"]);
+    w.mark(w.an, "summary", { value: 8, source: "import" });
+    expect(rows(w.table()).map((r) => r[0])).toEqual(["8", "Chưa nộp", "Đã nộp"]);
+    expect(claimed()).toEqual([]);
+  });
+
   it("what is still to come is said with whose it is; no names where it is everybody's, a number when they are many", () => {
     const w = world();
     const wb = w.set("workbook", 17);

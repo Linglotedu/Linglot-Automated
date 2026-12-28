@@ -24,7 +24,7 @@ Loại: Workbook và bài viết (thang 10), TAK12, Shadowing (thang 100), bài 
 ## Lưu ý
 
 - Chỗ rõ thì ghi ngay, chỉ hỏi lại chỗ chưa rõ: tên lạ hoặc trùng, điểm ngoài thang, một bạn hai điểm. Con số phải có người viết ra trong nhóm đó, hoặc nằm trong ảnh, tệp vừa gửi.
-- Không nêu tuần thì là tuần gần nhất có loại bài đó. Gửi lại thì ghi đè.
+- Không nêu tuần thì là tuần có loại bài đó. Tuần này và tuần trước đều có: từ thứ 2 đến thứ 5 là tuần trước, trừ khi bài tuần này đã đến hạn hoặc bạn đó đã nộp; từ thứ 6 là tuần này. Gửi lại thì ghi đè.
 - Điểm gõ không bao giờ bị điểm đọc từ ảnh thay.
 - Mức TAK12 (trên 20 câu, bài khác theo tỷ lệ): từ 18 Rất tốt, 15 Tốt, 10 Khá, 7 Đạt.
 - Bài nộp sau khi tuần đã chốt không được tính điểm.

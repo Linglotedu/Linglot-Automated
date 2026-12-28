@@ -470,6 +470,8 @@ describe("results-import: files and pictures", () => {
     t.bot.services.directory.upsertGroup({ zaloId: TEACHERS, name: TEACHERS, memberCount: 3 });
     t.bot.services.directory.classifyGroup(TEACHERS, { kind: "teachers", classId: CLASS, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
     const [khoi, an, han] = NAMES.map((n) => ids[n]);
+    // A mark for the writing says nothing of the Shadowing this page shows.
+    new ScoreStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).record({ classId: CLASS, isoWeek: WEEK, studentId: ids["Lê Văn Minh"] ?? "", kind: "summary", value: 8, source: "gv" });
     let shown: object = {
       source: "web",
       rows: [{ name: "Phạm Minh Khôi", shadowing: 92 }, { name: "Nguyễn Bảo An", shadowing: 81 }, { name: "Trần Gia Hân", shadowing: 70 }, { name: "Lê Văn Minh", notDone: true }, { name: "Trần Minh", notDone: true }, { name: "khách thử", notDone: true }],
@@ -478,7 +480,7 @@ describe("results-import: files and pictures", () => {
     // The conversation hands on what it read itself; nobody wrote these numbers.
     const show = (scores: string, words: string) =>
       t.bot.services.commands.run({ action: "scores.enter", args: { classId: CLASS, kind: "shadowing", scores }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, attachments: [photo(t)], words, reason: "test" });
-    const marks = (): unknown[] => scoresOf(t).map((s) => [s.studentId, s.value, s.source]).sort();
+    const marks = (): unknown[] => scoresOf(t).filter((s) => s.kind === "shadowing").map((s) => [s.studentId, s.value, s.source]).sort();
     const out = await show("Khôi 92, An 81", "bảng điểm web của lớp đây em");
     expect(out.messageVi).toContain(`${CLASS}, web LINGLOT, tuần 21/12–27/12: ghi 3 bạn. Chưa nộp: Lê Văn Minh, Trần Minh. Tên không có trong danh sách lớp: khách thử.`);
     expect(marks()).toEqual([[khoi, 92, "import"], [an, 81, "import"], [han, 70, "import"]].sort());

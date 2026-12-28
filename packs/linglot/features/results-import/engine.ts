@@ -514,6 +514,9 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
   const marks = ctx.pack.scores.forWeek(o.classId, o.week);
   const assignments = ctx.pack.weeks.assignments(o.classId, o.week);
   const lateCounts = ctx.pack.submissions.weekTimes(o.classId).lateCounts === true;
+  /** The kinds of work it shows. A page of the web has one: a mark for the other is no sign that this one was done. */
+  const shown = KINDS_OF[o.source].filter((k) => k === "k12" || o.rows.some((r) => r.web?.[k as WebKind] !== undefined));
+  const kindsHere = shown.length > 0 ? shown : KINDS_OF[o.source];
   /** Done by a colleague's word ("bạn làm bằng tài khoản khác"): the list need not show it. */
   const told = new Set(ctx.pack.submissions.forWeek(o.classId, o.week).filter((s) => isToldOnly(s) && assignments.some((a) => a.id === s.assignmentId && a.kind === "k12")).map((s) => s.studentId));
   const keep = ctx.db.prepare("INSERT INTO f_results_import_unplaced (class_id, iso_week, source, name, row_json, sent_by, at) VALUES (?, ?, ?, ?, ?, ?, ?)");
@@ -541,7 +544,7 @@ function applyList(ctx: Ctx, o: ListIn): Bi {
     const id = r.student.id;
     if (row.k12 === undefined && row.web === undefined && (row.tasks === undefined || (told.has(id) && row.tasks.done < row.tasks.given))) {
       seen.add(id);
-      if (!told.has(id) && !marks.some((s) => s.studentId === id && KINDS_OF[o.source].includes(s.kind) && !onlyLacks(s))) undone.add(id);
+      if (!told.has(id) && !marks.some((s) => s.studentId === id && kindsHere.includes(s.kind) && !onlyLacks(s))) undone.add(id);
       continue;
     }
     if (v !== undefined) {

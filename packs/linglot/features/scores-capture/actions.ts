@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, foldVi, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { biMessage, defineAction, foldVi, isoWeekVn, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { notDone, saidBy, saidLately, staffTool } from "../../src/coping.js";
@@ -151,14 +151,19 @@ function weekNamed(ctx: Ctx, said: string | undefined): string | undefined {
 }
 
 /**
- * The week typed scores are for, when nobody named it: the week whose assignment of the kind they score, this week's when it has
- * one, else last week's (scores typed on Monday for the week just closed). The read-back names the week.
+ * The week typed scores are for, when nobody named it: the one that has homework of the kind they score. Where last week and this week both have, it
+ * is last week's until this week's is due, one of these students has handed it in, or Friday has come. The read-back names the week.
  */
-function weekFor(ctx: Ctx, classId: string, kind: EnterKind): string {
-  const now = isoWeekVn(ctx.clock.now());
+function weekFor(ctx: Ctx, classId: string, kind: EnterKind, students: ReadonlySet<string>): string {
+  const at = ctx.clock.now();
+  const now = isoWeekVn(at);
   const last = previousIsoWeek(now);
-  const has = (w: string): boolean => ctx.pack.weeks.assignments(classId, w).some((x) => x.kind === kind);
-  return !has(now) && has(last) ? last : now;
+  const of = (w: string) => ctx.pack.weeks.assignments(classId, w).filter((x) => x.kind === kind);
+  const [mine, before] = [of(now), of(last)];
+  if (mine.length === 0 || before.length === 0) return mine.length === 0 && before.length > 0 ? last : now;
+  const markable = vnParts(at).weekday >= 5 || mine.some((x) => x.dueAt.getTime() <= at.getTime())
+    || ctx.pack.submissions.forWeek(classId, now, { closed: true }).some((s) => students.has(s.studentId) && mine.some((x) => x.id === s.assignmentId));
+  return markable ? now : last;
 }
 
 /** The site a kind of homework has its results on: its lists are read by the feature that takes them in. */
@@ -208,7 +213,6 @@ async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
   // by anybody, they stand in the picture that was shown.
   const given = numbersIn(a.scores);
   const fromPicture = pictures.length > 0 && given.filter((n) => numbers.has(n)).length * 2 < Math.max(1, given.length);
-  const isoWeek = named ?? weekFor(ctx, a.classId, a.kind);
   const parsed = await entriesOf(ctx, a.scores);
   if (!parsed.ok) {
     return notDone(
@@ -216,6 +220,10 @@ async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
       { why: "chưa đọc ra tên và điểm ở một chỗ", need: "tên và điểm của chỗ đó", facts: { unread: parsed.bad } },
     );
   }
+  const isoWeek = named ?? weekFor(ctx, a.classId, a.kind, new Set(parsed.entries.flatMap((e) => {
+    const who = studentAmong(ctx, roster, e.name);
+    return who.ok ? [who.student.id] : [];
+  })));
   const invented = heard === "" || fromPicture ? [] : parsed.entries.filter((e) => [e.value, e.correct, e.assigned].some((n) => n !== undefined && !numbers.has(n)));
   if (invented.length === parsed.entries.length) return notDone({ vi: `${invented.map((e) => e.name).join(", ")} được mấy điểm ạ?`, en: `What did ${invented.map((e) => e.name).join(", ")} get?` }, { why: "điểm này không có trong tin của người nhắn", need: "điểm của các bạn đó", keep: false });
   const found: SavedEntry[] = [];

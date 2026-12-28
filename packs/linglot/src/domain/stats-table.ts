@@ -6,7 +6,7 @@ import type { LinglotServices } from "../services.js";
 import { addDays, vnDay } from "./calendar.js";
 import type { ImportSource } from "./imports.js";
 import { K12_DONE, k12Level, type Score } from "./scores.js";
-import { BOOK_KINDS, isToldOnly, missingFor, sawWeek, SITE_KINDS } from "./submissions.js";
+import { BOOK_KINDS, isToldOnly, missingFor, sawWeek, SITE_KINDS, siteOf, wholeListAt } from "./submissions.js";
 import { mondayOfIsoWeek } from "./weeks.js";
 
 /*
@@ -191,7 +191,6 @@ export type FileWeek = { cells: Map<string, Partial<Record<StatKind, Written>>>;
 type Stores = Pick<LinglotServices, "weeks" | "students" | "submissions" | "scores" | "claims" | "imports" | "families" | "calendar">;
 
 const BY_BOT = new Set(["bot", "screenshot"]);
-const sourceOf = (kind: StatKind): ImportSource => (kind === "k12" ? "k12" : "web");
 const avg = (list: number[]): number => list.reduce((a, b) => a + b, 0) / list.length;
 /** A cell without the parts that are undefined, as the schema wants it. */
 const cellOf = (c: { [K in keyof Cell]?: Cell[K] | undefined } & Pick<Cell, "state" | "text">): Cell => Object.fromEntries(Object.entries(c).filter(([, v]) => v !== undefined)) as Cell;
@@ -261,6 +260,7 @@ export function buildTable(
   const claims = p.claims.forWeek(classId, week);
   const subs = p.submissions.forWeek(classId, week, { closed: true }).filter((s) => s.counts);
   const kindOf = new Map(set.map((a) => [a.id, a.kind]));
+  const whole = new Set(columns.filter((k) => SITE_KINDS.includes(k) && wholeListAt(p, classId, week, k) !== undefined));
   const notes: Bi[] = [];
 
   const cell = (st: { id: string; name: string }, kind: StatKind): Cell => {
@@ -272,7 +272,7 @@ export function buildTable(
     // A page Vinh marked counts for families only once a teacher passed it on to the child.
     const unseen = o.staffOnly === true ? [] : counted.filter((s) => s.source === "bot" && s.returnedAt === undefined);
     const mine = counted.filter((s) => !unseen.includes(s));
-    const listed = SITE_KINDS.includes(kind) && p.imports.isComplete(classId, week, sourceOf(kind));
+    const listed = whole.has(kind);
     /** K12 of a class that is not among the lists sent that week: the children's own pictures are all there is. On Friday its list may still come. */
     const byPictures = o.final && kind === "k12" && p.imports.elsewhere(classId, week, "k12");
     /** On a site nothing is seen to arrive: only the whole result list says that something was not done. */
@@ -305,17 +305,17 @@ export function buildTable(
     if (came.length > 0) {
       // What came after the week closed is handed in, and nobody marks it any more: no result is waited for.
       if (isBook(kind) || came.every((s) => s.closed)) return { state: "done", text: kind === "k12" ? K12_DONE : "Đã nộp" };
-      if (kind === "workbook" || kind === "summary") return { state: "handed", text: "Đã nộp", owner: known ? "teacher" : sourceOf(kind) };
+      if (kind === "workbook" || kind === "summary") return { state: "handed", text: "Đã nộp", owner: known ? "teacher" : siteOf(kind) };
       // A picture of K12 shows that the work was done, if not always a mark. Of other pictures nobody could read the site's own list says what it was.
       if (kind === "k12" && !listed) return { state: "done", text: K12_DONE };
-      if (!known) return { state: "handed", text: "Đã nộp", owner: sourceOf(kind) };
+      if (!known) return { state: "handed", text: "Đã nộp", owner: siteOf(kind) };
       notes.push({ vi: `${name.vi} của ${st.name}: em gửi ảnh kết quả mà {{me}} chưa đọc được, danh sách trên trang thì không có.`, en: `${st.name}'s ${name.en}: a result picture came that I could not read, and the site's list has no result.` });
       return { state: "missing", text: missingText(kind) };
     }
     if (p.families.pausedUntil(st.id) !== undefined || (lost.length > 0 && lost.every((i) => i.extended && vnDay(i.dueAt) > sunday))) return { state: "excused", text: "–" };
     // Not due yet on a Friday.
     if (lost.length === 0 || unsure) return { state: "waiting", text: "" };
-    if (!known) return { state: "waiting", text: "", owner: sourceOf(kind) };
+    if (!known) return { state: "waiting", text: "", owner: siteOf(kind) };
     // "Em nộp rồi" about writing, and the page shows no mark: the teacher has not marked it. About K12 nothing else will tell.
     if ((kind === "summary" || byPictures) && claims.some((c) => c.studentId === st.id && c.kind === kind)) return { state: "handed", text: "Đã nộp", ...(byPictures ? {} : { owner: "teacher" as const }) };
     return { state: "missing", text: missingText(kind) };
@@ -336,7 +336,12 @@ export function blanksOf(t: Pick<StatsTable, "columns" | "rows">): { teacher: St
   return { teacher: by("teacher"), k12: by("k12").length > 0, web: by("web").length > 0 };
 }
 
-const SITE_RESULTS: Record<ImportSource, Bi> = { k12: { vi: "TAK12 trên K12", en: "the TAK12 results of K12" }, web: { vi: "điểm trên web LINGLOT", en: "the marks of the LINGLOT page" } };
+/** What is waited for from a site; the web's by the kind of work, because each has its own page. */
+function siteResults(owner: ImportSource, kinds: StatKind[]): Bi {
+  if (owner === "k12") return { vi: "TAK12 trên K12", en: "the TAK12 results of K12" };
+  const of = listBi(kinds.map((k) => STAT_NAMES[k]));
+  return { vi: `điểm ${of.vi} trên web LINGLOT`, en: `the ${of.en} marks of the LINGLOT page` };
+}
 /** More children than this are said as a number. */
 const NAMED_MAX = 5;
 
@@ -355,7 +360,7 @@ export function stillFrom(t: Pick<StatsTable, "columns" | "rows">, owner: Owner)
     return { vi: `${name.vi} của ${who.vi}`, en: `${name.en} of ${who.en}` };
   };
   if (kinds.length === 0) return { vi: "", en: "" };
-  if (owner !== "teacher") return part(SITE_RESULTS[owner], kinds);
+  if (owner !== "teacher") return part(siteResults(owner, kinds), kinds);
   const parts = kinds.map((k) => {
     const name = lower(STAT_NAMES[k].vi);
     return part({ vi: /^(?:vở|bài)/u.test(name) ? name : `bài ${name}`, en: STAT_NAMES[k].en }, [k]);

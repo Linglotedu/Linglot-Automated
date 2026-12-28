@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, FeatureReads, ScoreStore, StudentStore, WeekStore } from "../../src/index.js";
+import { ClassStore, createLinglotPack, FeatureReads, ScoreStore, StudentStore, SubmissionStore, WeekStore } from "../../src/index.js";
 import { scoresCaptureMigrations } from "./migrations.js";
 import { parseEntries, resolveName, scoreFor } from "./parse.js";
 
@@ -194,11 +194,19 @@ describe("scores-capture: scores the GV types", () => {
     expect(out.messageVi).toContain("Phạm Minh Hiền 8.5, Lê An 7");
   });
 
-  it("takes the week they name, in their words or by its days; not named, the one that has such homework", async () => {
-    const { t } = await start("auto", vnDate(2026, 12, 28, 9, 0));
-    new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: "2026-W53", kind: "shadowing", title: "Shadowing buổi 13", dueAt: vnDate(2027, 1, 1, 23, 59) });
+  it("takes the week they name, in their words or by its days; not named, the one whose homework can have a mark by now", async () => {
+    const { t, an } = await start("auto", vnDate(2026, 12, 28, 9, 0));
+    const o = { db: t.bot.services.db, clock: t.clock, emit: () => {} };
+    const next = new WeekStore(o).addAssignment({ classId: CLASS, isoWeek: "2026-W53", kind: "shadowing", title: "Shadowing buổi 13", dueAt: vnDate(2027, 1, 1, 23, 59) });
     for (const week of ["tuần rồi", "Shadowing tuần 21-27/12: An 9/12 câu"]) expect((await enter(t, { kind: "shadowing", scores: "An 80", week })).messageVi, week).toContain("(tuần 21/12–27/12)");
-    expect((await enter(t, { kind: "shadowing", scores: "An 80" })).messageVi).toMatch(/\(tuần 28\/12–0?3\/0?1\)/u);
+    // Both weeks have one: on a Monday it is last week's, until somebody has handed in this week's or Friday has come.
+    const given = async (scores: string) => (await enter(t, { kind: "shadowing", scores })).messageVi;
+    expect(await given("An 80")).toContain("(tuần 21/12–27/12)");
+    new SubmissionStore(o).record({ studentId: an, classId: CLASS, isoWeek: "2026-W53", assignmentId: next, mediaIds: ["m1"], receivedAt: t.clock.now(), sourceMsgId: "early", classifiedBy: "rule", confidence: 0.9 });
+    expect(await given("An 81")).toMatch(/\(tuần 28\/12–0?3\/0?1\)/u);
+    expect(await given("Hiền 80")).toContain("(tuần 21/12–27/12)");
+    await t.clock.leap(vnDate(2027, 1, 1, 9, 0).getTime() - t.clock.now().getTime());
+    expect(await given("Hiền 81")).toMatch(/\(tuần 28\/12–0?3\/0?1\)/u);
   });
 
   it("records them at once and says the full names back", async () => {

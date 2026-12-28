@@ -3,6 +3,7 @@ import { isoWeekVn, vnDate, type Clock, type Db } from "@linglot/core";
 import type { LinglotServices } from "../services.js";
 import { addDays, atTime, vnDay } from "./calendar.js";
 import type { AssignmentKind, LinglotEmit } from "./events.js";
+import type { ImportSource } from "./imports.js";
 import { onlyLacks } from "./scores.js";
 import { parseHm } from "./text.js";
 import { mondayOfIsoWeek, type Assignment } from "./weeks.js";
@@ -370,6 +371,20 @@ export class SubmissionStore {
 
 /** Done on a site, where Vinh sees nothing arrive: TAK12, and "bài trên web" (Shadowing and the written summary, BS-1 §14). He asks, and takes the child's word. */
 export const SITE_KINDS: readonly AssignmentKind[] = ["k12", "shadowing", "summary"];
+/** The site a kind of work has its results on. */
+export const siteOf = (kind: AssignmentKind): ImportSource => (kind === "k12" ? "k12" : "web");
+
+/**
+ * When the site's whole list for this kind of work came: who has no result there did not do it. A page of the web shows one kind, Shadowing or
+ * writing, and says nothing of the other; so where the class had both that week, a list counts for the kind it gave marks of.
+ */
+export function wholeListAt(p: Pick<LinglotServices, "imports" | "scores" | "weeks">, classId: string, week: string, kind: AssignmentKind): Date | undefined {
+  const list = p.imports.of(classId, week, siteOf(kind));
+  if (list?.complete !== true) return undefined;
+  const both = p.weeks.assignments(classId, week).some((a) => a.kind !== kind && SITE_KINDS.includes(a.kind) && siteOf(a.kind) === siteOf(kind));
+  return !both || p.scores.forWeek(classId, week).some((s) => s.kind === kind && s.source === "import") ? list.at : undefined;
+}
+
 /** The three books a child photographs; one is easily taken for another. */
 export const BOOK_KINDS: readonly AssignmentKind[] = ["notebook", "workbook_fix", "writing_fix"];
 
@@ -421,8 +436,8 @@ export function missingFor(p: MissingStores, classId: string, week: string, at: 
   const scores = p.scores.forWeek(classId, week);
   const claims = p.claims.forWeek(classId, week).filter((c) => c.at.getTime() <= t);
   const listOf = (kind: AssignmentKind): Date | undefined => {
-    const i = p.imports.of(classId, week, kind === "k12" ? "k12" : "web");
-    return i?.complete === true && i.at.getTime() <= t ? i.at : undefined;
+    const at = wholeListAt(p, classId, week, kind);
+    return at !== undefined && at.getTime() <= t ? at : undefined;
   };
   const joined = new Map(p.students.joinedSince(classId, new Date(0)).map((s) => [s.id, vnDay(s.joinedAt)]));
   const lessonToCome = p.calendar.list(classId, atTime(today, "00:00"), atTime(addDays(today, 1), "00:00"), { status: ["planned", "held"] }).some((s) => s.endAt.getTime() > t);
