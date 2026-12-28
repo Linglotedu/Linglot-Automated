@@ -174,13 +174,29 @@ const CROSSED = /^(?:✗|✘|☒|x|×)$/iu;
 /** Nothing but a mark: it says that a sentence is right or wrong, never how it should be. */
 const MARK = /^[✓✔√✗✘]$/u;
 
+/** "sing → sung", "steal – stolen", "3 = large": the word or number that was given, as a child copies it into an exercise book, before the answer. */
+const GIVEN = /^(?:.*?(?:→|⇒|➔|➜|[-=–—]+\s?>)|(?:\d+|\p{L}[\p{L}' ]*\p{L})(?:\s*=+|\s+[-–—:]+|[-–—:]+(?=\s)))\s*(?=\S)/su;
+
+const wordsOf = (s: string): string[] => normalizeAnswer(s).split(/[^\p{L}\p{N}']+/u).filter((w) => w !== "");
+/** The words of `part` stand in `whole`, side by side. */
+const holds = (whole: readonly string[], part: readonly string[]): boolean => part.length > 0 && whole.some((_, i) => part.every((w, j) => whole[i + j] === w));
+
 /**
  * True when `answer` is one of the accepted answers. With `strictSpelling` (the default rule, Q-17) only an exact match
  * after `normalizeAnswer` counts; without it, one letter wrong, missing, extra or swapped is allowed in an accepted
  * answer of five letters or more. A box is ticked with whatever the program or the pen gives, a cross too; where sentences are marked
- * right or wrong (`boxes` false) a cross is no tick.
+ * right or wrong (`boxes` false) a cross is no tick. On a sheet of their own children write more than the gap: what was given stands before
+ * the answer ("sing → sung"), or more of the printed sentence around it, which the key has in full ("have you taken back" for "taken back").
  */
 export function matchesKey(answer: string, accepted: readonly string[], o: { strictSpelling: boolean; boxes?: boolean }): boolean {
+  if (isAccepted(answer, accepted, o)) return true;
+  const alone = answer.replace(GIVEN, "");
+  if (alone !== answer && matchesKey(alone, accepted, o)) return true;
+  const [said, known] = [wordsOf(answer), accepted.map(wordsOf)];
+  return known.some((full) => holds(full, said) && known.some((gap) => gap.length < full.length && holds(said, gap)));
+}
+
+function isAccepted(answer: string, accepted: readonly string[], o: { strictSpelling: boolean; boxes?: boolean }): boolean {
   const sign = answer.trim();
   if (accepted.includes(TICK) && TICKED.test(sign) && (o.boxes !== false || !CROSSED.test(sign))) return true;
   if (accepted.includes(CROSS) && CROSSED.test(sign)) return true;

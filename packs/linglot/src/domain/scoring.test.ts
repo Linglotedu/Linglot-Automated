@@ -48,6 +48,25 @@ describe("matching answers", () => {
     expect(matchesKey("", ["went"], { strictSpelling: false })).toBe(false);
   });
 
+  it("finds the answer behind the word that was given, as children write it in an exercise book", () => {
+    const right = (answer: string, ...accepted: string[]): boolean => matchesKey(answer, accepted, { strictSpelling: true });
+    for (const s of ["Write → Written", "write -> written", "write --> written.", "write => written", "write – written", "write- written", "write -written", "write = written", "write: written", "write - wrote - written"]) expect([s, right(s, "written")]).toEqual([s, true]);
+    expect(right("3 - c", "c")).toBe(true);
+    expect(right("told → asked", "asked")).toBe(true);
+    // The word before the arrow is no answer, a wrong one after it stays wrong, and a hyphen inside a word is no dash.
+    for (const [s, key] of [["written → write", "written"], ["write → writed", "written"], ["part-time", "time"], ["A - B", "B"], ["write →", "write"]] as const) expect([s, right(s, key)]).toEqual([s, false]);
+    expect(right("what was the light → what the light was", "✓")).toBe(false);
+  });
+
+  it("takes more of the printed sentence than the gap, when the key has that sentence in full; never less, or another word in it", () => {
+    const key = ["lent out", "Have you lent out that bike which was too small for you?"];
+    const right = (answer: string): boolean => matchesKey(answer, key, { strictSpelling: true });
+    for (const s of ["have you lent out", "Have you lent out that bike", "lent out that bike?"]) expect([s, right(s)]).toEqual([s, true]);
+    for (const s of ["lent", "have you", "ever lent out", "you have lent out", "that bike"]) expect([s, right(s)]).toEqual([s, false]);
+    expect(matchesKey("have you lent out", ["lent out"], { strictSpelling: true })).toBe(false);
+    expect(matchesKey("haven't been", ["been", "Tom has been to Rome."], { strictSpelling: true })).toBe(false);
+  });
+
   it("takes any mark as the tick of a box, and a cross as the opposite where sentences are marked right or wrong", () => {
     const verdicts = (answers: string[][], wrote: string[]): string[] =>
       scoreItems({ items: answers.map((a, i) => ({ exercise: "1", item: String(i + 1), answers: a })) }, wrote.map((answer, i) => ({ exercise: "1", item: String(i + 1), answer, confidence: 1 })), strict).items.map((i) => i.verdict);
