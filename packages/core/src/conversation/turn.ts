@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import { z } from "zod";
 import { aiIsAway, type AiAnswer, type AiClient, type AiStep, type AiToolCall } from "../ai/types.js";
 import type { CommandOutcome } from "../commands/bus.js";
@@ -128,7 +129,7 @@ export type TurnInput = {
 /** What a tool made for the family whose group it was asked in, with its own pictures: one piece never goes out with another's. */
 export type ForFamily = NonNullable<ActionResult["forFamily"]> & { images: string[] };
 /** What the tools made for a colleague: every picture, and the pieces among them that a family's group gets. */
-export type Made = { images?: string[]; forFamily?: ForFamily[] };
+export type Made = { images?: string[]; files?: string[]; forFamily?: ForFamily[] };
 
 export type TurnOutcome =
   /** `template`: the plain text of the tools, used because his own words did not pass the family check. */
@@ -212,7 +213,7 @@ function sameCall(a: { action: string; args?: unknown }, b: { action: string; ar
 const NOTHING_KNOWN = "Không có dữ liệu nào về việc này: em chưa biết.";
 
 /** `open`: a record he had in front of him, not something he looked up. `as` (what `status` leaves open), `given` and `ms` are for the record of the turn. */
-type Result = { id?: string; action: string; status: string; as?: string; given?: string[]; ms?: number; text: string; data?: unknown; open?: true; images?: string[]; forFamily?: ActionResult["forFamily"]; piece?: string; anew?: string; final?: true; unlessPhotoWithin?: number };
+type Result = { id?: string; action: string; status: string; as?: string; given?: string[]; ms?: number; text: string; data?: unknown; open?: true; images?: string[]; files?: string[]; forFamily?: ActionResult["forFamily"]; piece?: string; anew?: string; final?: true; unlessPhotoWithin?: number };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 const DAYS = ["", "thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"];
@@ -238,7 +239,7 @@ const lastOf = (o: TurnOutcome | undefined): TurnStep[] => (o !== undefined && "
 
 /** A result as the model reads it. */
 const resultText = (r: Result): string =>
-  `(${r.status}):\n«${r.text}»${r.images !== undefined ? `\n(${r.images.length} ảnh kết quả được gửi kèm ngay câu trả lời này.)` : ""}${r.data !== undefined ? `\nDữ liệu: ${cut(JSON.stringify(r.data), RESULT_CHARS)}` : ""}`;
+  `(${r.status}):\n«${r.text}»${r.images !== undefined ? `\n(${r.images.length} ảnh kết quả được gửi kèm ngay câu trả lời này.)` : ""}${r.files !== undefined ? `\n(Tệp ${r.files.map((f) => basename(f)).join(", ")} được gửi kèm ngay câu trả lời này.)` : ""}${r.data !== undefined ? `\nDữ liệu: ${cut(JSON.stringify(r.data), RESULT_CHARS)}` : ""}`;
 
 /** Whether the message is for him: the last line before it, and the only one that says so (two that disagreed made him silent to every other question of a family). */
 function forHim(i: TurnInput): string {
@@ -288,11 +289,13 @@ function withMade(i: TurnInput, said: TurnOutcome, all: readonly Result[]): Turn
   const results = upToDate(all);
   const wait = results.findLast((r) => r.unlessPhotoWithin !== undefined)?.unlessPhotoWithin;
   const images = i.audience === "staff" ? [...new Set(results.flatMap((r) => r.images ?? []))] : [];
+  const files = i.audience === "staff" ? [...new Set(results.flatMap((r) => r.files ?? []))] : [];
   const forFamily = results.flatMap((r) => (r.forFamily === undefined ? [] : [{ ...r.forFamily, images: r.images ?? [] }]));
   return {
     ...said,
     ...(said.kind === "reply" && wait !== undefined ? { unlessPhotoWithin: wait } : {}),
     ...(images.length > 0 ? { images, ...(forFamily.length > 0 ? { forFamily } : {}) } : {}),
+    ...(files.length > 0 ? { files } : {}),
   };
 }
 
@@ -581,7 +584,8 @@ export class Conversation {
     const did = own.map((r) => `${r.action} (${undone(r) ? "not done" : onlyWritten(r.data) ? "only written down" : r.status}): ${r.text === "" ? "(only looked up)" : cut(r.text, 400)}`);
     const known = [...i.situation, ...results.filter((r) => r.open === true).map((r) => cut(JSON.stringify(r.data), 4_000))];
     const pictures = upToDate(results).flatMap((r) => r.images ?? []).length;
-    const heard = `KNOWN:\n${known.join("\n") || "(nothing)"}\n\nCHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(saidBy(i), 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n(${pictures === 0 ? "no picture goes" : `${pictures} pictures go`} with the answer)\n\nANSWER:\n${text}`;
+    const files = upToDate(results).flatMap((r) => r.files ?? []).length;
+    const heard = `KNOWN:\n${known.join("\n") || "(nothing)"}\n\nCHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(saidBy(i), 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n(${pictures === 0 ? "no picture goes" : `${pictures} pictures go`} with the answer${files === 0 ? "" : `, and ${files} file(s)`})\n\nANSWER:\n${text}`;
     try {
       const { choice } = await this.d.ai.classify(["fine", "noted", "not_done"], { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: CLAIM_PROMPT, effort: "none", maxTokens: 128, timeoutMs: 12_000 });
       return choice === "noted" && own.some((r) => partly(r.data) || onlyWritten(r.data)) ? "fine" : choice; // the tool wrote it down itself
@@ -640,7 +644,7 @@ export class Conversation {
         ran.add(once);
         const [o, ms] = await this.timed(() => i.run(a.action, args));
         used.push(a.action);
-        results.push({ id: a.id, action: a.action, status: o.status, given: namesOf(args), ms, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}), ...(o.result?.piece !== undefined ? { piece: o.result.piece } : {}), ...(o.result?.anew !== undefined ? { anew: o.result.anew } : {}), ...(o.result?.final === true ? { final: true as const } : {}), ...(o.result?.unlessPhotoWithin !== undefined ? { unlessPhotoWithin: o.result.unlessPhotoWithin } : {}) });
+        results.push({ id: a.id, action: a.action, status: o.status, given: namesOf(args), ms, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.files?.length ? { files: o.result.files } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}), ...(o.result?.piece !== undefined ? { piece: o.result.piece } : {}), ...(o.result?.anew !== undefined ? { anew: o.result.anew } : {}), ...(o.result?.final === true ? { final: true as const } : {}), ...(o.result?.unlessPhotoWithin !== undefined ? { unlessPhotoWithin: o.result.unlessPhotoWithin } : {}) });
         continue;
       }
       // A staff request that touches only its own class's thread runs there at once, with no read-back in front of families.

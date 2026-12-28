@@ -7,9 +7,10 @@ import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { STAT_KINDS, STAT_NAMES } from "../../src/domain/stats-table.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { vnDay } from "../../src/domain/calendar.js";
-import { ddmmOf, spanOf } from "../../src/stats.js";
+import type { TableModel } from "../../src/media/table-image.js";
+import { ddmmOf, keepWord, spanOf } from "../../src/stats.js";
 import { applyEdit } from "./edits.js";
-import { byPersonOf, FEATURE_ID, hhmm, markByPerson, POST_ACTION, postFrom, postRound, roundOf, settingsOf, statsTimes, statsWeekAt, tableAsOfNow, writeWeek, type Ctx } from "./engine.js";
+import { byPersonOf, FEATURE_ID, hhmm, markByPerson, pageAsOfNow, POST_ACTION, postFrom, postRound, roundOf, settingsOf, statsTimes, statsWeekAt, tableAsOfNow, writeWeek, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const zWeek = z.string().regex(/^\d{4}-W\d{2}$/u);
@@ -214,7 +215,7 @@ const fileAction = defineAction(staffTool({
 
 // --- stats.status ---------------------------------------------------------------------------------------------------------
 
-const statusArgs = z.object({ classId: zSaidClass.optional(), picture: z.boolean().default(false), nonce });
+const statusArgs = z.object({ classId: zSaidClass.optional(), picture: z.boolean().default(false), word: z.boolean().default(false), nonce });
 type StatusArgs = z.infer<typeof statusArgs>;
 
 /** One line about a class's table of `week`: posted (when), approved, waiting, not posted, or not made yet. */
@@ -248,13 +249,14 @@ export const statusAction = staffTool(defineAction({
   id: "stats.status",
   feature: FEATURE_ID,
   description: {
-    vi: "Thống kê bài tập tuần (đăng sáng thứ 2) của các lớp đã duyệt, đã đăng chưa. Chỉ đọc. classId (không bắt buộc): mã lớp như B2.2; bỏ trống = mọi lớp (chỉ ban quản lý, chuyên môn). picture: true khi họ muốn xem bảng của lớp, hay bảo làm lại bảng cho xem: gửi vào đây ảnh bảng theo số liệu lúc này.",
-    en: "Whether each class's weekly homework stats (posted on Monday morning) were approved and posted. Read-only. classId (optional): a class code such as B2.2; empty = every class (management and chuyên môn only). picture: true when they want to see the class's table, or have it made again to look at: sends the picture here, from the figures as they are now.",
+    vi: "Thống kê bài tập tuần (đăng sáng thứ 2) của các lớp đã duyệt, đã đăng chưa. Chỉ đọc. classId (không bắt buộc): mã lớp như B2.2; bỏ trống = mọi lớp (chỉ ban quản lý, chuyên môn). picture: true khi họ muốn xem bảng của lớp, hay bảo làm lại bảng cho xem: gửi vào đây ảnh bảng theo số liệu lúc này. word: true khi họ muốn tệp Word (để tải về, in); bỏ trống classId = một tệp mọi lớp.",
+    en: "Whether each class's weekly homework stats (posted on Monday morning) were approved and posted. Read-only. classId (optional): a class code such as B2.2; empty = every class (management and chuyên môn only). picture: true when they want to see the class's table, or have it made again to look at: sends the picture here, from the figures as they are now. word: true when they want a Word file (to download, print); empty classId = one file of all classes.",
   },
   examples: [
     { vi: "Cô Lan tuần này duyệt thống kê chưa?", en: "has the B2.2 GV approved the stats this week?" },
     { vi: "thống kê B2.2 đăng chưa", en: "were the B2.2 stats posted?" },
     { vi: "làm lại bảng B2.2 cho cô xem", en: "make the B2.2 table again and show me" },
+    { vi: "xuất thống kê B2.2 ra file word", en: "export the B2.2 stats as a Word file" },
   ],
   readOnly: true,
   reach: "read",
@@ -272,13 +274,29 @@ export const statusAction = staffTool(defineAction({
     const lines = classes.map((c) => statusLine(ctx, c.id, week, now));
     const { from, to } = spanOf(week);
     const image = a.picture && a.classId !== undefined ? await tableAsOfNow(ctx, a.classId, week) : undefined;
+    const pages: TableModel[] = [];
+    const without: string[] = [];
+    if (a.word) {
+      for (const c of classes) {
+        const page = await pageAsOfNow(ctx, c.id, week);
+        if (page) pages.push(page);
+        else without.push(c.id);
+      }
+    }
+    const file = pages.length > 0 ? await keepWord(ctx, `Thong-ke-bai-tap-${a.classId ?? "cac-lop"}`, week, pages) : undefined;
+    const data = {
+      ...(a.picture && image === undefined ? { noPicture: a.classId === undefined ? "phải nói lớp nào mới gửi được ảnh bảng" : "tuần đó lớp không có bài tập nào nên chưa có bảng" } : {}),
+      ...(a.word && file === undefined ? { noWord: "tuần đó không có bài tập nào nên chưa có bảng để làm tệp" } : {}),
+      ...(file !== undefined && without.length > 0 ? { notInFile: without, notInFileNote: "các lớp này chưa có bảng nên không có trong tệp" } : {}),
+    };
     return {
       ...biMessage({
         vi: [`Thống kê bài tập tuần ${from} - ${to}:`, ...lines.map((l) => `- ${l.vi}`)].join("\n"),
         en: [`Homework stats for ${from} - ${to}:`, ...lines.map((l) => `- ${l.en}`)].join("\n"),
       }),
       ...(image !== undefined ? { images: [image] } : {}),
-      ...(a.picture && image === undefined ? { data: { noPicture: a.classId === undefined ? "phải nói lớp nào mới gửi được ảnh bảng" : "tuần đó lớp không có bài tập nào nên chưa có bảng" } } : {}),
+      ...(file !== undefined ? { files: [file] } : {}),
+      ...(Object.keys(data).length > 0 ? { data } : {}),
     };
   },
 }));

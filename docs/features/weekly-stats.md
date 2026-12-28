@@ -21,6 +21,7 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 - "TAK12 của An lớp B2.2 đã hoàn thành" (done): từ thứ 6 tới lúc có bảng thì ghi là đã nộp, bảng lấy theo.
 - "thống kê B2.2 đăng rồi" (already posted).
 - "thống kê B2.2 đăng chưa" (was it posted); "làm lại bảng B2.2 cho cô xem" (show it): ảnh bảng theo số liệu lúc đó.
+- "xuất thống kê B2.2 ra file word" (as a Word file, to download or print): tệp Word của bảng đó; không nói lớp thì một tệp mọi lớp, mỗi lớp một trang.
 - "thống kê tuần này vào file lớp B2.2" (write the week into the file now); không nói lớp là mọi lớp.
 
 ## Trong file lớp

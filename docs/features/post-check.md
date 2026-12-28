@@ -18,6 +18,7 @@ Chỉ ban quản lý, hỏi tuần nào cũng được.
 
 - "lớp nào chưa đưa kế hoạch tuần?" (which classes have not posted their weekly plan?)
 - "kiểm tra báo cáo buổi học tuần trước" (check last week's lesson reports)
+- "gửi cô bảng kiểm tra bằng file word" (as a Word file): cũng bảng đó, là tệp Word thay cho ảnh.
 
 ## Lưu ý
 

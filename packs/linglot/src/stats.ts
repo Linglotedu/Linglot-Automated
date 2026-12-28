@@ -9,11 +9,12 @@ import { buildTable, isStatKind, STAT_NAMES, type Cell, type FileWeek, type Stat
 import { missingFor } from "./domain/submissions.js";
 import { mondayOfIsoWeek } from "./domain/weeks.js";
 import { resolveName } from "./matching.js";
-import { renderTable } from "./media/table-image.js";
+import { tableDocx } from "./media/table-docx.js";
+import { renderTable, type TableModel } from "./media/table-image.js";
 import type { LinglotServices } from "./services.js";
 import { statsTab, type StatsTabDeps, type StatsWritten } from "./sheets/stats-tab.js";
 
-/* What the Friday table and the Monday table share: the week's data, the picture, and seeing that a person posted a table. */
+/* What the Friday table and the Monday table share: the week's data, the picture and the Word file, and seeing that a person posted a table. */
 
 type Ctx = FeatureCtx<LinglotServices>;
 
@@ -96,12 +97,12 @@ export async function writeTable(ctx: Ctx, cls: ClassRecord, week: string, table
 
 const KEEP_MS = 30 * 86_400_000;
 
-/** Keeps a drawn picture until it is sent; drawings older than 30 days go. Returns its path. */
-export async function keepDrawn(ctx: Ctx, name: string, png: Buffer): Promise<string> {
+/** Keeps a drawn picture or a Word file until it is sent; those older than 30 days go. Returns its path. A file's name is what people see in the chat. */
+export async function keepDrawn(ctx: Ctx, name: string, data: Buffer, ext: "png" | "docx" = "png"): Promise<string> {
   const dir = ctx.pack.drawnDir;
   await mkdir(dir, { recursive: true });
-  const file = join(dir, `${name}.png`.replace(/[^\w.-]+/gu, "_"));
-  await writeFile(file, png);
+  const file = join(dir, `${name}.${ext}`.replace(/[^\w.-]+/gu, "_"));
+  await writeFile(file, data);
   for (const old of await readdir(dir)) {
     const s = await stat(join(dir, old)).catch(() => undefined);
     if (s?.isFile() && ctx.clock.now().getTime() - s.mtimeMs > KEEP_MS) await rm(join(dir, old), { force: true });
@@ -116,13 +117,23 @@ export async function keepDrawn(ctx: Ctx, name: string, png: Buffer): Promise<st
 const inkOf = (c: Cell): { ink?: "red" | "orange" } =>
   c.state === "missing" || c.text === "Thiếu" ? { ink: "red" } : c.state === "partial" || c.lacks !== undefined ? { ink: "orange" } : {};
 
+/** Keeps the tables as one Word file, `name` and the week's dates in its file name. Returns its path. */
+export function keepWord(ctx: Ctx, name: string, week: string, tables: readonly TableModel[]): Promise<string> {
+  const { from, to } = spanOf(week);
+  const plain = name.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gu, "d").replace(/Đ/gu, "D").replace(/[^A-Za-z0-9.]+/gu, "-");
+  return keepDrawn(ctx, `${plain}-tuan-${from}-den-${to}`.replaceAll("/", "-"), tableDocx(tables), "docx");
+}
+
+/** A class's table as it is drawn or written into a Word file. */
+export const modelOf = (t: Pick<StatsTable, "columns" | "rows">, o: { title: string; subtitle?: string }): TableModel => ({
+  title: o.title, ...(o.subtitle === undefined ? {} : { subtitle: o.subtitle }),
+  head: ["Họ và tên", ...t.columns.map((k) => STAT_NAMES[k].vi)],
+  rows: t.rows.map((r) => [r.name, ...r.cells.map((c) => ({ text: c.text, ...inkOf(c) }))]),
+});
+
 /** Draws the table and keeps the picture until it is sent. Returns its path. */
 export async function drawTable(ctx: Ctx, t: Pick<StatsTable, "columns" | "rows">, o: { classId: string; week: string; title: string; subtitle?: string; name: string }): Promise<string> {
-  const png = await renderTable({
-    title: o.title, ...(o.subtitle === undefined ? {} : { subtitle: o.subtitle }),
-    head: ["Họ và tên", ...t.columns.map((k) => STAT_NAMES[k].vi)],
-    rows: t.rows.map((r) => [r.name, ...r.cells.map((c) => ({ text: c.text, ...inkOf(c) }))]),
-  });
+  const png = await renderTable(modelOf(t, o));
   return keepDrawn(ctx, `${o.name}-${o.classId}-${o.week}`, png);
 }
 

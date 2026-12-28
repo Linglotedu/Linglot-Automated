@@ -1,4 +1,6 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { basename } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type IncomingEvent, type OldMessagesPage } from "@linglot/core";
 import { passTo } from "@linglot/testkit/simulate";
@@ -439,6 +441,19 @@ describe("posts.check", () => {
     await ask("lớp nào chưa đưa bài?", { what: "homework-plan" }, GV);
     expect(vi.mocked(renderTable).mock.calls).toHaveLength(before);
     expect(t.channel.sent.filter((m) => m.threadId === GV).every((m) => m.images === undefined)).toBe(true);
+  }, 120_000);
+
+  it("gives the same table as a Word file, which the answer in the chat carries", async () => {
+    await start(at(30, 9), ["A2.4"]);
+    await to(30, 9, 10);
+    await ask("gửi bảng bằng file word", { what: "homework-plan", word: true });
+    const last = t.channel.sent.at(-1);
+    expect(last?.images).toBeUndefined();
+    expect(last?.files?.map((f) => basename(f))).toEqual(["Kiem-tra-bai-bo-tro-va-ke-hoach-tuan-28-12-den-03-01.docx"]);
+    const out = await t.bot.services.commands.run({ action: "posts.check", args: { what: "stats-reports", word: true }, requester: { kind: "person", zaloId: BOSS, threadId: CONTROL }, reason: "test" });
+    const Words = createRequire(import.meta.url)("word-extractor") as new () => { extract(b: Buffer): Promise<{ getBody(): string }> };
+    const body = (await new Words().extract(readFileSync(out.result?.files?.[0] as string))).getBody();
+    for (const said of ["Kiểm tra thống kê bài tập và báo cáo buổi học", "A2.4"]) expect(body).toContain(said);
   }, 120_000);
 
   it("says that posts are still being looked at", async () => {

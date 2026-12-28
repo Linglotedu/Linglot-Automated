@@ -1,4 +1,6 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { basename } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
@@ -211,6 +213,17 @@ describe("weekly-stats: a complete table", () => {
     await until(t, 28, 21, 0);
     expect(texts(t, TEACHERS)).toHaveLength(before);
   }, 240_000);
+
+  it("the table as a Word file, of every class that has one", async () => {
+    const { t } = await start();
+    const out = await t.bot.services.commands.run({ action: "stats.status", args: { word: true }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" });
+    expect(out.result?.images).toBeUndefined();
+    const [file] = out.result?.files ?? [];
+    expect(basename(file ?? "")).toBe("Thong-ke-bai-tap-cac-lop-tuan-21-12-den-27-12.docx");
+    const Words = createRequire(import.meta.url)("word-extractor") as new () => { extract(b: Buffer): Promise<{ getBody(): string }> };
+    const body = (await new Words().extract(readFileSync(file as string))).getBody();
+    for (const said of [`Thống kê bài tập lớp ${CLASS}`, "Tuần 21/12 - 27/12", "Lê An", "9,5"]) expect(body).toContain(said);
+  }, 120_000);
 
   it("what was not handed in is in red letters, what is incomplete in orange; the table is shown again to whoever asks", async () => {
     const { t, fake } = await start();

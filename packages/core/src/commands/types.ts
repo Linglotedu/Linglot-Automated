@@ -43,6 +43,8 @@ export type ActionResult = {
   data?: unknown;
   /** Local pictures that go out with the answer of a conversation with staff (marked pages). */
   images?: string[];
+  /** Local files that go out with the answer of a conversation with staff (a table as a Word file). */
+  files?: string[];
   /**
    * The same result as a family may read it: asked for by a colleague in a family's group, `text` and these pictures go there, and
    * `note` to the colleague alone. `delivered` is called once the group gets it: what follows from that is recorded only then.

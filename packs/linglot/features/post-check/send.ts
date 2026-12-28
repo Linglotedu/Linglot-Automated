@@ -64,7 +64,7 @@ async function sendOnce(ctx: Ctx, s: { what: What; week: string; key: string; du
   try {
     const threadId = ctx.pack.pinned().controlGroupId;
     const table = threadId === undefined ? undefined : await tableOf(ctx, s);
-    if (threadId !== undefined && table) ctx.send({ threadId, threadKind: "group", ...biText(table.text), images: [table.image] }, { idempotencyKey: `${FEATURE_ID}:${s.key}`, priority: 1, deadline: until });
+    if (threadId !== undefined && table) ctx.send({ threadId, threadKind: "group", ...biText(table.text), ...table.sent }, { idempotencyKey: `${FEATURE_ID}:${s.key}`, priority: 1, deadline: until });
     ledger.finish(s.key, "done", table?.missing === true ? MISSING : undefined);
   } catch (err) {
     ledger.finish(s.key, "failed", msgOf(err));

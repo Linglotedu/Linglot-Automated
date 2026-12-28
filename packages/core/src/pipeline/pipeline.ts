@@ -705,9 +705,9 @@ export class Pipeline {
       case "reply": {
         if (!isFamily) {
           const { notes, images } = this.intoGroup(o, out, privately);
-          if (notes.length > 0 && images.length === 0) return this.answerTo(o, to, notes.join("\n"), "shown-note");
+          if (notes.length > 0 && images.length === 0 && out.files === undefined) return this.answerTo(o, to, notes.join("\n"), "shown-note");
           if (privately && o.voiced && out.tools.length > 0) this.speak(o, this.core("access-private", {}));
-          this.answerTo(o, to, out.text, o.rest === undefined ? "reply" : "rest", undefined, images);
+          this.answerTo(o, to, out.text, o.rest === undefined ? "reply" : "rest", undefined, images, out.files);
           return;
         }
         this.familyReply(o, this.featureOf(o, out.tools), out.text, out.unlessPhotoWithin);
@@ -720,7 +720,7 @@ export class Pipeline {
         if (privately && o.voiced) this.speak(o, this.core("access-private", {}));
         const plain = privately ? this.core("access-private-confirm", { group: o.group?.name ?? e.threadId, command: out.command }) : this.core("suggest-confirm", { command: out.command });
         const text = out.text ?? this.oneLanguage(plain, o);
-        this.answerTo(o, to, text, "confirm", true, images);
+        this.answerTo(o, to, text, "confirm", true, images, out.files);
         const at = this.lastAnswer.get(to.id)?.at ?? this.d.clock.now().getTime();
         this.pending.set(keyOf(to.id, e.senderId), { asked: text, action: out.tool.info.id, args: out.args, ...(out.also !== undefined ? { also: out.also } : {}), at, until: at + (this.d.waitMinutes?.() ?? WAIT_MINUTES) * 60_000 });
         return;
@@ -1209,15 +1209,15 @@ export class Pipeline {
   }
 
   /** An answer to this person, in the thread or by direct message. `asks`: it waits for their yes. */
-  private answerTo(o: Asked, to: Target, text: string, kind: string, asks?: boolean, images?: string[]): void {
-    this.sendTo(to.id, to.kind, text, `${kind}:${o.e.msgId}`, { audience: "staff", zaloId: o.e.senderId }, images);
+  private answerTo(o: Asked, to: Target, text: string, kind: string, asks?: boolean, images?: string[], files?: string[]): void {
+    this.sendTo(to.id, to.kind, text, `${kind}:${o.e.msgId}`, { audience: "staff", zaloId: o.e.senderId }, images, files);
     this.cap.note(to.id, this.d.clock.now());
     this.said(to.id, o.e.senderId, text, asks);
   }
 
-  private sendTo(threadId: string, threadKind: "user" | "group", text: string, key: string, reader?: { audience: ToneAudience; zaloId: string }, images?: string[]): void {
+  private sendTo(threadId: string, threadKind: "user" | "group", text: string, key: string, reader?: { audience: ToneAudience; zaloId: string }, images?: string[], files?: string[]): void {
     this.d.outbox.enqueue(
-      { threadId, threadKind, text, ...(images?.length ? { images } : {}) },
+      { threadId, threadKind, text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}) },
       { priority: 1, idempotencyKey: key, feature: "core-pipeline", correlationId: `msg:${key.slice(key.indexOf(":") + 1)}`, ...(reader ? { reader } : {}) },
     );
   }

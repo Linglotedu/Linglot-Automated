@@ -10,7 +10,8 @@ import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { StatsWritten } from "../../src/sheets/stats-tab.js";
-import { drawTable, loadTable, spanOf, writeTable } from "../../src/stats.js";
+import { drawTable, loadTable, modelOf, spanOf, writeTable } from "../../src/stats.js";
+import type { TableModel } from "../../src/media/table-image.js";
 import { addressOf, teachersOff, tellTeachers, type TellTeachers } from "../../src/teachers.js";
 import { pickBest } from "./notebook.js";
 import type { WeeklyStatsSettings } from "./settings.js";
@@ -167,19 +168,32 @@ export function commentOf(ctx: Pick<Ctx, "templates" | "pack">, a: StatsArgs): B
   });
 }
 
-const drawn = (ctx: Ctx, classId: string, week: string, table: StatsTable, name: string): Promise<string> => {
+const headingOf = (classId: string, week: string): { title: string; subtitle: string } => {
   const { from, to } = spanOf(week);
-  return drawTable(ctx, table, { classId, week, name, title: `Thống kê bài tập lớp ${classId}`, subtitle: `Tuần ${from} - ${to}` });
+  return { title: `Thống kê bài tập lớp ${classId}`, subtitle: `Tuần ${from} - ${to}` };
 };
+const drawn = (ctx: Ctx, classId: string, week: string, table: StatsTable, name: string): Promise<string> => drawTable(ctx, table, { classId, week, name, ...headingOf(classId, week) });
 
 /** The pictures of a version: the drawn table, then the best notebook's. */
 const imagesOf = async (ctx: Ctx, a: StatsArgs): Promise<string[]> => [await drawn(ctx, a.classId, a.isoWeek, a.table, "tuan"), ...(a.best ? [a.best.path] : [])];
 
-/** The picture of a class's table from the figures as they are now, for somebody who wants to see it. Undefined when the week had no homework. */
-export async function tableAsOfNow(ctx: Ctx, classId: string, week: string): Promise<string | undefined> {
+/** A class's table from the figures as they are now, the approvers' corrections on top. Undefined when the week had no homework. */
+async function figuresNow(ctx: Ctx, classId: string, week: string): Promise<StatsTable | undefined> {
   const table = await loadTable(ctx, classId, week, { final: true, kinds: settingsOf(ctx, classId).kinds });
   const round = roundOf(ctx, classId, week);
-  return table && drawn(ctx, classId, week, round ? withCorrections(table, round.args.table) : table, "xem");
+  return table && (round ? withCorrections(table, round.args.table) : table);
+}
+
+/** The picture of it, for somebody who wants to see it. */
+export async function tableAsOfNow(ctx: Ctx, classId: string, week: string): Promise<string | undefined> {
+  const table = await figuresNow(ctx, classId, week);
+  return table && drawn(ctx, classId, week, table, "xem");
+}
+
+/** The same as a page of a Word file. */
+export async function pageAsOfNow(ctx: Ctx, classId: string, week: string): Promise<TableModel | undefined> {
+  const table = await figuresNow(ctx, classId, week);
+  return table && modelOf(table, headingOf(classId, week));
 }
 
 /** Writes to the class's teachers; with nobody to write to, the operations group is told once. */

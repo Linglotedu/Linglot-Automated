@@ -10,7 +10,7 @@ export type Cell = string | { text: string; fill?: "light" | "strong"; ink?: "re
 /** "narrow": no wider than its words (a number); "wide": running text, from the left. */
 type Column = "narrow" | "wide" | undefined;
 
-type TableModel = {
+export type TableModel = {
   title: string;
   /** A smaller line under the title; none when empty. */
   subtitle?: string;
@@ -30,7 +30,7 @@ const MIN_COL = 110;
 const MAX_COL = 240;
 const MAX_NAME = 380;
 const MAX_WIDE = 520;
-const COLOR = { page: "#FFFFFF", title: "#12355B", text: "#1F2933", soft: "#52606D", head: "#1F5F99", headText: "#FFFFFF", even: "#F1F6FB", line: "#C9D6E2", light: "#FFF3B0", strong: "#FFC21A", red: "#D01616", orange: "#C96A00" };
+export const COLOR = { page: "#FFFFFF", title: "#12355B", text: "#1F2933", soft: "#52606D", head: "#1F5F99", headText: "#FFFFFF", even: "#F1F6FB", line: "#C9D6E2", light: "#FFF3B0", strong: "#FFC21A", red: "#D01616", orange: "#C96A00" };
 
 type Laid = { widths: number[]; head: string[][]; rows: string[][][]; heights: number[]; headHeight: number };
 

@@ -1,9 +1,9 @@
 import { isoWeekVn, vnParts, type Bi } from "@linglot/core";
 import { addDays, atTime, vnDay } from "../../src/domain/calendar.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
-import { renderTable } from "../../src/media/table-image.js";
+import { renderTable, type TableModel } from "../../src/media/table-image.js";
 import { dayName } from "../../src/sheets/plan-tab.js";
-import { ddmmOf, keepDrawn, spanOf } from "../../src/stats.js";
+import { ddmmOf, keepDrawn, keepWord, spanOf } from "../../src/stats.js";
 import { check, lessonsOfPlan, type Checked, type Lesson, type PlannedDay, type Post, type PostKind, type Row, type What } from "./check.js";
 import { settingsOf, watched, type Ctx, type Watched } from "./engine.js";
 import { cutOff, stillLooking } from "./take.js";
@@ -78,8 +78,8 @@ function factsOf(ctx: Ctx, w: Watched, week: string, now: Date): Checked {
   };
 }
 
-/** The table of a week as it stands now: its picture, and the words above it. `missing`: a class has something missing. Undefined while he is in no class's group. */
-export async function tableOf(ctx: Ctx, o: { what: What; week: string; again?: boolean; asked?: boolean }): Promise<{ rows: Row[]; image: string; text: Bi; missing: boolean } | undefined> {
+/** The table of a week as it stands now: its picture (`word`: a Word file instead), and the words above it. `missing`: a class has something missing. Undefined while he is in no class's group. */
+export async function tableOf(ctx: Ctx, o: { what: What; week: string; again?: boolean; asked?: boolean; word?: boolean }): Promise<{ rows: Row[]; sent: { images: string[] } | { files: string[] }; text: Bi; missing: boolean } | undefined> {
   const now = ctx.clock.now();
   const set = settingsOf(ctx);
   const classes = watched(ctx).map((w) => factsOf(ctx, w, o.week, now));
@@ -88,11 +88,14 @@ export async function tableOf(ctx: Ctx, o: { what: What; week: string; again?: b
   const rows = check({ what: o.what, week: o.week, now, limit, report: set.report, classes });
   const words = WORDS[o.what];
   const { from, to } = spanOf(o.week);
-  const png = await renderTable({
+  const model: TableModel = {
     title: words.title, subtitle: `Tuần ${from} - ${to}, kiểm tra lúc ${hours(now)} ngày ${ddmmOf(vnDay(now))}`,
     head: ["TT", "Lớp", ...words.columns, "Ghi chú"], columns: ["narrow", undefined, undefined, undefined, "wide"],
     rows: rows.map((r, i) => [String(i + 1), r.label, ...r.cells, { text: r.notes.join("; "), ink: "red" }]),
-  });
+  };
+  const sent = o.word === true
+    ? { files: [await keepWord(ctx, o.what === "homework-plan" ? "Kiem-tra-bai-bo-tro-va-ke-hoach" : "Kiem-tra-thong-ke-va-bao-cao", o.week, [model])] }
+    : { images: [await keepDrawn(ctx, `post-check-${o.what}-${o.week}-${vnDay(now)}-${hours(now)}`, await renderTable(model))] };
   const named = (is: (c: Shown) => boolean): string => rows.flatMap((r) => {
     const which = r.cells.flatMap((c, i) => (is(c) ? [words.short[i] as string] : []));
     return which.length === 0 ? [] : [`${r.label} (${which.length === r.cells.length ? "cả hai" : which.join(", ")})`];
@@ -103,7 +106,7 @@ export async function tableOf(ctx: Ctx, o: { what: What; week: string; again?: b
   const noted = rows.some((r) => r.notes.length > 0);
   return {
     rows,
-    image: await keepDrawn(ctx, `post-check-${o.what}-${o.week}-${vnDay(now)}-${hours(now)}`, png),
+    sent,
     text: ctx.templates.both("table", {
       about: words.about, from, to, at: hours(now), first: o.again !== true, again: o.again === true,
       complete: complete && !noted, noted: complete && noted, missing, late, notYet, limit: `${hours(limit)} ${dayName(vnDay(limit)).vi}`, unsure,

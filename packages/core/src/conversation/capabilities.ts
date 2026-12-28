@@ -10,9 +10,9 @@ type CapabilityInput = {
   state?: string[];
 };
 
-/** What this version cannot do at all. Keep it in step with the code: the channel sends files, but no tool of the conversation makes or forwards one. */
+/** What this version cannot do at all. Keep it in step with the code: no tool forwards a file, and only two tables can be had as a Word file. */
 const CANNOT = [
-  "chuyển tệp hay ảnh người ta gửi trong chat sang nhóm khác, tự tạo tệp PDF, Word, Excel",
+  "chuyển tệp hay ảnh người ta gửi trong chat sang nhóm khác, tự tạo tệp PDF, Excel (tệp Word chỉ có bảng thống kê bài tập và bảng kiểm tra nhóm chính)",
   "gọi điện, nghe tin thoại, xem video, mở tệp Word, Excel, PowerPoint người ta gửi (ảnh và PDF thì xem được)",
   "tra cứu trên mạng, vào K12 hay web LINGLOT, làm việc gì ngoài những công cụ được liệt kê",
 ];
