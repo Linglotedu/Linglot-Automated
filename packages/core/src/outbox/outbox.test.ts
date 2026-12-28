@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../db/database.js";
+import { purgeDrafts } from "./drafts.js";
 import { outboxFixture } from "./fixture.test-helper.js";
 import { Outbox, type EnqueueOptions } from "./outbox.js";
 
@@ -53,6 +54,15 @@ describe("Outbox", () => {
        VALUES ('d1', 'g1', 'group', '{}', 1, 'kd', 'kd', 't', 'c', 'draft', 'x', 'x')`,
     ).run();
     expect(outbox.enqueue(msg("a"), opts("kd")).duplicate).toBe(false);
+  });
+
+  it("lets old drafts go and nothing else", () => {
+    outbox.enqueue(msg("nháp cũ"), opts("d1", { forceDraft: true }));
+    outbox.enqueue(msg("tin thật"), opts("k1"));
+    now = new Date(now.getTime() + 25 * 3_600_000);
+    outbox.enqueue(msg("nháp mới"), opts("d2", { forceDraft: true }));
+    expect(purgeDrafts(db, new Date(now.getTime() - 24 * 3_600_000))).toBe(1);
+    expect(db.prepare("SELECT idempotency_key AS k, state FROM outbox ORDER BY seq").all()).toEqual([{ k: "k1", state: "queued" }, { k: "d2", state: "draft" }]);
   });
 
   it("splits long text into ordered parts keyed <key>#<n>", () => {

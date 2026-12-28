@@ -10,6 +10,9 @@ type AdminReset = { state: "down" } | { state: "refused"; status: number } | { s
 /** The answer of `POST /api/settings/set`. `invalid`: there is no such setting, or it does not take that value. */
 type AdminSet = { state: "down" } | { state: "refused"; status: number } | { state: "moved" } | { state: "invalid"; error: string } | { state: "ok"; old: unknown; value: unknown };
 
+/** The answer of `POST /api/notes`. `missing`: the notebook has no such entry. */
+type AdminNote = { state: "down" } | { state: "refused"; status: number } | { state: "missing" } | { state: "moved" } | { state: "ok" };
+
 /** The admin page of a moved folder answers every API call 503 (it only hands out the move file). */
 export const MOVED_FOLDER_VI = "Thư mục này đã chuyển máy (có MOVED.txt): bot ở đây không chạy nữa, nên không làm việc này ở đây.";
 
@@ -21,6 +24,8 @@ export interface AdminClient {
   resetSetting(scope: string, path: string, classId: string): Promise<AdminReset>;
   /** `POST /api/settings/set`: the running bot stores one override, `text` as typed (checked, audited, job times recomputed). */
   setSetting(scope: string, path: string, classId: string, text: string): Promise<AdminSet>;
+  /** `POST /api/notes`: the running bot closes an entry of the notebook page (`done`), or drops something he remembers (`forget`); audited. */
+  settleNote(does: "done" | "forget", id: number, why: string): Promise<AdminNote>;
 }
 
 /**
@@ -75,6 +80,13 @@ export function httpAdminClient(o: { port: number; tokenFile: string; fetchImpl:
         return { state: "refused", status: res.status };
       }
     },
+    async settleNote(does, id, why) {
+      const res = await post("/api/notes", { does, id, why });
+      if (res === undefined) return { state: "down" };
+      if (res.status === 404) return { state: "missing" };
+      if (res.status === 503) return { state: "moved" };
+      return res.ok ? { state: "ok" } : { state: "refused", status: res.status };
+    },
     async check() {
       let token: string;
       try {
@@ -107,6 +119,8 @@ export class FakeAdminClient implements AdminClient {
   calls = 0;
   resets: { scope: string; path: string; classId: string }[] = [];
   sets: { scope: string; path: string; classId: string; text: string }[] = [];
+  notes: { does: string; id: number; why: string }[] = [];
+  noteAnswer: (id: number) => AdminNote = () => ({ state: "down" });
   constructor(private readonly answer: AdminCheck = { state: "down" }, private readonly resetAnswer: AdminReset = { state: "down" }, private readonly setAnswer: AdminSet = { state: "down" }) {}
   setSetting(scope: string, path: string, classId: string, text: string): Promise<AdminSet> {
     this.sets.push({ scope, path, classId, text });
@@ -115,6 +129,10 @@ export class FakeAdminClient implements AdminClient {
   resetSetting(scope: string, path: string, classId: string): Promise<AdminReset> {
     this.resets.push({ scope, path, classId });
     return Promise.resolve(this.resetAnswer);
+  }
+  settleNote(does: "done" | "forget", id: number, why: string): Promise<AdminNote> {
+    this.notes.push({ does, id, why });
+    return Promise.resolve(this.noteAnswer(id));
   }
   check(): Promise<AdminCheck> {
     this.calls++;

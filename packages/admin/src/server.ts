@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { isMoved, SettingsError, SignInLimit, signInLimitFile, type Clock } from "@linglot/core";
 import { apiCheck, apiStatus, type ApiReply } from "./api.js";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, PRE_CSRF_COOKIE, ensureToken, hostAllowed, parseCookies, safeEqual, whoamiProof } from "./auth.js";
 import type { Page, PageCtx, PageResult } from "./ctx.js";
 import type { AdminDeps, AdminLog } from "./deps.js";
@@ -447,15 +447,22 @@ function sendFile(res: ServerResponse, f: NonNullable<PageResult["file"]>): void
 
 async function handleApi(req: IncomingMessage, res: ServerResponse, method: string, path: string, deps: AdminDeps, clock: Clock, log: AdminLog): Promise<void> {
   const reply = (r: ApiReply): void => text(res, r.status, JSON.stringify(r.body), "application/json; charset=utf-8");
-  // Tri's command line (`bot settings set`, `bot settings reset`): any setting, whatever its edit class on the page.
-  if ((path === "/api/settings/reset" || path === "/api/settings/set") && method === "POST") {
+  // Tri's command line. `bot settings set`, `bot settings reset`: any setting, whatever its edit class on the page; `bot notes …`: an entry of the notebook page.
+  if ((path === "/api/settings/reset" || path === "/api/settings/set" || path === "/api/notes") && method === "POST") {
     const body = await readText(req);
     if (body === undefined) return reply({ status: 413, body: { error: "too large" } });
-    let o: { scope?: unknown; path?: unknown; classId?: unknown; text?: unknown } = {};
+    let o: { scope?: unknown; path?: unknown; classId?: unknown; text?: unknown; does?: unknown; id?: unknown; why?: unknown } = {};
     try {
       o = JSON.parse(body || "{}") as typeof o;
     } catch {
       return reply({ status: 400, body: { error: "bad json" } });
+    }
+    if (path === "/api/notes") {
+      if (typeof o.id !== "number" || (o.does !== "done" && o.does !== "forget")) return reply({ status: 400, body: { error: "does and id required" } });
+      const [action, args] = o.does === "done" ? ["notebook.decide", { status: "done", comment: typeof o.why === "string" ? o.why : "", tell: false }] as const : ["notebook.drop", {}] as const;
+      const out = await deps.bot.services.commands.run({ action, args: { ...args, id: o.id, nonce: randomUUID() }, requester: { kind: "admin-page" }, reason: `bot notes ${o.does}` });
+      const ok = out.status === "done" && (out.result?.data as { ok?: boolean } | undefined)?.ok !== false;
+      return reply({ status: ok ? 200 : 404, body: { ok } });
     }
     if (typeof o.scope !== "string" || typeof o.path !== "string") return reply({ status: 400, body: { error: "scope and path required" } });
     const at = { scope: o.scope, path: o.path, classId: typeof o.classId === "string" ? o.classId : "", actor: "cli" };

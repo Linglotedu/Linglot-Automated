@@ -10,6 +10,7 @@ import { features } from "./features.js";
 import { gradingEval } from "./grading-eval.js";
 import { loadBook } from "./load-book.js";
 import { migrateCommand } from "./migrate.js";
+import { notes } from "./notes.js";
 import { selfTestCommand } from "./self-test.js";
 import { settings } from "./settings.js";
 import { simulate } from "./simulate.js";
@@ -17,7 +18,7 @@ import { start } from "./start.js";
 import { talk } from "./talk.js";
 
 const COMMANDS: Record<string, Command> = {
-  start, admin: adminCommand, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate, settings, "grading-eval": gradingEval, "load-book": loadBook, talk,
+  start, admin: adminCommand, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate, settings, notes, "grading-eval": gradingEval, "load-book": loadBook, talk,
 };
 
 export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
@@ -36,6 +37,8 @@ export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
   talk --file <kịch bản.json> [--live | --print-prompt]           nói chuyện thử với Vinh theo kịch bản, không gửi gì (--live: AI thật, tối đa 20 lượt; --print-prompt: ghi nguyên văn lời nhắc ra tệp, không gọi AI)
   settings set <phạm vi.đường dẫn> <giá trị> [--class <lớp>]      đặt giá trị riêng cho một cài đặt, qua bot đang chạy (cho Tri)
   settings reset <phạm vi.đường dẫn> [--class <lớp>]              bỏ giá trị riêng của một cài đặt (cho Tri)
+  notes done <số …> [--why "<lý do>"]                             đóng các mục đã làm xong ở trang Sổ tay, qua bot đang chạy (cho Tri)
+  notes forget <số …>                                             bỏ các điều đang nhớ ở trang Sổ tay (cho Tri)
   admin set-password                                              đặt mật khẩu Bảng điều khiển (gõ trên máy này)
   admin reset-password                                            in mã một lần để đặt lại mật khẩu (quên mật khẩu)
 Mọi lệnh nhận --data <thư mục> để chọn thư mục dữ liệu.`;
@@ -59,6 +62,7 @@ export async function runCli(argv: string[], env: CliEnv): Promise<number> {
         force: { type: "boolean" },
         pilot: { type: "boolean" },
         class: { type: "string" },
+        why: { type: "string" },
         folder: { type: "string" },
         file: { type: "string" },
         live: { type: "boolean" },

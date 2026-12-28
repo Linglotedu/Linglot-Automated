@@ -18,6 +18,9 @@ type DraftRow = {
   id: string; thread_id: string; feature: string; message_json: string; reaction_json: string | null; idempotency_key: string; correlation_id: string; created_at: string;
 };
 
+/** Deletes the drafts written before that time: they are there to look at, nothing ever sends them, and they would only pile up. Returns how many. */
+export const purgeDrafts = (db: Db, before: Date): number => db.prepare("DELETE FROM outbox WHERE state = 'draft' AND created_at < ?").run(before.toISOString()).changes;
+
 /** What shadow-mode features would have sent. Read-only: drafts are never dispatched. */
 export class Drafts {
   constructor(private readonly db: Db, private readonly deps: { directory: Pick<Directory, "group"> }) {}

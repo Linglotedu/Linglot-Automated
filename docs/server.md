@@ -17,6 +17,7 @@ itself every night, and its dashboard opens at a web address behind Cloudflare's
 | A file in `deploy/server` changed | An update does not bring it. Run `setup.sh` again ([step 1](#1-prepare-the-server)), then in `/srv/linglot` first `docker compose up -d zalo`, then `docker compose up -d linglot` |
 | The bot holds the connection itself again | Take `LINGLOT_ZALO_BRIDGE` out of `/srv/linglot/docker-compose.yml`, `docker compose stop zalo`, `docker compose up -d linglot` |
 | A setting the dashboard does not offer, or for one class only | `docker exec linglot node /app/bot.mjs settings set teacher-watch.asked <Zalo id> --class B1.9`; `settings reset teacher-watch.asked --class B1.9` takes it back. Checked and written to the log of changes; Vinh keeps running |
+| An entry of his notebook that a release has settled | `docker exec linglot node /app/bot.mjs notes done 25 26 --why "<why>"` closes them in the list below; `notes forget 51` drops something he remembers. The same as the buttons on the Notebook page; nobody is written to |
 | New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |
 | The AI's money | Paid in advance at [OpenRouter](https://openrouter.ai/settings/credits), with a small reserve at [Google AI Studio](https://aistudio.google.com/billing). When the first is empty (HTTP 402) or does not answer, Vinh goes on talking and reading simple pictures on Google's, which is dearer, and marking waits. When both are, he answers nobody and keeps the homework for later. Each of the two gives the admin one private message that day, and so does the return to the first. One first-choice model that stops answering, keeps failing or answering far too slowly, or costs double is told too, also while its backup covers. A trial (below) spends from it too |
 
@@ -24,7 +25,7 @@ itself every night, and its dashboard opens at a web address behind Cloudflare's
 
 He writes down corrections, wishes and requests he could not carry out, and follows none of them by himself
 ([notebook](features/notebook.md)). Work through the open ones, then set each to done on the Notebook page
-(`app.linglot.vn/so-tay`; "Copy for the developer" there gives the list without names), or read it on the server:
+(`app.linglot.vn/so-tay`; "Copy for the developer" there gives the list without names) or with `notes done` (above). Read on the server:
 
 ```bash
 python3 -c "import sqlite3

@@ -168,13 +168,20 @@ describe("core maintenance", () => {
     expect(createCoreMaintenance().feature.jobs).toEqual([]);
   });
 
-  it("the purge drops the record of turns when the logs of that time go", async () => {
+  it("the purge drops the record of turns when the logs of that time go, and drafts after a day", async () => {
     const turn = (days: number): void => void db.prepare("INSERT INTO intent_log (at, kind, outcome) VALUES (?, 'turn', ?)").run(new Date(clock.now().getTime() - days * 86_400_000).toISOString(), `${days} days`);
     turn(91);
     turn(89);
+    const draft = (id: string, hours: number): void => {
+      const at = new Date(clock.now().getTime() - hours * 3_600_000).toISOString();
+      db.prepare("INSERT INTO outbox (id, thread_id, thread_kind, message_json, priority, idempotency_key, part_group, feature, correlation_id, state, created_at, updated_at) VALUES (?, 'g', 'group', '{}', 1, ?, ?, 't', 'c', 'draft', ?, ?)").run(id, id, id, at, at);
+    };
+    draft("old", 25);
+    draft("new", 23);
     const job = maintenance(() => clock.now().toUTCString()).feature.jobs!.find((j) => j.id === "purge")!;
     await job.run({ settings: { get: () => ({ archiveDays: 365, logDays: 90 }) } } as never, { scheduledFor: clock.now(), late: false });
     expect(db.prepare("SELECT outcome FROM intent_log").all()).toEqual([{ outcome: "89 days" }]);
+    expect(db.prepare("SELECT id FROM outbox").all()).toEqual([{ id: "new" }]);
   });
 
   it("the purge clears pictures after 30 days but never a book, and warns when the disk is nearly full all the same", async () => {

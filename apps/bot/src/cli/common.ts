@@ -17,6 +17,7 @@ export type Flags = {
   force?: boolean;
   pilot?: boolean;
   class?: string;
+  why?: string;
   folder?: string;
   file?: string;
   live?: boolean;

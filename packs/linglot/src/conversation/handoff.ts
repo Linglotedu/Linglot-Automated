@@ -283,7 +283,7 @@ const linesOf = (...texts: (string | null | undefined)[]): string => texts.filte
 const HELD_MS = 3 * 24 * 60 * MIN;
 
 /**
- * Every minute: what he asked while he was on trial in a class stayed a draft, so nobody saw it. Once he works there for real, the questions
+ * Every minute: what he asked while he was on trial in a class stayed a draft (gone after a day), so nobody saw it. Once he works there for real, the questions
  * nobody answered in the family's group meanwhile are asked again, and the waiting begins anew.
  */
 export function askHeldBack(ctx: HandoffCtx): void {
@@ -291,7 +291,7 @@ export function askHeldBack(ctx: HandoffCtx): void {
   const held = ctx.db
     .prepare(
       `SELECT * FROM f_handoff_cases c WHERE c.state = 'open' AND c.posts > 0 AND c.msg_at >= ?
-       AND (SELECT group_concat(DISTINCT o.state) FROM outbox o, (SELECT 'handoff:ask:' || c.class_id || ':' || c.n AS k) x
+       AND (SELECT COALESCE(group_concat(DISTINCT o.state), 'draft') FROM outbox o, (SELECT 'handoff:ask:' || c.class_id || ':' || c.n AS k) x
             WHERE o.idempotency_key IN (x.k, x.k || '#1', 'operations:' || x.k, 'operations:' || x.k || '#1') OR o.idempotency_key LIKE x.k || ':%') = 'draft' ORDER BY c.n`,
     )
     .all(new Date(now.getTime() - HELD_MS).toISOString()) as CaseRow[];

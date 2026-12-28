@@ -436,11 +436,12 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(t.bot.services.drafts.list({ feature: FEATURE }).map((x) => x.threadId)).toEqual([GV]);
   });
 
-  it("what he asked on trial is asked for real once he works in the class, and the waiting begins anew", async () => {
+  it.each([false, true])("what he asked on trial is asked for real once he works in the class, and the waiting begins anew (drafts taken away at night: %s)", async (night) => {
     const { t } = await start({ mode: "shadow" });
     await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
     await t.run(5 * HOUR);
     expect(t.channel.sent).toEqual([]);
+    if (night) expect(t.bot.services.db.prepare("DELETE FROM outbox WHERE state = 'draft'").run().changes).toBeGreaterThan(0);
     t.bot.services.modes.set(FEATURE, "auto", { kind: "admin-page" }, "test");
     await t.run(2 * MIN);
     expect(textsTo(t, GV)).toHaveLength(1);

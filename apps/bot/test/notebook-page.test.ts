@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { createQrHolder, startAdmin, type AdminDeps, type AdminServer } from "@linglot/admin";
 import { createLinglotPack } from "@linglot/pack-linglot";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { httpAdminClient } from "../src/cli/admin-client.js";
 
 /** The dashboard page "Sổ tay của Vinh" on the real feature: it shows, undoes, edits, marks done, and copies without names. */
 
@@ -69,4 +70,15 @@ it("shows what he follows and what to fix, with undo, edit, status and a copy wi
   await post("bo", { id: "1", nonce: "e", fact: "yes" });
   expect(fact()).toMatchObject({ forgotten_by: "admin-page" });
   expect(await get()).not.toContain("Khối B2 nghỉ Tết");
+
+  // The same from the command line, after a release: an entry closed with its reason, a memory dropped, nobody told.
+  await run("notebook.note", { text: "Tạo file mới cho lớp" });
+  const open = s.db.prepare("SELECT id FROM f_notebook_notes WHERE status = 'new'").all().map((r) => (r as { id: number }).id);
+  const api = httpAdminClient({ port: srv.port, tokenFile: join(tb.dir, "config", "admin-token"), fetchImpl: fetch });
+  for (const id of open) expect(await api.settleNote("done", id, "có từ bản hôm nay")).toEqual({ state: "ok" });
+  expect(s.db.prepare("SELECT DISTINCT status, comment FROM f_notebook_notes WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(open))).toEqual([{ status: "done", comment: "có từ bản hôm nay" }]);
+  expect(s.db.prepare("SELECT COUNT(*) AS n FROM f_notebook_note_people WHERE tell = 'due' AND note_id IN (SELECT value FROM json_each(?))").get(JSON.stringify(open))).toEqual({ n: 0 });
+  expect(await api.settleNote("forget", 2, "")).toEqual({ state: "ok" });
+  expect(await get()).not.toContain("Nhắn ngắn, không biểu tượng</");
+  for (const does of ["done", "forget"] as const) expect(await api.settleNote(does, 999, "")).toEqual({ state: "missing" });
 });

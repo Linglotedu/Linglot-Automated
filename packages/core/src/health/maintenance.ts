@@ -11,6 +11,7 @@ import { integrityCheck, type Db } from "../db/database.js";
 import { registerLanguageSettings } from "../i18n/lang.js";
 import { registerPersonaSettings } from "../i18n/persona.js";
 import type { FeatureDef, JobDef, PackDef, PlatformLog } from "../features/feature.js";
+import { purgeDrafts } from "../outbox/drafts.js";
 import { registerOutboxSettings } from "../outbox/settings.js";
 import { registerPipelineSettings } from "../pipeline/settings.js";
 import { registerConversationSettings } from "../conversation/settings.js";
@@ -160,8 +161,9 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
           const kept = join(d.dataDir, "media", KEPT_MEDIA) + sep;
           const media = await purgeFilesOlderThan(join(d.dataDir, "media"), MEDIA_KEEP_DAYS, d.clock, (_, path) => !path.startsWith(kept));
           const logs = await purgeFilesOlderThan(join(d.dataDir, "logs"), s.logDays, d.clock, (n) => n.endsWith(".log"));
+          const drafts = purgeDrafts(d.db, new Date(d.clock.now().getTime() - DAY_MS));
           const turns = d.db.prepare("DELETE FROM intent_log WHERE at < ?").run(new Date(d.clock.now().getTime() - s.logDays * DAY_MS).toISOString()).changes;
-          d.log.info({ messages, media, logs, turns }, "retention purge done");
+          d.log.info({ messages, media, logs, turns, drafts }, "retention purge done");
           const free = d.freeBytes ? await d.freeBytes() : await statfs(d.dataDir).then((v) => v.bavail * v.bsize);
           if (free < LOW_DISK_BYTES) {
             const gb = (free / GB).toFixed(1);

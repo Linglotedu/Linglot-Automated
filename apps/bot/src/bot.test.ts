@@ -758,6 +758,20 @@ describe("command line", () => {
     expect(err.at(-1)).toBe("Giá trị không hợp lệ");
   });
 
+  it("notes done and notes forget go through the running bot, one number after the other; a number that is not there is said", async () => {
+    await (await makeBot()).stop();
+    for (const wrong of [["notes"], ["notes", "done"], ["notes", "done", "x"], ["notes", "drop", "1"]]) expect(await runCli(wrong, env())).toBe(64);
+    expect(await runCli(["notes", "done", "25"], env())).toBe(1);
+    expect(err.at(-1)).toContain("Bot không chạy");
+    const api = new FakeAdminClient();
+    api.noteAnswer = (id) => (id === 99 ? { state: "missing" } : { state: "ok" });
+    expect(await runCli(["notes", "done", "25", "99", "26", "--why", "có từ bản hôm nay"], env({ adminClient: () => api }))).toBe(1);
+    expect(await runCli(["notes", "forget", "M51"], env({ adminClient: () => api }))).toBe(0);
+    expect(api.notes.map((x) => [x.does, x.id, x.why])).toEqual([["done", 25, "có từ bản hôm nay"], ["done", 99, "có từ bản hôm nay"], ["done", 26, "có từ bản hôm nay"], ["forget", 51, ""]]);
+    expect(out.slice(-3)).toEqual(["Đã đóng mục 25.", "Đã đóng mục 26.", "Đã bỏ điều đang nhớ số 51."]);
+    expect(err.at(-1)).toBe("Không có số 99.");
+  });
+
   it("settings reset refuses while another bot holds the lock (3), on a moved folder (2), and says so for a moved page's 503", async () => {
     const bot = await makeBot();
     bot.services.settings.setOverride("archive", "familyText", true, "tri", "đã báo phụ huynh");
