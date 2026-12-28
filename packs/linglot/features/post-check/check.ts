@@ -12,13 +12,15 @@ export type What = "homework-plan" | "stats-reports";
 export type PostKind = "plan" | "homework" | "report" | "recording" | "results";
 /** A day of a posted plan with a lesson, its hour and its number as written, or a day off. `stage`: its words name a new stage ("ĐỢT 2"). */
 export type PlannedDay = { date: string; start?: string; n?: number; off?: true; stage?: true };
-/** `date`: the day the post names, of a lesson its day, of a week its first. */
-export type Post = { kind: PostKind; at: Date; date?: string; lesson?: number; days?: PlannedDay[] };
+/** `date`: the day the post names, of a lesson its day, of a week its first. `none`: it says that there is none of it that week. */
+export type Post = { kind: PostKind; at: Date; date?: string; lesson?: number; days?: PlannedDay[]; none?: true };
 /** `recorded`: its recording is known to be there, but not since when. */
 export type Lesson = { date: string; startAt?: Date; endAt?: Date; n?: number; recorded?: true };
 
 export type Checked = {
   label: string;
+  /** The course of one learner: each skill counts its own lessons there. */
+  oneToOne?: true;
   /** The lessons of the week and of the weeks around it, in order, as far as anybody said when they are. */
   lessons: Lesson[];
   /** In the order they were posted. */
@@ -120,8 +122,10 @@ function isOff(c: Checked, week: string): boolean {
 /** What is posted once for the whole week: the extra homework and the plan before it begins, the statistics after it. */
 function onceAWeek(c: Checked, q: Question, kind: "plan" | "homework" | "results", name: string, onTime: string): Cell {
   const from = atTime(addDays(mondayOfIsoWeek(q.week), kind === "results" ? 5 : -3), "00:00");
-  const first = c.posts.find((p) => p.kind === kind && weekOfPost(kind, p.at, p.date) === q.week);
+  const ofWeek = c.posts.filter((p) => p.kind === kind && weekOfPost(kind, p.at, p.date) === q.week);
+  const first = ofWeek.find((p) => p.none !== true);
   if (first && first.at <= q.limit) return { text: onTime, notes: [] };
+  if (ofWeek.some((p) => p.none === true)) return { text: "Không có", notes: [`giáo viên báo tuần này không có ${name}`] };
   if (first) {
     // An earlier post he could not read may have been it.
     const why = unsure(c, from, q.limit)?.why;
@@ -133,16 +137,18 @@ function onceAWeek(c: Checked, q: Question, kind: "plan" | "homework" | "results
   return cell.none && q.now < q.limit ? { text: cell.text, none: true, notes: [] } : cell;
 }
 
-/** Where the numbers of the plan's lessons break the count: each is the one before + 1, the first one follows the last lesson known before the week. */
+/** Where the numbers of the plan's lessons break the count: each is the one before + 1, the first one follows the last lesson known before the plan's first day. */
 function orderNote(c: Checked, week: string): string[] {
-  const monday = mondayOfIsoWeek(week);
+  if (c.oneToOne) return [];
+  const days = planOf(c.posts, week);
+  const start = [mondayOfIsoWeek(week), ...days.map((d) => d.date)].sort()[0] as string;
   const counted = (last: number | undefined, l: { n?: number }): number | undefined => l.n ?? (last === undefined ? undefined : last + 1);
-  const planned = c.lessons.filter((l) => l.date < monday).reduce<number | undefined>(counted, undefined);
-  const reported = c.posts.findLast((p) => p.kind === "report" && p.lesson !== undefined && (p.date ?? vnDay(p.at)) < monday)?.lesson;
+  const planned = c.lessons.filter((l) => l.date < start).reduce<number | undefined>(counted, undefined);
+  const reported = c.posts.findLast((p) => p.kind === "report" && p.lesson !== undefined && (p.date ?? vnDay(p.at)) < start)?.lesson;
   // With no plan of the week before, one lesson after the last report may not be reported yet.
   let before = [planned, reported, planned === undefined && reported !== undefined ? reported + 1 : undefined].filter((n) => n !== undefined);
   const wrong: string[] = [];
-  for (const { n, off, stage } of planOf(c.posts, week)) {
+  for (const { n, off, stage } of days) {
     if (off === true) continue;
     if (n === undefined) {
       before = before.map((b) => b + 1);
@@ -160,6 +166,8 @@ type Held = Lesson & { report?: Date; recordedAt?: Date; /** The report names a 
 /** Without its hour a lesson began and ended, as far as anybody knows, with its day. */
 const began = (l: Lesson): number => (l.startAt ?? atTime(l.date, "00:00")).getTime();
 const ended = (l: Lesson): number => (l.endAt ?? atTime(l.date, "00:00")).getTime();
+/** When it is over for sure: without its hour, with its day. */
+const over = (l: Lesson): number => ended(l) + (l.endAt ? 0 : DAY);
 
 /** Every report and recording with its lesson: the one of the day it names, else of its number, else the last one before it. The first counts. */
 function withPosts(c: Checked): Held[] {
@@ -181,7 +189,9 @@ function withPosts(c: Checked): Held[] {
     l.report = p.at;
     if (p.date !== undefined && p.date !== l.date) {
       l.says.push(`báo cáo ghi ngày ${ddmmOf(p.date)}, kế hoạch là ngày ${ddmmOf(l.date)}`);
-      if (p.date > l.date) l.movedMs = Date.parse(p.date) - Date.parse(l.date);
+      // Held that day only if it can have ended by then: a heading often names the day the report is written, the morning after.
+      const later = Date.parse(p.date) - Date.parse(l.date);
+      if (later > 0 && over(l) + later <= at + EARLY_MS) l.movedMs = later;
     }
     if (p.lesson !== undefined && l.n !== undefined && p.lesson !== l.n) l.says.push(`báo cáo ghi buổi ${p.lesson}, kế hoạch là buổi ${l.n}`);
   }
@@ -204,13 +214,12 @@ function reports(c: Checked, q: Question): Cell {
   const cells: (Cell & { day: string })[] = [];
   for (const l of lessons) {
     const day = lessons.length > 1 ? `${dayName(l.date)} ` : "";
-    // Without its hour a lesson is over, as far as anybody knows, when its day is.
-    const end = ended(l) + l.movedMs + (l.endAt ? 0 : DAY);
+    const end = over(l) + l.movedMs;
     const grade = (at: Date): 0 | 1 | 2 => (at.getTime() - end <= q.report.onTimeHours * HOUR ? 0 : at.getTime() - end <= q.report.fairHours * HOUR ? 1 : 2);
-    const over = grade(q.now) > 0;
+    const isDue = grade(q.now) > 0;
     const until = new Date(Math.min(q.now.getTime(), end + BELONGS_MS));
     if (l.report === undefined) {
-      if (over) cells.push({ day, ...nothing(c, new Date(began(l)), until) });
+      if (isDue) cells.push({ day, ...nothing(c, new Date(began(l)), until) });
       continue;
     }
     const g = grade(l.report);
@@ -218,7 +227,7 @@ function reports(c: Checked, q: Question): Cell {
     if (l.endAt === undefined) notes.push("chưa rõ giờ học");
     else if (g === 2) notes.push(`báo cáo ${day}đưa ${moment(l.report, new Date(end))}`);
     if (l.recordedAt !== undefined && l.endAt !== undefined && grade(l.recordedAt) > g) notes.push(`record ${day}đưa muộn (${moment(l.recordedAt, new Date(end))})`);
-    if (l.recordedAt === undefined && l.recorded !== true && over && !unsure(c, new Date(began(l)), until)) notes.push(`${day}chưa có record`);
+    if (l.recordedAt === undefined && l.recorded !== true && isDue && !unsure(c, new Date(began(l)), until)) notes.push(`${day}chưa có record`);
     cells.push({ day, notes, ...(l.endAt === undefined ? { text: "Đã đưa" } : { text: GRADES[g], ...(g === 2 ? { fill: "light" as const } : {}) }) });
   }
   if (cells.length === 0) return { text: "Chưa đến hạn", notes: [] };

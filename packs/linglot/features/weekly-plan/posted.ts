@@ -3,7 +3,7 @@ import { aiIsAway, foldVi, vnParts, type AttachmentRef, type Bi, type IncomingEv
 import { msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
-import { dayName, parsePlanTab, readCell, typedRows, weekSpan, type CellReading, type PlanWork } from "../../src/sheets/plan-tab.js";
+import { datedRows, dayName, parsePlanTab, readCell, typedRows, weekSpan, type CellReading, type PlanWork } from "../../src/sheets/plan-tab.js";
 import { FEATURE_ID, isoWeekOf, modeOf, oneLine, postTaskKey, settingsOf, thisMonday, type Ctx } from "./engine.js";
 import { followed, hashOf, type FollowedDay } from "./follow.js";
 
@@ -134,7 +134,8 @@ const pictureSchema = z.object({
   isPlan: z.boolean(),
   /** The first date of the week, "28/12", when the picture shows it. */
   from: z.string().nullish(),
-  days: z.array(z.object({ day: z.number().int().min(1).max(7), text: z.string() })).max(7).nullish(),
+  /** `day`: its name as written, "Thứ 3": a model that has to count the days is often one off. */
+  days: z.array(z.object({ day: z.string(), text: z.string() })).nullish(),
 });
 
 type PictureRow = { msg_id: string; monday: string; sender_id: string; attachments_json: string; at: string };
@@ -174,7 +175,7 @@ export async function readPictures(ctx: Ctx, cls: ClassRecord): Promise<void> {
     return;
   }
   end("plan");
-  const days = (got.days ?? []).map((d): PostedDay => ({ date: addDays(row.monday, d.day - 1), text: d.text }));
+  const days = datedRows(got.days ?? [], row.monday).filter((d) => d.date >= row.monday).map((d): PostedDay => ({ date: d.date, text: d.text }));
   ctx.db.prepare("UPDATE f_weekly_plan_pictures SET days_json = ? WHERE msg_id = ?").run(JSON.stringify(days), row.msg_id);
   markPosted(ctx, cls, row.monday, row.sender_id, new Date(row.at));
 }

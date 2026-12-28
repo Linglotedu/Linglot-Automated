@@ -24,7 +24,7 @@ export function limitOf(set: PostCheckSettings, what: What, week: string): Date 
   return what === "homework-plan" ? atTime(addDays(monday, -((8 - set.homework.weekday) % 7)), set.homework.by) : atTime(addDays(monday, 6 + set.results.weekday), set.results.by);
 }
 
-type PostRow = { kind: PostKind | "stranger"; at: string; date: string | null; lesson: number | null; days_json: string | null };
+type PostRow = { kind: PostKind | "stranger"; at: string; date: string | null; lesson: number | null; days_json: string | null; none: number };
 
 /** All that is known of a class around the week: its groups' posts, and of a class on record what the other features noted. The first source counts. */
 function factsOf(ctx: Ctx, w: Watched, week: string, now: Date): Checked {
@@ -32,10 +32,10 @@ function factsOf(ctx: Ctx, w: Watched, week: string, now: Date): Checked {
   const near = [-7, 0, 7].map((d) => isoWeekVn(atTime(addDays(monday, d), "12:00")));
   const [from, to] = [atTime(addDays(monday, -21), "00:00"), atTime(addDays(monday, 28), "00:00")];
   const groups = `group_id IN (${w.groupIds.map(() => "?").join(", ")})`;
-  const rows = ctx.db.prepare(`SELECT kind, at, date, lesson, days_json FROM f_post_check_posts WHERE ${groups} AND at >= ? AND at < ?`).all(...w.groupIds, from.toISOString(), to.toISOString()) as PostRow[];
+  const rows = ctx.db.prepare(`SELECT kind, at, date, lesson, days_json, "none" FROM f_post_check_posts WHERE ${groups} AND at >= ? AND at < ?`).all(...w.groupIds, from.toISOString(), to.toISOString()) as PostRow[];
   const posts = rows.flatMap((r): Post[] => (r.kind === "stranger" ? [] : [{
     kind: r.kind, at: new Date(r.at),
-    ...(r.date === null ? {} : { date: r.date }), ...(r.lesson === null ? {} : { lesson: r.lesson }), ...(r.days_json === null ? {} : { days: JSON.parse(r.days_json) as PlannedDay[] }),
+    ...(r.date === null ? {} : { date: r.date }), ...(r.lesson === null ? {} : { lesson: r.lesson }), ...(r.days_json === null ? {} : { days: JSON.parse(r.days_json) as PlannedDay[] }), ...(r.none === 1 ? { none: true as const } : {}),
   }]));
   const unread = (state: "waiting" | "failed"): Date[] => (ctx.db.prepare(`SELECT at FROM f_post_check_waiting WHERE ${groups} AND state = ?`).all(...w.groupIds, state) as { at: string }[]).map((r) => new Date(r.at));
   const read = ctx.db.prepare(`SELECT MAX(read_from) AS since, COUNT(*) AS n FROM f_post_check_groups WHERE ${groups}`).get(...w.groupIds) as { since: string | null; n: number };
@@ -65,10 +65,13 @@ function factsOf(ctx: Ctx, w: Watched, week: string, now: Date): Checked {
         ...inFile,
       ].filter((l) => inWeek(l.date, wk)).sort((a, b) => a.date.localeCompare(b.date))
     : undefined);
-  const lessons = near.flatMap((wk) => planned(wk) ?? lessonsOfPlan(posts, wk, defaultDurationMin)).filter((l) => !offOn(l.date));
+  // A plan that begins with the Sunday before names that day's lesson once more: what the later plan says of it counts.
+  const lessons = near.flatMap((wk) => planned(wk) ?? lessonsOfPlan(posts, wk, defaultDurationMin))
+    .filter((l, i, all) => !offOn(l.date) && !all.slice(i + 1).some((x) => x.date === l.date && x.startAt?.getTime() === l.startAt?.getTime()))
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.startAt?.getTime() ?? 0) - (b.startAt?.getTime() ?? 0));
   const offDays = [0, 1, 2, 3, 4, 5, 6].filter((d) => offOn(addDays(monday, d))).length;
   return {
-    label: w.label, lessons, posts, open: unread("waiting"), failed: unread("failed"),
+    label: w.label, ...(w.oneToOne ? { oneToOne: true as const } : {}), lessons, posts, open: unread("waiting"), failed: unread("failed"),
     readFrom: read.since === null || read.n < w.groupIds.length ? now : new Date(read.since),
     strangers: rows.filter((r) => r.kind === "stranger").map((r) => new Date(r.at)),
     ...(offDays === 7 || planned(week)?.length === 0 ? { off: offDays > 0 ? "break" as const : "lessons" as const } : {}),

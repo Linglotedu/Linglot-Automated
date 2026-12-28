@@ -439,8 +439,11 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
     if (!table) return undefined;
     const blanks = blanksOf(table);
     const complete = blanks.teacher.length === 0 && !blanks.k12 && !blanks.web;
-    if (round) await followChanges(ctx, round, table, memory);
-    else if (!complete) return waiting(ctx, cls, week, set, now, table);
+    if (round) {
+      await followChanges(ctx, round, table, memory);
+      // A new version may have been shown just now: it is the one that is posted, at its own time.
+      round = roundOf(ctx, cls.id, week);
+    } else if (!complete) return waiting(ctx, cls, week, set, now, table);
     else {
       closeTasks(ctx, cls.id, week, ["unmarked", "hourly"]);
       if (now.getTime() >= t.until.getTime()) {
@@ -463,9 +466,11 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
   return undefined;
 }
 
-/** A table shown before the time is posted at the time; one shown later, half an hour after it was shown. */
+/** A table shown before the time is posted at the time, but never before they had some minutes for it; one shown later, half an hour after it was shown. */
 const LOOK_OVER_MS = 30 * MIN;
-const postFrom = (round: Round, postAt: Date): number => (round.at.getTime() < postAt.getTime() ? postAt.getTime() : round.at.getTime() + LOOK_OVER_MS);
+const LEAST_LOOK_MS = 10 * MIN;
+const postFrom = (round: Round, postAt: Date): number =>
+  (round.at.getTime() < postAt.getTime() ? Math.max(postAt.getTime(), round.at.getTime() + LEAST_LOOK_MS) : round.at.getTime() + LOOK_OVER_MS);
 
 const postItTask = (classId: string, week: string): Bi => {
   const { from, to } = spanOf(week);

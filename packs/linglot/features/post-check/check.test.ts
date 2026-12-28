@@ -74,6 +74,14 @@ describe("extra homework and plan", () => {
     expect(sunday({ posts: [HOMEWORK, { kind: "plan", at: at("27/12 12:00") }], failed: [at("27/12 10:00")] }, "27/12 20:00").notes).toEqual(["kế hoạch đưa 12h CN", "có bài đăng chưa đọc được"]);
   });
 
+  it("believes a teacher who says that there is none that week", () => {
+    const none = (kind: "homework" | "plan"): Post => ({ kind, at: at("27/12 10:49"), none: true });
+    expect(sunday({ posts: [PLAN, none("homework")] })).toEqual({ label: "B1.5", cells: [{ text: "Không có" }, { text: "Rồi" }], notes: ["giáo viên báo tuần này không có bài tập bổ trợ"], missing: false });
+    expect(cells(sunday({ posts: [HOMEWORK, none("plan")] }))).toEqual(["Rồi", "Không có"]);
+    // The exercises of that evening's lesson are no late homework.
+    expect(cells(sunday({ posts: [PLAN, none("homework"), { kind: "homework", at: at("27/12 21:09") }] }, "27/12 22:00"))).toEqual(["Không có", "Rồi"]);
+  });
+
   it("asks nothing of a class on a break", () => {
     expect(cells(sunday({ off: "break" }))).toEqual(["Nghỉ", "Nghỉ"]);
     const off = ["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"].map((date): PlannedDay => ({ date, off: true }));
@@ -106,6 +114,15 @@ describe("extra homework and plan", () => {
       expect(notes({ lessons: [end], posts: [next(1, 2)] })).toEqual([]);
       expect(notes({ lessons: [SAT], posts: [next(1, 2)] })).toEqual(["Chưa đúng thứ tự buổi (buổi 12 rồi 1)"]);
       expect(notes({ lessons: [SAT], posts: [planned([{ date: "2026-12-29", n: 1, stage: true }, { date: "2027-01-02", n: 2 }])] })).toEqual([]);
+    });
+
+    it("begins where the plan begins, also on the Sunday before", () => {
+      const sun = lesson("2026-12-27", "20:00", 13);
+      expect(notes({ lessons: [TUE, SAT, sun], posts: [planned([{ date: "2026-12-27", n: 13 }, { date: "2027-01-02", n: 14 }])] })).toEqual([]);
+    });
+
+    it("is not looked at in the course of one learner, where each skill has its own count", () => {
+      expect(notes({ oneToOne: true, lessons: [TUE, SAT], posts: [next(4, 3, 5)] })).toEqual([]);
     });
   });
 });
@@ -173,6 +190,9 @@ describe("statistics and lesson reports", () => {
     expect(week([TUE, SAT], [report("22/12 22:00", { date: "2026-12-22" }), report("26/12 22:00", { date: "2026-12-22" }), ...rec])).toEqual(["T3 Kịp thời, T7 Kịp thời", ["báo cáo ghi ngày 22/12, kế hoạch là ngày 26/12"]]);
     // Held a day later than planned: judged from then.
     expect(week([TUE], [report("23/12 22:00", { date: "2026-12-23" }), ...rec])).toEqual(["Kịp thời", ["báo cáo ghi ngày 23/12, kế hoạch là ngày 22/12"]]);
+    // Written the morning after and headed with that day: the lesson was the evening before.
+    expect(week([TUE], [report("23/12 9:00", { date: "2026-12-23" }), ...rec])).toEqual(["Chậm (light)", ["báo cáo ghi ngày 23/12, kế hoạch là ngày 22/12", "báo cáo đưa 9h T4"]]);
+    expect(week([{ date: "2026-12-22", n: 11 }], [report("23/12 9:00", { date: "2026-12-23" }), ...rec])).toEqual(["Đã đưa", ["báo cáo ghi ngày 23/12, kế hoạch là ngày 22/12", "chưa rõ giờ học"]]);
   });
 
   it("looks for the recording of every lesson", () => {

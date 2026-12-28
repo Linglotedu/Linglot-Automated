@@ -30,7 +30,13 @@ const RECORD = "Record buổi 11 https://us02web.zoom.us/rec/share/AbC123xyz Pas
 
 /** What the model says of a post, by words in its caption. */
 const SEEN: Record<string, object> = {
-  "KH tuần mới": { kind: "plan", date: "28/12", days: [{ day: 2, text: "HỌC BUỔI 13 lúc 20h" }, { day: 5, text: "Nghỉ Tết dương lịch" }, { day: 6, text: "HỌC BUỔI 15 lúc 20h" }] },
+  "KH tuần mới": { kind: "plan", date: "28/12 - 03/01", days: [{ day: "Thứ 2", text: "Nộp Shadowing" }, { day: "Thứ 3", text: "HỌC BUỔI 13 lúc 20h" }, { day: "Thứ 6", text: "Nghỉ Tết dương lịch" }, { day: "Thứ 7", text: "HỌC BUỔI 15 lúc 20h" }] },
+  // Weeks written from Sunday to Sunday; the hour above the table; who practises speaking when.
+  "KH từ CN trước": { kind: "plan", date: "20-26/12", heading: "GIAI ĐOẠN 2\nKẾ HOẠCH TUẦN 8 (20-26/12)", days: [{ day: "CN", text: "HỌC BUỔI 8 lúc 20h" }, { day: "Thứ 2", text: "Làm Workbook" }, { day: "Thứ 7", text: "Nộp Workbook" }, { day: "CN", text: "HỌC BUỔI 9 lúc 20h" }] },
+  "KH từ CN này": { kind: "plan", date: "27/12-2/1", heading: "GIAI ĐOẠN 2\nKẾ HOẠCH TUẦN 9 (27/12-2/1)", days: [{ day: "CN", text: "HỌC BUỔI 10 lúc 20h" }, { day: "Thứ 2", text: "Làm Workbook" }, { day: "Thứ 7", text: "Nghỉ lễ" }, { day: "CN", text: "Nghỉ lễ" }] },
+  "KH giờ ghi ở trên": { kind: "plan", date: null, heading: "KẾ HOẠCH TUẦN 20 (21/12- 27/12)\nLớp học 19h45 tối thứ 4", days: [{ day: "Thứ 2", text: "Nộp vở ghi" }, { day: "Thứ 4", text: "HỌC BUỔI 46 với thầy An" }, { day: "CN", text: "Nộp TAK12" }] },
+  "Lịch nói": { kind: "plan", date: "21/12 - 27/12", heading: "KẾ HOẠCH SPEAKING TUẦN 8 (21/12 - 27/12)", days: [{ day: "T6", text: "Buổi 1 18:00-18:30 An, Lan" }] },
+  "không giao bài tập bổ trợ": { kind: "no-homework" },
   "giao bài tập tuần này": { kind: "homework" },
   "Báo cáo buổi 12": { kind: "report", date: "26/12", lesson: 12 },
   "Kết quả tuần": { kind: "results", date: "21/12" },
@@ -149,6 +155,25 @@ describe("post-check: Sunday's table", () => {
     await to(27, 22);
     expect(texts()).toHaveLength(2);
     expect(t.channel.reactions).toEqual([]);
+  }, 120_000);
+
+  it("reads once more what it read with an older question", async () => {
+    await start(at(27, 8), ["A2.4"]);
+    await minutes(3);
+    await post("A2.4", "KH tuần mới", photo());
+    await post("A2.4", "Tuần tới lớp mình nghỉ lễ, cô không giao bài tập bổ trợ các con nhé", { msgId: "none" });
+    await minutes(6);
+    const kept = (): unknown[] => db().prepare('SELECT kind, date, days_json, "none" FROM f_post_check_posts ORDER BY kind').all();
+    const read = kept();
+    expect(read).toMatchObject([{ kind: "homework", none: 1 }, { kind: "plan", date: "2026-12-28", none: 0 }]);
+    db().prepare("UPDATE f_post_check_posts SET kind = 'results', days_json = NULL WHERE kind = 'plan'").run();
+    db().prepare("UPDATE f_post_check_waiting SET reading = 1").run();
+    const before = t.ai.calls.length;
+    await minutes(3);
+    expect(kept()).toEqual(read);
+    expect(t.ai.calls.length).toBeGreaterThan(before);
+    await to(27, 11, 10);
+    expect(rows()).toEqual([["A2.4", "Không có", "Rồi", "giáo viên báo tuần này không có bài tập bổ trợ; Chưa đúng thứ tự buổi (buổi 13 rồi 15)"]]);
   }, 120_000);
 
   it("takes a plan posted on Friday for the coming week; started for another class only, the table goes out all the same; with all there it is one line, and the last one", async () => {
@@ -290,6 +315,24 @@ describe("post-check: Monday's table", () => {
     expect(rows()).toEqual([
       ["A2.4", "Kịp thời", "T3 Kịp thời, T7 Chậm (light)", "báo cáo T7 đưa 9h CN; T7 chưa có record"],
       ["B1.5", "Chưa (strong)", "?", "chưa thấy lịch tuần này"],
+    ]);
+  }, 120_000);
+
+  it("dates the lessons by the day's name in the picture, and takes no link to join one for its recording", async () => {
+    await start(at(28, 12), ["A2.4", "B1.5"]);
+    const typed = (n: number, cls: string, date: string): string => `BÁO CÁO BUỔI HỌC ${n} – LỚP ${cls} – ${date}/2026\n1. Sĩ số: 8/10\n2. Nội dung: Unit 5 – Reading\n3. Bài tập về nhà: Workbook trang 40`;
+    wrote(main("A2.4"), at(20, 9), "KH từ CN trước", photo());
+    wrote(main("A2.4"), at(20, 22), "Lịch nói", photo());
+    wrote(main("A2.4"), at(27, 19, 55), "Thầy gửi link phòng học https://us02web.zoom.us/j/1234567890?pwd=AbC123xyz");
+    wrote(main("A2.4"), at(27, 22, 34), typed(10, "A2.4", "27/12"));
+    wrote(main("A2.4"), at(27, 22, 38), "KH từ CN này", photo());
+    wrote(main("B1.5"), at(20, 9), "KH giờ ghi ở trên", photo());
+    wrote(main("B1.5"), at(24, 9), typed(46, "B1.5", "24/12"));
+    await to(28, 13, 9);
+    await to(28, 13, 10);
+    expect(rows()).toEqual([
+      ["A2.4", "Chưa (strong)", "Kịp thời", "chưa có record"],
+      ["B1.5", "Chưa (strong)", "Chậm (light)", "báo cáo ghi ngày 24/12, kế hoạch là ngày 23/12; báo cáo đưa 9h T5; chưa có record"],
     ]);
   }, 120_000);
 

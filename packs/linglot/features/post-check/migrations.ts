@@ -54,4 +54,14 @@ CREATE TABLE f_post_check_steps (
 );
 `,
   },
+  {
+    owner: "post-check",
+    id: "002_reading",
+    sql: `
+-- Which reading a post was last taken in with (READING): an older one is taken in again.
+ALTER TABLE f_post_check_waiting ADD COLUMN reading INTEGER NOT NULL DEFAULT 1;
+-- The post says that there is none of it that week: "tuần sau không có bài tập bổ trợ".
+ALTER TABLE f_post_check_posts ADD COLUMN "none" INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];

@@ -11,13 +11,20 @@ import { DAY, IS_WATCHED, isWatched, MIN, modeOf, TRIES, watched, type Ctx } fro
 const WORDS = 40;
 /** A plan typed out has at least so many days. */
 const PLAN_DAYS = 3;
+/**
+ * Raised when the rules or the question get better: what was read before is then taken in once more, so that the next tables do not stand
+ * on the older reading.
+ */
+const READING = 2;
+/** The link by which a lesson is joined, on Zoom or Google Meet. */
+const JOIN = /zoom\.us\/(?:j|s|my|wc)\/|meet\.google\.com\//iu;
 /** A day further away than this is no date of the post: “phần 1/2”. */
 const NEAR_DAYS = 21;
 
 /** What a waiting post keeps for whoever looks at it. */
 export type Kept = { text?: string; attachments: AttachmentRef[] };
-/** What was recognised in a post, as `f_post_check_posts` keeps it. */
-export type Found = { kind: PostKind | "stranger"; date?: string | undefined; lesson?: number | undefined; days?: PlannedDay[] };
+/** What was recognised in a post, as `f_post_check_posts` keeps it. `none`: it says that there is none of it that week. */
+export type Found = { kind: PostKind | "stranger"; date?: string | undefined; lesson?: number | undefined; days?: PlannedDay[]; none?: true };
 type Posted = Pick<IncomingEvent, "msgId" | "threadId" | "senderId" | "at">;
 type Message = Posted & Pick<IncomingEvent, "kind" | "text" | "attachments" | "fromSelf">;
 
@@ -44,14 +51,19 @@ function dayNear(day: number, month: number, at: Date): string | undefined {
 export function plannedDay(date: string, text: string, header = ""): PlannedDay[] {
   const { lessons, off } = readCell(text);
   if (off) return [{ date, off: true }];
-  const stage = /(?:đợt|giai\s*đoạn)\s*\d/iu.test(text.normalize("NFC")) || stageIn(header) !== undefined;
+  const stage = /(?:đợt|giai\s*đoạn)\s*\d/iu.test(`${header}\n${text}`.normalize("NFC")) || stageIn(header) !== undefined;
   return lessons.map((l) => ({ date, ...l, ...(stage ? { stage: true as const } : {}) }));
 }
 
+const wordsIn = (e: Kept): string => textWithLinks(e).normalize("NFC");
+const hasRecording = (e: Kept): boolean => recordingUrlIn(wordsIn(e)) !== undefined || e.attachments.some((a) => a.kind === "video");
+/** The link to join a lesson, and no recording of one: its address says so. */
+export const joinsLesson = (e: Kept): boolean => JOIN.test(wordsIn(e)) && !hasRecording(e);
+
 /** What the rules are sure of. `whole`: they account for the whole message, so nobody has to look at it. */
 function byRules(e: Message): { found: Found[]; whole: boolean } {
-  const text = textWithLinks(e).normalize("NFC");
-  const recorded = recordingUrlIn(text) !== undefined || e.attachments.some((a) => a.kind === "video");
+  const text = wordsIn(e);
+  const recorded = hasRecording(e);
   if (surelyReport(text)) {
     const { day, month, n } = reportHeadingOf(text);
     const date = day === undefined || month === undefined ? undefined : dayNear(day, month, e.at);
@@ -65,14 +77,14 @@ function byRules(e: Message): { found: Found[]; whole: boolean } {
   ];
   const rest = plan ? typedRows(words).flatMap((r) => (r.length > 1 || r[0]?.trim() === plan.header ? [] : r)).join(" ") : words;
   const shows = e.attachments.some((a) => a.kind === "photo" || a.kind === "file");
-  return { found, whole: found.length > 0 && !shows && letters(rest) < WORDS };
+  return { found, whole: (found.length > 0 || joinsLesson(e)) && !shows && letters(rest) < WORDS };
 }
 
 /** Keeps what a post is: once per message and kind. */
 export function keep(ctx: Ctx, e: Posted, f: Found): void {
   ctx.db
-    .prepare("INSERT INTO f_post_check_posts (msg_id, kind, group_id, sender_id, at, date, lesson, days_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
-    .run(e.msgId, f.kind, e.threadId, e.senderId, e.at.toISOString(), f.date ?? null, f.lesson ?? null, f.days === undefined ? null : JSON.stringify(f.days));
+    .prepare('INSERT INTO f_post_check_posts (msg_id, kind, group_id, sender_id, at, date, lesson, days_json, "none") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
+    .run(e.msgId, f.kind, e.threadId, e.senderId, e.at.toISOString(), f.date ?? null, f.lesson ?? null, f.days === undefined ? null : JSON.stringify(f.days), f.none ? 1 : 0);
 }
 
 /**
@@ -90,6 +102,11 @@ export function take(ctx: Ctx, e: Message): void {
     if (g.kind === "main" && e.attachments.some((a) => a.kind === "photo" || a.kind === "file") && !ctx.pack.people.isFamily(e.senderId)) keep(ctx, e, { kind: "stranger" });
     return;
   }
+  takeIn(ctx, e);
+}
+
+/** Notes what the rules know of a post, and keeps it until somebody has looked at the rest. */
+function takeIn(ctx: Ctx, e: Message): void {
   const text = e.text ?? "";
   const something = e.attachments.some((a) => a.kind !== "voice") || /https?:\/\//iu.test(text) || letters(text) >= WORDS;
   if (!something && text === "") return;
@@ -99,10 +116,29 @@ export function take(ctx: Ctx, e: Message): void {
     for (const f of found) keep(ctx, e, f);
     ctx.db
       .prepare(
-        "INSERT INTO f_post_check_waiting (msg_id, group_id, sender_id, at, event_json, state, looked_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (msg_id) DO UPDATE SET event_json = excluded.event_json, state = excluded.state, looked_at = excluded.looked_at",
+        "INSERT INTO f_post_check_waiting (msg_id, group_id, sender_id, at, event_json, state, looked_at, reading) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (msg_id) DO UPDATE SET event_json = excluded.event_json, state = excluded.state, looked_at = excluded.looked_at, reading = excluded.reading",
       )
-      .run(e.msgId, e.threadId, e.senderId, e.at.toISOString(), JSON.stringify(kept), whole ? "done" : "waiting", whole ? ctx.clock.now().toISOString() : null);
+      .run(e.msgId, e.threadId, e.senderId, e.at.toISOString(), JSON.stringify(kept), whole ? "done" : "waiting", whole ? ctx.clock.now().toISOString() : null, READING);
   })();
+}
+
+/**
+ * What was read with an older question is forgotten and taken in again. A post is kept for a week after it was looked at, so these are
+ * the ones the next tables are made of.
+ */
+export function takeAgain(ctx: Ctx): void {
+  const rows = ctx.db
+    .prepare("SELECT msg_id, group_id, sender_id, at, event_json FROM f_post_check_waiting WHERE reading < ? AND event_json IS NOT NULL ORDER BY at")
+    .all(READING) as { msg_id: string; group_id: string; sender_id: string; at: string; event_json: string }[];
+  if (rows.length === 0) return;
+  ctx.db.transaction(() => {
+    for (const r of rows) {
+      ctx.db.prepare("DELETE FROM f_post_check_posts WHERE msg_id = ?").run(r.msg_id);
+      ctx.db.prepare("UPDATE f_post_check_waiting SET tries = 0 WHERE msg_id = ?").run(r.msg_id);
+      takeIn(ctx, { ...(JSON.parse(r.event_json) as Kept), kind: "message", msgId: r.msg_id, threadId: r.group_id, senderId: r.sender_id, at: new Date(r.at) });
+    }
+  })();
+  ctx.log.info({ posts: rows.length }, "the posts of the last days are read again");
 }
 
 // --- posts of his own account ---------------------------------------------------------------------------------------------------------

@@ -377,6 +377,29 @@ describe("weekly-stats: marks are missing", () => {
     expect(asks(t)).toHaveLength(1);
   }, 240_000);
 
+  it("a change seen in the minute the table is due: the new version is the one that goes out, half an hour later, and a “không” still stops it", async () => {
+    const { t, an } = await start();
+    await until(t, 28, 10, 52);
+    store(t).record({ classId: CLASS, isoWeek: WEEK, studentId: an, kind: "workbook", value: 6.5, source: "gv" });
+    await until(t, 28, 11, 3);
+    expect(round(t)).toMatchObject({ round: 2, status: "drafting" });
+    expect(sent(t, MG)).toEqual([]);
+    await until(t, 28, 11, 32);
+    expect(sent(t, MG)).toHaveLength(1);
+    expect(round(t)).toMatchObject({ round: 2, status: "posted" });
+  }, 240_000);
+
+  it("a table shown a few minutes before the time: they have ten minutes for it", async () => {
+    const { t, minh } = await start({ marked: false });
+    await until(t, 28, 10, 52);
+    store(t).record({ classId: CLASS, isoWeek: WEEK, studentId: minh, kind: "workbook", value: 7.5, source: "gv" });
+    await until(t, 28, 11, 2);
+    expect(round(t)).toMatchObject({ round: 1, status: "drafting" });
+    expect(sent(t, MG)).toEqual([]);
+    await until(t, 28, 11, 8);
+    expect(sent(t, MG)).toHaveLength(1);
+  }, 240_000);
+
   it("K12's list nobody sent is no teacher's fault: the teachers hear nothing, the operations group does, and the table waits", async () => {
     const { t, an, ha, minh } = await start({ k12: false });
     await until(t, 28, 11, 2);

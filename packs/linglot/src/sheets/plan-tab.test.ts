@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueWork, freeDays, nextWeekOf, parsePlanTab, readCell, statsHeaderProblems, type NextWeekOptions } from "./plan-tab.js";
+import { datedRows, dueWork, freeDays, nextWeekOf, parsePlanTab, readCell, statsHeaderProblems, type NextWeekOptions } from "./plan-tab.js";
 
 const TODAY = "2026-12-21";
 const kinds = (text: string): string[] => readCell(text).work.map((w) => `${w.kind}:${w.title}${w.weak ? " (weak)" : ""}`);
@@ -30,6 +30,10 @@ describe("readCell", () => {
     expect(readCell("HỌC BUỔI 9\nlúc 20h").lessons).toEqual([{ n: 9, start: "20:00" }]);
     expect(readCell("HỌC BUỔI 1 - ĐỢT 2 lúc 20h").lessons).toEqual([{ n: 1, start: "20:00" }]);
     expect(readCell("Buổi 5: 19h30").lessons).toEqual([{ n: 5, start: "19:30" }]);
+    expect(readCell("HỌC ONLINE BUỔI 9_19H30 (ôn tập)").lessons).toEqual([{ n: 9, start: "19:30" }]);
+    expect(readCell("Buổi 6 Grammar - Vocabulary: 19h - An").lessons).toEqual([{ n: 6, start: "19:00" }]);
+    expect(readCell("Học buổi 5, hạn cuối: 22h").lessons).toEqual([{ n: 5 }]);
+    expect(readCell("8h: Học buổi 5: Grammar - thầy An\n19h30: Học buổi 2: Speaking - cô Lan").lessons).toEqual([{ n: 5, start: "08:00" }, { n: 2, start: "19:30" }]);
   });
 
   it("knows an exam from work around an exam", () => {
@@ -64,6 +68,15 @@ describe("readCell", () => {
     expect(readCell("HỌC BUỔI 9 lúc 20h\nHS nghỉ học vì ốm xem lại record")).toMatchObject({ lessons: [{ n: 9, start: "20:00" }], off: false });
     expect(readCell("HS nghỉ học buổi trước xem lại record").off).toBe(false);
     expect(readCell("Bạn nào nghỉ học tuần trước nộp bù Workbook").off).toBe(false);
+  });
+});
+
+describe("datedRows", () => {
+  it("dates each row by its day's name; a Sunday before the other days is the one before that Monday", () => {
+    const dates = (...days: string[]): string[] => datedRows(days.map((day) => ({ day })), "2026-12-28").map((r) => r.date);
+    expect(dates("Thứ 2", "Thứ 4", "T5", "CN")).toEqual(["2026-12-28", "2026-12-30", "2026-12-31", "2027-01-03"]);
+    expect(dates("CN", "Thứ 2", "Thứ 7", "Chủ nhật")).toEqual(["2026-12-27", "2026-12-28", "2027-01-02", "2027-01-03"]);
+    expect(dates("Ngày", "Thứ 3 (29/12)", "")).toEqual(["2026-12-29"]);
   });
 });
 

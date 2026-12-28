@@ -53,11 +53,15 @@ export const dayName = (date: string): Bi => ({ vi: `${DAY_VI[weekdayOf(date)] ?
 // --- a day's cell ---------------------------------------------------------------------------------------------------------------
 
 const TIME = /(?<![\d/.])(\d{1,2})\s*(?:h|g|gio|:)\s*([0-5]\d)?(?!\d)/u;
-const BARE_BUOI = /\bbuoi\s*(?:hoc\s*)?(?:so\s*|thu\s*)?(\d{1,2})\b/u;
+const BARE_BUOI = /\bbuoi\s*(?:hoc\s*)?(?:so\s*|thu\s*)?(\d{1,2})(?![\p{L}\d])/u;
 const LESSON = /^(?:vao\s+)?hoc(?!\s*(?:thuoc|tu\b|lai|ky|bai|phi|sinh))\b/u;
-const LESSON_NO = /^buoi\s*(?:hoc\s*)?(?:so\s*|thu\s*)?\d{1,2}\b/u;
+const LESSON_NO = /^buoi\s*(?:hoc\s*)?(?:so\s*|thu\s*)?\d{1,2}(?![\p{L}\d])/u;
+/** The hour before the lesson: "19h30: Học buổi 5: Grammar". */
+const LEAD_HOUR = /^\d{1,2}\s*(?:h|g|gio|:)\s*(?:[0-5]\d)?\s*[:.–—-]?\s*(?=\p{L})/u;
 /** The hour in the words after the lesson, also behind the stage: "HỌC BUỔI 1 - ĐỢT 2 lúc 20h". */
 const THEN_HOUR = /^(?:(?:dot|giai doan)\s*\d{1,2}\s*)?(?:luc|tu|vao)?\s*\d{1,2}\s*(?:h|g|:)/u;
+/** Or behind more of what the lesson is: "Buổi 6 Grammar - Vocabulary: 19h". Not the hour something is due: "hạn cuối: 22h". */
+const NAMED_HOUR = /^(?!han\b|deadline\b|dl\b|nop\b|nap\b)\p{L}[\p{L}\s]{1,30}:\s*\d{1,2}\s*(?:h|g)/u;
 const OFF = /^(?:(?:ca\s+)?lop\s+|trung tam\s+|hom nay\s+|duoc\s+)*(?:nghi(?:\s*(?:hoc|le|tet|gio to|quoc khanh|giua|1|mot|ca)\b|$)|khong\s+(?:co\s+)?(?:hoc|buoi hoc)\b)/u;
 /** "Học sinh nghỉ học nên không có bài bổ trợ" is a day off too, unless the cell names a lesson; "HS nghỉ học buổi trước xem lại record" is none. */
 const STUDENTS_OFF = /^(?:cac\s+)?(?:hoc sinh|hs|em|con|ban)\s+(?:duoc\s+)?nghi\s*(?:(?:le|tet)\b|(?:hoc\s*)?(?:$|(?:nen|vi|do)\b))/u;
@@ -144,18 +148,19 @@ export function readCell(text: string): CellReading {
         verb = "off";
         continue;
       }
-      if (LESSON.test(c) || LESSON_NO.test(c)) {
+      const said = c.replace(LEAD_HOUR, "");
+      if (LESSON.test(said) || LESSON_NO.test(said)) {
         const n = BARE_BUOI.exec(c)?.[1];
         // The number is no hour: "Buổi 5: 19h30".
         const start = timeIn(c.replace(BARE_BUOI, " "));
         // "Học từ mới" names no lesson: a lesson line has a number, an hour, or nothing but the word.
-        if (n !== undefined || start !== undefined || /^(?:vao\s+)?hoc(?:\s*(?:bu|tren lop|online|zoom|voi gv))?$/u.test(c)) {
+        if (n !== undefined || start !== undefined || /^(?:vao\s+)?hoc(?:\s*(?:bu|tren lop|online|zoom|voi gv))?$/u.test(said)) {
           lesson(n === undefined ? undefined : Number(n), start);
           verb = "lesson";
           continue;
         }
       }
-      if (verb === "lesson" && THEN_HOUR.test(c)) {
+      if (verb === "lesson" && (THEN_HOUR.test(c) || NAMED_HOUR.test(c))) {
         if (out.lessons.at(-1)?.start === undefined) lesson(undefined, timeIn(c));
         continue;
       }
@@ -238,6 +243,19 @@ const dayOf = (cell: string): number | undefined => {
   const m = DAY.exec(foldVi(cell).trim());
   return m ? (m[3] !== undefined ? 7 : Number(m[1] ?? m[2]) - 1) : undefined;
 };
+
+/**
+ * The rows of a week's plan as somebody copied them from a picture, each with its date in the week of `monday`: a Sunday that stands
+ * before the other days is the one before that Monday. A row without the name of a day is left out.
+ */
+export function datedRows<T extends { day: string }>(rows: readonly T[], monday: string): (T & { date: string })[] {
+  return rows.flatMap((r, i) => {
+    const weekday = dayOf(r.day);
+    if (weekday === undefined) return [];
+    const before = weekday === 7 && rows.slice(i + 1).some((x) => (dayOf(x.day) ?? 7) < 7);
+    return [{ ...r, date: addDays(monday, before ? -1 : weekday - 1) }];
+  });
+}
 
 type Written = { text: string; dates: string[][] };
 

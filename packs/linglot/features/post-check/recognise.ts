@@ -1,19 +1,19 @@
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { aiIsAway, MediaError, vnParts } from "@linglot/core";
+import { aiIsAway, foldVi, MediaError, vnParts } from "@linglot/core";
 import { msgOf, oneLine } from "../../src/common.js";
-import { addDays, vnDay } from "../../src/domain/calendar.js";
+import { vnDay } from "../../src/domain/calendar.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { isPage, pagesOf } from "../../src/media/pages.js";
-import { dayName } from "../../src/sheets/plan-tab.js";
+import { datedRows, dayName, readCell } from "../../src/sheets/plan-tab.js";
 import { weekOfPost } from "./check.js";
 import { FEATURE_ID, MIN, modeOf, type Ctx } from "./engine.js";
-import { dateIn, keep, plannedDay, takeOwn, tried, type Found, type Kept } from "./take.js";
+import { dateIn, joinsLesson, keep, plannedDay, takeAgain, takeOwn, tried, type Found, type Kept } from "./take.js";
 
 export const PROMPT = "post-kind";
 /** So many questions a minute, and so many pictures in one of them. */
-const QUESTIONS = 8;
+const QUESTIONS = 12;
 const PICTURES = 6;
 /** Zalo sends an album as one message per picture: what one person posts without a longer pause is looked at together. */
 const PAUSE_MS = 3 * MIN;
@@ -23,14 +23,18 @@ const SIDE = 1200;
 /** How much of a person's other words around the posts is told. */
 const AROUND_CHARS = 200;
 
-/** `date`: “28/12”, of a lesson its day, of a week its first. `days`: of a plan, only the rows with a lesson or a day off. */
+/**
+ * `date`: “28/12”, or the days of a week as they are written. `heading`: what stands above a plan. `days`: every row of a plan, its day by
+ * the name written there: a model that has to pick rows leaves some out, and one that has to count the days is often one off.
+ */
 const postKindSchema = z.object({
   posts: z.array(z.object({
     message: z.number().int(),
-    kind: z.enum(["plan", "homework", "report", "recording", "results", "other"]),
+    kind: z.enum(["plan", "homework", "report", "recording", "results", "no-plan", "no-homework", "other"]),
     date: z.string().nullish(),
     lesson: z.number().int().nullish(),
-    days: z.array(z.object({ day: z.number().int().min(1).max(7), text: z.string() })).nullish(),
+    heading: z.string().nullish(),
+    days: z.array(z.object({ day: z.string(), text: z.string() })).nullish(),
   })),
 });
 type Answer = z.infer<typeof postKindSchema>["posts"][number];
@@ -72,6 +76,7 @@ function questions(burst: Row[]): Row[][] {
 /** Every minute: the posts that wait, oldest first, once their sender has paused. While the AI is away they all wait on. */
 export async function lookAtPosts(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off") return;
+  takeAgain(ctx);
   await takeOwn(ctx);
   const now = ctx.clock.now().getTime();
   const rows = ctx.db.prepare("SELECT msg_id, group_id, sender_id, at, event_json FROM f_post_check_waiting WHERE state = 'waiting' AND event_json IS NOT NULL ORDER BY group_id, sender_id, at, rowid").all() as Row[];
@@ -135,11 +140,11 @@ async function ask(ctx: Ctx, rows: Row[]): Promise<boolean> {
     try {
       const images = shown.flatMap((s) => s.pictures);
       const { posts } = await ctx.ai.extract(postKindSchema, { text: describe(ctx, shown), ...(images.length > 0 ? { images } : {}) }, {
-        tier: images.length > 0 ? "look" : "fast", feature: FEATURE_ID, prompt: PROMPT, background: true, effort: "none", maxTokens: 1024,
+        tier: images.length > 0 ? "look" : "fast", feature: FEATURE_ID, prompt: PROMPT, background: true, effort: "none", maxTokens: 2048,
       });
       ctx.db.transaction(() => {
         for (const [i, { row }] of shown.entries()) {
-          for (const p of posts) if (p.message === i + 1) note(ctx, row, p);
+          for (const p of posts) if (p.message === i + 1) note(ctx, row, keptOf(row), p);
           ctx.db.prepare("UPDATE f_post_check_waiting SET state = 'done', looked_at = ? WHERE msg_id = ?").run(ctx.clock.now().toISOString(), row.msg_id);
         }
       })();
@@ -154,14 +159,26 @@ async function ask(ctx: Ctx, rows: Row[]): Promise<boolean> {
   }
 }
 
+/** The hour of a class's lessons, where a line above its plan names it: “Lớp học 20h tối thứ 3 hằng tuần”. */
+const hourAbove = (heading: string): string | undefined =>
+  readCell(heading.normalize("NFC").replace(/^.*?(?=(?<!\p{L})học(?!\p{L}))/gimu, "")).lessons.find((l) => l.start !== undefined)?.start;
+
+/** Who practises speaking when has rows of days as well, and is not the class's plan. */
+const SPEAKING_TURNS = /\bke\s*hoach?\s+(?:luyen\s+)?(?:speaking|noi)\b/u;
+
 /** Keeps what the answer says a message is, with its dates worked out. */
-function note(ctx: Ctx, row: Row, p: Answer): void {
-  if (p.kind === "other") return;
+function note(ctx: Ctx, row: Row, kept: Kept, p: Answer): void {
+  const heading = p.heading ?? "";
+  if (p.kind === "other" || (p.kind === "recording" && joinsLesson(kept)) || (p.kind === "plan" && SPEAKING_TURNS.test(foldVi(heading)))) return;
   const at = new Date(row.at);
-  const found: Found = { kind: p.kind, date: dateIn(p.date ?? "", at), lesson: p.lesson ?? undefined };
+  const none = p.kind === "no-plan" || p.kind === "no-homework";
+  const kind = p.kind === "no-plan" ? "plan" : p.kind === "no-homework" ? "homework" : p.kind;
+  const found: Found = { kind, date: dateIn(p.date ?? "", at) ?? dateIn(heading, at), lesson: p.lesson ?? undefined, ...(none ? { none } : {}) };
   if (p.kind === "plan" && p.days) {
-    const monday = mondayOfIsoWeek(weekOfPost("plan", at, found.date));
-    found.days = p.days.flatMap((d) => plannedDay(addDays(monday, d.day - 1), d.text));
+    const usual = hourAbove(heading);
+    found.days = datedRows(p.days, mondayOfIsoWeek(weekOfPost("plan", at, found.date)))
+      .flatMap((d) => plannedDay(d.date, d.text, heading))
+      .map((d) => (d.off || d.start !== undefined || usual === undefined ? d : { ...d, start: usual }));
   }
   keep(ctx, { msgId: row.msg_id, threadId: row.group_id, senderId: row.sender_id, at }, found);
 }

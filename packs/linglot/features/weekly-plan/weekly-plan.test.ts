@@ -449,7 +449,7 @@ describe("weekly-plan: the teachers' post in the main group", () => {
     t.channel.addMedia("p1", "ảnh lớp", "image/png");
     t.channel.addMedia("p2", "ảnh kế hoạch", "image/png");
     let seen = 0;
-    t.ai.reply((i) => (i.images?.length ?? 0) > 0, () => (++seen === 1 ? { isPlan: false } : { isPlan: true, from: "28/12", days: [{ day: 1, text: "Nộp Shadowing" }, { day: 2, text: "HỌC BUỔI 13 lúc 19h\nNộp vở ghi" }] }));
+    t.ai.reply((i) => (i.images?.length ?? 0) > 0, () => (++seen === 1 ? { isPlan: false } : { isPlan: true, from: "28/12", days: [{ day: "Thứ 2", text: "Nộp Shadowing" }, { day: "Thứ 3", text: "HỌC BUỔI 13 lúc 19h\nNộp vở ghi" }] }));
     const photo = (n: number) => t.say(MAIN, GV, "", { msgId: `m${n}`, attachments: [{ kind: "photo", refId: `p${n}`, url: `https://photo.example.test/p${n}.jpg` }] });
     // Posted while the AI is away: it waits.
     t.ai.failWith(AWAY);
