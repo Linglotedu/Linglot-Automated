@@ -22,6 +22,8 @@ type AiGatewayDeps = {
   promptsRoot: string;
   /** Image paths must resolve to a file inside this folder. */
   mediaRoot: string;
+  /** Waits; a test does not. */
+  pause?: (ms: number) => Promise<void>;
 };
 
 type ProviderStatus = {
@@ -86,11 +88,15 @@ type Form = { properties?: Record<string, Form>; required?: string[]; items?: Fo
 /** An account has to stay silent this long before a person hears of it: one bad minute is not worth a message. */
 const SILENT_MS = 60_000;
 
+/** A model that is only busy (429) is asked again after this long when nobody else does its work: a moment later it mostly answers. */
+const BUSY_PAUSE_MS = 8_000;
+
 /** Tokens a model that cannot answer without thinking may spend on it. */
 const THINKS_ANYWAY = 1024;
 
 export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   const fetchImpl = deps.fetchImpl ?? fetch;
+  const pause = deps.pause ?? ((ms: number) => new Promise<void>((done) => void setTimeout(done, ms)));
   const breaker = new Breaker(deps.clock);
   const ledger = new Ledger(deps.db, deps.clock);
   const prompts = createPrompts(deps.promptsRoot);
@@ -287,22 +293,29 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     return (i * price.inputPerM + o * price.outputPerM) / 1e6;
   };
 
+  /** Whether one of these has its key. */
+  async function anyReady(list: readonly ProviderConfig[]): Promise<boolean> {
+    for (const p of list) if (p.keyName === "" || (await secret(p.keyName)) !== undefined) return true;
+    return false;
+  }
+
   /** Tries the providers of the tier in order. Returns the first non-empty answer. */
   async function run(system: string, turns: Turn[], o: AiCallOpts, prompt: { id: string; version: number }, json?: { room: number; schema?: object; onCut: () => void }, agent?: Pick<Parameters<AiClient["converse"]>[0], "tools" | "steps" | "mustCall">): Promise<Completion & { api: string }> {
     const s = cfg();
     assertBudget(s, o);
-    const candidates = providersForTier(s.providers, o.tier);
+    const left = [...providersForTier(s.providers, o.tier)];
+    let again: ProviderConfig | undefined;
     const errors: string[] = [];
     const refused: { p: ProviderConfig; status: number }[] = [];
     let tried = 0;
     let usual: ProviderConfig | undefined;
     const inChars = system.length + turns.reduce((n, t) => n + t.text.length, 0) + (agent ? JSON.stringify([agent.tools, agent.steps.map((x) => ({ ...x, raw: undefined }))]).length : 0);
     const imageCount = turns.reduce((n, t) => n + (t.images?.length ?? 0), 0);
-    for (const p of candidates) {
+    for (let p = left.shift(); p !== undefined; p = left.shift()) {
       const key = await secret(p.keyName);
       if (p.keyName !== "" && key === undefined) continue;
       usual ??= p;
-      if (!breaker.tryAcquire(p.name)) {
+      if (p !== again && !breaker.tryAcquire(p.name)) {
         errors.push(`${p.name}: skipped, circuit breaker open`);
         continue;
       }
@@ -345,9 +358,15 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         if (e instanceof ProviderError && NEEDS_A_PERSON.includes(e.status)) refused.push({ p, status: e.status });
         // Refused: the key may have been changed since it was read.
         if (e instanceof ProviderError && (e.status === 401 || e.status === 403)) keys.delete(p.keyName);
-        breaker.recordFailure(p.name);
+        const busy = again === undefined && e instanceof ProviderError && e.status === 429 && !(await anyReady(left));
+        if (!busy) breaker.recordFailure(p.name);
         ledger.record({ ...row, inputTokens: 0, outputTokens: 0, costUsd: e instanceof ProviderError ? e.costUsd : 0, ms: took(), ok: false, error: msg.slice(0, 200), ...(correlationId ? { correlationId } : {}) });
         note(msg.slice(0, 200), e instanceof ProviderError ? e.said : undefined);
+        if (busy) {
+          again = p;
+          await pause(BUSY_PAUSE_MS);
+          left.unshift(p);
+        }
       }
     }
     if (tried === 0 && errors.length === 0) throw new AiUnavailableError(`No AI provider is ready for tier "${o.tier}". Check the keys and models in the AI settings.`);

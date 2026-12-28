@@ -1065,18 +1065,21 @@ export const backoff = (attempts: number): number => 2 ** attempts * 60_000;
 
 /**
  * Every minute: work whose key changed are graded again, then every queued submission (new, or waiting for a key or the
- * budget, which are looked at again each time at no cost) goes as far as it can, then what is due is sent (`then`). One tick at a
- * time.
+ * budget, which are looked at again each time at no cost) goes as far as it can, what was asked for last first. What is due is sent
+ * (`then`) after each piece: with a class's worth waiting, a tick lasts half an hour. One tick at a time.
  */
 export async function tick(ctx: Ctx, then: () => Promise<void> = () => Promise.resolve()): Promise<void> {
   if (modeOf(ctx) === "off" || ctx.pack.busy.has(TICK)) return;
   ctx.pack.busy.add(TICK);
   try {
     await rescoreChanged(ctx);
-    const rows = ctx.db.prepare("SELECT * FROM f_grading_queue WHERE state IN ('pending', 'waiting') ORDER BY created_at, rowid").all() as QueueRow[];
-    const now = ctx.clock.now().getTime();
-    for (const row of rows) {
-      if (row.attempts > 0 && now - Date.parse(row.updated_at) < backoff(row.attempts)) continue;
+    const queue = ctx.db.prepare("SELECT * FROM f_grading_queue WHERE state IN ('pending', 'waiting') ORDER BY wanted_at IS NULL, wanted_at DESC, created_at, rowid");
+    const marked = ctx.db.prepare("SELECT 1 FROM f_grading_queue WHERE submission_id = ? AND state = 'graded'");
+    const seen = new Set<string>();
+    const next = (): QueueRow | undefined =>
+      (queue.all() as QueueRow[]).find((r) => !seen.has(r.submission_id) && (r.attempts === 0 || ctx.clock.now().getTime() - Date.parse(r.updated_at) >= backoff(r.attempts)));
+    for (let row = next(); row !== undefined; row = next()) {
+      seen.add(row.submission_id);
       try {
         await gradeOne(ctx, row);
       } catch (err) {
@@ -1084,7 +1087,9 @@ export async function tick(ctx: Ctx, then: () => Promise<void> = () => Promise.r
         const attempts = aiIsAway(err) ? Math.min(row.attempts + 1, 3) : row.attempts + 1;
         ctx.log.error({ err: msgOf(err), submission: row.submission_id, attempts }, "submission not graded");
         noteFailure(ctx, row.submission_id, attempts, row.state);
+        seen.delete(row.submission_id); // its turn comes again after its pause, in this tick when it is still going
       }
+      if (marked.get(row.submission_id) !== undefined) await then();
     }
     await then();
   } finally {

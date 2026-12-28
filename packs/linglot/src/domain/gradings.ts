@@ -355,6 +355,17 @@ export class GradingStore {
     return rows.map((r) => r.id);
   }
 
+  /** Of the Workbooks of a week nobody marked, those he is at: asked for and in the queue, and no try has failed. */
+  inHand(classId: string, isoWeek: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT q.submission_id AS id FROM f_grading_queue q JOIN p_linglot_submissions s ON s.id = q.submission_id
+         WHERE q.class_id = ? AND s.for_week = ? AND q.state = 'pending' AND q.wanted_at IS NOT NULL AND q.attempts = 0`,
+      )
+      .all(classId, isoWeek) as { id: string }[];
+    return rows.map((r) => r.id);
+  }
+
   /** Marked work in the teacher group that no teacher has passed on yet (of one class, or of every class), oldest first. */
   waiting(classId?: string): Grading[] {
     const sql = "SELECT * FROM p_linglot_gradings WHERE state IN ('sent', 'approved')";

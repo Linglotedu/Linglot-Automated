@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { AN, CLASS, GV, isRead, markingBot, MINH, photo, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
+import { want } from "./unmarked.js";
 
 /** Workbooks whose photos he has and nobody marked: he marks them when a teacher asks, or when Monday's table waits for them. */
 
@@ -72,5 +73,25 @@ describe("a Workbook nobody marked", () => {
     await until(w, 28, 9, 4);
     expect([marked(w, w.minh), marked(w, w.an)]).toEqual([[["sent", 10]], []]);
     expect(w.ctx.pack.gradings.unmarked(CLASS, { isoWeek: WEEK })).toEqual(left.slice(0, 1));
+  }, 60_000);
+
+  it("goes to the teachers before the next one is read, and what is asked for meanwhile comes next", async () => {
+    w = await markingBot({ mode: "off" });
+    const m = w;
+    for (const [i, who] of [MINH, AN].entries()) await sendPhoto(m.t, who.group, who.zaloId, i + 1);
+    await until(m, 22, 10, 10);
+    begin(m);
+    const work = [m.minh, m.an].map((id) => ({ classId: CLASS, studentId: id, id: m.ctx.pack.gradings.unmarked(CLASS, { studentId: id })[0] ?? "" }));
+    const sent = (): unknown[] => m.t.bot.services.db.prepare("SELECT idempotency_key AS k FROM outbox WHERE feature = 'grading' ORDER BY seq").all().map((r) => work.findIndex((x) => m.ctx.pack.gradings.forSubmission(x.id)?.id === (r as { k: string }).k.split(":")[3]?.split("#")[0]));
+    const before: unknown[] = [];
+    m.t.ai.reply(isRead, () => {
+      before.push(sent());
+      if (before.length === 1) want(m.ctx, work[1] as (typeof work)[number]);
+      return read24();
+    });
+    want(m.ctx, work[0] as (typeof work)[number]);
+    await until(m, 22, 10, 13);
+    expect(before).toEqual([[], [0]]);
+    expect(sent()).toEqual([0, 1]);
   }, 60_000);
 });

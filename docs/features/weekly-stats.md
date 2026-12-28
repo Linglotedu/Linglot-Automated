@@ -8,7 +8,7 @@ Quy định: BS-1 §5, §6, §9–§11, §14; BS-2; Điều 14.4, 19 b; Quy trì
 
 - Hằng ngày: có bài nộp hay có điểm là ghi vào file lớp. Sáng thứ 2 (09:00) thêm tuần mới.
 - Chủ nhật 20:00: chốt tuần, ghi "Chưa nộp" vào file.
-- Thứ 2 09:00: bảng đủ điểm được gửi vào nhóm giáo viên và nhóm vận hành. Còn bài chưa chấm thì nhắc giáo viên, nêu tên bạn (quá 5 bạn thì nêu số), kèm lưu ý trừ lương. Workbook Vinh có ảnh thì Vinh [tự chấm](grading.md), 10:00 vẫn chưa xong mới nhắc.
+- Thứ 2 09:00: bảng đủ điểm được gửi vào nhóm giáo viên và nhóm vận hành. Còn bài chưa chấm thì nhắc giáo viên, nêu tên bạn (quá 5 bạn thì nêu số), kèm lưu ý trừ lương. Workbook Vinh có ảnh thì Vinh [tự chấm](grading.md); 10:00 mới nhắc bài Vinh không chấm được, không nhắc bài Vinh đang chấm.
 - Thứ 2 11:00: đăng bảng. Bảng xong muộn thì đăng 30 phút sau khi cho xem, đến 22:00.
 - Từ 11:00, còn chưa chấm thì nhắc mỗi giờ, báo nhóm vận hành và ghi vào [sổ vi phạm](lapses-ledger.md). Thôi nhắc từ thứ 6.
 - Thứ 2 lớp [nghỉ](../architecture.md#3-what-every-feature-shares) thì hôm đó không gửi, không đăng gì; hết nghỉ trước thứ 6 thì sáng đầu tiên nhờ thầy cô chấm nốt hoặc đăng bảng.

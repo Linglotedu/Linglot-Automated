@@ -298,6 +298,18 @@ describe("weekly-stats: marks are missing", () => {
     expect(his).toHaveLength(1);
   }, 60_000);
 
+  it("what he is still marking at 10:00 is asked of nobody", async () => {
+    const { t } = await start({ marked: false, grading: "auto" });
+    const { pack } = t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx;
+    pack.books.set(CLASS, "Prepare 5", GV);
+    pack.busy.add("grading:tick"); // the pieces before this one take him that long
+    await until(t, 28, 10, 20);
+    expect(texts(t, TEACHERS)).toEqual([]);
+    pack.busy.delete("grading:tick");
+    await until(t, 28, 10, 45);
+    expect(texts(t, TEACHERS)).toEqual([expect.stringContaining("còn bài Workbook của Đỗ Đức Minh chưa chấm")]);
+  }, 60_000);
+
   it("09:00 what is unmarked with the note about pay; from 11:00 every hour until a teacher's picture of the table", async () => {
     const { t, posted } = await start({ marked: false });
     await until(t, 28, 9, 2);

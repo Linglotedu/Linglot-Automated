@@ -490,7 +490,7 @@ async function followChanges(ctx: Ctx, round: Round, table: StatsTable, memory: 
 
 /**
  * The students whose Workbook is his to mark (BS-2), not the teachers': nobody marked it although he has its photos (handed in before he
- * was in their group, for one), or his marking is on its way. He is told once; after an hour it is the teachers' again.
+ * was in their group, for one), or his marking is on its way. He is told once; after an hour what he is not at is the teachers' again.
  */
 function mineToMark(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, now: Date, table: StatsTable): string[] {
   if (ctx.pack.modeOf("grading", cls.id) !== "auto") return [];
@@ -505,8 +505,9 @@ function mineToMark(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSe
     ctx.pack.emit("work.unmarked", { classId: cls.id, submissionIds: left.map((s) => s.id) });
     ledgerOf(ctx).finish(key, "done");
   }
-  if (now.getTime() >= t.draftAt.getTime() + HOUR) return [];
-  return [...left, ...came.filter((s) => ctx.pack.gradings.forSubmission(s.id)?.state === "draft")].map((s) => s.studentId);
+  const inHand = ctx.pack.gradings.inHand(cls.id, week);
+  const his = now.getTime() >= t.draftAt.getTime() + HOUR ? left.filter((s) => inHand.includes(s.id)) : [...left, ...came.filter((s) => ctx.pack.gradings.forSubmission(s.id)?.state === "draft")];
+  return his.map((s) => s.studentId);
 }
 
 /** Blanks are left: the teachers are asked for the marks that are theirs to give. Says what the operations group should know at 11:00. */

@@ -33,6 +33,7 @@ let seen: Req[];
 let routes: Record<string, Handler>;
 let secrets: Record<string, string>;
 let warnings: unknown[];
+let pauses: number[];
 
 const fetchImpl: typeof fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -51,6 +52,7 @@ function gateway(emit?: (e: AlertEvent) => Promise<void>): AiGateway {
     getSecret: (n) => Promise.resolve(secrets[n]),
     log: { warn: (o) => void warnings.push(o) },
     events: { emit: (_k, e) => (emit ? emit(e) : (alerts.push(e), Promise.resolve())) },
+    pause: (ms) => (pauses.push(ms), Promise.resolve()),
   });
 }
 
@@ -73,6 +75,7 @@ beforeEach(() => {
   routes = {};
   secrets = { K: "secret-key" };
   warnings = [];
+  pauses = [];
 });
 
 afterEach(() => {
@@ -166,6 +169,39 @@ describe("fallback and provider selection", () => {
     secrets = {};
     await gateway().write({ text: "hi" }, OPTS);
     expect(seen[0]!.headers.authorization).toBeUndefined();
+  });
+
+  it("asks a busy model once more after a pause, but only when nobody else does its work", async () => {
+    let n = 0;
+    routes.busy = () => (n++ === 0 ? json({}, 429) : chat("at last"));
+    routes.other = () => chat("other");
+    useProviders([P("busy"), P("other", { keyName: "NOT_THERE" })]);
+    await expect(gateway().write({ text: "x" }, OPTS)).resolves.toBe("at last");
+    expect([pauses, rows().map((r) => [r.provider, r.ok])]).toEqual([[8000], [["busy", 0], ["busy", 1]]]);
+    n = 0;
+    useProviders([P("busy"), P("other")]);
+    await expect(gateway().write({ text: "x" }, OPTS)).resolves.toBe("other");
+    routes.busy = () => json({}, 429);
+    useProviders([P("busy")]);
+    await expect(gateway().write({ text: "x" }, OPTS)).rejects.toThrow(/429[\s\S]*429/);
+    expect(pauses).toEqual([8000, 8000]);
+  });
+
+  it("gives a busy model its second try also after two failures, and as the one trial after the breaker's rest", async () => {
+    const replies = [500, 500, 429, 200, 500, 500, 500, 429, 200, 200];
+    routes.busy = () => (replies[0] === 200 ? (replies.shift(), chat("ok")) : json({}, replies.shift()));
+    useProviders([P("busy")]);
+    const g = gateway();
+    const ask = async (times: number): Promise<string[]> => {
+      const said: string[] = [];
+      for (let i = 0; i < times; i++) said.push(await g.write({ text: "x" }, OPTS).catch(() => "failed"));
+      return said;
+    };
+    expect(await ask(3)).toEqual(["failed", "failed", "ok"]);
+    expect(await ask(4)).toEqual(["failed", "failed", "failed", "failed"]);
+    expect(replies).toEqual([429, 200, 200]);
+    await clock.leap(11 * 60_000);
+    expect(await ask(2)).toEqual(["ok", "ok"]);
   });
 
   it("gives clear errors: nothing ready, everything failing, server not running", async () => {
