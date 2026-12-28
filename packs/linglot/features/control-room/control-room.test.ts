@@ -464,6 +464,14 @@ describe("control-room: what is wrong with the machine", () => {
     await t.run(10 * 60_000);
     expect(told()).toHaveLength(once.length);
   });
+
+  it("does not bring up what was wrong some hours ago when it starts again", async () => {
+    const t = await start();
+    t.bot.services.alerts.raise({ level: "critical", key: "ai-refused", titleVi: "Báo cũ", detailVi: "Chi tiết.", titleEn: "Old", detailEn: "Detail." });
+    await t.clock.leap(2 * 3_600_000);
+    await t.run(10 * 60_000);
+    expect(t.channel.sent.filter((m) => m.threadKind === "user")).toEqual([]);
+  });
 });
 
 describe("control-room: shipped files", () => {

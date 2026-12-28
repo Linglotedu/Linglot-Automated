@@ -13,12 +13,15 @@ const MACHINE_WARNINGS = /^(?:disk\.low$|backup\.|clock\.drift$|feature-failed:|
 /** Money, silence and a single model have their own words (observers.ts); while Zalo is down no message goes out, and one hours late is worse than none. */
 const TOLD_ELSEWHERE = /^(?:ai-(?:unpaid|away|back|odd)|channel\.down)/u;
 
+/** Looked at every minute: an hour covers a restart, and nothing of yesterday that is long put right is brought up again. */
+const FRESH_MS = 3_600_000;
+
 /**
  * Alerts about the machine, which would otherwise wait on the dashboard unseen. Read from the stored alerts, since those the core
  * raises about itself are not announced to features.
  */
 export function tellMachineAlerts(ctx: Ctx): void {
-  for (const a of ctx.pack.alerts.since(new Date(ctx.clock.now().getTime() - 86_400_000))) {
+  for (const a of ctx.pack.alerts.since(new Date(ctx.clock.now().getTime() - FRESH_MS))) {
     if ((a.level !== "critical" && !MACHINE_WARNINGS.test(a.key)) || TOLD_ELSEWHERE.test(a.key)) continue;
     tellAdmins(ctx, `machine:${a.key}`, { vi: `${a.titleVi} ạ. ${a.detailVi}`, en: `${a.titleEn}. ${a.detailEn}` }, a.at);
   }
