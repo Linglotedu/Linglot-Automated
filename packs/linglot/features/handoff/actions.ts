@@ -88,9 +88,11 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
   }
   const now = ctx.clock.now();
   const s = ctx.settings.get<HandoffSettings>(child.classId);
+  // A reason for late homework is on record as such: it says nothing about a lesson.
+  const recorded = kind === "excuse" && a.goodReason === true ? "extension" : kind;
   // The same words again (sent twice, or read again with the next message): it was passed on already, and nobody hears it twice.
-  const before = ctx.pack.notices.since(new Date(now.getTime() - 3 * 86_400_000)).find((x) => x.threadId === r.threadId && x.kind === kind && foldVi(x.text).trim() === foldVi(a.text).trim());
-  const notice = before ?? ctx.pack.notices.add({ kind, threadId: r.threadId, ...(child.studentId !== undefined ? { studentId: child.studentId } : {}), classId: child.classId, senderId: r.zaloId, text: a.text, at: now, ...(a.from !== undefined ? { days: { from: a.from, to: a.to !== undefined && a.to >= a.from && a.to <= addDays(a.from, LONGEST_AWAY_DAYS) ? a.to : a.from } } : {}) });
+  const before = ctx.pack.notices.since(new Date(now.getTime() - 3 * 86_400_000)).find((x) => x.threadId === r.threadId && x.kind === recorded && foldVi(x.text).trim() === foldVi(a.text).trim());
+  const notice = before ?? ctx.pack.notices.add({ kind: recorded, threadId: r.threadId, ...(child.studentId !== undefined ? { studentId: child.studentId } : {}), classId: child.classId, senderId: r.zaloId, text: a.text, at: now, ...(a.from !== undefined ? { days: { from: a.from, to: a.to !== undefined && a.to >= a.from && a.to <= addDays(a.from, LONGEST_AWAY_DAYS) ? a.to : a.from } } : {}) });
   if ((kind === "extension" || kind === "excuse") && a.sick !== true && child.studentId !== undefined && (a.goodReason === true || ctx.pack.families.isExcused(child.studentId))) {
     const until = ctx.pack.families.excusedUntil(now);
     if (until !== undefined) return excuseLateWork(ctx, { ...child, studentId: child.studentId }, { threadId: r.threadId, noticeId: notice.id, text: a.text, until, shadow: actx.mode === "shadow" });

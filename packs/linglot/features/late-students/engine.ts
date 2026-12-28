@@ -291,7 +291,7 @@ export function tellExcused(ctx: Ctx): void {
     const before = ctx.settings.get<LateStudentsSettings>(s.classId).excusedBeforeMin * MIN;
     const start = s.startAt.getTime();
     if (s.status === "cancelled" || now >= start || now < start - before || activeClass(ctx, s.classId) === undefined || modeOf(ctx, s.classId) === "off") continue;
-    const away = ctx.pack.students.list(s.classId).filter((x) => ctx.pack.attendance.excused(x.id, s.date));
+    const away = ctx.pack.students.list(s.classId).filter((x) => ctx.pack.attendance.away(x.id, s.date));
     if (away.length === 0) continue;
     const text = ctx.templates.both("late-excused", { classId: s.classId, time: hhmm(s.startAt), count: away.length, names: away.map((x) => x.name).join(", ") });
     tellTeachers(ctx, { key: `${FEATURE_ID}:excused:${s.classId}:${s.id}`, classId: s.classId, text, tag: false, deadline: s.endAt });

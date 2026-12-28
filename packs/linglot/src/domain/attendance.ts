@@ -1,6 +1,7 @@
 import type { Clock, Db } from "@linglot/core";
 import { resolveName, type RosterName } from "../matching.js";
 import { addDays, type SessionCalendar, type SessionRecord } from "./calendar.js";
+import type { NoticeKind } from "./events.js";
 import type { NoticeStore } from "./notices.js";
 import type { StudentStore } from "../students.js";
 
@@ -80,8 +81,18 @@ export class Attendance {
     return report.absentees.some((name) => absenteeOf(name, roster) === studentId);
   }
 
-  /** True when the family told Vinh the child would miss (or missed) that day: a notice for that day, or one that names no day, from the day before to the day itself. */
+  /** True when the family told Vinh the child would miss (or missed) that day, or gave a reason for coming late or not at all. */
   excused(studentId: string, date: string): boolean {
+    return this.told(studentId, date, ["absence", "excuse"]);
+  }
+
+  /** True when they said the child would not be there: “xin vào muộn” is no absence. */
+  away(studentId: string, date: string): boolean {
+    return this.told(studentId, date, ["absence"]);
+  }
+
+  /** A notice for that day, or one that names no day, from the day before to the day itself. */
+  private told(studentId: string, date: string, kinds: readonly NoticeKind[]): boolean {
     const own = this.db.prepare("SELECT excused FROM p_linglot_absences WHERE student_id = ? AND session_id IN (SELECT id FROM p_linglot_sessions WHERE date = ?) AND present = 0").get(studentId, date) as
       | { excused: number }
       | undefined;
@@ -89,7 +100,7 @@ export class Attendance {
     const from = vnMidnight(addDays(date, -1));
     const to = new Date(vnMidnight(date).getTime() + DAY);
     return this.notices.since(vnMidnight(addDays(date, -TOLD_AHEAD_DAYS)), { studentId }).some((x) =>
-      (x.kind === "absence" || x.kind === "excuse") && (x.days !== undefined ? x.days.from <= date && date <= x.days.to : x.at >= from && x.at < to));
+      kinds.includes(x.kind) && (x.days !== undefined ? x.days.from <= date && date <= x.days.to : x.at >= from && x.at < to));
   }
 
   /**
@@ -132,7 +143,7 @@ export class Attendance {
     const runs: SessionRecord[][] = [];
     let run: SessionRecord[] = [];
     for (const s of ids.reverse().map((r) => this.calendar.get(r.id)).filter((x): x is SessionRecord => x !== undefined && x.endAt.getTime() >= since)) {
-      if (this.wasAbsent(studentId, s.id) ?? this.excused(studentId, s.date)) {
+      if (this.wasAbsent(studentId, s.id) ?? this.away(studentId, s.date)) {
         run.push(s);
         continue;
       }

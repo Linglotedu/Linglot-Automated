@@ -124,6 +124,8 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(told).toHaveLength(1);
     expect(t.bot.services.db.prepare("SELECT count(*) AS n FROM f_handoff_cases").get()).toEqual({ n: 0 });
     expect(t.bot.services.db.prepare("SELECT reason FROM p_linglot_pauses").all()).toEqual([{ reason: "excused" }]);
+    // Why homework is late is no word about a lesson, whatever it was called.
+    expect(t.bot.services.db.prepare("SELECT DISTINCT kind FROM p_linglot_notices").all()).toEqual([{ kind: "extension" }]);
   });
 
   it("needs no code: the name in the message replied to says which question it is; the same words again reach nobody twice", async () => {

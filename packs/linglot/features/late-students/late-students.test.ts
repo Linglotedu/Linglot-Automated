@@ -104,9 +104,11 @@ const minutes = async (t: TestBot, n: number): Promise<void> => {
 };
 
 describe("late-students: before the lesson", () => {
-  it("tells the teacher group once who asked to be away, and says nothing for a class where nobody did", async () => {
+  it("tells the teacher group once who asked to be away, not who comes late, and says nothing for a class where nobody did", async () => {
     const { t, ids } = await start();
-    new NoticeStore({ db: t.bot.services.db, emit: () => {} }).add({ kind: "absence", threadId: "x", studentId: ids["Nguyễn Bảo An"] as string, classId: "B2.11", text: "Tối nay con nghỉ ạ", at: t.clock.now() });
+    const notices = new NoticeStore({ db: t.bot.services.db, emit: () => {} });
+    notices.add({ kind: "absence", threadId: "x", studentId: ids["Nguyễn Bảo An"] as string, classId: "B2.11", text: "Tối nay con nghỉ ạ", at: t.clock.now() });
+    notices.add({ kind: "excuse", threadId: "y", studentId: ids["Phạm Gia Khôi"] as string, classId: "B2.11", text: "Tối nay con xin vào muộn ạ", at: t.clock.now() });
     await minutes(t, 3);
     expect(textsTo(t, TEACHERS)).toEqual(["Thầy cô ơi, buổi 20:00 hôm nay lớp B2.11 có 1 bạn xin nghỉ ạ: Nguyễn Bảo An."]);
     expect(textsTo(t, GV_OTHER)).toEqual([]);
