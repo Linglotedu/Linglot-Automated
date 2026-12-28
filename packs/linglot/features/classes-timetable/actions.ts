@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, foldVi, type ActionCtx, type ActionDef, type ActionResult, type Bi } from "@linglot/core";
-import { byOf, needCtx } from "../../src/common.js";
+import { byOf, capital, needCtx } from "../../src/common.js";
 import { EVERY_CLASS, saysEveryClass, zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool, together } from "../../src/coping.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
@@ -216,7 +216,7 @@ export const assignAction = defineAction({
       const changed = was !== undefined && was !== "bot" && was !== who.id;
       said.push({ vi: `${label.vi} là ${typed} (Zalo “${who.name}”)${changed ? ", thay người cũ" : ""}`, en: `${label.en}: ${typed} (Zalo “${who.name}”)${changed ? ", replacing the previous one" : ""}` });
     }
-    const unseen: Bi = { vi: `${later.join(", ")} {{me}} chưa thấy trên Zalo, vào nhóm giáo viên là {{me}} nhận ra ạ.`, en: `I have not seen ${later.join(", ")} on Zalo yet; I will recognise them once they are in a teacher group.` };
+    const unseen: Bi = { vi: `${capital(later.join(", "))} {{me}} chưa thấy trên Zalo, vào nhóm giáo viên là {{me}} nhận ra ạ.`, en: `I have not seen ${later.join(", ")} on Zalo yet; I will recognise them once they are in a teacher group.` };
     const vi = [...(said.length > 0 ? [`Dạ {{me}} ghi lớp ${a.classId}: ${said.map((s) => s.vi).join("; ")} ạ.`] : []), ...(later.length > 0 ? [unseen.vi] : []), ...problems.map((p) => p.reply.vi)];
     const en = [...(said.length > 0 ? [`Noted for ${a.classId}: ${said.map((s) => s.en).join("; ")}.`] : []), ...(later.length > 0 ? [unseen.en] : []), ...problems.map((p) => p.reply.en)];
     const text: Bi = { vi: vi.join(" "), en: en.join(" ") };

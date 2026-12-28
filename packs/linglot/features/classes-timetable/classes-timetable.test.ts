@@ -5,7 +5,7 @@ import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test
 import { ClassStore, createLinglotPack, RosterNotConfigured, SessionCalendar, type RosterEntry, type RosterSource, type SessionRecord, type Slot } from "../../src/index.js";
 import { timetableMigrations } from "./migrations.js";
 import { TIMETABLE_DEFAULTS } from "./settings.js";
-import { readTimes, readWeekdays } from "./engine.js";
+import { readTimes, readWeekdays, type Ctx } from "./engine.js";
 
 const CONTROL = "control";
 const TEST = "test";
@@ -611,6 +611,15 @@ describe("classes-timetable: the teacher's name never resolves to a parent", () 
     await tell(t, BQL, "lớp B2.2 trợ giảng là cô Bình Nguyên", { op: "ta", classId: "B2.2", assistant: "cô Bình Nguyên" });
     await t.flush();
     expect(classes(t).get("B2.2")?.ta).toBe("ta-binh-nguyen");
+  });
+
+  it("knows a colleague by the name of the last look while Zalo gives no list", async () => {
+    const t = await start();
+    (t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx).pack.people.keepMembers("g-gv", [{ id: GV_B22, name: "Lê Văn Sơn" }]);
+    t.channel.groupMembers = () => Promise.reject(new Error("Zalo does not answer"));
+    await tell(t, BQL, "lớp B2.2 GV là thầy Lê Văn Sơn", { op: "gv", classId: "B2.2", teacher: "thầy Lê Văn Sơn" });
+    await t.flush();
+    expect(classes(t).get("B2.2")?.gvId).toBe(GV_B22);
   });
 
   it("takes someone from a class group only when they already hold a staff role", async () => {

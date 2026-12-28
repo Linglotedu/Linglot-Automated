@@ -29,27 +29,24 @@ const maskId = (id: string): string => `…${id.slice(-4)}`;
 
 const isStaff = (ctx: Ctx, id: string): boolean => ctx.directory.rolesOf(id).some((r) => STAFF_TYPE_ROLES.includes(r.role));
 
-/** Adds who is in these groups now, under the name Zalo shows; whoever was found before stays as they were found. */
+/** Adds who is in these groups now, under the name Zalo shows, or who was there at the last look while Zalo does not answer; whoever was found before stays as they were found. */
 async function addMembers(ctx: Ctx, out: Map<string, StaffCandidate>, groups: { zaloId: string; name: string }[], staffOnly = false): Promise<void> {
   for (const g of groups) {
+    let members: { id: string; name: string }[] = [];
     try {
-      for (const m of await ctx.pack.channel.groupMembers(g.zaloId)) {
-        if (m.isSelf || m.displayName.trim() === "" || out.has(m.id)) continue;
-        if (staffOnly && !isStaff(ctx, m.id)) continue;
-        out.set(m.id, { id: m.id, name: m.displayName.trim(), foundIn: g.name });
-      }
+      members = (await ctx.pack.channel.groupMembers(g.zaloId)).flatMap((m) => (m.isSelf ? [] : [{ id: m.id, name: m.displayName.trim() }]));
     } catch (err) {
       ctx.log.warn({ err: err instanceof Error ? err.message : String(err), groupId: g.zaloId }, "members not readable");
     }
+    if (members.length === 0) members = ctx.pack.people.membersOf(g.zaloId);
+    for (const m of members) if (m.name !== "" && !out.has(m.id) && (!staffOnly || isStaff(ctx, m.id))) out.set(m.id, { ...m, foundIn: g.name });
   }
 }
 
-/** The people of one group, for a message that is to tag them there; those kept from the last look while Zalo does not answer. */
+/** The people of one group, for a message that is to tag them there. */
 export async function peopleOfGroup(ctx: Ctx, groupId: string): Promise<Map<string, StaffCandidate>> {
   const out = new Map<string, StaffCandidate>();
-  const name = ctx.directory.group(groupId)?.name ?? "";
-  await addMembers(ctx, out, [{ zaloId: groupId, name }]);
-  if (out.size === 0) for (const m of ctx.pack.people.membersOf(groupId)) if (m.name !== "") out.set(m.id, { ...m, foundIn: name });
+  await addMembers(ctx, out, [{ zaloId: groupId, name: ctx.directory.group(groupId)?.name ?? "" }]);
   return out;
 }
 
