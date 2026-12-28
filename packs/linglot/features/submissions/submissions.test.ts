@@ -809,6 +809,42 @@ describe("submissions: the staff tools", () => {
     expect(missing.result?.messageVi).toContain("thiếu 2/3: Phạm Minh Hiền, Trần Hà");
   });
 
+  it("one word is for all it names, of the week the chat is about; of a week that is over it counts for work its plan did not name", async () => {
+    const { t, hien, an, ha } = await start("auto", vnDate(2026, 12, 28, 23, 10));
+    const { db } = t.bot.services;
+    const mark = async (args: Record<string, unknown>, words = "xong rồi em"): Promise<string> =>
+      (await t.bot.services.commands.run({ action: "submission.mark", args: { classId: CLASS, ...args }, requester: asGv, words, reason: "test" })).messageVi ?? "";
+    const weeks = new WeekStore({ db, clock: t.clock, emit: () => {} });
+    const notes = ["2026-W52", "2026-W53"].map((isoWeek, i) => weeks.addAssignment({ classId: CLASS, isoWeek, kind: "notebook", title: "Vở ghi", dueAt: vnDate(2026, 12, 21 + 7 * i, 23, 59) })) as [string, string];
+    const have = (id: string): string[] => subs(t).forWeek(CLASS, "2026-W53").concat(subs(t).forWeek(CLASS, WEEK)).filter((s) => s.assignmentId === id).map((s) => s.studentId).sort();
+
+    // Nobody names a week, and this week's is due today: it is last week's, for all three.
+    expect(await mark({ student: "Hiền, An và Hà", kind: "notebook" })).toContain("Phạm Minh Hiền, Lê An, Trần Hà đã nộp Vở ghi (Vở ghi) (tuần 21/12–27/12)");
+    expect(have(notes[0])).toEqual([hien, an, ha].sort());
+    // They are talking about this week now; then somebody names the other one.
+    t.bot.services.outbox.enqueue({ threadId: GV, threadKind: "user", text: "Đây là bài tập tuần 28/12 - 3/1 ạ." }, { priority: 1, idempotencyKey: "w", feature: "core-admin", correlationId: "w", cleared: "core-admin", reader: { audience: "staff" } });
+    await t.flush();
+    expect(await mark({ student: "An, Bình", kind: "notebook" })).toMatch(/Lê An đã nộp .*\(tuần 28\/12–03\/01\).*“Bình”/su);
+    expect(await mark({ student: "An", kind: "notebook", notYet: true })).toContain("Đã gỡ: Lê An chưa nộp");
+    expect(have(notes[1])).toEqual([]);
+    expect(await mark({ student: "An", kind: "notebook", notYet: true })).toContain("không có gì để gỡ");
+
+    // "Bài chép chữa": the class's own statistics have one such book. This week it would be homework for everybody; of last week a word is enough.
+    db.prepare("INSERT INTO p_linglot_sheet_cells (sheet_id, tab, a1, class_id, value, written_at) VALUES ('s', 'tab', 'C2', ?, 'Chép lại bài chữa viết', ?)").run(CLASS, t.clock.now().toISOString());
+    expect(await mark({ student: "An, Hà", kind: "workbook_fix" }, "tuần này An, Hà chép chữa xong rồi")).toContain("chưa thấy giao bài vở chữa bài viết");
+    // Right behind his table of last week it is of last week, without being said.
+    t.bot.services.outbox.enqueue({ threadId: GV, threadKind: "user", text: "Thống kê bài tập tuần 21/12 - 27/12 đây ạ." }, { priority: 1, idempotencyKey: "w2", feature: "core-admin", correlationId: "w2", cleared: "core-admin", reader: { audience: "staff" } });
+    await t.flush();
+    await t.clock.leap(60_000);
+    expect(await mark({ student: "An, Hà", kind: "workbook_fix" }, "An, Hà chép chữa xong rồi")).toContain("Lê An, Trần Hà đã nộp vở chữa bài viết (Vở chữa bài viết) (tuần 21/12–27/12)");
+    const book = weeks.assignments(CLASS, WEEK).find((a) => a.kind === "writing_fix")?.id ?? "";
+    expect(have(book)).toEqual([an, ha].sort());
+    // The plan is read again: what a colleague said stays.
+    weeks.replaceAssignments(CLASS, WEEK, [{ kind: "notebook", title: "Vở ghi", dueAt: vnDate(2026, 12, 21, 23, 59) }], "test");
+    expect(weeks.assignments(CLASS, WEEK).map((a) => a.kind).sort()).toEqual(["notebook", "writing_fix"]);
+    expect(have(book)).toEqual([an, ha].sort());
+  });
+
   it("refuses a GV of another class", async () => {
     const { t } = await start();
     const out = await t.bot.services.commands.run({ action: "submission.mark", args: { classId: CLASS, student: "An" }, requester: { kind: "person", zaloId: "gv-other", threadId: "gv-other" }, reason: "test" });

@@ -93,6 +93,15 @@ function following(d: Date, repeat: string, now: Date): Date {
   return next;
 }
 
+/** "Nhắc cô Hiền tạo file" said to cô Hiền herself is "tạo file". */
+function toThem(ctx: Ctx, personId: string, text: string): string {
+  const said = /^\s*(?:nhắc|bảo|báo|nhắn)\s+(?:(?:cô|thầy|anh|chị|em|bạn)\s+)?/iu.exec(text)?.[0];
+  if (said === undefined) return text;
+  const rest = text.slice(said.length);
+  const name = [ctx.pack.people.nameOf(personId).replace(/^(?:Cô|Thầy)\s+/u, "")].flatMap((n) => [n, n.split(/\s+/u).at(-1) ?? ""]).find((n) => n !== "" && foldVi(rest).startsWith(`${foldVi(n)} `));
+  return name === undefined ? text : rest.slice(name.length).trim();
+}
+
 /** Once a minute: says what is due. The row moves on first, so a failure while sending never says it twice (loss over a duplicate). */
 export function remindDue(ctx: Ctx, callOf: (personId: string) => Bi): number {
   const now = ctx.clock.now();
@@ -105,7 +114,7 @@ export function remindDue(ctx: Ctx, callOf: (personId: string) => Bi): number {
     if (!ctx.pack.notebook.isStaff(r.person_id)) continue;
     const late: Bi = now.getTime() - due.getTime() > 15 * MIN ? { vi: ` (hẹn ${whenText(due).vi}, lúc đó máy đang tắt)`, en: ` (due ${whenText(due).en}; the computer was off)` } : { vi: "", en: "" };
     const by = r.by_id === r.person_id ? undefined : ctx.pack.notebook.called(r.by_id, ctx.pack.notebook.authority({ kind: "person", zaloId: r.by_id, threadId: r.thread_id }));
-    const text = biText(render(ctx, "remind", { call: callOf(r.person_id), text: r.text, late, ...(by ? { by } : {}) }));
+    const text = biText(render(ctx, "remind", { call: r.thread_kind === "group" && ctx.pack.people.titleOf(r.person_id) !== undefined ? { vi: ctx.pack.people.callOf(r.person_id), en: "Hello" } : callOf(r.person_id), text: toThem(ctx, r.person_id, r.text), late, ...(by ? { by } : {}) }));
     ctx.send({ threadId: r.thread_id, threadKind: r.thread_kind, ...text, ...(r.thread_kind === "group" ? { mentionIds: [r.person_id] } : {}) }, { idempotencyKey: `${FEATURE_ID}:remind:${r.id}:${r.next_at}`, priority: 1 });
   }
   return rows.length;

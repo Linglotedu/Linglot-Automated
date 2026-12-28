@@ -106,6 +106,14 @@ export class Archive {
     return this.toMessages(rows.reverse());
   }
 
+  /** What this person wrote last in the other chat they wrote in last, oldest first; empty when they wrote in none since then, or its words are not kept. */
+  elsewhere(senderId: string, except: string, since: Date, limit: number): string[] {
+    const own = "FROM messages WHERE sender_id = ? AND at >= ? AND direction = 'in' AND kind = 'message' AND text <> ''";
+    const last = this.db.prepare(`SELECT thread_id ${own} AND thread_id <> ? ORDER BY at DESC LIMIT 1`).get(senderId, since.toISOString(), except) as { thread_id: string } | undefined;
+    if (last === undefined) return [];
+    return (this.db.prepare(`SELECT text ${own} AND thread_id = ? ORDER BY at DESC, id DESC LIMIT ?`).all(senderId, since.toISOString(), last.thread_id, limit) as { text: string }[]).map((r) => r.text).reverse();
+  }
+
   private toMessages(rows: Row[]): ArchivedMessage[] {
     return rows.map((r) => ({
       msgId: r.msg_id,

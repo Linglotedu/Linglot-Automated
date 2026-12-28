@@ -52,6 +52,9 @@ export type Assignment = {
   createdAt: Date;
 };
 
+/** The `subject_key` of homework only a colleague spoke of: a title is never this. */
+const SAID = "#said";
+
 /** Written work has another name in every class: a summary here, a letter there. It is called as the class's own plan calls it. */
 const NAMED_BY_THE_CLASS: ReadonlySet<AssignmentKind> = new Set(["summary", "notebook", "writing_fix"]);
 
@@ -157,11 +160,11 @@ export class WeekStore {
    * Adds the assignment and returns its id; the same class, week, kind and session (or title, without a session) gives
    * back the id of the one already there, unchanged. Emits `assignment.created` for a new one only.
    */
-  addAssignment(a: { classId: string; isoWeek: string; kind: AssignmentKind; title: string; dueAt: Date; sessionId?: string }): string {
+  addAssignment(a: { classId: string; isoWeek: string; kind: AssignmentKind; title: string; dueAt: Date; sessionId?: string; /** A colleague's word, not the plan's: it stays when the plan is read again. */ said?: boolean }): string {
     if (!ASSIGNMENT_KINDS.includes(a.kind)) throw new Error(`Unknown assignment kind "${String(a.kind)}"`);
     if (!ISO_WEEK.test(a.isoWeek)) throw new Error(`Invalid ISO week "${a.isoWeek}", expected yyyy-Www`);
     if (Number.isNaN(a.dueAt.getTime())) throw new Error("Invalid due date");
-    const subjectKey = a.sessionId ?? a.title;
+    const subjectKey = a.said === true ? SAID : (a.sessionId ?? a.title);
     const id = randomUUID();
     const added = this.db
       .prepare(
@@ -199,6 +202,7 @@ export class WeekStore {
     }
     const before = this.assignments(classId, isoWeek);
     const free = new Set(before);
+    const said = new Set((this.db.prepare("SELECT id FROM p_linglot_assignments WHERE class_id = ? AND iso_week = ? AND subject_key = ?").all(classId, isoWeek, SAID) as { id: string }[]).map((r) => r.id));
     const take = (same: (b: Assignment) => boolean): Assignment | undefined => {
       const hit = [...free].find(same);
       if (hit) free.delete(hit);
@@ -216,6 +220,7 @@ export class WeekStore {
         if (hit) kept.set(i, hit);
       });
     }
+    for (const b of [...free]) if (said.has(b.id)) free.delete(b);
     const created: { id: string; a: (typeof list)[number] }[] = [];
     let changed = free.size > 0;
     this.db.transaction(() => {

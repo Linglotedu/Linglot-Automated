@@ -118,6 +118,16 @@ describe("weekly-plan: the file is followed", () => {
     expect(homework()).toContain("Vở chép 12-21T23:59");
   });
 
+  it("“vở chép” is also the book of corrections, where the class's own statistics keep one", async () => {
+    await start({ plan: [...w51, ...block("KẾ HOẠCH TUẦN 12 LỚP B1.9 (21/12 - 27/12)", { ...USUAL, 2: "Nộp vở chép của tuần trước" })], people: false });
+    const wrote = (a1: string, value: string) => void t.bot.services.db.prepare("INSERT INTO p_linglot_sheet_cells (sheet_id, tab, a1, class_id, value, written_at) VALUES ('s', 'tab', ?, ?, ?, 'x')").run(a1, CLASS, value);
+    wrote("C2", "Vở ghi");
+    wrote("D2", "Nạp bài viết");
+    wrote("E2", "Chép lại bài chữa viết");
+    await until(21, 9, 2);
+    expect(homework().filter((x) => x.includes("Vở"))).toEqual(["Vở chép 12-21T23:59", "Vở chữa bài viết 12-21T23:59"]);
+  });
+
   it("asks once about a lesson that is gone or moved by hours, and not while the teacher is still typing", async () => {
     await start();
     await until(21, 9, 2);

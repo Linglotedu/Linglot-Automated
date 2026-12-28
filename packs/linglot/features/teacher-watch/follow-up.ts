@@ -1,4 +1,4 @@
-import { foldVi, type Bi, type IncomingEvent } from "@linglot/core";
+import { foldVi, inOne, type Bi, type IncomingEvent } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import type { TeacherTask, TeacherTaskStep } from "../../src/domain/teacher-tasks.js";
 import { addressOf, teachersQuiet } from "../../src/teachers.js";
@@ -149,20 +149,27 @@ function send(ctx: Ctx, d: Due, now: Date): void {
   const remind = of("reminded");
   const seen = of("seen-asked");
   if (remind.length > 0) {
-    const b = ctx.templates.both("watch-again", { ...who, one: remind.length === 1, many: remind.length > 1, tasks: remind.map((t) => t.text) });
+    const tasks = inOne(remind.map((t) => t.text));
+    const b = ctx.templates.both("watch-again", { ...who, one: tasks.length === 1, many: tasks.length > 1, tasks });
     ask(`${FEATURE_ID}:remind:${(remind[0] as TeacherTask).key}${colleague === undefined ? "" : `:${colleague}`}`, b, remind, "reminded");
     for (const t of seen) teacherTasks.mark(t.key, "seen-asked");
   } else if (seen.length > 0) {
-    ask(`${FEATURE_ID}:seen:${(seen[0] as TeacherTask).key}`, ctx.templates.both("watch-seen", who), seen, "seen-asked");
+    ask(`${FEATURE_ID}:seen:${(seen[0] as TeacherTask).key}`, ctx.templates.both("watch-seen", { ...who, about: seenAbout(seen.map((t) => t.text)) }), seen, "seen-asked");
   }
 
   const late = of("escalated");
   if (late.length > 0) {
     const names = [colleague, asked].map((id) => people.nameOf(id ?? "").replace(/^(?:Cô|Thầy)(?= )/u, (x) => x.toLocaleLowerCase("vi"))).filter((n) => n !== "");
-    const text = ctx.templates.both("watch-escalate", { classId: d.classId, teacher: names.length === 0 ? "giáo viên" : names.join(" và "), twice: colleague === undefined, tasks: late.map((t) => t.text) });
+    const text = ctx.templates.both("watch-escalate", { classId: d.classId, teacher: names.length === 0 ? "giáo viên" : names.join(" và "), twice: colleague === undefined, tasks: inOne(late.map((t) => t.text)) });
     ctx.pack.askOperations({ key: `${FEATURE_ID}:escalate:${(late[0] as TeacherTask).key}`, feature: FEATURE_ID, classId: d.classId, text });
     for (const t of late) teacherTasks.mark(t.key, "escalated");
   }
+}
+
+/** What the message was about, so that the question can be answered; nothing when it was about several things. */
+function seenAbout(tasks: Bi[]): Bi {
+  const [one, ...more] = inOne(tasks);
+  return one === undefined || more.length > 0 || one.vi.length > 200 ? { vi: "", en: "" } : { vi: ` (nhờ ${one.vi})`, en: ` (about: ${one.en})` };
 }
 
 /** The classes whose teachers read this thread: the class of a confirmed teacher group, or the classes Vinh writes to this teacher alone about. */

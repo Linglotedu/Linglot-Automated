@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { foldVi, type Bi } from "@linglot/core";
+import { foldVi, inOne, type Bi } from "@linglot/core";
 import { listBi } from "../common.js";
 import { scoreFromSheetCell } from "../sheets/score-cell.js";
 import type { LinglotServices } from "../services.js";
@@ -60,7 +60,7 @@ const zCell = z.object({
 });
 export type Cell = z.infer<typeof zCell>;
 
-const zBi = z.object({ vi: z.string().max(600), en: z.string().max(600) });
+const zBi = z.object({ vi: z.string().max(3000), en: z.string().max(3000) });
 export const zTable = z.object({
   columns: z.array(z.enum(STAT_KINDS)).min(1).max(STAT_KINDS.length),
   rows: z.array(z.object({ studentId: z.string().min(1), name: z.string().min(1).max(200), cells: z.array(zCell) })).min(1).max(80),
@@ -262,6 +262,8 @@ export function buildTable(
   const claims = p.claims.forWeek(classId, week);
   const subs = p.submissions.forWeek(classId, week, { closed: true }).filter((s) => s.counts);
   const kindOf = new Map(set.map((a) => [a.id, a.kind]));
+  /** Work a colleague told him the names for: who is not among them has not handed it in. */
+  const listed = new Set(STAT_KINDS.filter((k) => new Set(subs.filter((s) => isToldOnly(s) && kindOf.get(s.assignmentId ?? "") === k).map((s) => s.studentId)).size > 1));
   const sites = new Map(columns.filter((k) => SITE_KINDS.includes(k)).map((k) => [k, toldBySite(p, classId, week, k)]));
   const notes: Bi[] = [];
 
@@ -274,13 +276,13 @@ export function buildTable(
     // A page Vinh marked counts for families only once a teacher passed it on to the child.
     const unseen = o.staffOnly === true ? [] : counted.filter((s) => s.source === "bot" && s.returnedAt === undefined);
     const mine = counted.filter((s) => !unseen.includes(s));
-    const listed = sites.get(kind)?.(st.id) !== undefined;
+    const onSite = sites.get(kind)?.(st.id) !== undefined;
     /** K12 of a class that is not among the lists sent that week: the children's own pictures are all there is. On Friday its list may still come. */
     const byPictures = o.final && kind === "k12" && p.imports.elsewhere(classId, week, "k12");
     /** On a site nothing is seen to arrive: only its own list says that something was not done. */
-    const known = !SITE_KINDS.includes(kind) || listed || byPictures;
+    const known = !SITE_KINDS.includes(kind) || onSite || byPictures;
     /** Work he did not receive in a week he saw only a part of: it may have been handed in before he came. */
-    const unsure = !SITE_KINDS.includes(kind) && !sawWork(p, classId, week, st.id, kind);
+    const unsure = !SITE_KINDS.includes(kind) && !listed.has(kind) && !sawWork(p, classId, week, st.id, kind);
     const file = o.file?.cells.get(st.id)?.[kind];
     const read = markOf(kind, mine, known && !unsure && lost.length > 0 ? lost.length : undefined);
     const came = subs.filter((s) => s.studentId === st.id && s.assignmentId !== undefined && kindOf.get(s.assignmentId) === kind);
@@ -309,7 +311,7 @@ export function buildTable(
       if (isBook(kind) || came.every((s) => s.closed)) return { state: "done", text: kind === "k12" ? K12_DONE : "Đã nộp" };
       if (kind === "workbook" || kind === "summary") return { state: "handed", text: "Đã nộp", owner: known ? "teacher" : siteOf(kind) };
       // A picture of K12 shows that the work was done, if not always a mark. Of other pictures nobody could read the site's own list says what it was.
-      if (kind === "k12" && !listed) return { state: "done", text: K12_DONE };
+      if (kind === "k12" && !onSite) return { state: "done", text: K12_DONE };
       if (!known) return { state: "handed", text: "Đã nộp", owner: siteOf(kind) };
       notes.push({ vi: `${name.vi} của ${st.name}: em gửi ảnh kết quả mà {{me}} chưa đọc được, danh sách trên trang thì không có.`, en: `${st.name}'s ${name.en}: a result picture came that I could not read, and the site's list has no result.` });
       return { state: "missing", text: missingText(kind) };
@@ -330,7 +332,7 @@ export function buildTable(
   if (o.final && col.length > 1 && col.every((c) => c.state === "missing")) {
     notes.push({ vi: "Cột Bài viết: cả lớp chưa có bài nào được chấm trên web, có đúng là chưa em nào nộp không ạ?", en: "The Writing column: nobody's work is marked on the web page; is it right that nobody handed it in?" });
   }
-  return { columns, rows, notes: notes.slice(0, 40) };
+  return { columns, rows, notes: inOne(notes).slice(0, 40) };
 }
 
 /** The kinds with cells nobody has filled, by who can fill them. */
@@ -416,18 +418,19 @@ export function bestOf(t: Pick<StatsTable, "columns" | "rows">, mute: readonly s
 export const completeCount = (t: Pick<StatsTable, "rows">): number =>
   t.rows.filter((r) => r.cells.some((c) => c.state === "mark" || c.state === "done") && r.cells.every((c) => !NOT_ALL_WELL.has(c.state) && c.lacks === undefined)).length;
 
-/** What one child still lacks, and what they did best: for the private note. Only what is surely missing. */
-export function childOf(t: Pick<StatsTable, "columns" | "rows">, studentId: string): { missing: Bi[]; good?: Bi } {
+/** What one child still lacks (`part`: did only a part of), and what they did best: for the private note. Only what is surely missing. */
+export function childOf(t: Pick<StatsTable, "columns" | "rows">, studentId: string): { missing: Bi[]; part: Bi[]; good?: Bi } {
   const missing: Bi[] = [];
+  const part: Bi[] = [];
   let good: { name: Bi; share: number } | undefined;
   const cells = t.rows.find((x) => x.studentId === studentId)?.cells ?? [];
   cells.forEach((c, i) => {
     const name = namesOf([t.columns[i] as StatKind]);
     const share = c.share ?? 0;
     if (c.state === "missing") missing.push(name);
-    else if (c.state === "partial") missing.push({ vi: `${name.vi} (chưa đủ)`, en: `${name.en} (not complete)` });
+    else if (c.state === "partial") part.push(name);
     else if (c.lacks !== undefined) missing.push({ vi: `${c.lacks} bài ${name.vi}`, en: `${c.lacks} ${name.en}` });
     else if (c.state === "mark" && share >= GOOD && share > (good?.share ?? 0)) good = { name, share };
   });
-  return { missing, ...(good ? { good: good.name } : {}) };
+  return { missing, part, ...(good ? { good: good.name } : {}) };
 }

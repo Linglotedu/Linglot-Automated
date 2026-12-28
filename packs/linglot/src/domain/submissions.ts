@@ -302,6 +302,16 @@ export class SubmissionStore {
     return matching();
   }
 
+  /** Takes back a colleague's word that this was handed in; photos stay. False when there was none. */
+  unmark(m: { studentId: string; assignmentId: string }): boolean {
+    const told = (this.db.prepare("SELECT * FROM p_linglot_submissions WHERE student_id = ? AND assignment_id = ?").all(m.studentId, m.assignmentId) as SubmissionRow[]).map(this.read).filter(isToldOnly);
+    for (const s of told) {
+      this.db.prepare("DELETE FROM p_linglot_submissions WHERE id = ?").run(s.id);
+      this.emit("submission.moved", { id: s.id, classId: s.classId, isoWeeks: [s.isoWeek] });
+    }
+    return told.length > 0;
+  }
+
   /**
    * Gives the student until `dueAt` for one assignment (the latest extension counts). Submissions of that assignment
    * already recorded are looked at again: those the extension now covers are no longer late and count again.

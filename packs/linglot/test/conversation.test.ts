@@ -509,6 +509,33 @@ describe("a teaching assistant who asks and keeps his word", () => {
     expect(textsTo(t, "g-teachers")).toEqual(["Em nhắc bài và nhắc lịch học cho lớp mình cô ạ."]);
   });
 
+  it("a manager who goes on in a teachers' group is not asked there, and he knows what they said to him elsewhere just before", async () => {
+    const t = await start();
+    const d = t.bot.services.directory;
+    d.grantRole("gv-mai", "gv", { classId: "B1.1" });
+    d.upsertGroup({ zaloId: "g-teachers", name: "GV B1.1", memberCount: 3 });
+    d.classifyGroup("g-teachers", { kind: "teachers", classId: "B1.1", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    t.ai.reply(() => true, says("Dạ vâng ạ."));
+    const read = (): string => t.ai.calls.filter((c) => isTurn(c.input)).at(-1)?.input.text ?? "";
+    await t.say(CONTROL, BQL, "em vào nhóm giáo viên nhắc gửi thống kê nhé");
+    await t.flush();
+    await t.run(5 * 60_000);
+    await t.say("g-teachers", BQL, "@Linglot nhóm này nhé", TAG);
+    await t.flush();
+    expect(read()).toContain("ở nhóm giáo viên thì làm việc họ bảo, đừng hỏi lại họ ở đây");
+    expect(read()).toContain("ở nơi khác: «em vào nhóm giáo viên nhắc gửi thống kê nhé». Tin mới");
+    await t.say("g-teachers", "gv-mai", "@Linglot chào em", TAG);
+    await t.flush();
+    expect(read()).not.toMatch(/ở nơi khác|đừng hỏi lại họ/u);
+    // Where families read, nothing of the other chat goes along.
+    await t.say(CONTROL, BQL, "chuyện riêng của trung tâm");
+    await t.flush();
+    await t.say(MAIN, BQL, "@Linglot chào cả lớp giúp cô", TAG);
+    await t.flush();
+    expect(read()).toContain("chào cả lớp giúp cô");
+    expect(read()).not.toContain("chuyện riêng của trung tâm");
+  });
+
   it("reads the line that comes right after his own in a teachers' group, untagged and an hour later; their talk after it is theirs", async () => {
     const t = await start();
     const d = t.bot.services.directory;
@@ -774,6 +801,17 @@ describe("a promise to remind", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]!.mentionIds).toEqual([BQL]);
   }, 90_000);
+});
+
+describe("a reminder for somebody else", () => {
+  it("speaks to that person, and does not say their own name to them", async () => {
+    const t = await start();
+    t.bot.services.db.prepare("INSERT INTO p_linglot_staff_names (person_id, name, title, set_by, set_at) VALUES (?, 'Hoa', 'cô', 'test', 'x')").run(BQL2);
+    t.bot.services.db.prepare("INSERT INTO f_notebook_reminders (thread_id, thread_kind, person_id, by_id, text, next_at, repeat, created_at) VALUES (?, 'group', ?, ?, 'nhắc cô Hoa tạo file mới cho lớp B1.1', ?, '', ?)")
+      .run(CONTROL, BQL2, BQL, t.clock.now().toISOString(), t.clock.now().toISOString());
+    await t.run(2 * 60_000);
+    expect(textsTo(t, CONTROL).at(-1)).toMatch(/^Cô Hoa ơi, .*nhờ em nhắc: tạo file mới cho lớp B1\.1\.$/u);
+  });
 });
 
 describe("whom a message is for", () => {

@@ -4,13 +4,15 @@ import { biMessage, biText, defineAction, isoWeekVn, vnDate, type ActionCtx, typ
 import { byOf, needCtx, talksWithFamilies } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
-import { vnDay } from "../../src/domain/calendar.js";
+import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
 import { missingFor, sawWeek, SITE_KINDS, weekClosesAt, type MissingItem, type Submission } from "../../src/domain/submissions.js";
-import { workName, type Assignment } from "../../src/domain/weeks.js";
+import { mondayOfIsoWeek, workName, type Assignment } from "../../src/domain/weeks.js";
 import { readDate } from "../../src/domain/when.js";
+import { headingsOf } from "../../src/sheets/stats-tab.js";
 import { ddmmOf, spanOf } from "../../src/stats.js";
 import { findStudent } from "../../src/student-person.js";
+import { weekMeant, weekNamed } from "../../src/week-meant.js";
 import { ddmmAt, FEATURE_ID, kindsIn, linksOf, weekBefore, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -67,35 +69,88 @@ const withTrial = (shadow: boolean, b: Bi): Bi => (shadow ? { vi: TRIAL.vi + b.v
 
 // --- submission.mark ---------------------------------------------------------------------------------------------------------
 
-const markArgs = z.object({ classId: zSaidClass, student: z.string().min(1).max(100), kind: zKind.optional(), week: zWeek.optional(), onTime: z.boolean().optional(), nonce });
+const markArgs = z.object({
+  classId: zSaidClass,
+  student: z.string().min(1).max(400),
+  kind: zKind.optional(),
+  week: zWeek.optional(),
+  onTime: z.boolean().optional(),
+  notYet: z.boolean().optional(),
+  nonce,
+});
 type MarkArgs = z.infer<typeof markArgs>;
+
+const FIX_KINDS: readonly AssignmentKind[] = ["workbook_fix", "writing_fix"];
+
+/**
+ * "Bài chép chữa" alone does not say of what. The week's homework tells, where it has one of the two books; else the class's own statistics
+ * ("Chép lại bài chữa viết").
+ */
+function bookMeant(ctx: Ctx, classId: string, isoWeek: string, kind: AssignmentKind | undefined): AssignmentKind | undefined {
+  if (kind === undefined || !FIX_KINDS.includes(kind)) return kind;
+  const set = FIX_KINDS.filter((k) => assignmentsOf(ctx, classId, isoWeek, k).length > 0);
+  const heads = headingsOf(ctx.db, classId);
+  const kept = set.length > 0 ? set : FIX_KINDS.filter((k) => heads.has(k as "workbook_fix" | "writing_fix"));
+  return kept.length === 1 ? kept[0] : kind;
+}
+
+/** "An, Bình và Lê Na": one name, or several with the same work. */
+const namesIn = (said: string): string[] => said.split(/[,;\n]|\s(?:và|and)\s/u).map((x) => x.trim()).filter((x) => x !== "");
 
 function markRun(actx: ActionCtx, a: MarkArgs): ActionResult {
   const ctx = needCtx(actx);
-  const st = findStudent(ctx, a.classId, a.student);
-  if (!st.ok) return st.result;
-  const isoWeek = weekOf(ctx, a.week);
-  const list = assignmentsOf(ctx, a.classId, isoWeek, a.kind);
-  if (list.length === 0) return noWork(a.classId, isoWeek, a.kind);
+  const one = findStudent(ctx, a.classId, a.student);
+  const several = namesIn(a.student);
+  const found = one.ok || several.length < 2 ? [one] : several.map((n) => findStudent(ctx, a.classId, n));
+  const students = found.flatMap((f) => (f.ok ? [f.student] : []));
+  const unknown = found.flatMap((f) => (f.ok ? [] : [f.result]));
+  const [st] = students;
+  if (st === undefined) return unknown[0] as ActionResult;
+  const now = isoWeekVn(ctx.clock.now());
+  // The week the person names; "tuần trước" of the conversation; else the week this chat is about.
+  const isoWeek = weekNamed(ctx, actx.words) ?? (a.week === "last" ? weekOf(ctx, "last") : weekMeant(ctx, actx.requester, { classId: a.classId, kind: a.kind, students: new Set(students.map((s) => s.id)) }));
+  const shadow = actx.mode === "shadow";
+  const kind = bookMeant(ctx, a.classId, isoWeek, a.kind);
+  let list = assignmentsOf(ctx, a.classId, isoWeek, kind);
+  if (list.length === 0) {
+    // Of a week that is over a colleague's word is enough, whether its plan named the work or not. In the week that runs it would be homework set for everybody.
+    if (kind === undefined || isoWeek >= now || a.notYet === true || shadow) return noWork(a.classId, isoWeek, kind);
+    ctx.pack.weeks.addAssignment({ classId: a.classId, isoWeek, kind, title: capital(KIND_NAMES[kind].vi), dueAt: new Date(`${addDays(mondayOfIsoWeek(isoWeek), 6)}T19:59:00+07:00`), said: true });
+    list = assignmentsOf(ctx, a.classId, isoWeek, kind);
+  }
   const what = listOf(list);
   const w = weekText(isoWeek);
+  const names = students.map((s) => s.name).join(", ");
   // Without a kind, a week with several assignments is not guessed: a mark with no assignment would still show the student
   // as missing in homework.missing, so the bot asks which one instead.
   if (a.kind === undefined && list.length > 1) {
     return notDone(
-      { vi: `${capital(w.vi)} lớp ${a.classId} có ${what.vi}. ${st.student.name} nộp bài nào rồi ạ?`, en: `${a.classId} has ${what.en} for ${w.en}. Which one did ${st.student.name} hand in?` },
-      { why: "tuần này có nhiều bài", need: "bài nào", facts: { student: st.student.name, assignments: list.map((x) => ({ kind: x.kind, title: x.title })) } },
+      { vi: `${capital(w.vi)} lớp ${a.classId} có ${what.vi}. ${names} nộp bài nào rồi ạ?`, en: `${a.classId} has ${what.en} for ${w.en}. Which one did ${names} hand in?` },
+      { why: "tuần này có nhiều bài", need: "bài nào", facts: { student: names, assignments: list.map((x) => ({ kind: x.kind, title: x.title })) } },
     );
   }
-  const shadow = actx.mode === "shadow";
+  const rest: Bi = { vi: unknown.map((x) => ` ${x.messageVi ?? ""}`).join(""), en: unknown.map((x) => ` ${x.messageEn ?? ""}`).join("") };
+  if (a.notYet === true) {
+    const gone = shadow ? students : students.filter((s) => list.map((x) => ctx.pack.submissions.unmark({ studentId: s.id, assignmentId: x.id })).includes(true));
+    if (gone.length === 0) {
+      return notDone(
+        { vi: `${capital(w.vi)} {{me}} không ghi theo lời thầy cô là ${names} đã nộp ${what.vi}, nên không có gì để gỡ ạ.`, en: `For ${w.en} I have no word of a teacher that ${names} handed in ${what.en}, so there is nothing to take back.` },
+        { why: "không có lời ghi nào như vậy", keep: false },
+      );
+    }
+    return biMessage(withTrial(shadow, {
+      vi: `Đã gỡ: ${gone.map((s) => s.name).join(", ")} chưa nộp ${what.vi} (${w.vi}).${rest.vi}`,
+      en: `Taken back: ${gone.map((s) => s.name).join(", ")} did not hand in ${what.en} (${w.en}).${rest.en}`,
+    }));
+  }
   if (!shadow) {
     const by = byOf(actx.requester);
-    for (const x of list) ctx.pack.submissions.mark({ studentId: st.student.id, classId: a.classId, isoWeek, assignmentId: x.id, ...(a.onTime ? { onTime: true } : {}), by });
+    for (const s of students) for (const x of list) ctx.pack.submissions.mark({ studentId: s.id, classId: a.classId, isoWeek, assignmentId: x.id, ...(a.onTime ? { onTime: true } : {}), by });
   }
   return biMessage(
     withTrial(shadow, {
-      vi: `Đã ghi: ${st.student.name} đã nộp ${what.vi} (${w.vi})${a.onTime ? ", tính đúng hạn" : ""}. Không gửi gì cho gia đình.`,
-      en: `Recorded: ${st.student.name} handed in ${what.en} (${w.en})${a.onTime ? ", counted on time" : ""}. Nothing was sent to the family.`,
+      vi: `Đã ghi: ${names} đã nộp ${what.vi} (${w.vi})${a.onTime ? ", tính đúng hạn" : ""}. Không gửi gì cho gia đình.${rest.vi}`,
+      en: `Recorded: ${names} handed in ${what.en} (${w.en})${a.onTime ? ", counted on time" : ""}. Nothing was sent to the family.${rest.en}`,
     }),
   );
 }
@@ -105,8 +160,8 @@ const markAction = staffTool(defineAction({
   id: "submission.mark",
   feature: FEATURE_ID,
   description: {
-    vi: "Thầy cô báo một học viên đã nộp bài: ghi nhận bài mà {{me}} không thấy (cô nhận qua tin riêng), hoặc tính một bài nộp muộn là đúng hạn. classId: mã lớp như B2.2; student: tên học viên, nguyên văn như trong câu; kind: workbook, k12, shadowing, summary, notebook (vở ghi), workbook_fix (vở chữa Workbook), writing_fix (vở chữa bài viết), supplementary hoặc test (bỏ trống nếu không nói; tuần có nhiều bài thì {{me}} hỏi lại); week: this (tuần này, mặc định) hoặc last (tuần trước); onTime: true khi người hỏi muốn tính đúng hạn.",
-    en: "A teacher says a student handed work in: records homework the bot did not see (the teacher got it privately), or counts late work as on time. classId: a class code such as B2.2; student: the student's name, word for word as written; kind: workbook, k12, shadowing, summary, notebook, workbook_fix, writing_fix, supplementary or test (empty when not said; when the week has several the bot asks which); week: this (default) or last; onTime: true when the person wants it counted on time.",
+    vi: "Thầy cô báo học viên đã nộp bài: ghi nhận bài mà {{me}} không thấy (cô nhận qua tin riêng), hoặc tính một bài nộp muộn là đúng hạn. classId: mã lớp như B2.2; student: tên một hay nhiều bạn cùng nộp loại bài đó, cách nhau bằng dấu phẩy, nguyên văn như trong câu; kind: workbook, k12, shadowing, summary, notebook (vở ghi), workbook_fix (vở chữa Workbook), writing_fix (vở chữa bài viết, chép lại bài chữa), supplementary hoặc test (bỏ trống nếu không nói; tuần có nhiều bài thì {{me}} hỏi lại); week: this (tuần này) hoặc last (tuần trước), bỏ trống khi họ không nói; onTime: true khi người hỏi muốn tính đúng hạn; notYet: true khi họ bảo {{me}} ghi nhầm, các bạn đó chưa nộp: gỡ lời đã ghi.",
+    en: "A teacher says students handed work in: records homework the bot did not see (the teacher got it privately), or counts late work as on time. classId: a class code such as B2.2; student: the name of one or several students with that same kind of work, separated by commas, word for word as written; kind: workbook, k12, shadowing, summary, notebook, workbook_fix, writing_fix (corrected writing copied out), supplementary or test (empty when not said; when the week has several the bot asks which); week: this or last, empty when they do not say; onTime: true when the person wants it counted on time; notYet: true when they say I recorded it by mistake and these students have not handed it in: takes it back.",
   },
   examples: [
     { vi: "Bài workbook của An lớp B2.2 cô nhận qua tin riêng rồi", en: "I got An's workbook for B2.2 privately" },
@@ -119,8 +174,8 @@ const markAction = staffTool(defineAction({
   noConfirm: true,
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
-  describeVi: (a) => `ghi nhận bài ${a.kind === undefined ? "" : `${KIND_NAMES[a.kind].vi} `}của ${a.student} lớp ${a.classId}${a.onTime ? " (tính đúng hạn)" : ""}`,
-  describeEn: (a) => `record ${a.kind === undefined ? "the homework" : KIND_NAMES[a.kind].en} of ${a.student} in ${a.classId}${a.onTime ? " (on time)" : ""}`,
+  describeVi: (a) => `${a.notYet === true ? "gỡ lời ghi đã nộp" : "ghi nhận"} bài ${a.kind === undefined ? "" : `${KIND_NAMES[a.kind].vi} `}của ${a.student} lớp ${a.classId}${a.onTime ? " (tính đúng hạn)" : ""}`,
+  describeEn: (a) => `${a.notYet === true ? "take back" : "record"} ${a.kind === undefined ? "the homework" : KIND_NAMES[a.kind].en} of ${a.student} in ${a.classId}${a.onTime ? " (on time)" : ""}`,
   run: (actx, a) => Promise.resolve(markRun(actx, a)),
 }));
 

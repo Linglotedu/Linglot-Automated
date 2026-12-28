@@ -1,1 +1,1 @@
-{{teacher}} ơi, {{addr}} đã nhận được tin nhắn chưa ạ?
+{{teacher}} ơi, {{addr}} đã nhận được tin nhắn chưa ạ?{{about}}

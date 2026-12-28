@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, isTurn, messageOf, resultsOf, type TestBot } from "@linglot/testkit/test-bot";
 import { workingMinutesBetween } from "../../src/conversation/handoff.js";
-import { ClassStore, createLinglotPack, FeatureReads, Families, NO_END, StudentStore, type LinglotEvents } from "../../src/index.js";
+import { ClassStore, createLinglotPack, FeatureReads, Families, NO_END, SessionCalendar, StudentStore, type LinglotEvents } from "../../src/index.js";
+import { vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import { needsAnswer, type Ctx } from "./engine.js";
 import { handoffMigrations } from "./migrations.js";
 
@@ -487,6 +488,19 @@ describe("family.notice", () => {
     const out = await run(t, "family.notice", PARENT, PG, { kind: "absence", text: "Tối nay nhà có việc, cháu xin nghỉ ạ." });
     expect(out.messageVi).toBe("Dạ {{me}} đã báo thầy cô của lớp rồi ạ.");
     expect(new Families({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory }).pausedUntil(hien)).toBeUndefined();
+  });
+
+  it("an absence on a day without a lesson is passed on with that said", async () => {
+    const { t } = await start();
+    const { db } = t.bot.services;
+    const today = vnDay(t.clock.now());
+    const classes = new ClassStore({ db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
+    const other = ((weekdayOf(today) % 7) + 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    classes.setSlots(CLASS, [{ weekday: other, start: "20:00", durationMin: 105 }], today, "test");
+    new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} }).generate(CLASS, today, 14);
+    await run(t, "family.notice", PARENT, PG, { kind: "absence", text: "Nay cháu được nghỉ ở nhà ạ." });
+    await t.flush();
+    expect(textsTo(t, GV).join("\n")).toContain("(hôm đó lớp không có buổi học):");
   });
 
   it("where he answers no family, an absence is passed on and only liked", async () => {

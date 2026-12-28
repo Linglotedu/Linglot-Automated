@@ -62,6 +62,12 @@ function ownClassOf(ctx: Ctx, r: { threadId: string; zaloId: string }): { classI
   return { classId: g.classId };
 }
 
+/** Whether the class surely has no lesson on these days: its lessons are known, and none is then. */
+function noLesson(ctx: Ctx, classId: string, from: string, to: string): boolean {
+  const { calendar } = ctx.pack;
+  return calendar.usual(classId).length > 0 && calendar.lessonsIn(classId, new Date(`${from}T00:00:00+07:00`), new Date(`${to}T23:59:59+07:00`)).length === 0;
+}
+
 /**
  * What a family tells Vinh in its own group: recorded, the class's teachers told in their group. A child who is ill
  * is wished well and no longer reminded of homework until a teacher says they are back (BS-1 §14; not in trial mode: a
@@ -104,6 +110,7 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
     const name = child.studentId === undefined ? "" : (ctx.pack.students.get(child.studentId)?.name ?? "");
     const told = ctx.templates.both("notice", {
       what: WHAT[kind],
+      noLesson: kind === "absence" && noLesson(ctx, child.classId, a.from ?? vnDay(now), a.to ?? a.from ?? vnDay(now)),
       where: whereOf(ctx, r.threadId, child.classId, child.studentId),
       at: whenOf(now),
       text: a.text,
@@ -160,7 +167,7 @@ function excuseLateWork(ctx: Ctx, child: { classId: string; studentId: string },
   const already = ctx.pack.families.pausedUntil(child.studentId) !== undefined;
   if (!o.shadow) ctx.pack.families.excuse(child.studentId, o.until, FEATURE_ID);
   if (!already) {
-    const text = ctx.templates.both("notice", { what: WHAT.excused, where: whereOf(ctx, o.threadId, child.classId, child.studentId), at: whenOf(ctx.clock.now()), text: o.text, paused: false, name: "", classId: child.classId });
+    const text = ctx.templates.both("notice", { what: WHAT.excused, where: whereOf(ctx, o.threadId, child.classId, child.studentId), at: whenOf(ctx.clock.now()), text: o.text, noLesson: false, paused: false, name: "", classId: child.classId });
     const to = ctx.pack.people.route("homework", child.classId);
     tellPeople(ctx, { key: `${FEATURE_ID}:excused:${child.classId}:${o.noticeId}`, classId: child.classId, to, text, place: to.length > 0 ? "teachers" : "operations" });
   }

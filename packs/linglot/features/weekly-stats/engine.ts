@@ -353,11 +353,14 @@ function sendNotes(ctx: Ctx, a: Pick<StatsArgs, "classId" | "isoWeek" | "table">
   if (!shadow && ctx.clock.now().getTime() >= deadline.getTime()) return;
   for (const r of a.table.rows) {
     const child = childOf(a.table, r.studentId);
-    const family = child.missing.length === 0 ? undefined : ctx.pack.families.familyOf(r.studentId);
+    const family = child.missing.length + child.part.length === 0 ? undefined : ctx.pack.families.familyOf(r.studentId);
     if (!family || (!shadow && !ctx.pack.families.isOn(r.studentId)) || ctx.pack.families.pausedUntil(r.studentId) !== undefined) continue;
     const b = ctx.templates.both("note", {
       name: givenName(r.name), hasGood: child.good !== undefined, good: child.good ?? "", plain: child.good === undefined,
-      missing: { vi: child.missing.map((m) => m.vi).join(", "), en: child.missing.map((m) => m.en).join(", ") },
+      lacks: listBi([
+        ...(child.missing.length === 0 ? [] : [{ vi: `còn thiếu ${child.missing.map((m) => m.vi).join(", ")}`, en: `did not hand in ${child.missing.map((m) => m.en).join(", ")}` }]),
+        ...(child.part.length === 0 ? [] : [{ vi: `làm chưa đủ ${child.part.map((m) => m.vi).join(", ")}`, en: `did only a part of ${child.part.map((m) => m.en).join(", ")}` }]),
+      ]),
     });
     ctx.send({ threadId: family.threadId, threadKind: "group", ...biText(b) }, { priority: 2, deadline, idempotencyKey: `${FEATURE_ID}:note:${a.classId}:${a.isoWeek}:${r.studentId}` });
   }

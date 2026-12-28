@@ -60,6 +60,7 @@ export { tagsHim } from "./conversation/addressee.js";
 export * from "./pipeline/relevance.js";
 export * from "./pipeline/pipeline.js";
 export * from "./conversation/words.js";
+export * from "./conversation/one-line.js";
 export * from "./conversation/memory.js";
 export * from "./conversation/settings.js";
 export * from "./conversation/capabilities.js";

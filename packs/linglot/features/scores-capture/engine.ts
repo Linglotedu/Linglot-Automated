@@ -1,10 +1,8 @@
 import { z } from "zod";
-import { aiIsAway, isoWeekVn, MediaError, vnDate, type AttachmentRef, type FeatureCtx, type Mode } from "@linglot/core";
+import { aiIsAway, MediaError, type AttachmentRef, type FeatureCtx, type Mode } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
-import { addDays } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { Score } from "../../src/domain/scores.js";
-import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { ScoresCaptureSettings } from "./settings.js";
 
@@ -25,12 +23,6 @@ const screenScoreSchema = z.object({
   score: z.number().min(0).max(1000).optional(),
 });
 type ScreenScore = z.infer<typeof screenScoreSchema>;
-
-/** The ISO week before `isoWeek`. */
-export function previousIsoWeek(isoWeek: string): string {
-  const [y, m, d] = addDays(mondayOfIsoWeek(isoWeek), -7).split("-").map(Number) as [number, number, number];
-  return isoWeekVn(vnDate(y, m, d, 12));
-}
 
 // --- the observer ----------------------------------------------------------------------------------------------------------
 

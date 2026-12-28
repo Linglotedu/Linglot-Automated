@@ -1,4 +1,4 @@
-import { foldVi, type Mode } from "@linglot/core";
+import { foldVi, type FeatureDb, type Mode } from "@linglot/core";
 import { addDays, vnDay, weekdayOf } from "../domain/calendar.js";
 import type { ClassRecord } from "../domain/classes.js";
 import { isTemplateCode, readWritten, STAT_KINDS, STAT_NAMES, type Cell, type FileWeek, type StatKind, type StatsTable, type Written } from "../domain/stats-table.js";
@@ -45,6 +45,13 @@ export function columnKind(header: string): ColumnKind | undefined {
   if (writing) return "summary";
   if (/\bvo\b|\bnotebook\b/u.test(f)) return "notebook";
   return undefined;
+}
+
+/** The kinds of work the class keeps statistics of, by the headings that stand in what he wrote into its file. */
+export function headingsOf(db: Pick<FeatureDb, "prepare">, classId: string): Set<ColumnKind> {
+  const values = (db.prepare("SELECT DISTINCT value FROM p_linglot_sheet_cells WHERE class_id = ? AND length(value) <= 40").all(classId) as { value: string }[]).map((r) => r.value);
+  // A plan's cell ("Nộp vở chép của tuần trước") begins with what is to be done.
+  return new Set(values.filter((v) => !/^\s*(?:n[oộạ]p|nh[aậ]n|l[aà]m|học|bổ sung)(?!\p{L})/iu.test(v)).flatMap((v) => columnKind(v) ?? []));
 }
 
 const NAME_HEAD = /^(?:ho (?:va )?ten|ten(?: hoc (?:sinh|vien))?|hoc (?:sinh|vien)|full name|name)\b/u;

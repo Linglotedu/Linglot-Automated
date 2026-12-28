@@ -6,6 +6,7 @@ import { addDays, vnDay, type PlannedLesson } from "../../src/domain/calendar.js
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { DEFAULT_WEEK_TIMES } from "../../src/domain/submissions.js";
 import { dayName, dueWork, freeDays, readCell, weekSpan, type PlanDay, type PlanWeek, type PlanWork } from "../../src/sheets/plan-tab.js";
+import { headingsOf } from "../../src/sheets/stats-tab.js";
 import { atTime, FEATURE_ID, isoWeekOf, oneLine, settingsOf, thisMonday, type Ctx } from "./engine.js";
 
 const CELL_PROMPT = "plan-cell";
@@ -163,6 +164,20 @@ function dueAt(ctx: Ctx, classId: string, date: string, monday: string): Date {
 /** The plan as text, as the teachers wrote it: what a family hears when it asks for the week's plan. */
 const planText = (w: PlanWeek): string => [w.header, ...w.days.filter((d) => d.text !== "").map((d) => `${d.label}: ${oneLine(d.text)}`)].join("\n");
 
+const FIX_KINDS = ["workbook_fix", "writing_fix"] as const;
+
+/**
+ * "Nộp vở chép" names every book something is copied into: the lesson notes, and the book of corrections where the class's own statistics keep a
+ * column for it.
+ */
+function withBooks(ctx: Ctx, classId: string, work: PlanWork[]): PlanWork[] {
+  const copied = work.find((w) => w.kind === "notebook" && w.title === "Vở chép");
+  if (copied === undefined || work.some((w) => (FIX_KINDS as readonly string[]).includes(w.kind))) return work;
+  const heads = headingsOf(ctx.db, classId);
+  const [book, ...more] = FIX_KINDS.filter((k) => heads.has(k));
+  return book === undefined || more.length > 0 ? work : [...work, { ...copied, kind: book, title: book === "writing_fix" ? "Vở chữa bài viết" : "Vở chữa Workbook" }];
+}
+
 /** Every day of the week with its lessons' hours and its work, the AI's reading included. `noTime`: lessons whose hour was not written. */
 async function daysOf(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: PlanWeek[]): Promise<{ days: PlanDay[]; followed: FollowedDay[]; noTime: { date: string; start?: string }[] }> {
   const days: PlanDay[] = [];
@@ -173,6 +188,7 @@ async function daysOf(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: PlanWee
     const found = week.days.find((d) => d.date === date) ?? { date, label: "", text: "", ...readCell("") };
     const day: PlanDay = { ...found, work: [...found.work] };
     for (const words of day.unread) for (const w of await readWords(ctx, words, day.text)) if (!day.work.some((x) => x.kind === w.kind)) day.work.push(w);
+    day.work = withBooks(ctx, cls.id, day.work);
     days.push(day);
     const lessons: PlannedLesson[] = [];
     for (const l of day.lessons) {

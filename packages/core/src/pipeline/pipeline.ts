@@ -10,6 +10,7 @@ import { familySheet, NO_ANSWER_SHEET, OUTSIDER_SHEET } from "../conversation/ca
 import { Addressees, tagsHim, toAll } from "../conversation/addressee.js";
 import { attachmentNote, HISTORY_LINES, photosOf, ThreadMemory, type Line } from "../conversation/memory.js";
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
+import { inOne } from "../conversation/one-line.js";
 import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
 import type { Tool } from "../conversation/tools.js";
 import type { Conversation, Made, TurnInput, TurnOutcome } from "../conversation/turn.js";
@@ -38,7 +39,7 @@ import { FAMILY_REPLY_KINDS, mayAnswerIn, type ArchiveSettings, type PipelineSet
 import { leadingName, relevance, stripLeadingName, threadClassOf, type Pinned, type ThreadClass } from "./relevance.js";
 
 type PipelineDeps = {
-  archive: Pick<Archive, "record"> & Partial<Pick<Archive, "lastTypedByAccount" | "lastSentByAccount" | "recent" | "sendingOf">>;
+  archive: Pick<Archive, "record"> & Partial<Pick<Archive, "lastTypedByAccount" | "lastSentByAccount" | "recent" | "elsewhere" | "sendingOf">>;
   /** `memberRole` (optional): a person's role in a family group (parent, student), for the access table. */
   directory: Pick<Directory, "group" | "upsertGroup" | "setGroupActive" | "rolesOf"> & Partial<Pick<Directory, "memberRole" | "voiceOn" | "groupsOfClass">>;
   events: Pick<EventBus<CoreEvents>, "emit">;
@@ -245,6 +246,11 @@ type Asked = {
 const ROLE_VI: Record<Rank, string> = {
   admin: "người quản trị hệ thống", bql: "ban quản lý", chuyen_mon: "chuyên môn", gv: "giáo viên", ta: "trợ giảng", staff: "nhân viên", parent: "phụ huynh", student: "học viên", unknown: "chưa rõ là ai",
 };
+/** How long what somebody wrote in another chat goes with them, and so many lines of it; only into chats that no family reads. */
+const ELSEWHERE_MS = 10 * 60_000;
+const ELSEWHERE_LINES = 4;
+const AMONG_COLLEAGUES: readonly ThreadClass[] = ["dm", "control", "test", "staff", "teachers"];
+
 const PLACE_VI: Record<ThreadClass, string> = {
   dm: "tin nhắn riêng", control: "nhóm điều hành của ban quản lý", test: "nhóm thử nghiệm (người trong trung tâm thử em ở đây)", staff: "nhóm giáo viên cả trung tâm", teachers: "nhóm giáo viên của một lớp (giáo viên chính, trợ giảng)", main: "nhóm chính của lớp (cả lớp đọc được)",
   private: "nhóm riêng của một học viên và gia đình", one_to_one: "nhóm 1-1 của một học viên", unknown: "nhóm chưa rõ loại",
@@ -575,7 +581,8 @@ export class Pipeline {
       if (outcome.messageVi) said.push({ vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi });
     }
     if (said.length === 0) return;
-    const text = this.oneLanguage({ vi: said.map((s) => s.vi).join("\n"), en: said.map((s) => s.en).join("\n") }, o);
+    const told = inOne(said);
+    const text = this.oneLanguage({ vi: told.map((s) => s.vi).join("\n"), en: told.map((s) => s.en).join("\n") }, o);
     if (isFamilyPlace(o.cls)) this.familyReply(o, o.allowed.find((x) => x.id === action)?.feature, text);
     else this.answerTo(o, threadOf(o.e), text, "reply");
   }
@@ -782,6 +789,14 @@ export class Pipeline {
     });
   }
 
+  /** What this colleague wrote in another chat just before, when they had not written here since: people carry on where they go. Nobody else's words go along. */
+  private justSaidElsewhere(e: IncomingEvent, history: readonly Line[]): string | undefined {
+    const since = new Date(this.d.clock.now().getTime() - ELSEWHERE_MS);
+    if (history.some((l) => l.senderId === e.senderId && l.at >= since)) return undefined;
+    const lines = (this.d.archive.elsewhere?.(e.senderId, e.threadId, since, ELSEWHERE_LINES) ?? []).map((text) => `«${text.replace(/\s*\n\s*/gu, " / ").slice(0, 200)}»`);
+    return lines.length === 0 ? undefined : lines.join(" ");
+  }
+
   /** The situation of one turn, as the model reads it. Names are shown as on Zalo; ids never. `photos`: those that go along with the message. */
   private async turnInput(o: Asked, mode: AddressMode, privately: boolean, recorded: () => void, carried: readonly string[] = []): Promise<TurnInput & { photos: AttachmentRef[] }> {
     const { e, cls, rank, persona } = o;
@@ -807,6 +822,8 @@ export class Pipeline {
     const waiting = family ? (this.d.outbox.waitingTexts?.(e.threadId, `${FAMILY_ANSWER}:`) ?? []) : [];
     const byHand = family || o.stranger !== undefined ? [] : this.sentByHand(e.threadId, rank);
     const posts = family || o.stranger !== undefined ? [] : this.lastPosts(o);
+    const manages = !family && cls === "teachers" && (rank === "admin" || rank === "bql") && !roles.some((r) => (r.role === "gv" || r.role === "ta") && r.classId === o.group?.classId);
+    const there = family || o.stranger !== undefined || !AMONG_COLLEAGUES.includes(cls) ? undefined : this.justSaidElsewhere(e, history);
     const title = persona.titles[e.senderId];
     const classes = [...new Set(roles.map((r) => r.classId).filter((c): c is string => c !== undefined))];
     const situation = [
@@ -817,6 +834,9 @@ export class Pipeline {
       ...(ownClass !== undefined ? [`Người này chỉ dạy một lớp, ${ownClass}: hỏi mà không nói lớp nào là hỏi lớp đó`] : []),
       `Nơi nhắn: ${PLACE_VI[cls]}${o.group ? `, tên nhóm "${o.group.name}"` : ""}`,
       ...(o.group?.classId !== undefined ? [`Nhóm này là của lớp ${o.group.classId}`] : []),
+      // The management, 28/12: "không được hỏi cô ở nhóm giáo viên".
+      ...(manages ? ["Người này là quản lý: ở nhóm giáo viên thì làm việc họ bảo, đừng hỏi lại họ ở đây"] : []),
+      ...(there !== undefined ? [`Mấy phút trước người này viết ở nơi khác: ${there}. Tin mới thường là nói tiếp việc đó; đừng kể lại chuyện nơi ấy ở đây`] : []),
       // Students write from a parent's account all the time: who is writing shows in the words, not in the account's role.
       ...(isFamilyPlace(cls) && family ? [`Ở nhóm này em là ${persona.studentSelf} ${persona.name}: luôn tự xưng "${persona.studentSelf}", không bao giờ tự xưng "em", dù ai nhắn và dù họ gọi em là gì. Ai viết thì xem lời họ: tự xưng "em" hay "con", gọi "thầy", "cô", nói về bài của chính mình là học viên (hay dùng máy phụ huynh): gọi "${persona.studentAddress}", không gọi "con", "chị", "anh". Rõ là phụ huynh (nói "cháu", "con nhà tôi", "bé") mới gọi "anh/chị". Chưa rõ thì coi là học viên. Cả câu chỉ một cách gọi`] : []),
       ...(privately ? ["Nhóm này có phụ huynh đọc: câu trả lời của em sẽ gửi riêng cho người hỏi, không hiện trong nhóm"] : []),

@@ -343,7 +343,7 @@ describe("praise and what is missing", () => {
 
   it("a child's own list: what is missing, and the best result where there is one", () => {
     const x = t([["a", "Chưa nộp", "Rất tốt"], ["b", "5", "Đạt, thiếu 2 bài"]]);
-    expect(childOf(x, "a")).toEqual({ missing: [{ vi: "Workbook", en: "Workbook" }], good: { vi: "TAK12", en: "TAK12" } });
+    expect(childOf(x, "a")).toEqual({ missing: [{ vi: "Workbook", en: "Workbook" }], part: [], good: { vi: "TAK12", en: "TAK12" } });
     expect(childOf(x, "b").missing.map((m) => m.vi)).toEqual(["2 bài TAK12"]);
     expect(changesOf(x, t([["a", "8", "Rất tốt"], ["b", "5", "Đạt, thiếu 2 bài"]])).map((c) => c.vi)).toEqual(["Workbook của Bạn a: Chưa nộp → 8"]);
   });

@@ -410,7 +410,8 @@ export function remindReturns(ctx: Ctx): void {
   const asked = new Set((ctx.db.prepare("SELECT grading_id FROM f_grading_reminded").all() as { grading_id: string }[]).map((r) => r.grading_id));
   const byClass = new Map<string, Grading[]>();
   for (const g of ctx.pack.gradings.waiting()) {
-    if (asked.has(g.id) || overtaken(ctx, g) || ctx.pack.families.familyOf(g.studentId) === undefined || ctx.pack.classes.get(g.classId)?.status !== "active") continue;
+    // What he could not mark is the teachers' to mark, not a marked piece to pass on.
+    if (g.score === undefined || asked.has(g.id) || overtaken(ctx, g) || ctx.pack.families.familyOf(g.studentId) === undefined || ctx.pack.classes.get(g.classId)?.status !== "active") continue;
     byClass.set(g.classId, [...(byClass.get(g.classId) ?? []), g]);
   }
   for (const [classId, list] of byClass) {

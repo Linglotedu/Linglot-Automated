@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, foldVi, isoWeekVn, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { biMessage, defineAction, foldVi, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { notDone, saidBy, saidLast, saidLately, staffTool } from "../../src/coping.js";
-import { addDays, vnDay } from "../../src/domain/calendar.js";
+import { addDays } from "../../src/domain/calendar.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
-import { weekIn } from "../../src/domain/when.js";
+import { weekMeant, weekNamed } from "../../src/week-meant.js";
 import { studentAmong } from "../../src/student-person.js";
-import { FEATURE_ID, previousIsoWeek, type Ctx } from "./engine.js";
+import { FEATURE_ID, type Ctx } from "./engine.js";
 import { appearsIn, ENTER_KINDS, parseEntries, scoreFor, typedScoresSchema, type EnterKind, type Entry } from "./parse.js";
 
 const PARSE_PROMPT = "scores-parse";
@@ -144,28 +144,6 @@ async function entriesOf(ctx: Ctx, text: string): Promise<{ ok: true; entries: E
   return { ok: false, bad: ruled.bad.length > 0 ? ruled.bad : [text] };
 }
 
-/** The week the person named in their own words. */
-function weekNamed(ctx: Ctx, said: string | undefined): string | undefined {
-  const monday = said === undefined ? undefined : weekIn(said, vnDay(ctx.clock.now()));
-  return monday === undefined ? undefined : isoWeekVn(new Date(`${monday}T12:00:00+07:00`));
-}
-
-/**
- * The week typed scores are for, when nobody named it: the one that has homework of the kind they score. Where last week and this week both have, it
- * is last week's until this week's is due, one of these students has handed it in, or Friday has come. The read-back names the week.
- */
-function weekFor(ctx: Ctx, classId: string, kind: EnterKind, students: ReadonlySet<string>): string {
-  const at = ctx.clock.now();
-  const now = isoWeekVn(at);
-  const last = previousIsoWeek(now);
-  const of = (w: string) => ctx.pack.weeks.assignments(classId, w).filter((x) => x.kind === kind);
-  const [mine, before] = [of(now), of(last)];
-  if (mine.length === 0 || before.length === 0) return mine.length === 0 && before.length > 0 ? last : now;
-  const markable = vnParts(at).weekday >= 5 || mine.some((x) => x.dueAt.getTime() <= at.getTime())
-    || ctx.pack.submissions.forWeek(classId, now, { closed: true }).some((s) => students.has(s.studentId) && mine.some((x) => x.id === s.assignmentId));
-  return markable ? now : last;
-}
-
 /** The site a kind of homework has its results on: its lists are read by the feature that takes them in. */
 const SITE: Partial<Record<EnterKind, "k12" | "web">> = { k12: "k12", shadowing: "web", summary: "web" };
 const numbersIn = (text: string): number[] => (foldVi(text).match(/\d+(?:[.,]\d+)?/gu) ?? []).map((n) => Number(n.replace(",", ".")));
@@ -227,10 +205,10 @@ async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
       { why: "chưa đọc ra tên và điểm ở một chỗ", need: "tên và điểm của chỗ đó", facts: { unread: parsed.bad } },
     );
   }
-  const isoWeek = named ?? weekFor(ctx, a.classId, a.kind, new Set(parsed.entries.flatMap((e) => {
+  const isoWeek = named ?? weekMeant(ctx, actx.requester, { classId: a.classId, kind: a.kind, students: new Set(parsed.entries.flatMap((e) => {
     const who = studentAmong(ctx, roster, e.name);
     return who.ok ? [who.student.id] : [];
-  })));
+  })) });
   const invented = heard === "" || fromPicture ? [] : parsed.entries.filter((e) => [e.value, e.correct, e.assigned].some((n) => n !== undefined && !stands.has(n)));
   if (invented.length === parsed.entries.length) return notDone({ vi: `${invented.map((e) => e.name).join(", ")} được mấy điểm ạ?`, en: `What did ${invented.map((e) => e.name).join(", ")} get?` }, { why: "điểm này không có trong tin của người nhắn", need: "điểm của các bạn đó", keep: false });
   const found: SavedEntry[] = [];

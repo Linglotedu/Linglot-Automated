@@ -129,10 +129,11 @@ function markedLine(ctx: Ctx, g: Grading, forFamily: boolean): string {
   const at = `bài gửi ${moment(ctx.pack.submissions.get(g.submissionId)?.receivedAt ?? g.createdAt)}: `;
   const score = g.score === undefined ? "" : `, ${formatScore(g.score, "vi")} điểm`;
   if (g.state === "returned") return `${at}đã trả${score}${!forFamily && g.returnedAt !== undefined ? `, lúc ${moment(g.returnedAt)}` : ""}`;
-  if (forFamily) return `${at}chấm rồi, đang chờ thầy cô xem`;
+  if (forFamily) return `${at}${g.score === undefined ? "thầy cô đang chấm" : "chấm rồi, đang chờ thầy cô xem"}`;
   if (g.state === "superseded") return `${at}em ĐANG đọc và chấm lại, chưa xong, xong em gửi vào nhóm giáo viên (lần trước${score.slice(1)})`;
   const where = g.sentAt === undefined ? "chưa gửi vào nhóm giáo viên" : `em đã gửi vào nhóm giáo viên lúc ${moment(g.sentAt)}`;
   const { n } = ctx.db.prepare("SELECT COUNT(*) AS n FROM p_linglot_gradings WHERE submission_id = ?").get(g.submissionId) as { n: number };
+  if (g.score === undefined) return `${at}em CHƯA chấm được, ${g.state === "held" ? "thầy cô tự chấm" : `nhờ thầy cô chấm, ${where}`}`;
   return `${at}chấm rồi${score}, ${n > 1 ? `đã chấm lại lúc ${moment(g.createdAt)}` : "mới chấm một lần, chưa chấm lại hay kiểm tra lại"}, ${where}, ${g.state === "held" ? "thầy cô bảo giữ lại" : "chưa trả cho bạn ấy"}`;
 }
 

@@ -12,6 +12,7 @@ import { TIMED_OUT, within } from "../time/within.js";
 import { aiTools, askedOf, FIND_ACTION, foundTools, guidesFor, LOOK_AGAIN, OPEN_SKILL, JUST_LIKE, openSkill, resultsStep, searchTools, skillsOf, STAY_SILENT, THEY_AGREE, toolsFor, type Asked, type SkillSet } from "./agent.js";
 import { sentencesOf, thinksAloud, tidy } from "./checks.js";
 import type { Line } from "./memory.js";
+import { inOne } from "./one-line.js";
 import { compactVi, foldVi } from "../time/normalize-vi.js";
 import { asksBack, commandOf, isVerbatim, NEVER_FROM_AI, showsAll, unquote, type IntentLogRow, type Tool, type TurnStep } from "./tools.js";
 
@@ -700,7 +701,7 @@ export class Conversation {
     }
     const [first, ...also] = put;
     if (first === undefined) return undefined;
-    return { kind: "confirm", tool, args: first.args, ...(also.length > 0 ? { also: also.map((p) => p.args) } : {}), command: commandOf(tool, first.args), text: [...said, ...put.map((p) => p.text)].join("\n") };
+    return { kind: "confirm", tool, args: first.args, ...(also.length > 0 ? { also: also.map((p) => p.args) } : {}), command: commandOf(tool, first.args), text: [...said, ...inOne(put.map((p) => ({ vi: p.text, en: p.text }))).map((q) => q[i.lang])].join("\n") };
   }
 
   /** The arguments as the action's own schema accepts them, or why not, in words for the model. */
