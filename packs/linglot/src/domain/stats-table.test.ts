@@ -31,6 +31,15 @@ describe("what people write in the statistics tab", () => {
     expect(read("workbook", "8/10")).toEqual(["mark", "8"]);
   });
 
+  it("writing marked out of 100: shown as written, counted out of 10", () => {
+    expect(readWritten("summary", "80")).toMatchObject({ state: "mark", text: "80", value: 8, share: 0.8 });
+    expect(readWritten("summary", "85/100")).toMatchObject({ state: "mark", text: "85", value: 8.5 });
+    expect(readWritten("summary", "92.5")).toMatchObject({ state: "mark", text: "92,5", value: 9.25 });
+    expect(read("workbook", "80")).toEqual(["text", "–"]);
+    expect(readWritten("summary", "100")).toMatchObject({ state: "mark", text: "100", value: 10 });
+    for (const raw of ["12", "120", "800"]) expect(read("summary", raw), raw).toEqual(["text", "–"]);
+  });
+
   it("Shadowing as a number, a percentage or a formatted cell", () => {
     for (const raw of ["95", "95%", "0.95", "95/100"]) expect(read("shadowing", raw), raw).toEqual(["mark", "95%"]);
     expect(read("shadowing", "120")).toEqual(["text", "–"]);

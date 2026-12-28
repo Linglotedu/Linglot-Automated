@@ -9,7 +9,7 @@ import type { ClassRecord } from "../../src/domain/classes.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import { ddmmOf, spanOf } from "../../src/stats.js";
 import { applyEdit } from "./edits.js";
-import { byPersonOf, FEATURE_ID, hhmm, markByPerson, POST_ACTION, postRound, roundOf, settingsOf, statsTimes, statsWeekAt, writeWeek, type Ctx } from "./engine.js";
+import { byPersonOf, FEATURE_ID, hhmm, markByPerson, POST_ACTION, postFrom, postRound, roundOf, settingsOf, statsTimes, statsWeekAt, writeWeek, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const zWeek = z.string().regex(/^\d{4}-W\d{2}$/u);
@@ -235,8 +235,10 @@ function statusLine(ctx: Ctx, classId: string, week: string, now: Date): Bi {
       return say(`đã duyệt, ${set.postAt} đăng`, `approved, posted at ${set.postAt}`);
     case "skipped":
       return say(`không đăng (qua ${set.until})`, `not posted (${set.until} passed)`);
-    default:
-      return round.askedAt === undefined ? say("bản nháp ở chế độ thử, chưa hỏi ai", "a trial-mode draft, nobody was asked") : say(`đã gửi thầy cô xem, ${set.postAt} đăng`, `shown to the teachers, posted at ${set.postAt}`);
+    default: {
+      const from = hhmm(postFrom(round.at, statsTimes(set, week).postAt));
+      return round.askedAt === undefined ? say("bản nháp ở chế độ thử, chưa hỏi ai", "a trial-mode draft, nobody was asked") : say(`đã gửi thầy cô xem, ${from} đăng`, `shown to the teachers, posted at ${from}`);
+    }
   }
 }
 

@@ -371,6 +371,8 @@ describe("weekly-stats: marks are missing", () => {
     people.push([], ["Họ Tên", "Tuần 16 (21/12 - 27/12)"], ["", "Workbook"], ["Đỗ Đức Minh", "7/5"]);
     await until(t, 28, 11, 15);
     expect(table(t)[2]).toEqual(["Đỗ Đức Minh", "7,5", "Không đạt", "Đã nộp"]);
+    // It names the time it really goes out.
+    expect(texts(t, TEACHERS).filter((x) => /11:(?:3|4)\d em đăng lên nhóm chính/u.test(x))).toHaveLength(1);
     expect(sent(t, MG)).toEqual([]);
     await until(t, 28, 13, 0);
     expect(sent(t, MG)).toHaveLength(1);
@@ -379,10 +381,11 @@ describe("weekly-stats: marks are missing", () => {
 
   it("a change seen in the minute the table is due: the new version is the one that goes out, half an hour later, and a “không” still stops it", async () => {
     const { t, an } = await start();
-    await until(t, 28, 10, 52);
+    await until(t, 28, 10, 54);
     store(t).record({ classId: CLASS, isoWeek: WEEK, studentId: an, kind: "workbook", value: 6.5, source: "gv" });
     await until(t, 28, 11, 3);
     expect(round(t)).toMatchObject({ round: 2, status: "drafting" });
+    expect(texts(t, TEACHERS).at(-1)).toMatch(/không thì 11:30 em đăng/u);
     expect(sent(t, MG)).toEqual([]);
     await until(t, 28, 11, 32);
     expect(sent(t, MG)).toHaveLength(1);

@@ -2,4 +2,4 @@ Bảng lớp {{classId}} tuần {{from}} - {{to}} {{me}} làm lại rồi ạ: {
 
 {{comment}}
 
-Chưa đúng thì {{you}} nhắn “sửa …” hoặc “{{code}} không” nhé, không thì đến giờ {{me}} đăng.
+Chưa đúng thì {{you}} nhắn “sửa …” hoặc “{{code}} không” nhé, không thì {{postAt}} {{me}} đăng.

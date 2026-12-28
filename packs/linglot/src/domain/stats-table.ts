@@ -117,6 +117,13 @@ function outOfTen(f: string): number | undefined {
   return /^\d{5}$/u.test(f) ? scoreFromSheetCell(Number(f)) : scoreFromSheetCell(f.replace(/\s*(?:d|diem)$/u, ""));
 }
 
+/** "80", "85/100": the writing of some classes is marked out of 100. A number a little over 10 is more likely a slip. */
+function outOfHundred(f: string): number | undefined {
+  const m = /^(\d{1,3}(?:[.,]\d+)?)\s*(\/\s*100)?$/u.exec(f);
+  const n = Number(m?.[1]?.replace(",", "."));
+  return n <= 100 && (m?.[2] !== undefined || n >= 20) ? n : undefined;
+}
+
 function percent(f: string): number | undefined {
   const m = /^(\d{1,3}(?:[.,]\d+)?)\s*(%)?(?:\s*\/\s*100)?$/u.exec(f);
   if (!m) return undefined;
@@ -140,6 +147,9 @@ export function readWritten(kind: StatKind, written: string, o: { codes?: boolea
   if (kind === "workbook" || kind === "summary") {
     const value = outOfTen(f);
     if (value !== undefined) return { raw, state: "mark", text: markText(value), value, share: value / 10 };
+    // Shown as the teacher wrote it, counted out of 10 like every other.
+    const of100 = kind === "summary" ? outOfHundred(f) : undefined;
+    if (of100 !== undefined) return { raw, state: "mark", text: markText(of100), value: Math.round(of100 * 10) / 100, share: of100 / 100 };
   } else if (kind === "shadowing") {
     const value = percent(f);
     if (value !== undefined) return { raw, state: "mark", text: `${markText(value)}%`, value, share: value / 100 };

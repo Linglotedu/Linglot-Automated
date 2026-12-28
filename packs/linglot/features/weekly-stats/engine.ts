@@ -217,7 +217,10 @@ export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promi
   const control = ctx.pack.pinned().controlGroupId;
   const span = { classId: a.classId, ...spanOf(a.isoWeek) };
   const open = askIs(ctx, before?.askId, "open");
-  const version = open && before ? { code: before.askCode ?? "", changes: list(changes), comment: commentOf(ctx, a), ...span } : undefined;
+  const set = settingsOf(ctx, a.classId);
+  const times = statsTimes(set, a.isoWeek);
+  const postAt = hhmm(postFrom(now, times.postAt));
+  const version = open && before ? { code: before.askCode ?? "", changes: list(changes), comment: commentOf(ctx, a), postAt, ...span } : undefined;
   const caption = version ? ctx.templates.both("version", version) : ctx.templates.both("picture", span);
   const key = `${FEATURE_ID}:picture:${a.classId}:${a.isoWeek}:${round}`;
   if (teachers.ok) tellTeachers(ctx, { key, classId: a.classId, text: caption, tag: false, images });
@@ -225,8 +228,7 @@ export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promi
   // A class he has not started with: the picture was only drafted, and nobody is asked.
   if (open || (mode === "shadow" && modeOf(ctx) !== "shadow")) return;
 
-  const set = settingsOf(ctx, a.classId);
-  const text = ctx.templates.both("approval", { ...span, comment: commentOf(ctx, a), hasNotes: a.table.notes.length > 0, notes: lines(a.table.notes), postAt: set.postAt, until: set.until });
+  const text = ctx.templates.both("approval", { ...span, comment: commentOf(ctx, a), hasNotes: a.table.notes.length > 0, notes: lines(a.table.notes), postAt, until: set.until });
   const out = await ctx.pack.run({
     action: POST_ACTION,
     args: {
@@ -456,7 +458,7 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
     }
   }
   if (mode === "shadow" || now.getTime() < t.postAt.getTime()) return undefined;
-  if (round?.status !== "drafting" || round.askedAt === undefined || now.getTime() < postFrom(round, t.postAt)) return undefined;
+  if (round?.status !== "drafting" || round.askedAt === undefined || now.getTime() < postFrom(round.at, t.postAt).getTime()) return undefined;
   if (askIs(ctx, round.askId, "rejected")) return { classId: cls.id, why: { vi: "có người bảo chưa đăng bảng này", en: "somebody said not to post this table yet" } };
   // The start covers the table: whoever saw a mistake had time to say so. The question it was shown with is closed.
   if (ctx.db.prepare("UPDATE f_weekly_stats_rounds SET status = 'approved', approved_by = 'start' WHERE class_id = ? AND iso_week = ? AND status = 'drafting'").run(cls.id, week).changes === 0) return undefined;
@@ -469,8 +471,8 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
 /** A table shown before the time is posted at the time, but never before they had some minutes for it; one shown later, half an hour after it was shown. */
 const LOOK_OVER_MS = 30 * MIN;
 const LEAST_LOOK_MS = 10 * MIN;
-const postFrom = (round: Round, postAt: Date): number =>
-  (round.at.getTime() < postAt.getTime() ? Math.max(postAt.getTime(), round.at.getTime() + LEAST_LOOK_MS) : round.at.getTime() + LOOK_OVER_MS);
+export const postFrom = (shownAt: Date, postAt: Date): Date =>
+  new Date(shownAt.getTime() < postAt.getTime() ? Math.max(postAt.getTime(), shownAt.getTime() + LEAST_LOOK_MS) : shownAt.getTime() + LOOK_OVER_MS);
 
 const postItTask = (classId: string, week: string): Bi => {
   const { from, to } = spanOf(week);
