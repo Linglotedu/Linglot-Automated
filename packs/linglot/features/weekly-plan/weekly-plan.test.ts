@@ -108,7 +108,8 @@ describe("weekly-plan: the file is followed", () => {
     const row = db.prepare("SELECT days_json AS d FROM f_weekly_plan_file WHERE class_id = ? AND monday = '2026-12-21'").get(CLASS) as { d: string };
     db.prepare("UPDATE f_weekly_plan_file SET days_json = ? WHERE class_id = ? AND monday = '2026-12-21'").run(row.d.replace('"kind":"notebook","title":"Vở chép"', '"kind":"writing_fix","title":"Vở chữa bài viết"'), CLASS);
     db.prepare("UPDATE p_linglot_assignments SET kind = 'writing_fix', title = 'Vở chữa bài viết' WHERE class_id = ? AND kind = 'notebook'").run(CLASS);
-    await passTo(t, vnDate(2026, 12, 28, 9, 2));
+    await t.clock.leap(vnDate(2026, 12, 28, 8, 50).getTime() - t.clock.now().getTime());
+    await until(28, 9, 2);
     expect(homework()).toContain("Vở chép 12-21T23:59");
     expect(homework().join()).not.toContain("Vở chữa bài viết");
     // What somebody writes over the old cells changes nothing any more.

@@ -491,6 +491,7 @@ describe("results-import: files and pictures", () => {
     expect(again.messageVi).toMatch(/Chưa nộp: Lê Văn Minh, Trần Minh.*Nguyễn Bảo An 90/su);
     expect(marks()).toEqual([[khoi, 92, "import"], [an, 90, "gv"], [han, 70, "import"]].sort());
 
+    await t.say(TEACHERS, GV, "chấm lại rồi: Khôi 95, An 90");
     const looks = t.ai.calls.length;
     expect((await show("Khôi 95, An 90", "chấm lại rồi: Khôi 95, An 90")).messageVi).toContain("Phạm Minh Khôi 95, Nguyễn Bảo An 90");
     expect(t.ai.calls).toHaveLength(looks);
