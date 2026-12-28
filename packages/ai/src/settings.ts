@@ -50,17 +50,17 @@ export type ProviderConfig = AiSettings["providers"][number];
 
 type Model = Pick<ProviderConfig, "name" | "model" | "tiers"> & {
   price: [inputPerM: number, outputPerM: number];
-  /** Its cheapest host is one that may keep what it is sent or learn from it. */
-  anyHost?: true;
+  /** It goes to these hosts and no others, tried in this order: the cheap or the sound ones, which may keep what they are sent or learn from it. */
+  hosts?: string[];
 };
 
 /**
  * One key for models of many makers: at the cheapest host that takes every field of the request. A host that keeps nothing of what it
  * is sent and learns nothing from it is asked for where that costs no more.
  */
-const openRouter = ({ price: [inputPerM, outputPerM], anyHost, ...model }: Model, extra: Record<string, unknown>): ProviderConfig => ({
+const openRouter = ({ price: [inputPerM, outputPerM], hosts, ...model }: Model, extra: Record<string, unknown>): ProviderConfig => ({
   ...model, enabled: true, type: "openai", baseUrl: "https://openrouter.ai/api/v1", keyName: "AI_OPENROUTER_KEY",
-  extra: { provider: { ...(anyHost ? {} : { zdr: true, data_collection: "deny" }), require_parameters: true, sort: "price" }, ...extra }, price: { inputPerM, outputPerM },
+  extra: { provider: { ...(hosts ? { order: hosts, allow_fallbacks: false } : { zdr: true, data_collection: "deny", sort: "price" }), require_parameters: true }, ...extra }, price: { inputPerM, outputPerM },
 });
 const NO_THINKING = { reasoning: { effort: "none" } };
 
@@ -69,9 +69,11 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   // stands last, for the day the first account is empty. The dated names are the versions that were tried: a newer one takes its own trial.
   // What was tried for what, and what it costs: docs/server.md, "Which model does what".
   providers: [
+    // It always thinks first, so it talks and leaves the small checks to the next one. Left out: Google's host, which breaks its tool calls.
+    openRouter({ name: "muse", model: "meta/muse-ember-1.1-20261208", tiers: ["writer"], price: [0.07, 0.35], hosts: ["meta", "azure"] }, { reasoning: { effort: "low" } }),
     openRouter({ name: "deepseek", model: "deepseek/deepseek-v4.1-flash-20260910", tiers: ["fast", "writer"], price: [0.14, 0.42] }, NO_THINKING),
     // Alone with a child's handwriting: while it is away the marking waits. It always thinks first; "low" is the least it knows.
-    openRouter({ name: "mistral", model: "mistralai/mistral-5-flash-20261217", tiers: ["vision"], price: [0.084, 0.24], anyHost: true }, { reasoning: { effort: "low" }, temperature: null }),
+    openRouter({ name: "mistral", model: "mistralai/mistral-5-flash-20261217", tiers: ["vision"], price: [0.084, 0.24], hosts: ["mistral/contributor", "mistral/zdr"] }, { reasoning: { effort: "low" }, temperature: null }),
     openRouter({ name: "luna", model: "openai/gpt-6-luna-20260922", tiers: ["fast", "writer"], price: [0.1, 0.5] }, { ...NO_THINKING, temperature: null }),
     openRouter({ name: "qwen", model: "qwen/qwen4-35b-a3b-20261203", tiers: ["look"], price: [0.06, 0.36] }, NO_THINKING),
     openRouter({ name: "haiku", model: "anthropic/claude-haiku-5.5-20261007", tiers: ["look"], price: [0.1, 0.5] }, { ...NO_THINKING, temperature: null }),

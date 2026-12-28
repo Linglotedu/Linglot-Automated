@@ -24,7 +24,7 @@ export type Turn = { role: "user" | "assistant"; text: string; images?: Image[] 
 /** `json`: only a JSON object is wanted, of the form `schema`; a provider that can promise that is asked to. */
 type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number; json?: boolean; schema?: object; tools?: readonly AiTool[]; steps?: readonly AiStep[]; mustCall?: boolean };
 /** `cut`: the answer stopped because it ran out of room, not because it was finished. */
-export type Completion = { text: string; calls?: AiToolCall[]; /** The provider's own message, to be given back unchanged. */ message?: unknown; cut?: boolean; /** What is paid for: the cached part of `promptTokens` at its lower price. */ inputTokens?: number; promptTokens?: number; cachedTokens?: number; outputTokens?: number; /** What the provider itself says it took for this call. */ costUsd?: number; /** The beginning of what came back, for the log: of the whole reply, or of the model's own words. */ said: (what: "reply" | "answer") => string };
+export type Completion = { text: string; calls?: AiToolCall[]; /** The provider's own message, to be given back unchanged. */ message?: unknown; cut?: boolean; /** What is paid for: the cached part of `promptTokens` at its lower price. */ inputTokens?: number; promptTokens?: number; cachedTokens?: number; outputTokens?: number; /** What the provider itself says it took for this call. */ costUsd?: number; /** A call no tool can run as it stands (`fits`), and its shape for the log. */ garbled?: { tool: string; said: string }; /** The beginning of what came back, for the log: of the whole reply, or of the model's own words. */ said: (what: "reply" | "answer") => string };
 
 type Obj = Record<string, unknown>;
 
@@ -99,17 +99,41 @@ function anthropicContent(t: Turn): unknown {
 const sent = (name: string): string => name.replaceAll(".", "__");
 const received = (name: string): string => name.replaceAll("__", ".");
 
-/** A model's arguments: an object, or nothing usable (the tool's own schema then says what is missing). */
-function argsFrom(v: unknown): Record<string, unknown> {
-  let x = v;
-  if (typeof v === "string") {
+/** A model's arguments: an object, or undefined for what is none. */
+function argsFrom(v: unknown): Obj | undefined {
+  let x: unknown = v ?? {};
+  if (typeof x === "string") {
     try {
-      x = JSON.parse(v === "" ? "{}" : v);
+      x = JSON.parse(x === "" ? "{}" : x);
     } catch {
-      return {};
+      return undefined;
     }
   }
-  return typeof x === "object" && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : {};
+  return typeof x === "object" && x !== null && !Array.isArray(x) ? (x as Obj) : undefined;
+}
+
+/** Whether every name in `v` is one its form has. A form that names none takes any. */
+function fits(form: unknown, v: unknown): boolean {
+  if (typeof form !== "object" || form === null || typeof v !== "object" || v === null) return true;
+  const { properties, items } = form as { properties?: Obj; items?: unknown };
+  if (Array.isArray(v)) return v.every((x) => fits(items, x));
+  return properties === undefined || Object.entries(v).every(([k, x]) => Object.hasOwn(properties, k) && fits(properties[k], x));
+}
+
+/**
+ * The calls of a reply. One host's decoder could not write the names inside a list and wrote others beside them ("page.x"): the tool then ran on
+ * what was left. So a call that is no JSON, or has a name its tool does not know, is told apart here and not run.
+ */
+function callsOf(asked: readonly { id: string; name: unknown; args: unknown }[], tools: readonly AiTool[] | undefined, hide: (args: string) => string): Pick<Completion, "calls" | "garbled"> {
+  const calls: AiToolCall[] = [];
+  let garbled: Completion["garbled"];
+  for (const c of asked) {
+    const name = received(String(c.name));
+    const args = argsFrom(c.args);
+    if (args === undefined || !fits(tools?.find((t) => t.name === name)?.parameters, args)) garbled ??= { tool: name, said: hide(typeof c.args === "string" ? c.args : JSON.stringify(c.args)) };
+    calls.push({ id: c.id, name, args: args ?? {} });
+  }
+  return { ...(calls.length > 0 ? { calls } : {}), ...(garbled ? { garbled } : {}) };
 }
 
 function openAiSteps(p: ProviderConfig, steps: readonly AiStep[]): unknown[] {
@@ -152,12 +176,13 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
     const { data, raw } = await request(fetchImpl, p.name, `${base(p)}/v1/messages`, { method: "POST", headers: { "x-api-key": key ?? "", "anthropic-version": "2023-06-01" }, key, body }, s.timeoutMs);
     const blocks = Array.isArray(data.content) ? (data.content as Obj[]) : [];
     const usage = (data.usage ?? {}) as Obj;
-    const calls = blocks.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: received(String(b.name)), args: argsFrom(b.input) }));
+    const made = callsOf(blocks.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: b.name, args: b.input })), s.tools, (args) => hostSaid(args, "answer", body, key));
     const rawIn = num(usage.input_tokens);
     const cachedIn = num(usage.cache_read_input_tokens) ?? 0;
     const text = blocks.filter((b) => b.type === "text").map((b) => typeof b.text === "string" ? b.text : "").join("");
     return {
-      ...(calls.length > 0 ? { calls, message: { role: "assistant", content: blocks } } : {}),
+      ...made,
+      ...(made.calls ? { message: { role: "assistant", content: blocks } } : {}),
       ...(data.stop_reason === "max_tokens" ? { cut: true } : {}),
       text,
       said: (what) => hostSaid(what === "answer" ? text : raw, what, body, key),
@@ -208,10 +233,7 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
   const content = message.content;
   // A call without an id gets one, in the message given back too: results are matched to calls by it.
   const asked = (Array.isArray(message.tool_calls) ? (message.tool_calls as Obj[]) : []).map((c) => (typeof c.id === "string" && c.id !== "" ? c : { ...c, id: randomUUID() }));
-  const calls = asked.map((c) => {
-    const f = (c.function ?? {}) as Obj;
-    return { id: c.id as string, name: received(String(f.name)), args: argsFrom(f.arguments) };
-  });
+  const made = callsOf(asked.map((c) => ({ id: c.id as string, name: (c.function as Obj | undefined)?.name, args: (c.function as Obj | undefined)?.arguments })), s.tools, (args) => hostSaid(args, "answer", body, key));
   const usage = (data.usage ?? {}) as Obj;
   const promptTokens = num(usage.prompt_tokens);
   const details = (usage.prompt_tokens_details ?? {}) as Obj;
@@ -219,7 +241,8 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
   const text = typeof content === "string" ? content : "";
   // Cached prefix tokens are billed at ~10–25% of input price across Gemini/OpenAI/DeepSeek; count them at 25% conservatively.
   return {
-    ...(calls.length > 0 ? { calls, message: { ...message, role: "assistant", tool_calls: asked } } : {}),
+    ...made,
+    ...(made.calls ? { message: { ...message, role: "assistant", tool_calls: asked } } : {}),
     ...(choice.finish_reason === "length" ? { cut: true } : {}),
     text,
     said: (what) => hostSaid(what === "answer" ? text : raw, what, body, key),

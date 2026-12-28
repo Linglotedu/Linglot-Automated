@@ -73,10 +73,10 @@ function parseJson(text: string): unknown {
 }
 
 const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-/** Errors that have nothing to do with what was asked: refused, gone, busy, not reached. "Empty answer", "timed out" and a 400 or 500 may be about that one picture. */
-const AWAY = /HTTP (?:401|402|403|404|429|502|503|504)\b|circuit breaker open|: error (?!empty answer|timed out)/u;
-/** A tool call written into the answer instead of made. Nobody may read that, so it is no answer. */
-const WRITTEN_CALL = /<\/?(?:tool_calls?|function_calls?|invoke)\b|<｜/iu;
+/** Errors that have nothing to do with what was asked: refused, gone, busy, not reached. An answer that is none, "timed out" and a 400 or 500 may be about that one question or picture. */
+const AWAY = /HTTP (?:401|402|403|404|429|502|503|504)\b|circuit breaker open|: error (?!empty answer|answer cut off|unusable call|timed out)/u;
+/** A tool call written into the answer instead of made: "<tool_call>…", or a tool's own name as a tag. Nobody may read that, so it is no answer. */
+const WRITTEN_CALL = /<\/?(?:\w+_\w+|function|invoke|parameter)\b|<｜/iu;
 /** An account that must be paid, a key that is refused, a model that is no longer there: only a person can help. */
 const NEEDS_A_PERSON = [401, 402, 403, 404];
 
@@ -322,13 +322,14 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         const noRoom = r.cut === true && json !== undefined;
         // Words broken off halfway are no answer: the next model is asked. One such half was sent as it stood, and was his own thinking (28/12).
         const half = r.cut === true && json === undefined && text !== "";
-        if (!r.calls?.length && (half || (!text && !noRoom))) {
+        const unfit = r.garbled ? `unusable call of ${r.garbled.tool}` : r.calls?.length ? undefined : half ? "answer cut off" : !text && !noRoom ? "empty answer" : undefined;
+        if (unfit !== undefined) {
           // The provider still charged for the tokens it used.
-          const msg = new ProviderError(p.name, 0, half ? "answer cut off" : "empty answer").message;
+          const msg = new ProviderError(p.name, 0, unfit).message;
           errors.push(msg);
           breaker.recordFailure(p.name);
           ledger.record({ ...row, ...counted, ok: false, error: msg, ...(correlationId ? { correlationId } : {}) });
-          note(msg, r.said("reply"));
+          note(msg, r.garbled?.said ?? r.said("reply"));
           continue;
         }
         breaker.recordSuccess(p.name);

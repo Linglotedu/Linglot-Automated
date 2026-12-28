@@ -541,7 +541,7 @@ describe("grading: the comment and the marks", () => {
     await minutes(t, 2);
     expect(gradings(t).forSubmission(id)?.comment).toEqual(comment);
     const call = t.ai.calls.find((c) => isComment(c.input));
-    expect(call?.tier).toBe("writer");
+    expect(call?.tier).toBe("fast");
     // Only the grading facts: the score, the wrong item, the exercises; no name, no right item.
     const facts = JSON.parse((call?.input.text ?? "").replace(/^FACTS:\n/u, "")) as Record<string, unknown>;
     expect(facts).toEqual({ score: 9.5, perfect: false, wrong: [{ exercise: "2", item: "9", answer: "went", key: "b9" }], exercises: ["1", "2"], voice: "persona", title: "thầy" });

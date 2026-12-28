@@ -86,6 +86,7 @@ describe("fallback and provider selection", () => {
     routes.badkey = () => json({}, 401);
     routes.empty = () => chat("");
     routes.written = () => chat("<tool_call> open_skill {} </tool_call>");
+    routes.named = () => chat('<open_skill name="staff"/>');
     routes.good = () => chat(" hello from good ");
     routes.slow = () => new Promise(() => {}); // never answers; the abort signal ends the call
     const f = fetchImpl;
@@ -93,7 +94,7 @@ describe("fallback and provider selection", () => {
       new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url).hostname.startsWith("slow")
         ? new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))
         : f(input, init);
-    useProviders([P("limit"), P("badkey"), P("empty"), P("written"), P("slow"), P("good", { extra: { reasoning_effort: "low" } })]);
+    useProviders([P("limit"), P("badkey"), P("empty"), P("written"), P("named"), P("slow"), P("good", { extra: { reasoning_effort: "low" } })]);
     const gw = createAiGateway({ db, clock, settings, fetchImpl: hanging, promptsRoot: dir, mediaRoot: dir, getSecret: (n) => Promise.resolve(secrets[n]), log: { warn: () => {} }, events: { emit: () => Promise.resolve() } });
 
     // A small check waits less long than the settings say, for each of them.
@@ -105,7 +106,7 @@ describe("fallback and provider selection", () => {
     expect(req.json.reasoning_effort).toBe("low");
     expect(req.json.messages[0]).toEqual({ role: "system", content: "SYS PROMPT\n\nEXTRA" });
     expect(req.json.messages[1]).toEqual({ role: "user", content: "hi" });
-    expect(rows().map((r) => [r.provider, r.ok])).toEqual([["limit", 0], ["badkey", 0], ["empty", 0], ["written", 0], ["slow", 0], ["good", 1]]);
+    expect(rows().map((r) => [r.provider, r.ok])).toEqual([["limit", 0], ["badkey", 0], ["empty", 0], ["written", 0], ["named", 0], ["slow", 0], ["good", 1]]);
   });
 
   it("skips disabled, model-less and key-less providers without calling them, and status says why", async () => {
@@ -319,6 +320,7 @@ describe("fallback and provider selection", () => {
     for (const status of [401, 402, 403, 404, 429, 503]) expect(aiIsAway(await failed(() => json({}, status))), String(status)).toBe(true);
     for (const status of [400, 500]) expect(aiIsAway(await failed(() => json({}, status))), String(status)).toBe(false);
     expect(aiIsAway(await failed(() => chat("")))).toBe(false);
+    expect(aiIsAway(await failed(() => json({ choices: [{ finish_reason: "length", message: { role: "assistant", content: "Half an ans" } }] })))).toBe(false);
     useProviders([P("nowhere")]);
     expect(aiIsAway(await gateway().write({ text: "x" }, OPTS).catch((e: unknown) => e))).toBe(true);
     expect(aiIsAway(new AiBudgetError("day", 10, 10))).toBe(true);
@@ -887,6 +889,30 @@ describe("converse: the model calls tools by itself", () => {
     expect(rows().map((r) => [r.provider, r.ok, r.error])).toEqual([["one", 0, expect.stringContaining("answer cut off")], ["two", 1, null]]);
     routes.one = () => cut(asked);
     expect((await gateway().converse({ text: "tối nay học không", tools, steps: [] }, OPTS)).calls).toMatchObject([{ name: "class.open" }]);
+  });
+
+  it("never hands on a call that is no JSON or names what its tool does not have: the next model is asked, and the log shows the names", async () => {
+    const marks = [{ name: "marks.fix", description: "", parameters: { type: "object", properties: { changes: { type: "array", items: { type: "object", properties: { student: { type: "string" }, page: { type: "integer" } } } }, note: { type: "object" } } } }];
+    const call = (args: unknown) => json({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "a1", type: "function", function: { name: "marks__fix", arguments: typeof args === "string" ? args : JSON.stringify(args) } }] } }] });
+    const ask = () => gateway().converse({ text: "x", tools: marks, steps: [] }, OPTS);
+    const good = { changes: [{ student: "Lê Na", page: 58 }], note: { any: "thing" } };
+    useProviders([P("one"), P("two")]);
+    routes.two = () => call(good);
+    for (const [bad, said] of [
+      [{ changes: [{ student: "Lê Na", "page.x": 58 }] }, '{"changes":[{"student":"…","page.x":00}]}'],
+      [{ changed: [] }, '{"changed":[]}'],
+      ['{"changes":[{"student":"Lê Na"', '{"changes":[{"student":"…"'],
+      ["[]", "[]"],
+    ] as const) {
+      routes.one = () => call(bad);
+      expect((await ask()).calls).toEqual([{ id: "a1", name: "marks.fix", args: good }]);
+      expect(warnings.pop()).toMatchObject({ provider: "one", error: "one: error unusable call of marks.fix", said });
+    }
+    routes.two = () => call({ changes: [{ page_2: 1 }] });
+    await expect(ask()).rejects.toMatchObject({ called: true, away: false });
+    // A call without arguments, and one of a tool nobody has: what is wrong with those is said in the talk.
+    routes.one = () => json({ choices: [{ message: { role: "assistant", content: null, tool_calls: [{ id: "a1", type: "function", function: { name: "marks__fix" } }, { id: "a2", type: "function", function: { name: "marks__lose", arguments: '{"x":1}' } }] } }] });
+    expect((await ask()).calls).toEqual([{ id: "a1", name: "marks.fix", args: {} }, { id: "a2", name: "marks.lose", args: { x: 1 } }]);
   });
 
   it("marks Anthropic system prompt and last tool cacheable for multi-turn agent calls and discounts cached reads", async () => {

@@ -52,8 +52,9 @@ for r in sqlite3.connect('file:/srv/linglot/data/db/linglot.sqlite?mode=ro', uri
 `msg_id` is the message in `messages`, and `msg:<msg_id>` the `correlation_id` of its answer in `outbox`. What a tool was
 given and what it found is in `audit`, under the `correlation_id` of the turn. Turns are kept as long as the logs.
 
-When a model's host fails, or sends what is no answer, the log says so with `said`, the beginning of what came back: at most 300
-characters, without keys, names or chats, and of a model's own words only the shape.
+When a model's host fails, or sends what is no answer (nothing, half of one, a call no tool can run), the next model is asked and
+the log says so with `said`, the beginning of what came back: at most 300 characters, without keys, names or chats, and of a
+model's own words only the shape.
 
 ```bash
 grep -h '"said"' /srv/linglot/data/logs/bot-*.log | tail -20
@@ -65,8 +66,9 @@ Each call asks the first model of its row, and the next one by itself when that 
 
 | Work | Asked in this order | USD per million tokens, in / out | A month with two classes |
 |---|---|---|---|
-| Talking, small checks, judging open answers (`writer`, `fast`) | DeepSeek v4.1 Flash; GPT-6 Luna; Gemini 3.5 Flash-Lite at Google | 0.14 / 0.42; 0.10 / 0.50; 0.30 / 2.50 | 1.5 to 3 USD |
-| Simple pictures: screens, lists, plans (`look`) | Qwen4 35B; Haiku 5.5; Gemini 3.5 Flash-Lite at Google | 0.06 / 0.36; 0.10 / 0.50; 0.30 / 2.50 | under 0.10 USD |
+| Talking (`writer`) | Muse Ember 1.1; DeepSeek v4.1 Flash; GPT-6 Luna; Gemini 3.5 Flash-Lite at Google | 0.07 / 0.35; 0.05 / 0.24; 0.10 / 0.50; 0.30 / 2.50 | 1 to 2 USD |
+| Small checks, judging open answers (`fast`) | The same without Muse, which always thinks first | | under 0.20 USD |
+| Simple pictures: screens, lists, plans (`look`) | Qwen4 35B; Haiku 5.5; Gemini 3.5 Flash-Lite at Google | 0.02 / 0.15; 0.10 / 0.50; 0.30 / 2.50 | under 0.10 USD |
 | Handwriting: marking, answer keys (`vision`) | Mistral 5 Flash alone; while it is away, marking waits | 0.084 / 0.24 | under 2 USD |
 
 - They are the cheapest that did the work well in our own trial of 27 and 28/12/2026, on invented people, handwriting and screens. Gemini 3.8
@@ -75,8 +77,11 @@ Each call asks the first model of its row, and the next one by itself when that 
   began, which they solve themselves, and in putting a child's mistake right without a word. So handwriting has a model of its own, and the
   code compares its two looks at each page (`packs/linglot/features/grading/look-again.ts`, [what comes of it](features/grading.md)).
 - A name with a date is the version that was tried. A newer one is another model and takes a trial of its own.
-- The hosts behind OpenRouter are asked cheapest first. One that keeps nothing of what it is sent and learns nothing from it is asked for where
-  that costs no more: today for every model but the one for handwriting.
+- The hosts behind OpenRouter are asked cheapest first, and only those that keep nothing of what they are sent and learn nothing from it. Where
+  others are cheaper or better, the model has a list of hosts by name (`hosts`) and goes to no other. Muse goes to Meta and Azure: Google's
+  host wrote its tool calls with names no tool has, in six of six tries on 28/12/2026. Mistral goes to its maker's own two, first the
+  cheaper one, which answers only while the OpenRouter account's privacy settings allow paid hosts that learn (on since 28/12/2026); without
+  it the other one marks, at 0.105 / 0.30.
 
 ## Trying a version before installing it
 

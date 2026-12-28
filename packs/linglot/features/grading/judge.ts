@@ -22,7 +22,7 @@ export async function askJudge(ai: Pick<AiClient, "extract">, list: readonly Ope
   const pages = [...new Set(list.flatMap((x) => (x.tasks ? [x.tasks] : [])))];
   const items = list.map((x, i) => ({ id: i + 1, ...(x.tasks ? { page: pages.indexOf(x.tasks) + 1, exercise: x.exercise, item: x.item } : {}), samples: x.samples, answer: x.answer }));
   const printed = pages.map((tasks, i) => `\n\nINSTRUCTIONS PRINTED ON PAGE ${i + 1}:\n${tasks}`).join("");
-  const out = await ai.extract(judgeSchema, { text: `OPEN ANSWERS:\n${JSON.stringify(items, null, 2)}${printed}` }, { tier: "writer", feature: FEATURE_ID, prompt: JUDGE_PROMPT });
+  const out = await ai.extract(judgeSchema, { text: `OPEN ANSWERS:\n${JSON.stringify(items, null, 2)}${printed}` }, { tier: "fast", feature: FEATURE_ID, prompt: JUDGE_PROMPT });
   return list.map((_, i) => out.items.find((x) => x.id === i + 1)?.verdict ?? "unsure");
 }
 
