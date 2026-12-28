@@ -608,7 +608,7 @@ describe("commands that change something", () => {
     }));
     const hand = (...who: string[]) => (): unknown => ({ tools: who.map((x) => ({ action: "control.handOver", args: { who: x } })) });
     t.ai.reply(hears(/minh voi an/), hand("Minh", "An")).reply(hears(/minh thoi/), hand("Minh")).reply(hears(/khoa voi an/), hand("Khoa", "An", "An")).reply(hears(/them ca lan/), hand("Minh", "An", "Lan"));
-    const both = "Em giao bài cho Minh nhé?\nEm giao bài cho An nhé?";
+    const both = "Em giao bài cho Minh và An nhé?";
     const say = async (who: string, text: string, o: object = {}): Promise<string | undefined> => {
       await t.say(CONTROL, who, text, o);
       await t.flush();
@@ -627,14 +627,14 @@ describe("commands that change something", () => {
       given.length = 0;
       expect(await say(BQL, "giao cho Minh với An nhé em")).toBe(both);
       expect(given).toEqual([]);
-      expect(await yes()).toBe("Dạ em giao cho Minh rồi ạ.\nDạ em giao cho An rồi ạ.");
+      expect(await yes()).toBe("Dạ em giao cho Minh và An rồi ạ.");
       expect(given).toEqual(["Minh", "An"]);
     }
 
     // More than he asked about is no yes to it either: nobody is left out in silence.
     given.length = 0;
     expect(await say(BQL, "giao cho Minh với An nhé em")).toBe(both);
-    expect(await say(BQL, "thêm cả Lan nữa em")).toBe(`${both}\nEm giao bài cho Lan nhé?`);
+    expect(await say(BQL, "thêm cả Lan nữa em")).toBe("Em giao bài cho Minh, An và Lan nhé?");
     expect(given).toEqual([]);
     await say(BQL, "đồng ý");
     expect(given).toEqual(["Minh", "An", "Lan"]);

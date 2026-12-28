@@ -12,6 +12,9 @@ describe("sentences that say the same of several", () => {
     expect(vi(["Em gửi bài Workbook của An (8 điểm) vào nhóm “An” nhé?", "Em gửi bài Workbook của Minh (9 điểm) vào nhóm “Minh” nhé?"])).toEqual([
       "Em gửi bài Workbook của An (8 điểm) vào nhóm “An” và Minh (9 điểm) vào nhóm “Minh” nhé?",
     ]);
+    // A name in quotation marks stays whole, also where the names begin or end alike.
+    expect(vi(["Dạ em gửi bài chấm vào nhóm “B2.2. An” rồi ạ.", "Dạ em gửi bài chấm vào nhóm “B2.2. Minh” rồi ạ."])).toEqual(["Dạ em gửi bài chấm vào nhóm “B2.2. An” và “B2.2. Minh” rồi ạ."]);
+    expect(vi(["em ghi bài của nhóm An (lớp B1.9) rồi", "em ghi bài của nhóm Minh (lớp B1.9) rồi"])).toEqual(["em ghi bài của nhóm An và Minh (lớp B1.9) rồi"]);
   });
 
   it("stay apart where they have little in common, are the whole of one another, or have lines of their own; the same twice is said once", () => {

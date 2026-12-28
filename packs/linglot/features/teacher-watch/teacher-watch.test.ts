@@ -86,7 +86,7 @@ async function react(t: TestBot, by: string, targetMsgId: string, emoji: string)
 const LINK_ASK = "Cô Lan ơi, lớp B1.9 học lúc 20:00 hôm nay mà em chưa thấy link phòng học trên nhóm chính. Cô gửi link giúp em nhé.";
 const REPORT_ASK = "Cô Lan ơi, em chưa thấy báo cáo buổi học hôm nay của lớp B1.9 trên nhóm chính. Cô gửi giúp để phụ huynh nắm được bài nhé.";
 const RECORD_ASK = "Cô Lan ơi, em chưa thấy link record trong báo cáo buổi học hôm nay của lớp B1.9. Cô bổ sung giúp để học viên xem lại nhé.";
-const SEEN = "Cô Lan ơi, cô đã nhận được tin nhắn chưa ạ?";
+const SEEN = "Cô Lan ơi, cô đã nhận được tin nhắn chưa ạ? (nhờ gửi đáp án trang 12)";
 const AGAIN = "Cô Lan ơi, em nhắc lại việc này với ạ: gửi báo cáo buổi học ngày 22/12 lớp B1.9 lên nhóm chính. Cô làm sớm giúp em nhé.";
 
 describe("the lesson link", () => {
@@ -403,7 +403,7 @@ describe("the follow-ups", () => {
     await until(t, 23, 10, 38);
     expect(toTeachers(t)).toHaveLength(2);
     await until(t, 23, 10, 43);
-    expect(toTeachers(t).slice(2)).toEqual([SEEN]);
+    expect(toTeachers(t).slice(2)).toEqual([SEEN.replace(/ \(nhờ .*/u, "")]);
     // The first is asked again after 8 hours, at 17:00: a new request ten minutes before pushes that back.
     await until(t, 23, 16, 50);
     ask(t, {}, 14);
@@ -580,7 +580,7 @@ describe("Saturday 21:30 and the class file", () => {
     expect(toTeachers(t)).toEqual(["Cô (Thầy) ơi, đang thiếu một số bài chưa chấm, thầy (cô) chấm ngay để thống kê kịp thời vào tối chủ nhật."]);
     expect(t.channel.sent.find((m) => m.threadId === TEACHERS)?.mentionIds).toEqual([TA]);
     await until(t, 27, 23, 0);
-    expect(toTeachers(t).slice(1)).toEqual(["Cô (Thầy) ơi, thầy (cô) đã nhận được tin nhắn chưa ạ?"]);
+    expect(toTeachers(t).slice(1)).toEqual(["Cô (Thầy) ơi, thầy (cô) đã nhận được tin nhắn chưa ạ? (nhờ chấm bài tuần này của lớp B1.9)"]);
     expect(sentTo(t, CONTROL).filter((x) => x.includes("hai lần"))).toEqual([]);
   });
 

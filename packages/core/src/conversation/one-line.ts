@@ -3,6 +3,9 @@ import type { Bi } from "../i18n/lang.js";
 /** So many words two lines share before they are one line about several: shorter ones look alike by chance ("em ghi rồi ạ", "em gửi rồi ạ"). */
 const SHARED = 5;
 
+/** What is left open in these words: more “ or ( than ” or ) is above nought, more closing ones below. */
+const open = (words: readonly string[]): number => [...words.join(" ")].reduce((n, c) => n + ("“(".includes(c) ? 1 : "”)".includes(c) ? -1 : 0), 0);
+
 /** How many words the lines share at their beginning and at their end; undefined when they do not differ in one stretch, or say hardly anything in common. */
 function frameOf(lines: readonly string[][]): { head: number; tail: number } | undefined {
   const [first = []] = lines;
@@ -11,6 +14,9 @@ function frameOf(lines: readonly string[][]): { head: number; tail: number } | u
   while (head < least - 1 && lines.every((l) => l[head] === first[head])) head++;
   let tail = 0;
   while (tail < least - 1 - head && lines.every((l) => l.at(-1 - tail) === first.at(-1 - tail))) tail++;
+  // A name in quotation marks or brackets stays whole: “B2.2. An” and “B2.2. Minh”.
+  while (head > 0 && open(first.slice(0, head)) > 0) head--;
+  while (tail > 0 && open(first.slice(first.length - tail)) < 0) tail--;
   return head + tail >= SHARED ? { head, tail } : undefined;
 }
 

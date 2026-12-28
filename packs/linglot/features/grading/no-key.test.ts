@@ -435,9 +435,9 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(got()).toEqual([his, hers]);
     expect(await want("Vinh gửi cho cả hai nhà nhé đi")).toBe("Dạ cả hai bạn rồi ạ.");
     expect(got()).toEqual([his, hers]);
-    expect((await want("Vinh gửi lại cho cả hai nhà nhé")).split("\n")).toEqual([expect.stringMatching(/^Em gửi lại bài .* của Minh /u), expect.stringMatching(/^Em gửi lại bài .* của An /u)]);
+    expect(await want("Vinh gửi lại cho cả hai nhà nhé")).toMatch(/^Em gửi lại bài [^\n]* của Minh vào nhóm riêng “[^”]*Minh[^”]*” và An vào nhóm riêng “[^”]*An[^”]*” nhé\?$/u);
     expect(got()).toEqual([his, hers]);
-    expect((await want("đồng ý")).split("\n")).toHaveLength(2);
+    expect(await want("đồng ý")).toMatch(/^Dạ em gửi [^\n]*Minh[^\n]*An[^\n]*$/u);
     expect(got()).toEqual([[...(his ?? []), ...(his ?? [])], [...(hers ?? []), ...(hers ?? [])]]);
   }, 60_000);
 
@@ -460,7 +460,7 @@ describe("a piece a colleague shows him in a chat", () => {
     await t.flush();
     await agree(m, STAFF_GROUP);
     await t.run(15 * 60_000);
-    expect(textsTo(t, STAFF_GROUP).slice(2)).toEqual([expect.stringMatching(/^Dạ em gửi bài [^\n]*\nDạ em gửi bài [^\n]*$/u) as string, expect.stringMatching(/tới nhóm “B2\.2\. Đỗ Đức Minh”, nhóm “.*An.*” bị lỗi Zalo, em không chắc đã tới/u) as string]);
+    expect(textsTo(t, STAFF_GROUP).slice(2)).toEqual([expect.stringMatching(/^Dạ em gửi bài [^\n]* vào nhóm “[^”]*Minh” và “[^”]*An[^”]*” rồi ạ\.$/u) as string, expect.stringMatching(/tới nhóm “B2\.2\. Đỗ Đức Minh”, nhóm “.*An.*” bị lỗi Zalo, em không chắc đã tới/u) as string]);
 
     // What nobody asked for in a chat is told to nobody there.
     t.bot.services.outbox.enqueue({ threadId: MINH.group, threadKind: "group", text: "Nhắc bài nè em." }, { priority: 1, idempotencyKey: "by-itself", feature: "nudges", correlationId: "a job" });
