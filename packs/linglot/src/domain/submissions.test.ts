@@ -2,7 +2,9 @@ import { vnDate } from "@linglot/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
 import { StudentStore } from "../students.js";
+import { SessionCalendar } from "./calendar.js";
 import { ClaimStore } from "./claims.js";
+import { ClassStore } from "./classes.js";
 import { ImportStore } from "./imports.js";
 import { ScoreStore } from "./scores.js";
 import { missingFor, nextIsoWeek, openWeekAt, SubmissionStore, type NewSubmission } from "./submissions.js";
@@ -122,7 +124,7 @@ describe("missingFor", () => {
   function world() {
     const o = { db: t.db, clock: t.clock, emit: t.emit };
     const weeks = new WeekStore(o);
-    const pack = { weeks, submissions: subs, students: new StudentStore(t.db, t.clock), scores: new ScoreStore(o), claims: new ClaimStore(o), imports: new ImportStore(o) };
+    const pack = { weeks, submissions: subs, students: new StudentStore(t.db, t.clock), scores: new ScoreStore(o), claims: new ClaimStore(o), imports: new ImportStore(o), calendar: new SessionCalendar({ ...o, classes: new ClassStore({ ...o, directory: t.directory }) }) };
     const [an, hien] = pack.students.addMany(CLASS, [{ name: "Lê An", row: 1 }, { name: "Phạm Minh Hiền", row: 2 }]).map((s) => s.id) as [string, string];
     const add = (kind: "k12" | "workbook" | "notebook", day: number): string => weeks.addAssignment({ classId: CLASS, isoWeek: WEEK, kind, title: kind, dueAt: vnDate(2026, 12, day, 23, 59) });
     const work = { notebook: add("notebook", 22), k12: add("k12", 25), workbook: add("workbook", 26) };

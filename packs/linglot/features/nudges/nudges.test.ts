@@ -260,6 +260,18 @@ describe("nudges: the week", () => {
     expect(textsTo(t, PG.hien)).toHaveLength(2);
   }, 240_000);
 
+  it("asks for the notes of a lesson only once it is over: not half an hour before it begins", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 22, 19, 20), plan: [["notebook", 22], ["k12", 22]] });
+    const { db } = t.bot.services;
+    const classes = new ClassStore({ db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
+    classes.setSlots(CLASS, [{ weekday: 2, start: "20:00", durationMin: 105 }], "2026-12-21", "test");
+    new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} }).generate(CLASS, "2026-12-21", 7);
+    await until(t, 22, 21, 40);
+    expect(textsTo(t, PG.an)).toEqual(["An ơi, em còn thiếu TAK12. Em nộp vào nhóm này giúp thầy nhé."]);
+    await until(t, 23, 19, 40);
+    expect(textsTo(t, PG.an).slice(1)).toEqual(["An ơi, em còn thiếu vở ghi và TAK12. Em nộp vào nhóm này giúp thầy nhé."]);
+  });
+
   it("a class taught on Saturday evening hears of its Workbook once the lesson's report is in", async () => {
     const { t, got } = await start({ at: vnDate(2026, 12, 26, 21, 0), plan: [["workbook", 27]] });
     const db = t.bot.services.db;

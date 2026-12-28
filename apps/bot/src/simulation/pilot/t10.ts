@@ -21,7 +21,8 @@ const WEEK: { nameVi: string; day: Day; at: string; to: string[]; words: RegExp 
   { nameVi: "Thứ 2 9h: ảnh thống kê tuần gửi xem trước (nhóm giáo viên)", day: "Mon", at: "09:00", to: [TEACHERS], words: /^Bảng thống kê tuần/u },
   { nameVi: "Thứ 2 11h: đăng thống kê, lời khen (nhóm chính)", day: "Mon", at: "11:00", to: [MAIN], words: /^Thống kê bài tập lớp/u },
   { nameVi: "Thứ 2 11h: nhắn nhẹ nhàng em còn thiếu (nhóm riêng)", day: "Mon", at: "11:00", to: PRIVATE, words: /tuần vừa rồi/u },
-  ...(["Tue", "Wed", "Thu", "Fri"] as const).map((day) => ({ nameVi: `${VI[day]} 19h30: đòi bài trong ngày (nhóm riêng)`, day, at: "19:30", to: PRIVATE, words: /em còn thiếu/u })),
+  // On Tuesday only the notes are due, and those are of the lesson at 20:00: they are asked for on Wednesday.
+  ...(["Wed", "Thu", "Fri"] as const).map((day) => ({ nameVi: `${VI[day]} 19h30: đòi bài trong ngày (nhóm riêng)`, day, at: "19:30", to: PRIVATE, words: /em còn thiếu/u })),
   { nameVi: "Thứ 6 19h30: nhắc cô Hiền mở K12 và web LINGLOT (nhóm vận hành)", day: "Fri", at: "19:30", to: [CONTROL], words: /đến giờ lấy kết quả K12 và web LINGLOT/u },
   { nameVi: "Thứ 6 20h30: thống kê tạm thời (nhóm chính)", day: "Fri", at: "20:30", to: [MAIN], words: /tạm thời/u },
   { nameVi: "Thứ 7 8h: tin chung hoàn thành bài trong tuần (nhóm riêng)", day: "Sat", at: "08:00", to: PRIVATE, words: /hoàn thành toàn bộ bài tập trong tuần/u },

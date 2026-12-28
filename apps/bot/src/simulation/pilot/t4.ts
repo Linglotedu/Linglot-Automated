@@ -36,7 +36,7 @@ export const t4: PilotPart = {
       at: "Tue 20:00",
       async do(w) {
         const since = at(22, 19, 30);
-        w.check("19:30 thứ 3: nhắc vở ghi đúng bạn chưa nộp, bạn nộp rồi không bị nhắc", only(heard(w, CLAIMS, since), "vở ghi") && only(heard(w, SICK, since), "vở ghi") && heard(w, ONTIME, since).length === 0);
+        w.check("19:30 thứ 3: buổi 20h chưa học thì chưa đòi vở ghi của buổi ấy", [CLAIMS, SICK, ONTIME].every((s) => heard(w, s, since).length === 0));
         await w.t.bot.services.commands.run({ action: "family.notice", args: { kind: "absence", text: "Cháu bị sốt, tối nay cháu xin nghỉ ạ." }, requester: { kind: "person", zaloId: SICK.parentZaloId, threadId: SICK.threadId }, reason: "pilot" });
         const sick = new StudentStore(w.t.bot.services.db, w.t.clock).list(CLASS).find((s) => s.name === SICK.name)?.id ?? "";
         w.check("Bạn báo ốm: thôi nhắc bài đến khi thầy cô báo bạn đi học lại", new Families({ db: w.t.bot.services.db, clock: w.t.clock, directory: w.t.bot.services.directory }).pausedUntil(sick)?.getTime() === NO_END.getTime());

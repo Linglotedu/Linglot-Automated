@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isoWeekVn, vnDate, type Clock, type Db } from "@linglot/core";
 import type { LinglotServices } from "../services.js";
-import { addDays, vnDay } from "./calendar.js";
+import { addDays, atTime, vnDay } from "./calendar.js";
 import type { AssignmentKind, LinglotEmit } from "./events.js";
 import { onlyLacks } from "./scores.js";
 import { parseHm } from "./text.js";
@@ -389,11 +389,12 @@ export function sawWeek(p: Eyes, classId: string, week: string, studentId?: stri
   return since === undefined || vnDay(since) < addDays(mondayOfIsoWeek(week), KNOWN_WITHIN_DAYS);
 }
 
-type MissingStores = Pick<LinglotServices, "weeks" | "students" | "submissions" | "scores" | "claims" | "imports">;
+type MissingStores = Pick<LinglotServices, "weeks" | "students" | "submissions" | "scores" | "claims" | "imports" | "calendar">;
 
 /**
  * Per active student of the class, the week's work that nothing was received for by `at`: no submission that counts, no
- * score. Only work due up to the day of `at`, so Saturday's is not missing on a Friday; `upcoming` takes the whole week.
+ * score. Only work due up to the day of `at`, so Saturday's is not missing on a Friday, and a lesson's notes not before that lesson is
+ * over; `upcoming` takes the whole week.
  * Work that came after the week closed stays missing. Students with nothing missing and nothing claimed are left out, and so is what was
  * due before a student joined the class. For a week he did not see whole (`sawWeek`), "missing" is only what he has not received.
  *
@@ -413,6 +414,7 @@ export function missingFor(p: MissingStores, classId: string, week: string, at: 
     return i?.complete === true && i.at.getTime() <= t ? i.at : undefined;
   };
   const joined = new Map(p.students.joinedSince(classId, new Date(0)).map((s) => [s.id, vnDay(s.joinedAt)]));
+  const lessonToCome = p.calendar.list(classId, atTime(today, "00:00"), atTime(addDays(today, 1), "00:00"), { status: ["planned", "held"] }).some((s) => s.endAt.getTime() > t);
   const out: Missing[] = [];
   for (const st of p.students.list(classId)) {
     if (o.studentId !== undefined && st.id !== o.studentId) continue;
@@ -421,7 +423,7 @@ export function missingFor(p: MissingStores, classId: string, week: string, at: 
     for (const a of set) {
       const ext = p.submissions.extensionOf(st.id, a.id);
       const item: MissingItem = { assignment: a, dueAt: ext?.dueAt ?? a.dueAt, extended: ext !== undefined };
-      if (o.upcoming !== true && vnDay(item.dueAt) > today) continue;
+      if (o.upcoming !== true && (vnDay(item.dueAt) > today || (lessonToCome && a.kind === "notebook" && vnDay(a.dueAt) === today))) continue;
       if (vnDay(item.dueAt) < (joined.get(st.id) ?? "")) continue;
       const mine = all.filter((s) => s.studentId === st.id && s.assignmentId === a.id);
       if (mine.some((s) => !s.closed)) continue;
