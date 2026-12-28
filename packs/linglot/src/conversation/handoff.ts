@@ -499,14 +499,15 @@ function speakerOf(ctx: HandoffCtx, zaloId: string, classId: string): Bi {
 }
 
 /**
- * Sends a person's words to a family thread in Vinh's frame, the words unchanged (`relay` template). Held to the end of
- * quiet hours when it is night. Returns when it goes (undefined: at once), or `voiceless` when Vinh may not speak there.
+ * Sends a person's words to a family thread, unchanged. An answer goes in a frame that says whose words they are (`relay` template);
+ * `whole`: they saw this very message and agreed to it, so nothing is put around it. Held to the end of quiet hours when it is night.
+ * Returns when it goes (undefined: at once), or `voiceless` when Vinh may not speak there.
  */
-export function relay(ctx: HandoffCtx, o: { threadId: string; classId: string; by: string; text: string; key: string }): { ok: true; at?: Date } | { ok: false } {
+export function relay(ctx: HandoffCtx, o: { threadId: string; classId: string; by: string; text: string; key: string; whole?: true }): { ok: true; at?: Date } | { ok: false } {
   if (!voicedIn(ctx, o.threadId)) return { ok: false };
   const now = ctx.clock.now();
   const at = familySendAt(ctx, now);
-  const b = ctx.templates.both("relay", { from: speakerOf(ctx, o.by, o.classId), text: o.text });
+  const b = o.whole === true ? { vi: o.text, en: o.text } : ctx.templates.both("relay", { from: speakerOf(ctx, o.by, o.classId), text: o.text });
   // Into a class's main group only the management's own words go at once; a teacher's wait for their approval there.
   const main = ctx.directory.group(o.threadId)?.kind === "main" && isCentreManagement(ctx, o.by);
   ctx.send({ threadId: o.threadId, threadKind: "group", ...biText(b) }, { idempotencyKey: o.key, priority: 1, ...(at ? { notBefore: at } : {}), ...(main ? { cleared: `ask:${o.key}` as const } : {}) });

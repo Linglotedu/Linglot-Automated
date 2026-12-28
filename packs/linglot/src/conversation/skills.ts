@@ -18,7 +18,7 @@ export const SKILLS: SkillSet = {
       tools: ["submission.mark", "submission.extend", "homework.remindClass", "homework.remindStudent", "student.pause", "student.resume", "stats.status", "stats.seen", "stats.correct", "week.summary", "progress.overview"],
     },
     {
-      id: "marking", what: "chấm bài: xem lại bài đã chấm, nhận xét, giữ lại, bài thầy cô chấm tay",
+      id: "marking", what: "chấm bài: xem lại bài đã chấm, nhận xét, bỏ bài đã chấm (khỏi chuyển, bạn ấy không làm), bài thầy cô chấm tay",
       tools: ["grading.show", "grading.comment", "grading.hold", "grading.status", "grading.accuracy", "handmarked.who", "handmarked.set"],
     },
     { id: "books", what: "sách và đáp án: em có sách nào, sách mới gửi ai, xem, thêm, sửa đáp án", tools: ["key.show", "key.add", "key.fix", "key.none", "key.book", "book.list"] },

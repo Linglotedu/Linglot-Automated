@@ -12,6 +12,7 @@ export const LINGLOT_EVENTS = [
   "assignment.created",
   "lapse.observed",
   "submission.recorded",
+  "submission.moved",
   "work.given",
   "screenshot.received",
   "score.recorded",
@@ -61,6 +62,8 @@ export type LinglotEvents = {
   "lapse.observed": { personId: string; classId?: string; rule: string; subjectKey: string; coveredByBot: boolean; shadow: boolean };
   /** Homework from a student was recorded (not repeated for more pages of the same submission). `isoWeek` is the week it counts in. */
   "submission.recorded": { id: string; studentId: string; classId: string; isoWeek: string; assignmentId?: string; late: boolean; classifiedBy: "rule" | "ai" | "person" };
+  /** A recorded hand-in turned out to be for other homework, or for none. `isoWeeks`: the week it left and the one it came to. */
+  "submission.moved": { id: string; classId: string; isoWeeks: string[] };
   /**
    * A student's TAK12 or shadowing result screenshot was received (the submissions feature, after the burst of photos
    * ended): the score is read from `attachments` by scores-capture. `submissionId` is the submission it was recorded as.

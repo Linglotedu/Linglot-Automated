@@ -333,7 +333,7 @@ export async function postRound(ctx: Ctx, round: Round): Promise<{ ok: true } | 
   else keepCorrections(ctx, a, round.approvedBy);
   closeTasks(ctx, a.classId, a.isoWeek);
   const cls = ctx.pack.classes.get(a.classId);
-  if (cls) await writeTable(ctx, cls, a.isoWeek, a.table, true);
+  if (cls) await writeOrAgain(ctx, cls, a.isoWeek, a.table, true);
   return { ok: true };
 }
 
@@ -405,7 +405,7 @@ export async function onPostUnseen(ctx: Ctx, e: { outboxId: string; reason: stri
   if (round?.status !== "unseen") return;
   const a = round.args;
   const text = ctx.templates.both("by-hand", { ...addressOf(ctx, ctx.pack.people.askedOf(classId)), classId, ...spanOf(week), comment: commentOf(ctx, a) });
-  tell(ctx, week, { key: `${taskKey("post", classId, week)}:${round.round}`, classId, text, images: await imagesOf(ctx, a), task: { text: postItTask(classId, week) } });
+  tell(ctx, week, { key: `${taskKey("post", classId, week)}:${round.round}`, classId, text, images: await imagesOf(ctx, a), files: [await wordOf(ctx, classId, week, a.table)], task: { text: postItTask(classId, week) } });
 }
 
 // --- the tick -------------------------------------------------------------------------------------------------------------
@@ -643,9 +643,20 @@ function tellOperations(ctx: Ctx, week: string, late: Late[]): void {
 
 // --- the class's file ---------------------------------------------------------------------------------------------------------
 
-/** Something about this week changed: it is written into the class's file at the next tick. */
-export const writeSoon = (ctx: Ctx, classId: string, week: string): void =>
-  void ctx.db.prepare("INSERT INTO f_weekly_stats_dirty (class_id, iso_week, at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(classId, week, ctx.clock.now().toISOString());
+/** Google was busy, or the file is not shared with him yet: the week goes again so much later, for the next change may never come. */
+const WRITE_AGAIN_MS = 10 * 60_000;
+
+/** Something about this week changed: it is written into the class's file at the next tick, or `later`. */
+export const writeSoon = (ctx: Ctx, classId: string, week: string, later = 0): void =>
+  void ctx.db
+    .prepare("INSERT INTO f_weekly_stats_dirty (class_id, iso_week, at) VALUES (?, ?, ?) ON CONFLICT (class_id, iso_week) DO UPDATE SET at = MIN(at, excluded.at)")
+    .run(classId, week, new Date(ctx.clock.now().getTime() + later).toISOString());
+/** Writes the week's table into the class's file; what Google did not take goes again by itself. */
+async function writeOrAgain(ctx: Ctx, cls: ClassRecord, week: string, table: StatsTable, final: boolean): Promise<StatsWritten | undefined> {
+  const written = await writeTable(ctx, cls, week, table, final);
+  if (written === undefined || written.state === "queued") writeSoon(ctx, cls.id, week, WRITE_AGAIN_MS);
+  return written;
+}
 
 /** He writes this class's statistics into its file: it has one, and he takes in the class's homework. */
 const keepsFile = (ctx: Ctx, cls: ClassRecord): boolean => (cls.sheetId ?? "") !== "" && !["off", "shadow"].includes(ctx.pack.sheets.mode(FEATURE_ID, cls.id));
@@ -675,15 +686,21 @@ export async function writeWeek(ctx: Ctx, cls: ClassRecord, week: string): Promi
   const first = ctx.pack.submissions.firstOf(cls.id);
   const sawAll = first !== undefined && first.getTime() < atTime(addDays(mondayOfIsoWeek(week), 1), "00:00").getTime();
   const table = await loadTable(ctx, cls.id, week, { final: closed, kinds: set.kinds, staffOnly: true });
-  return table ? { table, written: await writeTable(ctx, cls, week, table, closed && sawAll) } : {};
+  return table ? { table, written: await writeOrAgain(ctx, cls, week, table, closed && sawAll) } : {};
 }
 
 /** What came in since: each class's week is written into its file again, a few classes a minute. */
 async function writeFiles(ctx: Ctx): Promise<void> {
-  const rows = ctx.db.prepare("SELECT class_id, iso_week FROM f_weekly_stats_dirty ORDER BY iso_week, at LIMIT 4").all() as { class_id: string; iso_week: string }[];
   const now = ctx.clock.now();
+  const rows = ctx.db.prepare("SELECT class_id, iso_week FROM f_weekly_stats_dirty WHERE at <= ? ORDER BY iso_week, at LIMIT 4").all(now.toISOString()) as { class_id: string; iso_week: string }[];
   for (const r of rows) {
+    // The weeks go in by their order: an older one is never put behind a newer, so the newer waits for it.
+    const older = ctx.db.prepare("SELECT 1 FROM f_weekly_stats_dirty WHERE class_id = ? AND iso_week < ? LIMIT 1").get(r.class_id, r.iso_week);
     ctx.db.prepare("DELETE FROM f_weekly_stats_dirty WHERE class_id = ? AND iso_week = ?").run(r.class_id, r.iso_week);
+    if (older !== undefined) {
+      writeSoon(ctx, r.class_id, r.iso_week, WRITE_AGAIN_MS);
+      continue;
+    }
     const cls = ctx.pack.classes.get(r.class_id);
     if (cls?.status !== "active" || !keepsFile(ctx, cls) || r.iso_week < statsWeekAt(now)) continue;
     await writeWeek(ctx, cls, r.iso_week);

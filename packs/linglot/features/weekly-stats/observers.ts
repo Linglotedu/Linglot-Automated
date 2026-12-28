@@ -241,6 +241,9 @@ export const weeklyStatsObservers: Observer[] = [
   observer("stats-handed-in", "submission.recorded", (ctx, e: LinglotEvents["submission.recorded"]) => {
     if (modeOf(ctx) !== "off") writeSoon(ctx, e.classId, e.isoWeek);
   }),
+  observer("stats-moved", "submission.moved", (ctx, e: LinglotEvents["submission.moved"]) => {
+    if (modeOf(ctx) !== "off") for (const week of e.isoWeeks) writeSoon(ctx, e.classId, week);
+  }),
   observer("stats-edit", "message.received", onEditMessage, (e) => e.kind === "message" && typeof e.text === "string"),
   observer("stats-by-person", "message.received", onGroupPost, (e) => e.kind === "message" && e.threadKind === "group"),
 ];

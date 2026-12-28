@@ -4,6 +4,7 @@ import { vnDate } from "@linglot/core";
 import type { AiInput } from "@linglot/core";
 import { calls, hears, resultsOf } from "@linglot/testkit/test-bot";
 
+import { missingFor } from "../../src/domain/submissions.js";
 import { AN, addKey, CLASS, GV, idle, isRead, KEY_24, lastPicture, markingBot, MINH, photo, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
 import { sweepPages } from "./engine.js";
 
@@ -739,6 +740,18 @@ describe("a teacher corrects", () => {
     await t.say(TEACHERS, GV, "Bài Minh để chị chấm tay", { mentions: ["fake-account"] });
     await until(w, 22, 14, 0);
     expect(latest(w, w.minh)?.state).toBe("held");
+    expect(textsTo(t, TEACHERS).filter((x) => x.includes("chưa thấy chuyển"))).toEqual([]);
+  }, 60_000);
+
+  it("drops what the teacher says is none of this homework: no mark, no reminder, still to be handed in", async () => {
+    w = await start();
+    const { t, ctx } = w;
+    expect(scores(w)).toHaveLength(1);
+    const out = await t.bot.services.commands.run({ action: "grading.hold", args: { student: "Minh", why: "not-this-work" }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" });
+    expect(out.messageVi).toBe("Dạ, bài này {{me}} không tính là Workbook tuần này của Đỗ Đức Minh nữa, cũng không nhắc chuyển ạ. Trong thống kê {{me}} ghi là chưa nộp.");
+    await until(w, 22, 14, 0);
+    expect([latest(w, w.minh)?.state, scores(w)]).toEqual(["held", []]);
+    expect(missingFor(ctx.pack, CLASS, WEEK, t.clock.now(), { upcoming: true }).find((m) => m.studentId === w?.minh)?.items.map((i) => i.assignment.kind)).toEqual(["workbook"]);
     expect(textsTo(t, TEACHERS).filter((x) => x.includes("chưa thấy chuyển"))).toEqual([]);
   }, 60_000);
 });

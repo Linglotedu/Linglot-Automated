@@ -194,13 +194,44 @@ describe("weekly-stats: a complete table", () => {
     expect([sent(t, MG).length, sent(t, PG_HA).length, posted.length]).toEqual([0, 0, 0]);
   }, 240_000);
 
+  it("Google busy when the week is to be written, then the file not shared with him yet: it goes in by itself once it can, before the new week", async () => {
+    const { t, fake, an } = await start();
+    const { weeks, submissions } = (t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx).pack;
+    fake.failing = new Error("Google is busy");
+    await until(t, 28, 9, 4);
+    fake.failing = undefined;
+    fake.readOnly = true;
+    await until(t, 28, 9, 14);
+    fake.readOnly = false;
+    const assignmentId = weeks.addAssignment({ classId: CLASS, isoWeek: "2026-W53", kind: "notebook", title: "Vở ghi", dueAt: vnDate(2026, 12, 28, 23, 59) });
+    submissions.record({ studentId: an, classId: CLASS, isoWeek: "2026-W53", assignmentId, mediaIds: ["m"], receivedAt: vnDate(2026, 12, 28, 9, 14), sourceMsgId: "new", classifiedBy: "ai", confidence: 1 });
+    await until(t, 28, 9, 17);
+    expect(fake.sheets[SHEET]?.[OWN]?.flat() ?? []).not.toContain("Lê An");
+    await until(t, 28, 9, 40);
+    const rows = fake.sheets[SHEET]?.[OWN] ?? [];
+    expect(rows.filter((r) => r[0] === "Họ và tên").map((r) => r[1])).toEqual(["Tuần 16 (21/12 - 27/12)", "Tuần 17 (28/12 - 3/1)"]);
+    expect(rows.filter((r) => r[0] === "Lê An")).toEqual([["Lê An", "9.5", "Rất tốt", "Đã nộp"], ["Lê An", "", "", "Đã nộp"]]);
+  }, 240_000);
+
+  it("a hand-in that turns out to be none of the homework leaves the file too", async () => {
+    const { t, fake, an } = await start();
+    const row = (): string[] | undefined => fake.sheets[SHEET]?.[OWN]?.[2];
+    await until(t, 28, 9, 4);
+    expect(row()).toEqual(["Lê An", "9.5", "Rất tốt", "Đã nộp"]);
+    const { submissions } = (t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx).pack;
+    const notes = submissions.forWeek(CLASS, WEEK).find((s) => s.studentId === an);
+    submissions.reclassify(notes?.id ?? "", { isoWeek: WEEK, classifiedBy: "person", confidence: 1 });
+    await until(t, 28, 9, 8);
+    expect(row()).toEqual(["Lê An", "9.5", "Rất tốt", ""]);
+  }, 240_000);
+
   it("a main group where Zalo shows his table to nobody: its teachers get it to post, and what follows a table follows theirs", async () => {
     const { t, posted } = await start();
     t.channel.hides.add(MG);
     for (const m of [2, 4, 6]) await until(t, 28, 11, m);
     expect([sent(t, MG).length, sent(t, PG_HA).length, posted.length]).toEqual([0, 0, 0]);
     const asked = sent(t, TEACHERS).at(-1);
-    expect(asked?.images).toHaveLength(1);
+    expect([asked?.images?.length, asked?.files?.map((f) => basename(f))]).toEqual([1, ["Thong-ke-bai-tap-B2.2-tuan-21-12-den-27-12.docx"]]);
     expect(asked?.text).toMatch(/Zalo không hiện lên nhóm chính.*kèm lời này ạ:\n\nThống kê bài tập lớp B2\.2/su);
     expect(texts(t, CONTROL).filter((x) => /B2\.2: .* nhờ thầy cô đăng rồi$/su.test(x))).toHaveLength(1);
     // A correction makes a new version, and that one is tried again.

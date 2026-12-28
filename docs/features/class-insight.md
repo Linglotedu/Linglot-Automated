@@ -26,7 +26,8 @@ nay và hôm qua của từng bạn, kèm giờ, và tin Vinh gửi các nhà h�
 - `staff.remind` nhắc thống kê chờ duyệt và tin phụ huynh chờ trả lời (không gồm kế hoạch tuần); đọc lại câu sẽ gửi, chờ đồng ý. Cùng
   một việc chỉ nhắc một lần một ngày.
 - `sheet.edit` (sửa ô trong file lớp): chỉ ban quản lý; không ghi đè công thức, trả lại được.
-- `zalo.unsend` chỉ thu hồi tin của chính Vinh, trong hạn của Zalo; giáo viên, trợ giảng chỉ ở nhóm lớp mình. Thu hồi câu Vinh báo
+- `zalo.unsend` chỉ thu hồi tin của chính Vinh, trong hạn của Zalo; giáo viên, trợ giảng chỉ ở nhóm lớp mình. Một lần
+  gửi gồm lời, ảnh, file thì thu hồi hết; phần Zalo không cho thu hồi thì Vinh nói rõ. Thu hồi câu Vinh báo
   “đã gửi vào nhóm …” là thu hồi cả bài đã gửi vào nhóm đó.
 
 ## Cài đặt

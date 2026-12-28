@@ -423,6 +423,27 @@ it("takes back one sending in a group, its words and pictures; with several that
   expect(channel.unsent.map((x) => x.msgId)).toContain("cu");
 });
 
+it("takes a sending back whole, words and pictures, though Zalo's history shows none of it; what Zalo refuses he names", async () => {
+  const t = await emptyCentre();
+  const { channel, clock } = t;
+  const { directory, outbox } = t.bot.services;
+  channel.groups = [{ id: "g-an", name: "IE8 An", memberCount: 3, memberIds: [] }];
+  await clock.advance(10 * 60_000);
+  directory.upsertGroup({ zaloId: "g-an", name: "IE8 An", memberCount: 3 });
+  outbox.enqueue({ threadId: "g-an", threadKind: "group", text: "Bài của em đây nhé", images: ["1.png", "2.png"] }, { priority: 1, idempotencyKey: "bai", feature: "core-admin", correlationId: "t" });
+  await clock.advance(5 * 60_000);
+  await t.flush();
+  const unsend = channel.unsend.bind(channel);
+  channel.unsend = (ref) => (ref.msgId.endsWith("-p2") ? Promise.reject(new Error("no number")) : unsend(ref));
+  const words = expect.stringMatching(/^IE8 An \[[^\]]+\]: Bài của em đây nhé \[1 ảnh hay file\]$/u) as string;
+  expect(dataOf(await run(t, "zalo.unsend", { group: "IE8 An" }))).toMatchObject({ ok: false, takenBack: [words], stillThere: [expect.stringMatching(/\]: \[1 ảnh hay file\]$/u)] });
+  const [said] = dataOf(await run(t, "zalo.sent", {})).messages as string[];
+  expect(said).toMatch(/\(đã thu hồi lúc [^,]+, còn 1 ảnh hay file chưa thu hồi\)$/u);
+  channel.unsend = unsend;
+  expect(dataOf(await run(t, "zalo.unsend", { ids: [Number(/^id (\d+)/u.exec(said ?? "")?.[1])] }))).toMatchObject({ ok: true, takenBack: [expect.stringMatching(/\]: \[1 ảnh hay file\]$/u)] });
+  expect(channel.unsent).toHaveLength(3);
+});
+
 it("takes back messages picked by their id in several groups; asked again, says it is done and leaves the others alone", async () => {
   const t = await emptyCentre();
   const { channel, clock } = t;

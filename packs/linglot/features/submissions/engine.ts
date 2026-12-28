@@ -720,7 +720,7 @@ export async function tick(ctx: Ctx): Promise<void> {
  * Homework taken out of the plan leaves its work without a place. Set again later, it is new homework, and what he had seen to be of that kind
  * goes to it; homework that stood beside it all along gets none of it, and with two of the kind in the week nobody can say which. Nor does
  * homework of a lesson that began after the work was sent. What was filed late although it came from the next week's lesson (its plan was
- * written after it) goes there too.
+ * written after it) goes there too. Work a person said is none of this homework stays out of it.
  */
 function placeAgain(ctx: Ctx): void {
   const found = ctx.db
@@ -728,7 +728,7 @@ function placeAgain(ctx: Ctx): void {
       `SELECT s.id, s.class_id AS classId, s.received_at AS receivedAt, s.iso_week AS isoWeek, s.classified_by AS classifiedBy, s.confidence, MIN(a.id) AS assignmentId FROM p_linglot_submissions s
        JOIN f_submissions_bursts b ON b.submission_id = s.id AND b.state = 'done' AND b.outcome IN ('ai', 'rule')
        JOIN p_linglot_assignments a ON a.class_id = s.class_id AND a.iso_week = s.iso_week AND a.kind = b.kind
-       WHERE s.assignment_id IS NULL GROUP BY s.id HAVING COUNT(*) = 1 AND MIN(a.created_at) > s.received_at`,
+       WHERE s.assignment_id IS NULL AND s.classified_by <> 'person' GROUP BY s.id HAVING COUNT(*) = 1 AND MIN(a.created_at) > s.received_at`,
     )
     .all() as { id: string; classId: string; receivedAt: string; isoWeek: string; classifiedBy: "rule" | "ai"; confidence: number; assignmentId: string }[];
   for (const { id, classId, receivedAt, ...place } of found) {

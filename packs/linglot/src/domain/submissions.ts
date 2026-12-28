@@ -194,7 +194,7 @@ export class SubmissionStore {
   /**
    * Sets which assignment a recorded submission is for, once it is known better (the vision tier read the pages). The
    * late flag is worked out again from the time it was received, as `record` does; work a GV or TA counted on time stays
-   * on time. Emits nothing (`submission.recorded` was emitted when it arrived).
+   * on time. Emits `submission.moved` when it is for other homework now.
    */
   reclassify(id: string, c: { assignmentId?: string; isoWeek: string; classifiedBy: ClassifiedBy; confidence: number }): Submission {
     const s = this.get(id);
@@ -203,6 +203,7 @@ export class SubmissionStore {
     this.db
       .prepare("UPDATE p_linglot_submissions SET assignment_id = ?, for_week = ?, iso_week = ?, late = ?, classified_by = ?, confidence = ? WHERE id = ?")
       .run(c.assignmentId ?? null, c.isoWeek, c.isoWeek, late && s.onTimeBy === undefined ? 1 : 0, c.classifiedBy, c.confidence, id);
+    if (c.assignmentId !== s.assignmentId || c.isoWeek !== s.isoWeek) this.emit("submission.moved", { id, classId: s.classId, isoWeeks: [...new Set([s.isoWeek, c.isoWeek])] });
     return this.get(id) as Submission;
   }
 

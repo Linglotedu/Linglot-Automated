@@ -82,7 +82,7 @@ function keepHandedIn(ctx: Ctx, classId: string, week: string, file: FileWeek): 
   }
 }
 
-/** Writes the week's table into Vinh's own tab of the class's file. Never throws: the file is a copy, and the next change writes it again. Undefined when Google could not be reached. */
+/** Writes the week's table into Vinh's own tab of the class's file. Never throws: the file is a copy. Undefined when Google could not be reached, "queued" when it refused: the caller has it written later. */
 export async function writeTable(ctx: Ctx, cls: ClassRecord, week: string, table: StatsTable, final: boolean): Promise<StatsWritten | undefined> {
   if ((cls.sheetId ?? "") === "") return { state: "skipped", unclear: [] };
   try {

@@ -1,5 +1,5 @@
 import { a1Of, lastUsedRow, parseA1, type JoinedCells, type SheetCell, type SheetLook, type SheetsPort, type SheetStep } from "../../src/sheets/client.js";
-import { SheetError } from "../../src/sheets/errors.js";
+import { refusedWith, SheetError } from "../../src/sheets/errors.js";
 
 /** One cell the fake was asked to change. `format` is set for numbers, as the real client formats them. */
 export type FakeWrite = { op: "write" | "append"; sheetId: string; tab: string; a1: string; value: string | number; format?: string };
@@ -21,6 +21,8 @@ export class FakeSheets implements SheetsPort {
   /** The cells joined over several rows, by tab title. */
   readonly joins: Record<string, JoinedCells[]> = {};
   failing: Error | undefined;
+  /** Not shared with him as Editor: he reads, and every change is refused. */
+  readOnly = false;
 
   constructor(sheets: Record<string, Tabs> = {}) {
     this.sheets = sheets;
@@ -31,8 +33,9 @@ export class FakeSheets implements SheetsPort {
     return structuredClone(this.sheets[sheetId] ?? {});
   }
 
-  private check(): void {
+  private check(change = false): void {
     if (this.failing) throw this.failing;
+    if (change && this.readOnly) throw refusedWith(403, "The caller does not have permission");
   }
 
   private tab(sheetId: string, tab: string): string[][] {
@@ -75,14 +78,14 @@ export class FakeSheets implements SheetsPort {
   }
 
   addTab(sheetId: string, title: string): Promise<void> {
-    this.check();
+    this.check(true);
     (this.sheets[sheetId] ??= {})[title] = [];
     return Promise.resolve();
   }
 
   write(sheetId: string, tab: string, cells: SheetCell[], looks: SheetLook[] = []): Promise<void> {
     this.calls.push({ op: "write", sheetId, tab });
-    this.check();
+    this.check(true);
     const rows = this.tab(sheetId, tab);
     this.looks.push(...[...looks, ...cells.flatMap((c) => (c.like === undefined ? [] : [{ from: c.like, to: c.a1 }]))].map((l) => ({ ...l, tab })));
     for (const c of cells) {
@@ -98,7 +101,7 @@ export class FakeSheets implements SheetsPort {
 
   arrange(sheetId: string, tab: string, steps: SheetStep[]): Promise<void> {
     this.calls.push({ op: "write", sheetId, tab });
-    this.check();
+    this.check(true);
     const rows = this.tab(sheetId, tab);
     for (const s of steps) {
       while (s.op !== "set" && rows.length < s.row - 1) rows.push([]);
@@ -116,7 +119,7 @@ export class FakeSheets implements SheetsPort {
 
   append(sheetId: string, tab: string, rows: (string | number)[][]): Promise<{ firstRow: number }> {
     this.calls.push({ op: "append", sheetId, tab });
-    this.check();
+    this.check(true);
     const t = this.tab(sheetId, tab);
     const firstRow = lastUsedRow(t) + 1;
     t.length = firstRow - 1;

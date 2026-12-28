@@ -15,7 +15,8 @@ Quy định: BS-1 (Workbook); BS-2; BS-7; Điều 11.3, 14.3.
 Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng được):
 
 - "Minh trang 24 bài 2 câu 3, 5 đúng; An 8,5" (items right, a score), nói kiểu nào cũng được.
-- "bài Minh để chị chấm tay", "B2.2 chấm xong chưa?" (grading status).
+- "bài Minh để chị chấm tay" (mark by hand); "Minh không làm bài đâu, bài cũ đấy" (not this homework): Vinh bỏ bài đã chấm, không nhắc chuyển; bài cũ thì không tính điểm, không tính là đã nộp.
+- "B2.2 chấm xong chưa?" (grading status).
 - "chấm bài này" kèm ảnh, rồi "gửi vào nhóm phụ huynh bạn Minh".
 
 ## Lưu ý

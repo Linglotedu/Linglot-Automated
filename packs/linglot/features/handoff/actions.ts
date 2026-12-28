@@ -334,7 +334,7 @@ function familyRelay(actx: ActionCtx, a: RelayArgs): ActionResult {
     );
   }
   const where = whereOf(ctx, family.threadId, a.classId, student.id);
-  const sent = relay(ctx, { threadId: family.threadId, classId: a.classId, by: r.zaloId, text: a.text, key: `${FEATURE_ID}:relay:${a.classId}:${isoWeekVn(ctx.clock.now())}:${student.id}:${a.nonce}` });
+  const sent = relay(ctx, { threadId: family.threadId, classId: a.classId, by: r.zaloId, text: a.text, whole: true, key: `${FEATURE_ID}:relay:${a.classId}:${isoWeekVn(ctx.clock.now())}:${student.id}:${a.nonce}` });
   if (!sent.ok) return notDone(ctx.templates.both("relay-voiceless", { where }), { why: "chưa được nhắn vào nhóm của gia đình này", need: "ban quản lý cho phép nhắn nhóm này", facts: { student: student.name } });
   return relayedReply(ctx, { where, at: sent.at });
 }
@@ -345,8 +345,8 @@ const familyRelayAction = staffTool(defineAction({
   reach: "class",
   permission: ["role:bql", "role:admin", "role:gv(own-class)", "role:ta(own-class)"],
   description: {
-    vi: "Nhắn lời của thầy cô (nguyên văn) vào nhóm riêng đã được xác nhận của gia đình một học viên; Vinh chỉ thêm câu mở đầu. classId: mã lớp như B2.2; student: tên học viên, nguyên văn; text: lời nhắn, nguyên văn.",
-    en: "Send a teacher's words (word for word) to the confirmed private group of one student's family; Vinh only adds the opening. classId: a class code such as B2.2; student: the student's name, word for word; text: the message, word for word.",
+    vi: "Nhắn vào nhóm riêng của một học viên điều thầy cô bảo nhắn. text: tin sẽ hiện trong nhóm, y như vậy: viết trọn câu cho người trong nhóm đọc, ở đó {{me}} là thầy, học viên là em; đúng ý thầy cô, không thêm ý; thầy cô dặn nguyên văn thì giữ nguyên văn. classId: mã lớp như B2.2; student: tên học viên, nguyên văn.",
+    en: "Send what a teacher asks for to one student's private group. text: the message exactly as it will stand there, in full sentences for those who read it (there I am the teacher and the student is em): what the teacher means and nothing more; when they want their own words, those. classId: a class code such as B2.2; student: the student's name, word for word.",
   },
   examples: [
     { vi: "nhắn gia đình Minh lớp B2.2: tuần này con làm bài tốt lắm", en: "tell the family of Minh in B2.2: great work this week" },

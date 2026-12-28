@@ -740,14 +740,13 @@ describe("the parent-response watch (§4.7)", () => {
 });
 
 describe("family.relay", () => {
-  it("sends the GV's words unchanged to the family's confirmed group, and finds nobody it cannot name", async () => {
+  it("sends the message the GV agreed to, and nothing around it, to the family's confirmed group; finds nobody it cannot name", async () => {
     const { t } = await start();
     const words = "Tuần này Hiền làm bài rất tốt, chị khen con giúp cô nhé!";
     const out = await run(t, "family.relay", GV, "g-sg", { classId: CLASS, student: "Phạm Minh Hiền", text: words });
     expect(out.status).toBe("done");
     await t.flush();
-    expect(textsTo(t, PG)).toHaveLength(1);
-    expect(textsTo(t, PG)[0]).toContain(`“${words}”`);
+    expect(textsTo(t, PG)).toEqual([words]);
     const unknown = await run(t, "family.relay", GV, "g-sg", { classId: CLASS, student: "Trần Bảo", text: "Chào chị" });
     expect(unknown.messageVi).toContain("chưa có bạn nào tên “Trần Bảo”");
     expect(unknown.result?.data).toMatchObject({ ok: false, noted: true });

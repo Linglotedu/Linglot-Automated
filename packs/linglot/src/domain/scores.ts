@@ -150,6 +150,14 @@ export class ScoreStore {
     return [...new Set(gone.map((g) => g.student_id))];
   }
 
+  /** Takes back the mark he gave a piece of work that was not this homework. A person's mark stays. */
+  dropOwn(w: Pick<Score, "classId" | "isoWeek" | "studentId" | "kind" | "assignmentId">): void {
+    const gone = this.db
+      .prepare("DELETE FROM p_linglot_scores WHERE class_id = ? AND iso_week = ? AND student_id = ? AND kind = ? AND assignment_id = ? AND source = 'bot'")
+      .run(w.classId, w.isoWeek, w.studentId, w.kind, w.assignmentId ?? "");
+    if (gone.changes > 0) this.emit("score.recorded", { classId: w.classId, isoWeek: w.isoWeek, studentId: w.studentId, kind: w.kind, source: "bot" });
+  }
+
   /** The scores of a class's week, by student then kind. One of homework that is no longer on the plan counts only while there is none of homework of that kind that is. */
   forWeek(classId: string, isoWeek: string): Score[] {
     const rows = this.db

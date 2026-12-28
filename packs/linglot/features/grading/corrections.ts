@@ -3,13 +3,13 @@ import { msgOf } from "../../src/common.js";
 import { levelOf } from "../../src/domain/classes.js";
 import type { GradedPage, Grading, ItemCorrection } from "../../src/domain/gradings.js";
 import { formatScore, normalizeLabel, scoreOf } from "../../src/domain/scoring.js";
-import type { Submission } from "../../src/domain/submissions.js";
+import { missingFor, sawWeek, type Submission } from "../../src/domain/submissions.js";
 import { resolveName } from "../../src/matching.js";
 import { AFTER_MARKED, FEATURE_ID, marksOf, openAgain, photosGone, reopen, stillMarking, type Ctx } from "./engine.js";
 import { markedData, noteSent, sendMarked, takeBackUndelivered, toTeachers } from "./flow.js";
 import { learnFrom, solvedKeysOf } from "./solve.js";
 import { markingNow, unmarkedHomework, want } from "./unmarked.js";
-import { exerciseName, itemsAt, itemsLine, labelOf, nameOf, type Located } from "./work.js";
+import { exerciseName, itemsAt, itemsLine, kindName, labelOf, nameOf, weekWords, workOf, type Located } from "./work.js";
 
 /**
  * What a teacher changes on marked work: an item right, wrong or not counted, a score of their own, the comment; holding work to
@@ -429,7 +429,26 @@ function findOne(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", o: { 
   return g ? { ok: true, g, name: r.student.name } : { ok: false, why: unclear({ vi: `${r.student.name} chưa có bài nào {{me}} chấm gần đây ạ.`, en: `${r.student.name} has no work I marked lately.` }, "bạn này chưa có bài nào em chấm gần đây", "bài nào") };
 }
 
-export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", a: { student?: string; classId?: string | undefined; comment?: string; nonce: string }, mode: Mode): Promise<Said | undefined> {
+/** Why a teacher takes a marked piece from him: they mark it themselves, or it is no work of that homework (never done; the photos are of older work). */
+export type HoldWhy = "by-hand" | "not-this-work";
+
+/** It counts for nothing, nobody is asked to pass it on, and the homework is still to be handed in. */
+function notThisWork(ctx: Ctx, g: Grading, name: string, mode: Mode): Said {
+  const w = workOf(ctx, g);
+  const [kind, week] = [kindName(w.kind), weekWords(ctx, w.week)];
+  const b: Bi = { vi: `Dạ, bài này {{me}} không tính là ${kind.vi} ${week.vi} của ${name} nữa, cũng không nhắc chuyển ạ.`, en: `I no longer count this as ${name}'s ${kind.en} ${week.en}, and ask nobody to pass it on.` };
+  if (mode === "shadow") return trial(b);
+  if (g.state !== "returned") ctx.pack.gradings.hold(g.id);
+  const sub = ctx.pack.submissions.get(g.submissionId);
+  if (sub?.assignmentId !== undefined) ctx.pack.submissions.reclassify(sub.id, { isoWeek: sub.isoWeek, classifiedBy: "person", confidence: 1 });
+  ctx.pack.scores.dropOwn({ classId: g.classId, isoWeek: w.week, studentId: g.studentId, kind: w.kind, ...(w.assignmentId === undefined ? {} : { assignmentId: w.assignmentId }) });
+  // Of a week he saw only a part of the table says nothing: the work may have been handed in before he came.
+  const missing = sawWeek(ctx.pack, g.classId, w.week, g.studentId) &&
+    missingFor(ctx.pack, g.classId, w.week, ctx.clock.now(), { upcoming: true, studentId: g.studentId }).some((m) => m.items.some((i) => i.assignment.id === w.assignmentId));
+  return missing ? { vi: `${b.vi} Trong thống kê {{me}} ghi là chưa nộp.`, en: `${b.en} In the statistics it is not handed in.` } : b;
+}
+
+export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", a: { student?: string; classId?: string | undefined; comment?: string; why?: HoldWhy; nonce: string }, mode: Mode): Promise<Said | undefined> {
   if (quietPlace(ctx, who)) return undefined;
   takeBackUndelivered(ctx);
   const found = findOne(ctx, who, kind, a);
@@ -450,6 +469,7 @@ export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | 
     if (g.state === "draft") return { vi: `Dạ {{me}} đổi ${changed.vi} rồi ạ.`, en: `Changed ${changed.en}.` };
     return answer(ctx, who, [g.classId], changed, await sendAgain(ctx, g.id, { vi: "đổi nhận xét theo lời thầy cô", en: "the comment is changed as you said" }, [], a.nonce));
   }
+  if (kind === "hold" && a.why === "not-this-work") return notThisWork(ctx, g, name, mode);
   if (kind === "hold" && g.state === "returned") return unclear({ vi: `Bài của ${name} đã chuyển cho bạn ấy rồi ạ. Câu nào cần sửa ạ?`, en: `${name}'s work was already passed on. Which item needs changing?` }, "bài đã chuyển cho học viên", "câu nào đúng, câu nào sai");
   if (kind === "hold") {
     const b: Bi = { vi: `Dạ, bài của ${name} {{me}} để thầy cô chấm ạ. Chấm xong {{you}} cho {{me}} điểm để {{me}} ghi nhé.`, en: `${name}'s work is yours to mark. Tell me the score when it is done.` };

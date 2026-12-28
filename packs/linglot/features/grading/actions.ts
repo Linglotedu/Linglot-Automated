@@ -8,7 +8,7 @@ import { LEVELS, levelOf } from "../../src/domain/classes.js";
 import type { Grading } from "../../src/domain/gradings.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
 import { studentAmong } from "../../src/student-person.js";
-import { boundGrading, classesFor, correctRequest, maySee, oneRequest, quietPlace, type Said, type Who } from "./corrections.js";
+import { boundGrading, classesFor, correctRequest, maySee, oneRequest, quietPlace, type Said, type Who, type HoldWhy } from "./corrections.js";
 import { drawGrading, FEATURE_ID, photosGone, waitingOf, VIEWERS, type Ctx } from "./engine.js";
 import { mineAnswer } from "./family.js";
 import { markedData, rememberPages, sendMarked } from "./flow.js";
@@ -94,6 +94,7 @@ const commentAction = staffTool(defineAction({
 
 const studentArgs = z.object({ classId: zSaidClass.optional(), student: z.string().max(100).default(""), nonce });
 type StudentArgs = z.infer<typeof studentArgs>;
+const holdArgs = studentArgs.extend({ why: z.enum(["by-hand", "not-this-work"]).default("by-hand") });
 
 function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "regrade", description: Bi, examples: Bi[]): AnyActionDef {
   return staffTool(defineAction({
@@ -103,7 +104,7 @@ function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "r
     examples,
     reach: "thread",
     quietInThread: true,
-    args: studentArgs,
+    args: kind === "hold" ? holdArgs : studentArgs,
     permission: [...REVIEWERS],
     scope: (a) => a.classId,
     noConfirm: true,
@@ -111,7 +112,7 @@ function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "r
     // A new score comes of it: “chấm lại xong chưa em” is no order.
     ...(kind === "regrade" ? { onlyWhenTold: true } : {}),
     idempotencyKey: (a) => a.nonce,
-    async run(actx, a: StudentArgs): Promise<ActionResult> {
+    async run(actx, a: StudentArgs & { why?: HoldWhy }): Promise<ActionResult> {
       const said = await oneRequest(needCtx(actx), whoOf(actx.requester), kind, a, actx.mode);
       if (said?.again === undefined) return quiet(said);
       return { ...quiet(said), anew: said.again, data: BEGUN };
@@ -123,10 +124,10 @@ const holdAction = studentAction(
   "grading.hold",
   "hold",
   {
-    vi: "Giáo viên tự chấm tay bài của một bạn: {{me}} bỏ bài {{me}} chấm; điểm giáo viên nhập sau. student: tên học viên, nguyên văn; classId (không bắt buộc).",
-    en: "The teacher marks a student's work by hand: I drop my marking and they enter the score later. student: the student's name, word for word; classId (optional).",
+    vi: "Giáo viên bảo bỏ bài {{me}} đã chấm của một bạn, khỏi chuyển: {{me}} không nhắc bài đó nữa. why: by-hand = giáo viên tự chấm tay, điểm nhập sau; not-this-work = bạn ấy không làm bài này, hay ảnh đó là bài cũ, bài khác: {{me}} không tính điểm, không tính là đã nộp. Nhiều bạn thì gọi mỗi bạn một lần. student: tên học viên, nguyên văn; classId (không bắt buộc).",
+    en: "The teacher takes a piece I marked from me, nobody passes it on, and I ask about it no more. why: by-hand = they mark it themselves and enter the score later; not-this-work = the student did not do this homework, or the photos are of older or other work: it gets no mark and does not count as handed in. Several students: one call each. student: the student's name, word for word; classId (optional).",
   },
-  [{ vi: "Bài Minh để chị chấm tay", en: "I will grade Minh's work by hand" }, { vi: "bài của An cô tự chấm nhé", en: "leave An's work to me" }],
+  [{ vi: "Bài Minh để chị chấm tay", en: "I will grade Minh's work by hand" }, { vi: "Minh không làm bài đâu, bài cũ đấy", en: "Minh did not do it, that is old work" }],
 );
 
 const regradeAction = studentAction(
