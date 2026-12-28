@@ -18,8 +18,9 @@ const sheet = (...answers: string[]): ExtractedAnswer[] =>
     const [, exercise = "", item = "", answer = ""] = /^(.+)\/(.+?)=(.*)$/u.exec(s) ?? [];
     return { exercise, item, answer, confidence: 0.95 };
   });
-const shown = (sheets: ExtractedAnswer[][]): unknown =>
-  placeAnswers(sheets, book).map(({ placed, rest }) => [...placed.map((p) => `${p.key.page}: ${p.answers.map((a) => `${a.exercise}/${a.item}`).join(" ")}`), ...(rest.length > 0 ? [`? ${rest.map((a) => `${a.exercise}/${a.item}`).join(" ")}`] : [])]);
+const shown = (sheets: ExtractedAnswer[][]): unknown => shownOn(book, sheets);
+const shownOn = (pages: typeof book, sheets: ExtractedAnswer[][]): unknown =>
+  placeAnswers(sheets, pages).map(({ placed, rest }) => [...placed.map((p) => `${p.key.page}: ${p.answers.map((a) => `${a.exercise}/${a.item}`).join(" ")}`), ...(rest.length > 0 ? [`? ${rest.map((a) => `${a.exercise}/${a.item}`).join(" ")}`] : [])]);
 
 describe("placeAnswers", () => {
   it("puts answers without a page number to their pages: two pages on one sheet, an exercise that goes on on the next, one with nothing right by its heading", () => {
@@ -38,6 +39,22 @@ describe("placeAnswers", () => {
     expect(shown([one, two, sheet("Listening/1=B", "Listening/2=A", "Listening/3=C", "Listening/4=C")])).toEqual([
       ["10: 1/1 1/2 1/3 1/4 2/1 2/2 2/3"], ["11: vocabulary 2/1 vocabulary 2/2"], ["11: listening 1/1 listening 1/2 listening 1/3 listening 1/4"],
     ]);
+  });
+
+  it("finds the page of who has nearly everything wrong by the telling words of the wrong answers, misspelt ones too, and each exercise by what stands beside it", () => {
+    const own = page(40, {
+      "grammar 1": ["A, C", "B", "A", "C"], "grammar 2": ["used to climb", "didn't use to borrow", "used to whistle", "never used to paint"],
+      "vocabulary 1": ["of", "in", "at", "to"], "vocabulary 2": ["proud of", "interested in", "terrible at", "married to"],
+    });
+    const other = page(41, { "grammar 1": ["B", "C", "A", "A"], "grammar 2": ["with friends", "with friends", "with friends", "with friends"] });
+    const [one, two] = [sheet("1/1=A", "1/2=C", "1/3=B", "1/4=B", "2/1=climbed", "2/2=not borrow", "2/3=", "2/4=was painting"), sheet("1/1=of", "1/2=at", "1/3=in", "1/4=to", "2/1=prowd of", "2/2=intrested", "2/3=teribble on", "2/4=")];
+    expect(shownOn([...book, own, other], [one, two])).toEqual([
+      ["40: grammar 1/1 grammar 1/2 grammar 1/3 grammar 1/4 grammar 2/1 grammar 2/2 grammar 2/3 grammar 2/4"],
+      ["40: vocabulary 1/1 vocabulary 1/2 vocabulary 1/3 vocabulary 1/4 vocabulary 2/1 vocabulary 2/2 vocabulary 2/3 vocabulary 2/4"],
+    ]);
+    // Words that stand at that number in many exercises tell nothing.
+    const many = [41, 42, 43].map((n) => page(n, { "1": ["with friends", "with friends", "with friends", "with friends"] }));
+    expect(shownOn(many, [sheet("1/1=friend", "1/2=my friends", "1/3=for friends", "1/4=friendly")])).toEqual([["? 1/1 1/2 1/3 1/4"]]);
   });
 
   it("leaves what no page answers for certain: letters alone, too few words, two pages with the same answers, an exercise of another book", () => {

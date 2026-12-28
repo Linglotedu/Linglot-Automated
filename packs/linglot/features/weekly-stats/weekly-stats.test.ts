@@ -137,6 +137,7 @@ describe("weekly-stats: a complete table", () => {
       const ask = own.find((m) => (m.images?.length ?? 0) === 0);
       expect(own).toHaveLength(2);
       expect(existsSync(picture?.images?.[0] ?? "")).toBe(true);
+      expect(picture?.files?.map((f) => basename(f))).toEqual(["Thong-ke-bai-tap-B2.2-tuan-21-12-den-27-12.docx"]);
       expect(ask?.text).toContain("11:00 em đăng lên nhóm chính kèm lời này");
     }
     expect(sent(t, MG)).toEqual([]);
@@ -147,7 +148,8 @@ describe("weekly-stats: a complete table", () => {
     await until(t, 28, 11, 2);
     const [post, ...more] = sent(t, MG);
     expect(more).toEqual([]);
-    expect(post?.images).toHaveLength(1);
+    // The families get the picture alone.
+    expect([post?.images?.length, post?.files]).toEqual([1, undefined]);
     expect(post?.text).toBe("Thống kê bài tập lớp B2.2, tuần 21/12 - 27/12.\nTuần này 2/3 bạn làm đủ bài.\nKhen các bạn làm tốt nhất tuần: Lê An (Workbook 9,5; TAK12 Rất tốt).\nTuần mới các em tiếp tục cố gắng nhé.");
     // Nothing critical about a child in the words for the class: neither of the two others is named, nothing is said to be missing.
     expect(post?.text).not.toMatch(/Hà|Minh|thiếu|chưa|nhắc/u);
@@ -232,6 +234,8 @@ describe("weekly-stats: a complete table", () => {
     const ask = async (args: object): Promise<string[]> => {
       const out = await t.bot.services.commands.run({ action: "stats.status", args, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" });
       expect(out.status).toBe("done");
+      // The Word file goes with the picture.
+      expect(out.result?.files?.length).toBe(out.result?.images?.length);
       return out.result?.images ?? [];
     };
     expect(await ask({ classId: CLASS })).toEqual([]);

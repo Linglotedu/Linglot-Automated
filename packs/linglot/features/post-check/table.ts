@@ -78,8 +78,8 @@ function factsOf(ctx: Ctx, w: Watched, week: string, now: Date): Checked {
   };
 }
 
-/** The table of a week as it stands now: its picture (`word`: a Word file instead), and the words above it. `missing`: a class has something missing. Undefined while he is in no class's group. */
-export async function tableOf(ctx: Ctx, o: { what: What; week: string; again?: boolean; asked?: boolean; word?: boolean }): Promise<{ rows: Row[]; sent: { images: string[] } | { files: string[] }; text: Bi; missing: boolean } | undefined> {
+/** The table of a week as it stands now: its picture and the Word file (`word`: the file alone), and the words above it. `missing`: a class has something missing. Undefined while he is in no class's group. */
+export async function tableOf(ctx: Ctx, o: { what: What; week: string; again?: boolean; asked?: boolean; word?: boolean }): Promise<{ rows: Row[]; sent: { images?: string[]; files: string[] }; text: Bi; missing: boolean } | undefined> {
   const now = ctx.clock.now();
   const set = settingsOf(ctx);
   const classes = watched(ctx).map((w) => factsOf(ctx, w, o.week, now));
@@ -93,9 +93,10 @@ export async function tableOf(ctx: Ctx, o: { what: What; week: string; again?: b
     head: ["TT", "Lớp", ...words.columns, "Ghi chú"], columns: ["narrow", undefined, undefined, undefined, "wide"],
     rows: rows.map((r, i) => [String(i + 1), r.label, ...r.cells, { text: r.notes.join("; "), ink: "red" }]),
   };
-  const sent = o.word === true
-    ? { files: [await keepWord(ctx, o.what === "homework-plan" ? "Kiem-tra-bai-bo-tro-va-ke-hoach" : "Kiem-tra-thong-ke-va-bao-cao", o.week, [model])] }
-    : { images: [await keepDrawn(ctx, `post-check-${o.what}-${o.week}-${vnDay(now)}-${hours(now)}`, await renderTable(model))] };
+  const sent = {
+    ...(o.word === true ? {} : { images: [await keepDrawn(ctx, `post-check-${o.what}-${o.week}-${vnDay(now)}-${hours(now)}`, await renderTable(model))] }),
+    files: [await keepWord(ctx, o.what === "homework-plan" ? "Kiem-tra-bai-bo-tro-va-ke-hoach" : "Kiem-tra-thong-ke-va-bao-cao", o.week, [model])],
+  };
   const named = (is: (c: Shown) => boolean): string => rows.flatMap((r) => {
     const which = r.cells.flatMap((c, i) => (is(c) ? [words.short[i] as string] : []));
     return which.length === 0 ? [] : [`${r.label} (${which.length === r.cells.length ? "cả hai" : which.join(", ")})`];

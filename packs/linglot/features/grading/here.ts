@@ -615,7 +615,7 @@ const isCalled = (name: string, called: string): boolean => {
   return want.length > 0 && want.every((w) => has.includes(w));
 };
 
-const sendArgs = z.object({ student: z.string().min(1).max(100).optional(), classId: zSaidClass.optional(), again: z.boolean().optional(), nonce: z.string().min(1).default(() => randomUUID()) });
+const sendArgs = z.object({ student: z.string().min(1).max(100).optional(), classId: zSaidClass.optional(), again: z.boolean().optional(), photosOnly: z.boolean().optional(), nonce: z.string().min(1).default(() => randomUUID()) });
 
 /** The private group of the child, in a class this colleague works with (any class for the management), from the lists, else from the groups' own names (a class may have no list yet). */
 function familyGroups(ctx: Ctx, by: string, student: string, classId: string | undefined): { id: string; name: string }[] {
@@ -712,15 +712,16 @@ function sendingQuestion(ctx: Ctx, a: SendArgs, s: Sending): Bi {
   const of = graded !== undefined
     ? { vi: `bài ${kindName(workOf(ctx, graded).kind).vi} của ${nameOf(ctx, graded.studentId)}${graded.score === undefined ? "" : ` (${formatScore(graded.score, "vi")} điểm)`}`, en: `${nameOf(ctx, graded.studentId)}'s ${kindName(workOf(ctx, graded).kind).en}${graded.score === undefined ? "" : ` (${formatScore(graded.score, "en")} points)`}` }
     : { vi: `bài {{me}} chấm lúc ${dayOf(new Date(piece?.at ?? ctx.clock.now().getTime()))} của ${s.student}`, en: `the work of ${s.student} I marked at ${dayOf(new Date(piece?.at ?? ctx.clock.now().getTime()))}` };
-  return { vi: `{{Me}} gửi ${a.again === true ? "lại " : ""}${of.vi} vào nhóm riêng “${s.group.name}” nhé?`, en: `Shall I send ${of.en} to the private group “${s.group.name}”${a.again === true ? " again" : ""}?` };
+  const alone = a.photosOnly === true ? { vi: ", chỉ ảnh, không kèm lời", en: ", the pictures alone without a word" } : { vi: "", en: "" };
+  return { vi: `{{Me}} gửi ${a.again === true ? "lại " : ""}${of.vi} vào nhóm riêng “${s.group.name}”${alone.vi} nhé?`, en: `Shall I send ${of.en} to the private group “${s.group.name}”${a.again === true ? " again" : ""}${alone.en}?` };
 }
 
 export const sendMarkedAction = staffTool(defineAction({
   id: "grading.sendMarked",
   feature: FEATURE_ID,
   description: {
-    vi: "Gửi bài {{me}} đã chấm (điểm, câu cần sửa và ảnh bút đỏ) vào nhóm riêng của gia đình học viên: bài vừa chấm trong đoạn chat này, không có thì bài tập về nhà mới nhất của bạn ấy. Chỉ dùng khi họ bảo gửi cho học viên hay phụ huynh (“gửi vào nhóm phụ huynh nhé”, “trả bài cho bạn ấy”); họ hỏi đã gửi, đã trả chưa thì trả lời theo hồ sơ, không gửi. Nhiều bạn thì gọi mỗi bạn một lần. student: tên học viên, lấy từ đoạn chat; classId: lớp, khi biết. Chưa biết của bạn nào thì cứ gọi, bỏ trống student. again: true chỉ khi họ bảo gửi LẠI bài đã gửi.",
-    en: "Sends work I marked (score, what to correct, the red marks) to the private group of the student's family: the piece just marked in this chat, else the student's latest homework. Only when they tell me to send it to the student or the parents (“send it to the parents' group”, “give it back to her”); asked whether it was sent, answer from the record and send nothing. Several students: one call each. student: the name, from the chat; classId: the class, when known. When it is not known whose it is, call it anyway without student. again: true only when they tell me to send it AGAIN.",
+    vi: "Gửi bài {{me}} đã chấm (điểm, câu cần sửa và ảnh bút đỏ) vào nhóm riêng của gia đình học viên: bài vừa chấm trong đoạn chat này, không có thì bài tập về nhà mới nhất của bạn ấy. Chỉ dùng khi họ bảo gửi cho học viên hay phụ huynh (“gửi vào nhóm phụ huynh nhé”, “trả bài cho bạn ấy”); họ hỏi đã gửi, đã trả chưa thì trả lời theo hồ sơ, không gửi. Nhiều bạn thì gọi mỗi bạn một lần. student: tên học viên, lấy từ đoạn chat; classId: lớp, khi biết. Chưa biết của bạn nào thì cứ gọi, bỏ trống student. again: true chỉ khi họ bảo gửi LẠI bài đã gửi; photosOnly: true khi họ bảo chỉ gửi ảnh, không kèm lời.",
+    en: "Sends work I marked (score, what to correct, the red marks) to the private group of the student's family: the piece just marked in this chat, else the student's latest homework. Only when they tell me to send it to the student or the parents (“send it to the parents' group”, “give it back to her”); asked whether it was sent, answer from the record and send nothing. Several students: one call each. student: the name, from the chat; classId: the class, when known. When it is not known whose it is, call it anyway without student. again: true only when they tell me to send it AGAIN; photosOnly: true when they want the pictures sent without any words.",
   },
   examples: [
     { vi: "gửi vào nhóm phụ huynh bạn Minh nhé", en: "send it to Minh's parents' group" },
@@ -756,7 +757,7 @@ export const sendMarkedAction = staffTool(defineAction({
     // Homework goes as it stands now: a teacher may have corrected it since it was shown here.
     const { images, forFamily } = graded !== undefined ? await markedBefore(ctx, graded) : (piece ?? {});
     if (images === undefined || forFamily === undefined) return nothingAtHand(student);
-    const sent = ctx.send({ threadId: group.id, threadKind: "group", ...biText(forFamily.text), images }, { idempotencyKey: passedKey(graded?.id, a.nonce), asked: true, reader: { audience: "student" } });
+    const sent = ctx.send({ threadId: group.id, threadKind: "group", ...(a.photosOnly === true ? {} : biText(forFamily.text)), images }, { idempotencyKey: passedKey(graded?.id, a.nonce), asked: true, reader: { audience: "student" } });
     if (sent.dropped) {
       const why = sent.refused === undefined ? { vi: "phần chấm bài đang tắt", en: "marking is switched off" } : REFUSAL_TEXT[sent.refused];
       return no({ vi: `{{Me}} chưa gửi được vào nhóm “${group.name}” ạ: ${why.vi}.`, en: `I could not send it to the group “${group.name}”: ${why.en}.` }, `chưa gửi: ${why.vi}`);
@@ -764,7 +765,8 @@ export const sendMarkedAction = staffTool(defineAction({
     if (piece !== undefined) piece.given = { groupId: group.id, at: ctx.clock.now() };
     if (graded !== undefined) noteReturned(ctx, graded.id, ctx.clock.now());
     const at = dayOf(graded?.sentAt ?? (piece === undefined ? ctx.clock.now() : new Date(piece.at)));
-    return biMessage({ vi: `Dạ {{me}} gửi bài chấm lúc ${at} vào nhóm “${group.name}” rồi ạ.`, en: `Sent the work marked at ${at} to the group “${group.name}”.` });
+    const alone = a.photosOnly === true ? { vi: ", chỉ ảnh, không kèm lời", en: ", the pictures alone" } : { vi: "", en: "" };
+    return biMessage({ vi: `Dạ {{me}} gửi bài chấm lúc ${at} vào nhóm “${group.name}” rồi ạ${alone.vi}.`, en: `Sent the work marked at ${at} to the group “${group.name}”${alone.en}.` });
   },
 }));
 

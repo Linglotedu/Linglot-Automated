@@ -10,7 +10,7 @@ import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { StatsWritten } from "../../src/sheets/stats-tab.js";
-import { drawTable, loadTable, modelOf, spanOf, writeTable } from "../../src/stats.js";
+import { drawTable, keepWord, loadTable, modelOf, spanOf, writeTable } from "../../src/stats.js";
 import type { TableModel } from "../../src/media/table-image.js";
 import { addressOf, teachersOff, tellTeachers, type TellTeachers } from "../../src/teachers.js";
 import { pickBest } from "./notebook.js";
@@ -177,6 +177,9 @@ const drawn = (ctx: Ctx, classId: string, week: string, table: StatsTable, name:
 /** The pictures of a version: the drawn table, then the best notebook's. */
 const imagesOf = async (ctx: Ctx, a: StatsArgs): Promise<string[]> => [await drawn(ctx, a.classId, a.isoWeek, a.table, "tuan"), ...(a.best ? [a.best.path] : [])];
 
+/** The table as a Word file: it goes with the picture to teachers and management. The families get the picture alone. */
+const wordOf = (ctx: Ctx, classId: string, week: string, table: StatsTable): Promise<string> => keepWord(ctx, `Thong-ke-bai-tap-${classId}`, week, [modelOf(table, headingOf(classId, week))]);
+
 /** A class's table from the figures as they are now, the approvers' corrections on top. Undefined when the week had no homework. */
 async function figuresNow(ctx: Ctx, classId: string, week: string): Promise<StatsTable | undefined> {
   const table = await loadTable(ctx, classId, week, { final: true, kinds: settingsOf(ctx, classId).kinds });
@@ -226,8 +229,8 @@ export function closeTasks(ctx: Ctx, classId: string, week: string, kinds: TaskK
 const askIs = (ctx: Ctx, askId: string | undefined, state: "open" | "rejected"): boolean => askId !== undefined && ctx.db.prepare("SELECT 1 FROM asks WHERE id = ? AND state = ?").get(askId, state) !== undefined;
 
 /**
- * Shows a version of the table in the class's teacher group and the operations group before it is posted: the picture, then the
- * question with the words that go under it. One question stays open per class and week; a later version is shown under the same
+ * Shows a version of the table in the class's teacher group and the operations group before it is posted: the picture and the Word file, then
+ * the question with the words that go under it. One question stays open per class and week; a later version is shown under the same
  * code, and an approval is for the version shown last. In shadow everything is a draft and nobody is asked.
  */
 export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promise<void> {
@@ -236,6 +239,7 @@ export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promi
   const before = roundOf(ctx, a.classId, a.isoWeek);
   const round = (before?.round ?? 0) + 1;
   const images = await imagesOf(ctx, a);
+  const files = [await wordOf(ctx, a.classId, a.isoWeek, a.table)];
   ctx.db
     .prepare(
       `INSERT INTO f_weekly_stats_rounds (class_id, iso_week, round, nonce, args_json, at) VALUES (?, ?, ?, ?, ?, ?)
@@ -254,8 +258,8 @@ export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promi
   const version = open && before ? { code: before.askCode ?? "", changes: list(changes), comment: commentOf(ctx, a), postAt, ...span } : undefined;
   const caption = version ? ctx.templates.both("version", version) : ctx.templates.both("picture", span);
   const key = `${FEATURE_ID}:picture:${a.classId}:${a.isoWeek}:${round}`;
-  if (teachers.ok) tellTeachers(ctx, { key, classId: a.classId, text: caption, tag: false, images });
-  if (control !== undefined) ctx.send({ threadId: control, threadKind: "group", ...biText(caption), images }, { idempotencyKey: `${key}:operations`, priority: 1 });
+  if (teachers.ok) tellTeachers(ctx, { key, classId: a.classId, text: caption, tag: false, images, files });
+  if (control !== undefined) ctx.send({ threadId: control, threadKind: "group", ...biText(caption), images, files }, { idempotencyKey: `${key}:operations`, priority: 1 });
   // A class he has not started with: the picture was only drafted, and nobody is asked.
   if (open || (mode === "shadow" && modeOf(ctx) !== "shadow")) return;
 

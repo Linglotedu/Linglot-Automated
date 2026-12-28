@@ -136,6 +136,7 @@ describe("post-check: Sunday's table", () => {
     await to(27, 11, 10);
     expect(texts()).toEqual(["control: Em kiểm tra bài tập bổ trợ và kế hoạch tuần 28/12 - 03/01 lúc 11h10 ạ.\nChưa có: B1.5 (kế hoạch), C1.2 (cả hai)."]);
     expect(t.channel.sent[0]?.images?.map((p) => existsSync(p))).toEqual([true]);
+    expect(t.channel.sent[0]?.files?.map((p) => basename(p))).toEqual(["Kiem-tra-bai-bo-tro-va-ke-hoach-tuan-28-12-den-03-01.docx"]);
     expect(rows()).toEqual([
       ["A2.4", "Rồi", "Rồi", "Chưa đúng thứ tự buổi (buổi 13 rồi 15)"],
       ["B1.5", "Rồi", "Chưa (strong)", ""],

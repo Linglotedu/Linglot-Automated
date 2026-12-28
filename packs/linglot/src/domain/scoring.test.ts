@@ -82,6 +82,16 @@ describe("matching answers", () => {
     expect(["has charged", "", "✗", "has"].map((x) => needsJudge(open, x))).toEqual([false, false, false, true]);
     expect(needsJudge({ answers: ["has charged"] }, "has")).toBe(false);
   });
+
+  it("several right choices count in any order and however they are written, an order only as it is; no model judges a letter", () => {
+    const right = (key: string[], ...said: string[]): boolean[] => said.map((x) => matchesKey(x, key, { strictSpelling: true }));
+    expect(right(["B, C", "B and C", "may, might"], "C, B", "BC", "b and c", "B/C", "b c", "might, may", "B", "A, C", "A, B, C")).toEqual([true, true, true, true, true, false, false, false, false]);
+    expect(right(["d, a, c, b"], "d a c b", "DACB", "a, b, c, d")).toEqual([true, true, false]);
+    const open: Pick<KeyItem, "open" | "answers"> = { open: true, answers: ["B, C", "may, might"] };
+    expect(["A", "a, c", "AC", "can", "perhaps may"].map((x) => needsJudge(open, x))).toEqual([false, false, false, true, true]);
+    // A letter where the key has none is an answer like any other.
+    expect(needsJudge({ open: true, answers: ["an apple"] }, "a")).toBe(true);
+  });
 });
 
 describe("scoreItems", () => {

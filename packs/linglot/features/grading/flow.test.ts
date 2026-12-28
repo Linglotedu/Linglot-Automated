@@ -547,14 +547,15 @@ describe("“tự chấm đi” under his own post", () => {
     expect(textsTo(t, TEACHERS).at(-1)).toContain("còn bài đã chấm mà em chưa thấy chuyển cho Đỗ Đức Minh.");
   }, 90_000);
 
-  it("given and taken back twice, days apart: the first time says nothing of the second", async () => {
+  it("given and taken back twice, days apart: the first time says nothing of the second; told to send the pictures alone he says so and does", async () => {
     const m = await twoPages();
     const { t } = m;
     const { db } = t.bot.services;
-    t.ai.reply(hears(/gui cho ban ay/), does("grading.sendMarked", { student: "Minh" }));
+    t.ai.reply(hears(/chi gui anh/), does("grading.sendMarked", { student: "Minh", photosOnly: true })).reply(hears(/gui cho ban ay/), does("grading.sendMarked", { student: "Minh" }));
     for (const day of [22, 24]) {
       if (day > 22) await t.clock.leap(vnDate(2026, 12, day, 10, 0).getTime() - t.clock.now().getTime());
-      await told(m, "gửi cho bạn ấy đi");
+      const question = await told(m, day === 22 ? "gửi cho bạn ấy đi" : "chỉ gửi ảnh cho bạn ấy thôi nhé, không nói gì");
+      expect(question?.includes("”, chỉ ảnh, không kèm lời nhé?")).toBe(day === 24);
       await t.say(TEACHERS, GV, "đồng ý");
       await t.flush();
       expect(latest(m, m.minh)?.state).toBe("returned");
@@ -562,7 +563,7 @@ describe("“tự chấm đi” under his own post", () => {
       await t.run(60_000);
       expect(latest(m, m.minh)?.state).toBe("sent");
     }
-    expect(pictures(m, MINH.group)).toHaveLength(2);
+    expect(pictures(m, MINH.group).map((p) => [p.images?.length, p.text !== undefined])).toEqual([[2, true], [2, false]]);
   }, 90_000);
 
   it("marks again what the student has already, saying so; taken back only in part, it stays given back", async () => {

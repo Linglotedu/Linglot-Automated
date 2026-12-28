@@ -274,9 +274,10 @@ export const statusAction = staffTool(defineAction({
     const lines = classes.map((c) => statusLine(ctx, c.id, week, now));
     const { from, to } = spanOf(week);
     const image = a.picture && a.classId !== undefined ? await tableAsOfNow(ctx, a.classId, week) : undefined;
+    // The Word file goes with the picture, for whoever wants to print the table or work on in it.
     const pages: TableModel[] = [];
     const without: string[] = [];
-    if (a.word) {
+    if (a.word || image !== undefined) {
       for (const c of classes) {
         const page = await pageAsOfNow(ctx, c.id, week);
         if (page) pages.push(page);

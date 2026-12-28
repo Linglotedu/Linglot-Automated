@@ -393,6 +393,32 @@ describe("the conversation loop", () => {
     expect(seen.at(-1)).toContain("CHƯA làm và chưa trả lời tin trước: «Vinh ơi lớp B1.7 giáo viên là cô nhé»");
   });
 
+  it("gives one answer when his tag comes in a message of its own behind the words: while he does it, and right after; later, or behind his silence, it is a call", async () => {
+    const t = await start();
+    t.ai.reply(hears(/nhac co goi/), calls("notebook.remind", { text: "gọi phụ huynh bạn Minh", at: "mai 8h sáng" }, "Vâng, 8h sáng mai em nhắc cô nhé.")).reply(hears(/hop luc may gio/), silent).reply(() => true, says("Dạ em nghe."));
+    const converse = t.ai.converse.bind(t.ai);
+    let n = 0;
+    t.ai.converse = async (...a) => {
+      // It is noted already and he is writing his answer.
+      if (++n === 2) t.channel.deliver({ threadId: CONTROL, senderId: BQL, text: "@Linglot", ...TAG });
+      await new Promise((r) => setTimeout(r, 50));
+      return converse(...a);
+    };
+    await t.say(CONTROL, BQL, "Vinh ơi mai 8h sáng nhắc cô gọi phụ huynh bạn Minh nhé");
+    await t.flush();
+    await t.say(CONTROL, BQL, "@Linglot", TAG);
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Vâng, 8h sáng mai em nhắc cô nhé."]);
+    await t.clock.leap(90_000);
+    await t.say(CONTROL, BQL, "@Linglot", TAG);
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(2);
+    await t.say(CONTROL, BQL, "Chiều nay mọi người họp lúc mấy giờ nhỉ");
+    await t.say(CONTROL, BQL, "@Linglot", TAG);
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(3);
+  });
+
   it("gives one answer when the photo arrives right behind the request", async () => {
     const t = await start();
     t.channel.addMedia("p1", "ảnh bài tập");

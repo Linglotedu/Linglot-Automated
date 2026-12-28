@@ -91,7 +91,7 @@ Zalo -> channel-zalo -> Pipeline, in arrival order
 
 **Address.** A tag, a reply to Vinh or a staff direct message is for him; so is an untagged question in a family's group,
 after a short wait. A message that tags somebody else is theirs, also when it replies to one of his, and so is what its writer adds within 2 minutes. A message that only names him, tags @All in the operations group or a class's teacher group, comes from the person he is talking with, or is the first after a message
-of his in a class's teacher group, goes to the model, which judges. He stays out for a while after a person typed on the account in
+of his in a class's teacher group, goes to the model, which judges. A tag alone right behind words he is answering, or answered less than a minute ago, is not a new call. He stays out for a while after a person typed on the account in
 that thread.
 
 **Conversation** (`packages/core/src/conversation/turn.ts`, `agent.ts`). One turn, one agent, up to 5 rounds of tools:

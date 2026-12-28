@@ -10,7 +10,7 @@ Quy định: BS-9.
 - Thứ 2, 13:10: thống kê bài tập, báo cáo buổi học của tuần trước.
 - 20:00 cùng ngày: kiểm tra lại, chỉ khi còn chỗ thiếu.
 
-Bảng là ảnh trong nhóm điều hành. Còn bài chưa xem hay vừa mất kết nối thì bảng ra muộn hơn, quá 3 giờ thì bỏ. Trung tâm nghỉ thì gửi vào ngày làm việc kế tiếp, hạn vẫn như cũ.
+Bảng gửi vào nhóm điều hành, ảnh kèm tệp Word. Còn bài chưa xem hay vừa mất kết nối thì bảng ra muộn hơn, quá 3 giờ thì bỏ. Trung tâm nghỉ thì gửi vào ngày làm việc kế tiếp, hạn vẫn như cũ.
 
 ## Lệnh
 
@@ -18,7 +18,7 @@ Chỉ ban quản lý, hỏi tuần nào cũng được.
 
 - "lớp nào chưa đưa kế hoạch tuần?" (which classes have not posted their weekly plan?)
 - "kiểm tra báo cáo buổi học tuần trước" (check last week's lesson reports)
-- "gửi cô bảng kiểm tra bằng file word" (as a Word file): cũng bảng đó, là tệp Word thay cho ảnh.
+- "gửi cô bảng kiểm tra bằng file word" (as a Word file): cũng bảng đó, chỉ tệp Word.
 
 ## Lưu ý
 

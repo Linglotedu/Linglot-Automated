@@ -141,7 +141,7 @@ export function normalizeLabel(s: string): string {
 }
 
 /** Restricted Damerau–Levenshtein distance (a swap of two neighbouring letters counts as one). */
-function editDistance(a: string, b: string): number {
+export function editDistance(a: string, b: string): number {
   const w = b.length + 1;
   const d = new Array<number>((a.length + 1) * w).fill(0);
   const at = (i: number, j: number): number => d[i * w + j] ?? 0;
@@ -177,6 +177,20 @@ const MARK = /^[✓✔√✗✘]$/u;
 /** "sing → sung", "steal – stolen", "3 = large": the word or number that was given, as a child copies it into an exercise book, before the answer. */
 const GIVEN = /^(?:.*?(?:→|⇒|➔|➜|[-=–—]+\s?>)|(?:\d+|\p{L}[\p{L}' ]*\p{L})(?:\s*=+|\s+[-–—:]+|[-–—:]+(?=\s)))\s*(?=\S)/su;
 
+/** Choices by their letters: "B", "b, c", "B and C"; `joined`: also "BC". Undefined when anything else stands there. */
+const lettersOf = (s: string, joined = false): string[] | undefined => {
+  const parts = s.toLowerCase().replace(/(?<!\p{L})(?:and|và)(?!\p{L})/gu, " ").split(/[\s,;./&+()-]+/u).filter((x) => x !== "");
+  const letters = joined && parts.length === 1 ? [...(parts[0] ?? "")] : parts;
+  return letters.length > 0 && letters.every((x) => /^[a-z]$/u.test(x)) ? letters : undefined;
+};
+/** Where several choices are right the order they are written in says nothing; a key that is not in the order of the alphabet asks for an order. */
+const sameLetters = (answer: string, key: string): boolean => {
+  const want = lettersOf(key) ?? [];
+  const said = want.length < 2 ? [] : (lettersOf(answer, true) ?? []);
+  const anyOrder = [...want].sort().join() === want.join();
+  return want.length > 1 && (anyOrder ? [...said].sort() : said).join() === want.join();
+};
+
 const wordsOf = (s: string): string[] => normalizeAnswer(s).split(/[^\p{L}\p{N}']+/u).filter((w) => w !== "");
 /** The words of `part` stand in `whole`, side by side. */
 const holds = (whole: readonly string[], part: readonly string[]): boolean => part.length > 0 && whole.some((_, i) => part.every((w, j) => whole[i + j] === w));
@@ -206,14 +220,17 @@ function isAccepted(answer: string, accepted: readonly string[], o: { strictSpel
   if (a === "") return false;
   return accepted.some((k) => {
     const n = normalizeAnswer(k);
-    if (n === a) return true;
+    if (n === a || sameLetters(answer, k)) return true;
     return !o.strictSpelling && n.length >= 5 && editDistance(a, n) <= 1;
   });
 }
 
-/** True when a model has to say whether this answer to an open question will do: it is none of the samples, and more than a mark. */
+/** Letters where the key has letters: right or wrong is a fact, however the question is marked. */
+const isChoice = (answer: string, answers: readonly string[]): boolean => (lettersOf(answer) !== undefined || /^[A-H]{2,4}$/u.test(answer.trim())) && answers.some((k) => lettersOf(k) !== undefined);
+
+/** True when a model has to say whether this answer to an open question will do: it is none of the samples, and more than a mark or a choice. */
 export const needsJudge = (k: Pick<KeyItem, "open" | "answers">, answer: string): boolean =>
-  k.open === true && normalizeAnswer(answer) !== "" && !MARK.test(answer.trim()) && !matchesKey(answer, k.answers, { strictSpelling: true });
+  k.open === true && normalizeAnswer(answer) !== "" && !MARK.test(answer.trim()) && !isChoice(answer, k.answers) && !matchesKey(answer, k.answers, { strictSpelling: true });
 
 /**
  * The score of graded items: 10 × right ÷ (right + wrong), rounded to 0.1. Unsure and excluded items are left out,

@@ -124,6 +124,8 @@ export function renderCore(name: string, data: Record<string, unknown>, template
 
 /** A message from the person he last answered here, this soon after, continues the conversation without a tag. */
 const FOLLOW_UP_MS = 5 * 60_000;
+/** His tag alone, this soon behind his answer to the same person, belongs to what he has answered. */
+const JUST_ANSWERED_MS = 60_000;
 /** At most this many pictures go with one answer, photos and drawn PDF pages together. */
 const MAX_IMAGES = 10;
 /** At most this many photos or files go to a tool that works on them. */
@@ -213,6 +215,8 @@ type Asked = {
   overheard?: boolean;
   /** Overheard, and the first line after one of his own in a teachers' group. */
   afterHim?: boolean;
+  /** The last line here is his answer to this person, and fresh. */
+  answered?: boolean;
   /** A feature answers this message itself; what it already said. */
   taken?: string[];
   /** What he had asked this person to agree to, still open when they wrote this. */
@@ -464,6 +468,7 @@ export class Pipeline {
     const before = e.threadKind === "group" && internal
       ? this.memory.history(e.threadId, this.d.archive.recent?.(e.threadId, HISTORY_LINES + 5, new Date(now - 24 * 3_600_000)) ?? [], e.msgId)
       : [];
+    const answered = last !== undefined && talking && before.at(-1)?.mine === true && now - last.at < JUST_ANSWERED_MS;
     const whom = e.threadKind === "group" && internal ? this.addressees.of(e, { id: meId, called: tagged || named }, before) : "me";
     if (whom === "others") return;
     const answersPage = this.d.outbox.pageQuestionOpen?.(e.threadId, new Date(now - HISTORY_MS)) === true;
@@ -499,7 +504,7 @@ export class Pipeline {
     const lead = leadingName(e.text, me.names);
     const accountLead = lead !== undefined && lead !== foldVi(persona.name);
     const asked: Asked = {
-      e, text, cls, mode, requester, allowed, names: me.names, persona, group, rank, facts, voiced, startTyping, ...(stranger ? { stranger } : {}),
+      e, text, cls, mode, requester, allowed, names: me.names, persona, group, rank, facts, voiced, startTyping, answered, ...(stranger ? { stranger } : {}),
       called: (mode === "direct" && stranger !== "outsider") || (mode === "followup" && continues) || (lead !== undefined && (accountLead || callsByName(e.text ?? "", lead))),
       lang: looksEnglish(e.text ?? "") ? "en" : "vi",
     };
@@ -591,6 +596,8 @@ export class Pipeline {
       // "vinh ơi", "chào Vinh": his name alone is a call too.
       const hail = mode !== "family" && namesIn(e.text ?? "", o.names);
       if (!tag && !answering && !photo && !hail) return;
+      // The tag in a message of its own behind the words it belongs to: they are being done, or were just answered.
+      if (tag && e.quote === undefined && e.attachments.length === 0 && (o.answered === true || this.turns.get(key)?.recorded === true)) return;
     }
     // An untagged photo in a family's thread is homework (the submissions feature's), and bare thanks ends the talk.
     if (isFamily && mode === "family" && (photosOf(e).length > 0 || isSmallTalk(e.text ?? ""))) return;
