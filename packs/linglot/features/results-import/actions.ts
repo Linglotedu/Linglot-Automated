@@ -67,9 +67,9 @@ const takeAction = defineAction({
   describeVi: (a) => `Ghi kết quả ${SOURCE_LABEL[a.source].vi} của lớp ${a.classId} từ ảnh`,
   describeEn: (a) => `Record the ${SOURCE_LABEL[a.source].en} results of ${a.classId} from a picture`,
   async run(actx, { classId, source, week }: z.infer<typeof takeArgs>): Promise<ActionResult> {
-    const said = actx.requester.kind === "person" ? await takeShown(needCtx(actx), { classId, source, week, items: actx.attachments ?? [], words: actx.words ?? "", by: actx.requester.zaloId }) : undefined;
-    if (said === undefined) return { data: { ok: false } };
-    return biMessage({ vi: said.map((x) => x.vi).join("\n"), en: said.map((x) => x.en).join("\n") });
+    const taken = actx.requester.kind === "person" ? await takeShown(needCtx(actx), { classId, source, week, items: actx.attachments ?? [], words: actx.words ?? "", by: actx.requester.zaloId }) : undefined;
+    if (taken === undefined) return { data: { ok: false } };
+    return { ...biMessage({ vi: taken.said.map((x) => x.vi).join("\n"), en: taken.said.map((x) => x.en).join("\n") }), data: { ok: true, ...(taken.week === undefined ? {} : { week: taken.week }) } };
   },
 });
 

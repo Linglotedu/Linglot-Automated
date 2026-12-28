@@ -670,8 +670,8 @@ const expecting = (ctx: Ctx): boolean =>
 /** What a list came with: the site and the class as far as the words say them, the words themselves, and who sent it. `week`: the one the sender named. */
 type Sent = { hint: ImportSource | undefined; classId: string | undefined; words: string; by: string; saysWhole: boolean; week?: string | undefined };
 
-/** Records one list, or says why not. Undefined: nothing tells whether it is K12's or the web's. */
-function record(ctx: Ctx, b: Block, o: Sent): Bi | undefined {
+/** Records one list, or says why not; `week`: the one it was recorded for. Undefined: nothing tells whether it is K12's or the web's. */
+function record(ctx: Ctx, b: Block, o: Sent): { said: Bi; week?: string } | undefined {
   // Which source: the figures of a page, the words, what the page or the table looks like, then the one thing Vinh is waiting for.
   const looks = b.kind === "page" ? (b.page.source ?? undefined) : readTable(b.table, weekFor(ctx, "k12")).source;
   const source = (b.kind === "page" ? siteOf(b.page) : undefined) ?? o.hint ?? looks ?? onlyOpenSource(ctx);
@@ -681,36 +681,41 @@ function record(ctx: Ctx, b: Block, o: Sent): Bi | undefined {
   const said = weekSaid(b, o.words, week);
   if (said !== undefined && said !== week) {
     const [is, wanted] = [rangeOf(said), rangeOf(week)];
-    return note(
+    return { said: note(
       `${b.label}: đây là kết quả tuần ${is.from}–${is.to}, {{me}} đang cần tuần ${wanted.from}–${wanted.to} nên chưa ghi gì.`,
       `${b.label}: this is about the week ${is.from}–${is.to} and I need ${wanted.from}–${wanted.to}, so I recorded nothing.`,
-    );
+    ) };
   }
   const rows = b.kind === "page" ? rowsOfPage(b.page, source, week) : readTable(b.table, week, source).rows;
-  if (rows.length === 0) return note(`${b.label}: {{me}} không thấy dòng kết quả nào nên chưa ghi gì.`, `${b.label}: {{me}} saw no result lines, so I recorded nothing.`);
+  if (rows.length === 0) return { said: note(`${b.label}: {{me}} không thấy dòng kết quả nào nên chưa ghi gì.`, `${b.label}: {{me}} saw no result lines, so I recorded nothing.`) };
   if (b.kind === "page" && rows.every((r) => r.unsure !== undefined)) {
     const fields = [...new Set(b.page.rows.flatMap((r) => Object.entries(r).flatMap(([k, v]) => (v == null || v === false ? [] : [k]))))];
     ctx.log.warn({ source, fields, why: rows[0]?.unsure }, "no line of a result picture could be used");
   }
   const classId = o.classId ?? sameClass(ctx, b.kind === "page" ? b.page.classId : undefined) ?? classOfNames(ctx, rows.map((r) => r.name));
   if (classId === undefined || ctx.pack.students.list(classId).length === 0) {
-    return note(
+    return { said: note(
       `${b.label}: {{me}} không nhận ra bảng này của lớp nào (tên trong bảng không khớp rõ với lớp nào) nên chưa ghi gì. Ghi thêm mã lớp, ví dụ "B1.9", rồi gửi lại giúp {{me}} nhé.`,
       `${b.label}: {{me}} cannot tell which class this list is for (the names do not clearly match one class), so I recorded nothing. Please add the class code, for example "B1.9", and send it again.`,
-    );
+    ) };
   }
-  if (!maySendFor(ctx, o.by, classId)) return note(`${b.label}: người gửi không có quyền gửi kết quả của lớp ${classId} nên {{me}} chưa ghi gì.`, `${b.label}: the sender may not send results for class ${classId}, so {{me}} recorded nothing.`);
-  return applyList(ctx, { classId, source, week, rows, by: o.by, saysWhole: o.saysWhole });
+  if (!maySendFor(ctx, o.by, classId)) return { said: note(`${b.label}: người gửi không có quyền gửi kết quả của lớp ${classId} nên {{me}} chưa ghi gì.`, `${b.label}: the sender may not send results for class ${classId}, so {{me}} recorded nothing.`) };
+  return { said: applyList(ctx, { classId, source, week, rows, by: o.by, saysWhole: o.saysWhole }), week };
 }
 
 /**
  * A list of results a colleague shows him in another chat, such as the class's teachers' group: read and recorded like one sent to the operations
- * group. Undefined when what was shown is no such list, or cannot be read now.
+ * group. Undefined when what was shown is no such list, most of its names are not of this class, or it cannot be read now.
  */
-export async function takeShown(ctx: Ctx, o: { classId: string; source: ImportSource; week?: string | undefined; items: AttachmentRef[]; words: string; by: string }): Promise<Bi[] | undefined> {
+export async function takeShown(ctx: Ctx, o: { classId: string; source: ImportSource; week?: string | undefined; items: AttachmentRef[]; words: string; by: string }): Promise<{ said: Bi[]; week?: string } | undefined> {
   const { blocks } = await gather(ctx, "", o.items, o.source);
-  const said = blocks.flatMap((b) => record(ctx, b, { ...o, hint: o.source, saysWhole: false }) ?? []);
-  return said.length === 0 ? undefined : said;
+  const itsOwn = blocks.filter((b) => {
+    const lines = b.kind === "page" ? b.page.rows : readTable(b.table, o.week ?? weekFor(ctx, o.source), o.source).rows;
+    return lines.filter((r) => childOf(ctx, o.classId, r.name).ok).length * 2 >= lines.length;
+  });
+  const done = itsOwn.flatMap((b) => record(ctx, b, { ...o, hint: o.source, saysWhole: false }) ?? []);
+  const week = done.findLast((d) => d.week !== undefined)?.week;
+  return done.length === 0 ? undefined : { said: done.map((d) => d.said), ...(week === undefined ? {} : { week }) };
 }
 
 /** Reads one message and answers it in the operations group. */
@@ -731,7 +736,7 @@ async function readMessage(ctx: Ctx, row: InboxRow): Promise<string> {
     if (b.kind === "table" && b.label === PASTED && !isList(ctx, b.table)) continue;
     const said = record(ctx, b, { hint, classId: hintClass, words, by: row.sender_id, saysWhole });
     if (said === undefined) needsSource = true;
-    else lines.push(said);
+    else lines.push(said.said);
   }
   // Pages sent one after the other: what is still missing is said after the last of them.
   if (allRead(ctx)) lines.push(...closeAsks(ctx));

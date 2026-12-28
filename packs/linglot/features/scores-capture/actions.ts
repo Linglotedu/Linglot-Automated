@@ -165,6 +165,18 @@ function weekFor(ctx: Ctx, classId: string, kind: EnterKind): string {
 const SITE: Partial<Record<EnterKind, "k12" | "web">> = { k12: "k12", shadowing: "web", summary: "web" };
 const numbersIn = (text: string): number[] => (foldVi(text).match(/\d+(?:[.,]\d+)?/gu) ?? []).map((n) => Number(n.replace(",", ".")));
 
+/** What a colleague wrote and the site's list shows otherwise ("An 90 nhé, trên web ghi thiếu"): their word counts. */
+function writtenOtherwise(ctx: Ctx, a: EnterArgs, isoWeek: string, written: ReadonlySet<number>): SavedEntry[] {
+  const roster = ctx.pack.students.list(a.classId);
+  const marks = ctx.pack.scores.forWeek(a.classId, isoWeek).filter((m) => m.kind === a.kind);
+  return parseEntries(a.scores).entries.flatMap((e) => {
+    const who = studentAmong(ctx, roster, e.name);
+    const s = scoreFor(a.kind, e);
+    if (!who.ok || !s.ok || s.value === undefined || !written.has(s.value) || marks.some((m) => m.studentId === who.student.id && m.value === s.value)) return [];
+    return [{ studentId: who.student.id, name: who.student.name, value: s.value }];
+  });
+}
+
 async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const roster = ctx.pack.students.list(a.classId);
@@ -174,20 +186,28 @@ async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
       { why: `lớp ${a.classId} chưa có danh sách học viên`, need: "danh sách học viên hoặc bảng tính của lớp", facts: { classId: a.classId, kind: a.kind } },
     );
   }
-  // A mark must be one a colleague gave, here and lately: the conversation may put the list together, never a number. Where none of them was written,
-  // they stand in the picture or file that was shown: a site's own list is read from it, with who has not handed in and who is not in the class.
   const heard = saidLately(ctx, actx.requester);
   const numbers = new Set(numbersIn(heard));
-  const pictures = (actx.attachments ?? []).filter((x) => x.kind === "photo" || x.kind === "file");
-  const given = numbersIn(a.scores);
-  const typedNow = parseEntries(actx.words ?? "").entries.some((e) => studentAmong(ctx, roster, e.name).ok);
-  const fromPicture = pictures.length > 0 && !typedNow && given.filter((n) => numbers.has(n)).length * 2 < Math.max(1, given.length);
   const named = weekNamed(ctx, a.week);
+  const typedNow = parseEntries(actx.words ?? "").entries.some((e) => studentAmong(ctx, roster, e.name).ok);
+  const pictures = typedNow ? [] : (actx.attachments ?? []).filter((x) => x.kind === "photo" || x.kind === "file");
+  // A site's own list is read from the picture or file itself, with who has not handed in and who is not in the class, also when its marks were typed before.
   const source = SITE[a.kind];
-  if (fromPicture && source !== undefined && actx.mode !== "shadow") {
+  if (pictures.length > 0 && source !== undefined && actx.mode !== "shadow") {
     const out = await ctx.pack.run({ action: "results.take", args: { classId: a.classId, source, ...(named === undefined ? {} : { week: named }), nonce: a.nonce }, requester: actx.requester, agreed: true, attachments: pictures, ...(actx.words === undefined ? {} : { words: actx.words }), reason: actx.reason });
-    if (out.status === "done" && out.messageVi !== undefined) return saidBy(out);
+    if (out.status === "done" && out.messageVi !== undefined) {
+      const said = saidBy(out);
+      const week = (out.result?.data as { week?: string } | undefined)?.week;
+      const entries = week === undefined ? [] : writtenOtherwise(ctx, a, week, numbers);
+      if (entries.length === 0) return said;
+      const more = saidBy(await ctx.pack.run({ action: SAVE_ACTION, args: { classId: a.classId, isoWeek: week, kind: a.kind, entries, by: byOf(actx.requester), nonce: `${a.nonce}:written` }, requester: actx.requester, agreed: true, reason: actx.reason }));
+      return { ...said, messageVi: `${said.messageVi ?? ""}\n${more.messageVi ?? ""}`.trim(), messageEn: `${said.messageEn ?? ""}\n${more.messageEn ?? ""}`.trim() };
+    }
   }
+  // A mark must be one a colleague gave, here and lately: the conversation may put the list together, never a number. Where most of them were not written
+  // by anybody, they stand in the picture that was shown.
+  const given = numbersIn(a.scores);
+  const fromPicture = pictures.length > 0 && given.filter((n) => numbers.has(n)).length * 2 < Math.max(1, given.length);
   const isoWeek = named ?? weekFor(ctx, a.classId, a.kind);
   const parsed = await entriesOf(ctx, a.scores);
   if (!parsed.ok) {

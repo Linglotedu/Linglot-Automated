@@ -466,6 +466,9 @@ describe("results-import: files and pictures", () => {
   it("a list a teacher shows in another chat is read the same way, with who has not handed in; what is written out beside a picture counts before it", async () => {
     const { t, ids } = await start({ at: vnDate(2026, 12, 28, 19, 0) });
     t.bot.services.modes.set("scores-capture", "auto", { kind: "admin-page" }, "test");
+    const TEACHERS = "g-gv-b1-9";
+    t.bot.services.directory.upsertGroup({ zaloId: TEACHERS, name: TEACHERS, memberCount: 3 });
+    t.bot.services.directory.classifyGroup(TEACHERS, { kind: "teachers", classId: CLASS, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
     const [khoi, an, han] = NAMES.map((n) => ids[n]);
     let shown: object = {
       source: "web",
@@ -474,12 +477,19 @@ describe("results-import: files and pictures", () => {
     t.ai.reply(seesPicture, () => shown);
     // The conversation hands on what it read itself; nobody wrote these numbers.
     const show = (scores: string, words: string) =>
-      t.bot.services.commands.run({ action: "scores.enter", args: { classId: CLASS, kind: "shadowing", scores }, requester: { kind: "person", zaloId: GV, threadId: "g-gv-b1-9" }, attachments: [photo(t)], words, reason: "test" });
+      t.bot.services.commands.run({ action: "scores.enter", args: { classId: CLASS, kind: "shadowing", scores }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, attachments: [photo(t)], words, reason: "test" });
     const marks = (): unknown[] => scoresOf(t).map((s) => [s.studentId, s.value, s.source]).sort();
     const out = await show("Khôi 92, An 81", "bảng điểm web của lớp đây em");
     expect(out.messageVi).toContain(`${CLASS}, web LINGLOT, tuần 21/12–27/12: ghi 3 bạn. Chưa nộp: Lê Văn Minh, Trần Minh. Tên không có trong danh sách lớp: khách thử.`);
     expect(marks()).toEqual([[khoi, 92, "import"], [an, 81, "import"], [han, 70, "import"]].sort());
     expect(imports(t).of(CLASS, WEEK, "web")).toMatchObject({ rows: 5, complete: true });
+
+    // The marks were typed before as well, one of them otherwise: the picture is read all the same, and what somebody wrote otherwise counts.
+    await minutes(t, 5);
+    await t.say(TEACHERS, GV, "Khôi 92, An 90, Hân 70");
+    const again = await show("Khôi 92, An 90, Hân 70", "em ghi lại kết quả trong ảnh này nhé");
+    expect(again.messageVi).toMatch(/Chưa nộp: Lê Văn Minh, Trần Minh.*Nguyễn Bảo An 90/su);
+    expect(marks()).toEqual([[khoi, 92, "import"], [an, 90, "gv"], [han, 70, "import"]].sort());
 
     const looks = t.ai.calls.length;
     expect((await show("Khôi 95, An 90", "chấm lại rồi: Khôi 95, An 90")).messageVi).toContain("Phạm Minh Khôi 95, Nguyễn Bảo An 90");
@@ -487,6 +497,10 @@ describe("results-import: files and pictures", () => {
     // A picture that is no list of the site: the numbers he read in it are taken.
     shown = { otherPicture: true, rows: [] };
     expect((await show("Hân 80", "điểm của Hân trong ảnh này em")).messageVi).toContain("Trần Gia Hân 80");
+    // Another class's list says nothing of this one.
+    shown = { source: "web", rows: OTHER_NAMES.map((name) => ({ name, shadowing: 60 })) };
+    expect((await show("Hân 85", "điểm của Hân trong ảnh này em")).messageVi).toContain("Trần Gia Hân 85");
+    expect(imports(t).of(CLASS, WEEK, "web")).toMatchObject({ rows: 5, complete: true });
   });
 
   it("where a class counts late work, a line handed in after Sunday 20:00 is recorded like the others", async () => {
