@@ -83,6 +83,8 @@ const sorted = (...groups: [string, number[], number?, boolean?][]) => ({ groups
 const isVision = (input: AiInput): boolean => (input.images?.length ?? 0) > 0;
 const asGv = { kind: "person" as const, zaloId: GV, threadId: GV };
 
+const away = Object.assign(new Error("HTTP 402"), { name: "AiUnavailableError", called: true, away: true });
+
 describe("submissions: the week he takes a class on", () => {
   const wrote = (t: TestBot, n: number, at: Date, more: { text?: string; from?: string; files?: number[]; self?: boolean } = {}): void =>
     t.channel.wrote({ threadId: PG, senderId: more.from ?? STUDENT, msgId: `m${n}`, at, text: more.text ?? "", attachments: (more.files ?? [n]).map((x) => photo(x)), ...(more.self ? { fromSelf: true } : {}) });
@@ -375,8 +377,6 @@ describe("submissions: what the work is", () => {
     expect(textsTo(t, PG)).toEqual([]);
   });
 
-  const away = Object.assign(new Error("HTTP 402"), { name: "AiUnavailableError", called: true, away: true });
-
   it("while the AI is away the photos wait for hours, and are filed once it is back", async () => {
     const { t, k12, hien } = await start();
     for (const n of [1, 2]) t.channel.addMedia(`p${n}`, `ảnh ${n}`, "image/jpeg");
@@ -583,6 +583,25 @@ describe("submissions: the lesson the work comes from", () => {
     expect(subs(t).bySource("m1")).toMatchObject({ studentId: hien, assignmentId: notes });
     await minutes(t, 10);
     expect([t.ai.calls.length, t.channel.sent.length]).toEqual([2, before]);
+  });
+
+  it("that second look waits for an AI that is away", async () => {
+    const { t } = await start("auto", vnDate(2026, 12, 22, 10, 0));
+    t.channel.addMedia("p1", "trang vở 1", "image/jpeg");
+    t.ai.reply(isVision, (i: AiInput) => sorted([/^(a\d+): Vở chép/mu.exec(i.system ?? "")?.[1] ?? "none", [1]]));
+    await send(t, PG, STUDENT, 1);
+    await minutes(t, 5);
+    await vi.waitFor(() => expect(kindOf(t, "m1")).toEqual({ kind: null, outcome: "none" }));
+    await minutes(t, 1);
+    t.ai.failWith(away);
+    homework(t, WEEK, "notebook", "Vở chép", vnDate(2026, 12, 22, 23, 59));
+    await minutes(t, 2);
+    await vi.waitFor(() => expect(kindOf(t, "m1")).toEqual({ kind: null, outcome: "ai-away" }));
+    t.ai.recover();
+    await vi.waitFor(async () => {
+      await minutes(t, 1);
+      expect(kindOf(t, "m1")).toEqual({ kind: "notebook", outcome: "ai" });
+    }, 10_000);
   });
 
   it("a Workbook page in a week whose plan names none is a Workbook all the same: last week's until the lesson, then this week's", async () => {
