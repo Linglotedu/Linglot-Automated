@@ -6,7 +6,7 @@ import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
-import { missingFor, sawWeek, SITE_KINDS, weekClosesAt, type MissingItem, type Submission } from "../../src/domain/submissions.js";
+import { isToldOnly, missingFor, sawWeek, SITE_KINDS, weekClosesAt, type MissingItem, type Submission } from "../../src/domain/submissions.js";
 import { mondayOfIsoWeek, workName, type Assignment } from "../../src/domain/weeks.js";
 import { readDate } from "../../src/domain/when.js";
 import { headingsOf } from "../../src/sheets/stats-tab.js";
@@ -99,16 +99,21 @@ const namesIn = (said: string): string[] => said.split(/[,;\n]|\s(?:và|and)\s/u
 
 function markRun(actx: ActionCtx, a: MarkArgs): ActionResult {
   const ctx = needCtx(actx);
-  const one = findStudent(ctx, a.classId, a.student);
-  const several = namesIn(a.student);
-  const found = one.ok || several.length < 2 ? [one] : several.map((n) => findStudent(ctx, a.classId, n));
+  const found = namesIn(a.student).map((n) => findStudent(ctx, a.classId, n));
   const students = found.flatMap((f) => (f.ok ? [f.student] : []));
   const unknown = found.flatMap((f) => (f.ok ? [] : [f.result]));
   const [st] = students;
-  if (st === undefined) return unknown[0] as ActionResult;
+  if (st === undefined) return unknown[0] ?? notDone({ vi: "Bài của bạn nào ạ?", en: "Whose work is it?" }, { why: "chưa rõ bạn nào", need: "tên học viên" });
   const now = isoWeekVn(ctx.clock.now());
   // The week the person names; "tuần trước" of the conversation; else the week this chat is about.
-  const isoWeek = weekNamed(ctx, actx.words) ?? (a.week === "last" ? weekOf(ctx, "last") : weekMeant(ctx, actx.requester, { classId: a.classId, kind: a.kind, students: new Set(students.map((s) => s.id)) }));
+  const named = weekNamed(ctx, actx.words) ?? (a.week === "last" ? weekOf(ctx, "last") : undefined);
+  const meant = named ?? weekMeant(ctx, actx.requester, { classId: a.classId, kind: a.kind, students: new Set(students.map((s) => s.id)) });
+  // What is taken back is where it was recorded.
+  const recorded = (w: string): boolean => {
+    const work = assignmentsOf(ctx, a.classId, w, bookMeant(ctx, a.classId, w, a.kind)).map((x) => x.id);
+    return ctx.pack.submissions.forWeek(a.classId, w, { closed: true }).some((s) => isToldOnly(s) && s.assignmentId !== undefined && work.includes(s.assignmentId) && students.some((x) => x.id === s.studentId));
+  };
+  const isoWeek = (a.notYet === true && named === undefined ? [meant, now, weekOf(ctx, "last")].find(recorded) : undefined) ?? meant;
   const shadow = actx.mode === "shadow";
   const kind = bookMeant(ctx, a.classId, isoWeek, a.kind);
   let list = assignmentsOf(ctx, a.classId, isoWeek, kind);

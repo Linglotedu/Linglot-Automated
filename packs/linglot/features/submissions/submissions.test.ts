@@ -841,7 +841,12 @@ describe("submissions: the staff tools", () => {
     expect(await mark({ student: "An, Bình", kind: "notebook" })).toMatch(/Lê An đã nộp .*\(tuần 28\/12–03\/01\).*“Bình”/su);
     expect(await mark({ student: "An", kind: "notebook", notYet: true })).toContain("Đã gỡ: Lê An chưa nộp");
     expect(have(notes[1])).toEqual([]);
-    expect(await mark({ student: "An", kind: "notebook", notYet: true })).toContain("không có gì để gỡ");
+    expect(await mark({ student: "An", kind: "notebook", notYet: true }, "vở ghi tuần này An chưa nộp nhé")).toContain("không có gì để gỡ");
+    // Without a week it is taken back where it stands: last week's.
+    expect(await mark({ student: "Trần Hà", kind: "notebook", notYet: true })).toContain("Đã gỡ: Trần Hà chưa nộp Vở ghi (Vở ghi) (tuần 21/12–27/12)");
+    // A list that ends in a whole name is still a list.
+    expect(await mark({ student: "An, Hiền, Trần Hà", kind: "notebook" }, "vở ghi tuần trước An, Hiền, Trần Hà nộp rồi")).toContain("Lê An, Phạm Minh Hiền, Trần Hà đã nộp");
+    expect(have(notes[0])).toEqual([hien, an, ha].sort());
 
     // "Bài chép chữa": the class's own statistics have one such book. This week it would be homework for everybody; of last week a word is enough.
     db.prepare("INSERT INTO p_linglot_sheet_cells (sheet_id, tab, a1, class_id, value, written_at) VALUES ('s', 'tab', 'C2', ?, 'Chép lại bài chữa viết', ?)").run(CLASS, t.clock.now().toISOString());
