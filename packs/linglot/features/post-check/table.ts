@@ -91,7 +91,7 @@ export async function tableOf(ctx: Ctx, o: { what: What; week: string; again?: b
   const png = await renderTable({
     title: words.title, subtitle: `Tuần ${from} - ${to}, kiểm tra lúc ${hours(now)} ngày ${ddmmOf(vnDay(now))}`,
     head: ["TT", "Lớp", ...words.columns, "Ghi chú"], columns: ["narrow", undefined, undefined, undefined, "wide"],
-    rows: rows.map((r, i) => [String(i + 1), r.label, ...r.cells, { text: r.notes.join("; "), red: true }]),
+    rows: rows.map((r, i) => [String(i + 1), r.label, ...r.cells, { text: r.notes.join("; "), ink: "red" }]),
   });
   const named = (is: (c: Shown) => boolean): string => rows.flatMap((r) => {
     const which = r.cells.flatMap((c, i) => (is(c) ? [words.short[i] as string] : []));

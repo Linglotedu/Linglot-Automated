@@ -1,4 +1,4 @@
-import { foldVi, isoWeekVn, type IncomingEvent, type Observer } from "@linglot/core";
+import { foldVi, isoWeekVn, UNSEEN, type IncomingEvent, type Observer } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { saysStats, showsResults, staffPostOf } from "../../src/stats.js";
 import { atTime, FEATURE_ID, ledgerOf, markByPerson, modeOf, tableDay, tableDone, tableKey, tableWindow, type Ctx } from "./engine.js";
@@ -55,6 +55,16 @@ export const fridayProgressObservers: Observer[] = [
     handle(c, e: { outboxId: string }) {
       const t = tableOfSend(c as Ctx, e.outboxId);
       const [, classId, week] = t?.key.split(":") ?? [];
+      if (classId !== undefined && week !== undefined) tableDone(c as Ctx, classId, week);
+      return Promise.resolve();
+    },
+  },
+  {
+    // Zalo showed the table to nobody: the children's own lists do not wait for it.
+    id: "table-unseen",
+    on: "send.skipped",
+    handle(c, e: { outboxId: string; reason: string }) {
+      const [, classId, week] = (e.reason === UNSEEN ? tableOfSend(c as Ctx, e.outboxId)?.key.split(":") : undefined) ?? [];
       if (classId !== undefined && week !== undefined) tableDone(c as Ctx, classId, week);
       return Promise.resolve();
     },

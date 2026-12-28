@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
@@ -177,8 +178,10 @@ describe("weekly-stats: a complete table", () => {
 
   it("somebody says “không”: it is not posted, the operations group hears why, and a corrected one goes out", async () => {
     const { t, posted } = await start();
+    // Somebody of the class's teacher group whom nobody has named as its teacher.
+    t.bot.services.db.prepare("INSERT INTO p_linglot_group_members (group_id, person_id, name) VALUES (?, ?, ?)").run(TEACHERS, "co-moi", "Cô Mới");
     await until(t, 28, 9, 2);
-    await t.say(TEACHERS, GV, "không");
+    await t.say(TEACHERS, "co-moi", "không");
     await until(t, 28, 11, 2);
     expect(sent(t, MG)).toEqual([]);
     expect(texts(t, CONTROL).filter((x) => x.includes("B2.2: có người bảo chưa đăng bảng này"))).toHaveLength(1);
@@ -186,6 +189,48 @@ describe("weekly-stats: a complete table", () => {
     expect(round(t)).toMatchObject({ status: "skipped" });
     expect([sent(t, MG).length, sent(t, PG_HA).length, posted.length]).toEqual([0, 0, 0]);
   }, 240_000);
+
+  it("a main group where Zalo shows his table to nobody: its teachers get it to post, and what follows a table follows theirs", async () => {
+    const { t, posted } = await start();
+    t.channel.hides.add(MG);
+    for (const m of [2, 4, 6]) await until(t, 28, 11, m);
+    expect([sent(t, MG).length, sent(t, PG_HA).length, posted.length]).toEqual([0, 0, 0]);
+    const asked = sent(t, TEACHERS).at(-1);
+    expect(asked?.images).toHaveLength(1);
+    expect(asked?.text).toMatch(/Zalo không hiện lên nhóm chính.*kèm lời này ạ:\n\nThống kê bài tập lớp B2\.2/su);
+    expect(texts(t, CONTROL).filter((x) => /B2\.2: .* nhờ thầy cô đăng rồi$/su.test(x))).toHaveLength(1);
+    // A correction makes a new version, and that one is tried again.
+    await t.say(TEACHERS, GV, "sửa Workbook của Minh thành 7,5");
+    for (const m of [40, 42]) await until(t, 28, 11, m);
+    expect(texts(t, TEACHERS).filter((x) => x.includes("Zalo không hiện lên nhóm chính"))).toHaveLength(2);
+
+    await t.say(MG, GV, "Thống kê tuần 21/12 - 27/12\n1. Lê An: Workbook 9,5 · TAK12 Rất tốt\n2. Trần Thu Hà: Workbook 8 · TAK12 Rất tốt");
+    await until(t, 28, 11, 50);
+    expect([posted.map((p) => p.by), sent(t, PG_HA).length]).toEqual([[GV], 1]);
+    const before = texts(t, TEACHERS).length;
+    await until(t, 28, 21, 0);
+    expect(texts(t, TEACHERS)).toHaveLength(before);
+  }, 240_000);
+
+  it("what was not handed in is in red letters, what is incomplete in orange; the table is shown again to whoever asks", async () => {
+    const { t, fake } = await start();
+    const sheet = fake.sheets[SHEET] as Record<string, string[][]>;
+    sheet["THỐNG KÊ BÀI TẬP"] = [["Họ Tên", "Tuần 16 (21/12 - 27/12)", ""], ["", "Workbook", "K12"], ["Lê An", "9", "Tốt, thiếu 1 bài"]];
+    const ask = async (args: object): Promise<string[]> => {
+      const out = await t.bot.services.commands.run({ action: "stats.status", args, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" });
+      expect(out.status).toBe("done");
+      return out.result?.images ?? [];
+    };
+    expect(await ask({ classId: CLASS })).toEqual([]);
+    const [picture] = await ask({ classId: CLASS, picture: true });
+    const img = await loadImage(picture as string);
+    const g = createCanvas(img.width, img.height).getContext("2d");
+    g.drawImage(img, 0, 0);
+    const px = g.getImageData(0, 0, img.width, img.height).data;
+    const seen = new Set<string>();
+    for (let i = 0; i < px.length; i += 4) seen.add(`${px[i]},${px[i + 1]},${px[i + 2]}`);
+    expect(["208,22,22", "201,106,0"].map((c) => seen.has(c))).toEqual([true, true]);
+  }, 120_000);
 
   it("“sửa …” in the teacher group makes a new version, and that one is posted", async () => {
     const { t, minh } = await start();

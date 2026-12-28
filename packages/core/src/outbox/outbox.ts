@@ -18,6 +18,9 @@ export type OutboxMode = "off" | "shadow" | "confirm" | "auto";
 /** States an item never leaves. */
 const TERMINAL_STATES: readonly OutboxState[] = ["sent", "sent_unrecorded", "failed", "skipped", "cancelled"];
 
+/** The reason on a message Zalo took and showed to nobody (`SHOWN_TO_NOBODY`): it counts as not sent, and is not tried again. */
+export const UNSEEN = "taken by Zalo, shown to nobody";
+
 export type EnqueueOptions = {
   priority: Priority;
   idempotencyKey: string;
@@ -396,6 +399,12 @@ export class Outbox {
       )
       .run(ref?.msgId ?? null, ref?.cliMsgId ?? null, (ref?.at ?? at).toISOString(), this.deps.clock.now().toISOString(), id);
     this.notifyFinished();
+  }
+
+  /** Whether Zalo showed the last message that went into this thread to nobody. */
+  lastUnseen(threadId: string): boolean {
+    const last = this.db.prepare("SELECT reason FROM outbox WHERE thread_id = ? AND purpose = 'message' AND (state = 'sent' OR reason = ?) ORDER BY updated_at DESC, seq DESC LIMIT 1").get(threadId, UNSEEN) as { reason: string | null } | undefined;
+    return last?.reason === UNSEEN;
   }
 
   /** State of the earlier parts of a split message: "pending", "broken" or "clear". */

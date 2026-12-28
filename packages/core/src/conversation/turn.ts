@@ -11,7 +11,7 @@ import { TIMED_OUT, within } from "../time/within.js";
 import { aiTools, askedOf, FIND_ACTION, foundTools, guidesFor, LOOK_AGAIN, OPEN_SKILL, JUST_LIKE, openSkill, resultsStep, searchTools, skillsOf, STAY_SILENT, THEY_AGREE, toolsFor, type Asked, type SkillSet } from "./agent.js";
 import { sentencesOf, thinksAloud, tidy } from "./checks.js";
 import type { Line } from "./memory.js";
-import { foldVi } from "../time/normalize-vi.js";
+import { compactVi, foldVi } from "../time/normalize-vi.js";
 import { asksBack, commandOf, isVerbatim, NEVER_FROM_AI, showsAll, unquote, type IntentLogRow, type Tool, type TurnStep } from "./tools.js";
 
 /**
@@ -326,8 +326,9 @@ export class Conversation {
 
   /**
    * A yes in other words than “ừ”, read by itself first. In one step with everything else it was lost beside what the message asks for besides
-   * (“Bắt đầu luôn, em đã vào được file chưa? Nhắc bài cho các bạn nhé”): he answered that, and what they had agreed to was never done. Unread, or
-   * no clear yes, the turn judges it as any other message.
+   * (“Bắt đầu luôn, em đã vào được file chưa? Nhắc bài cho các bạn nhé”): he answered that, and what they had agreed to was never done. It counts
+   * with the words that say it, and only when nothing is wanted otherwise: “tên bạn nào thiếu thì in đậm nhé” was once taken for a yes, and what he
+   * had asked about went out as it was. Unread, or no clear yes, the turn judges it as any other message.
    */
   private async agreedTo(i: TurnInput): Promise<TurnOutcome | undefined> {
     if (i.offered === undefined || i.offered.aside === true || i.text.trim() === "") return undefined;
@@ -335,7 +336,8 @@ export class Conversation {
     if (i.quoted !== undefined && !foldVi(i.quoted).includes(foldVi(i.offered.asked).slice(0, 40))) return undefined;
     try {
       const text = `ASKED:\n${cut(i.offered.asked, 1_500)}\n\nMESSAGE:\n${cut(saidBy(i), 1_000)}`;
-      const { agrees, rest } = await this.d.ai.extract(z.object({ agrees: z.boolean(), rest: z.string() }), { text }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: YES_PROMPT, effort: "none", maxTokens: 256, timeoutMs: 12_000 });
+      const { change, yes, rest } = await this.d.ai.extract(z.object({ change: z.string(), yes: z.string(), rest: z.string() }), { text }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: YES_PROMPT, effort: "none", maxTokens: 512, timeoutMs: 12_000 });
+      const agrees = change.trim() === "" && yes.trim() !== "" && compactVi(saidBy(i)).includes(compactVi(yes));
       return agrees ? { kind: "agreed", ...(rest.trim() !== "" ? { more: rest.trim() } : {}) } : undefined;
     } catch (err) {
       this.d.log.info({ err: err instanceof Error ? err.name : "Error" }, "conversation: the answer to his question was not read by itself");

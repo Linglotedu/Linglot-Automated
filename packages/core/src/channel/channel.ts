@@ -79,12 +79,15 @@ export type OutgoingMessage = {
 };
 
 export type SentRef = {
+  /** "0" (`SHOWN_TO_NOBODY`) from Zalo: it took the message, showed it to nobody and keeps no copy, as in a group where only the head and the deputies may write. */
   msgId: string;
   cliMsgId?: string;
   at: Date;
   /** The other messages the same send became (several pictures): recorded as the account's own, never read as a person typing. */
   also?: string[];
 };
+
+export const SHOWN_TO_NOBODY = "0";
 
 export type ChannelStatus = {
   connected: boolean;

@@ -609,6 +609,13 @@ describe("commands that change something", () => {
     await t.say(CONTROL, BQL, "triển khai nha em");
     await t.run(10 * 60_000);
     expect(textsTo(t, MAIN)).toEqual([BODY, BODY]);
+
+    // A group where only its head and deputies may write shows it to nobody: it is not counted as told.
+    t.channel.hides.add(MAIN);
+    await t.say(CONTROL, BQL, REQUEST);
+    await t.say(CONTROL, BQL, "triển khai luôn cho cô");
+    await t.run(10 * 60_000);
+    expect(textsTo(t, CONTROL).at(-1)).toContain("1/2 nhóm đã nhận tin");
   });
 
   it("are agreed to by a colleague, and approvals by their code, in whatever words, as he judges them", async () => {
@@ -630,6 +637,15 @@ describe("commands that change something", () => {
       await t.run(10 * 60_000);
       expect(textsTo(t, MAIN)).toHaveLength(sent);
     }
+    // A wish for it otherwise is no yes, however kindly it is put; nor are words the message does not have.
+    for (const read of [{ change: "tên lớp thì in đậm", yes: "nhé" }, { change: "", yes: "đồng ý" }]) {
+      t.ai.agrees = () => read;
+      await t.say(CONTROL, BQL, REQUEST);
+      await t.say(CONTROL, BQL, "Cứ thế mà làm, tên lớp thì in đậm em nhé");
+      await t.run(10 * 60_000);
+      expect(textsTo(t, MAIN)).toHaveLength(2);
+    }
+    t.ai.agrees = () => undefined;
 
     const { commands, directory, db } = t.bot.services;
     directory.grantRole("gv-mai", "gv", { classId: "B1.1" });

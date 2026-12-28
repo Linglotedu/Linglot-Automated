@@ -9,7 +9,7 @@ import type { ClassRecord } from "../../src/domain/classes.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import { ddmmOf, spanOf } from "../../src/stats.js";
 import { applyEdit } from "./edits.js";
-import { byPersonOf, FEATURE_ID, hhmm, markByPerson, POST_ACTION, postFrom, postRound, roundOf, settingsOf, statsTimes, statsWeekAt, writeWeek, type Ctx } from "./engine.js";
+import { byPersonOf, FEATURE_ID, hhmm, markByPerson, POST_ACTION, postFrom, postRound, roundOf, settingsOf, statsTimes, statsWeekAt, tableAsOfNow, writeWeek, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const zWeek = z.string().regex(/^\d{4}-W\d{2}$/u);
@@ -214,7 +214,7 @@ const fileAction = defineAction(staffTool({
 
 // --- stats.status ---------------------------------------------------------------------------------------------------------
 
-const statusArgs = z.object({ classId: zSaidClass.optional(), nonce });
+const statusArgs = z.object({ classId: zSaidClass.optional(), picture: z.boolean().default(false), nonce });
 type StatusArgs = z.infer<typeof statusArgs>;
 
 /** One line about a class's table of `week`: posted (when), approved, waiting, not posted, or not made yet. */
@@ -231,6 +231,8 @@ function statusLine(ctx: Ctx, classId: string, week: string, now: Date): Bi {
   switch (round.status) {
     case "posted":
       return say(`đã đăng lúc ${round.postedAt ? hhmm(round.postedAt) : ""}`, `posted at ${round.postedAt ? hhmm(round.postedAt) : ""}`);
+    case "unseen":
+      return say(`em đăng lúc ${round.postedAt ? hhmm(round.postedAt) : ""} mà Zalo không hiện lên nhóm chính, thầy cô đăng giúp`, `posted at ${round.postedAt ? hhmm(round.postedAt) : ""}, but Zalo did not show it in the main group: the teachers post it`);
     case "approved":
       return say(`đã duyệt, ${set.postAt} đăng`, `approved, posted at ${set.postAt}`);
     case "skipped":
@@ -246,12 +248,13 @@ export const statusAction = staffTool(defineAction({
   id: "stats.status",
   feature: FEATURE_ID,
   description: {
-    vi: "Thống kê bài tập tuần (đăng sáng thứ 2) của các lớp đã duyệt, đã đăng chưa. Chỉ đọc. classId (không bắt buộc): mã lớp như B2.2; bỏ trống = mọi lớp (chỉ ban quản lý, chuyên môn).",
-    en: "Whether each class's weekly homework stats (posted on Monday morning) were approved and posted. Read-only. classId (optional): a class code such as B2.2; empty = every class (management and chuyên môn only).",
+    vi: "Thống kê bài tập tuần (đăng sáng thứ 2) của các lớp đã duyệt, đã đăng chưa. Chỉ đọc. classId (không bắt buộc): mã lớp như B2.2; bỏ trống = mọi lớp (chỉ ban quản lý, chuyên môn). picture: true khi họ muốn xem bảng của lớp, hay bảo làm lại bảng cho xem: gửi vào đây ảnh bảng theo số liệu lúc này.",
+    en: "Whether each class's weekly homework stats (posted on Monday morning) were approved and posted. Read-only. classId (optional): a class code such as B2.2; empty = every class (management and chuyên môn only). picture: true when they want to see the class's table, or have it made again to look at: sends the picture here, from the figures as they are now.",
   },
   examples: [
     { vi: "Cô Lan tuần này duyệt thống kê chưa?", en: "has the B2.2 GV approved the stats this week?" },
     { vi: "thống kê B2.2 đăng chưa", en: "were the B2.2 stats posted?" },
+    { vi: "làm lại bảng B2.2 cho cô xem", en: "make the B2.2 table again and show me" },
   ],
   readOnly: true,
   reach: "read",
@@ -260,20 +263,23 @@ export const statusAction = staffTool(defineAction({
   scope: (a) => a.classId,
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run(actx, a: StatusArgs): Promise<ActionResult> {
+  async run(actx, a: StatusArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const now = ctx.clock.now();
     const week = statsWeekAt(now);
     const classes = a.classId !== undefined ? [ctx.pack.classes.view(a.classId)] : ctx.pack.classes.list({ status: "active" });
-    if (classes.length === 0) return Promise.resolve(noClasses(ctx, actx.requester));
+    if (classes.length === 0) return noClasses(ctx, actx.requester);
     const lines = classes.map((c) => statusLine(ctx, c.id, week, now));
     const { from, to } = spanOf(week);
-    return Promise.resolve(
-      biMessage({
+    const image = a.picture && a.classId !== undefined ? await tableAsOfNow(ctx, a.classId, week) : undefined;
+    return {
+      ...biMessage({
         vi: [`Thống kê bài tập tuần ${from} - ${to}:`, ...lines.map((l) => `- ${l.vi}`)].join("\n"),
         en: [`Homework stats for ${from} - ${to}:`, ...lines.map((l) => `- ${l.en}`)].join("\n"),
       }),
-    );
+      ...(image !== undefined ? { images: [image] } : {}),
+      ...(a.picture && image === undefined ? { data: { noPicture: a.classId === undefined ? "phải nói lớp nào mới gửi được ảnh bảng" : "tuần đó lớp không có bài tập nào nên chưa có bảng" } } : {}),
+    };
   },
 }));
 

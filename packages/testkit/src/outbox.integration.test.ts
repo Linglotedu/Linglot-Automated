@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   applyOutboxLimits, Archive, CommandBus, ConnectionLog, defineAction, ModeRegistry, ChannelSendError, coreMigrations, Directory, Dispatcher, EventBus, Limiter, migrate, openDatabase, Outbox, registerOutboxSettings,
-  SMALL_OUTBOX_LIMITS, SettingsRegistry, vnDate, type CoreEvents, type Db, type EnqueueOptions, type GroupKind, type OutgoingMessage,
+  SMALL_OUTBOX_LIMITS, SettingsRegistry, UNSEEN, vnDate, type CoreEvents, type Db, type EnqueueOptions, type GroupKind, type OutgoingMessage,
 } from "@linglot/core";
 import { FakeChannel } from "./fake-channel.js";
 import { FakeClock } from "./fake-clock.js";
@@ -88,6 +88,17 @@ describe("outbox with the dispatcher", () => {
     expect(outbox.get(r.id)).toMatchObject({ state: "sent", sentRef: { msgId: "sent-1", cliMsgId: "cli-sent-1" } });
     expect(events.map((e) => e.name)).toEqual(["send.done"]);
     expect(archive.listThread("g1", vn(0, 0))[0]).toMatchObject({ direction: "out", text: "xin chào", outboxId: r.id });
+  });
+
+  it("what Zalo takes and shows to nobody is not sent and not tried again; who can open the group is told the first time", async () => {
+    group("g-main", "main", { confirm: true });
+    for (const [i, hidden] of [true, true, false, true].entries()) {
+      channel.hides[hidden ? "add" : "delete"]("g-main");
+      outbox.enqueue(msg("g-main"), o(`k${i}`, { cleared: "monday-table" }));
+      await run(15 * MIN);
+      expect(db.prepare("SELECT state, reason, sent_msg_id AS id FROM outbox WHERE idempotency_key = ?").get(`k${i}`)).toEqual(hidden ? { state: "skipped", reason: UNSEEN, id: null } : { state: "sent", reason: null, id: "sent-1" });
+    }
+    expect(events.map((e) => (e.name === "alert.raised" ? (e.data as { key: string }).key : e.name))).toEqual(["send.skipped", "send-unseen:g-main", "send.skipped", "send.done", "send.skipped", "send-unseen:g-main"]);
   });
 
   it("waits 2 to 8 seconds (jitter) before a send", async () => {

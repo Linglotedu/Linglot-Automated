@@ -58,6 +58,7 @@ Xem lần lượt:
 5. **Nhà đó đã được bảo ngừng nhắn?** Bảo Vinh nhắn lại.
 6. **Có đặt giờ im lặng hay chế độ thử không?** Mặc định không có giờ im lặng; chế độ thử thì nhờ Tri tắt.
 7. **Đồng hồ máy sai giờ?** Bot giữ tin gửi gia đình. Nhắn Tri.
+8. **Tin vào nhóm chính không hiện lên?** Nhóm chỉ cho trưởng nhóm, phó nhóm gửi tin: đặt tài khoản Linglot làm phó nhóm. Bảng thống kê thứ 2 thì Vinh nhờ thầy cô đăng.
 
 Tin cô nhờ mà Zalo lỗi thì Vinh nhắn lại ở nơi cô nhờ. Tin đứt giữa chừng thì Vinh không tự gửi lại, để tránh gửi trùng: vào nhóm xem, chưa có thì bảo lại Vinh.
 

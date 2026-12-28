@@ -5,7 +5,7 @@ import { foldVi, MediaError, type AttachmentRef, type FeatureCtx, type IncomingE
 import { msgOf } from "./common.js";
 import { addDays } from "./domain/calendar.js";
 import type { ClassRecord } from "./domain/classes.js";
-import { buildTable, isStatKind, STAT_NAMES, type FileWeek, type StatKind, type StatsTable } from "./domain/stats-table.js";
+import { buildTable, isStatKind, STAT_NAMES, type Cell, type FileWeek, type StatKind, type StatsTable } from "./domain/stats-table.js";
 import { missingFor } from "./domain/submissions.js";
 import { mondayOfIsoWeek } from "./domain/weeks.js";
 import { resolveName } from "./matching.js";
@@ -109,12 +109,19 @@ export async function keepDrawn(ctx: Ctx, name: string, png: Buffer): Promise<st
   return file;
 }
 
+/**
+ * What was not handed in is in red letters, also where a teacher wrote "Thiếu" (red in their own sheets too); what lacks some pieces is in
+ * orange. A mark has no colour, however low.
+ */
+const inkOf = (c: Cell): { ink?: "red" | "orange" } =>
+  c.state === "missing" || c.text === "Thiếu" ? { ink: "red" } : c.state === "partial" || c.lacks !== undefined ? { ink: "orange" } : {};
+
 /** Draws the table and keeps the picture until it is sent. Returns its path. */
 export async function drawTable(ctx: Ctx, t: Pick<StatsTable, "columns" | "rows">, o: { classId: string; week: string; title: string; subtitle?: string; name: string }): Promise<string> {
   const png = await renderTable({
     title: o.title, ...(o.subtitle === undefined ? {} : { subtitle: o.subtitle }),
     head: ["Họ và tên", ...t.columns.map((k) => STAT_NAMES[k].vi)],
-    rows: t.rows.map((r) => [r.name, ...r.cells.map((c) => c.text)]),
+    rows: t.rows.map((r) => [r.name, ...r.cells.map((c) => ({ text: c.text, ...inkOf(c) }))]),
   });
   return keepDrawn(ctx, `${o.name}-${o.classId}-${o.week}`, png);
 }

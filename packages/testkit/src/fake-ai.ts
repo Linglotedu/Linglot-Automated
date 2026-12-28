@@ -26,8 +26,8 @@ export class FakeAi implements AiClient {
   doubts: (heard: string) => boolean | "noted" = () => false;
   /** Whether the person only asked about the step he is about to take (`told-to`). Not among `calls`; he was told to unless a test says so. */
   onlyAsked: (heard: string) => boolean = () => false;
-  /** What else a message asks for that says yes to his question in other words (`agreed`), "" when nothing. Not among `calls`; the turn judges it unless a test says so. */
-  agrees: (heard: string) => string | undefined = () => undefined;
+  /** What else a message asks for that says yes to his question in other words (`agreed`), "" when nothing; or how that check reads it. Not among `calls`; the turn judges it unless a test says so. */
+  agrees: (heard: string) => string | { change: string; yes: string } | undefined = () => undefined;
   private rules: Rule[] = [];
   private failure: Error | undefined;
   private spent: AiSpend = { monthUsd: 0, capUsd: 30, byFeature: {}, dayUsd: 0 };
@@ -70,8 +70,9 @@ export class FakeAi implements AiClient {
       return settle(() => schema.parse({ told: this.onlyAsked(heard) ? [] : [...(heard.split("STEPS:")[1] ?? "").matchAll(/^(\d+)\./gmu)].map((m) => Number(m[1])) }));
     }
     if (o.prompt === "agreed") {
-      const rest = this.agrees(input.text ?? "");
-      return settle(() => schema.parse({ agrees: rest !== undefined, rest: rest ?? "" }));
+      const heard = input.text ?? "";
+      const read = this.agrees(heard);
+      return settle(() => schema.parse(typeof read === "object" ? { ...read, rest: "" } : { change: "", yes: read === undefined ? "" : heard.split("MESSAGE:\n")[1], rest: read ?? "" }));
     }
     return settle(() => schema.parse(this.answer("extract", input, o)));
   }

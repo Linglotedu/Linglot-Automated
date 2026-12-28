@@ -44,6 +44,8 @@ Vinh xem lớp đó trước, nói còn thiếu gì, rồi hỏi lại một l�
 
 Ba thứ không tự bật: **Báo cáo tháng**, **Chuyển tin điểm danh Zoom**, và tính năng cô đã tắt. Muốn dùng thì bật ở trang **Tính năng**.
 
+Nhóm chính chỉ cho trưởng nhóm, phó nhóm gửi tin thì đặt tài khoản Linglot làm **phó nhóm**. Không thì bảng thống kê và lời nhắc lịch Vinh gửi vào đó không ai thấy.
+
 Cô không cần xác nhận từng nhóm có tên rõ (`B1.9 NHÓM CHÍNH`, `GV B1.9`, `B1.9. Tên bạn`), báo từng nhà, hay bật từng tính năng.
 
 ## Khi muốn dừng

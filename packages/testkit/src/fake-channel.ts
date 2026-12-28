@@ -1,6 +1,7 @@
 import {
   CHANNEL_REASONS,
   ChannelSendError,
+  SHOWN_TO_NOBODY,
   SignInRefusedError,
   TAKEOVER_REASON,
   type SignInLimit,
@@ -63,6 +64,9 @@ export class FakeChannel implements Channel {
     return Promise.resolve();
   }
 
+  /** Groups where Zalo takes a message and shows it to nobody (only their head and deputies may write). */
+  readonly hides = new Set<string>();
+
   send(msg: OutgoingMessage): Promise<SentRef> {
     if (this.nextSendError) {
       const err = this.nextSendError;
@@ -70,6 +74,7 @@ export class FakeChannel implements Channel {
       return Promise.reject(err);
     }
     if (!this.current.connected) return Promise.reject(new ChannelSendError("Fake channel is not connected", false));
+    if (this.hides.has(msg.threadId)) return Promise.resolve({ msgId: SHOWN_TO_NOBODY, at: this.opts.clock?.now() ?? new Date(0) });
     this.sent.push(msg);
     this.sentLog.push({ at: this.opts.clock?.now() ?? new Date(0), message: msg });
     const msgId = `sent-${++this.counter}`;

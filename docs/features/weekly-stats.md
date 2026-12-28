@@ -2,7 +2,7 @@
 
 Vinh ghi thống kê bài tập tuần vào file lớp, chốt tuần, lập bảng điểm, cho thầy cô xem rồi đăng lên nhóm chính.
 
-Quy định: BS-1 §5, §6, §9–§11, §14; BS-2; Điều 14.4, 19 b; Quy trình trợ giảng 7, 8.
+Quy định: BS-1 §5, §6, §9–§11, §14; BS-2; BS-10; Điều 14.4, 19 b; Quy trình trợ giảng 7, 8.
 
 ## Khi nào chạy
 
@@ -20,7 +20,7 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 - "sửa Workbook của An lớp B2.2 thành 8,6" (change the score); "sửa: bỏ khen vở".
 - "TAK12 của An lớp B2.2 đã hoàn thành" (done): từ thứ 6 tới lúc có bảng thì ghi là đã nộp, bảng lấy theo.
 - "thống kê B2.2 đăng rồi" (already posted).
-- "thống kê B2.2 đăng chưa" (was it posted).
+- "thống kê B2.2 đăng chưa" (was it posted); "làm lại bảng B2.2 cho cô xem" (show it): ảnh bảng theo số liệu lúc đó.
 - "thống kê tuần này vào file lớp B2.2" (write the week into the file now); không nói lớp là mọi lớp.
 
 ## Trong file lớp
@@ -35,10 +35,11 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 
 ## Lưu ý
 
-- Không cần duyệt: không ai nói gì thì bảng được đăng. "không" để giữ lại; "duyệt" để đăng ngay bảng đã quá 11:00.
+- Trong ảnh bảng, bài không nộp viết chữ đỏ, bài nộp thiếu chữ cam. Điểm thấp không có màu.
+- Không cần duyệt: không ai nói gì thì bảng được đăng. "không" để giữ lại, "duyệt" để đăng ngay bảng đã quá 11:00; ai trong nhóm giáo viên của lớp nói cũng được.
 - Lời kèm bảng chỉ khen: lớp đủ bài, bạn làm tốt, vở đẹp nhất.
 - Bạn còn thiếu nhận một tin nhẹ nhàng trong nhóm riêng (không gửi nếu gia đình chưa bật hoặc đang tạm dừng).
-- Thầy cô đã tự đăng bảng thì Vinh không đăng nữa.
+- Thầy cô đã tự đăng bảng thì Vinh không đăng nữa. Zalo không hiện bảng Vinh đăng (nhóm chỉ cho trưởng nhóm, phó nhóm gửi tin) thì Vinh gửi bảng nhờ thầy cô đăng; tin riêng chờ thầy cô đăng xong.
 - Chưa có điểm K12 hoặc web thì chờ, xem [lấy điểm](results-import.md).
 - Quá 22:00 mà tin còn trong hàng đợi thì hủy và báo ban quản lý.
 - Ở "nháp": bảng và tin là bản nháp, không hỏi ai.

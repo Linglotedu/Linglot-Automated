@@ -1,5 +1,5 @@
 import type { Archive } from "../archive/archive.js";
-import { ChannelSendError, type Channel, type OutgoingMessage, type SentRef } from "../channel/channel.js";
+import { ChannelSendError, SHOWN_TO_NOBODY, type Channel, type OutgoingMessage, type SentRef } from "../channel/channel.js";
 import type { Clock } from "../time/clock.js";
 import { inQuietHours, vnParts } from "../time/vn-time.js";
 import type { Directory } from "../directory/directory.js";
@@ -9,7 +9,7 @@ import type { SettingsRegistry } from "../settings/settings.js";
 import { audienceOf } from "./audience.js";
 import { REFUSAL_TEXT, ZOOM_ATTENDANCE, type Refusal } from "./gate.js";
 import { isConversation, type Audience, type Limiter } from "./limiter.js";
-import type { Outbox, OutboxItem } from "./outbox.js";
+import { UNSEEN, type Outbox, type OutboxItem } from "./outbox.js";
 import type { ConnectionLog } from "./connection-log.js";
 import { REPLY_GAP_MS, type OutboxSettings } from "./settings.js";
 
@@ -503,8 +503,26 @@ export class Dispatcher {
 
     this.failureStreak = 0;
     this.refusals = [];
-    await this.afterSend(item, view.audience, sentRef);
+    if (sentRef?.msgId === SHOWN_TO_NOBODY) await this.unseen(item);
+    else await this.afterSend(item, view.audience, sentRef);
     return { sent: true };
+  }
+
+  /** Zalo took the message and showed it to nobody: not sent, so nothing that follows a sent message happens. Who can open the group to him is told the first time. */
+  private async unseen(item: OutboxItem): Promise<void> {
+    const known = this.d.outbox.lastUnseen(item.threadId);
+    await this.persist(() => this.d.limiter.recordSend(item.threadId, this.d.clock.now(), item.purpose));
+    await this.persist(() => this.skip(item, UNSEEN));
+    if (known) return;
+    const name = this.d.directory.group(item.threadId)?.name ?? item.threadId;
+    await this.d.bus.emit("alert.raised", {
+      level: "critical",
+      key: `send-unseen:${item.threadId}`,
+      titleVi: `Tin Vinh gửi vào nhóm “${name}” không hiện lên`,
+      detailVi: "Zalo nhận tin mà không hiện cho ai, thường là vì nhóm chỉ cho trưởng nhóm và phó nhóm gửi tin. Nhờ trưởng nhóm đặt tài khoản Linglot làm phó nhóm.",
+      titleEn: `What Vinh sends into the group “${name}” does not show up`,
+      detailEn: "Zalo takes the message and shows it to nobody, usually because only the group's head and deputies may write there. Please ask the group's head to make the Linglot account a deputy.",
+    });
   }
 
   /** The channel accepted the message. From here on the row must never go back to the queue. */

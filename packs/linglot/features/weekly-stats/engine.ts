@@ -1,4 +1,4 @@
-import { biText, isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
+import { biText, isoWeekVn, UNSEEN, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
 import { z } from "zod";
 import { givenName, listBi, msgOf } from "../../src/common.js";
 import { zClassId } from "../../src/class-id.js";
@@ -43,7 +43,7 @@ export function ledgerOf(ctx: Ctx): StepLedger {
   return l;
 }
 
-/** The idempotency key of the main-group post (after the feature id): one post per class and week, whatever the version. */
+/** The idempotency key of a main-group post begins with this: then the class, the week and the version. */
 export const POST_KEY_PREFIX = `${FEATURE_ID}:stats:`;
 
 // --- time ----------------------------------------------------------------------------------------------------------------
@@ -92,10 +92,18 @@ const statsArgs = z.object({
 });
 export type StatsArgs = z.infer<typeof statsArgs>;
 
-type RoundStatus = "drafting" | "approved" | "posted" | "skipped";
+/** `unseen`: he posted it and Zalo showed it to nobody, so it is the teachers' to post. */
+type RoundStatus = "drafting" | "approved" | "posted" | "unseen" | "skipped";
 export type Round = { round: number; askId?: string; askCode?: string; askedAt?: Date; /** When this version was shown. */ at: Date; args: StatsArgs; status: RoundStatus; approvedBy?: string; postedAt?: Date };
 
 type RoundRow = { round: number; ask_id: string | null; ask_code: string | null; asked_at: string | null; at: string; args_json: string; status: string; approved_by: string | null; posted_at: string | null };
+
+/** Whether Zalo showed the table he posted last for this week to nobody. */
+function wentUnseen(ctx: Pick<Ctx, "db">, classId: string, week: string): boolean {
+  const key = `${POST_KEY_PREFIX}${classId}:${week}`;
+  const last = ctx.db.prepare("SELECT reason FROM outbox WHERE feature = ? AND (part_group = ? OR part_group LIKE ?) AND part_index = 0 AND state <> 'draft' ORDER BY seq DESC LIMIT 1").get(FEATURE_ID, key, `${key}:%`) as { reason: string | null } | undefined;
+  return last?.reason === UNSEEN;
+}
 
 /** The class's table of the week as it stands; undefined when none was made (or it was made by a version that kept it another way). */
 export function roundOf(ctx: Pick<Ctx, "db">, classId: string, week: string): Round | undefined {
@@ -109,7 +117,7 @@ export function roundOf(ctx: Pick<Ctx, "db">, classId: string, week: string): Ro
     ...(r.asked_at === null ? {} : { askedAt: new Date(r.asked_at) }),
     at: new Date(r.at),
     args: args.data,
-    status: r.status as RoundStatus,
+    status: r.status === "posted" && wentUnseen(ctx, classId, week) ? "unseen" : (r.status as RoundStatus),
     ...(r.approved_by === null ? {} : { approvedBy: r.approved_by }),
     ...(r.posted_at === null ? {} : { postedAt: new Date(r.posted_at) }),
   };
@@ -158,11 +166,19 @@ export function commentOf(ctx: Pick<Ctx, "templates" | "pack">, a: StatsArgs): B
   });
 }
 
+const drawn = (ctx: Ctx, classId: string, week: string, table: StatsTable, name: string): Promise<string> => {
+  const { from, to } = spanOf(week);
+  return drawTable(ctx, table, { classId, week, name, title: `Thống kê bài tập lớp ${classId}`, subtitle: `Tuần ${from} - ${to}` });
+};
+
 /** The pictures of a version: the drawn table, then the best notebook's. */
-async function imagesOf(ctx: Ctx, a: StatsArgs): Promise<string[]> {
-  const { from, to } = spanOf(a.isoWeek);
-  const table = await drawTable(ctx, a.table, { classId: a.classId, week: a.isoWeek, name: "tuan", title: `Thống kê bài tập lớp ${a.classId}`, subtitle: `Tuần ${from} - ${to}` });
-  return [table, ...(a.best ? [a.best.path] : [])];
+const imagesOf = async (ctx: Ctx, a: StatsArgs): Promise<string[]> => [await drawn(ctx, a.classId, a.isoWeek, a.table, "tuan"), ...(a.best ? [a.best.path] : [])];
+
+/** The picture of a class's table from the figures as they are now, for somebody who wants to see it. Undefined when the week had no homework. */
+export async function tableAsOfNow(ctx: Ctx, classId: string, week: string): Promise<string | undefined> {
+  const table = await loadTable(ctx, classId, week, { final: true, kinds: settingsOf(ctx, classId).kinds });
+  const round = roundOf(ctx, classId, week);
+  return table && drawn(ctx, classId, week, round ? withCorrections(table, round.args.table) : table, "xem");
 }
 
 /** Writes to the class's teachers; with nobody to write to, the operations group is told once. */
@@ -234,7 +250,9 @@ export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promi
     args: {
       classId: a.classId, isoWeek: a.isoWeek, nonce: String(round), text,
       threadIds: [...(teachers.ok && teachers.threadKind === "group" ? [teachers.groupId] : []), ...(control === undefined ? [] : [control])],
-      zaloIds: [...new Set([ctx.pack.people.askedOf(a.classId), cls?.gvId, cls?.ta])].filter((x): x is string => x !== undefined && x !== "bot"),
+      // Everybody in the class's teacher group may answer there, on record as its teacher or not.
+      zaloIds: [...new Set([ctx.pack.people.askedOf(a.classId), cls?.gvId, cls?.ta, ...(teachers.ok && teachers.threadKind === "group" ? ctx.pack.people.membersOf(teachers.groupId).map((m) => m.id) : [])])]
+        .filter((x): x is string => x !== undefined && x !== "bot"),
     },
     requester: { kind: "scheduler" },
     reason: `weekly stats ${a.classId} ${a.isoWeek}, version ${round}`,
@@ -291,7 +309,7 @@ export async function postRound(ctx: Ctx, round: Round): Promise<{ ok: true } | 
     const changed = ctx.db.prepare("UPDATE f_weekly_stats_rounds SET status = 'posted', posted_at = ? WHERE class_id = ? AND iso_week = ? AND status = 'approved'").run(ctx.clock.now().toISOString(), a.classId, a.isoWeek).changes;
     if (changed === 0) return { ok: true };
   }
-  ctx.send({ threadId: main.groupId, threadKind: "group", ...biText(commentOf(ctx, a)), images }, { priority: 0, idempotencyKey: `${POST_KEY_PREFIX}${a.classId}:${a.isoWeek}`, deadline: until, cleared: "monday-table" });
+  ctx.send({ threadId: main.groupId, threadKind: "group", ...biText(commentOf(ctx, a)), images }, { priority: 0, idempotencyKey: `${POST_KEY_PREFIX}${a.classId}:${a.isoWeek}:${round.round}`, deadline: until, cleared: "monday-table" });
   if (modeOf(ctx, a.classId) === "shadow") sendNotes(ctx, a);
   else keepCorrections(ctx, a, round.approvedBy);
   closeTasks(ctx, a.classId, a.isoWeek);
@@ -357,6 +375,19 @@ export function onPostSent(ctx: Ctx, outboxId: string): boolean {
   return true;
 }
 
+/** Zalo showed his table to nobody (`send.skipped`): its teachers get it with its words and are asked to post it. The notes and `stats.posted` follow their post. */
+export async function onPostUnseen(ctx: Ctx, e: { outboxId: string; reason: string }): Promise<void> {
+  if (e.reason !== UNSEEN) return;
+  const row = ctx.db.prepare("SELECT feature, part_group AS grp FROM outbox WHERE id = ?").get(e.outboxId) as { feature: string; grp: string | null } | undefined;
+  if (row?.feature !== FEATURE_ID || row.grp?.startsWith(POST_KEY_PREFIX) !== true) return;
+  const [classId, week] = row.grp.slice(POST_KEY_PREFIX.length).split(":") as [string, string];
+  const round = roundOf(ctx, classId, week);
+  if (round?.status !== "unseen") return;
+  const a = round.args;
+  const text = ctx.templates.both("by-hand", { ...addressOf(ctx, ctx.pack.people.askedOf(classId)), classId, ...spanOf(week), comment: commentOf(ctx, a) });
+  tell(ctx, week, { key: `${taskKey("post", classId, week)}:${round.round}`, classId, text, images: await imagesOf(ctx, a), task: { text: postItTask(classId, week) } });
+}
+
 // --- the tick -------------------------------------------------------------------------------------------------------------
 
 /** Sunday `weekClosesAt`: the class's week closes (`week.closed`); work received from then on counts as not done. */
@@ -399,8 +430,8 @@ export const lookAgain = (ctx: Ctx, classId: string, week: string): void => void
 
 const shownOf = (t: StatsTable): string => JSON.stringify([t.columns, t.rows.map((r) => [r.studentId, r.cells.map((c) => c.text)])]);
 
-/** Why a class's table is not posted at the time it was due, for the operations group. */
-type Late = { classId: string; why: Bi };
+/** Why a class's table is not posted at the time it was due, for the operations group. `made`: it is ready, and not his to post. */
+type Late = { classId: string; why: Bi; made?: true };
 
 /**
  * One class's Monday, from 09:00 until its table is in the main group. Complete: the table is shown to the teachers and the
@@ -418,6 +449,10 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
   }
   let round = roundOf(ctx, cls.id, week);
   if (round?.status === "posted") return undefined;
+  if (round?.status === "unseen") {
+    const asked = ctx.pack.teacherTasks.openTasks(cls.id).some((x) => x.key.startsWith(taskKey("post", cls.id, week)));
+    return asked ? { classId: cls.id, why: { vi: "{{me}} đăng mà Zalo không hiện lên nhóm chính, {{me}} nhờ thầy cô đăng rồi", en: "Zalo did not show my post in the main group, so I asked the teachers to post it" }, made: true } : undefined;
+  }
   if (now.getTime() >= t.until.getTime() && (round?.status === "drafting" || round?.status === "approved")) {
     ctx.db.prepare("UPDATE f_weekly_stats_rounds SET status = 'skipped' WHERE class_id = ? AND iso_week = ? AND status IN ('drafting', 'approved')").run(cls.id, week);
     closeTasks(ctx, cls.id, week, ["approve"]);
@@ -582,8 +617,8 @@ function tellOperations(ctx: Ctx, week: string, late: Late[]): void {
   });
   const first = mine[0];
   if (!first) return;
-  const text = ctx.templates.both("operations", { at: hhmm(now), ...spanOf(week), lines: mine.map((l) => ({ classId: l.classId, why: l.why })) });
-  ctx.pack.askOperations({ key: `${FEATURE_ID}:late:${week}:${first.classId}`, feature: FEATURE_ID, text });
+  const text = ctx.templates.both("operations", { at: hhmm(now), ...spanOf(week), lines: mine.map((l) => ({ classId: l.classId, why: l.why })), waiting: mine.some((l) => l.made !== true) });
+  ctx.pack.askOperations({ key: `${FEATURE_ID}:late:${week}:${first.classId}`, feature: FEATURE_ID, text: { vi: text.vi.trimEnd(), en: text.en.trimEnd() } });
 }
 
 // --- the class's file ---------------------------------------------------------------------------------------------------------

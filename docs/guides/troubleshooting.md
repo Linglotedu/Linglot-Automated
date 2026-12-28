@@ -58,6 +58,7 @@ Check in this order:
 5. **Was he told to stop writing to that family?** Tell him to start again.
 6. **Are quiet hours or test mode set?** There are no quiet hours by default; for test mode, ask Tri to switch it off.
 7. **Is the computer's clock wrong?** The bot holds messages to families. Message Tri.
+8. **Does a post in a main group not show up?** Only the head and deputies may write there: make the Linglot account a deputy. For the Monday table Vinh asks the teachers to post it.
 
 When Zalo fails on something you asked him to send, Vinh says so where you asked. A message cut off half-way he does not send again by himself, to avoid sending twice: look in the group, and ask Vinh again if it is not there.
 

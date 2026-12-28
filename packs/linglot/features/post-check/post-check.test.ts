@@ -111,7 +111,7 @@ const say = (c: Cell): string => (typeof c === "string" ? c : `${c.text}${c.fill
 /** The rows of the last table drawn, without their number; the notes are red. */
 function rows(): string[][] {
   const drawn = vi.mocked(renderTable).mock.lastCall?.[0];
-  expect(drawn?.rows.every((r) => (r.at(-1) as { red?: boolean }).red === true)).toBe(true);
+  expect(drawn?.rows.every((r) => { const note = r.at(-1); return typeof note === "object" && note.ink === "red"; })).toBe(true);
   return (drawn?.rows ?? []).map((r) => r.slice(1).map(say));
 }
 const looks = (): [string, number][] => t.ai.calls.map((c) => [c.tier, c.input.images?.length ?? 0]);

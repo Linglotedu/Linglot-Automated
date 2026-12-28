@@ -5,7 +5,7 @@ import { isStatKind } from "../../src/domain/stats-table.js";
 import { DEFAULT_THRESHOLDS, matchStudent, type RosterName } from "../../src/matching.js";
 import { saysStats, showsResults, staffPostOf } from "../../src/stats.js";
 import { applyEdit, CLS, parseEdit, waitingRound } from "./edits.js";
-import { atTime, byPersonOf, FEATURE_ID, lookAgain, markByPerson, modeOf, onPostSent, POST_KEY_PREFIX, settingsOf, statsDay, statsTimes, statsWeekAt, writeSoon, type Ctx } from "./engine.js";
+import { atTime, byPersonOf, FEATURE_ID, lookAgain, markByPerson, modeOf, onPostSent, onPostUnseen, POST_KEY_PREFIX, roundOf, settingsOf, statsDay, statsTimes, statsWeekAt, writeSoon, type Ctx } from "./engine.js";
 
 // --- a table somebody posted ---------------------------------------------------------------------------------------------------
 
@@ -63,8 +63,7 @@ function dueWeek(ctx: Ctx, classId: string, at: Date): string | undefined {
   const week = statsWeekAt(at);
   const { end } = statsTimes(settingsOf(ctx, classId), week);
   if (at.getTime() < atTime(statsDay(week), "00:00").getTime() || at.getTime() >= end.getTime()) return undefined;
-  const posted = ctx.db.prepare("SELECT 1 FROM f_weekly_stats_rounds WHERE class_id = ? AND iso_week = ? AND status = 'posted'").get(classId, week);
-  return posted === undefined && byPersonOf(ctx, classId, week) === undefined ? week : undefined;
+  return roundOf(ctx, classId, week)?.status !== "posted" && byPersonOf(ctx, classId, week) === undefined ? week : undefined;
 }
 
 /**
@@ -141,7 +140,7 @@ export function onSendLate(ctx: Ctx, e: { outboxId: string }): void {
 /** The classes whose table this person may change from here: the class of a teacher group, or every waiting class of theirs. */
 function classesFor(ctx: Ctx, by: string, threadId: string | undefined): string[] {
   const g = threadId === undefined ? null : ctx.directory.group(threadId);
-  const rows = ctx.db.prepare("SELECT DISTINCT class_id FROM f_weekly_stats_rounds WHERE status IN ('drafting', 'approved')").all() as { class_id: string }[];
+  const rows = ctx.db.prepare("SELECT DISTINCT class_id FROM f_weekly_stats_rounds WHERE status <> 'skipped'").all() as { class_id: string }[];
   return rows.map((r) => r.class_id).filter((id) => (g?.kind !== "teachers" || g.classId === id) && ctx.pack.people.isStaffOf(by, id) && waitingRound(ctx, id) !== undefined);
 }
 
@@ -236,6 +235,7 @@ function observer<E>(id: string, on: string, run: (ctx: Ctx, e: E) => unknown, f
 export const weeklyStatsObservers: Observer[] = [
   // The table reached the main group: now the private notes and stats.posted (never for a table that was dropped).
   observer("stats-sent", "send.done", (ctx, e: { outboxId: string }) => onPostSent(ctx, e.outboxId)),
+  observer("stats-unseen", "send.skipped", onPostUnseen),
   observer("stats-late", "send.late", onSendLate),
   observer("stats-score", "score.recorded", onScore),
   observer("stats-handed-in", "submission.recorded", (ctx, e: LinglotEvents["submission.recorded"]) => {

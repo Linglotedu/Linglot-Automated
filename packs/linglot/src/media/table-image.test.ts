@@ -25,7 +25,7 @@ describe("the table as a picture", () => {
   });
 
   it("fills a cell in yellow and gives notes a wide column", async () => {
-    const rows = [["1", "A2.4", { text: "Chưa", fill: "strong" as const }, { text: "Chưa có kế hoạch tuần này trên nhóm chính của lớp", red: true }], ["2", "A2.5", { text: "Chậm", fill: "light" as const }, ""]];
+    const rows = [["1", "A2.4", { text: "Chưa", fill: "strong" as const }, { text: "Chưa có kế hoạch tuần này trên nhóm chính của lớp", ink: "red" as const }], ["2", "A2.5", { text: "Chậm", fill: "light" as const }, ""]];
     const columns = ["narrow", undefined, undefined, "wide"] as const;
     const head = ["TT", "Lớp", "Kế hoạch", "Ghi chú"];
     const l = layoutTable({ head, columns: [...columns], rows }, measure);
@@ -38,6 +38,6 @@ describe("the table as a picture", () => {
     const px = g.getImageData(0, 0, img.width, img.height).data;
     const seen = new Set<string>();
     for (let i = 0; i < px.length; i += 4) seen.add(`${px[i]},${px[i + 1]},${px[i + 2]}`);
-    for (const colour of ["255,194,26", "255,243,176", "198,40,40"]) expect(seen).toContain(colour);
+    for (const colour of ["255,194,26", "255,243,176", "208,22,22"]) expect(seen).toContain(colour);
   });
 });

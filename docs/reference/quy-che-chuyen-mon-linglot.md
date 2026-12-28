@@ -310,3 +310,7 @@ Chỗ nào BS-8 khác BS-1 (10 phút nhắc cô Hiền một lần, sau 10 phút
 3. Báo cáo buổi học kèm record, của các buổi từ thứ 2 đến hết tối Chủ nhật: trong 3h sau khi kết thúc buổi dạy ghi "Kịp thời", trong 8h ghi "Tương đối kịp thời", sau 8h ghi "Chậm", không có ghi "Chưa".
 
 Sau mỗi hạn, Vinh gửi ban quản lý một bảng, mỗi lớp một dòng. Chậm tô vàng nhạt, chưa có tô vàng đậm, ghi chú chữ đỏ.
+
+**BS-10. Bài không nộp viết chữ đỏ** (thêm ngày 28/12/2026, theo yêu cầu của cô Hà)
+
+Trong bảng thống kê bài tập, chỗ nào, mục nào học viên không nộp thì viết bằng chữ màu đỏ.

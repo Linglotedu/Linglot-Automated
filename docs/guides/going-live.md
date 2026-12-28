@@ -44,6 +44,8 @@ Vinh looks at that class first, says what is still missing, then asks back once.
 
 Three things do not switch on by themselves: the **Monthly report**, the **Zoom attendance relay**, and any feature you switched off. To use them, switch them on, on the **Features** page.
 
+If only the head and deputies may write in a class's main group, make the Linglot account a **deputy**. Otherwise nobody sees the tables and lesson reminders Vinh posts there.
+
 You do not need to confirm groups with a plain name (`B1.9 NHÓM CHÍNH`, `GV B1.9`, `B1.9. Student name`), report each family, or switch features on one by one.
 
 ## When you want to stop

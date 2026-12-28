@@ -64,4 +64,12 @@ ALTER TABLE f_post_check_waiting ADD COLUMN reading INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE f_post_check_posts ADD COLUMN "none" INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    owner: "post-check",
+    id: "003_unseen",
+    sql: `
+-- A table of his that Zalo showed to nobody (its number is 0) is in no group.
+UPDATE f_post_check_posts SET group_id = '' WHERE EXISTS (SELECT 1 FROM outbox o WHERE o.sent_msg_id = '0' AND o.idempotency_key = 'weekly-stats:' || f_post_check_posts.msg_id);
+`,
+  },
 ];

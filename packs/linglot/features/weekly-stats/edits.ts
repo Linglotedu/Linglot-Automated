@@ -62,11 +62,11 @@ export function parseCorrection(kind: StatKind, text: string): Cell | undefined 
   return { state, text: shown, corrected: true, ...(value === undefined ? {} : { value }), ...(share === undefined ? {} : { share }), ...(lacks === undefined ? {} : { lacks }) };
 }
 
-/** The class's table that can still be changed: made, not posted, before the time approvals end. */
+/** The class's table that can still be changed: made, not in the main group yet, before the time approvals end. */
 export function waitingRound(ctx: Ctx, classId: string): Round | undefined {
-  const weeks = ctx.db.prepare("SELECT iso_week FROM f_weekly_stats_rounds WHERE class_id = ? AND status IN ('drafting', 'approved') ORDER BY iso_week DESC LIMIT 3").all(classId) as { iso_week: string }[];
+  const weeks = ctx.db.prepare("SELECT iso_week FROM f_weekly_stats_rounds WHERE class_id = ? AND status <> 'skipped' ORDER BY iso_week DESC LIMIT 3").all(classId) as { iso_week: string }[];
   const now = ctx.clock.now().getTime();
-  const week = weeks.find((w) => now < statsTimes(settingsOf(ctx, classId), w.iso_week).until.getTime() && byPersonOf(ctx, classId, w.iso_week) === undefined)?.iso_week;
+  const week = weeks.find((w) => now < statsTimes(settingsOf(ctx, classId), w.iso_week).until.getTime() && byPersonOf(ctx, classId, w.iso_week) === undefined && roundOf(ctx, classId, w.iso_week)?.status !== "posted")?.iso_week;
   return week === undefined ? undefined : roundOf(ctx, classId, week);
 }
 
