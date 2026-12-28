@@ -279,6 +279,33 @@ function openIn(ctx: HandoffCtx, input: HandoffInput, now: Date): CaseRow | unde
 
 const linesOf = (...texts: (string | null | undefined)[]): string => texts.filter((x) => x !== null && x !== undefined && x !== "").join("\n");
 
+/** So long after a family wrote, what was asked on trial is still worth asking for real. */
+const HELD_MS = 3 * 24 * 60 * MIN;
+
+/**
+ * Every minute: what he asked while he was on trial in a class stayed a draft, so nobody saw it. Once he works there for real, the questions
+ * nobody answered in the family's group meanwhile are asked again, and the waiting begins anew.
+ */
+export function askHeldBack(ctx: HandoffCtx): void {
+  const now = ctx.clock.now();
+  const held = ctx.db
+    .prepare(
+      `SELECT * FROM f_handoff_cases c WHERE c.state = 'open' AND c.posts > 0 AND c.msg_at >= ?
+       AND (SELECT group_concat(DISTINCT o.state) FROM outbox o, (SELECT 'handoff:ask:' || c.class_id || ':' || c.n AS k) x
+            WHERE o.idempotency_key IN (x.k, x.k || '#1', 'operations:' || x.k, 'operations:' || x.k || '#1') OR o.idempotency_key LIKE x.k || ':%') = 'draft' ORDER BY c.n`,
+    )
+    .all(new Date(now.getTime() - HELD_MS).toISOString()) as CaseRow[];
+  for (const r of held) {
+    if (ctx.pack.modeOf(ctx.feature, r.class_id) === "shadow") continue;
+    const hit = answeredInThread(ctx, r);
+    if (hit !== undefined) closeAnsweredInThread(ctx, r, hit);
+    else
+      ctx.db
+        .prepare("UPDATE f_handoff_cases SET posts = 0, post_at = @at, asked_at = @at, escalated_at = CASE WHEN escalated_at = asked_at THEN @at END, reminded_at = NULL WHERE n = @n")
+        .run({ at: now.toISOString(), n: r.n });
+  }
+}
+
 /** Every minute, and when a line comes: the questions, and what was added to them, whose time it is. One answered in the family's thread meanwhile is closed, unasked. */
 export function postDue(ctx: HandoffCtx): void {
   const due = ctx.db.prepare("SELECT * FROM f_handoff_cases WHERE state = 'open' AND post_at <= ? ORDER BY n").all(ctx.clock.now().toISOString()) as CaseRow[];

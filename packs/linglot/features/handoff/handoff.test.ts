@@ -433,6 +433,38 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(t.channel.sent).toEqual([]);
     expect(t.bot.services.drafts.list({ feature: FEATURE }).map((x) => x.threadId)).toEqual([GV]);
   });
+
+  it("what he asked on trial is asked for real once he works in the class, and the waiting begins anew", async () => {
+    const { t } = await start({ mode: "shadow" });
+    await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
+    await t.run(5 * HOUR);
+    expect(t.channel.sent).toEqual([]);
+    t.bot.services.modes.set(FEATURE, "auto", { kind: "admin-page" }, "test");
+    await t.run(2 * MIN);
+    expect(textsTo(t, GV)).toHaveLength(1);
+    expect(textsTo(t, GV)[0]).toContain(QUESTION);
+    expect(textsTo(t, CONTROL)).toEqual([]);
+    await t.run(4 * HOUR);
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
+    expect(textsTo(t, GV)).toHaveLength(2);
+  });
+
+  it("is not asked again when somebody of the centre answered in the family's group meanwhile, nor days later", async () => {
+    const { t } = await start({ mode: "shadow" });
+    await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
+    await t.run(HOUR);
+    await t.say(PG, GV, "Bài 3 nhé con");
+    t.bot.services.modes.set(FEATURE, "auto", { kind: "admin-page" }, "test");
+    await t.run(5 * MIN);
+    expect(textsTo(t, GV)).toEqual([]);
+    t.bot.services.modes.set(FEATURE, "shadow", { kind: "admin-page" }, "test");
+    await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: "Con xin hỏi thứ mấy nộp bài ạ?" });
+    await t.run(HOUR);
+    await t.clock.leap(4 * 24 * HOUR);
+    t.bot.services.modes.set(FEATURE, "auto", { kind: "admin-page" }, "test");
+    await t.run(5 * MIN);
+    expect(textsTo(t, GV)).toEqual([]);
+  });
 });
 
 describe("family.notice", () => {

@@ -1,5 +1,6 @@
 import { biText, foldVi, type Bi, type CoreEvents, type FeatureCtx, type IncomingEvent } from "@linglot/core";
 import {
+  askHeldBack,
   classHours,
   codeOf,
   familySendAt,
@@ -196,6 +197,7 @@ export function tick(ctx: Ctx): void {
     if (workingMinutesBetween(new Date(r.at), now, hours) < s.watchAfterMinutes) continue;
     handWaiting(ctx, r, s);
   }
+  askHeldBack(ctx);
   postDue(ctx);
   followUp(ctx, (classId) => settingsOf(ctx, classId));
 }

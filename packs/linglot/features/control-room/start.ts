@@ -16,7 +16,11 @@ import { FEATURE_ID, getState, setState, type Ctx } from "./engine.js";
 const nonce = z.string().min(1).default(() => randomUUID());
 const PERMISSION = ["role:bql", "role:admin"] as const;
 
-const startArgs = z.object({ classes: z.array(zSaidClass).max(40).optional(), nonce });
+const startArgs = z.object({
+  /** Said before he asks for a yes: a yes to a class he cannot work in is worth nothing. */
+  classes: z.array(zSaidClass.refine(isPossibleClass, { error: (i) => `lớp “${String(i.input)}” chưa làm được: mới làm được lớp nhóm có mã như B1.7, lớp kèm 1-1 thì chưa. Nói thẳng như vậy, đừng hỏi có bắt đầu không` })).max(40).optional(),
+  nonce,
+});
 type StartArgs = z.infer<typeof startArgs>;
 
 const titles = (list: { title: Bi }[]): Bi => ({ vi: list.map((f) => f.title.vi).join(", "), en: list.map((f) => f.title.en).join(", ") });

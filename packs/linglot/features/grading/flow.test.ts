@@ -607,7 +607,7 @@ describe("where nothing goes out", () => {
     expect(textsTo(t, MINH.group).join("\n")).not.toMatch(/điểm|\b10\b/u);
   }, 60_000);
 
-  it("in trial mode the message to the teachers is a draft, made once, and no mark is recorded", async () => {
+  it("in trial mode the message to the teachers is a draft, made once, and no mark is recorded; once he works there for real they get it", async () => {
     w = await markingBot({ mode: "shadow" });
     const { t } = w;
     t.ai.reply(isRead, read24());
@@ -619,7 +619,22 @@ describe("where nothing goes out", () => {
     expect(scores(w)).toEqual([]);
     t.bot.services.modes.set("grading", "auto", { kind: "admin-page" }, "test");
     await until(w, 22, 13, 30);
-    expect(t.channel.sent).toEqual([]);
+    expect(pictures(w, TEACHERS)).toHaveLength(1);
+    expect(textsTo(t, MINH.group)).toEqual([]);
+    expect(scores(w)).toMatchObject([{ value: 10 }]);
+  }, 60_000);
+
+  it("what he marked on trial longer ago than last week stays a draft", async () => {
+    w = await markingBot({ mode: "shadow" });
+    const { t } = w;
+    t.ai.reply(isRead, read24());
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 11, 0);
+    await t.clock.leap(14 * 86_400_000);
+    t.bot.services.modes.set("grading", "auto", { kind: "admin-page" }, "test");
+    await t.run(3 * 60_000);
+    expect(pictures(w, TEACHERS)).toEqual([]);
+    expect(scores(w)).toEqual([]);
   }, 60_000);
 
   it("a restart sends nothing twice", async () => {

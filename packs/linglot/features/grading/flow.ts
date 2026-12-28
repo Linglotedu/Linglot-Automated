@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { z } from "zod";
-import { type Bi, type IncomingEvent } from "@linglot/core";
+import { isoWeekVn, type Bi, type IncomingEvent } from "@linglot/core";
 import { givenName, msgOf } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { Graded, Grading } from "../../src/domain/gradings.js";
@@ -186,7 +186,7 @@ export async function toTeachers(ctx: Ctx, g: Grading): Promise<void> {
   for (const k of shown) ctx.pack.solved.tell(g.classId, k.bookId, k.page);
 }
 
-type DueRow = { submission_id: string; grading_id: string; attempts: number; clock_at: string | null; wanted_at: string | null; updated_at: string; last_at: string | null; received_at: string };
+type DueRow = { submission_id: string; grading_id: string; kept: number; attempts: number; clock_at: string | null; wanted_at: string | null; updated_at: string; last_at: string | null; received_at: string };
 
 /** When the marked pages go: `sendAfterMin` after the last photo, answer or key, at once when they were asked for since; not while a question to the student is open. */
 function dueAt(ctx: Ctx, r: DueRow, classId: string): Date {
@@ -197,23 +197,26 @@ function dueAt(ctx: Ctx, r: DueRow, classId: string): Date {
 
 /**
  * Once a minute, after the marking: every marked piece whose time came goes to its teachers, who check every page before a family
- * sees it. In trial mode, or for a class he has not started with, the message is a draft and the work stays one.
+ * sees it. In trial mode, or for a class he has not started with, the message is a draft and the work stays one. Once he works there for
+ * real, what he marked on trial of this and last week goes to them as well: Monday's table would ask them to mark it.
  */
 export async function sendDue(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off") return;
   closeExpired(ctx);
   const now = ctx.clock.now().getTime();
+  const lastWeek = isoWeekVn(new Date(now - 7 * 24 * HOUR));
   const rows = ctx.db
     .prepare(
-      `SELECT q.submission_id, q.grading_id, q.attempts, q.clock_at, q.wanted_at, q.updated_at, s.received_at,
+      `SELECT q.submission_id, q.grading_id, EXISTS (SELECT 1 FROM f_grading_kept k WHERE k.grading_id = g.id) AS kept, q.attempts, q.clock_at, q.wanted_at, q.updated_at, s.received_at,
               (SELECT MAX(m.at) FROM f_submissions_media m WHERE m.submission_id = q.submission_id) AS last_at
        FROM f_grading_queue q JOIN p_linglot_gradings g ON g.id = q.grading_id JOIN p_linglot_submissions s ON s.id = q.submission_id
-       WHERE q.state = 'graded' AND g.state = 'draft' AND NOT EXISTS (SELECT 1 FROM f_grading_kept k WHERE k.grading_id = g.id) ORDER BY q.created_at, q.rowid`,
+       WHERE q.state = 'graded' AND g.state = 'draft' ORDER BY q.created_at, q.rowid`,
     )
     .all() as DueRow[];
   for (const r of rows) {
     const g = ctx.pack.gradings.get(r.grading_id);
     if (g === undefined || ctx.pack.classes.get(g.classId)?.status !== "active" || dueAt(ctx, r, g.classId).getTime() > now) continue;
+    if (r.kept === 1 && (modeOf(ctx, g.classId) === "shadow" || g.isoWeek < lastWeek)) continue;
     if (r.attempts > 0 && now - Date.parse(r.updated_at) < backoff(r.attempts)) continue;
     const to = ctx.pack.classes.teacherGroupOf(g.classId);
     if (!to.ok) {

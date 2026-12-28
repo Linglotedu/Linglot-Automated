@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { vnDate } from "@linglot/core";
-import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
+import { vnDate, type AiInput } from "@linglot/core";
+import { calls, createTestBot, hears, resultsOf, type TestBot } from "@linglot/testkit/test-bot";
 import { createLinglotPack } from "../../src/index.js";
 
 /** The one start switch: asked back once with what will start and where, for every class or the named ones; the pause; dropping a request. */
@@ -197,6 +197,21 @@ describe("“Vinh bắt đầu đi”", () => {
       expect(modes(t).get("nudges"), yes).toBe("auto");
     }
     expect(older()).toBe("open");
+  });
+
+  it("asks for no yes to a class he cannot work in: that is said at once, and nothing starts", async () => {
+    const t = await start();
+    const seen: string[] = [];
+    t.ai.reply(hears(/vinh lam lop kem/), (i: AiInput) => {
+      const before = resultsOf(i).find((r) => r.action === "vinh.start");
+      if (before === undefined) return { tools: [{ action: "vinh.start", args: { classes: ["B1.9", "IELTS MINH ANH 1-1"] } }] };
+      seen.push(before.text);
+      return { reply: "Lớp kèm 1-1 em chưa làm được ạ." };
+    });
+    expect(await say(t, "Vinh làm lớp kèm của Minh Anh nhé")).toBe("Lớp kèm 1-1 em chưa làm được ạ.");
+    expect(seen[0]).toContain("lớp “IELTS MINH ANH 1-1” chưa làm được");
+    expect(t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM asks").get()).toEqual({ n: 0 });
+    expect(modes(t).get("reminders")).toBe("shadow");
   });
 
   it("is the management's to say", async () => {
