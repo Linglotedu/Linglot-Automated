@@ -1,7 +1,7 @@
 import { biText, vnParts, type AlertEvent, type Bi, type IncomingEvent, type Observer } from "@linglot/core";
 import { noteControlRoom, noteJoiners, type Ctx } from "./engine.js";
 
-export const OBSERVERS = { firstRoles: "first-roles", joiners: "joiners", unpaid: "ai-unpaid", away: "ai-away" } as const;
+export const OBSERVERS = { firstRoles: "first-roles", joiners: "joiners", unpaid: "ai-unpaid", odd: "ai-odd", away: "ai-away" } as const;
 
 /** To whoever looks after him, from him: only they can help when something is wrong with his AI. */
 function tellAdmins(ctx: Ctx, key: string, text: Bi): void {
@@ -52,13 +52,24 @@ export const controlRoomObservers: Observer[] = [
     },
   },
   {
+    // One model he works with first is down, odd or dear, while another may cover for it: the words say which. Each once a day.
+    id: OBSERVERS.odd,
+    on: "alert.raised",
+    filter: (e: AlertEvent) => e.key.startsWith("ai-odd:"),
+    handle(c, e: AlertEvent) {
+      // The title tells the findings of one model apart: each gets its own message.
+      tellAdmins(c as Ctx, `${e.key}:${e.titleEn}`, { vi: `${e.titleVi} ạ. ${e.detailVi.replaceAll("Vinh", "{{me}}")}`, en: `${e.titleEn}. ${e.detailEn}` });
+      return Promise.resolve();
+    },
+  },
+  {
     // His usual AI account does not answer at all, so a dearer one works or he stands still; and it is back. Each once a day.
     id: OBSERVERS.away,
     on: "alert.raised",
     filter: (e: AlertEvent) => /^ai-(?:away|back)(?::|$)/u.test(e.key),
     handle(c, e: AlertEvent) {
       const [vi, en] = e.key === "ai-back:marking" ? ["{{Me}} chấm tiếp các bài đang chờ.", "I go on with the work that waited."]
-        : e.key.startsWith("ai-back") ? ["{{Me}} chạy tiếp bằng tài khoản đó.", "I go on with it."]
+        : e.key.startsWith("ai-back") ? ["{{Me}} quay về dùng nó.", "I go back to it."]
         : e.key === "ai-away" ? ["{{Me}} đang chưa trả lời tin, đọc ảnh hay chấm bài được. Có lại là {{me}} tự chạy tiếp, không phải bật gì; bài các em gửi trong lúc này {{me}} vẫn giữ để làm sau.", "I cannot answer, read pictures or mark work right now. I go on by myself once one answers, and the homework sent meanwhile is kept."]
         : e.key === "ai-away:marking" ? ["Bài các em gửi phải chờ, có lại là {{me}} tự chấm tiếp, không phải bật gì.", "Homework has to wait; I go on marking by myself once it answers."]
         : ["Tài khoản này đắt hơn, và có việc phải chờ, nhất là chấm bài. Bên kia chạy lại là {{me}} tự quay về, không phải bật gì.", "This account is dearer, and some work has to wait, above all marking. I go back by myself once the other answers."];

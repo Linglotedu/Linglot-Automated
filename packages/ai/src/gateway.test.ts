@@ -272,6 +272,8 @@ describe("fallback and provider selection", () => {
     useProviders([R("words", "fast"), R("words-2", "fast"), R("eyes", "look"), P("good", { tiers: ["fast", "look"] })]);
     routes.good = () => chat("ok");
     const ai = gateway();
+    /** What was said of accounts: the models that are down have their own messages beside these. */
+    const ofAccounts = () => alerts.filter((x) => !/^ai-(?:odd|back):(?:words|eyes)/u.test(x.key));
     const ask = (tier: Tier = "fast") => ai.write({ text: "x" }, { ...OPTS, tier });
     const later = (min: number) => clock.leap(min * 60_000);
     // One of its models is down, or one kind of work for hours, or one picture was too much: the account is there.
@@ -285,13 +287,13 @@ describe("fallback and provider selection", () => {
       await ask();
       await later(2);
     }
-    expect(alerts).toEqual([]);
+    expect(ofAccounts()).toEqual([]);
     // At night he is asked something every now and then only: the second time in a row is enough.
     routes.openrouter = () => json({}, 503);
     await ask();
     await later(20);
     for (let n = 0; n < 2; n++) expect(await ask("look")).toBe("ok");
-    expect(alerts).toMatchObject([{ level: "warn", key: "ai-away:OpenRouter", titleVi: "AI “OpenRouter” không trả lời (HTTP 503), Vinh đang chạy bằng “good”" }]);
+    expect(ofAccounts()).toMatchObject([{ level: "warn", key: "ai-away:OpenRouter", titleVi: "AI “OpenRouter” không trả lời (HTTP 503), Vinh đang chạy bằng “good”" }]);
     // The reserve gives up as well: now he stands still, which is another message; then it answers again, and later the usual one.
     routes.good = () => json({}, 502);
     for (let n = 0; n < 3; n++) {
@@ -304,14 +306,14 @@ describe("fallback and provider selection", () => {
     routes.openrouter = () => chat("first");
     await later(11);
     for (let n = 0; n < 2; n++) expect(await ask()).toBe("first");
-    expect(alerts.slice(1).map((a) => [a.level, a.key])).toEqual([["critical", "ai-away"], ["info", "ai-back:good"], ["info", "ai-back:OpenRouter"]]);
+    expect(ofAccounts().slice(1).map((a) => [a.level, a.key])).toEqual([["critical", "ai-away"], ["info", "ai-back:good"], ["info", "ai-back:OpenRouter"]]);
     // Away once more the same day: that is not said again.
     routes.openrouter = () => json({}, 503);
     for (let n = 0; n < 2; n++) {
       await ask();
       await later(2);
     }
-    expect(alerts).toHaveLength(4);
+    expect(ofAccounts()).toHaveLength(4);
   });
 
   it("nobody left who marks has its own words, said with the account when that is away; an unpaid account has only its own", async () => {
@@ -345,6 +347,35 @@ describe("fallback and provider selection", () => {
     routes.unpaid = () => json({}, 402);
     for (let n = 0; n < 3; n++) await twice("writer");
     expect(alerts.map((a) => a.key)).toEqual(["ai-unpaid:unpaid"]);
+  });
+
+  it("a first choice silent for long while another answers for it: said once, and once that it is back", async () => {
+    const R = (name: string) => P(name, { baseUrl: "https://openrouter.ai/api/v1", model: `maker/${name}`, tiers: ["fast"] });
+    useProviders([R("words"), R("words-2")]);
+    routes.openrouter = (r) => (r.json.model === "maker/words-2" ? chat("second") : json({}, 503));
+    const ai = gateway();
+    for (let n = 0; n <= 10; n++) {
+      expect(await ai.write({ text: "x" }, OPTS)).toBe("second");
+      await clock.leap(4 * 60_000);
+    }
+    expect(alerts).toMatchObject([{ level: "warn", key: "ai-odd:words", titleVi: "AI “words” (kiểm tra nhanh) không trả lời từ 10:00", detailVi: expect.stringContaining("“words-2” đang làm thay") as string }]);
+    routes.openrouter = () => chat("first");
+    await clock.leap(11 * 60_000);
+    for (let n = 0; n < 2; n++) expect(await ai.write({ text: "x" }, OPTS)).toBe("first");
+    expect(alerts.slice(1).map((a) => [a.level, a.key])).toEqual([["info", "ai-back:words"]]);
+  });
+
+  it("a first choice whose answers are often empty: said once a day, though the next one covers for each", async () => {
+    useProviders([P("one"), P("two", { model: "m2" })]);
+    let n = 0;
+    routes.one = () => chat(++n % 4 === 0 ? "" : "ok");
+    routes.two = () => chat("ok");
+    const ai = gateway();
+    for (let i = 0; i < 40; i++) {
+      await ai.write({ text: "x" }, OPTS);
+      await clock.leap(2 * 60_000);
+    }
+    expect(alerts).toMatchObject([{ level: "warn", key: "ai-odd:one", titleVi: "AI “one” (kiểm tra nhanh) đang trục trặc", detailVi: expect.stringMatching(/^4 trong 16 lần.*“two” đã làm thay/u) as string }]);
   });
 
   it("tells an AI that is away from one that could not answer this", async () => {

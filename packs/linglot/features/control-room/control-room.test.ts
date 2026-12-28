@@ -216,12 +216,14 @@ describe("control-room: AI spending", () => {
     await alert("ai-back:OpenRouter", "AI “OpenRouter” chạy lại rồi");
     await alert("ai-away:marking", "AI chấm bài “mistral” không trả lời (HTTP 503)");
     await alert("ai-away", "Không AI nào trả lời (HTTP 503)");
+    await alert("ai-odd:muse", "AI “muse” (nói chuyện) đang trục trặc");
     await t.run(5 * 60_000);
     expect(told()).toEqual([
       [ADMIN, expect.stringMatching(/^AI “OpenRouter” không trả lời \(HTTP 503\), em đang chạy bằng “Google AI Studio” ạ\. Tài khoản này đắt hơn/u)],
-      [ADMIN, expect.stringMatching(/^AI “OpenRouter” chạy lại rồi ạ\. Em chạy tiếp bằng tài khoản đó\./u)],
+      [ADMIN, expect.stringMatching(/^AI “OpenRouter” chạy lại rồi ạ\. Em quay về dùng nó\./u)],
       [ADMIN, expect.stringMatching(/^AI chấm bài “mistral” không trả lời \(HTTP 503\) ạ\. Bài các em gửi phải chờ/u)],
       [ADMIN, expect.stringMatching(/^Không AI nào trả lời \(HTTP 503\) ạ\. Em đang chưa trả lời tin/u)],
+      [ADMIN, expect.stringMatching(/^AI “muse” \(nói chuyện\) đang trục trặc ạ\. x/u)],
     ]);
   });
 
