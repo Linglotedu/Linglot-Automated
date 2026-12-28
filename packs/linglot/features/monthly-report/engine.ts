@@ -10,7 +10,7 @@ export type Ctx = FeatureCtx<LinglotServices>;
 export const FEATURE_ID = "monthly-report";
 
 const MIN = 60_000;
-/** A step missed in the last day and a half is still recorded as skipped (the morning message names it). */
+/** A step missed in the last day and a half is still recorded as skipped. */
 const SKIP_LOOKBACK_MS = 36 * 3_600_000;
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
@@ -263,8 +263,8 @@ export async function staffNames(ctx: Ctx): Promise<Map<string, string>> {
 
 /**
  * Once a minute: keeps the AI percentage, and on the set day (the 1st) from `at` until `until` sends last month's report to the
- * control group, once. A report whose window passed while the bot was down is recorded as skipped (the morning message names
- * it) and never sent late.
+ * control group, once. A report whose window passed while the bot was down is recorded as
+ * skipped and never sent late.
  */
 export async function tick(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off") return;

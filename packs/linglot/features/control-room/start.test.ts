@@ -100,9 +100,9 @@ describe("“Vinh bắt đầu đi”", () => {
     await say(t, "Vinh bắt đầu lớp B1.9 nhé");
     await say(t, "Vinh bắt đầu lớp B2.2 nhé", "bql-tri");
     const second = last();
-    t.bot.services.outbox.enqueue({ threadId: CONTROL, threadKind: "group", text: "Tin buổi sáng" }, { priority: 3, idempotencyKey: "notice", feature: "control-room", correlationId: "n", cleared: "lesson-reminder" });
+    t.bot.services.outbox.enqueue({ threadId: CONTROL, threadKind: "group", text: "Tin báo" }, { priority: 3, idempotencyKey: "notice", feature: "control-room", correlationId: "n", cleared: "lesson-reminder" });
     await t.flush();
-    expect(t.channel.sent.at(-1)?.text).toBe("Tin buổi sáng");
+    expect(t.channel.sent.at(-1)?.text).toBe("Tin báo");
     await heart(BOSS, last());
     expect(modes(t).get("nudges")).toBe("shadow");
     await heart(BOSS, second);

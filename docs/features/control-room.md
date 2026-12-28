@@ -1,14 +1,12 @@
 # Phòng điều khiển / Control room (control-room)
 
-Ban quản lý bật, tạm dừng Vinh, hỏi bot chạy thế nào, gửi thông báo nhiều nhóm, duyệt tin vào nhóm chính; mỗi sáng nhận tin tóm
-tắt. Dùng ở nhóm điều hành, nhóm thử nghiệm hoặc tin riêng. Ở trong nhóm không tự cho ai vai trò.
+Ban quản lý bật, tạm dừng Vinh, hỏi bot chạy thế nào, gửi thông báo nhiều nhóm, duyệt tin vào nhóm chính. Dùng ở nhóm điều hành, nhóm thử nghiệm hoặc tin riêng. Ở trong nhóm không tự cho ai vai trò.
 
 Quy định: BS-1 §4.
 
 ## Khi nào chạy
 
-- Khi có người nói.
-- 07:30: một tin tóm tắt vào nhóm điều hành (bot, tin đã gửi, bản nháp, cảnh báo, việc theo lớp).
+- Khi có người nói; cảnh báo cho quản trị viên thì gửi ngay khi có.
 
 ## Lệnh
 
@@ -25,11 +23,11 @@ Quy định: BS-1 §4.
 - **Dừng gửi**: không cần duyệt; chỉ còn nhóm điều hành và tin riêng nhân viên nhận tin.
 - **Tin không tới**: tin ai đó nhờ gửi mà Zalo lỗi thì Vinh báo lại một lần ở nơi đã nhờ, nhiều nhóm gộp một câu. Nhờ trong nhóm gia đình thì báo riêng người nhờ.
 - **AI hết tiền hoặc không trả lời**: Vinh nhắn riêng quản trị viên (vai trò admin): khi phải chạy bằng tài khoản dự phòng (đắt hơn), khi chấm bài phải chờ, khi đã dừng hẳn, và khi chạy lại được. Mỗi loại nhiều nhất một tin mỗi ngày; hỏng dưới 1 phút thì không nhắn. Riêng một mô hình chính không trả lời từ 30 phút, hay lỗi, quá chậm hoặc đắt gấp đôi, cũng được nhắn, kể cả khi mô hình dự phòng đang làm thay.
+- **Máy có vấn đề**: cảnh báo nghiêm trọng, ổ đĩa sắp đầy, sao lưu hỏng, đồng hồ lệch, tính năng không nạp được, công việc định kỳ bị tạm dừng thì Vinh nhắn riêng quản trị viên, mỗi loại một lần mỗi ngày. Mất Zalo thì không nhắn. Cảnh báo khác xem ở Bảng điều khiển.
 - Người lạ nhắn riêng: không nghe gì về lớp.
 
 ## Cài đặt
 
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
-| `digestAt` | 07:30 | Giờ tin buổi sáng |
 | `broadcastTargets` | `main-groups` | `test-only`: chỉ gửi vào nhóm thử nghiệm |

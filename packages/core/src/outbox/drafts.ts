@@ -1,7 +1,6 @@
 import type { Db } from "../db/database.js";
 import type { Directory } from "../directory/directory.js";
 import type { MessageRef, OutgoingMessage } from "../channel/channel.js";
-import { vnDate, vnParts } from "../time/vn-time.js";
 
 type DraftItem = {
   id: string;
@@ -44,21 +43,5 @@ export class Drafts {
       correlationId: r.correlation_id,
       createdAt: new Date(r.created_at),
     }));
-  }
-
-  /** Counts of the drafts made on one Vietnam calendar day (the day `date` falls on), by feature and by class ("?" when unknown). */
-  summaryForDay(date: Date): { byFeature: Record<string, number>; byClass: Record<string, number> } {
-    const p = vnParts(date);
-    const from = vnDate(p.y, p.m, p.d);
-    const to = vnDate(p.y, p.m, p.d + 1);
-    const byFeature: Record<string, number> = {};
-    const byClass: Record<string, number> = {};
-    for (const d of this.list({ since: from })) {
-      if (d.createdAt.getTime() >= to.getTime()) continue;
-      byFeature[d.feature] = (byFeature[d.feature] ?? 0) + 1;
-      const classId = this.deps.directory.group(d.threadId)?.classId ?? "?";
-      byClass[classId] = (byClass[classId] ?? 0) + 1;
-    }
-    return { byFeature, byClass };
   }
 }

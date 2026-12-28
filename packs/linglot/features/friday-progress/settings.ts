@@ -3,7 +3,7 @@ import { zTime, zWeekday } from "@linglot/core";
 
 /**
  * The provisional table of Friday evening in each class's main group (BS-1 §6, §10). Every value may be overridden per
- * class. A table missed past its closing time is skipped and named in the morning message, never posted late.
+ * class. A table missed past its closing time is skipped, never posted late.
  */
 export const fridayProgressSettingsSchema = z.object({
   /** The weekday (1 = Monday … 7 = Sunday) and time the table is posted (Friday 20:30). */

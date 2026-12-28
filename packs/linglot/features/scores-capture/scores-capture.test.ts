@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, DigestReads, ScoreStore, StudentStore, WeekStore } from "../../src/index.js";
+import { ClassStore, createLinglotPack, FeatureReads, ScoreStore, StudentStore, WeekStore } from "../../src/index.js";
 import { scoresCaptureMigrations } from "./migrations.js";
 import { parseEntries, resolveName, scoreFor } from "./parse.js";
 
@@ -55,7 +55,7 @@ async function start(mode: Mode = "auto", startAt = vnDate(2026, 12, 22, 10, 0))
 }
 
 const scores = (t: TestBot) => new ScoreStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).forWeek(CLASS, WEEK);
-const unread = (t: TestBot) => new DigestReads({ db: t.bot.services.db }).unreadScreenshots(CLASS, WEEK);
+const unread = (t: TestBot) => new FeatureReads({ db: t.bot.services.db }).unreadScreenshots(CLASS, WEEK);
 const photo = (n: number): AttachmentRef => ({ kind: "photo", refId: `p${n}`, url: `https://photo.example.test/p${n}.jpg` });
 const send = (t: TestBot, n: number, text: string) => t.say(PG, STUDENT, text, { msgId: `m${n}`, attachments: [photo(n)] });
 const minutes = (t: TestBot, m: number) => t.run(m * 60_000);

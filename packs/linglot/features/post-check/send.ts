@@ -10,7 +10,7 @@ import { cutOff, stillLooking, watchingSince } from "./take.js";
 /** A table waits so long at most for posts nobody has looked at yet, and is not sent at all once its window has closed. */
 const WAIT_MS = HOUR;
 const WINDOW_MS = 3 * HOUR;
-/** One missed in the last day and a half is recorded as skipped (the morning message names it); older ones are not looked at. */
+/** One missed in the last day and a half is recorded as skipped; older ones are not looked at. */
 const SKIP_LOOKBACK_MS = 36 * HOUR;
 /** Days off move a table by so many days at most. */
 const MOVED_DAYS = 6;

@@ -140,7 +140,7 @@ last 2 hours is still answered.
 - **Jobs** (`packages/core/src/scheduler/scheduler.ts`): cron in Vietnam time, next runs stored. A run missed beyond `catchUpMinutes` is
   skipped; three failures in a row pause a job.
 - **Step ledger** (`packs/linglot/src/domain/steps.ts`): work relative to a lesson or week runs from a once-a-minute `tick`. A key is
-  claimed at most once and is also the send's idempotency key; a missed window is named in the morning message. The
+  claimed at most once and is also the send's idempotency key; a missed window is recorded as skipped. The
   timetable is read on every tick, so a moved lesson is followed.
 - **Deadlines**: a message still queued at its `deadline` is dropped. After a gap, replies older than 2 hours and nudges of
   an earlier day are dropped.
@@ -193,7 +193,7 @@ Under `/srv/linglot/data` on the server:
   Less than 3 GB free on the disk raises an alert.
 - **Backups** nightly, integrity-checked; the newest 30 are kept, also of those made by hand. An encrypted copy goes to
   `backupCopyDir` when set.
-- **Alerts** by Telegram and e-mail and in the morning message, while he runs; `health.json` carries the heartbeat. Nobody is
+- **Alerts** by Telegram and e-mail, the machine's and the AI's also privately to the admin on Zalo, while he runs; `health.json` carries the heartbeat. Nobody is
   told yet when he or the server stops ([improvements](improvements.md#an-alarm-from-outside)).
 
 ## 9. Dashboard, server, releases

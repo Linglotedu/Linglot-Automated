@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, DigestReads, ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore, type LinglotEmit, type LinglotEvents } from "../../src/index.js";
+import { ClassStore, createLinglotPack, FeatureReads, ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore, type LinglotEmit, type LinglotEvents } from "../../src/index.js";
 import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
 import { parseCorrection, parseEdit } from "./edits.js";
 import type { Ctx } from "./engine.js";
@@ -172,7 +172,7 @@ describe("weekly-stats: a complete table", () => {
     expect(texts(t, TEACHERS)).toEqual([expect.stringContaining("chưa chấm")]);
     for (const g of [MG, PG_AN, PG_HA]) expect(texts(t, g)).toEqual([]);
     // Left out on purpose: the morning report does not name it as missed.
-    expect(new DigestReads({ db }).skippedSince(vnDate(2026, 12, 28))).toEqual([]);
+    expect(new FeatureReads({ db }).skippedSince(vnDate(2026, 12, 28))).toEqual([]);
   }, 120_000);
 
   it("somebody says “không”: it is not posted, the operations group hears why, and a corrected one goes out", async () => {

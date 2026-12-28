@@ -2,7 +2,7 @@ import { vnDate, vnParts, type Mode } from "@linglot/core";
 import { passTo } from "@linglot/testkit/simulate";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { afterEach, describe, expect, it } from "vitest";
-import { ClassStore, createLinglotPack, DigestReads, SessionCalendar, StudentStore, TeacherTasks } from "../src/index.js";
+import { ClassStore, createLinglotPack, FeatureReads, SessionCalendar, StudentStore, TeacherTasks } from "../src/index.js";
 import { FakeSheets } from "./fixtures/fake-sheets.js";
 
 /**
@@ -91,6 +91,6 @@ describe("a class that is off", () => {
       expect(back.filter((x) => x.startsWith(at) && x.includes(what))).toHaveLength(1);
     }
     // What was left out on purpose is not told to the management as missed.
-    expect(new DigestReads(deps()).skippedSince(vnDate(2026, 12, 31)).filter((s) => s.classId === OFF)).toEqual([]);
+    expect(new FeatureReads(deps()).skippedSince(vnDate(2026, 12, 31)).filter((s) => s.classId === OFF)).toEqual([]);
   }, 240_000);
 });

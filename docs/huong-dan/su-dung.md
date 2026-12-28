@@ -20,7 +20,6 @@ Việc nào còn ở mức **nháp** thì Vinh chỉ soạn, không ai nhận.
 
 | Khi nào | Vinh làm gì | Ở đâu |
 |---|---|---|
-| 7h30 hằng ngày | Tin tóm tắt: máy và Zalo, số tin hôm qua, lớp học hôm nay, việc làm muộn | Nhóm vận hành |
 | Trước giờ học 30 phút | Nhắc lịch học | Nhóm chính |
 | Trước giờ học 15 phút | Báo bạn nào xin nghỉ, nếu có | Nhóm giáo viên |
 | Trước giờ học 5 phút | Nhắc nếu chưa có link Zoom | Nhóm giáo viên |

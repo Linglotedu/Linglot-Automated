@@ -56,7 +56,7 @@ export { LINGLOT_EVENTS, type AssignmentKind, type LinglotEmit, type LinglotEven
 export { cronAt, looksLikeReport, parseHm, zoomUrlIn } from "./domain/text.js";
 export { WeekStore, mondayOfIsoWeek, type Assignment, type SupplementaryItem, type WeekPatch, type WeekRecord, type WeekStatus } from "./domain/weeks.js";
 export { DEFAULT_HOURS, People, type RouteTopic, type Unreachable, type WorkingHours } from "./domain/people.js";
-export { DigestReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/digest-reads.js";
+export { FeatureReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/feature-reads.js";
 export { LAPSE_KINDS, LapseLog, lapseKindOf, type LapseFact, type LapseKind } from "./domain/lapses.js";
 export { LapseDecisions, type LapseDecision, type LapseEntry, type LapseState } from "./domain/lapse-decisions.js";
 export { FLAG_TYPES, FlagStore, absentRule, fallingRule, missingWorkRule, sameAnswers, type Evidence, type Flag, type FlagState, type FlagType } from "./domain/flags.js";

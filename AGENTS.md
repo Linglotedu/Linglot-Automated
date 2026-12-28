@@ -97,7 +97,7 @@ In that one talk, say those of these that the change touches, and look at the to
 
 | | Who changes it, where | Examples |
 |---|---|---|
-| **Setting** (no commit) | the person, on the admin page | a feature's mode; a new BQL member; the morning message at 07:00 |
+| **Setting** (no commit) | the person, on the admin page | a feature's mode; a new BQL member; the lesson reminder's minutes |
 | **Content** (`kind: content`) | an agent: `packs/linglot/config/defaults.yaml`, templates; feature doc and tests | a default time for every machine; a message's wording |
 | **Code** (`kind: feature`/`fix`; `core` to Tri first) | an agent | a new command; a new style of group name; anything under `packages/` |
 

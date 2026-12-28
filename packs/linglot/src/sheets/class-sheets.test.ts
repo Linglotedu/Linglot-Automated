@@ -28,6 +28,8 @@ beforeEach(() => {
 afterEach(() => t.close());
 
 const auto = { feature: "weekly-plan", mode: "auto" as const };
+/** The writes stored but not made (shadow mode). */
+const drafted = () => t.db.prepare("SELECT class_id AS classId, tab, header FROM p_linglot_sheet_writes WHERE state = 'draft' ORDER BY updated_at, id").all();
 
 const week12 = (thu = "Nạp bài K12"): SheetBlock => ({
   tab: "ke hoach",
@@ -176,8 +178,7 @@ describe("ClassSheets.writeBlock", () => {
     expect(await sheets.writeBlock("B2.2", week12(), { feature: "weekly-plan", mode: "shadow" })).toEqual({ state: "draft" });
     expect(fake.calls).toEqual([]);
     expect(fake.writes).toEqual([]);
-    expect(sheets.draftsForDay(t.clock.now())).toEqual([{ classId: "B2.2", tab: "ke hoach", header: "KẾ HOẠCH TUẦN 12 LỚP B2.2 (21/12–27/12)" }]);
-    expect(sheets.draftsForDay(new Date(t.clock.now().getTime() + 86_400_000))).toEqual([]);
+    expect(drafted()).toEqual([{ classId: "B2.2", tab: "ke hoach", header: "KẾ HOẠCH TUẦN 12 LỚP B2.2 (21/12–27/12)" }]);
     const off = await sheets.writeBlock("B2.2", { ...week12(), header: "KẾ HOẠCH TUẦN 13" }, { feature: "weekly-plan", mode: "off" });
     expect(off.state).toBe("skipped");
     expect(fake.calls).toEqual([]);
@@ -223,7 +224,7 @@ describe("ClassSheets.fillColumn", () => {
     const out = await sheets.fillColumn("B2.2", "gv chinh", "21/12", { "Na Uy": "x" }, { feature: "teacher-watch", mode: "shadow" });
     expect(out).toEqual({ state: "draft" });
     expect(fake.calls).toEqual([]);
-    expect(sheets.draftsForDay(t.clock.now())).toEqual([{ classId: "B2.2", tab: "gv chinh", header: "21/12" }]);
+    expect(drafted()).toEqual([{ classId: "B2.2", tab: "gv chinh", header: "21/12" }]);
   });
 });
 
@@ -272,7 +273,7 @@ describe("ClassSheets queue", () => {
       ["weekly-plan", "skipped"],
     ]);
     expect(states[1]?.last_error).toContain("off");
-    expect(sheets.draftsForDay(t.clock.now())).toEqual([{ classId: "B2.2", tab: "gv chinh", header: "21/12" }]);
+    expect(drafted()).toEqual([{ classId: "B2.2", tab: "gv chinh", header: "21/12" }]);
   });
 });
 

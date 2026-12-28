@@ -52,8 +52,8 @@ export const sheetComplete = async (ctx: Ctx, s: SessionRecord): Promise<boolean
 /** 00:00 in Vietnam on that day. */
 const startOf = (day: string): Date => new Date(`${day}T00:00:00+07:00`);
 
-/** One line for the morning digest when a lesson's sheet could not be checked (info alerts go to the digest only). */
-function digestLine(ctx: Ctx, s: SessionRecord, why: Bi): void {
+/** Noted for the dashboard when a lesson's sheet could not be checked. */
+function noteUnchecked(ctx: Ctx, s: SessionRecord, why: Bi): void {
   const date = ddmm(s.startAt);
   ctx.pack.alert({
     level: "info",
@@ -68,7 +68,7 @@ function digestLine(ctx: Ctx, s: SessionRecord, why: Bi): void {
 /**
  * The morning check: every lesson of the day before `scheduledFor` that has a report on Zalo (one without is already being asked
  * for). On a day off a class's teachers are left alone: its last lesson is checked on the first day back. A class with no sheet, or
- * a sheet that cannot be read, gets one line in the digest and nothing else.
+ * a sheet that cannot be read, gets one alert on the dashboard and nothing else.
  */
 export async function sheetCheck(ctx: Ctx, scheduledFor: Date): Promise<void> {
   if (modeOf(ctx) === "off") return;
@@ -80,7 +80,7 @@ export async function sheetCheck(ctx: Ctx, scheduledFor: Date): Promise<void> {
   for (const { cls, s } of lessons) {
     if (!ctx.pack.calendar.reportOf(s.id)) continue;
     if (cls.sheetId === undefined || cls.sheetId === "") {
-      digestLine(ctx, s, {
+      noteUnchecked(ctx, s, {
         vi: `Lớp ${s.classId} chưa có liên kết bảng tính, nên Linglot không xem được GV đã ghi báo cáo và điểm danh chưa.`,
         en: `Class ${s.classId} has no spreadsheet link, so Linglot cannot see whether the GV wrote the report and the attendance.`,
       });
@@ -90,7 +90,7 @@ export async function sheetCheck(ctx: Ctx, scheduledFor: Date): Promise<void> {
     try {
       missing = await missingIn(ctx, s);
     } catch (err) {
-      digestLine(ctx, s, {
+      noteUnchecked(ctx, s, {
         vi: `Linglot không đọc được bảng tính của lớp (${msgOf(err)}). Kiểm tra khóa GOOGLE_SA_JSON và bảng tính còn chia sẻ cho tài khoản của bot.`,
         en: `Linglot could not read the class's sheet (${msgOf(err)}). Check the GOOGLE_SA_JSON key and that the sheet is still shared with the bot's account.`,
       });

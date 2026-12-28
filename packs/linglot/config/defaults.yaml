@@ -17,10 +17,8 @@ group-registry:
     maxConfirmPerDay: "Nhóm chưa rõ hỏi gộp một tin, nhiều nhất mỗi tuần một lần, tối đa 10 mục"
 
 control-room:
-  digestAt: "07:30"
   broadcastTargets: main-groups
   _source:
-    digestAt: "Một tin tóm tắt mỗi sáng 07:30 vào nhóm điều hành"
     broadcastTargets: "Chủ trung tâm, 21/12/2026: thông báo gửi được vào nhóm chính, người nhờ gửi duyệt đúng lời đó một lần"
 
 classes-timetable:
@@ -381,4 +379,4 @@ monthly-report:
   _source:
     day: "Điều 17, Điều 18; Thiết kế §6.7: báo cáo của tháng trước gửi vào nhóm điều hành ngày mùng 1"
     at: "Thiết kế §6.7: 08:00 ngày mùng 1"
-    until: "Thiết kế §6.7: quá giờ thì không gửi muộn (bước bị bỏ qua được nêu trong tin buổi sáng)"
+    until: "Thiết kế §6.7: quá giờ thì không gửi muộn"

@@ -1,9 +1,9 @@
 import { dirname, join } from "node:path";
-import { classesAfter, classOpen, isAsked, KEPT_MEDIA, pauseClasses, runningAfter, startAll, startReach, startState, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform, type Requester, type StartReach, type StartState, personaOf } from "@linglot/core";
+import { classesAfter, classOpen, isAsked, KEPT_MEDIA, pauseClasses, runningAfter, startAll, startReach, startState, type AlertEvent, type Broadcasts, type CommandBus, type Mode, type OutboxSettings, type Platform, type Requester, type StartReach, type StartState, personaOf } from "@linglot/core";
 import { GradingAccuracy } from "./domain/accuracy.js";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
-import { DigestReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/digest-reads.js";
+import { FeatureReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/feature-reads.js";
 import type { LinglotEmit } from "./domain/events.js";
 import { ClaimStore } from "./domain/claims.js";
 import { ExamStore } from "./domain/exams.js";
@@ -105,7 +105,7 @@ export type LinglotServices = {
   askOperations: (q: AskOperations) => AskedOperations;
   /** The class spreadsheets: block-only writes, kept human edits, drafts in shadow, a retry queue (feature design §3.7). */
   sheets: ClassSheets;
-  /** Steps of every feature's ledger that were skipped, for the morning message (read-only). */
+  /** Steps of every feature's ledger that were skipped (read-only). */
   steps: { skippedSince: (d: Date) => SkippedStep[] };
   /** Result screenshots of a class's week that scores-capture could not read: lines for the GV in the Monday draft (read-only). */
   unreadScreenshots: (classId: string, isoWeek: string) => UnreadScreenshot[];
@@ -133,7 +133,6 @@ export type LinglotServices = {
   broadcasts: Pick<Broadcasts, "progress" | "state" | "canFinishBeforeQuiet">;
   /** Confirms a broadcast the control room made (the approval of its preview is the confirmation). Any other broadcast is refused. */
   confirmBroadcast: (id: string, by: string) => void;
-  drafts: Pick<Drafts, "summaryForDay">;
   /**
    * The feature's mode now. With `classId`: "shadow" too while Vinh was started for other classes only, so nothing about this
    * class counts as said or asked.
@@ -305,7 +304,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const sheetsAuth = new GoogleAuth({ serviceAccountJson: () => platform.secrets.get("GOOGLE_SA_JSON"), fetch: platform.fetch, now: () => platform.clock.now().getTime(), scope: SHEETS_SCOPE });
   const sheetsPort = o.sheets ?? new GoogleSheetsClient({ token: () => sheetsAuth.token(), fetch: platform.fetch });
   const alert = (e: AlertEvent): void => fire(platform.events.emit("alert.raised", e));
-  const reads = new DigestReads({ db: platform.db });
+  const reads = new FeatureReads({ db: platform.db });
   const students = new StudentStore(platform.db, platform.clock, emit);
   const calendar = new SessionCalendar({ db: platform.db, clock: platform.clock, classes, emit });
   const families = new Families({ db: platform.db, clock: platform.clock, directory: platform.directory, emit });
@@ -388,7 +387,6 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
       if (row?.feature !== "control-room") throw new Error("Only a broadcast of the control room may be confirmed here");
       platform.broadcasts.confirm(id, by);
     },
-    drafts: platform.drafts,
     modeOf, askedInTrial,
     start: {
       state: () => startState(startDeps),

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { vnDate } from "@linglot/core";
 import type { TestBot } from "@linglot/testkit/test-bot";
-import { CLASS, GV, isRead, markingBot, MINH, AN, recordEval, read24, sendPhoto, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
+import { CLASS, GV, isRead, markingBot, MINH, AN, recordEval, read24, sendPhoto, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
 import { readAnswers, type Asked } from "./questions.js";
 
 /**
@@ -50,9 +50,6 @@ describe("what staff can ask", () => {
     expect(bql).toContain("B2: 4 tuần qua thầy cô giữ nguyên 75,0 % số câu đã chấm (4 câu); bộ chấm thử khớp 99,0 % số câu (30 trang");
     expect(await command(t, "grading.accuracy", { level: "B2" }, CM_B1)).toContain("chỉ báo độ chính xác");
     expect(await command(t, "grading.accuracy", {}, CM_B1)).not.toContain("B2:");
-    // Monday's morning message carries the line.
-    await until(w, 21, 7, 35);
-    expect(textsTo(t, "control").find((x) => x.includes("Tin buổi sáng")) ?? "").toContain("B2: 4 tuần qua thầy cô giữ nguyên 75,0 %");
   }, 60_000);
 });
 

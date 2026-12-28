@@ -33,8 +33,8 @@ type Row = { state: StepState };
 /**
  * One row per step of a feature (`<feature>:<step>:<classId>:<sessionId|isoWeek>`), so a time-relative step runs at
  * most once whatever the restarts (Review Focus 1). `claim` inside the step's window inserts the row as `running` in
- * one statement, so two ticks cannot both run it; a window that closed before the step ran records it `skipped`, and
- * the digest names it (`skippedSince`). A step still `running` from a bot that stopped is never run again: it may
+ * one statement, so two ticks cannot both run it; a window that closed before the step ran records it `skipped`
+ * (`skippedSince`). A step still `running` from a bot that stopped is never run again: it may
  * have reached Zalo, and a loss is better than a duplicate. It becomes `interrupted` and is logged once.
  *
  * It takes the feature's guarded database (`ctx.db`), so it can only write the feature's own table, and the feature's
@@ -81,7 +81,7 @@ export class StepLedger {
 
   /**
    * A step that ran but whose message missed its window in the queue (quiet hours, "dừng gửi", an outage): its send was
-   * cancelled, so it is recorded `skipped` and the digest names it like a step the bot was off for.
+   * cancelled, so it is recorded `skipped` like a step the bot was off for.
    */
   markSkipped(key: string, note: string): void {
     this.mine.delete(key);

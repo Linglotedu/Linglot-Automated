@@ -57,7 +57,7 @@ const PROBE_TEXT = "Tin thử: kiểm tra gửi lại sau khi Zalo từ chối g
 /**
  * After a disconnect, a reply or a deadline-bound message that became due while the channel was down is dropped once it
  * is this late (past its deadline, or past the time it became due): an answer two hours later only confuses. Other
- * messages (digests, nudges, batches) are dropped when they became due on an earlier Vietnam day. A family's message that
+ * messages (nudges, batches) are dropped when they became due on an earlier Vietnam day. A family's message that
  * was already waiting when the connection went is dropped too when it became too late in between. The bot being off counts
  * as a disconnect. Broadcast items are never dropped here: the broadcast has its own expiry.
  */

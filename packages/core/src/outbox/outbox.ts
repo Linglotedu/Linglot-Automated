@@ -9,7 +9,7 @@ import { composeParts, langOf, type LangAudience } from "../i18n/lang.js";
 import { fillPersona, personaOf, type ToneAudience } from "../i18n/persona.js";
 import { answersLateMessage } from "../pipeline/late.js";
 
-/** 0 deadline-bound, 1 reply, 2 nudge, 3 digest/broadcast. */
+/** 0 deadline-bound, 1 reply, 2 nudge, 3 broadcast. */
 export type Priority = 0 | 1 | 2 | 3;
 type OutboxState = "queued" | "sending" | "sent" | "sent_unrecorded" | "failed" | "skipped" | "cancelled" | "draft";
 export type OutboxPurpose = "message" | "reaction" | "return";

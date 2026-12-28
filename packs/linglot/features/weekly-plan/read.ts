@@ -86,7 +86,7 @@ async function readOne(ctx: Ctx, cls: ClassRecord, mine: Map<string, Seen>): Pro
   } catch (err) {
     s.failures++;
     ctx.log.warn({ classId: cls.id, err: msgOf(err), failures: s.failures }, "the class's file could not be read or followed");
-    // The copy whose time passed meanwhile is recorded as skipped, so the morning message names it.
+    // The copy whose time passed meanwhile is recorded as skipped.
     const w = copyWindow(ctx, cls.id);
     if (w !== undefined && now.getTime() >= w.until.getTime()) ledgerOf(ctx).claim(copyKey(cls.id, w.week), { dueAt: w.dueAt, until: w.until, now });
     if (s.failures !== FAILURES_TOLD || modeOf(ctx) === "shadow") return false;

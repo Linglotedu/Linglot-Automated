@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, isTurn, messageOf, resultsOf, type TestBot } from "@linglot/testkit/test-bot";
 import { workingMinutesBetween } from "../../src/conversation/handoff.js";
-import { ClassStore, createLinglotPack, DigestReads, Families, NO_END, StudentStore, type LinglotEvents } from "../../src/index.js";
+import { ClassStore, createLinglotPack, FeatureReads, Families, NO_END, StudentStore, type LinglotEvents } from "../../src/index.js";
 import { needsAnswer, type Ctx } from "./engine.js";
 import { handoffMigrations } from "./migrations.js";
 
@@ -621,7 +621,7 @@ describe("the parent-response watch (§4.7)", () => {
     expect(textsTo(t, GV)).toEqual([]);
   });
 
-  it("hands an unanswered question to the GV after 2 working hours, with the holding line, and counts it for the morning message", async () => {
+  it("hands an unanswered question to the GV after 2 working hours, with the holding line, and counts it for the monthly report", async () => {
     const { t } = await start();
     await t.say(PG, PARENT, QUESTION);
     await t.say(PG, PARENT, "Dạ em cảm ơn ạ");
@@ -634,7 +634,7 @@ describe("the parent-response watch (§4.7)", () => {
     expect(textsTo(t, GV)[0]).toContain("trả lời thẳng tin này");
     expect(textsTo(t, GV)[0]).toContain("10:00 22/12");
     expect(textsTo(t, PG)).toEqual(["Dạ thầy hỏi thầy cô phụ trách, có câu trả lời thầy báo lại gia đình ngay ạ."]);
-    const reads = new DigestReads({ db: t.bot.services.db });
+    const reads = new FeatureReads({ db: t.bot.services.db });
     expect(reads.unansweredBetween(vnDate(2026, 12, 22), vnDate(2026, 12, 23))).toEqual([{ classId: CLASS, gvId: GV, count: 1 }]);
     const list = await run(t, "watch.unanswered", GV, GV, { classId: CLASS });
     expect(list.messageVi).toContain("#H1 đã hỏi lúc 12:00 22/12");

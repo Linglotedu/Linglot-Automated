@@ -636,13 +636,7 @@ describe("writing down", () => {
     expect(told[0]).toContain("file nghe");
   });
 
-  it("puts one line in the morning message only when there is something", async () => {
-    const t = await start({ at: vnDate(2026, 12, 21, 7, 0), features: ["notebook", "control-room"] });
-    expect(book.digestLine()).toBeUndefined();
-    await run(t, GV, "notebook.note", { text: "đổi màu bảng thống kê" });
-    await t.run(0.7 * HOUR);
-    expect(sentTo(t, CONTROL).find((x) => x.includes("Tin buổi sáng"))).toContain("Sổ tay: 1 việc mới ghi lại để sửa.");
-  });
+
 });
 
 it("text helpers and migrations", () => {

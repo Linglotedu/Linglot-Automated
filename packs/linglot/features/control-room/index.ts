@@ -16,7 +16,7 @@ export { CONTROL_ROOM_DEFAULTS, controlRoomSettingsSchema, type ControlRoomSetti
 const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", "control-room"), join(here, "..", "..", "..", "templates", "control-room")].find((p) => existsSync(join(p, "vi", "broadcast-preview.md")));
 
-/** The control room: status, what was sent today, broadcasts with a preview and an approval, and the morning message. */
+/** The control room: status, what was sent today, broadcasts with a preview and an approval. */
 export const controlRoom = defineFeature({
   id: FEATURE_ID,
   version: "1.0.0",
@@ -31,7 +31,6 @@ export const controlRoom = defineFeature({
   settings: {
     schema: controlRoomSettingsSchema, defaults: CONTROL_ROOM_DEFAULTS,
     fields: {
-      digestAt: { labelVi: "Giờ gửi tin buổi sáng vào nhóm điều hành", labelEn: "Time of the morning message to the control group", edit: "page" },
       broadcastTargets: {
         labelVi: "Thông báo được gửi tới", labelEn: "Announcements may go to", edit: "readonly",
         optionsVi: { "test-only": "chỉ nhóm thử nghiệm", "main-groups": "cả nhóm chính của các lớp" },

@@ -7,7 +7,7 @@ Quy định: BS-1 §4, §6, §13.
 ## Khi nào chạy
 
 - 30 phút trước giờ học (`soonBeforeMin`), một lần cho mỗi buổi.
-- Bot tắt lúc đó thì nhắc bù, nhưng chỉ tới giờ học; quá giờ thì bỏ và tin buổi sáng nêu tên.
+- Bot tắt lúc đó thì nhắc bù, nhưng chỉ tới giờ học; quá giờ thì bỏ.
 
 ## Lưu ý
 

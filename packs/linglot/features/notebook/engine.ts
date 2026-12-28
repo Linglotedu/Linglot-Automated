@@ -898,17 +898,4 @@ export class Notebook {
       )
       .join("\n");
   }
-
-  /** One line for the morning message, or undefined when nothing waits. */
-  digestLine(): Bi | undefined {
-    const waiting = this.questions("open").length;
-    const since = new Date(this.now().getTime() - DAY).toISOString();
-    const fresh = this.live ? (this.one<{ n: number }>("SELECT COUNT(*) AS n FROM f_notebook_notes WHERE status = 'new' AND kind <> 'tool' AND created_at >= ?", since)?.n ?? 0) : 0;
-    if (waiting === 0 && fresh === 0) return undefined;
-    const parts: Bi[] = [
-      ...(waiting > 0 ? [{ vi: `${waiting} câu {{me}} hỏi đang chờ trả lời`, en: `${waiting} question(s) waiting for an answer` }] : []),
-      ...(fresh > 0 ? [{ vi: `${fresh} việc mới ghi lại để sửa`, en: `${fresh} new thing(s) written down to fix` }] : []),
-    ];
-    return { vi: `Sổ tay: ${parts.map((p) => p.vi).join(", ")}.`, en: `Notebook: ${parts.map((p) => p.en).join(", ")}.` };
-  }
 }

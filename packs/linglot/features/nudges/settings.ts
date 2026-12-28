@@ -6,7 +6,7 @@ const window = { at: zTime, until: zTime };
 
 /**
  * Chasing homework in the private groups. Every value may be overridden per class. A message whose window
- * closed before it went is dropped and named in the morning message, never sent late.
+ * closed before it went is dropped, never sent late.
  */
 export const nudgesSettingsSchema = z.object({
   /** One message a day naming all that is due today or still missing (Monday to Friday 19:30). */

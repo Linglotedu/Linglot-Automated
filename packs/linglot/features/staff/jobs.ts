@@ -5,8 +5,8 @@ import type { StaffSettings } from "./settings.js";
 
 export const staffJobs: JobDef[] = [
   {
-    // Every morning (08:00): which staff did not get the bot's direct messages. Internal data only (the morning digest
-    // reads it), so it runs in every mode but off; a missed run catches up within 12 hours.
+    // Every morning (08:00): which staff did not get the bot's direct messages. Internal data only (the staff list
+    // shows it), so it runs in every mode but off; a missed run catches up within 12 hours.
     id: "reachability",
     schedule: (s) => ({ cron: cronAt((s as StaffSettings).reachabilityAt) }),
     catchUpMinutes: 720,

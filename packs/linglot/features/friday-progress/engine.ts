@@ -16,7 +16,7 @@ export const TABLE_ACTION = "progress.fridayTable";
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
-/** A table missed in the last day and a half is still recorded as skipped (the morning message names it); older ones are not looked at. */
+/** A table missed in the last day and a half is still recorded as skipped; older ones are not looked at. */
 const SKIP_LOOKBACK_MS = 36 * HOUR;
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);

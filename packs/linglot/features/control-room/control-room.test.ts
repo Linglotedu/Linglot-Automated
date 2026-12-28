@@ -2,9 +2,9 @@ import { fileURLToPath } from "node:url";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ChannelSendError, lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AlertEvent, type MachineConfig, type Mode } from "@linglot/core";
+import { ChannelSendError, lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type MachineConfig, type Mode } from "@linglot/core";
 import { calls, createTestBot, isTurn, messageOf, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, LapseLog, SessionCalendar } from "../../src/index.js";
+import { createLinglotPack } from "../../src/index.js";
 import { packMigrations } from "../../src/migrations.js";
 import { controlRoomMigrations } from "./migrations.js";
 import { CONTROL_ROOM_DEFAULTS } from "./settings.js";
@@ -25,8 +25,6 @@ afterEach(async () => {
 
 /** Monday 21 December 2026, 10:00 in Vietnam: family threads may be written to. */
 const MORNING = vnDate(2026, 12, 21, 10, 0);
-/** Half an hour before the morning message. */
-const EARLY = vnDate(2026, 12, 21, 7, 0);
 
 const mainGroups = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `g-b1-${i + 1}`, name: `B1.${i + 1} NHÓM CHÍNH`, memberCount: 25 }));
 const ROOMS = [{ id: CONTROL, name: "Điều hành thử", memberCount: 3 }, { id: TEST, name: "Nhóm thử", memberCount: 2 }];
@@ -190,12 +188,13 @@ describe("control-room: AI spending", () => {
 
   it("tells whoever looks after him, and nobody else, when the AI's money is gone: once a day that the second account carries him, once that he has stopped", async () => {
     const t = await start();
-    const alert = (key: string) => t.bot.services.events.emit("alert.raised", { level: "critical", key, titleVi: "Tài khoản AI “gemini” cần thanh toán", detailVi: "x", titleEn: "The AI account “gemini” needs a payment", detailEn: "x" });
+    // As the gateway raises them: an account named in the key means that somebody else still answers.
+    const alert = (key: string) => t.bot.services.events.emit("alert.raised", { level: key.includes(":") ? "warn" : "critical", key, titleVi: "Tài khoản AI “gemini” cần thanh toán", detailVi: "x", titleEn: "The AI account “gemini” needs a payment", detailEn: "x" });
     const told = () => t.channel.sent.filter((m) => m.threadKind === "user").map((m) => [m.threadId, m.text]);
     const reserve = [ADMIN, expect.stringMatching(/^Tài khoản AI “gemini” cần thanh toán ạ\. Em vẫn trả lời tin bằng tài khoản dự phòng, nhưng có việc phải chờ, nhất là chấm bài\./u)];
     const stopped = [ADMIN, expect.stringMatching(/^Tài khoản AI “gemini” cần thanh toán ạ, nên em đang chưa trả lời tin/u)];
     // In the morning the first account is empty, in the evening the second one too.
-    for (const key of ["ai-refused", "ai-gone:gemini", "ai-unpaid:gemini", "ai-unpaid:other"]) await alert(key);
+    for (const key of ["ai-refused:gemini", "ai-gone:gemini", "ai-unpaid:gemini", "ai-unpaid:other"]) await alert(key);
     await t.run(5 * 60_000);
     expect(told()).toEqual([reserve]);
     for (const key of ["ai-unpaid", "ai-unpaid", "ai-unpaid:gemini"]) await alert(key);
@@ -435,19 +434,6 @@ describe("control-room: first roles", () => {
     expect(dir().hasRole("hanh-moi", "admin")).toBe(false);
   });
 
-  it("names a later joiner in the morning message, and grants nothing", async () => {
-    const t = await start({ roles: false, classify: false, start: EARLY });
-    t.channel.members.set(CONTROL, members);
-    await t.run(10 * 60_000);
-    t.channel.members.set(CONTROL, [...members, { id: "hanh-moi", displayName: "Cô Hạnh", isSelf: false }]);
-    t.channel.deliver({ kind: "group", threadId: CONTROL, senderId: "", groupEvent: { type: "member_joined", memberIds: ["hanh-moi"] } });
-    await t.run(31 * 60_000);
-    const digest = textsTo(t, CONTROL).find((x) => x.includes("Tin buổi sáng"));
-    expect(digest).toContain("Thành viên mới trong phòng điều khiển");
-    expect(digest).toContain("Cô Hạnh");
-    expect(dir().hasRole("hanh-moi", "bql")).toBe(false);
-  });
-
   it("never grants by the group's name: a group that only looks like the control room gives no roles", async () => {
     const t = await start({ roles: false, classify: false, machine: { controlGroupId: undefined } });
     t.channel.groups = [{ id: "g-lookalike", name: "XÂY ZALO LÀM VIỆC", memberCount: 3 }];
@@ -459,57 +445,24 @@ describe("control-room: first roles", () => {
   });
 });
 
-describe("control-room: the morning message", () => {
-  it("is one message at 07:30 even with 30 drafts, and reports what it should", async () => {
-    const t = await start({ start: EARLY, classify: false });
-    const alerts: AlertEvent[] = [];
-    t.bot.services.events.on("alert.raised", (e) => void alerts.push(e));
-    for (let i = 0; i < 30; i++) {
-      t.bot.services.outbox.enqueue(
-        { threadId: "g-b1-1", threadKind: "group", text: `nháp ${i}` },
-        { priority: 1, idempotencyKey: `draft-${i}`, feature: "group-registry", correlationId: "digest-test", forceDraft: true },
-      );
-    }
-    t.bot.services.alerts.raise({ level: "info", key: "k-info", titleVi: "Đã đồng bộ lại danh sách nhóm", detailVi: "x", titleEn: "Alert", detailEn: "x" });
-    t.bot.services.alerts.raise({ level: "warn", key: "k-warn", titleVi: "Đồng hồ máy bị lệch", detailVi: "x", titleEn: "Alert", detailEn: "x" });
-    t.bot.services.alerts.raise({ level: "critical", key: "k-crit", titleVi: "Cơ sở dữ liệu lỗi", detailVi: "x", titleEn: "Alert", detailEn: "x" });
-    // the drafts were made yesterday
-    db().prepare("UPDATE outbox SET created_at = ? WHERE state = 'draft'").run(vnDate(2026, 12, 20, 12, 0).toISOString());
-    await t.run(29 * 60_000);
-    expect(textsTo(t, CONTROL).filter((x) => x.includes("Tin buổi sáng"))).toHaveLength(0);
-    await t.run(2 * 60_000);
-    await t.flush();
-    const digests = textsTo(t, CONTROL).filter((x) => x.includes("Tin buổi sáng"));
-    expect(digests).toHaveLength(1);
-    const text = digests[0] as string;
-    expect(text).toContain("Tin nháp hôm qua: 30");
-    expect(text).toContain("sổ nhóm Zalo: 30 tin");
-    expect(text).toContain("Đã đồng bộ lại danh sách nhóm");
-    expect(text).toContain("Đồng hồ máy bị lệch");
-    // The critical one is there too, first and marked serious: cô Hà reads Zalo, not Tri's Telegram.
-    expect(text).toContain("Nghiêm trọng: Cơ sở dữ liệu lỗi");
-    expect(text.indexOf("Nghiêm trọng: Cơ sở dữ liệu lỗi")).toBeLessThan(text.indexOf("Đã đồng bộ lại danh sách nhóm"));
-    expect(text).toContain("Hôm qua đã gửi");
-    expect(text).toContain("Máy chạy bình thường");
-    expect(text).not.toMatch(/GitHub/i);
-    // every alert is reported once
-    expect(t.bot.services.alerts.digestItems(new Date(0))).toEqual([]);
-  });
-
-  it("is a draft in shadow mode and leaves the alerts for the real one", async () => {
-    const t = await start({ mode: "shadow", start: EARLY, classify: false });
-    t.bot.services.alerts.raise({ level: "info", key: "k-info", titleVi: "Đã đồng bộ lại danh sách nhóm", detailVi: "x", titleEn: "Alert", detailEn: "x" });
-    await t.run(40 * 60_000);
-    expect(textsTo(t, CONTROL).some((x) => x.includes("Tin buổi sáng"))).toBe(false);
-    expect(countRows("SELECT COUNT(*) AS n FROM outbox WHERE state = 'draft' AND idempotency_key LIKE 'control-digest:%'")).toBe(1);
-    expect(t.bot.services.alerts.digestItems(new Date(0)).map((a) => a.key)).toContain("k-info");
-  });
-
-  it("is held, with a warning, while no control room is pinned", async () => {
-    const t = await start({ start: EARLY, classify: false, roles: false, machine: { controlGroupId: undefined } });
-    await t.run(40 * 60_000);
-    expect(t.channel.sent.some((m) => (m.text ?? "").includes("Tin buổi sáng"))).toBe(false);
-    expect(t.bot.services.alerts.digestItems(new Date(0)).some((a) => a.key === "control-room-no-control-room")).toBe(true);
+describe("control-room: what is wrong with the machine", () => {
+  it("is told privately to whoever looks after him: serious alerts and some warnings, each once a day", async () => {
+    const t = await start();
+    const raise = (level: "info" | "warn" | "critical", key: string) => t.bot.services.alerts.raise({ level, key, titleVi: `Báo ${key}`, detailVi: "Chi tiết.", titleEn: key, detailEn: "Detail." });
+    for (const key of ["backup.offsite.failed", "disk.low", "clock.drift", "feature-failed:x", "job-paused:x/tick"]) raise("warn", key);
+    for (const key of ["db.integrity", "ai-gone", "ai-unpaid", "channel.down:x"]) raise("critical", key);
+    raise("warn", "send-failures");
+    raise("info", "k-info");
+    const told = () => t.channel.sent.filter((m) => m.threadKind === "user").map((m) => [m.threadId, /^Báo (\S+) ạ\. Chi tiết\./u.exec(m.text ?? "")?.[1]]);
+    await t.run(10 * 60_000);
+    const once = ["backup.offsite.failed", "disk.low", "clock.drift", "feature-failed:x", "job-paused:x/tick", "db.integrity", "ai-gone"].map((key) => [ADMIN, key]);
+    expect(told()).toEqual(expect.arrayContaining(once));
+    expect(told()).toHaveLength(once.length);
+    // Raised again some hours later, the same day.
+    await t.clock.leap(2 * 3_600_000);
+    raise("warn", "disk.low");
+    await t.run(10 * 60_000);
+    expect(told()).toHaveLength(once.length);
   });
 });
 
@@ -519,8 +472,8 @@ describe("control-room: shipped files", () => {
     expect(yaml.values[FEATURE]).toEqual(CONTROL_ROOM_DEFAULTS);
   });
 
-  it("lets approved broadcasts reach the main groups, and sends the morning message at 07:30", () => {
-    expect(CONTROL_ROOM_DEFAULTS).toEqual({ digestAt: "07:30", broadcastTargets: "main-groups" });
+  it("lets approved broadcasts reach the main groups", () => {
+    expect(CONTROL_ROOM_DEFAULTS).toEqual({ broadcastTargets: "main-groups" });
   });
 
   it("has additive migrations whose tables carry the right prefix", () => {
@@ -641,20 +594,6 @@ describe("control-room: fix round 1", () => {
     expect(textsTo(t, CONTROL).find((x) => x.includes("Xem trước"))).toContain("không gửi xong trước 21:30");
   });
 
-  it("keeps the morning message to one short message with many joiners and long alert titles", async () => {
-    const t = await start({ start: EARLY, classify: false });
-    const joiners = Array.from({ length: 200 }, (_, i) => ({ id: `j${i}`, name: `Người mới số ${i} ${"x".repeat(80)}` }));
-    db().prepare("INSERT INTO f_control_room_state (key, value) VALUES ('new_members', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(joiners));
-    for (let i = 0; i < 200; i++) t.bot.services.alerts.raise({ level: "warn", key: `k${i}`, titleVi: `Cảnh báo ${i} ${"dài ".repeat(60)}`, detailVi: "x", titleEn: "Alert", detailEn: "x" });
-    await t.run(40 * 60_000);
-    await t.flush();
-    const digests = t.channel.sent.filter((m) => m.threadId === CONTROL && (m.text ?? "").includes("Tin buổi sáng"));
-    expect(digests).toHaveLength(1);
-    expect((digests[0]?.text ?? "").length).toBeLessThan(1800);
-    expect(digests[0]?.text).toContain("và 192 người khác");
-    expect(digests[0]?.text).toContain("cảnh báo khác");
-  });
-
   it("takes the admin role back from an id removed from machine.yaml, but not one given on the admin page", async () => {
     const t = await start({ machine: { admins: [ADMIN, "tri-two"] } });
     dir().grantRole("trang-admin", "admin");
@@ -726,7 +665,7 @@ describe("control-room: fix round 1", () => {
     db().prepare("INSERT INTO f_control_room_broadcasts (broadcast_id, nonce, reply_threads, created_at) VALUES ('gone', 'n-gone', '[]', ?)").run(t.clock.now().toISOString());
     await t.run(12 * 60_000);
     expect(db().prepare("SELECT done_sent FROM f_control_room_broadcasts WHERE broadcast_id = 'gone'").get()).toEqual({ done_sent: 1 });
-    expect(t.bot.services.alerts.digestItems(new Date(0)).some((a) => a.key === "control-room-progress:gone")).toBe(true);
+    expect(t.bot.services.alerts.since(new Date(0)).some((a) => a.key === "control-room-progress:gone")).toBe(true);
   });
 });
 
@@ -1048,186 +987,10 @@ describe("control-room: status shows what is waiting", () => {
   });
 });
 
-describe("control-room: the Phase 1 lines of the morning message", () => {
-  const LAN = "gv-lan";
-  const MAIN_B22 = "g-chinh-b2-2";
-  const MAIN_B17 = "g-chinh-b1-7";
-
-  const classes = (t: TestBot) => new ClassStore({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
-  const calendar = (t: TestBot) => new SessionCalendar({ db: t.bot.services.db, clock: t.clock, classes: classes(t), emit: () => {} });
-  const digestsOf = (t: TestBot): string[] => textsTo(t, CONTROL).filter((x) => x.includes("Tin buổi sáng"));
-
-  function main(t: TestBot, zaloId: string, name: string, classId: string): void {
-    const d = t.bot.services.directory;
-    d.upsertGroup({ zaloId, name, memberCount: 20 });
-    d.classifyGroup(zaloId, { kind: "main", classId, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
-  }
-
-  /** Monday 21/12/2026 06:50: B2.2 at 20:00 (GV Cô Lan) and B1.7 at 19:00 (no GV yet) have a lesson today. */
-  async function startWithClasses(o: StartOptions = {}): Promise<TestBot> {
-    const t = await start({ start: vnDate(2026, 12, 21, 6, 50), classify: false, ...o });
-    const c = classes(t);
-    c.upsert("B2.2", { gvId: LAN, startDate: "2026-09-07" }, "test");
-    c.setSlots("B2.2", [{ weekday: 1, start: "20:00", durationMin: 105 }], "2026-09-01", "test");
-    c.upsert("B1.7", { startDate: "2026-09-08" }, "test");
-    c.setSlots("B1.7", [{ weekday: 1, start: "19:00", durationMin: 90 }], "2026-09-01", "test");
-    for (const id of ["B2.2", "B1.7"]) calendar(t).generate(id, "2026-12-14", 14);
-    main(t, MAIN_B22, "Lớp B2.2 - Cô Lan", "B2.2");
-    main(t, MAIN_B17, "Lớp B1.7 - Cô Mai", "B1.7");
-    t.channel.members.set(MAIN_B22, [{ id: LAN, displayName: "Cô Lan", isSelf: false }]);
-    // the registry's sync keeps a group only while the account still sees it
-    t.channel.groups = [...ROOMS, { id: MAIN_B22, name: "Lớp B2.2 - Cô Lan", memberCount: 20 }, { id: MAIN_B17, name: "Lớp B1.7 - Cô Mai", memberCount: 20 }, { id: "g-gv", name: "GIÁO VIÊN LINGLOT", memberCount: 4 }];
-    return t;
-  }
-
-  it("adds Hôm nay, yesterday's late report and a skipped reminder, in Vietnamese then English, one message", async () => {
-    const t = await startWithClasses();
-    // a late lesson report of yesterday, and a Saturday reminder the bot was off for
-    new LapseLog({ db: db(), clock: t.clock, emit: () => {} }).observe({
-      personId: LAN, classId: "B2.2", rule: "Điều 22: Gửi báo cáo buổi học muộn", subjectKey: "B2.2-2026-12-20-2000",
-      evidence: "Chưa có báo cáo buổi học lúc 02:00 21/12 / No lesson report by 02:00 on 21/12", coveredByBot: false, shadow: false,
-    });
-    db().prepare("UPDATE p_linglot_lapses SET observed_at = ?").run(vnDate(2026, 12, 20, 23, 0).toISOString());
-    db().prepare('INSERT INTO f_reminders_steps ("key", due_at, until_at, state, at) VALUES (?, ?, ?, \'skipped\', ?)').run(
-      "deadline:B1.7:2026-W51", vnDate(2026, 12, 19, 17, 0).toISOString(), vnDate(2026, 12, 19, 20, 0).toISOString(), vnDate(2026, 12, 20, 9, 0).toISOString(),
-    );
-    await t.run(45 * 60_000);
-    await t.flush();
-    const all = digestsOf(t);
-    expect(all).toHaveLength(1);
-    const [vi, en] = (all[0] as string).split("\n\n") as [string, string];
-    expect(vi).toContain("Hôm nay:\n- B1.7: 19:00\n- B2.2: 20:00 (GV Cô Lan)");
-    expect(vi).toContain("Hôm qua có việc làm muộn:");
-    expect(vi).toContain("B2.2: Chưa có báo cáo buổi học lúc 02:00 21/12 (Điều 22: Gửi báo cáo buổi học muộn)");
-    expect(vi).toContain("Việc bị bỏ qua khi máy tắt:\n- B1.7: nhắc hạn nộp bài thứ Bảy, đáng lẽ lúc 17:00 19/12");
-    expect(en).toContain("Today:\n- B1.7: 19:00\n- B2.2: 20:00 (GV Cô Lan)");
-    expect(en).toContain("B2.2: No lesson report by 02:00 on 21/12 (Điều 22: Gửi báo cáo buổi học muộn)");
-    expect(en).toContain("Steps skipped while the machine was off:\n- B1.7: Saturday homework deadline reminder, due at 17:00 on 19/12");
-    expect(en).not.toMatch(/Chưa có báo cáo/);
-    expect(vi).not.toContain("Kế hoạch chờ duyệt");
-    expect(vi).not.toContain("Bảng tính");
-    expect(vi).not.toContain("Chưa nhắn riêng được");
-    expect(vi).not.toContain("Họp hôm qua");
-  });
-
-  it("names a person whose account number stands in a fact, and leaves out what was skipped in a class he was not started for", async () => {
-    const t = await startWithClasses();
-    const by = "9000000000000000017";
-    (t.bot.services.plugins.ctxOf(FEATURE) as unknown as { pack: { people: { setName(id: string, name: string, title: string, by: string): void } } }).pack.people.setName(by, "Lan", "cô", "test");
-    new LapseLog({ db: db(), clock: t.clock, emit: () => {} }).observe({
-      personId: LAN, classId: "B2.2", rule: "Điều 22: Gửi link Zoom muộn", subjectKey: "B2.2-2026-12-20-2000",
-      evidence: `Link phòng học gửi lúc 20:05 20/12, người gửi ${by} / Lesson link posted at 20:05 on 20/12 by ${by}`, coveredByBot: false, shadow: false,
-    });
-    db().prepare("UPDATE p_linglot_lapses SET observed_at = ?").run(vnDate(2026, 12, 20, 20, 5).toISOString());
-    for (const id of ["B1.7", "B2.2"]) {
-      db().prepare('INSERT INTO f_reminders_steps ("key", due_at, until_at, state, at) VALUES (?, ?, ?, \'skipped\', ?)').run(
-        `deadline:${id}:2026-W51`, vnDate(2026, 12, 19, 17, 0).toISOString(), vnDate(2026, 12, 19, 20, 0).toISOString(), vnDate(2026, 12, 20, 9, 0).toISOString(),
-      );
-    }
-    t.bot.services.settings.setOverride("outbox", "classes", ["B2.2"], "test", "test");
-    await t.run(45 * 60_000);
-    await t.flush();
-    const text = digestsOf(t)[0] as string;
-    expect(text).toContain("người gửi cô Lan (Điều 22");
-    expect(text).not.toContain(by);
-    expect(text).toContain("- B2.2: nhắc hạn nộp bài thứ Bảy");
-    expect(text).not.toContain("- B1.7: nhắc hạn nộp bài");
-  });
-
-  it("names the class of a skipped step keyed by a session id", async () => {
-    const t = await startWithClasses();
-    db().prepare('INSERT INTO f_teacher_watch_steps ("key", due_at, until_at, state, at) VALUES (?, ?, ?, \'skipped\', ?)').run(
-      "link-nudge:B2.2-2026-12-20-2000", vnDate(2026, 12, 20, 19, 30).toISOString(), vnDate(2026, 12, 20, 20, 0).toISOString(), vnDate(2026, 12, 21, 6, 0).toISOString(),
-    );
-    await t.run(45 * 60_000);
-    await t.flush();
-    const [vi, en] = (digestsOf(t)[0] as string).split("\n\n") as [string, string];
-    expect(vi).toContain("- B2.2: nhắc GV gửi link phòng học, đáng lẽ lúc 19:30 20/12");
-    expect(en).toContain("- B2.2: nudge to the GV for the lesson link, due at 19:30 on 20/12");
-  });
-
-  it("tells a skipped step once, even when the bot was off for more than a day, and not in a shadow draft", async () => {
-    const t = await startWithClasses({ mode: "shadow" });
-    db().prepare('INSERT INTO f_reminders_steps ("key", due_at, until_at, state, at) VALUES (?, ?, ?, \'skipped\', ?)').run(
-      "deadline:B1.7:2026-W51", vnDate(2026, 12, 19, 17, 0).toISOString(), vnDate(2026, 12, 19, 20, 0).toISOString(), vnDate(2026, 12, 21, 6, 0).toISOString(),
-    );
-    await t.run(45 * 60_000);
-    // a draft: nothing is told yet
-    expect(countRows("SELECT COUNT(*) AS n FROM f_control_room_state WHERE key = 'skipped_reported'")).toBe(0);
-    t.bot.services.modes.set(FEATURE, "auto", { kind: "admin-page" }, "test");
-    await t.clock.leap(23 * 3_600_000);
-    await t.run(3_600_000);
-    await t.flush();
-    const sent = digestsOf(t);
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toContain("B1.7: nhắc hạn nộp bài thứ Bảy, đáng lẽ lúc 17:00 19/12");
-    await t.clock.leap(23 * 3_600_000);
-    await t.run(3_600_000);
-    await t.flush();
-    expect(digestsOf(t)).toHaveLength(2);
-    expect(digestsOf(t)[1]).not.toContain("nhắc hạn nộp bài");
-  }, 120_000);
-
-  it("marks a fact seen in shadow as a draft", async () => {
-    const t = await startWithClasses();
-    new LapseLog({ db: db(), clock: t.clock, emit: () => {} }).observe({
-      personId: LAN, classId: "B2.2", rule: "Điều 22: Gửi link Zoom muộn", subjectKey: "s1", evidence: "Link Zoom gửi muộn / Zoom link posted late", coveredByBot: false, shadow: true,
-    });
-    db().prepare("UPDATE p_linglot_lapses SET observed_at = ?").run(vnDate(2026, 12, 20, 20, 0).toISOString());
-    await t.run(45 * 60_000);
-    const [vi, en] = (digestsOf(t)[0] as string).split("\n\n") as [string, string];
-    expect(vi).toContain("B2.2: Link Zoom gửi muộn (Điều 22: Gửi link Zoom muộn) (nháp)");
-    expect(en).toContain("B2.2: Zoom link posted late (Điều 22: Gửi link Zoom muộn) (draft)");
-  });
-
-  it("adds spreadsheet drafts and old queued writes, staff not reachable", async () => {
-    const t = await startWithClasses();
-    const now = vnDate(2026, 12, 21, 6, 50).toISOString();
-    const write = (id: string, state: string, createdAt: string, updatedAt: string): void =>
-      void db().prepare("INSERT INTO p_linglot_sheet_writes (id, class_id, sheet_id, tab, header, feature, kind, state, attempts, payload_json, created_at, updated_at) VALUES (?, 'B2.2', 'sheet-b2-2', 'GV CHÍNH', 'Buổi 12', 'teacher-watch', 'block', ?, 0, '{}', ?, ?)").run(id, state, createdAt, updatedAt);
-    write("w1", "draft", vnDate(2026, 12, 20, 22, 0).toISOString(), vnDate(2026, 12, 20, 22, 0).toISOString());
-    write("w2", "queued", vnDate(2026, 12, 21, 5, 0).toISOString(), now);
-    write("w3", "queued", vnDate(2026, 12, 21, 6, 30).toISOString(), now); // 20 minutes: not yet a concern
-    t.bot.services.directory.upsertGroup({ zaloId: "g-gv", name: "GIÁO VIÊN LINGLOT", memberCount: 4 });
-    t.bot.services.directory.classifyGroup("g-gv", { kind: "staff", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
-    t.channel.members.set("g-gv", [{ id: "ta-vy", displayName: "Chị Vy", isSelf: false }]);
-    db().prepare("INSERT INTO p_linglot_staff_reach (person_id, unreachable_since, checked_at) VALUES ('ta-vy', ?, ?)").run(vnDate(2026, 12, 18, 9, 0).toISOString(), now);
-    await t.run(45 * 60_000);
-    const [vi, en] = (digestsOf(t)[0] as string).split("\n\n") as [string, string];
-    expect(vi).toContain("Bảng tính:\n- B2.2: bản nháp ghi vào tab “GV CHÍNH” (Buổi 12)\n- B2.2: tab “GV CHÍNH” (Buổi 12) chưa ghi được từ 05:00 21/12");
-    expect(vi).not.toContain("06:30 21/12");
-    expect(vi).toContain("Chưa nhắn riêng được:\n- Chị Vy (từ 18/12)");
-    expect(en).toContain("Spreadsheets:\n- B2.2: draft for tab “GV CHÍNH” (Buổi 12)\n- B2.2: tab “GV CHÍNH” (Buổi 12) could not be written since 05:00 on 21/12");
-    expect(en).toContain("Not reachable by direct message:\n- Chị Vy (since 18/12)");
-  });
-
-  it("is the Phase 0 message when there is nothing to add", async () => {
-    const t = await start({ start: EARLY, classify: false });
-    await t.run(40 * 60_000);
-    const text = digestsOf(t)[0] as string;
-    expect(text).toContain("Hôm qua đã gửi 0 tin.");
-    for (const heading of ["Hôm nay:", "Kế hoạch chờ duyệt", "Hôm qua có việc", "Việc bị bỏ qua", "Bảng tính", "Chưa nhắn riêng", "Today:", "Plans waiting", "Steps skipped", "Spreadsheets:", "Not reachable"]) {
-      expect(text).not.toContain(heading);
-    }
-  });
-
-  it("(backlog) a second run of the morning message the same day does not mark the alerts it did not carry as reported", async () => {
-    const t = await start({ start: EARLY, classify: false });
-    t.bot.services.alerts.raise({ level: "warn", key: "k-first", titleVi: "Cảnh báo thứ nhất", detailVi: "x", titleEn: "First", detailEn: "x" });
-    await t.run(40 * 60_000);
-    expect(digestsOf(t)).toHaveLength(1);
-    t.bot.services.alerts.raise({ level: "warn", key: "k-second", titleVi: "Cảnh báo thứ hai", detailVi: "x", titleEn: "Second", detailEn: "x" });
-    // the job runs again the same day (a catch-up after a restart): the send is a duplicate
-    db().prepare("UPDATE jobs SET next_run_at = ? WHERE job_id = 'digest'").run(new Date(t.clock.now().getTime() - 60_000).toISOString());
-    await t.run(2 * 60_000);
-    expect(digestsOf(t)).toHaveLength(1);
-    expect(t.bot.services.alerts.digestItems(new Date(0)).map((a) => a.key)).toEqual(["k-second"]);
-  });
-
-  it("(backlog) the held-broadcast notice and the preview give the real morning and quiet-hour times", async () => {
+describe("control-room: times of a held broadcast", () => {
+  it("the held-broadcast notice and the preview give the real morning and quiet-hour times", async () => {
     const t = await start({ groups: 15, start: vnDate(2026, 12, 21, 20, 0), classify: false, settings: { "control-room.broadcastTargets": "main-groups" } });
     t.channel.groups = [...ROOMS, ...mainGroups(15)];
-    t.bot.services.settings.setOverride("control-room", "digestAt", "07:15", "test", "test");
     t.bot.services.settings.setOverride("outbox", "quietStart", "22:00", "test", "test");
     t.bot.services.settings.setOverride("outbox", "quietEnd", "06:30", "test", "test");
     await t.run(10 * 60_000);

@@ -393,11 +393,6 @@ export class ClassStore {
     return groups.length === 1 ? groups[0]?.zaloId : undefined;
   }
 
-  /** Active classes whose teachers have no confirmed group of their own: their messages go to the main teacher alone. */
-  withoutTeacherGroup(): string[] {
-    return this.list({ status: "active" }).map((c) => c.id).filter((id) => this.confirmedTeacherGroup(id) === undefined);
-  }
-
   private require(id: string): void {
     if (!this.get(id)) throw new Error(`Unknown class "${id}"`);
   }

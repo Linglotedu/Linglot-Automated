@@ -202,7 +202,7 @@ export function tick(ctx: Ctx): void {
   followUp(ctx, (classId) => settingsOf(ctx, classId));
 }
 
-// --- what is waiting (watch.unanswered, the morning message) ---------------------------------------------------------------------
+// --- what is waiting (watch.unanswered) ---------------------------------------------------------------------
 
 /** What they wrote, when it is kept. */
 const quoted = (text: string | null | undefined): string => (text ? `: “${text.replace(/\s+/gu, " ").slice(0, 160)}”` : "");

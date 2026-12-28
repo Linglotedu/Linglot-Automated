@@ -84,8 +84,8 @@ export type Platform = {
   pinned: () => Pinned;
   /** Zalo ids of the machine's admins (`admins` in machine.yaml). */
   admins: () => string[];
-  /** The alerts waiting for the next daily digest (a digest marks what it reported). */
-  alerts: Pick<Alerts, "digestItems" | "markDigested">;
+  /** The stored alerts, for a pack that passes some of them on. */
+  alerts: Pick<Alerts, "since">;
   /** The bot's health now (phase, version, channel, queue). */
   health: () => PlatformHealth;
   /**

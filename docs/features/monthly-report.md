@@ -6,7 +6,7 @@ Quy định: Điều 17, 18; Chương VI.
 
 ## Khi nào chạy
 
-- Mùng 1, 08:00–20:00: báo cáo tháng trước. Lỡ khung giờ thì bỏ, tin buổi sáng nêu tên; hỏi lại là có.
+- Mùng 1, 08:00–20:00: báo cáo tháng trước. Lỡ khung giờ thì bỏ; hỏi lại là có.
 
 ## Lệnh
 

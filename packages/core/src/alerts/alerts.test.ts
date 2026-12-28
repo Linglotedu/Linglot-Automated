@@ -78,7 +78,7 @@ describe("Alerts routing", () => {
     await alerts.flush();
     expect(tg.sent.map((a) => a.key).sort()).toEqual(["c", "w"]);
     expect(mail.sent.map((a) => a.key)).toEqual(["c"]);
-    const rows = alerts.digestItems(new Date(0));
+    const rows = alerts.since(new Date(0));
     expect(rows.map((r) => [r.key, r.sentTo])).toEqual([["c", ["email", "telegram"]], ["w", ["telegram"]], ["i", []]]);
   });
 
@@ -101,7 +101,7 @@ describe("Alerts routing", () => {
     await alerts.flush();
     expect(mail.sent).toHaveLength(1);
     expect(logs.warn).toHaveLength(1);
-    expect(alerts.digestItems(new Date(0))[0]!.sentTo).toEqual(["email"]);
+    expect(alerts.since(new Date(0))[0]!.sentTo).toEqual(["email"]);
   });
 
   it("stores the same key once within an hour and counts the repeats", async () => {
@@ -112,7 +112,7 @@ describe("Alerts routing", () => {
     alerts.raise(input("warn"));
     await alerts.flush();
     expect(tg.sent).toHaveLength(1);
-    expect(alerts.digestItems(new Date(0))).toMatchObject([{ repeatCount: 2 }]);
+    expect(alerts.since(new Date(0))).toMatchObject([{ repeatCount: 2 }]);
     now = new Date(now.getTime() + 2 * 60_000);
     alerts.raise(input("warn"));
     await alerts.flush();
@@ -141,14 +141,11 @@ describe("Alerts routing", () => {
     expect(() => alerts.raise(input("warn"))).not.toThrow();
   });
 
-  it("keeps alerts across a restart for the digest, and marks them digested", () => {
+  it("keeps alerts across a restart", () => {
     new Alerts({ events, clock, db, log, sinks: [] }).raise(input("info"));
     const again = new Alerts({ events, clock, db, log, sinks: [] });
-    const items = again.digestItems(new Date(now.getTime() - 1000));
-    expect(items).toHaveLength(1);
-    expect(again.digestItems(new Date(now.getTime() + 1000))).toHaveLength(0);
-    again.markDigested(items.map((i) => i.id));
-    expect(again.digestItems(new Date(0))).toHaveLength(0);
+    expect(again.since(new Date(now.getTime() - 1000))).toHaveLength(1);
+    expect(again.since(new Date(now.getTime() + 1000))).toHaveLength(0);
   });
 });
 
@@ -183,7 +180,7 @@ describe("storm control", () => {
     for (let i = 0; i < 100; i++) alerts.raise(input("warn", `loop-${i}`));
     await alerts.flush();
     expect(tg.sent).toHaveLength(20);
-    expect(alerts.digestItems(new Date(0))).toHaveLength(100);
+    expect(alerts.since(new Date(0))).toHaveLength(100);
     advanceTo(new Date(now.getTime() + 60_000));
     await alerts.flush();
     expect(tg.sent).toHaveLength(21);
@@ -232,10 +229,10 @@ describe("storm control", () => {
     alerts.raise({ ...input("warn"), detailVi: "x".repeat(5000) });
     await alerts.flush();
     expect(tg.sent[0]!.detailVi).toHaveLength(3500);
-    expect(alerts.digestItems(new Date(0))[0]!.detailVi).toHaveLength(5000);
+    expect(alerts.since(new Date(0))[0]!.detailVi).toHaveLength(5000);
   });
 
-  it("a higher level for the same key within the hour is sent; (×N) shows in the digest", async () => {
+  it("a higher level for the same key within the hour is sent; repeats are counted", async () => {
     const tg = fakeSink("telegram", "warn");
     const mail = fakeSink("email", "critical");
     const alerts = new Alerts({ events, clock, db, log, sinks: [tg, mail] });
@@ -246,8 +243,7 @@ describe("storm control", () => {
     await alerts.flush();
     expect(tg.sent.map((a) => a.level)).toEqual(["warn", "critical"]);
     expect(mail.sent).toHaveLength(1);
-    const items = alerts.digestItems(new Date(0));
-    expect(items.map((i) => i.titleVi)).toEqual(["Tiêu đề (×2)", "Tiêu đề (×2)"]);
+    expect(alerts.since(new Date(0)).map((i) => i.repeatCount)).toEqual([2, 2]);
   });
 });
 
@@ -264,7 +260,7 @@ describe("drainPendingFiles, files still being written", () => {
     const alerts = new Alerts({ events, clock, db, log, sinks: [] });
     await alerts.drainPendingFiles(pending);
     expect(readdirSync(pending).sort()).toEqual(["a-fresh.json", "b.json.tmp", "c-dir.json"]);
-    expect(alerts.digestItems(new Date(0)).map((r) => r.key)).toEqual(["ok"]);
+    expect(alerts.since(new Date(0)).map((r) => r.key)).toEqual(["ok"]);
   });
 });
 
@@ -429,7 +425,7 @@ describe("alert channel health and retries", () => {
     advanceTo(new Date(now.getTime() + 5 * 60_000));
     await alerts.flush();
     expect(tg.sent.map((a) => a.key)).toEqual(["zalo.takeover"]);
-    expect(alerts.digestItems(new Date(0))[0]!.sentTo).toEqual(["telegram"]);
+    expect(alerts.since(new Date(0))[0]!.sentTo).toEqual(["telegram"]);
     advanceTo(new Date(now.getTime() + 3 * 3_600_000));
     await alerts.flush();
     expect(tg.sent).toHaveLength(1); // sent once, never again
@@ -458,7 +454,7 @@ describe("alert channel health and retries", () => {
     advanceTo(new Date(now.getTime() + 60_000));
     await again.flush();
     expect(tg.sent.map((a) => a.key)).toEqual(["db.full"]);
-    expect(again.digestItems(new Date(0))[0]!.sentTo).toEqual(["telegram"]);
+    expect(again.since(new Date(0))[0]!.sentTo).toEqual(["telegram"]);
   });
 
   it("remembers for each sink when it last worked and its last error", async () => {
@@ -478,7 +474,7 @@ describe("alert channel health and retries", () => {
     expect(new Alerts({ events, clock, db, log, sinks: [tg] }).sinkHealth()[0]!.lastOkAt).toEqual(later);
   });
 
-  it("sendTest sends one test alert to every sink, puts nothing in a digest, and reports each result", async () => {
+  it("sendTest sends one test alert to every sink, and reports each result", async () => {
     const tg = flakySink("telegram", "warn");
     const mail = fakeSink("email", "critical");
     const off: AlertSink = { name: "off", minLevel: "critical", status: async () => "not configured", send: async () => "skipped" };
@@ -489,7 +485,6 @@ describe("alert channel health and retries", () => {
       { name: "off", result: "skipped" },
     ]);
     expect(mail.sent[0]).toMatchObject({ key: "alerts.test" });
-    expect(alerts.digestItems(new Date(0))).toEqual([]);
     expect(alerts.sinkHealth()[0]!.lastError?.message).toBe("Telegram answered HTTP 401");
   });
 
@@ -502,9 +497,8 @@ describe("alert channel health and retries", () => {
     const later = new Date(now.getTime() + 60_000);
     now = later;
     expect(await alerts.sendTest("telegram")).toEqual([{ name: "telegram", result: "sent" }]);
-    // The restarted bot reads it back from the stored row (already digested, so no digest repeats it).
+    // The restarted bot reads it back from the stored row.
     const restarted = new Alerts({ events, clock, db, log, sinks: [tg] });
     expect(restarted.sinkHealth()[0]).toMatchObject({ lastOkAt: later, lastError: undefined });
-    expect(restarted.digestItems(new Date(0))).toEqual([]);
   });
 });

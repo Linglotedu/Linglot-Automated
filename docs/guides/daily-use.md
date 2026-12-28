@@ -20,7 +20,6 @@ While something is at **drafts**, Vinh only writes it; nobody receives it.
 
 | When | What Vinh does | Where |
 |---|---|---|
-| Every day 07:30 | Summary: machine and Zalo, yesterday's messages, today's lessons, late work | Operations group |
 | 30 minutes before a lesson | Lesson reminder | Main group |
 | 15 minutes before a lesson | Says who asked to be away, if anyone | Teacher group |
 | 5 minutes before a lesson | Reminds if there is no Zoom link yet | Teacher group |

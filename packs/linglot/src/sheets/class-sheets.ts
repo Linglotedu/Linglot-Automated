@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { foldVi, vnDate, vnParts, type AlertEvent, type Clock, type Db, type Mode } from "@linglot/core";
+import { foldVi, type AlertEvent, type Clock, type Db, type Mode } from "@linglot/core";
 import type { ClassStore } from "../domain/classes.js";
 import { a1Of, lastUsedRow, linkOf, parseA1, type JoinedCells, type SheetCell, type SheetLook, type SheetsPort, type SheetStep } from "./client.js";
 
@@ -343,17 +343,6 @@ export class ClassSheets {
   /** Writes waiting for another try, oldest first. */
   pending(): SheetWriteRow[] {
     return (this.o.db.prepare("SELECT * FROM p_linglot_sheet_writes WHERE state = 'queued' ORDER BY created_at, id").all() as Row[]).map(toRow);
-  }
-
-  /** The drafts stored on the Vietnam day of `d` (shadow mode), for the digest. */
-  draftsForDay(d: Date): { classId: string; tab: string; header: string }[] {
-    const p = vnParts(d);
-    const from = vnDate(p.y, p.m, p.d);
-    const to = new Date(from.getTime() + DAY_MS);
-    const rows = this.o.db
-      .prepare("SELECT class_id, tab, header FROM p_linglot_sheet_writes WHERE state = 'draft' AND updated_at >= ? AND updated_at < ? ORDER BY updated_at, id")
-      .all(from.toISOString(), to.toISOString()) as { class_id: string; tab: string; header: string }[];
-    return rows.map((r) => ({ classId: r.class_id, tab: r.tab, header: r.header }));
   }
 
   /** Tries every queued write again (each key once), then raises one alert per class whose writes wait for more than a day. */

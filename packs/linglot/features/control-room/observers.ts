@@ -1,36 +1,10 @@
-import { biText, vnParts, type AlertEvent, type Bi, type IncomingEvent, type Observer } from "@linglot/core";
-import { noteControlRoom, noteJoiners, type Ctx } from "./engine.js";
+import type { AlertEvent, Observer } from "@linglot/core";
+import { tellAdmins } from "./admins.js";
+import type { Ctx } from "./engine.js";
 
-export const OBSERVERS = { firstRoles: "first-roles", joiners: "joiners", unpaid: "ai-unpaid", odd: "ai-odd", away: "ai-away" } as const;
-
-/** To whoever looks after him, from him: only they can help when something is wrong with his AI. */
-function tellAdmins(ctx: Ctx, key: string, text: Bi): void {
-  const { y, m, d } = vnParts(ctx.clock.now());
-  for (const id of ctx.pack.people.holders("admin", ""))
-    ctx.send({ threadId: id, threadKind: "user", ...biText(text) }, { idempotencyKey: `${key}:${y}-${m}-${d}:${id}`, priority: 1, reader: { audience: "staff", zaloId: id } });
-}
+export const OBSERVERS = { unpaid: "ai-unpaid", odd: "ai-odd", away: "ai-away" } as const;
 
 export const controlRoomObservers: Observer[] = [
-  {
-    // The registry announces that it classified a group; only the pinned control group counts.
-    id: OBSERVERS.firstRoles,
-    on: "group.classified",
-    handle(c, e: { groupId: string }) {
-      const ctx = c as Ctx;
-      if (e.groupId === ctx.pack.pinned().controlGroupId) noteControlRoom(ctx);
-      return Promise.resolve();
-    },
-  },
-  {
-    id: OBSERVERS.joiners,
-    on: "group.changed",
-    filter: (e: IncomingEvent) => e.groupEvent?.type === "member_joined",
-    async handle(c, e: IncomingEvent) {
-      const ctx = c as Ctx;
-      if (e.threadId !== ctx.pack.pinned().controlGroupId) return;
-      await noteJoiners(ctx, e.groupEvent?.memberIds ?? []);
-    },
-  },
   {
     // The AI's money is gone: only whoever looks after him can help, and hears it from him, once a day. Also while a second account still
     // carries his talk: marking waits, and nobody would know why. That he has stopped is said even if the other was said that day.

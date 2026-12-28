@@ -14,7 +14,7 @@ Quy định: BS-1, Quy trình trợ giảng 4, Điều 14.1.
 - Cùng cột với [weekly-stats](weekly-stats.md): điểm đã có, "Chưa nộp" cho bài chắc chắn quá hạn, ô trống cho điều chưa biết.
 - Thầy cô của lớp tự đăng bảng (ảnh hoặc chữ) trong nhóm chính từ 12:00 thì Vinh không đăng.
 - Tin nhắc bài thiếu trong nhóm riêng là của [nudges](nudges.md).
-- Lớp không có đúng một nhóm chính: không đăng, ban quản lý được cảnh báo. Máy tắt qua giờ: tin buổi sáng ghi lại.
+- Lớp không có đúng một nhóm chính: không đăng, ban quản lý được cảnh báo. Máy tắt qua giờ thì không đăng muộn.
 
 ## Cài đặt
 

@@ -32,10 +32,10 @@ function classOfKey(second: string | undefined): string | undefined {
 }
 
 /**
- * What the morning message reads from other features' tables, read-only (SELECT only). A table that does not exist
- * (the feature is not loaded) answers with nothing instead of failing the whole message.
+ * What the pack reads from features' tables, read-only (SELECT only). A table that does not exist (the feature is not
+ * loaded) answers with nothing instead of failing.
  */
-export class DigestReads {
+export class FeatureReads {
   private readonly db: Db;
 
   constructor(o: { db: Db }) {
@@ -119,7 +119,7 @@ export class DigestReads {
 
   /**
    * Family messages the parent-response watch handed to a person between `from` and `to` (nobody replied in time), counted
-   * per class with the class's GV at that moment: facts for the morning message, never a judgement.
+   * per class with the class's GV at that moment: facts for a report, never a judgement.
    */
   unansweredBetween(from: Date, to: Date): { classId: string; gvId?: string; count: number }[] {
     try {

@@ -569,7 +569,7 @@ export function offlinePlatform(db: Db, o: OfflinePlatformOptions): Platform {
     pinned: () => ({}),
     admins: () => [],
     sendHold: { reason: () => undefined, lift: () => false },
-    alerts: { digestItems: () => [], markDigested: () => {} },
+    alerts: { since: () => [] },
     health: () => ({ phase: "offline", version: "offline", dryRun: false, channel: { connected: false }, queue: { queued: 0, drafts: 0 } }),
     secrets: { get: () => Promise.resolve(undefined) },
     fetch: () => Promise.reject(new Error("offline")),

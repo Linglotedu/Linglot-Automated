@@ -18,7 +18,7 @@ export const STEP_ACTION = "nudges.step";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-/** A message missed in the last day and a half is still recorded as skipped (the morning message names it); older ones are not looked at. */
+/** A message missed in the last day and a half is still recorded as skipped; older ones are not looked at. */
 const SKIP_LOOKBACK_MS = 36 * HOUR;
 const SATURDAY = 6;
 const SUNDAY = 7;
@@ -41,7 +41,7 @@ export function ledgerOf(ctx: Ctx): StepLedger {
 export const STEPS = ["daily", "again", "friday", "saturday", "sunday", "saturday-class", "excused"] as const;
 export type Step = (typeof STEPS)[number];
 
-/** The ledger key of a class's step: `nudges:<classId>:<date>:<step>` (the second part is the class, for the morning message). */
+/** The ledger key of a class's step: `nudges:<classId>:<date>:<step>` (the second part is the class). */
 export const stepKey = (classId: string, date: string, step: Step): string => `nudges:${classId}:${date}:${step}`;
 
 // --- words -------------------------------------------------------------------------------------------------------------------

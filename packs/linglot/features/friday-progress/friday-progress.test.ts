@@ -103,7 +103,7 @@ describe("friday-progress: the provisional table", () => {
   it("a class without its one main group: nothing is posted, the management hears why, and the children's lists still go", async () => {
     const { t, done } = await start({ mainGroup: false });
     await until(t, 25, 20, 35);
-    expect(t.bot.services.alerts.digestItems(new Date(0)).some((a) => a.key.startsWith("friday-progress-no-main:B2.2"))).toBe(true);
+    expect(t.bot.services.alerts.since(new Date(0)).some((a) => a.key.startsWith("friday-progress-no-main:B2.2"))).toBe(true);
     expect(done).toHaveLength(1);
   }, 240_000);
 

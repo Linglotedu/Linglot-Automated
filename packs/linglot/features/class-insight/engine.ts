@@ -2,7 +2,7 @@ import { isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx } from "@linglot/c
 import { onlyLacks } from "../../src/domain/scores.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
-import type { StatsState } from "../../src/domain/digest-reads.js";
+import type { StatsState } from "../../src/domain/feature-reads.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
 import { nextIsoWeek } from "../../src/domain/submissions.js";
 import { parseHm } from "../../src/domain/text.js";

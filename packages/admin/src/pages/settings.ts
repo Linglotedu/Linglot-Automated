@@ -139,7 +139,7 @@ function shownFields(ctx: PageCtx, scope: string): SettingField[] {
 
 const labelOf = (f: Pick<SettingField, "labelVi" | "labelEn" | "path">): T => ({ vi: f.labelVi ?? f.path, en: f.labelEn ?? f.labelVi ?? f.path });
 
-/** "Phòng điều khiển: Giờ gửi tin buổi sáng…" for a labelled field, the code otherwise (Tri's own overrides). */
+/** "Phòng điều khiển: Thông báo được gửi tới…" for a labelled field, the code otherwise (Tri's own overrides). */
 function nameOf(ctx: PageCtx, scope: string, path: string): T {
   let field: SettingField | undefined;
   try {
@@ -604,7 +604,7 @@ const editSetting: Page = {
       return { redirect: "/cai-dat" };
     }
     audit(ctx, scope, path, field.value, parsed.value);
-    // A changed time (for example a digest time) moves the next run of its job.
+    // A changed time (for example a reminder time) moves the next run of its job.
     scheduler.regenerate();
     ctx.log.info({ scope, path }, "setting changed from the admin page");
     ctx.flash(S.saved(name));

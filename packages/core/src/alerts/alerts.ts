@@ -9,7 +9,7 @@ import type { SettingsRegistry } from "../settings/settings.js";
 import type { Clock } from "../time/clock.js";
 import type { Alert, AlertLevel, AlertSink } from "./sinks.js";
 
-/** Every alert is written in both languages; Telegram, e-mail and the digest show the control room's language. */
+/** Every alert is written in both languages; Telegram and e-mail show the control room's language. */
 export type AlertInput = { level: AlertLevel; key: string; titleVi: string; detailVi: string; titleEn: string; detailEn: string; at?: Date | undefined };
 
 type AlertRow = {
@@ -23,7 +23,6 @@ type AlertRow = {
   titleEn: string;
   detailEn: string;
   sentTo: string[];
-  digestedAt: Date | null;
   /** 1 for the alert itself, plus one per repeat suppressed within the hour. */
   repeatCount: number;
 };
@@ -89,12 +88,12 @@ const pendingFileSchema = z.object({
 
 type Row = {
   id: number; at: string; level: AlertLevel; key: string; title_vi: string; detail_vi: string; title_en: string; detail_en: string;
-  sent_to: string; digested_at: string | null; repeat_count: number;
+  sent_to: string; repeat_count: number;
 };
 const toRow = (r: Row): AlertRow => ({
   id: r.id, at: new Date(r.at), level: r.level, key: r.key, titleVi: r.title_vi, detailVi: r.detail_vi,
   titleEn: r.title_en === "" ? r.title_vi : r.title_en, detailEn: r.detail_en === "" ? r.detail_vi : r.detail_en,
-  sentTo: r.sent_to === "" ? [] : r.sent_to.split(","), digestedAt: r.digested_at ? new Date(r.digested_at) : null, repeatCount: r.repeat_count,
+  sentTo: r.sent_to === "" ? [] : r.sent_to.split(","), repeatCount: r.repeat_count,
 });
 const criticalNote = (titles: string[] | undefined, lead: string): string =>
   titles && titles.length > 0 ? `\n${lead}: ${titles.slice(0, SUMMARY_TITLES).join("; ")}${titles.length > SUMMARY_TITLES ? "…" : ""}` : "";
@@ -102,7 +101,7 @@ const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e
 
 /**
  * Alerts reach Tri by Telegram and e-mail. critical goes to every sink at once, warn to the sinks that take warnings
- * (Telegram) and to the next digest, info to the digest only. The same key within an hour is stored once.
+ * (Telegram), info to none: every alert is stored, for the dashboard. The same key within an hour is stored once.
  * Sending never blocks or throws into the caller.
  */
 export class Alerts {
@@ -171,8 +170,7 @@ export class Alerts {
 
   /**
    * Sends one test alert to every sink, or only to the one named `only` (the dashboard's “Gửi thử báo động”). A test
-   * that got through is recorded as an alert row already digested (so no digest repeats it), with the sinks that took
-   * it: the dashboard's “working” light reads it back after a restart instead of saying nothing was ever sent.
+   * that got through is recorded as an alert row, with the sinks that took it: the dashboard's “working” light reads it back after a restart instead of saying nothing was ever sent.
    */
   async sendTest(only?: string): Promise<SinkTestResult[]> {
     const alert: Alert = { level: "info", ...TEST_ALERT, at: this.d.clock.now() };
@@ -192,8 +190,8 @@ export class Alerts {
       try {
         const at = alert.at.toISOString();
         this.d.db
-          .prepare("INSERT INTO alerts (at, level, key, title_vi, detail_vi, title_en, detail_en, sent_to, digested_at) VALUES (?, 'info', ?, ?, ?, ?, ?, ?, ?)")
-          .run(at, TEST_ALERT.key, TEST_ALERT.titleVi, TEST_ALERT.detailVi, TEST_ALERT.titleEn, TEST_ALERT.detailEn, took.join(","), at);
+          .prepare("INSERT INTO alerts (at, level, key, title_vi, detail_vi, title_en, detail_en, sent_to) VALUES (?, 'info', ?, ?, ?, ?, ?, ?)")
+          .run(at, TEST_ALERT.key, TEST_ALERT.titleVi, TEST_ALERT.detailVi, TEST_ALERT.titleEn, TEST_ALERT.detailEn, took.join(","));
       } catch (err) {
         // The send itself worked; only the record for after a restart is missing.
         this.d.log.warn({ err: msgOf(err) }, "test alert could not be recorded");
@@ -322,19 +320,9 @@ export class Alerts {
     while (this.inflight.size > 0) await Promise.all([...this.inflight]);
   }
 
-  /** The alerts since `since` that no digest has reported yet, oldest first. */
-  digestItems(since: Date): AlertRow[] {
-    const rows = this.d.db.prepare("SELECT * FROM alerts WHERE at >= ? AND digested_at IS NULL ORDER BY at, id").all(since.toISOString()) as Row[];
-    return rows.map((r) => {
-      const row = toRow(r);
-      return row.repeatCount > 1 ? { ...row, titleVi: `${row.titleVi} (×${row.repeatCount})`, titleEn: `${row.titleEn} (×${row.repeatCount})` } : row;
-    });
-  }
-
-  markDigested(ids: number[]): void {
-    const stmt = this.d.db.prepare("UPDATE alerts SET digested_at = ? WHERE id = ?");
-    const now = this.d.clock.now().toISOString();
-    this.d.db.transaction(() => ids.forEach((id) => stmt.run(now, id)))();
+  /** The alerts since `since`, oldest first. */
+  since(since: Date): AlertRow[] {
+    return (this.d.db.prepare("SELECT * FROM alerts WHERE at >= ? ORDER BY at, id").all(since.toISOString()) as Row[]).map(toRow);
   }
 
   /**

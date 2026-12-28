@@ -7,7 +7,7 @@ Quy định: Thiết kế §3.2.
 ## Khi nào chạy
 
 - Khi có lệnh.
-- 08:00 hằng ngày: người nào Vinh không nhắn riêng được trong 7 ngày qua thì nêu trong tin buổi sáng.
+- 08:00 hằng ngày: người nào Vinh không nhắn riêng được trong 7 ngày qua thì ghi lại, thấy trong danh sách nhân viên.
 
 ## Lệnh
 

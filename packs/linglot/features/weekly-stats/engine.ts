@@ -25,7 +25,7 @@ const STATS_RULE = "Điều 19 b";
 const MIN = 60_000;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-/** A step missed in the last day and a half is still recorded as skipped (the morning message names it); older ones are not looked at. */
+/** A step missed in the last day and a half is still recorded as skipped; older ones are not looked at. */
 const SKIP_LOOKBACK_MS = 36 * HOUR;
 /** While a table waits for marks, its data is put together again this often; a new mark is seen at once. */
 const LOOK_MS = 5 * MIN;

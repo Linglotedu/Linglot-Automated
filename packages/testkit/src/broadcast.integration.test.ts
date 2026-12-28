@@ -259,8 +259,6 @@ describe("shadow and off modes", () => {
     expect(drafts.list({ feature: "hw" })).toHaveLength(2);
     expect(drafts.list({ feature: "other" })).toHaveLength(0);
     expect(drafts.list({ since: new Date(clock.now().getTime() + 1000) })).toHaveLength(0);
-    expect(drafts.summaryForDay(clock.now())).toEqual({ byFeature: { hw: 2 }, byClass: { C1: 2 } });
-    expect(drafts.summaryForDay(vn(10, 0, 17))).toEqual({ byFeature: {}, byClass: {} });
 
     modes.hw = "auto";
     const real = outbox.enqueue(msg("t1"), o("hw:mon", "hw"));
@@ -269,12 +267,6 @@ describe("shadow and off modes", () => {
     await clock.advance(60 * SEC);
     expect(sentTo()).toEqual(["t1"]);
     expect(outbox.enqueue(msg("t1"), o("hw:mon", "hw")).duplicate).toBe(true);
-  });
-
-  it("counts a draft with an unknown group under class ?", () => {
-    modes.hw = "shadow";
-    outbox.enqueue(msg("nowhere"), o("k", "hw"));
-    expect(drafts.summaryForDay(clock.now()).byClass).toEqual({ "?": 1 });
   });
 
   it("an off feature stores nothing", () => {
