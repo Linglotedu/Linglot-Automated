@@ -10,7 +10,7 @@ Quy định: BS-1 §5, §6, §9–§11, §14; BS-2; BS-10; Điều 14.4, 19 b; Q
 - Chủ nhật 20:00: chốt tuần, ghi "Chưa nộp" vào file.
 - Thứ 2 09:00: bảng đủ điểm được gửi vào nhóm giáo viên và nhóm vận hành, ảnh kèm tệp Word (nhóm chính chỉ nhận ảnh). Còn bài chưa chấm thì nhắc giáo viên, nêu tên bạn (quá 5 bạn thì nêu số), kèm lưu ý trừ lương. Workbook Vinh có ảnh thì Vinh [tự chấm](grading.md); 10:00 mới nhắc bài Vinh không chấm được, không nhắc bài Vinh đang chấm.
 - Thứ 2 11:00: đăng bảng, sau khi thầy cô có ít nhất 10 phút để xem. Bảng xong hoặc sửa sau 11:00 thì đăng 30 phút sau khi cho xem, đến 22:00.
-- Từ 11:00, còn chưa chấm thì nhắc mỗi giờ, báo nhóm vận hành và ghi vào [sổ vi phạm](lapses-ledger.md). Thôi nhắc từ thứ 6.
+- Từ 11:00, còn chưa chấm thì nhắc mỗi giờ, báo nhóm vận hành và ghi vào [sổ vi phạm](lapses-ledger.md). Không nhắc từ 22:30 đến 07:00, thôi nhắc từ thứ 6.
 - Thứ 2 lớp [nghỉ](../architecture.md#3-what-every-feature-shares) thì hôm đó không gửi, không đăng gì; hết nghỉ trước thứ 6 thì sáng đầu tiên nhờ thầy cô chấm nốt hoặc đăng bảng.
 
 ## Lệnh
@@ -28,7 +28,7 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 
 - Chỉ ghi vào tab riêng của Vinh ([`ownTab`](classes-timetable.md#cài-đặt)); tab của thầy cô chỉ đọc. Ô có người gõ thì giữ nguyên; điểm ghi nhầm đã bỏ thì ô Vinh ghi cũng trống lại.
 - Tuần mới theo đúng kiểu tuần trước trong tab: cột, màu, ô chọn, chữ lớp quen dùng ("Done", "Đã làm đầy đủ"), tên tuần như trong kế hoạch ("ĐỢT 2: TUẦN 1"). Lớp mới bắt đầu thì ghi tuần trước (nếu có kế hoạch) rồi mới đến tuần này.
-- Ô chưa có gì: trong ảnh và tệp Word ghi rõ vì sao ("Chưa có điểm", "Chưa đến hạn", "Chưa rõ" khi tuần đó Vinh mới nhận lớp nên bài có thể đã nộp trước); trong file lớp để trống cho thầy cô điền.
+- Ô chưa có gì: trong ảnh và tệp Word ghi rõ vì sao ("Chưa có điểm", "Chưa đến hạn", "Chưa rõ" khi tuần đó Vinh mới nhận lớp nên bài có thể đã nộp trước); trong file lớp để trống cho thầy cô điền. Thầy cô kể tên từ 2 bạn đã nộp một bài thì bạn không có tên là "Chưa nộp".
 - Dòng thêm cho bạn mới có số thứ tự và kiểu như các dòng khác.
 - Google bận hay file chưa chia sẻ quyền sửa cho Vinh: cứ 10 phút Vinh thử ghi lại.
 - Hai bạn trùng tên ngắn: nhận ra nhờ tên đầy đủ cùng dòng ở tab của thầy cô; vẫn không rõ thì để trống và nói tên.

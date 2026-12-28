@@ -571,6 +571,20 @@ describe("submissions: the lesson the work comes from", () => {
     expect([takenFor(t, hien, [27, 21, 0], "workbook ạ"), takenFor(t, hien, [27, 21, 50], "workbook ạ")]).toEqual(["Workbook buổi 12 (21/12)", "Workbook buổi 13"]);
   });
 
+  it("a Workbook sent in the night after a Sunday lesson is that week's although its plan names none, also where it was filed for the next one", async () => {
+    const { t, hien, workbook } = await start("auto", vnDate(2026, 12, 28, 23, 0));
+    lessonsOn(t, 7);
+    const place = (...at: Parameters<typeof rules>[2]) => rules(t, hien, at, "workbook ạ").assignment;
+    expect([place(20, 21, 57), place(21, 19, 0)]).toMatchObject([{ isoWeek: "2026-W51", title: "Workbook" }, { id: workbook, isoWeek: WEEK }]);
+    const file = (sourceMsgId: string, receivedAt: Date) => subs(t).record({ studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: workbook, mediaIds: [], receivedAt, sourceMsgId, classifiedBy: "rule", confidence: 1 });
+    file("night", vnDate(2026, 12, 20, 21, 57));
+    file("tuesday", vnDate(2026, 12, 22, 19, 0));
+    await minutes(t, 2);
+    expect(subs(t).bySource("night")).toMatchObject({ isoWeek: "2026-W51" });
+    expect(subs(t).bySource("night")?.assignmentId).toBeUndefined();
+    expect(subs(t).bySource("tuesday")).toMatchObject({ isoWeek: WEEK, assignmentId: workbook });
+  });
+
   it("a group is read back as far as the lesson before that week, and once more where he had stopped at its Monday", async () => {
     const { t, hien } = await start("auto", vnDate(2026, 12, 28, 10, 0));
     const o = { db: t.bot.services.db, clock: t.clock, emit: () => {} };

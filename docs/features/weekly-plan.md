@@ -14,7 +14,7 @@ Quy định: BS-1 §11, §14.
 
 - Tuần tìm theo ngày ở đầu cột. Bản trong tab của thầy cô được ưu tiên hơn [tab riêng của Vinh](classes-timetable.md#cài-đặt).
 - Buổi không ghi giờ thì theo buổi trước hoặc lịch lớp, và Vinh hỏi. Chữ lạ được AI đọc, chỉ nhận khi từ đó có trong ô. AI đang ngừng thì chữ lạ và ảnh kế hoạch chờ, có AI lại là đọc.
-- "Vở ghi" và "vở chép" là vở chép trong buổi học; "vở chữa", "vở chép chữa", "vở chép bài viết" là vở chữa bài.
+- "Vở ghi" và "vở chép" là vở chép trong buổi học; "vở chữa", "vở chép chữa", "vở chép bài viết" là vở chữa bài. Lớp có riêng một cột vở chữa trong file thì "vở chép" là cả hai quyển.
 - Tuần trước chỉ được hiểu lại khi cách đọc của Vinh thay đổi; chữ sửa trong ô của tuần đã qua thì không theo nữa.
 - Hạn nộp: 23:59 ngày đó; thứ 7 theo `saturdayDeadline`; chủ nhật theo giờ chốt của [thống kê tuần](weekly-stats.md).
 - Lời nói trong chat được ưu tiên hơn file, cho đến khi ô đó được sửa.

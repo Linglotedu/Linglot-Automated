@@ -12,7 +12,7 @@ import type { LinglotServices } from "../../src/services.js";
 import { statsLabel, type StatsWritten } from "../../src/sheets/stats-tab.js";
 import { drawTable, keepWord, loadTable, modelOf, spanOf, writeTable } from "../../src/stats.js";
 import type { TableModel } from "../../src/media/table-image.js";
-import { addressOf, teachersOff, tellTeachers, type TellTeachers } from "../../src/teachers.js";
+import { addressOf, teachersOff, teachersQuiet, tellTeachers, type TellTeachers } from "../../src/teachers.js";
 import { pickBest } from "./notebook.js";
 import type { WeeklyStatsSettings } from "./settings.js";
 
@@ -480,7 +480,8 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
   // Drafted while the feature was on trial: now the approvers are really asked.
   if (round && round.askedAt === undefined && mode !== "shadow") round = undefined;
   const onTime = now.getTime() >= t.postAt.getTime() && now.getTime() < t.postAt.getTime() + MIN;
-  // After Monday only a class still waiting for marks is looked at, and less often.
+  // After Monday only a class still waiting for marks is looked at, less often, and not in the hours the teachers are left alone.
+  if (now.getTime() >= t.until.getTime() && teachersQuiet(ctx, cls.id)) return undefined;
   if (now.getTime() - memory.lookedAt >= (now.getTime() < t.until.getTime() ? LOOK_MS : 6 * LOOK_MS) || onTime) {
     memory.lookedAt = now.getTime();
     const table = await loadTable(ctx, cls.id, week, { final: true, kinds: set.kinds });

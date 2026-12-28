@@ -448,6 +448,14 @@ describe("weekly-stats: marks are missing", () => {
     expect(sent(t, MG)).toEqual([]);
   }, 240_000);
 
+  it("what turns up unmarked late on Monday evening waits until the teachers are written to again in the morning", async () => {
+    const { t } = await start({ marked: false, at: vnDate(2026, 12, 28, 23, 0) });
+    await until(t, 29, 6, 55);
+    expect(texts(t, TEACHERS)).toEqual([]);
+    await until(t, 29, 7, 40);
+    expect(texts(t, TEACHERS)).toEqual([expect.stringContaining("còn bài Workbook của Đỗ Đức Minh chưa chấm")]);
+  }, 240_000);
+
   it("a table typed out, or “thống kê B2.2 đăng rồi”, stops it too; talk about the stats does not", async () => {
     const { t } = await start({ marked: false });
     await until(t, 28, 11, 2);

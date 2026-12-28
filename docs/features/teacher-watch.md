@@ -14,7 +14,7 @@ Quy định: BS-1 §6, §11–§14; BS-8; Điều 19 b, 22; Quy trình giáo vi�
 
 ## Lưu ý
 
-- Theo tiếp việc đã nhờ (của mọi tính năng): 1 giờ chưa thả tim hay trả lời thì hỏi "nhận được chưa"; 8 giờ chưa làm thì nhắc; thêm 2 giờ thì báo nhóm vận hành. Không nhắc dồn (BS-8): hỏi "nhận được chưa" một lần cho mọi việc, 1 giờ sau tin cuối; lời nhắc cách tin trước ít nhất 30 phút. Ban quản lý tag người khác sau lời nhờ ("@Lan gửi lại cho HS nhé") là đã giao việc cho người ấy: Vinh không hỏi "nhận được chưa", lời nhắc tag cả hai; giao sau lời nhắc thì người ấy được nhắc một lần rồi mới báo nhóm vận hành.
+- Theo tiếp việc đã nhờ (của mọi tính năng): 1 giờ chưa thả tim hay trả lời thì hỏi "nhận được chưa", nêu rõ việc gì; 8 giờ chưa làm thì nhắc; thêm 2 giờ thì báo nhóm vận hành. Không nhắc dồn (BS-8): hỏi "nhận được chưa" một lần cho mọi việc, 1 giờ sau tin cuối; lời nhắc cách tin trước ít nhất 30 phút. Ban quản lý tag người khác sau lời nhờ ("@Lan gửi lại cho HS nhé") là đã giao việc cho người ấy: Vinh không hỏi "nhận được chưa", lời nhắc tag cả hai; giao sau lời nhắc thì người ấy được nhắc một lần rồi mới báo nhóm vận hành.
 - Người được hỏi và gắn thẻ là giáo viên chính. Lớp có người khác lo việc thì đặt `asked` cho lớp đó: mọi tính năng nhắc người ấy thay, cả việc đã nhờ từ trước. Người ấy rời nhóm giáo viên thì lại là giáo viên chính; sổ vi phạm vẫn ghi cho giáo viên chính.
 - Không nhắc lại từ 22:30 đến 07:00. Tin đầu đi đúng giờ; nếu trễ hơn 30 phút vào ban đêm (bot vừa tắt) thì chờ sáng.
 - Nhắc chấm bài và hỏi đầu báo cáo: thả tim hay trả lời là xong.

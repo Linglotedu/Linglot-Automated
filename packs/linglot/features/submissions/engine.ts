@@ -162,6 +162,8 @@ type Child = Pick<Source, "studentId" | "classId">;
 /** What a page may be: homework of the plan, or a Workbook page in a week whose plan asks for none (`UNPLANNED`), which is marked all the same. */
 type Work = Pick<Assignment, "id" | "isoWeek" | "kind" | "title"> & { dueAt?: Date };
 const UNPLANNED = "unplanned";
+/** So long after a lesson in the evening nobody has its Workbook done yet. */
+const NIGHT_MS = 10 * 60 * MIN;
 const isPlanned = (a: Work): boolean => a.id !== UNPLANNED;
 const placeOf = (a: Work): { isoWeek: string; assignmentId?: string } => ({ isoWeek: a.isoWeek, ...(isPlanned(a) ? { assignmentId: a.id } : {}) });
 
@@ -184,9 +186,11 @@ function openWork(ctx: Ctx, child: Child, at: Date, o: { earlier?: boolean; exce
     return mine.length > 0 ? !mine.some(isOut) : lesson !== undefined && calendar.lessonsIn(child.classId, lesson.startAt, at).length <= 1;
   };
   const handed = new Set(submissions.forWeek(child.classId, isoWeekVn(at), { closed: true }).flatMap((s) => (s.studentId === child.studentId && o.except?.includes(s.id) !== true ? [s.assignmentId] : [])));
+  // A Workbook sent in the night after the lesson that sets the next one is the older one, where the plan of that week is not known: nobody does it in an hour.
+  const tooSoon = (a: Assignment, end: Date): boolean => a.kind === "workbook" && !now.some((b) => b.kind === "workbook") && at.getTime() - end.getTime() < NIGHT_MS;
   const given = next.filter((a) => {
     const lesson = calendar.lessonOf(a);
-    return lesson !== undefined && lesson.endAt <= at && now.every((b) => b.kind !== a.kind || handed.has(b.id));
+    return lesson !== undefined && lesson.endAt <= at && !tooSoon(a, lesson.endAt) && now.every((b) => b.kind !== a.kind || handed.has(b.id));
   });
   const moved = (a: Assignment): boolean => given.some((b) => b.kind === a.kind);
   const extended = submissions.runningExtensions(child.studentId, at);
@@ -790,6 +794,17 @@ function placeAgain(ctx: Ctx): void {
     const at = new Date(s.receivedAt);
     const next = s.isoWeek === isoWeekVn(at) ? openWork(ctx, s, at, { except: [s.id] }).find((a) => a.kind === s.kind && a.isoWeek === weekAfter(at)) : undefined;
     if (next) ctx.pack.submissions.reclassify(s.id, { ...placeOf(next), classifiedBy: s.classifiedBy, confidence: s.confidence });
+  }
+  // A Workbook filed for the week after the one it came in, which it cannot be: it is that week's.
+  const early = ctx.db
+    .prepare(
+      `SELECT s.id, s.student_id AS studentId, s.class_id AS classId, s.assignment_id AS assignmentId, a.iso_week AS isoWeek, s.received_at AS receivedAt, s.classified_by AS classifiedBy, s.confidence FROM p_linglot_submissions s
+       JOIN p_linglot_assignments a ON a.id = s.assignment_id AND a.kind = 'workbook' WHERE s.classified_by <> 'person' AND s.received_at > ?`,
+    )
+    .all(new Date(ctx.clock.now().getTime() - ONCE_MORE_DAYS * 24 * 60 * MIN).toISOString()) as (Child & { id: string; assignmentId: string; isoWeek: string; receivedAt: string; classifiedBy: "rule" | "ai"; confidence: number })[];
+  for (const s of early) {
+    const at = new Date(s.receivedAt);
+    if (s.isoWeek > isoWeekVn(at) && !openWork(ctx, s, at, { except: [s.id] }).some((a) => a.id === s.assignmentId)) ctx.pack.submissions.reclassify(s.id, { isoWeek: isoWeekVn(at), classifiedBy: s.classifiedBy, confidence: s.confidence });
   }
 }
 

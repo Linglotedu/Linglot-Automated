@@ -515,20 +515,24 @@ describe("a teaching assistant who asks and keeps his word", () => {
     d.grantRole("gv-mai", "gv", { classId: "B1.1" });
     d.upsertGroup({ zaloId: "g-teachers", name: "GV B1.1", memberCount: 3 });
     d.classifyGroup("g-teachers", { kind: "teachers", classId: "B1.1", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
-    t.ai.reply(() => true, says("Dạ vâng ạ."));
+    t.ai.reply((i) => !(i.text ?? "").includes("hai chị em"), says("Dạ vâng ạ."));
     const read = (): string => t.ai.calls.filter((c) => isTurn(c.input)).at(-1)?.input.text ?? "";
-    await t.say(CONTROL, BQL, "em vào nhóm giáo viên nhắc gửi thống kê nhé");
+    await t.say(CONTROL, BQL, "@Linglot em vào nhóm giáo viên nhắc gửi thống kê nhé", TAG);
+    await t.flush();
+    // Talk among themselves, which he leaves alone, does not go along.
+    t.ai.reply(hears(/chuyen cua hai chi em/), silent);
+    await t.say(CONTROL, BQL, "chuyện của hai chị em mình thôi nhé");
     await t.flush();
     await t.run(5 * 60_000);
     await t.say("g-teachers", BQL, "@Linglot nhóm này nhé", TAG);
     await t.flush();
     expect(read()).toContain("ở nhóm giáo viên thì làm việc họ bảo, đừng hỏi lại họ ở đây");
-    expect(read()).toContain("ở nơi khác: «em vào nhóm giáo viên nhắc gửi thống kê nhé». Tin mới");
+    expect(read()).toContain("ở nơi khác: «@Linglot em vào nhóm giáo viên nhắc gửi thống kê nhé». Tin mới");
     await t.say("g-teachers", "gv-mai", "@Linglot chào em", TAG);
     await t.flush();
     expect(read()).not.toMatch(/ở nơi khác|đừng hỏi lại họ/u);
     // Where families read, nothing of the other chat goes along.
-    await t.say(CONTROL, BQL, "chuyện riêng của trung tâm");
+    await t.say(CONTROL, BQL, "@Linglot chuyện riêng của trung tâm", TAG);
     await t.flush();
     await t.say(MAIN, BQL, "@Linglot chào cả lớp giúp cô", TAG);
     await t.flush();
