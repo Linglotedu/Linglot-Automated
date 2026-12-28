@@ -332,6 +332,37 @@ describe("fallback and provider selection", () => {
     expect((err as Error).message).not.toContain("sk-abc123");
   });
 
+  it("logs what a host sent back instead of an answer, with no key and nobody's words in it", async () => {
+    const said = (): unknown[] => warnings.splice(0).map((w) => (w as { said?: string }).said);
+    useProviders([P("one")]);
+    routes.one = () => json({ error: { message: "No endpoint of this model takes pictures, secret-key, bài của Lê Na", code: 404 } }, 404);
+    await expect(gateway().write({ text: "bài của Lê Na đây" }, OPTS)).rejects.toThrow("HTTP 404");
+    expect(warnings).toMatchObject([{ provider: "one", model: "m", error: "one: HTTP 404" }]);
+    expect(said()).toEqual(['{"error":{"message":"No endpoint of this model takes pictures, …","code":404}}']);
+    routes.one = () => json({ provider: "Some Host", choices: [{ finish_reason: "stop", message: { role: "assistant", content: "", reasoning: "Na wrote it" } }] });
+    await expect(gateway().write({ text: "x" }, OPTS)).rejects.toThrow("empty answer");
+    expect(said()).toEqual(['{"provider":"Some Host","choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"","reasoning":"…"}}]}']);
+    routes.one = () => chat("Na has 9");
+    await expect(gateway().extract(z.object({ mark: z.number() }), { text: "x" }, OPTS)).rejects.toThrow(AiSchemaError);
+    expect(said()).toEqual(["… has 0", "… has 0"]);
+  });
+
+  it("a reply that breaks off on its way is what it is: time ran out, or the line broke and the work can wait", async () => {
+    const broken = (err: object) => () => {
+      let n = 0;
+      return new Response(new ReadableStream({ pull: (c) => (n++ === 0 ? c.enqueue(new TextEncoder().encode("\n\n")) : c.error(err)) }));
+    };
+    useProviders([P("one")]);
+    const failed = async (): Promise<unknown> => await gateway().write({ text: "x" }, OPTS).catch((e: unknown) => e);
+    routes.one = broken(new DOMException("late", "TimeoutError"));
+    const late = await failed();
+    expect([(late as Error).message, aiIsAway(late)]).toEqual([expect.stringContaining("one: error timed out"), false]);
+    expect(warnings).toMatchObject([{ said: "(2 blanks)" }]);
+    routes.one = broken(Object.assign(new TypeError("terminated"), { cause: { code: "UND_ERR_SOCKET" } }));
+    const gone = await failed();
+    expect([(gone as Error).message, aiIsAway(gone)]).toEqual([expect.stringContaining("UND_ERR_SOCKET"), true]);
+  });
+
   it("lists models sorted, and probe uses the first ready provider", async () => {
     routes.a = () => json({ data: [{ id: "b-model" }, { id: "a-model" }] });
     routes.b = () => json({ data: [] });

@@ -310,6 +310,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       const row = { at: deps.clock.now(), feature: o.feature, tier: o.tier, provider: p.name, model: p.model, promptId: prompt.id, promptVersion: prompt.version };
       const took = (): number => deps.clock.now().getTime() - row.at.getTime();
       const correlationId = currentCorrelationId();
+      const note = (error: string, said?: string): void => deps.log.warn({ provider: p.name, model: p.model, feature: o.feature, error, ...(said === undefined ? {} : { said }) }, "AI provider failed, trying the next one");
       try {
         const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: roomFor(p, o, (o.maxTokens ?? s.maxTokens) * (json?.room ?? 1)), timeoutMs: o.timeoutMs ?? s.timeoutMs }, fetchImpl, notTaken);
         const text = WRITTEN_CALL.test(r.text) ? "" : r.text.trim();
@@ -327,6 +328,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
           errors.push(msg);
           breaker.recordFailure(p.name);
           ledger.record({ ...row, ...counted, ok: false, error: msg, ...(correlationId ? { correlationId } : {}) });
+          note(msg, r.said("reply"));
           continue;
         }
         breaker.recordSuccess(p.name);
@@ -344,7 +346,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         if (e instanceof ProviderError && (e.status === 401 || e.status === 403)) keys.delete(p.keyName);
         breaker.recordFailure(p.name);
         ledger.record({ ...row, inputTokens: 0, outputTokens: 0, costUsd: e instanceof ProviderError ? e.costUsd : 0, ms: took(), ok: false, error: msg.slice(0, 200), ...(correlationId ? { correlationId } : {}) });
-        deps.log.warn({ provider: p.name, feature: o.feature }, "AI provider failed, trying the next one");
+        note(msg.slice(0, 200), e instanceof ProviderError ? e.said : undefined);
       }
     }
     if (tried === 0 && errors.length === 0) throw new AiUnavailableError(`No AI provider is ready for tier "${o.tier}". Check the keys and models in the AI settings.`);
@@ -373,7 +375,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     // One retry: told what was wrong (or given double room if cut off). No third attempt burning extra tokens.
     for (let attempt = 1; attempt <= 2; attempt++) {
       let cut = false;
-      const { text: reply } = await run(system, asked, o, prompt, { room, ...(form ? { schema: form } : {}), onCut: () => (cut = true) });
+      const { text: reply, said } = await run(system, asked, o, prompt, { room, ...(form ? { schema: form } : {}), onCut: () => (cut = true) });
       let hint: string;
       try {
         const parsed = schema.safeParse(withoutEmpty(own, parseJson(reply)));
@@ -385,7 +387,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         lastError = cut ? "the answer was cut off: it ran out of room" : "reply was not valid JSON";
         hint = `not valid JSON (${describe(e)})`;
       }
-      deps.log.warn({ feature: o.feature, prompt: prompt.id, attempt, cut, chars: reply.length, problem: lastError.slice(0, 200) }, "AI answer not usable");
+      deps.log.warn({ feature: o.feature, prompt: prompt.id, attempt, cut, chars: reply.length, problem: lastError.slice(0, 200), said: said("answer") }, "AI answer not usable");
       // Cut off: the same question again with twice the room, not the half answer to go on from.
       if (cut) room *= 2;
       asked = cut ? turns : [...turns, { role: "assistant", text: reply }, { role: "user", text: `Your previous answer was rejected: ${hint}. Reply again with the corrected JSON only.` }];

@@ -52,6 +52,13 @@ for r in sqlite3.connect('file:/srv/linglot/data/db/linglot.sqlite?mode=ro', uri
 `msg_id` is the message in `messages`, and `msg:<msg_id>` the `correlation_id` of its answer in `outbox`. What a tool was
 given and what it found is in `audit`, under the `correlation_id` of the turn. Turns are kept as long as the logs.
 
+When a model's host fails, or sends what is no answer, the log says so with `said`, the beginning of what came back: at most 300
+characters, without keys, names or chats, and of a model's own words only the shape.
+
+```bash
+grep -h '"said"' /srv/linglot/data/logs/bot-*.log | tail -20
+```
+
 ## Which model does what
 
 Each call asks the first model of its row, and the next one by itself when that fails (`packages/ai/src/settings.ts`).

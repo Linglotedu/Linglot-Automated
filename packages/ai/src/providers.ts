@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { AiStep, AiTool, AiToolCall } from "@linglot/core";
+import { hostSaid } from "./said.js";
 import type { ProviderConfig } from "./settings.js";
 
-/** A provider call failed. The message carries the provider and status only: reply bodies can echo keys or user text. */
+/** A provider call failed. The message carries the provider and status only: reply bodies can echo keys or user text. What may be shown of one is in `said`. */
 export class ProviderError extends Error {
   constructor(
     readonly provider: string,
@@ -10,6 +11,8 @@ export class ProviderError extends Error {
     detail: string,
     /** What the call cost all the same, when the provider says so. */
     readonly costUsd = 0,
+    /** The beginning of what came back, for the log. */
+    readonly said?: string,
   ) {
     super(`${provider}: ${status ? `HTTP ${status}` : "error"}${detail ? ` ${detail}` : ""}`);
     this.name = "ProviderError";
@@ -21,11 +24,17 @@ export type Turn = { role: "user" | "assistant"; text: string; images?: Image[] 
 /** `json`: only a JSON object is wanted, of the form `schema`; a provider that can promise that is asked to. */
 type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number; json?: boolean; schema?: object; tools?: readonly AiTool[]; steps?: readonly AiStep[]; mustCall?: boolean };
 /** `cut`: the answer stopped because it ran out of room, not because it was finished. */
-export type Completion = { text: string; calls?: AiToolCall[]; /** The provider's own message, to be given back unchanged. */ message?: unknown; cut?: boolean; /** What is paid for: the cached part of `promptTokens` at its lower price. */ inputTokens?: number; promptTokens?: number; cachedTokens?: number; outputTokens?: number; /** What the provider itself says it took for this call. */ costUsd?: number };
+export type Completion = { text: string; calls?: AiToolCall[]; /** The provider's own message, to be given back unchanged. */ message?: unknown; cut?: boolean; /** What is paid for: the cached part of `promptTokens` at its lower price. */ inputTokens?: number; promptTokens?: number; cachedTokens?: number; outputTokens?: number; /** What the provider itself says it took for this call. */ costUsd?: number; /** The beginning of what came back, for the log: of the whole reply, or of the model's own words. */ said: (what: "reply" | "answer") => string };
 
 type Obj = Record<string, unknown>;
 
-async function request(fetchImpl: typeof fetch, name: string, url: string, init: { method: string; headers: Record<string, string>; body?: unknown }, timeoutMs: number): Promise<Obj> {
+async function request(fetchImpl: typeof fetch, name: string, url: string, init: { method: string; headers: Record<string, string>; key: string | undefined; body?: Obj }, timeoutMs: number): Promise<{ data: Obj; raw: string }> {
+  const why = (e: unknown): string => {
+    const err = e as { name?: string; cause?: { code?: string } };
+    return err.name === "TimeoutError" || err.name === "AbortError" ? "timed out" : (err.cause?.code ?? "network error");
+  };
+  let raw = "";
+  const said = (what: "error" | "reply"): string => hostSaid(raw, what, init.body ?? {}, init.key);
   let res: Response;
   try {
     res = await fetchImpl(url, {
@@ -35,16 +44,23 @@ async function request(fetchImpl: typeof fetch, name: string, url: string, init:
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
-    const err = e as { name?: string; cause?: { code?: string }; message?: string };
-    const timedOut = err.name === "TimeoutError" || err.name === "AbortError";
-    throw new ProviderError(name, 0, timedOut ? "timed out" : (err.cause?.code ?? "network error"));
+    throw new ProviderError(name, 0, why(e));
   }
-  if (!res.ok) throw new ProviderError(name, res.status, "");
   try {
-    return (await res.json()) as Obj;
-  } catch {
-    throw new ProviderError(name, res.status, "reply was not JSON");
+    const text = new TextDecoder();
+    for await (const part of res.body ?? []) raw += text.decode(part as Uint8Array, { stream: true });
+  } catch (e) {
+    // A host may say 200 at once and then work on: time can run out, or the line break, while its answer is on the way.
+    if (res.ok) throw new ProviderError(name, 0, why(e), 0, said("reply"));
   }
+  if (!res.ok) throw new ProviderError(name, res.status, "", 0, said("error"));
+  try {
+    const data: unknown = JSON.parse(raw);
+    if (typeof data === "object" && data !== null) return { data: data as Obj, raw };
+  } catch {
+    // Said below.
+  }
+  throw new ProviderError(name, res.status, "reply was not JSON", 0, said("reply"));
 }
 
 const base = (p: ProviderConfig): string => p.baseUrl.replace(/\/$/, "");
@@ -125,47 +141,47 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
       name: sent(t.name), description: t.description, input_schema: t.parameters,
       ...(i === (s.tools?.length ?? 0) - 1 ? { cache_control: { type: "ephemeral" } } : {}),
     }));
-    const data = await request(fetchImpl, p.name, `${base(p)}/v1/messages`, {
-      method: "POST",
-      headers: { "x-api-key": key ?? "", "anthropic-version": "2023-06-01" },
-      body: withExtra(p, {
-        model: p.model,
-        max_tokens: s.maxTokens,
-        temperature: s.temperature,
-        ...(system ? { system: cacheable ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : system } : {}),
-        messages: [...turns.map((t) => ({ role: t.role, content: anthropicContent(t) })), ...anthropicSteps(apiOf(p), s.steps ?? [])],
-        ...(tools?.length ? { tools, ...(s.mustCall === true ? { tool_choice: { type: "any" } } : {}) } : {}),
-      }),
-    }, s.timeoutMs);
+    const body = withExtra(p, {
+      model: p.model,
+      max_tokens: s.maxTokens,
+      temperature: s.temperature,
+      ...(system ? { system: cacheable ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : system } : {}),
+      messages: [...turns.map((t) => ({ role: t.role, content: anthropicContent(t) })), ...anthropicSteps(apiOf(p), s.steps ?? [])],
+      ...(tools?.length ? { tools, ...(s.mustCall === true ? { tool_choice: { type: "any" } } : {}) } : {}),
+    });
+    const { data, raw } = await request(fetchImpl, p.name, `${base(p)}/v1/messages`, { method: "POST", headers: { "x-api-key": key ?? "", "anthropic-version": "2023-06-01" }, key, body }, s.timeoutMs);
     const blocks = Array.isArray(data.content) ? (data.content as Obj[]) : [];
     const usage = (data.usage ?? {}) as Obj;
     const calls = blocks.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: received(String(b.name)), args: argsFrom(b.input) }));
     const rawIn = num(usage.input_tokens);
     const cachedIn = num(usage.cache_read_input_tokens) ?? 0;
+    const text = blocks.filter((b) => b.type === "text").map((b) => typeof b.text === "string" ? b.text : "").join("");
     return {
       ...(calls.length > 0 ? { calls, message: { role: "assistant", content: blocks } } : {}),
       ...(data.stop_reason === "max_tokens" ? { cut: true } : {}),
-      text: blocks.filter((b) => b.type === "text").map((b) => typeof b.text === "string" ? b.text : "").join(""),
+      text,
+      said: (what) => hostSaid(what === "answer" ? text : raw, what, body, key),
       ...(rawIn !== undefined ? { inputTokens: rawIn + Math.round(cachedIn * 0.1), promptTokens: rawIn + cachedIn, cachedTokens: cachedIn } : {}),
       ...(num(usage.output_tokens) !== undefined ? { outputTokens: num(usage.output_tokens)! } : {}),
     };
   }
+  let body: Obj = {};
+  let raw = "";
   const ask = async (format: object | undefined): Promise<Obj> => {
-    const reply = await request(fetchImpl, p.name, `${base(p)}/chat/completions`, {
-      method: "POST",
-      headers: key ? { authorization: `Bearer ${key}` } : {},
-      body: withExtra(p, {
-        model: p.model,
-        messages: [...(system ? [{ role: "system", content: system }] : []), ...turns.map((t) => ({ role: t.role, content: openAiContent(t) })), ...openAiSteps(p, s.steps ?? [])],
-        ...(s.tools?.length ? { tools: s.tools.map((t) => ({ type: "function", function: { name: sent(t.name), description: t.description, parameters: t.parameters } })), ...(s.mustCall === true ? { tool_choice: "required" } : {}) } : {}),
-        max_tokens: s.maxTokens,
-        temperature: s.temperature,
-        ...(format ? { response_format: format } : {}),
-      }),
-    }, s.timeoutMs);
+    body = withExtra(p, {
+      model: p.model,
+      messages: [...(system ? [{ role: "system", content: system }] : []), ...turns.map((t) => ({ role: t.role, content: openAiContent(t) })), ...openAiSteps(p, s.steps ?? [])],
+      ...(s.tools?.length ? { tools: s.tools.map((t) => ({ type: "function", function: { name: sent(t.name), description: t.description, parameters: t.parameters } })), ...(s.mustCall === true ? { tool_choice: "required" } : {}) } : {}),
+      max_tokens: s.maxTokens,
+      temperature: s.temperature,
+      ...(format ? { response_format: format } : {}),
+    });
+    const got = await request(fetchImpl, p.name, `${base(p)}/chat/completions`, { method: "POST", headers: key ? { authorization: `Bearer ${key}` } : {}, key, body }, s.timeoutMs);
+    raw = got.raw;
+    const reply = got.data;
     // OpenRouter says 200 as soon as a host takes the call. What goes wrong after that stands in the reply, beside the half of an answer there was.
     const failed = (reply.error ?? (Array.isArray(reply.choices) ? (reply.choices[0] as Obj | undefined)?.error : undefined)) as Obj | null | undefined;
-    if (failed) throw new ProviderError(p.name, num(failed.code) ?? 0, "stopped while answering", num((reply.usage as Obj | undefined)?.cost));
+    if (failed) throw new ProviderError(p.name, num(failed.code) ?? 0, "stopped while answering", num((reply.usage as Obj | undefined)?.cost), hostSaid(JSON.stringify(failed), "error", body, key));
     return reply;
   };
   const router = hostOf(p) === OPENROUTER;
@@ -200,11 +216,13 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
   const promptTokens = num(usage.prompt_tokens);
   const details = (usage.prompt_tokens_details ?? {}) as Obj;
   const cachedTokens = Math.min(promptTokens ?? 0, num(details.cached_tokens) ?? 0);
+  const text = typeof content === "string" ? content : "";
   // Cached prefix tokens are billed at ~10–25% of input price across Gemini/OpenAI/DeepSeek; count them at 25% conservatively.
   return {
     ...(calls.length > 0 ? { calls, message: { ...message, role: "assistant", tool_calls: asked } } : {}),
     ...(choice.finish_reason === "length" ? { cut: true } : {}),
-    text: typeof content === "string" ? content : "",
+    text,
+    said: (what) => hostSaid(what === "answer" ? text : raw, what, body, key),
     ...(promptTokens !== undefined ? { inputTokens: promptTokens - Math.round(cachedTokens * 0.75), promptTokens, cachedTokens } : {}),
     ...(num(usage.cost) !== undefined ? { costUsd: num(usage.cost)! } : {}),
     // Gemini leaves what it thought out of the answer's tokens and bills it all the same: it is in the total.
@@ -216,7 +234,7 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
 export async function listModels(p: ProviderConfig, key: string | undefined, timeoutMs: number, fetchImpl: typeof fetch): Promise<string[]> {
   const anthropic = p.type === "anthropic";
   const headers: Record<string, string> = anthropic ? { "x-api-key": key ?? "", "anthropic-version": "2023-06-01" } : key ? { authorization: `Bearer ${key}` } : {};
-  const data = await request(fetchImpl, p.name, `${base(p)}${anthropic ? "/v1/models" : "/models"}`, { method: "GET", headers }, timeoutMs);
+  const { data } = await request(fetchImpl, p.name, `${base(p)}${anthropic ? "/v1/models" : "/models"}`, { method: "GET", headers, key }, timeoutMs);
   const list = Array.isArray(data.data) ? (data.data as Obj[]) : [];
   return list.map((m) => String(m.id)).sort();
 }
