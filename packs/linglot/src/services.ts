@@ -121,6 +121,8 @@ export type LinglotServices = {
   /** Emits one of the pack's events (LINGLOT_EVENTS); handler failures are logged, never thrown. */
   emit: LinglotEmit;
   channel: Platform["channel"];
+  /** Waits between two requests to Zalo, as a person does who opens one chat after the other. */
+  pause: (ms: number) => Promise<void>;
   archive: Platform["archive"];
   pinned: Platform["pinned"];
   alerts: Platform["alerts"];
@@ -374,6 +376,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     drawnDir: join(dirname(platform.db.name), "media", "drawn"),
     emit,
     channel: platform.channel,
+    pause: (ms) => platform.clock.sleep(ms),
     archive: platform.archive,
     pinned: platform.pinned,
     alerts: platform.alerts,

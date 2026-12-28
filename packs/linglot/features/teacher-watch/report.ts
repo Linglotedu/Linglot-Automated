@@ -3,10 +3,10 @@ import { aiIsAway, type AttachmentRef, type Bi, type IncomingEvent, type Mode } 
 import { msgOf } from "../../src/common.js";
 import type { SessionRecord, SessionReport } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
+import { parseReport, recordingUrlIn, reportHeadingOf, surelyReport, textWithLinks, type ParsedReport, type ReportHeading } from "../../src/domain/report-parse.js";
 import { looksLikeReport } from "../../src/domain/text.js";
 import { addressOf } from "../../src/teachers.js";
-import { DAY_MS, dayWord, ddmm, FEATURE_ID, hhmm, ledgerOf, MIN, modeOf, ownKey, staffClassOf, surelyReport, tell, textWithLinks, waitsForMorning, type Ctx } from "./engine.js";
-import { parseReport, recordingUrlIn, reportHeadingOf, type ParsedReport, type ReportHeading } from "./report-parse.js";
+import { DAY_MS, dayWord, ddmm, FEATURE_ID, hhmm, ledgerOf, MIN, modeOf, ownKey, staffClassOf, tell, waitsForMorning, type Ctx } from "./engine.js";
 import type { WatchSettings } from "./settings.js";
 
 /** The fact BQL reads for a lesson report sent more than 3 hours after the lesson (Quy trình giáo viên 3; Điều 22). */

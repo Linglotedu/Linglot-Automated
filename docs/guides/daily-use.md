@@ -32,10 +32,12 @@ While something is at **drafts**, Vinh only writes it; nobody receives it.
 | Saturday | 08:00: general reminder to finish the week's work; 21:30: reminds about unmarked work | Private groups; teacher group |
 | Sunday 08:00 | Copies the new week's plan | Teacher group |
 | Sunday 09:00 | Names the missing work, due by 20:00 that evening | Private groups |
+| Sunday 11:10 | Table of which classes posted their extra homework and weekly plan in the main group; again at 20:00 if something is missing | Operations group |
 | Sunday 20:00 | The week closes: work handed in later counts as not done | |
 | Monday 08:00 | The week before an exam week: asks whether the exam stays as planned or moves. In the exam week: reminds to prepare the paper. Says whose Workbook the teacher marks by hand this week | Teacher group |
 | Monday 09:00 | Shows last week's table in advance, reminds about unmarked work | Teacher group, operations group |
 | Monday 11:00 | Posts the table and praises good work; a gentle note to those with missing work | Main group; private groups |
+| Monday 13:10 | Table of which classes posted last week's homework statistics and lesson reports; again at 20:00 if something is missing | Operations group |
 
 In the **main group** Vinh posts by himself only the lesson reminder and the two tables, names nobody with missing work, and answers nobody.
 
@@ -68,6 +70,8 @@ This is the management's Zalo group; the dashboard calls it the **Control group*
 **Families' questions** about fees, complaints, changing class or private matters: Vinh brings them here. Reply to that message and he passes your exact words to the family.
 
 **K12 and LINGLOT web results.** Vinh cannot open these, so he reminds the person in charge on Friday at 19:30, Sunday at 20:00 and Monday at 05:30. Send screenshots, a pasted table, or an Excel or CSV file to the group; Vinh says what he recorded. Until the first list comes he reminds once an hour, for 2 hours at most. K12's list of exercises has no hand-in times and is fine as it is: Vinh records who did everything and how many are missing. For a class the centre's K12 account does not show nothing needs to be sent: Vinh goes by the pictures the children send. If a child has another name on the site, tell him ("Lan trên K12 là Nguyễn Hoa"); he remembers it and records the line at once.
+
+**Checking the classes' main groups.** Vinh looks at every main group and 1-1 group he is in, also of classes he does not work for. Besides the two tables of the week you can ask at any time: “which classes have not posted their weekly plan?”, “check last week's lesson reports”. A “?” means he is not sure; the reason is in the notes. He reminds no teacher about it.
 
 **Holidays.** One sentence for every class: “the centre is closed for Tết from 31/12 to 3/1”; name a class and it is only that one. Vinh changes the plan in the file as well, and on those days he reminds no student and asks the teachers for nothing. A holiday written in a class's plan counts the same way for that class. When the dates change, tell him the new ones; for a day with a lesson after all, say “there is a lesson on 2/1”. After a single lesson called off (“no class for B1.9 this Thursday”) the homework is still asked for.
 

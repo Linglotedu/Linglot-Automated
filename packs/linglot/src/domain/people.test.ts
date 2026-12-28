@@ -93,6 +93,17 @@ describe("People.isStaffOf and gvOf", () => {
     expect(t.directory.rolesOf("sure-co")).toEqual([]);
   });
 
+  it("knows the centre's people whichever the class: by a role, or in a group of theirs", () => {
+    for (const [id, kind] of [["g-staff", "staff"], ["g-gv", "teachers"], ["g-main", "main"]] as const) {
+      t.directory.upsertGroup({ zaloId: id, name: id, memberCount: 2 });
+      t.directory.classifyGroup(id, { kind, confidence: 0.5, evidence: { source: "rule", detail: "test", at: t.clock.now() } });
+      people.keepMembers(id, [{ id: `${id}-1` }]);
+    }
+    t.directory.grantRole("ph-1", "ph", { classId: "B2.2" });
+    expect(["gv-lan", "bql-ha", "g-staff-1", "g-gv-1"].map((id) => people.isStaff(id))).toEqual([true, true, true, true]);
+    expect(["g-main-1", "ph-1", "nobody"].map((id) => people.isStaff(id))).toEqual([false, false, false]);
+  });
+
   it("gives the class's GV", () => {
     expect(people.gvOf("B2.2")).toBe("gv-lan");
     classes.upsert("B1.7", {}, "bql-1");

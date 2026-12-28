@@ -79,6 +79,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "notebook.remind": { text: "gọi phụ huynh bạn Minh", at: "mai 8h sáng" },
   "notebook.reminders": {},
   "notebook.unremind": { about: "gọi phụ huynh" },
+  "posts.check": { what: "homework-plan" },
   "progress.overview": {},
   "registry.addGroups": { classId: "IE8" },
   "registry.agreeGroups": {},

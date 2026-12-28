@@ -1,4 +1,4 @@
-import type { Clock, Db, Directory } from "@linglot/core";
+import type { Clock, Db, Directory, GroupRecord } from "@linglot/core";
 import { levelOf, type ClassStore } from "./classes.js";
 import { staffNameOf } from "../member-roles.js";
 import { parseHm } from "./text.js";
@@ -16,6 +16,8 @@ export const DEFAULT_HOURS: WorkingHours = { from: "06:00", to: "23:30" };
 
 /** Roles that make a person staff of every class. */
 const STAFF_EVERYWHERE = new Set(["bql", "admin", "staff", "chuyen_mon"]);
+/** Groups with nobody in them but the centre's people. */
+const STAFF_GROUPS = new Set(["staff", "teachers", "control"]);
 
 const minutes = (hhmm: string): number => {
   const { h, m } = parseHm(hhmm);
@@ -60,6 +62,11 @@ export class People {
     return this.directory.rolesOf(zaloId).some((r) => STAFF_EVERYWHERE.has(r.role)) || this.inTeacherGroup(zaloId, classId);
   }
 
+  /** Somebody of the centre, whichever class: by a role, or in a group only the centre's people are in. */
+  isStaff(zaloId: string): boolean {
+    return this.directory.rolesOf(zaloId).some((r) => STAFF_EVERYWHERE.has(r.role) || r.role === "gv" || r.role === "ta") || this.groupsWith(zaloId).some((g) => g.active && STAFF_GROUPS.has(g.kind));
+  }
+
   /** One of the management who does not teach the class: in a student's own group that may be the parent. */
   onlyManages(zaloId: string, classId: string): boolean {
     const c = this.classes.get(classId);
@@ -84,12 +91,14 @@ export class People {
    */
   impliedRoles(zaloId: string, granted: readonly { role: string; classId?: string }[]): { role: string; classId: string }[] {
     if (granted.some((r) => r.classId === undefined && r.role !== "hs" && r.role !== "ph")) return [];
-    const ids = (this.db.prepare("SELECT group_id AS id FROM p_linglot_group_members WHERE person_id = ?").all(zaloId) as { id: string }[]).map((r) => r.id);
-    const taught = new Set(ids.flatMap((id) => {
-      const g = this.directory.group(id);
-      return g?.active === true && g.confirmed && g.kind === "teachers" && g.classId !== undefined ? [g.classId] : [];
-    }));
+    const taught = new Set(this.groupsWith(zaloId).flatMap((g) => (g.active && g.confirmed && g.kind === "teachers" && g.classId !== undefined ? [g.classId] : [])));
     return [...taught].map((classId) => ({ role: "gv", classId }));
+  }
+
+  /** The groups a person is in, from the lists kept so far. */
+  private groupsWith(zaloId: string): GroupRecord[] {
+    const ids = this.db.prepare("SELECT group_id AS id FROM p_linglot_group_members WHERE person_id = ?").all(zaloId) as { id: string }[];
+    return ids.flatMap(({ id }) => this.directory.group(id) ?? []);
   }
 
   /** Who is in a Zalo group, from the lists kept so far. `name` is empty until it was read. */

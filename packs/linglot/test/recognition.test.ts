@@ -24,7 +24,7 @@ describe("recognizeGroup", () => {
   });
 
   it("reads one-to-one, control, test and staff groups, in NFD too", () => {
-    expect(recognizeGroup("IELTS- NGỌC ÁNH 1-1", cfg).kind).toBe("one_to_one");
+    expect(recognizeGroup("IELTS- BẢO CHÂU 1-1", cfg).kind).toBe("one_to_one");
     expect(recognizeGroup("XÂY ZALO LÀM VIÊC".normalize("NFD"), cfg).kind).toBe("control");
     expect(recognizeGroup("Linglot - Thu nghiem", cfg).kind).toBe("test");
     expect(recognizeGroup("Testing ground", cfg).kind).toBe("test");

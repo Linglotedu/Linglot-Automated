@@ -32,5 +32,5 @@ One page each, in Vietnamese ([template](features/_template.md)).
 | Homework | [submissions](features/submissions.md), [nudges](features/nudges.md), [answer-keys](features/answer-keys.md), [grading](features/grading.md), [hand-marked](features/hand-marked.md) |
 | Results | [scores-capture](features/scores-capture.md), [results-import](features/results-import.md), [friday-progress](features/friday-progress.md), [weekly-stats](features/weekly-stats.md), [test-cycles](features/test-cycles.md), [risk-flags](features/risk-flags.md), [monthly-report](features/monthly-report.md) |
 | Families | [family-qa](features/family-qa.md), [handoff](features/handoff.md) |
-| Teachers and staff | [staff](features/staff.md), [teacher-watch](features/teacher-watch.md), [lapses-ledger](features/lapses-ledger.md), [class-insight](features/class-insight.md) |
+| Teachers and staff | [staff](features/staff.md), [teacher-watch](features/teacher-watch.md), [lapses-ledger](features/lapses-ledger.md), [post-check](features/post-check.md), [class-insight](features/class-insight.md) |
 | Running Vinh | [control-room](features/control-room.md), [group-registry](features/group-registry.md), [notebook](features/notebook.md) |

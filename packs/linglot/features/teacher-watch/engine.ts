@@ -3,7 +3,8 @@ import { msgOf } from "../../src/common.js";
 import { vnDay, type SessionRecord } from "../../src/domain/calendar.js";
 import { StepLedger } from "../../src/domain/steps.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
-import { looksLikeReport, parseHm, zoomUrlIn } from "../../src/domain/text.js";
+import { surelyReport, textWithLinks } from "../../src/domain/report-parse.js";
+import { parseHm, zoomUrlIn } from "../../src/domain/text.js";
 import type { LinglotServices } from "../../src/services.js";
 import { addressOf, tellTeachers, type TellTeachers } from "../../src/teachers.js";
 import type { WatchSettings } from "./settings.js";
@@ -101,16 +102,6 @@ export function staffClassOf(ctx: Ctx, e: IncomingEvent): ClassRecord | undefine
   if (g.kind !== (cls.kind === "one_to_one" ? "one_to_one" : "main")) return undefined;
   if (!ctx.pack.people.isStaffOf(e.senderId, cls.id)) return undefined;
   return cls;
-}
-
-/** The message's text with the address and title of a link sent as a card, which Zalo puts in an attachment. */
-export const textWithLinks = (e: IncomingEvent): string =>
-  [e.text ?? "", ...e.attachments.filter((a) => a.kind === "link").map((a) => `${a.name ?? ""} ${a.url ?? ""}`)].join("\n").trim();
-
-/** A lesson report the rules are sure of: the heading, or at least four of the five sections. */
-export function surelyReport(text: string): boolean {
-  const r = looksLikeReport(text);
-  return r.score >= 4 || r.sections[0] === "heading";
 }
 
 const hasLink = (ctx: Ctx, sessionId: string): boolean => ctx.db.prepare("SELECT 1 FROM f_teacher_watch_links WHERE session_id = ?").get(sessionId) !== undefined;

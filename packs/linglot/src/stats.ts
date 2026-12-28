@@ -96,22 +96,27 @@ export async function writeTable(ctx: Ctx, cls: ClassRecord, week: string, table
 
 const KEEP_MS = 30 * 86_400_000;
 
-/** Draws the table and keeps the picture until it is sent; drawings older than 30 days go. Returns its path. */
+/** Keeps a drawn picture until it is sent; drawings older than 30 days go. Returns its path. */
+export async function keepDrawn(ctx: Ctx, name: string, png: Buffer): Promise<string> {
+  const dir = ctx.pack.drawnDir;
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, `${name}.png`.replace(/[^\w.-]+/gu, "_"));
+  await writeFile(file, png);
+  for (const old of await readdir(dir)) {
+    const s = await stat(join(dir, old)).catch(() => undefined);
+    if (s?.isFile() && ctx.clock.now().getTime() - s.mtimeMs > KEEP_MS) await rm(join(dir, old), { force: true });
+  }
+  return file;
+}
+
+/** Draws the table and keeps the picture until it is sent. Returns its path. */
 export async function drawTable(ctx: Ctx, t: Pick<StatsTable, "columns" | "rows">, o: { classId: string; week: string; title: string; subtitle?: string; name: string }): Promise<string> {
   const png = await renderTable({
     title: o.title, ...(o.subtitle === undefined ? {} : { subtitle: o.subtitle }),
     head: ["Họ và tên", ...t.columns.map((k) => STAT_NAMES[k].vi)],
     rows: t.rows.map((r) => [r.name, ...r.cells.map((c) => c.text)]),
   });
-  const dir = ctx.pack.drawnDir;
-  await mkdir(dir, { recursive: true });
-  const file = join(dir, `${o.name}-${o.classId}-${o.week}.png`.replace(/[^\w.-]+/gu, "_"));
-  await writeFile(file, png);
-  for (const name of await readdir(dir)) {
-    const s = await stat(join(dir, name)).catch(() => undefined);
-    if (s?.isFile() && ctx.clock.now().getTime() - s.mtimeMs > KEEP_MS) await rm(join(dir, name), { force: true });
-  }
-  return file;
+  return keepDrawn(ctx, `${o.name}-${o.classId}-${o.week}`, png);
 }
 
 // --- a table somebody posted ---------------------------------------------------------------------------------------------------------

@@ -22,6 +22,7 @@ import { lapsesLedger } from "../features/lapses-ledger/index.js";
 import { monthlyReport } from "../features/monthly-report/index.js";
 import { testCycles } from "../features/test-cycles/index.js";
 import { notebook } from "../features/notebook/index.js";
+import { postCheck } from "../features/post-check/index.js";
 import { riskFlags } from "../features/risk-flags/index.js";
 import { staff } from "../features/staff/index.js";
 import { scoresCapture } from "../features/scores-capture/index.js";
@@ -111,7 +112,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     services: (platform) => buildServices(platform, o, (classes) => registrySheets(platform.settings, classes)),
     // classes-timetable stays last: its free-form catch-all (a class code and timetable words) is the pack's last rule, and
     // the core takes the first rule that matches in this order. A new feature goes before it.
-    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, lateStudents, zoomAttendance, submissions, scoresCapture, nudges, fridayProgress, weeklyStats, resultsImport, answerKeys, grading, handMarked, riskFlags, testCycles, makeUp, lapsesLedger, notebook, monthlyReport, handoff, familyQa, classInsight, classesTimetable],
+    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, lateStudents, zoomAttendance, submissions, scoresCapture, nudges, fridayProgress, weeklyStats, resultsImport, answerKeys, grading, handMarked, riskFlags, testCycles, makeUp, lapsesLedger, notebook, monthlyReport, handoff, familyQa, classInsight, postCheck, classesTimetable],
     events: [...LINGLOT_EVENTS],
     // A chuyên môn granted a level ("B2") acts on its classes ("B2.2") under a plain role:chuyen_mon rule.
     classScopes: (classId) => {

@@ -653,6 +653,10 @@ const STEP_LABELS: Record<string, Bi> = {
   "stats-bql": { vi: "hỏi ban quản lý về thống kê chưa duyệt", en: "asking the management about stats not approved" },
   "stats-deadline": { vi: "kiểm tra hạn đăng thống kê 12:00", en: "the 12:00 stats deadline check" },
   brief: { vi: "ghi chú trước buổi học gửi giáo viên", en: "the pre-class brief to the GV" },
+  sunday: { vi: "bảng kiểm tra bài tập bổ trợ và kế hoạch tuần", en: "the check of the extra homework and weekly plans" },
+  "sunday-again": { vi: "bảng kiểm tra lại bài tập bổ trợ và kế hoạch tuần", en: "the second check of the extra homework and weekly plans" },
+  monday: { vi: "bảng kiểm tra thống kê bài tập và báo cáo buổi học", en: "the check of the homework statistics and lesson reports" },
+  "monday-again": { vi: "bảng kiểm tra lại thống kê bài tập và báo cáo buổi học", en: "the second check of the homework statistics and lesson reports" },
 };
 
 /** How each kind of homework is named in the morning message. */

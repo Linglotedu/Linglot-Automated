@@ -38,7 +38,7 @@ export function plainName(name: string): boolean {
   return words.length <= 6 && /^[\p{L}\s]+$/u.test(f) && f.replace(/\s/gu, "").length >= 2 && !NOT_A_NAME.test(f);
 }
 
-/** The child's name in a 1-1 group's name ("IELTS - NGỌC ÁNH 1-1"): what is left without the class, "1-1" and general words. */
+/** The child's name in a 1-1 group's name ("IELTS - BẢO CHÂU 1-1"): what is left without the class, "1-1" and general words. */
 function nameInOneToOne(name: string): string {
   return normalizeVi(name)
     .replace(/1\s*-\s*1/gu, " ")

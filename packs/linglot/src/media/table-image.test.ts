@@ -1,4 +1,4 @@
-import { loadImage } from "@napi-rs/canvas";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { describe, expect, it } from "vitest";
 import { layoutTable, renderTable } from "./table-image.js";
 
@@ -22,5 +22,22 @@ describe("the table as a picture", () => {
     }
     expect(sizes[1]?.[0]).toBe(sizes[0]?.[0]);
     expect(sizes[1]?.[1]).toBeGreaterThan((sizes[0]?.[1] ?? 0) * 3);
+  });
+
+  it("fills a cell in yellow and gives notes a wide column", async () => {
+    const rows = [["1", "A2.4", { text: "Chưa", fill: "strong" as const }, { text: "Chưa có kế hoạch tuần này trên nhóm chính của lớp", red: true }], ["2", "A2.5", { text: "Chậm", fill: "light" as const }, ""]];
+    const columns = ["narrow", undefined, undefined, "wide"] as const;
+    const head = ["TT", "Lớp", "Kế hoạch", "Ghi chú"];
+    const l = layoutTable({ head, columns: [...columns], rows }, measure);
+    expect(l.widths[0]).toBeLessThan(110);
+    expect(l.widths[3]).toBe(520);
+    const img = await loadImage(await renderTable({ title: "Kế hoạch tuần", head, columns: [...columns], rows }));
+    const c = createCanvas(img.width, img.height);
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const px = g.getImageData(0, 0, img.width, img.height).data;
+    const seen = new Set<string>();
+    for (let i = 0; i < px.length; i += 4) seen.add(`${px[i]},${px[i + 1]},${px[i + 2]}`);
+    for (const colour of ["255,194,26", "255,243,176", "198,40,40"]) expect(seen).toContain(colour);
   });
 });

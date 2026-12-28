@@ -1,4 +1,5 @@
-import { zoomUrlIn } from "../../src/domain/text.js";
+import type { IncomingEvent } from "@linglot/core";
+import { looksLikeReport, zoomUrlIn } from "./text.js";
 
 /** What a lesson report says, as far as the rules can read it. */
 export type ParsedReport = {
@@ -107,6 +108,16 @@ function commentOf(line: string): { name: string; comment: string } {
   }
   return { name: "", comment: text };
 }
+
+/** A lesson report the rules are sure of: the heading, or at least four of the five sections. */
+export function surelyReport(text: string): boolean {
+  const r = looksLikeReport(text);
+  return r.score >= 4 || r.sections[0] === "heading";
+}
+
+/** The message's text with the address and title of a link sent as a card, which Zalo puts in an attachment. */
+export const textWithLinks = (e: Pick<IncomingEvent, "text" | "attachments">): string =>
+  [e.text ?? "", ...e.attachments.filter((a) => a.kind === "link").map((a) => `${a.name ?? ""} ${a.url ?? ""}`)].join("\n").trim();
 
 /** What the heading of a report names: the day and month ("21/12"), and the lesson number ("buổi học 5"). */
 export type ReportHeading = { day?: number; month?: number; n?: number };

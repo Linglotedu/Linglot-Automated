@@ -56,6 +56,8 @@ const TIME = /(?<![\d/.])(\d{1,2})\s*(?:h|g|gio|:)\s*([0-5]\d)?(?!\d)/u;
 const BARE_BUOI = /\bbuoi\s*(?:hoc\s*)?(?:so\s*|thu\s*)?(\d{1,2})\b/u;
 const LESSON = /^(?:vao\s+)?hoc(?!\s*(?:thuoc|tu\b|lai|ky|bai|phi|sinh))\b/u;
 const LESSON_NO = /^buoi\s*(?:hoc\s*)?(?:so\s*|thu\s*)?\d{1,2}\b/u;
+/** The hour in the words after the lesson, also behind the stage: "HỌC BUỔI 1 - ĐỢT 2 lúc 20h". */
+const THEN_HOUR = /^(?:(?:dot|giai doan)\s*\d{1,2}\s*)?(?:luc|tu|vao)?\s*\d{1,2}\s*(?:h|g|:)/u;
 const OFF = /^(?:(?:ca\s+)?lop\s+|trung tam\s+|hom nay\s+|duoc\s+)*(?:nghi(?:\s*(?:hoc|le|tet|gio to|quoc khanh|giua|1|mot|ca)\b|$)|khong\s+(?:co\s+)?(?:hoc|buoi hoc)\b)/u;
 /** "Học sinh nghỉ học nên không có bài bổ trợ" is a day off too, unless the cell names a lesson; "HS nghỉ học buổi trước xem lại record" is none. */
 const STUDENTS_OFF = /^(?:cac\s+)?(?:hoc sinh|hs|em|con|ban)\s+(?:duoc\s+)?nghi\s*(?:(?:le|tet)\b|(?:hoc\s*)?(?:$|(?:nen|vi|do)\b))/u;
@@ -144,7 +146,8 @@ export function readCell(text: string): CellReading {
       }
       if (LESSON.test(c) || LESSON_NO.test(c)) {
         const n = BARE_BUOI.exec(c)?.[1];
-        const start = timeIn(c);
+        // The number is no hour: "Buổi 5: 19h30".
+        const start = timeIn(c.replace(BARE_BUOI, " "));
         // "Học từ mới" names no lesson: a lesson line has a number, an hour, or nothing but the word.
         if (n !== undefined || start !== undefined || /^(?:vao\s+)?hoc(?:\s*(?:bu|tren lop|online|zoom|voi gv))?$/u.test(c)) {
           lesson(n === undefined ? undefined : Number(n), start);
@@ -152,7 +155,7 @@ export function readCell(text: string): CellReading {
           continue;
         }
       }
-      if (verb === "lesson" && /^(?:luc|tu|vao)?\s*\d{1,2}\s*(?:h|g|:)/u.test(c)) {
+      if (verb === "lesson" && THEN_HOUR.test(c)) {
         if (out.lessons.at(-1)?.start === undefined) lesson(undefined, timeIn(c));
         continue;
       }
@@ -337,6 +340,13 @@ type ParseOptions = {
   /** The tab's cells joined over several rows (`ClassSheets.readTabs`). */
   joined?: readonly JoinedCells[];
 };
+
+/** A plan typed in a chat as rows of a tab: "Thứ 2: Nộp Shadowing" becomes a day and its work. */
+export const typedRows = (text: string): string[][] =>
+  text.split("\n").map((line) => {
+    const day = /^\s*(thứ\s*[2-7]|t[2-7]|cn|chủ\s*nhật)\s*[:|.-]\s*(.*)$/iu.exec(line);
+    return day ? [day[1] as string, day[2] as string] : [line];
+  });
 
 /**
  * The weeks of a KẾ HOẠCH tab in the order of their dates, and what looks wrong in it. Of two blocks for one week the lower one

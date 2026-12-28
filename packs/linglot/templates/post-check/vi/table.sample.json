@@ -1,0 +1,16 @@
+{
+  "first": true,
+  "again": false,
+  "about": "bài tập bổ trợ và kế hoạch",
+  "from": "28/12",
+  "to": "03/01",
+  "at": "11h10",
+  "complete": false,
+  "noted": false,
+  "missing": "A2.4 (cả hai), B1.5 (kế hoạch)",
+  "late": "C1.2 (bài tập bổ trợ)",
+  "notYet": "IE9 (cả hai)",
+  "limit": "11h Chủ nhật (27/12)",
+  "unsure": true,
+  "looking": true
+}

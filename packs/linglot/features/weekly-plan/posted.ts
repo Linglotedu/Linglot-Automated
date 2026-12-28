@@ -3,7 +3,7 @@ import { aiIsAway, foldVi, vnParts, type AttachmentRef, type Bi, type IncomingEv
 import { msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
-import { dayName, parsePlanTab, readCell, weekSpan, type CellReading, type PlanWork } from "../../src/sheets/plan-tab.js";
+import { dayName, parsePlanTab, readCell, typedRows, weekSpan, type CellReading, type PlanWork } from "../../src/sheets/plan-tab.js";
 import { FEATURE_ID, isoWeekOf, modeOf, oneLine, postTaskKey, settingsOf, thisMonday, type Ctx } from "./engine.js";
 import { followed, hashOf, type FollowedDay } from "./follow.js";
 
@@ -12,13 +12,6 @@ const MAX_IMAGES = 4;
 
 /** A day as a posted plan has it. */
 type PostedDay = { date: string; text: string };
-
-/** A typed plan as rows of a tab: "Thứ 2: Nộp Shadowing" becomes a day and its work. */
-const rowsOf = (text: string): string[][] =>
-  text.split("\n").map((line) => {
-    const day = /^\s*(thứ\s*[2-7]|t[2-7]|cn|chủ\s*nhật)\s*[:|.-]\s*(.*)$/iu.exec(line);
-    return day ? [day[1] as string, day[2] as string] : [line];
-  });
 
 /**
  * A staff member of the class posted in its main group. The week's plan typed out is the plan itself; a picture on the weekend
@@ -37,7 +30,7 @@ export function onMainGroup(ctx: Ctx, e: IncomingEvent): void {
   if (!named && (photos.length === 0 || !weekend)) return;
 
   // Saturday and Sunday speak of the coming week, the other days of the week they are in, unless the post names its dates.
-  const typed = named ? parsePlanTab(rowsOf(text), vnDay(e.at)).weeks[0] : undefined;
+  const typed = named ? parsePlanTab(typedRows(text), vnDay(e.at)).weeks[0] : undefined;
   const monday = typed?.monday ?? addDays(thisMonday(e.at), weekend ? 7 : 0);
   if (monday < thisMonday(e.at)) return;
   if (photos.length > 0) {

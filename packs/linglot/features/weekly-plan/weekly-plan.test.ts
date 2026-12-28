@@ -34,7 +34,8 @@ async function start(o: { plan?: string[][]; stats?: string[][]; at?: Date; mode
   t = await createTestBot({
     pack: createLinglotPack({ sheets }),
     start: o.at ?? vnDate(2026, 12, 21, 9, 0),
-    modes: { "weekly-plan": o.mode ?? "auto", "classes-timetable": "auto" },
+    // The weekly check looks at the teachers' posts as well: here only this feature's own looks count.
+    modes: { "weekly-plan": o.mode ?? "auto", "classes-timetable": "auto", "post-check": "off" },
     heartbeatMs: 3_600_000,
   });
   const s = t.bot.services;

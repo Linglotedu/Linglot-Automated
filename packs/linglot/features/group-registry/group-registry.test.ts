@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AlertEvent, type MachineConfig } from "@linglot/core";
+import { passTo } from "@linglot/testkit/simulate";
 import { calls, createTestBot, isTurn, messageOf, type TestBot } from "@linglot/testkit/test-bot";
 import { createLinglotPack, type RosterEntry, type RosterSource, RosterNotConfigured } from "../../src/index.js";
 import { ClassStore } from "../../src/domain/classes.js";
@@ -69,7 +70,7 @@ const GROUPS = [
   { id: "g-main", name: "B2.2 NHÓM CHÍNH", memberCount: 30 },
   { id: "g-hien", name: "B2.2. Minh Hiền", memberCount: 3 },
   { id: "g-an", name: "B2.2. Mi An", memberCount: 3 },
-  { id: "g-1-1", name: "IELTS- NGỌC ÁNH 1-1", memberCount: 2 },
+  { id: "g-1-1", name: "IELTS- BẢO CHÂU 1-1", memberCount: 2 },
   { id: "g-misc", name: "Nhóm bạn bè", memberCount: 5 },
   { id: CONTROL, name: "Điều hành thử", memberCount: 4 },
 ];
@@ -240,10 +241,11 @@ describe("group-registry: the question about unclear groups and the answers", ()
     expect(asked()[0]).toContain(`Nhóm “B2.2. Mi An” là của bạn nào lớp B2.2 ạ? (${an})`);
     expect(asked()[0]).not.toContain("NHÓM CHÍNH");
     expect(asked()[0]).not.toContain("Minh Hiền");
-    await t.run(6 * 86_400_000);
+    const days = (n: number): Promise<void> => passTo(t, new Date(t.clock.now().getTime() + n * 86_400_000));
+    await days(6);
     await t.flush();
     expect(asked()).toHaveLength(1);
-    await t.run(86_400_000);
+    await days(1);
     await t.flush();
     expect(asked()).toHaveLength(2);
 

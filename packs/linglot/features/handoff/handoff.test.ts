@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, isTurn, messageOf, resultsOf, type TestBot } from "@linglot/testkit/test-bot";
 import { workingMinutesBetween } from "../../src/conversation/handoff.js";
@@ -11,6 +11,9 @@ import { handoffMigrations } from "./migrations.js";
  * reach the family unchanged, a question someone answered in time is left alone, an unanswered one reaches the management
  * once, and nothing Vinh starts reaches a family in quiet hours.
  */
+
+// Whole days pass here minute by minute.
+vi.setConfig({ testTimeout: 120_000 });
 
 const FEATURE = "handoff";
 const CLASS = "B2.2";

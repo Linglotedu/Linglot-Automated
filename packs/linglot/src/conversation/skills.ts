@@ -24,8 +24,8 @@ export const SKILLS: SkillSet = {
     { id: "books", what: "sách và đáp án: em có sách nào, sách mới gửi ai, xem, thêm, sửa đáp án", tools: ["key.show", "key.add", "key.fix", "key.none", "key.book", "book.list"] },
     { id: "scores", what: "điểm, kết quả K12 và web em đã ghi, lịch và kết quả thi của các lớp, báo cáo tháng", tools: ["scores.enter", "results.drop", "tests.status", "report.monthly"] },
     {
-      id: "follow-up", what: "theo dõi học viên và giáo viên: học bù, bạn cần chú ý, lỗi của giáo viên",
-      tools: ["makeup.order", "makeup.done", "makeup.list", "flags.list", "flag.reminded", "flag.close", "lapses.list", "lapses.week", "lapse.confirm", "lapse.dismiss"],
+      id: "follow-up", what: "theo dõi học viên và giáo viên: học bù, bạn cần chú ý, lỗi của giáo viên, lớp nào chưa đưa kế hoạch, thống kê, báo cáo lên nhóm chính",
+      tools: ["makeup.order", "makeup.done", "makeup.list", "flags.list", "flag.reminded", "flag.close", "lapses.list", "lapses.week", "lapse.confirm", "lapse.dismiss", "posts.check"],
     },
     {
       id: "messages", what: "tin nhắn: nhắn riêng nhân viên hay gia đình, tin em đã gửi, bỏ tin đang chờ, ai chưa được trả lời",

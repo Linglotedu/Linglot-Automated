@@ -28,6 +28,8 @@ describe("readCell", () => {
     expect(readCell("HỌC BUỔI 9 lúc 19h30-21h15\nGV trả bài + thống kê + giao bài mới")).toEqual({ lessons: [{ n: 9, start: "19:30" }], work: [], off: false, unread: [] });
     expect(readCell("Học 8h tối").lessons).toEqual([{ start: "20:00" }]);
     expect(readCell("HỌC BUỔI 9\nlúc 20h").lessons).toEqual([{ n: 9, start: "20:00" }]);
+    expect(readCell("HỌC BUỔI 1 - ĐỢT 2 lúc 20h").lessons).toEqual([{ n: 1, start: "20:00" }]);
+    expect(readCell("Buổi 5: 19h30").lessons).toEqual([{ n: 5, start: "19:30" }]);
   });
 
   it("knows an exam from work around an exam", () => {

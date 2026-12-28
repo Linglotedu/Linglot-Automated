@@ -32,10 +32,12 @@ Việc nào còn ở mức **nháp** thì Vinh chỉ soạn, không ai nhận.
 | Thứ 7 | 8h: nhắc chung làm xong bài trong tuần; 21h30: nhắc bài chưa chấm | Nhóm riêng; nhóm giáo viên |
 | Chủ nhật, 8h | Chép kế hoạch tuần mới | Nhóm giáo viên |
 | Chủ nhật, 9h | Nêu bài còn thiếu, hạn 20h tối đó | Nhóm riêng |
+| Chủ nhật, 11h10 | Bảng lớp nào đã đưa bài tập bổ trợ và kế hoạch tuần lên nhóm chính; còn thiếu thì 20h kiểm tra lại | Nhóm vận hành |
 | Chủ nhật, 20h | Chốt tuần: bài nộp sau giờ này coi như không làm | |
 | Thứ 2, 8h | Trước tuần thi: hỏi thi đúng kế hoạch hay dời. Tuần thi: nhắc chuẩn bị đề. Báo tuần này thầy cô chấm tay Workbook của bạn nào | Nhóm giáo viên |
 | Thứ 2, 9h | Gửi trước bảng thống kê tuần trước, nhắc bài chưa chấm | Nhóm giáo viên, nhóm vận hành |
 | Thứ 2, 11h | Đăng bảng thống kê, khen bạn làm tốt; nhắn nhẹ bạn còn thiếu bài | Nhóm chính; nhóm riêng |
+| Thứ 2, 13h10 | Bảng lớp nào đã đưa thống kê bài tập và báo cáo buổi học tuần trước; còn thiếu thì 20h kiểm tra lại | Nhóm vận hành |
 
 Trong **nhóm chính**, Vinh chỉ tự gửi nhắc lịch và hai bảng thống kê, không nêu tên bạn thiếu bài, không trả lời ai.
 
@@ -68,6 +70,8 @@ Ban quản lý đổi được mọi lớp; giáo viên đổi được việc c
 **Câu hỏi của gia đình** về học phí, khiếu nại, đổi lớp, chuyện riêng: Vinh chuyển lên đây. Cô trả lời thẳng tin đó, Vinh gửi nguyên lời cô cho gia đình.
 
 **Kết quả K12 và web LINGLOT.** Vinh không tự mở được, nên nhắc người phụ trách vào thứ 6 lúc 19h30, Chủ nhật lúc 20h và thứ 2 lúc 5h30. Gửi ảnh chụp, bảng dán, file Excel hoặc CSV vào nhóm; Vinh báo lại đã ghi được những gì. Chưa có danh sách nào thì Vinh nhắc 1 giờ một lần, tối đa 2 giờ. Danh sách bài tập của K12 không có giờ nộp vẫn dùng được: Vinh ghi bạn nào đã hoàn thành, còn thiếu mấy bài. Lớp nào không có trên K12 của trung tâm thì khỏi gửi, Vinh tính theo ảnh các bạn gửi. Trên trang bạn dùng tên khác thì nói cho Vinh, ví dụ "Lan trên K12 là Nguyễn Hoa"; Vinh nhớ và ghi luôn.
+
+**Kiểm tra nhóm chính của các lớp.** Vinh xem mọi nhóm chính và nhóm 1-1 Vinh ở trong đó, kể cả lớp Vinh chưa làm. Ngoài hai bảng trong tuần, cô hỏi lúc nào cũng được: “lớp nào chưa đưa kế hoạch tuần?”, “kiểm tra báo cáo buổi học tuần trước”. Chỗ ghi “?” là Vinh chưa chắc, lý do ở cột ghi chú. Vinh không nhắc giáo viên về việc này.
 
 **Nghỉ lễ, nghỉ Tết.** Một câu cho mọi lớp: “trung tâm nghỉ Tết từ 31/12 đến hết 3/1 nhé”; nêu tên lớp thì chỉ lớp đó. Vinh sửa luôn kế hoạch trong file, và những ngày đó không nhắc bài học viên, không giục thầy cô. Ngày lễ đã ghi trong kế hoạch của một lớp thì lớp đó cũng được nghỉ như vậy. Đợt nghỉ đổi ngày thì nhắn lại ngày mới; hôm nào vẫn học thì bảo “hôm 2/1 vẫn học nhé”. Một buổi nghỉ lẻ (“B1.9 nghỉ thứ 5 tuần này”) thì bài tập vẫn được nhắc.
 

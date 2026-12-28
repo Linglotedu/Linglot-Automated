@@ -388,7 +388,7 @@ describe("pages", () => {
     tb.channel.groups = [
       { id: "g1", name: "Điều hành", memberCount: 3 }, { id: "g2", name: "Testing ground", memberCount: 2 },
       { id: "g3", name: "B1.10 NHÓM CHÍNH", memberCount: 25 }, { id: "g4", name: "B1.10 - Phạm Minh Hiền", memberCount: 4 },
-      { id: "g5", name: "IELTS NGỌC ÁNH 1-1", memberCount: 2 },
+      { id: "g5", name: "IELTS BẢO CHÂU 1-1", memberCount: 2 },
     ];
     expect(tb.bot.services.directory.group("g3")).toBeNull();
     const page = (await get("/cai-dat")).body;

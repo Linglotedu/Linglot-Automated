@@ -101,6 +101,13 @@ export function readDate(text: string, today: string, o: { end?: boolean; past?:
   return undefined;
 }
 
+/** The Monday of the week a person names: “tuần trước”, “tuần này”, “tuần sau”, or a day of it (“7/12”); undefined when it is none of these. */
+export function readWeek(text: string, today: string): string | undefined {
+  if (/^(?:tuan (?:vua )?(?:truoc|roi|qua)|last week)$/u.test(foldVi(text).trim())) return addDays(mondayOf(today), -7);
+  const day = readDate(text, today, { past: 400 });
+  return day === undefined ? undefined : mondayOf(day);
+}
+
 /** Folded text with its spoken times written as digits: "8 rưỡi" → "8h30", "8h kém 15" → "7h45", "8 giờ" → "8h". */
 export function plainTimes(folded: string): string {
   return folded

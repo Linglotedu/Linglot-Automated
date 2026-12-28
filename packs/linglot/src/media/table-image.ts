@@ -1,9 +1,14 @@
 /**
- * A table drawn as a PNG that reads well on a phone: a title, a head row, one row per student. Only what the table says: no
- * colour marks a bad result. The font is the one embedded for marked pages, so diacritics draw the same on every machine;
+ * A table drawn as a PNG that reads well on a phone: a title, a head row, one row per student or class. Only what the table says: no
+ * colour marks a student's bad result. The font is the one embedded for marked pages, so diacritics draw the same on every machine;
  * `@napi-rs/canvas` is loaded only when a table is drawn.
  */
 import { fontMeasure, MARK_FONT, wrapText, type Measure } from "../grading/annotate.js";
+
+/** What a cell says, on a light or a strong yellow, or in red. */
+export type Cell = string | { text: string; fill?: "light" | "strong"; red?: boolean };
+/** "narrow": no wider than its words (a number); "wide": running text, from the left. */
+type Column = "narrow" | "wide" | undefined;
 
 type TableModel = {
   title: string;
@@ -11,8 +16,9 @@ type TableModel = {
   subtitle?: string;
   /** The names of the columns; the first one heads the students. */
   head: string[];
+  columns?: Column[];
   /** One row per student, the name first. */
-  rows: string[][];
+  rows: Cell[][];
 };
 
 const PX = 26;
@@ -23,20 +29,24 @@ const MARGIN = 28;
 const MIN_COL = 110;
 const MAX_COL = 240;
 const MAX_NAME = 380;
-const COLOR = { page: "#FFFFFF", title: "#12355B", text: "#1F2933", soft: "#52606D", head: "#1F5F99", headText: "#FFFFFF", even: "#F1F6FB", line: "#C9D6E2" };
+const MAX_WIDE = 520;
+const COLOR = { page: "#FFFFFF", title: "#12355B", text: "#1F2933", soft: "#52606D", head: "#1F5F99", headText: "#FFFFFF", even: "#F1F6FB", line: "#C9D6E2", light: "#FFF3B0", strong: "#FFC21A", red: "#C62828" };
 
 type Laid = { widths: number[]; head: string[][]; rows: string[][][]; heights: number[]; headHeight: number };
 
+const textOf = (c: Cell | undefined): string => (typeof c === "string" ? c : (c?.text ?? ""));
+
 /** The width of each column and the lines of each cell. Pure: `measure` gives text widths. */
-export function layoutTable(m: Pick<TableModel, "head" | "rows">, measure: Measure): Laid {
+export function layoutTable(m: Pick<TableModel, "head" | "rows" | "columns">, measure: Measure): Laid {
   const widths = m.head.map((h, c) => {
-    const longest = Math.max(...m.rows.map((r) => measure(r[c] ?? "", PX)), ...h.split(" ").map((w) => measure(w, PX)), c === 0 ? measure(h, PX) : 0);
-    return Math.ceil(Math.min(c === 0 ? MAX_NAME : MAX_COL, Math.max(MIN_COL, longest + 2 * PAD)));
+    const kind = m.columns?.[c];
+    const longest = Math.max(...m.rows.map((r) => measure(textOf(r[c]), PX)), ...h.split(" ").map((w) => measure(w, PX)), c === 0 ? measure(h, PX) : 0);
+    return Math.ceil(Math.min(kind === "wide" ? MAX_WIDE : c === 0 ? MAX_NAME : MAX_COL, Math.max(kind === "narrow" ? 0 : MIN_COL, longest + 2 * PAD)));
   });
   const lines = (text: string, c: number): string[] => wrapText(text, PX, (widths[c] as number) - 2 * PAD, measure);
   const tall = (cells: string[][]): number => Math.max(1, ...cells.map((l) => l.length)) * LINE + PAD;
   const head = m.head.map(lines);
-  const rows = m.rows.map((r) => m.head.map((_, c) => lines(r[c] ?? "", c)));
+  const rows = m.rows.map((r) => m.head.map((_, c) => lines(textOf(r[c]), c)));
   return { widths, head, rows, heights: rows.map(tall), headHeight: tall(head) };
 }
 
@@ -66,13 +76,20 @@ export async function renderTable(m: TableModel): Promise<Buffer> {
   sub.forEach((s, i) => text(s, MARGIN, MARGIN + title.length * 44 + 22 + i * 30, 22, COLOR.soft));
 
   let y = top;
-  const row = (cells: string[][], h: number, color: string): void => {
+  const row = (cells: string[][], h: number, color: string, said: Cell[] = []): void => {
     let x = MARGIN;
     cells.forEach((lines, i) => {
       const w = l.widths[i] as number;
+      const c = said[i];
+      const { fill: ground, red } = typeof c === "object" ? c : {};
+      if (ground !== undefined) {
+        g.fillStyle = COLOR[ground];
+        g.fillRect(x, y, w, h);
+      }
       const first = y + (h - lines.length * LINE) / 2 + PX * 0.95;
-      // Names stand to the left, results in the middle of their column.
-      lines.forEach((s, n) => text(s, i === 0 ? x + PAD : x + (w - measure(s, PX)) / 2, first + n * LINE, PX, color));
+      // Names and running text stand to the left, results in the middle of their column.
+      const left = i === 0 || (m.columns?.[i] === "wide" && color !== COLOR.headText);
+      lines.forEach((s, n) => text(s, left ? x + PAD : x + (w - measure(s, PX)) / 2, first + n * LINE, PX, red === true ? COLOR.red : color));
       x += w;
     });
   };
@@ -86,7 +103,7 @@ export async function renderTable(m: TableModel): Promise<Buffer> {
   l.rows.forEach((cells, i) => {
     const h = l.heights[i] as number;
     if (i % 2 === 1) fill(h, COLOR.even);
-    row(cells, h, COLOR.text);
+    row(cells, h, COLOR.text, m.rows[i]);
     y += h;
     g.fillStyle = COLOR.line;
     g.fillRect(MARGIN, y - 1, table, 1);

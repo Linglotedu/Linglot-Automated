@@ -42,6 +42,14 @@ export function vnDay(d: Date): string {
   return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
 }
 
+/** The Vietnam instant of `hm` ("20:00") on a day. */
+export function atTime(date: string, hm: string): Date {
+  assertDate(date);
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  const { h, m: min } = parseHm(hm);
+  return vnDate(y, m, d, h, min);
+}
+
 /** `<classId>-<yyyy-mm-dd>-<hhmm>`, the same id the Zoom attendance handoff gives a session. */
 export function sessionIdOf(classId: string, date: string, start: string): string {
   const { h, m } = parseHm(start);
@@ -317,6 +325,14 @@ export class SessionCalendar {
     if (w) this.db.prepare("UPDATE p_linglot_day_words SET texts_json = ? WHERE class_id = ? AND date = ?").run(JSON.stringify([...new Set([...w.texts, ...texts])]), classId, date);
   }
 
+  /** The lessons of these days as the plan in the class's file, or somebody's word, has them: also of the days that had passed when he first read it, which have no session. */
+  written(classId: string, from: string, to: string): Pick<SessionRecord, "date" | "startAt" | "endAt" | "n">[] {
+    return [...this.saidDays(classId)].filter(([date]) => date >= from && date <= to).flatMap(([date, lessons]) => lessons.map((l) => {
+      const startAt = atTime(date, l.start);
+      return { date, startAt, endAt: new Date(startAt.getTime() + this.durationOn(classId, date) * 60_000), ...(l.n === undefined ? {} : { n: l.n }) };
+    }));
+  }
+
   /** The days from `from` on that the plan in the class's file speaks for. */
   plannedDays(classId: string, from: string): string[] {
     return (this.db.prepare("SELECT date FROM p_linglot_plan_days WHERE class_id = ? AND date >= ? ORDER BY date").all(classId, from) as { date: string }[]).map((r) => r.date);
@@ -354,6 +370,11 @@ export class SessionCalendar {
   private planDays(classId: string): Map<string, PlannedLesson[]> {
     const rows = this.db.prepare("SELECT date, lessons_json FROM p_linglot_plan_days WHERE class_id = ?").all(classId) as { date: string; lessons_json: string }[];
     return new Map(rows.map((r) => [r.date, JSON.parse(r.lessons_json) as PlannedLesson[]]));
+  }
+
+  /** The same with what somebody said of a day, which goes before the plan. */
+  private saidDays(classId: string): Map<string, PlannedLesson[]> {
+    return new Map([...this.planDays(classId), ...this.words(classId, "0000-00-00").map((w) => [w.date, w.lessons] as const)]);
   }
 
   private numbersIn(classId: string, days: ReadonlyMap<string, readonly PlannedLesson[]>): Map<string, number> {
@@ -475,7 +496,7 @@ export class SessionCalendar {
     const offset = c?.cycleOffset ?? 0;
     let n = offset % length;
     let cycle = Math.floor(offset / length) + 1;
-    const written = this.numbersIn(classId, new Map([...this.planDays(classId), ...this.words(classId, "0000-00-00").map((w) => [w.date, w.lessons] as const)]));
+    const written = this.numbersIn(classId, this.saidDays(classId));
     const rows = this.db.prepare("SELECT id, date, status FROM p_linglot_sessions WHERE class_id = ? ORDER BY start_at, id").all(classId) as { id: string; date: string; status: string }[];
     const set = this.db.prepare("UPDATE p_linglot_sessions SET n = ?, cycle = ? WHERE id = ?");
     for (const r of rows) {

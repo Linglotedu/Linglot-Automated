@@ -342,6 +342,19 @@ lapses-ledger:
     weekly: "Chương VI (Điều 19, 20, 21, 22): sáng thứ 2 một tin ngắn cho nhóm điều hành, mỗi giáo viên mấy việc tuần trước; tuần không có việc thì không gửi"
     maxItems: "Giới hạn một danh sách; câu trả lời nói còn bao nhiêu việc nữa"
 
+post-check:
+  homework: { weekday: 7, by: "11:00" }
+  results: { weekday: 1, by: "13:00" }
+  afterMinutes: 10
+  again: "20:00"
+  report: { onTimeHours: 3, fairHours: 8 }
+  _source:
+    homework: "BS-9: bài tập bổ trợ và kế hoạch tuần lên nhóm chính muộn nhất 11h sáng Chủ nhật"
+    results: "BS-9: thống kê bài tập của tuần lên nhóm chính muộn nhất 13h trưa thứ 2"
+    afterMinutes: "Bảng gửi sau hạn 10 phút, để bài đưa sát giờ còn được xem"
+    again: "Lớp nào còn thiếu thì tối cùng ngày xem lại một lần"
+    report: "BS-9: báo cáo buổi học kèm record trong 3h sau buổi dạy là kịp thời, trong 8h là tương đối kịp thời, sau đó là chậm"
+
 notebook:
   batchMinutes: 2
   followUpAfterMinutes: 180

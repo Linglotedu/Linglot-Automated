@@ -302,3 +302,11 @@ Chỗ nào BS-7 khác BS-1 (hỏi học viên câu đọc không ra, để dấu
 Vinh không nhắc ai dồn dập: cùng một việc thì cách nhau ít nhất 1 giờ mới nhắc lại, và không gửi thêm lời hỏi, lời nhắc ngay sau một tin khác cho cùng người. Kết quả K12 và web chưa có thì 1 giờ nhắc cô Hiền một lần; sau 1 giờ vẫn chưa có thì báo cô Hà.
 
 Chỗ nào BS-8 khác BS-1 (10 phút nhắc cô Hiền một lần, sau 10 phút báo cô Hà) thì theo BS-8.
+
+**BS-9. Kiểm tra hằng tuần các nhóm chính** (thêm ngày 28/12/2026, theo yêu cầu của cô Hiền)
+
+1. Bài tập bổ trợ và kế hoạch tuần đưa lên nhóm chính muộn nhất 11h sáng Chủ nhật. Đúng hạn ghi "Rồi", sau giờ này ghi "Chậm", chưa có ghi "Chưa". Buổi sau không lớn hơn buổi trước 1 đơn vị thì ghi chú "Chưa đúng thứ tự buổi".
+2. Thống kê bài tập của tuần đưa lên nhóm chính muộn nhất 13h trưa thứ 2 sau tuần đó. Đúng hạn ghi "Kịp thời", sau giờ này ghi "Chậm", chưa có ghi "Chưa".
+3. Báo cáo buổi học kèm record, của các buổi từ thứ 2 đến hết tối Chủ nhật: trong 3h sau khi kết thúc buổi dạy ghi "Kịp thời", trong 8h ghi "Tương đối kịp thời", sau 8h ghi "Chậm", không có ghi "Chưa".
+
+Sau mỗi hạn, Vinh gửi ban quản lý một bảng, mỗi lớp một dòng. Chậm tô vàng nhạt, chưa có tô vàng đậm, ghi chú chữ đỏ.

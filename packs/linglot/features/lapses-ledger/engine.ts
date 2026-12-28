@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { biText, foldVi, isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
+import { biText, isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { LapseEntry, LapseState } from "../../src/domain/lapse-decisions.js";
 import { evidenceOf, type LapseKind } from "../../src/domain/lapses.js";
 import { StepLedger } from "../../src/domain/steps.js";
 import { parseHm } from "../../src/domain/text.js";
-import { readDate } from "../../src/domain/when.js";
+import { readWeek } from "../../src/domain/when.js";
 import { bareName } from "../../src/staff-person.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
@@ -203,11 +203,9 @@ const lastWeek = (now: Date): Range => weekFrom(now, addDays(mondayOfIsoWeek(iso
 /** What a person says to name a week: nothing or “tuần trước” (last week), “tuần này”, or a day of it (“7/12”); undefined when it is neither. */
 export function weekRange(now: Date, when: string | undefined): Range | undefined {
   const text = (when ?? "").trim();
-  const words = foldVi(text);
-  if (/^(?:|tuan truoc|tuan roi|tuan qua|last week)$/u.test(words)) return lastWeek(now);
-  if (/^(?:tuan nay|this week)$/u.test(words)) return weekFrom(now, mondayOfIsoWeek(isoWeekVn(now)));
-  const day = readDate(text, vnDay(now), { past: 400 });
-  return day === undefined ? undefined : weekFrom(now, mondayOfIsoWeek(isoWeekVn(atTime(day, "12:00"))));
+  if (text === "") return lastWeek(now);
+  const monday = readWeek(text, vnDay(now));
+  return monday === undefined ? undefined : weekFrom(now, monday);
 }
 
 /** How a teacher is named in the short message: the Zalo name from the control group, else the name the management used, else the id. */
