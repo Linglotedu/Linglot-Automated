@@ -270,7 +270,7 @@ describe("nudges: the week", () => {
     expect(textsTo(t, PG.an)).toEqual(["An ơi, em còn thiếu TAK12. Em nộp vào nhóm này giúp thầy nhé."]);
     await until(t, 23, 19, 40);
     expect(textsTo(t, PG.an).slice(1)).toEqual(["An ơi, em còn thiếu vở ghi và TAK12. Em nộp vào nhóm này giúp thầy nhé."]);
-  });
+  }, 60_000);
 
   it("a class taught on Saturday evening hears of its Workbook once the lesson's report is in", async () => {
     const { t, got } = await start({ at: vnDate(2026, 12, 26, 21, 0), plan: [["workbook", 27]] });

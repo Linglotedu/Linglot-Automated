@@ -6,7 +6,7 @@ import type { LinglotServices } from "../services.js";
 import { addDays, vnDay } from "./calendar.js";
 import type { ImportSource } from "./imports.js";
 import { K12_DONE, k12Level, type Score } from "./scores.js";
-import { BOOK_KINDS, isToldOnly, missingFor, sawWeek, SITE_KINDS, siteOf, toldBySite } from "./submissions.js";
+import { BOOK_KINDS, isToldOnly, missingFor, sawWork, SITE_KINDS, siteOf, toldBySite } from "./submissions.js";
 import { mondayOfIsoWeek } from "./weeks.js";
 
 /*
@@ -280,7 +280,7 @@ export function buildTable(
     /** On a site nothing is seen to arrive: only its own list says that something was not done. */
     const known = !SITE_KINDS.includes(kind) || listed || byPictures;
     /** Work he did not receive in a week he saw only a part of: it may have been handed in before he came. */
-    const unsure = !SITE_KINDS.includes(kind) && !sawWeek(p, classId, week, st.id);
+    const unsure = !SITE_KINDS.includes(kind) && !sawWork(p, classId, week, st.id, kind);
     const file = o.file?.cells.get(st.id)?.[kind];
     const read = markOf(kind, mine, known && !unsure && lost.length > 0 ? lost.length : undefined);
     const came = subs.filter((s) => s.studentId === st.id && s.assignmentId !== undefined && kindOf.get(s.assignmentId) === kind);

@@ -413,13 +413,20 @@ export function seesSince(p: Eyes, classId: string, studentId?: string): Date | 
 
 /**
  * Whether he saw all that this class, or this student of it, handed in for that week. In the week he takes a class on or joins a family's
- * group, work may have come before he could see it. Until that group's messages of the week are read back he asks whether something is still to
- * be handed in, tells nobody that it is missing, and takes the student's word for it.
+ * group, work may have come before he could see it: then he asks whether something is still to be handed in, tells nobody that it is
+ * missing, and takes the student's word for it.
  */
 export function sawWeek(p: Eyes, classId: string, week: string, studentId?: string): boolean {
   const since = seesSince(p, classId, studentId);
-  return since === undefined || vnDay(since) < addDays(mondayOfIsoWeek(week), KNOWN_WITHIN_DAYS) || (studentId !== undefined && p.families.readBack(studentId, week));
+  return since === undefined || vnDay(since) < addDays(mondayOfIsoWeek(week), KNOWN_WITHIN_DAYS);
 }
+
+/**
+ * The same for one kind of work, so that it can be said who has not handed it in: he read the student's group back to the lesson before that
+ * week, and the Workbook and lesson notes come from a lesson he knows. "Vở chữa" due on a Monday may have come before it, for another week.
+ */
+export const sawWork = (p: Eyes, classId: string, week: string, studentId: string, kind: AssignmentKind): boolean =>
+  sawWeek(p, classId, week, studentId) || ((kind === "workbook" || kind === "notebook") && p.families.readBack(studentId, week));
 
 type MissingStores = Pick<LinglotServices, "weeks" | "students" | "submissions" | "scores" | "claims" | "imports" | "calendar">;
 

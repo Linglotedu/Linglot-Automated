@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { ClaimStore, ClassStore, createLinglotPack, ScoreStore, SessionCalendar, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
-import { sawWeek } from "../../src/domain/submissions.js";
+import { sawWork } from "../../src/domain/submissions.js";
 import { parseUntil } from "./actions.js";
 import { captionKind, guess, type Ctx } from "./engine.js";
 import { submissionsMigrations } from "./migrations.js";
@@ -118,7 +118,7 @@ describe("submissions: the week he takes a class on", () => {
     expect(t.channel.historyReads.map((r) => r.groupId)).toEqual([PG]);
     // Now he has seen all of that child's week: what is not there was not handed in. Of the others he cannot say it.
     const pack = (t.bot.services.plugins.ctxOf("submissions") as unknown as Ctx).pack;
-    expect([hien, an].map((id) => sawWeek(pack, CLASS, WEEK, id))).toEqual([true, false]);
+    expect([hien, an].map((id) => sawWork(pack, CLASS, WEEK, id, "workbook"))).toEqual([true, false]);
   });
 
   it("asks Zalo for a group again later when it was refused, three times in all", async () => {
@@ -582,11 +582,12 @@ describe("submissions: the lesson the work comes from", () => {
     o.db.prepare("INSERT INTO f_submissions_read_back (thread_id, iso_week, tries, at, done) VALUES (?, ?, 1, ?, 1)").run(PG, WEEK, "2026-12-25T17:00:00.000Z");
     for (const [n, h] of [[1, 19], [2, 22]] as const) t.channel.wrote({ threadId: PG, senderId: STUDENT, msgId: `m${n}`, at: vnDate(2026, 12, 20, h, 10), text: "vở ghi ạ", attachments: [photo(n)] });
     const pack = (t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx).pack;
-    expect(sawWeek(pack, CLASS, WEEK, hien)).toBe(false);
+    expect(sawWork(pack, CLASS, WEEK, hien, "notebook")).toBe(false);
     await minutes(t, 5);
     await vi.waitFor(() => expect(subs(t).bySource("m2")).toMatchObject({ studentId: hien, assignmentId: notes, isoWeek: WEEK }));
     expect(subs(t).bySource("m1")).toBeUndefined();
-    expect(sawWeek(pack, CLASS, WEEK, hien)).toBe(true);
+    // A book of corrections due that Monday may have come before the lesson.
+    expect((["notebook", "writing_fix"] as const).map((k) => sawWork(pack, CLASS, WEEK, hien, k))).toEqual([true, false]);
     await minutes(t, 60);
     expect([t.channel.historyReads.length, textsTo(t, PG), t.channel.reactions]).toEqual([1, [], []]);
   });

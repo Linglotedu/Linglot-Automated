@@ -4,7 +4,7 @@ import type { AssignmentKind } from "./domain/events.js";
 import type { Grading } from "./domain/gradings.js";
 import type { Score } from "./domain/scores.js";
 import { formatScore, scoreOf, type Graded } from "./domain/scoring.js";
-import { isToldOnly, missingFor, nextIsoWeek, sawWeek } from "./domain/submissions.js";
+import { isToldOnly, missingFor, nextIsoWeek, sawWork } from "./domain/submissions.js";
 import { mondayOfIsoWeek, workName } from "./domain/weeks.js";
 import type { LinglotServices } from "./services.js";
 
@@ -158,8 +158,8 @@ export function studentRecord(ctx: Ctx, classId: string, studentId: string, o: {
   const weeks = [week, weekBefore(week), weekBefore(weekBefore(week)), weekBefore(weekBefore(weekBefore(week)))].flatMap((w) => {
     const subs = ctx.pack.submissions.forWeek(classId, w).filter((s) => s.studentId === studentId);
     const left = missingFor(ctx.pack, classId, w, now, { upcoming: true, studentId })[0];
-    const seen = sawWeek(ctx.pack, classId, w, studentId);
     const homework = ctx.pack.weeks.assignments(classId, w).map((a) => {
+      const seen = sawWork(ctx.pack, classId, w, studentId, a.kind);
       const mine = subs.filter((s) => s.assignmentId === a.id);
       const item = left?.items.find((i) => i.assignment.id === a.id);
       lacking ||= seen && item !== undefined && mine.length === 0;
@@ -293,18 +293,19 @@ export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> 
     const list = ctx.pack.weeks.assignments(classId, w);
     if (list.length === 0) return [];
     const missing = missingFor(ctx.pack, classId, w, now, { upcoming: true });
-    const partly = new Set(roster.filter((s) => !sawWeek(ctx.pack, classId, w, s.id)).map((s) => s.id));
-    const lacks = (id: string, seen: boolean): string[] => missing.filter((m) => partly.has(m.studentId) !== seen && m.items.some((i) => i.assignment.id === id)).map((m) => m.name);
+    const lacks = (a: (typeof list)[number], seen: boolean): string[] =>
+      missing.filter((m) => sawWork(ctx.pack, classId, w, m.studentId, a.kind) === seen && m.items.some((i) => i.assignment.id === a.id)).map((m) => m.name);
+    const partly = list.some((a) => lacks(a, false).length > 0);
     const subs = ctx.pack.submissions.forWeek(classId, w);
     const nameOf = (id: string): string => roster.find((s) => s.id === id)?.name ?? "";
     return [{
       which: w === week ? "tuần này" : "tuần trước",
-      ...(partly.size === 0 ? {} : { receivedNothingYet: NOT_SEEN }),
+      ...(partly ? { receivedNothingYet: NOT_SEEN } : {}),
       work: list.map((a) => known({
         kind: workName(a, KINDS[a.kind]),
         due: moment(a.dueAt),
-        notHandedIn: lacks(a.id, true),
-        receivedNothingYet: lacks(a.id, false),
+        notHandedIn: lacks(a, true),
+        receivedNothingYet: lacks(a, false),
         saidDoneNotChecked: missing.filter((m) => m.claimed.some((i) => i.assignment.id === a.id)).map((m) => m.name),
         late: [...new Set(subs.filter((s) => s.assignmentId === a.id && s.late).map((s) => nameOf(s.studentId)))],
       })),
