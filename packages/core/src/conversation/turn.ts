@@ -337,8 +337,10 @@ export class Conversation {
     try {
       const text = `ASKED:\n${cut(i.offered.asked, 1_500)}\n\nMESSAGE:\n${cut(saidBy(i), 1_000)}`;
       const { change, yes, rest } = await this.d.ai.extract(z.object({ change: z.string(), yes: z.string(), rest: z.string() }), { text }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: YES_PROMPT, effort: "none", maxTokens: 512, timeoutMs: 12_000 });
-      const agrees = change.trim() === "" && yes.trim() !== "" && compactVi(saidBy(i)).includes(compactVi(yes));
-      return agrees ? { kind: "agreed", ...(rest.trim() !== "" ? { more: rest.trim() } : {}) } : undefined;
+      // Its words must stand in the message as words; a yes without any is an emoji. A dash is how a model writes that there is none.
+      const words = (s: string): string => ` ${foldVi(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w !== "").join(" ")} `;
+      const said = words(yes).trim() !== "" ? words(saidBy(i)).includes(words(yes)) : /\p{Extended_Pictographic}/u.test(yes) && saidBy(i).includes(yes.trim());
+      return said && compactVi(change) === "" ? { kind: "agreed", ...(rest.trim() !== "" ? { more: rest.trim() } : {}) } : undefined;
     } catch (err) {
       this.d.log.info({ err: err instanceof Error ? err.name : "Error" }, "conversation: the answer to his question was not read by itself");
       return undefined;

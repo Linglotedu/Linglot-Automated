@@ -637,8 +637,8 @@ describe("commands that change something", () => {
       await t.run(10 * 60_000);
       expect(textsTo(t, MAIN)).toHaveLength(sent);
     }
-    // A wish for it otherwise is no yes, however kindly it is put; nor are words the message does not have.
-    for (const read of [{ change: "tên lớp thì in đậm", yes: "nhé" }, { change: "", yes: "đồng ý" }]) {
+    // A wish for it otherwise is no yes, however kindly it is put; nor are words the message does not have, a piece of a word, or a dash.
+    for (const read of [{ change: "tên lớp thì in đậm", yes: "nhé" }, { change: "", yes: "đồng ý" }, { change: "", yes: "ứ" }, { change: "", yes: "-" }]) {
       t.ai.agrees = () => read;
       await t.say(CONTROL, BQL, REQUEST);
       await t.say(CONTROL, BQL, "Cứ thế mà làm, tên lớp thì in đậm em nhé");
