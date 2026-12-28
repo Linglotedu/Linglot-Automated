@@ -1,7 +1,8 @@
 import { z } from "zod";
 import type { Box } from "../../src/domain/scoring.js";
+import { pageParts } from "../../src/grading/page-parts.js";
 import { whichPage } from "../../src/grading/which-page.js";
-import { cutOut, isTyped, PAGE_CALL, type Page } from "../../src/media/pages.js";
+import { cutOut, isTyped, PAGE_CALL, textOn, type Page } from "../../src/media/pages.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
 import { standing } from "./upright.js";
 
@@ -31,13 +32,6 @@ function boxOf(box: readonly number[] | null | undefined): Box | undefined {
   return b.w >= 0.25 && b.h >= 0.25 ? b : undefined;
 }
 
-/** The parts of the photo that are its pages. An open book whose halves are not told apart is cut in the middle. */
-function partsOf(boxes: readonly (Box | undefined)[]): (Box | undefined)[] {
-  const [a, b] = boxes;
-  if (boxes.length < 2) return [a];
-  return a !== undefined && b !== undefined && b.x + b.w / 2 - (a.x + a.w / 2) >= 0.25 ? [a, b] : [{ x: 0, y: 0, w: 0.5, h: 1 }, { x: 0.5, y: 0, w: 0.5, h: 1 }];
-}
-
 /** The one of these pages of the book that is the page on the picture. */
 async function sameAs(ctx: Ctx, picture: Page, pages: readonly { page: number; path: string }[]): Promise<number | undefined> {
   if (pages.length === 0) return undefined;
@@ -64,9 +58,10 @@ export async function findPages(ctx: Ctx, photo: Page, bookId: string, likely: r
       { tier: "vision", feature: FEATURE_ID, prompt: FIND_PROMPT, effort: "low", ...PAGE_CALL },
     ),
   );
-  const seen = got.pages.slice(0, isTyped(sheet) ? 1 : 2);
-  if (seen.length === 0) return [{ picture: sheet }];
-  const parts = partsOf(seen.map((s) => boxOf(s.box_2d)));
+  const told = got.pages.slice(0, isTyped(sheet) ? 1 : 2);
+  if (told.length === 0) return [{ picture: sheet }];
+  const parts = pageParts(sheet, told.map((s) => boxOf(s.box_2d)), isTyped(sheet) ? [] : await textOn(sheet));
+  const seen = parts.length === told.length ? told : [{ printed: told.find((s) => s.printed != null)?.printed, tasks: [...new Set(told.flatMap((s) => s.tasks))] }];
   const out: FoundPage[] = [];
   for (const [i, s] of seen.entries()) {
     const part = parts[i];

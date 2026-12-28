@@ -257,7 +257,7 @@ async function photoPage(bytes: Buffer, mediaPath: string, index: number, dir: s
   const width = Math.round(img.width * scale);
   const height = Math.round(img.height * scale);
   // The lean of the lines is measured on lines that run across; a page on its side is straightened once it is turned (`turnPage`).
-  const { across, down } = bands(lib, img);
+  const { across, down } = lies(lib, img);
   const angle = down > across ? 0 : skewAngle(lib, img);
   const canvas = lib.createCanvas(width, height);
   const g = canvas.getContext("2d");
@@ -533,11 +533,25 @@ export async function turnPage(page: Page, top: TopSide): Promise<Page> {
  */
 export async function lieOf(page: Pick<Page, "path">): Promise<"upright" | "side" | "unsure"> {
   const lib = await loadCanvas();
-  const { across, down } = bands(lib, await lib.loadImage(await readFile(page.path)));
+  const { across, down } = lies(lib, await lib.loadImage(await readFile(page.path)));
   return across >= 1.6 * down ? "upright" : down >= 1.6 * across ? "side" : "unsure";
 }
 
-function bands(lib: CanvasLib, img: Image): { across: number; down: number } {
+/** How much of the writing on a picture runs across it, and how much up and down. */
+function lies(lib: CanvasLib, img: Image): { across: number; down: number } {
+  const all = squaresOf(lib, img);
+  const sum = (side: 1 | -1): number => all.reduce((n, s) => n + Math.max(0, side * s.lie), 0);
+  return { across: sum(1), down: sum(-1) };
+}
+
+/** Where lines of text run across a page that is the right way up: small squares (fractions of the picture), each half over the next. */
+export async function textOn(page: Pick<Page, "path">): Promise<{ x: number; y: number; w: number; h: number }[]> {
+  const lib = await loadCanvas();
+  return squaresOf(lib, await lib.loadImage(await readFile(page.path))).filter((s) => s.lie >= 0.3);
+}
+
+/** The small squares of a picture with ink in them (fractions of it), and how their lines lie: 1 all across, -1 all up and down. */
+function squaresOf(lib: CanvasLib, img: Image): { x: number; y: number; w: number; h: number; lie: number }[] {
   const k = 900 / Math.max(img.width, img.height);
   const [w, h] = [Math.max(1, Math.round(img.width * k)), Math.max(1, Math.round(img.height * k))];
   const px = grey(lib, img, w, h);
@@ -554,8 +568,7 @@ function bands(lib: CanvasLib, img: Image): { across: number; down: number } {
     }
   }
   const T = 90;
-  let across = 0;
-  let down = 0;
+  const out: { x: number; y: number; w: number; h: number; lie: number }[] = [];
   for (let y = 0; y + T <= h; y += T / 2) {
     for (let x = 0; x + T <= w; x += T / 2) {
       const rows = new Float64Array(T);
@@ -564,12 +577,10 @@ function bands(lib: CanvasLib, img: Image): { across: number; down: number } {
       for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) if (ink[(y + j) * w + x + i] === 1) [rows[j], cols[i], all] = [rows[j]! + 1, cols[i]! + 1, all + 1];
       if (all < 0.03 * T * T || all > 0.45 * T * T) continue;
       const [r, c] = [bandsIn(rows), bandsIn(cols)];
-      if (r + c === 0) continue;
-      if (r > c) across += (r - c) / (r + c);
-      else down += (c - r) / (r + c);
+      if (r + c > 0) out.push({ x: x / w, y: y / h, w: T / w, h: T / h, lie: (r - c) / (r + c) });
     }
   }
-  return { across, down };
+  return out;
 }
 
 /** How strongly a profile goes up and down in bands as wide as lines of text: single strokes are smoothed away, and so is a slope or the edge of a photo. */

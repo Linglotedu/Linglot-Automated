@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AiInput } from "@linglot/core";
-import { addKey, BOOK, CLASS, isRead, KEY_24, markingBot, MINH, pagePhoto, read24, reads, sendPhoto, TEACHERS, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
+import { addKey, BOOK, CLASS, GV, isRead, KEY_24, markingBot, MINH, pagePhoto, read24, reads, sendPhoto, TEACHERS, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
 import type { KeyItem } from "../../src/domain/scoring.js";
 import { imageSize } from "../../src/media/pages.js";
 
@@ -46,19 +46,34 @@ const inputs = (m: Marking, f: (i: AiInput) => boolean): AiInput[] => m.t.ai.cal
 describe("which page of the workbook a photo shows", () => {
   it("is told by its instructions; the page is cut out of the photo and read against its own exercises alone, once", async () => {
     const m = await start();
-    m.t.ai.reply(isFind, { pages: [{ box_2d: [0, 300, 1000, 1000], printed: null, tasks: TASKS[24] }] }).reply(isRead, read24({ "1/1": { answer: "x" } }));
+    m.t.ai.reply(isFind, { pages: [{ box_2d: [0, 250, 1000, 1000], printed: null, tasks: TASKS[24] }] }).reply(isRead, read24({ "1/1": { answer: "x" } }));
     await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
     await until(m, 22, 10, 10);
     const [read] = inputs(m, isRead);
     expect(read?.system).toContain("page 24:");
     expect(read?.system).not.toContain("page 25");
-    // Two thirds of the photo's width, enlarged.
+    // Three quarters of the photo's width, enlarged.
     const cut = imageSize(readFileSync(read?.images?.[0] ?? "")) as { width: number; height: number };
-    expect(cut.width / cut.height).toBeCloseTo((0.725 * 900) / 1200, 1);
+    expect(cut.width / cut.height).toBeCloseTo((0.775 * 900) / 1200, 2);
     expect(cut.height).toBeGreaterThan(1900);
     expect(marked(m)?.pages.map((p) => p.page)).toEqual([24]);
     expect(marked(m)?.score).toBe(9);
     expect([inputs(m, isFind).length, inputs(m, isSame).length, reads(m.t)]).toEqual([1, 0, 1]);
+  }, 60_000);
+
+  it.each([
+    ["one of its columns for the page", [{ box_2d: [0, 0, 1000, 450], tasks: TASKS[24] }]],
+    ["its upper half for the page", [{ box_2d: [0, 0, 550, 1000], tasks: TASKS[24] }]],
+    ["its two columns for two pages", [{ box_2d: [0, 0, 600, 500], tasks: TASKS[24].slice(0, 2) }, { box_2d: [0, 500, 600, 1000], tasks: TASKS[24].slice(2) }]],
+  ])("reads the whole page, once, when the model took %s", async (_, pages) => {
+    const m = await start();
+    m.t.ai.reply(isFind, { pages: pages.map((p) => ({ printed: null, ...p })) }).reply(isRead, read24());
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    await until(m, 22, 10, 10);
+    const { width, height } = imageSize(readFileSync(inputs(m, isRead)[0]?.images?.[0] ?? "")) as { width: number; height: number };
+    expect(width / height).toBeCloseTo(900 / 1200, 1);
+    expect(marked(m)?.pages.map((p) => [p.page, p.items.length])).toEqual([[24, KEY_24.length]]);
+    expect([marked(m)?.score, reads(m.t), inputs(m, isSame).length]).toEqual([10, 1, 0]);
   }, 60_000);
 
   it("reads both pages of an open book, each against its own key", async () => {
@@ -67,11 +82,32 @@ describe("which page of the workbook a photo shows", () => {
       .reply(isFind, { pages: [{ box_2d: [0, 0, 1000, 500], printed: 24, tasks: TASKS[24] }, { box_2d: [0, 500, 1000, 1000], printed: 25, tasks: TASKS[25] }] })
       .reply((i) => isRead(i) && (i.system ?? "").includes("page 24:"), read24())
       .reply(isRead, READ_25);
-    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1, "", 900, 2);
     await until(m, 22, 10, 10);
     expect(marked(m)?.pages.map((p) => [p.page, p.items.length])).toEqual([[24, KEY_24.length], [25, 2]]);
     expect(marked(m)?.score).toBe(10);
     expect(reads(m.t)).toBe(2);
+  }, 60_000);
+
+  it("starts from the photo as it was sent when it is marked again, not from what he cut out of it", async () => {
+    const m = await start();
+    const [left, right] = [{ box_2d: [0, 0, 1000, 500], printed: 24, tasks: TASKS[24] }, { box_2d: [0, 500, 1000, 1000], printed: 25, tasks: TASKS[25] }];
+    let looks = 0;
+    m.t.ai
+      .reply(isFind, () => ({ pages: ++looks === 1 ? [left] : [left, right] }))
+      .reply((i) => isRead(i) && (i.system ?? "").includes("page 24:"), read24())
+      .reply(isRead, READ_25);
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1, "", 900, 2);
+    await until(m, 22, 10, 33);
+    const pages = (): unknown => marked(m)?.pages.map((p) => [p.page, p.items.length]);
+    expect(pages()).toEqual([[24, KEY_24.length]]);
+    for (const minute of [45, 57]) {
+      await m.t.bot.services.commands.run({ action: "grading.regrade", args: { student: "Minh" }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" });
+      await until(m, 22, 10, minute);
+      expect(pages()).toEqual([[24, KEY_24.length], [25, 2]]);
+    }
+    expect(new Set(inputs(m, isFind).map((i) => i.images?.[0])).size).toBe(1);
+    expect([looks, reads(m.t)]).toEqual([3, 5]);
   }, 60_000);
 
   it.each(["Workbook", "Workbook trang 23, 24"])("a page that is only a text has nothing to mark and nobody is asked for its answers (%s)", async (title) => {
@@ -79,7 +115,7 @@ describe("which page of the workbook a photo shows", () => {
     m.t.ai
       .reply(isFind, { pages: [{ box_2d: [0, 0, 1000, 500], printed: null, tasks: TASKS[23] }, { box_2d: [0, 500, 1000, 1000], printed: null, tasks: TASKS[24] }] })
       .reply(isSame, "23").reply(isRead, read24());
-    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1, "", 900, 2);
     await until(m, 22, 10, 10);
     expect(marked(m)?.pages.map((p) => [p.page, p.items.length])).toEqual([[24, KEY_24.length]]);
     expect([marked(m)?.score, reads(m.t), m.ctx.pack.teacherTasks.openTasks()]).toEqual([10, 1, []]);

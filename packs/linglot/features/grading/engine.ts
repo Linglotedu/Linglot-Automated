@@ -493,37 +493,41 @@ async function openOne(ctx: Ctx, att: AttachmentRef, index: number, set: Grading
   return got.map((r) => ({ result: isPage(r) ? r : { ...r, error: { ...r.error, index } }, file: isFile }));
 }
 
+/** The pages of all that came with a work. */
+async function openAll(ctx: Ctx, sub: Submission, set: GradingSettings): Promise<Made[]> {
+  const made: Made[] = [];
+  for (const [i, att] of attachmentsOf(ctx, sub.id).entries()) made.push(...(await openOne(ctx, att, i + 1, set)));
+  return made;
+}
+
 /**
- * Opens what came with a work once more, for a teacher who has it marked again: a photo that gave no page then, and a typed file, whose
- * pages are drawn anew in their places (one drawn before 28/12/2026 has no lines beside it).
+ * Opens what came with a work once more, for a teacher who has it marked again: he starts from the photos as they were sent, not from what
+ * he cut out of them. When one of them cannot be had any more, all stay as they are.
  */
 export async function openAgain(ctx: Ctx, sub: Submission): Promise<void> {
-  const atts = attachmentsOf(ctx, sub.id);
-  for (const [i, att] of atts.entries()) if (att.kind === "file") await openOne(ctx, att, i + 1, settingsOf(ctx, sub.classId));
-  for (const r of pageRows(ctx, sub.id)) {
-    if (r.error_json === null) continue;
-    const { index } = JSON.parse(r.error_json) as FailedPage;
-    const att = atts[index - 1];
-    const got = att === undefined ? [] : await openOne(ctx, att, index, settingsOf(ctx, sub.classId));
-    const page = got[0]?.result;
-    // One picture in the place of one: of a file with more pages the others may stand in rows of their own already.
-    if (got.length !== 1 || page === undefined || !isPage(page)) continue;
-    ctx.db
-      .prepare("UPDATE f_grading_pages SET error_json = NULL, path = ?, width = ?, height = ?, hash = ? WHERE submission_id = ? AND idx = ?")
-      .run(page.path, page.width, page.height, page.hash, r.submission_id, r.idx);
-  }
+  const made = await openAll(ctx, sub, settingsOf(ctx, sub.classId));
+  const had = new Set(pageRows(ctx, sub.id).flatMap((r) => (r.idx >= 0 && isGood(r) ? [r.hash] : [])));
+  if (made.filter((m) => isPage(m.result)).length < Math.max(1, had.size)) return;
+  ctx.db.transaction(() => {
+    ctx.db.prepare("DELETE FROM f_grading_pages WHERE submission_id = ? AND idx >= 0").run(sub.id);
+    keepPages(ctx, sub, made);
+  })();
 }
 
 /**
  * Makes the pages of a submission once (downloaded, upright, PDFs drawn) and stores them; later ticks read the stored
- * rows. A page that is the same picture as one already made for this student and class (a re-sent photo) is marked as a
- * duplicate of it. Returns the rows; empty when the submission carried no photo or file.
+ * rows. Returns the rows; empty when the submission carried no photo or file.
  */
 async function makePages(ctx: Ctx, sub: Submission, set: GradingSettings): Promise<PageRow[]> {
   const stored = pageRows(ctx, sub.id);
   if (stored.length > 0) return stored;
-  const atts = attachmentsOf(ctx, sub.id);
-  if (atts.length === 0) return [];
+  const made = await openAll(ctx, sub, set);
+  ctx.db.transaction(() => keepPages(ctx, sub, made))();
+  return pageRows(ctx, sub.id);
+}
+
+/** Stores the pages of a submission. One that is the same picture as a page already made for this student and class (a re-sent photo) is marked as a duplicate of it. */
+function keepPages(ctx: Ctx, sub: Submission, made: readonly Made[]): void {
   // Only pages that are or will be graded count: a page the vision tier could not read (blurred, dark) or one of a
   // submission that was never graded (skipped, failed) must not swallow the student's retake of it.
   const earlier = (
@@ -535,25 +539,20 @@ async function makePages(ctx: Ctx, sub: Submission, set: GradingSettings): Promi
       )
       .all(sub.studentId, sub.classId, sub.id) as PageRow[]
   ).filter((r) => !unreadableRead(r));
-  const made: Made[] = [];
-  for (const [i, att] of atts.entries()) made.push(...(await openOne(ctx, att, i + 1, set)));
   const at = nowIso(ctx);
   const kept: Page[] = [];
-  ctx.db.transaction(() => {
-    made.forEach(({ result, file }, idx) => {
-      if (!isPage(result)) {
-        const error: FailedPage = { ...result.error, file };
-        ctx.db.prepare("INSERT OR IGNORE INTO f_grading_pages (submission_id, idx, error_json, created_at) VALUES (?, ?, ?, ?)").run(sub.id, idx, JSON.stringify(error), at);
-        return;
-      }
-      const again = earlier.find((r) => samePage(asPage(r), result))?.submission_id ?? (kept.some((k) => samePage(k, result)) ? sub.id : null);
-      if (again === null) kept.push(result);
-      ctx.db
-        .prepare("INSERT OR IGNORE INTO f_grading_pages (submission_id, idx, path, width, height, hash, duplicate_of, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(sub.id, idx, result.path, result.width, result.height, result.hash, again, at);
-    });
-  })();
-  return pageRows(ctx, sub.id);
+  made.forEach(({ result, file }, idx) => {
+    if (!isPage(result)) {
+      const error: FailedPage = { ...result.error, file };
+      ctx.db.prepare("INSERT OR IGNORE INTO f_grading_pages (submission_id, idx, error_json, created_at) VALUES (?, ?, ?, ?)").run(sub.id, idx, JSON.stringify(error), at);
+      return;
+    }
+    const again = earlier.find((r) => samePage(asPage(r), result))?.submission_id ?? (kept.some((k) => samePage(k, result)) ? sub.id : null);
+    if (again === null) kept.push(result);
+    ctx.db
+      .prepare("INSERT OR IGNORE INTO f_grading_pages (submission_id, idx, path, width, height, hash, duplicate_of, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(sub.id, idx, result.path, result.width, result.height, result.hash, again, at);
+  });
 }
 
 /**

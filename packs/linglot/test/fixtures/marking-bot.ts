@@ -59,20 +59,20 @@ export function addKey(w: Marking, page: number, items: KeyItem[]): string {
 /** The eval set was run for the level: 99 % of the items on 30 pages. */
 export const recordEval = (w: Marking): void => w.ctx.pack.accuracy.evals.record([{ level: "B2", pages: 30, items: 300, itemsAgreed: 297, runAt: w.t.clock.now() }]);
 
-/** A drawn page with "handwriting" placed from a seed, so two seeds are two different pages; `width` in pixels. */
-export async function pagePhoto(seed: number, width = 900): Promise<Buffer> {
-  const c = createCanvas(width, (width * 4) / 3);
+/** A drawn page with "handwriting" placed from a seed, so two seeds are two different pages; `width` in pixels. With `pages` 2 an open book. */
+export async function pagePhoto(seed: number, width = 900, pages = 1): Promise<Buffer> {
+  const c = createCanvas(width * pages, (width * 4) / 3);
   const g = c.getContext("2d");
   g.scale(width / 900, width / 900);
   g.fillStyle = "#ffffff";
-  g.fillRect(0, 0, 900, 1200);
+  g.fillRect(0, 0, 900 * pages, 1200);
   g.fillStyle = "#000000";
   let r = seed;
   const rand = (): number => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;
   for (let y = 120; y < 1100; y += 60) {
     for (let x = 60; x < 780; ) {
       const w = 30 + Math.floor(rand() * 140);
-      if (rand() > 0.35) g.fillRect(x, y, w, 18);
+      if (rand() > 0.35) for (let p = 0; p < pages; p++) g.fillRect(x + 900 * p, y, w, 18);
       x += w + 25;
     }
   }
@@ -82,9 +82,9 @@ export async function pagePhoto(seed: number, width = 900): Promise<Buffer> {
 export const photo = (ref: string): AttachmentRef => ({ kind: "photo", refId: ref, url: `https://photo.example.test/${ref}.jpg` });
 let n = 0;
 /** A photo someone sends in a group, as the family or a teacher does. */
-export async function sendPhoto(t: TestBot, thread: string, who: string, seed: number, text = "", width?: number): Promise<string> {
+export async function sendPhoto(t: TestBot, thread: string, who: string, seed: number, text = "", width?: number, pages?: number): Promise<string> {
   const ref = `ph-${++n}`;
-  t.channel.addMedia(ref, await pagePhoto(seed, width), "image/jpeg");
+  t.channel.addMedia(ref, await pagePhoto(seed, width, pages), "image/jpeg");
   await t.say(thread, who, text, { msgId: `m-${ref}`, attachments: [photo(ref)] });
   return `m-${ref}`;
 }
