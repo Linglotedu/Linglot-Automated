@@ -77,4 +77,12 @@ ALTER TABLE f_submissions_bursts ADD COLUMN looked_at TEXT;
 UPDATE f_submissions_bursts SET looked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE state = 'done';
 `,
   },
+  {
+    owner: "submissions",
+    id: "005_read_from",
+    sql: `
+-- How far back a group was read: the week's homework may be handed in from the lesson before that Monday on. NULL: only from Monday on, so it is read once more.
+ALTER TABLE f_submissions_read_back ADD COLUMN from_at TEXT;
+`,
+  },
 ];

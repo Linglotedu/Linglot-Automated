@@ -403,7 +403,7 @@ export type Missing = { studentId: string; name: string; items: MissingItem[]; c
 /** A week counts as seen whole when he had the class's list, and read the student's group, by the end of its second day. */
 const KNOWN_WITHIN_DAYS = 2;
 
-type Eyes = Pick<LinglotServices, "students"> & { families: Pick<LinglotServices["families"], "readSince"> };
+type Eyes = Pick<LinglotServices, "students"> & { families: Pick<LinglotServices["families"], "readSince" | "readBack"> };
 
 /** Since when what this class, or this student of it, sends reaches him: he had the class's list, and read the student's group. Undefined: always. */
 export function seesSince(p: Eyes, classId: string, studentId?: string): Date | undefined {
@@ -413,12 +413,12 @@ export function seesSince(p: Eyes, classId: string, studentId?: string): Date | 
 
 /**
  * Whether he saw all that this class, or this student of it, handed in for that week. In the week he takes a class on or joins a family's
- * group, work may have come before he could see it: then he asks whether something is still to be handed in, tells nobody that it is
- * missing, and takes the student's word for it.
+ * group, work may have come before he could see it. Until that group's messages of the week are read back he asks whether something is still to
+ * be handed in, tells nobody that it is missing, and takes the student's word for it.
  */
 export function sawWeek(p: Eyes, classId: string, week: string, studentId?: string): boolean {
   const since = seesSince(p, classId, studentId);
-  return since === undefined || vnDay(since) < addDays(mondayOfIsoWeek(week), KNOWN_WITHIN_DAYS);
+  return since === undefined || vnDay(since) < addDays(mondayOfIsoWeek(week), KNOWN_WITHIN_DAYS) || (studentId !== undefined && p.families.readBack(studentId, week));
 }
 
 type MissingStores = Pick<LinglotServices, "weeks" | "students" | "submissions" | "scores" | "claims" | "imports" | "calendar">;

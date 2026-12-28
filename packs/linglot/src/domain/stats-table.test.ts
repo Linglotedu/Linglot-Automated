@@ -9,6 +9,7 @@ import { ImportStore } from "./imports.js";
 import { ScoreStore, type Score } from "./scores.js";
 import { bestOf, blanksOf, buildTable, changesOf, childOf, completeCount, readWritten, stillFrom, type FileWeek, type StatKind, type StatsTable } from "./stats-table.js";
 import { missingFor, SubmissionStore } from "./submissions.js";
+import { modelOf } from "../stats.js";
 import { StudentStore } from "../students.js";
 import { WeekStore, type AssignmentKind } from "./weeks.js";
 
@@ -130,6 +131,9 @@ describe("the week's table", () => {
     expect(w.row(t, w.ha)).toEqual(["Đã nộp", "", ""]);
     expect(w.row(t, w.minh)).toEqual(["Chưa nộp", "", ""]);
     expect(blanksOf(t)).toEqual({ teacher: ["workbook"], k12: true, web: true });
+    // On the picture and in the Word file an empty cell says why it is empty.
+    const drawn = modelOf(t, { title: "B1.9" }).rows.map((r) => r.map((c) => (typeof c === "string" ? c : c.text)));
+    expect(drawn.map((r) => r.slice(1))).toEqual(expect.arrayContaining([["8,6", "Chưa có điểm", "Khá"], ["Đã nộp", "Chưa có điểm", "Chưa có điểm"], ["Chưa nộp", "Chưa có điểm", "Chưa có điểm"]]));
 
     // Once K12's whole list is in, a name that is not on it did nothing.
     w.p.imports.record({ classId: CLASS, isoWeek: WEEK, source: "k12", by: "x", rows: 1, unplaced: [], late: 0, complete: true, at: vnDate(2026, 12, 20, 20, 10) });

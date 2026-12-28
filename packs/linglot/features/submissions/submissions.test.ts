@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { ClaimStore, ClassStore, createLinglotPack, ScoreStore, SessionCalendar, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
+import { sawWeek } from "../../src/domain/submissions.js";
 import { parseUntil } from "./actions.js";
 import { captionKind, guess, type Ctx } from "./engine.js";
 import { submissionsMigrations } from "./migrations.js";
@@ -90,7 +91,7 @@ describe("submissions: the week he takes a class on", () => {
     t.channel.wrote({ threadId: PG, senderId: more.from ?? STUDENT, msgId: `m${n}`, at, text: more.text ?? "", attachments: (more.files ?? [n]).map((x) => photo(x)), ...(more.self ? { fromSelf: true } : {}) });
 
   it("reads the family's group back once: what came before he had the list counts as handed in, with no like and no word", async () => {
-    const { t, hien, k12, workbook } = await start("auto", vnDate(2026, 12, 24, 10, 0));
+    const { t, hien, an, k12, workbook } = await start("auto", vnDate(2026, 12, 24, 10, 0));
     wrote(t, 1, vnDate(2026, 12, 19, 20, 0), { text: "workbook ạ" }); // last week's
     wrote(t, 2, vnDate(2026, 12, 22, 20, 0));
     wrote(t, 3, vnDate(2026, 12, 22, 20, 1), { text: "Em gửi workbook ạ", files: [] });
@@ -115,6 +116,9 @@ describe("submissions: the week he takes a class on", () => {
     expect([...textsTo(t, PG), ...textsTo(t, GV)]).toEqual([]);
     // Once, and only the groups he knows whose they are.
     expect(t.channel.historyReads.map((r) => r.groupId)).toEqual([PG]);
+    // Now he has seen all of that child's week: what is not there was not handed in. Of the others he cannot say it.
+    const pack = (t.bot.services.plugins.ctxOf("submissions") as unknown as Ctx).pack;
+    expect([hien, an].map((id) => sawWeek(pack, CLASS, WEEK, id))).toEqual([true, false]);
   });
 
   it("asks Zalo for a group again later when it was refused, three times in all", async () => {
@@ -565,6 +569,26 @@ describe("submissions: the lesson the work comes from", () => {
     expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: next, isoWeek: "2026-W53", late: false });
     expect(subs(t).bySource("m2")).toMatchObject({ assignmentId: workbook, isoWeek: WEEK, late: true });
     expect([takenFor(t, hien, [27, 21, 0], "workbook ạ"), takenFor(t, hien, [27, 21, 50], "workbook ạ")]).toEqual(["Workbook buổi 12 (21/12)", "Workbook buổi 13"]);
+  });
+
+  it("a group is read back as far as the lesson before that week, and once more where he had stopped at its Monday", async () => {
+    const { t, hien } = await start("auto", vnDate(2026, 12, 28, 10, 0));
+    const o = { db: t.bot.services.db, clock: t.clock, emit: () => {} };
+    // He came to the class on Friday: its lessons are on record from Sunday 27/12 on, and the notes due that Monday are of the lesson of the 20th.
+    const classes = new ClassStore({ ...o, directory: t.bot.services.directory });
+    classes.setSlots(CLASS, [{ weekday: 7, start: "20:00", durationMin: 105 }], "2026-12-27", "test");
+    new SessionCalendar({ ...o, classes }).generate(CLASS, "2026-12-27", 14);
+    const notes = homework(t, WEEK, "notebook", "Vở ghi buổi 11", vnDate(2026, 12, 21, 23, 59));
+    o.db.prepare("INSERT INTO f_submissions_read_back (thread_id, iso_week, tries, at, done) VALUES (?, ?, 1, ?, 1)").run(PG, WEEK, "2026-12-25T17:00:00.000Z");
+    for (const [n, h] of [[1, 19], [2, 22]] as const) t.channel.wrote({ threadId: PG, senderId: STUDENT, msgId: `m${n}`, at: vnDate(2026, 12, 20, h, 10), text: "vở ghi ạ", attachments: [photo(n)] });
+    const pack = (t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx).pack;
+    expect(sawWeek(pack, CLASS, WEEK, hien)).toBe(false);
+    await minutes(t, 5);
+    await vi.waitFor(() => expect(subs(t).bySource("m2")).toMatchObject({ studentId: hien, assignmentId: notes, isoWeek: WEEK }));
+    expect(subs(t).bySource("m1")).toBeUndefined();
+    expect(sawWeek(pack, CLASS, WEEK, hien)).toBe(true);
+    await minutes(t, 60);
+    expect([t.channel.historyReads.length, textsTo(t, PG), t.channel.reactions]).toEqual([1, [], []]);
   });
 
   it("photos that fitted no homework are looked at once more when the week's homework has changed, with no like and no word", async () => {

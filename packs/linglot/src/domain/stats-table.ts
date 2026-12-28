@@ -53,6 +53,8 @@ const zCell = z.object({
   lacks: z.number().int().min(1).optional(),
   /** The cell is not known yet, and who can fill it. */
   owner: z.enum(["teacher", "k12", "web"]).optional(),
+  /** Nothing came, but he did not see all of that week: it may have been handed in. */
+  unsure: z.literal(true).optional(),
   /** Changed by an approver's "sửa …". */
   corrected: z.boolean().optional(),
 });
@@ -313,8 +315,9 @@ export function buildTable(
       return { state: "missing", text: missingText(kind) };
     }
     if (p.families.pausedUntil(st.id) !== undefined || (lost.length > 0 && lost.every((i) => i.extended && vnDay(i.dueAt) > sunday))) return { state: "excused", text: "–" };
+    if (unsure) return { state: "waiting", text: "", unsure };
     // Not due yet on a Friday.
-    if (lost.length === 0 || unsure) return { state: "waiting", text: "" };
+    if (lost.length === 0) return { state: "waiting", text: "" };
     if (!known) return { state: "waiting", text: "", owner: siteOf(kind) };
     // "Em nộp rồi" about writing, and the page shows no mark: the teacher has not marked it. About K12 nothing else will tell.
     if ((kind === "summary" || byPictures) && claims.some((c) => c.studentId === st.id && c.kind === kind)) return { state: "handed", text: "Đã nộp", ...(byPictures ? {} : { owner: "teacher" as const }) };

@@ -824,32 +824,40 @@ const BACK_TRIES = 3;
 
 /**
  * In the week he takes a class on, or joins a family's group, work goes by that he cannot record: he has no student list or no plan yet.
- * He then asked students for what they had sent that same morning (25/12). Once he has both, the week's messages of each such
- * child's group are read again from Zalo, once, and what was handed in is filed as if it had just come: no like, no word to anybody.
+ * He then asked students for what they had sent that same morning (25/12). Once he has both, the messages of each such child's group since the
+ * lesson before that week are read again from Zalo, once, and what was handed in is filed as if it had just come: no like, no word to anybody.
+ * A group of last week that was read only from its Monday on is read once more: lesson notes are sent right after a lesson on Sunday evening.
  */
 async function readBack(ctx: Ctx): Promise<void> {
   if (!ctx.pack.channel.oldMessages || !ctx.pack.channel.status().connected) return;
   const now = ctx.clock.now();
-  const week = isoWeekVn(now);
-  const monday = new Date(`${mondayOfIsoWeek(week)}T00:00:00+07:00`);
-  const waits = (threadId: string): boolean => {
-    const r = ctx.db.prepare("SELECT tries, at, done FROM f_submissions_read_back WHERE thread_id = ? AND iso_week = ?").get(threadId, week) as { tries: number; at: string; done: number } | undefined;
-    return r === undefined || (r.done === 0 && r.tries < BACK_TRIES && now.getTime() - Date.parse(r.at) >= BACK_AGAIN_MS);
+  const thisWeek = isoWeekVn(now);
+  const waits = (threadId: string, week: string): boolean => {
+    const r = ctx.db.prepare("SELECT tries, at, done, from_at FROM f_submissions_read_back WHERE thread_id = ? AND iso_week = ?").get(threadId, week) as { tries: number; at: string; done: number; from_at: string | null } | undefined;
+    if (r === undefined) return week === thisWeek;
+    return (r.done === 0 || r.from_at === null) && r.tries < BACK_TRIES && now.getTime() - Date.parse(r.at) >= BACK_AGAIN_MS;
   };
   const due = ctx.pack.classes.list({ status: "active" }).flatMap(({ id }) =>
-    modeOf(ctx, id) === "off" || ctx.pack.weeks.assignments(id, week).length === 0
+    modeOf(ctx, id) === "off"
       ? []
-      : ctx.pack.students.list(id).flatMap((st) => {
-          const family = ctx.pack.families.familyOf(st.id);
-          return family === undefined || (seesSince(ctx.pack, id, st.id) ?? monday) <= monday || !waits(family.threadId) ? [] : [{ classId: id, threadId: family.threadId }];
+      : [weekBefore(now), thisWeek].flatMap((week) => {
+          if (ctx.pack.weeks.assignments(id, week).length === 0) return [];
+          const open = ctx.pack.students.list(id).flatMap((st) => {
+            const [family, since] = [ctx.pack.families.familyOf(st.id), seesSince(ctx.pack, id, st.id)];
+            return family === undefined || since === undefined || !waits(family.threadId, week) ? [] : [{ classId: id, threadId: family.threadId, week, since }];
+          });
+          if (open.length === 0) return [];
+          const monday = new Date(`${mondayOfIsoWeek(week)}T00:00:00+07:00`);
+          const from = ctx.pack.calendar.lessonsIn(id, new Date(monday.getTime() - 7 * 24 * 60 * MIN), new Date(monday.getTime() - 1)).at(-1)?.startAt ?? monday;
+          return open.filter((g) => g.since > from).map((g) => ({ ...g, from }));
         }),
   );
   for (const g of due.slice(0, BACK_GROUPS)) {
     ctx.db
       .prepare("INSERT INTO f_submissions_read_back (thread_id, iso_week, tries, at) VALUES (?, ?, 1, ?) ON CONFLICT (thread_id, iso_week) DO UPDATE SET tries = tries + 1, at = excluded.at")
-      .run(g.threadId, week, now.toISOString());
+      .run(g.threadId, g.week, now.toISOString());
     try {
-      const sent = await writtenSince(ctx, g.threadId, monday);
+      const { sent, whole } = await writtenSince(ctx, g.threadId, g.from);
       // As they came: photos close together are looked at together, with the words said around them.
       const gap = settingsOf(ctx, g.classId).burstMinutes * MIN;
       for (const [i, e] of sent.entries()) {
@@ -858,23 +866,25 @@ async function readBack(ctx: Ctx): Promise<void> {
         const next = sent[i + 1];
         if (next === undefined || next.at.getTime() - e.at.getTime() > gap) await finishQuiet(ctx, g.threadId);
       }
-      ctx.db.prepare("UPDATE f_submissions_read_back SET done = 1 WHERE thread_id = ? AND iso_week = ?").run(g.threadId, week);
+      if (whole) ctx.db.prepare("UPDATE f_submissions_read_back SET done = 1, from_at = ? WHERE thread_id = ? AND iso_week = ?").run(g.from.toISOString(), g.threadId, g.week);
     } catch (err) {
-      ctx.log.warn({ err: msgOf(err), groupId: g.threadId }, "a group's messages of this week could not be read back");
+      ctx.log.warn({ err: msgOf(err), groupId: g.threadId }, "a group's messages could not be read back");
     }
   }
 }
 
-/** What others wrote in a group since then, oldest first, from Zalo's own history. */
-async function writtenSince(ctx: Ctx, groupId: string, since: Date): Promise<IncomingEvent[]> {
+/** What others wrote in a group since then, oldest first, from Zalo's own history; `whole`: he got back as far as that. */
+async function writtenSince(ctx: Ctx, groupId: string, since: Date): Promise<{ sent: IncomingEvent[]; whole: boolean }> {
   const found = new Map<string, IncomingEvent>();
   let next: OldMessagesPage["next"];
+  let whole = false;
   for (let i = 0; i < BACK_PAGES; i++) {
     const page = await ctx.pack.channel.oldMessages?.(groupId, next);
     if (page === undefined) break;
     for (const e of page.messages) if (e.fromSelf !== true && e.at.getTime() >= since.getTime()) found.set(e.msgId, e);
     next = page.next;
-    if (next === undefined || page.messages.some((e) => e.at.getTime() < since.getTime())) break;
+    whole = next === undefined || page.messages.some((e) => e.at.getTime() < since.getTime());
+    if (whole) break;
   }
-  return [...found.values()].sort((a, b) => a.at.getTime() - b.at.getTime());
+  return { sent: [...found.values()].sort((a, b) => a.at.getTime() - b.at.getTime()), whole };
 }

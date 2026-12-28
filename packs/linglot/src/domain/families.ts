@@ -1,6 +1,7 @@
 import { vnDate, type Clock, type Db, type Directory, type GroupRecord } from "@linglot/core";
 import { addDays, vnDay, weekdayOf } from "./calendar.js";
 import type { LinglotEmit } from "./events.js";
+import { FeatureReads } from "./feature-reads.js";
 
 /** Kinds of group that belong to one student's family. */
 const FAMILY_KINDS = new Set(["private", "one_to_one"]);
@@ -63,6 +64,12 @@ export class Families {
   readSince(studentId: string): Date | undefined {
     const f = this.familyOf(studentId);
     return f && this.directory.group(f.threadId)?.since;
+  }
+
+  /** Whether he has read all that was written in the student's own group in that week, also what came before he joined it. */
+  readBack(studentId: string, isoWeek: string): boolean {
+    const f = this.familyOf(studentId);
+    return f !== undefined && new FeatureReads({ db: this.db }).readBack(f.threadId, isoWeek);
   }
 
   /** May Vinh write in this student's private group? Yes, unless the management told him to stop. */

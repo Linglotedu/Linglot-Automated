@@ -333,13 +333,35 @@ export class SessionCalendar {
     }));
   }
 
-  /** The lessons that begin between two instants, called-off ones left out: those of the days before he came to a class stand in its plan only. */
+  /**
+   * The lessons that begin between two instants, called-off ones left out. Those of the days before he came to a class stand in its plan only, and
+   * before the first day of that, as it usually meets: the work of his first week there was given out at such a lesson.
+   */
   lessonsIn(classId: string, from: Date, to: Date): Pick<SessionRecord, "date" | "startAt" | "endAt">[] {
     const [first, last] = [vnDay(from), vnDay(to)];
     const known = this.list(classId, atTime(first, "00:00"), atTime(addDays(last, 1), "00:00"));
-    return [...known.filter((s) => s.status === "planned" || s.status === "held"), ...this.written(classId, first, last).filter((l) => !known.some((s) => s.date === l.date))]
+    return [...known.filter((s) => s.status === "planned" || s.status === "held"), ...this.written(classId, first, last).filter((l) => !known.some((s) => s.date === l.date)), ...this.beforeRecord(classId, first, last)]
       .filter((l) => l.startAt >= from && l.startAt <= to)
       .sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+  }
+
+  /** The lessons of these days that lie before the first day on record, by the days and hours the class usually meets. */
+  private beforeRecord(classId: string, first: string, last: string): Pick<SessionRecord, "date" | "startAt" | "endAt">[] {
+    const { day } = this.db
+      .prepare("SELECT min(date) AS day FROM (SELECT date FROM p_linglot_sessions WHERE class_id = ? UNION ALL SELECT date FROM p_linglot_plan_days WHERE class_id = ?)")
+      .get(classId, classId) as { day: string | null };
+    if (day === null || first >= day) return [];
+    const began = this.classes.get(classId)?.startDate ?? "";
+    const slots = this.usual(classId);
+    const out: Pick<SessionRecord, "date" | "startAt" | "endAt">[] = [];
+    for (let date = first; date <= last && date < day; date = addDays(date, 1)) {
+      if (date < began || this.classes.offOn(classId, date)) continue;
+      for (const s of slots.filter((x) => x.weekday === weekdayOf(date))) {
+        const startAt = atTime(date, s.start);
+        out.push({ date, startAt, endAt: new Date(startAt.getTime() + s.durationMin * 60_000) });
+      }
+    }
+    return out;
   }
 
   /**

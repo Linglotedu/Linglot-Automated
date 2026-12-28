@@ -3,7 +3,7 @@ import { z } from "zod";
 import { biMessage, defineAction, foldVi, isoWeekVn, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
-import { notDone, saidBy, saidLately, staffTool } from "../../src/coping.js";
+import { notDone, saidBy, saidLast, saidLately, staffTool } from "../../src/coping.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { weekIn } from "../../src/domain/when.js";
@@ -215,9 +215,9 @@ async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
       return { ...said, messageVi: `${said.messageVi ?? ""}\n${more.messageVi ?? ""}`.trim(), messageEn: `${said.messageEn ?? ""}\n${more.messageEn ?? ""}`.trim() };
     }
   }
-  // A mark must stand in this chat: the conversation may put the list together, never a number. What he said himself counts too ("bạn này là An, 80
-  // điểm, đúng không ạ?" "đúng rồi"), for they have read it. Where most of them were not written by anybody, they stand in the picture that was shown.
-  const stands = new Set([...numbers, ...numbersIn(saidLately(ctx, actx.requester, { his: true }))]);
+  // A mark must stand in this chat: the conversation may put the list together, never a number. What he said last counts too ("bạn này là An, 80
+  // điểm, đúng không ạ?" "đúng rồi"), for that is what they answer. Where most of them were not written by anybody, they stand in the picture that was shown.
+  const stands = new Set([...numbers, ...numbersIn(saidLast(ctx, actx.requester))]);
   const given = numbersIn(a.scores);
   const fromPicture = pictures.length > 0 && given.filter((n) => numbers.has(n)).length * 2 < Math.max(1, given.length);
   const parsed = await entriesOf(ctx, a.scores);

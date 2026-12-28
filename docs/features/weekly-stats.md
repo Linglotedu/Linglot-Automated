@@ -28,7 +28,7 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 
 - Chỉ ghi vào tab riêng của Vinh ([`ownTab`](classes-timetable.md#cài-đặt)); tab của thầy cô chỉ đọc. Ô có người gõ thì giữ nguyên; điểm ghi nhầm đã bỏ thì ô Vinh ghi cũng trống lại.
 - Tuần mới theo đúng kiểu tuần trước trong tab: cột, màu, ô chọn, chữ lớp quen dùng ("Done", "Đã làm đầy đủ"), tên tuần như trong kế hoạch ("ĐỢT 2: TUẦN 1"). Lớp mới bắt đầu thì ghi tuần trước (nếu có kế hoạch) rồi mới đến tuần này.
-- Ô trống là chưa thấy nộp hoặc chưa có điểm. "Chưa nộp" chỉ ghi khi Vinh nhận bài của lớp từ đầu tuần đó.
+- Ô chưa có gì: trong ảnh và tệp Word ghi rõ vì sao ("Chưa có điểm", "Chưa đến hạn", "Chưa rõ" khi Vinh chưa đọc hết nhóm riêng của bạn tuần đó); trong file lớp để trống cho thầy cô điền.
 - Dòng thêm cho bạn mới có số thứ tự và kiểu như các dòng khác.
 - Google bận hay file chưa chia sẻ quyền sửa cho Vinh: cứ 10 phút Vinh thử ghi lại.
 - Hai bạn trùng tên ngắn: nhận ra nhờ tên đầy đủ cùng dòng ở tab của thầy cô; vẫn không rõ thì để trống và nói tên.

@@ -6,7 +6,7 @@
 import { fontMeasure, MARK_FONT, wrapText, type Measure } from "../grading/annotate.js";
 
 /** What a cell says, on a light or a strong yellow, or in red or orange letters. */
-export type Cell = string | { text: string; fill?: "light" | "strong"; ink?: "red" | "orange" };
+export type Cell = string | { text: string; fill?: "light" | "strong"; ink?: "red" | "orange" | "soft" };
 /** "narrow": no wider than its words (a number); "wide": running text, from the left. */
 type Column = "narrow" | "wide" | undefined;
 

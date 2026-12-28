@@ -60,6 +60,15 @@ export class FeatureReads {
     return out.sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime() || a.key.localeCompare(b.key));
   }
 
+  /** Whether a family's group was read back from Zalo as far as that week's homework can have been handed in (submissions). */
+  readBack(threadId: string, isoWeek: string): boolean {
+    try {
+      return this.db.prepare("SELECT 1 FROM f_submissions_read_back WHERE thread_id = ? AND iso_week = ? AND done = 1 AND from_at IS NOT NULL").get(threadId, isoWeek) !== undefined;
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * The result screenshots of a class's week (the week the work was for) that scores-capture could not read, for the GV's
    * lines in the Monday draft. One is left out once a score of that kind exists for the student (a later screenshot was

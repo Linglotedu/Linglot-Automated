@@ -114,8 +114,11 @@ export async function keepDrawn(ctx: Ctx, name: string, data: Buffer, ext: "png"
  * What was not handed in is in red letters, also where a teacher wrote "Thiếu" (red in their own sheets too); what lacks some pieces is in
  * orange. A mark has no colour, however low.
  */
-const inkOf = (c: Cell): { ink?: "red" | "orange" } =>
-  c.state === "missing" || c.text === "Thiếu" ? { ink: "red" } : c.state === "partial" || c.lacks !== undefined ? { ink: "orange" } : {};
+const inkOf = (c: Cell): { ink?: "red" | "orange" | "soft" } =>
+  c.state === "missing" || c.text === "Thiếu" ? { ink: "red" } : c.state === "partial" || c.lacks !== undefined ? { ink: "orange" } : c.text === "" ? { ink: "soft" } : {};
+
+/** Why a cell has nothing in it: an empty one leaves people asking (the management, 28/12). In the class's file it stays empty, for a person to fill in. */
+const whyEmpty = (c: Cell): string => (c.state === "none" ? "–" : c.owner !== undefined ? "Chưa có điểm" : c.unsure === true ? "Chưa rõ" : "Chưa đến hạn");
 
 /** Keeps the tables as one Word file, `name` and the week's dates in its file name. Returns its path. */
 export function keepWord(ctx: Ctx, name: string, week: string, tables: readonly TableModel[]): Promise<string> {
@@ -128,7 +131,7 @@ export function keepWord(ctx: Ctx, name: string, week: string, tables: readonly 
 export const modelOf = (t: Pick<StatsTable, "columns" | "rows">, o: { title: string; subtitle?: string }): TableModel => ({
   title: o.title, ...(o.subtitle === undefined ? {} : { subtitle: o.subtitle }),
   head: ["Họ và tên", ...t.columns.map((k) => STAT_NAMES[k].vi)],
-  rows: t.rows.map((r) => [r.name, ...r.cells.map((c) => ({ text: c.text, ...inkOf(c) }))]),
+  rows: t.rows.map((r) => [r.name, ...r.cells.map((c) => ({ text: c.text === "" ? whyEmpty(c) : c.text, ...inkOf(c) }))]),
 });
 
 /** Draws the table and keeps the picture until it is sent. Returns its path. */

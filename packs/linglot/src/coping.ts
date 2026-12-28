@@ -127,13 +127,21 @@ export const decides = (ctx: Ctx, r: Requester): boolean => r.kind === "person" 
 
 /**
  * What was written to him in this chat in the last two hours, newest last; empty when it is not in the archive. In a group of colleagues every one's
- * words count: one gives a list, another settles what was not clear in it. `his`: what he said there himself instead.
+ * words count: one gives a list, another settles what was not clear in it.
  */
-export function saidLately(ctx: Ctx, r: Requester, o: { his?: boolean } = {}): string {
+export function saidLately(ctx: Ctx, r: Requester): string {
   if (r.kind !== "person") return "";
   const since = new Date(ctx.clock.now().getTime() - 2 * 3_600_000).toISOString();
   const together = ["teachers", "control", "staff"].includes(ctx.directory.group(r.threadId)?.kind ?? "");
-  return (ctx.db.prepare("SELECT text FROM messages WHERE thread_id = ? AND at >= ? AND text IS NOT NULL AND direction = ? AND (? OR sender_id = ?) ORDER BY at").all(r.threadId, since, o.his === true ? "out" : "in", together || o.his === true ? 1 : 0, r.zaloId) as { text: string }[]).map((x) => x.text).join("\n");
+  return (ctx.db.prepare("SELECT text FROM messages WHERE thread_id = ? AND at >= ? AND text IS NOT NULL AND direction = 'in' AND (? OR sender_id = ?) ORDER BY at").all(r.threadId, since, together ? 1 : 0, r.zaloId) as { text: string }[]).map((x) => x.text).join("\n");
+}
+
+/** What he said last in this chat, within the last two hours: what a "đúng rồi" answers. Its parts were sent one right after the other. */
+export function saidLast(ctx: Ctx, r: Requester): string {
+  if (r.kind !== "person") return "";
+  const rows = ctx.db.prepare("SELECT text, at FROM messages WHERE thread_id = ? AND direction = 'out' AND text IS NOT NULL AND at >= ? ORDER BY at DESC LIMIT 6").all(r.threadId, new Date(ctx.clock.now().getTime() - 2 * 3_600_000).toISOString()) as { text: string; at: string }[];
+  const last = Date.parse(rows[0]?.at ?? "");
+  return rows.filter((x) => last - Date.parse(x.at) <= 60_000).map((x) => x.text).join("\n");
 }
 
 /** Makes the class a colleague speaks about when nobody has set it up. In trial mode, or for anyone else, nothing changes. */
