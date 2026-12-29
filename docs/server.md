@@ -82,6 +82,11 @@ Each call asks the first model of its row, and the next one by itself when that 
 - A name with a date is the version that was tried. A newer one is another model and takes a trial of its own.
 - For such a trial the newest 60 of each small question (checks, simple pictures) are kept as they were asked, a family's words too, with pictures
   and answer, in `data/media/ai-samples/<prompt>`: 30 days at most, in no backup. The setting `ai.samples` says how many; 0 keeps none.
+- **A free model goes first** where it did as well on real material (`free.prompts`, 30/12/2026): Particle-1 for what a post in a class group is and which
+  homework a picture belongs to. It refuses one call in six to one in two: it is asked once more, then the paid one of the table answers; somebody who
+  waits gets the paid one's answer at once. Its refusals wake no alarm. The account allows its free models together 20 calls a minute and 1,000 a day,
+  counted from 07:00; he stays below that. Its host may keep and learn from what it is sent. Not for the talk: 37 of 46 real sentences well answered
+  against 45 of 47, and three times as slow. Not for handwriting: it reads nearly as well, but one place in three is half a line off for the red pen.
 - The hosts behind OpenRouter are asked cheapest first, and only those that keep nothing of what they are sent and learn nothing from it. Where
   others are cheaper or better, the model has a list of hosts by name (`hosts`) and goes to no other. Muse goes to Meta and Azure: Google's
   host wrote its tool calls with names no tool has, in six of six tries on 28/12/2026. Mistral goes to its maker's own two, first the

@@ -38,6 +38,12 @@ export class Breaker {
     return true;
   }
 
+  /** The one trial call said nothing about the provider: the next call may be the trial. */
+  releaseTrial(name: string): void {
+    const s = this.states.get(name);
+    if (s?.halfOpen) s.trialTaken = false;
+  }
+
   recordFailure(name: string): void {
     const now = this.clock.now().getTime();
     const s = this.state(name);

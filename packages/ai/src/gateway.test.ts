@@ -236,6 +236,97 @@ describe("fallback and provider selection", () => {
     expect(await ask(2)).toEqual(["ok", "ok"]);
   });
 
+  describe("a free model before the paid one", () => {
+    let refusals: number;
+    const free = (perMinute: number, perDay = 1000): void => useProviders([P("free", { model: "f", free: { perMinute, perDay, prompts: ["t"] }, tiers: ["fast", "look", "vision", "writer"] }), P("paid", { tiers: ["fast", "look", "vision", "writer"] })]);
+    const asked = (): string[] => rows().map((r) => `${r.provider}${r.ok ? "" : " refused"}`);
+    beforeEach(() => {
+      refusals = 0;
+      routes.free = () => (refusals-- > 0 ? json({}, 429) : chat("for nothing"));
+      routes.paid = () => chat("paid");
+    });
+
+    it("answers first; when it refuses somebody who waits, the paid one does at once, and it is asked again the next time, however often it refused", async () => {
+      free(50);
+      const gw = gateway();
+      expect(await gw.write({ text: "x" }, OPTS)).toBe("for nothing");
+      refusals = 5;
+      for (let i = 0; i < 5; i++) expect(await gw.write({ text: "x" }, { ...OPTS, tier: "writer" })).toBe("paid");
+      expect(await gw.write({ text: "x" }, { ...OPTS, tier: "writer" })).toBe("for nothing");
+      expect(pauses).toEqual([]);
+      expect(asked()).toEqual(["free", ...Array.from({ length: 5 }, () => ["free refused", "paid"]).flat(), "free"]);
+    });
+
+    it("is asked once more where nobody waits: background work, pictures, handwriting", async () => {
+      free(50);
+      const gw = gateway();
+      for (const o of [{ background: true }, { tier: "look" }, { tier: "vision" }] as const) {
+        refusals = 1;
+        expect(await gw.write({ text: "x" }, { ...OPTS, ...o })).toBe("for nothing");
+      }
+      expect(pauses).toEqual([4000, 4000, 4000]);
+      refusals = 2;
+      expect(await gw.write({ text: "x" }, { ...OPTS, background: true })).toBe("paid");
+      expect(asked().slice(-3)).toEqual(["free refused", "free refused", "paid"]);
+    });
+
+    it("is asked no oftener a minute and a day than its account allows, which counts the calls of all its free models", async () => {
+      const T = { tiers: ["fast"] as Tier[], free: { perMinute: 2, perDay: 3, prompts: ["t"] } };
+      useProviders([P("free", { model: "f", ...T, tiers: ["fast", "writer"] }), P("other", { model: "o", ...T, tiers: ["look"] }), P("paid", { tiers: ["fast", "look", "writer"] })]);
+      routes.other = () => chat("for nothing too");
+      const gw = gateway();
+      for (const tier of ["fast", "look", "fast"] as const) await gw.write({ text: "x" }, { ...OPTS, tier });
+      await clock.advance(61_000);
+      for (let i = 0; i < 2; i++) await gw.write({ text: "x" }, OPTS);
+      expect(asked()).toEqual(["free", "other", "paid", "free", "paid"]);
+      await clock.advance(24 * 3_600_000);
+      expect(await gw.write({ text: "x" }, OPTS)).toBe("for nothing");
+      // Asked together, before any of them is over.
+      await clock.advance(61_000);
+      const together = await Promise.all([1, 2, 3, 4].map(() => gw.write({ text: "x" }, OPTS)));
+      expect(together.filter((x) => x === "for nothing")).toHaveLength(2);
+    });
+
+    it("is asked only what it was tried on", async () => {
+      writeFileSync(join(dir, "new.v1.md"), "NEW");
+      free(50);
+      expect(await gateway().write({ text: "x" }, { ...OPTS, prompt: "new" })).toBe("paid");
+      expect(asked()).toEqual(["paid"]);
+    });
+
+    it("is not locked out for good when the one call after its rest is refused", async () => {
+      free(50);
+      const gw = gateway();
+      routes.free = () => json({}, 500);
+      for (let i = 0; i < 3; i++) await gw.write({ text: "x" }, OPTS);
+      await clock.advance(11 * 60_000);
+      refusals = 1;
+      routes.free = () => (refusals-- > 0 ? json({}, 429) : chat("for nothing"));
+      expect(await gw.write({ text: "x" }, OPTS)).toBe("paid");
+      expect(await gw.write({ text: "x" }, OPTS)).toBe("for nothing");
+    });
+
+    it("rests like any other when it fails for a reason of its own, and what it answers never makes the paid one look dead", async () => {
+      free(50);
+      const gw = gateway();
+      await gw.write({ text: "x" }, OPTS);
+      routes.free = () => json({}, 500);
+      for (let i = 0; i < 4; i++) expect(await gw.write({ text: "x" }, OPTS)).toBe("paid");
+      expect(asked().filter((x) => x === "free refused")).toHaveLength(3);
+      routes.free = () => chat("for nothing");
+      for (let i = 0; i < 10; i++) {
+        await clock.advance(11 * 60_000);
+        expect(await gw.write({ text: "x" }, OPTS)).toBe("for nothing");
+      }
+      // One bad call of the paid one after two hours without any: no "has not answered since".
+      refusals = 9;
+      routes.free = () => json({}, 429);
+      routes.paid = () => json({}, 500);
+      await expect(gw.write({ text: "x" }, OPTS)).rejects.toThrow("Every AI provider failed");
+      expect(alerts).toEqual([]);
+    });
+  });
+
   it("gives clear errors: nothing ready, everything failing, server not running", async () => {
     useProviders([P("good")]);
     secrets = {};

@@ -28,6 +28,11 @@ const zProvider = z.object({
   tiers: z.array(zTier).min(1),
   /** USD per million tokens, for a provider that does not say itself what a call cost. Absent means `ai.defaultPrice` is used and `status()` says so. */
   price: z.object({ inputPerM: z.number().min(0), outputPerM: z.number().min(0) }).optional(),
+  /**
+   * It costs nothing and refuses many calls (429), which is no fault of its own. Standing before the paid one of its tier it is asked first, no oftener than its
+   * account allows, and only for the questions (prompt ids) it did as well on our own trials.
+   */
+  free: z.object({ perMinute: z.number().int().min(1), perDay: z.number().int().min(1), prompts: z.array(z.string()).min(1) }).optional(),
 });
 
 export const aiSettingsSchema = z.object({
@@ -50,7 +55,7 @@ export const aiSettingsSchema = z.object({
 export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export type ProviderConfig = AiSettings["providers"][number];
 
-type Model = Pick<ProviderConfig, "name" | "model" | "tiers"> & {
+type Model = Pick<ProviderConfig, "name" | "model" | "tiers" | "free"> & {
   price: [inputPerM: number, outputPerM: number];
   /** It goes to these hosts and no others, tried in this order: the cheap or the sound ones, which may keep what they are sent or learn from it. */
   hosts?: string[];
@@ -60,11 +65,11 @@ type Model = Pick<ProviderConfig, "name" | "model" | "tiers"> & {
 
 /**
  * One key for models of many makers: at the cheapest host that takes every field of the request. A host that keeps nothing of what it
- * is sent and learns nothing from it is asked for where that costs no more.
+ * is sent and learns nothing from it is asked for where that costs no more; a free model has no such host.
  */
 const openRouter = ({ price: [inputPerM, outputPerM], hosts, first, ...model }: Model, extra: Record<string, unknown>): ProviderConfig => ({
   ...model, enabled: true, type: "openai", baseUrl: "https://openrouter.ai/api/v1", keyName: "AI_OPENROUTER_KEY",
-  extra: { provider: { ...(hosts ? { order: hosts, allow_fallbacks: false } : { zdr: true, data_collection: "deny", sort: "price", ...(first ? { order: first } : {}) }), require_parameters: true }, ...extra }, price: { inputPerM, outputPerM },
+  extra: { provider: { ...(hosts ? { order: hosts, allow_fallbacks: false } : model.free ? {} : { zdr: true, data_collection: "deny", sort: "price", ...(first ? { order: first } : {}) }), require_parameters: true }, ...extra }, price: { inputPerM, outputPerM },
 });
 const NO_THINKING = { reasoning: { effort: "none" } };
 
@@ -73,6 +78,8 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   // stands last, for the day the first account is empty. The dated names are the versions that were tried: a newer one takes its own trial.
   // What was tried for what, and what it costs: docs/server.md, "Which model does what".
   providers: [
+    // Free, and on real posts and homework pictures (30/12) as good as the paid ones, tried without thinking first: whoever asks, it does not think.
+    openRouter({ name: "particle", model: "particle-ai/particle-1:free", tiers: ["fast", "look"], price: [0, 0], free: { perMinute: 16, perDay: 900, prompts: ["post-kind", "submission-classify"] } }, { reasoning: { enabled: false } }),
     // It reads a child's handwriting best, on real pages too (30/12). It always thinks first; "low" is the least it knows.
     openRouter({ name: "mistral", model: "mistralai/mistral-5-flash-20261217", tiers: ["vision"], price: [0.084, 0.24], hosts: ["mistral/contributor", "mistral/zdr"] }, { reasoning: { effort: "low" }, temperature: null }),
     // It always thinks first, so it talks and leaves the small checks to the next one. Left out: Google's host, which breaks its tool calls.

@@ -50,6 +50,11 @@ export class Ledger {
     };
   }
 
+  /** How often these providers were asked since `since`, refused calls included. */
+  callsSince(since: Date, providers: readonly string[]): number {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM ai_calls WHERE at >= ? AND provider IN (SELECT value FROM json_each(?))").get(since.toISOString(), JSON.stringify(providers)) as { n: number }).n;
+  }
+
   /** What was spent since `since` (ISO time), by every feature or by one. */
   spentSince(since: string, feature?: string): number {
     const row = (

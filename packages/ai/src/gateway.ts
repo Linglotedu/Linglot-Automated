@@ -95,6 +95,9 @@ const SILENT_MS = 60_000;
 /** A model that is only busy (429) is asked again after this long when nobody else does its work, or does it less well: a moment later it mostly answers. */
 const BUSY_PAUSE_MS = 8_000;
 
+/** Where nobody waits, a free model that refused is asked once more after this long. A person gets the paid one's answer at once. */
+const FREE_PAUSE_MS = 4_000;
+
 /** People wait for what the writer says. Its usual model takes three seconds, 99 of 100 answers are there within seven, and a broken line shows only after fifteen. */
 const SECOND_AFTER_MS = 8_000;
 
@@ -338,7 +341,9 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       if (!bad && now.getTime() - (lookedAt.get(tier) ?? 0) < 60_000) return;
       lookedAt.set(tier, now.getTime());
       const s = cfg();
-      for (const f of findings(recentCalls(deps.db, tier, now.getTime()), usual.model, now.getTime(), (i, o) => cost(s, usual, i, o))) {
+      // What a free one answered in its place says nothing about it.
+      const calls = recentCalls(deps.db, tier, now.getTime()).filter((c) => !s.providers.some((x) => x.free !== undefined && x.name === c.provider));
+      for (const f of findings(calls, usual.model, now.getTime(), (i, o) => cost(s, usual, i, o))) {
         if (f.kind === "down" && accountTold(usual, tier)) continue;
         const said = await sayOnce(`odd:${f.kind}:${usual.model}`, { level: "warn", key: `ai-odd:${usual.name}`, ...oddText(f, usual.name, tier, now) });
         if (said && f.kind === "down") gone.set(usual.model, usual.name);
@@ -380,6 +385,19 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     return false;
   }
 
+  /** When free models were asked in the last minute, by account: the records know a call only once it is over, and the exercises of a page are asked together. */
+  const askedFree = new Map<string, number[]>();
+  /** Takes one of the account's calls for its free models together: so many a minute and a day (UTC), counted with those it refused. False when none is left. */
+  function takeFree(s: AiSettings, p: ProviderConfig, free: NonNullable<ProviderConfig["free"]>): boolean {
+    const now = deps.clock.now();
+    const lately = (askedFree.get(p.keyName) ?? []).filter((at) => at > now.getTime() - 60_000);
+    askedFree.set(p.keyName, lately);
+    const names = s.providers.filter((x) => x.free !== undefined && x.keyName === p.keyName).map((x) => x.name);
+    if (lately.length >= free.perMinute || ledger.callsSince(new Date(now.toISOString().slice(0, 10)), names) >= free.perDay) return false;
+    lately.push(now.getTime());
+    return true;
+  }
+
   /** Tries the providers of the tier in order. Returns the first non-empty answer. */
   async function run(system: string, turns: Turn[], o: AiCallOpts, prompt: { id: string; version: number }, json?: { room: number; schema?: object; onCut: () => void }, agent?: Pick<Parameters<AiClient["converse"]>[0], "tools" | "steps" | "mustCall">): Promise<Completion & { api: string }> {
     const s = cfg();
@@ -389,7 +407,9 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     const errors: string[] = [];
     const refused: { p: ProviderConfig; status: number }[] = [];
     let tried = 0;
+    /** The first paid one that has its key: the alarms are about that one. */
     let usual: ProviderConfig | undefined;
+    let freeAgain = false;
     /** A try of the usual one failed or took long: its calls are looked through at once. */
     let usualBad = false;
     const inChars = system.length + turns.reduce((n, t) => n + t.text.length, 0) + (agent ? JSON.stringify([agent.tools, agent.steps.map((x) => ({ ...x, raw: undefined }))]).length : 0);
@@ -400,7 +420,8 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       for (let p = left.shift(); p !== undefined; p = left.shift()) {
         const key = await secret(p.keyName);
         if (p.keyName !== "" && key === undefined) continue;
-        usual ??= p;
+        if (p.free !== undefined && !(p.free.prompts.includes(prompt.id) && !breaker.isOpen(p.name) && takeFree(s, p, p.free))) continue;
+        if (p.free === undefined) usual ??= p;
         if (p !== again && !breaker.tryAcquire(p.name)) {
           errors.push(`${p.name}: skipped, circuit breaker open`);
           continue;
@@ -443,7 +464,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         await warnSafely(s, o.feature);
         await warnRefused(refused, o.tier, p);
         if (p === usual || errors.length > 0) await noteSilence(usual ?? p, errors, o.tier, p);
-        await noteOdd(usual ?? p, o.tier, usualBad || (p === usual && counted.ms >= SLOW_MS), p);
+        if (usual !== undefined) await noteOdd(usual, o.tier, usualBad || (p === usual && counted.ms >= SLOW_MS), p);
         return { ...r, text, api: apiOf(p) };
       } catch (e) {
         const msg = describe(e);
@@ -452,13 +473,19 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         if (e instanceof ProviderError && NEEDS_A_PERSON.includes(e.status)) refused.push({ p, status: e.status });
         // Refused: the key may have been changed since it was read.
         if (e instanceof ProviderError && (e.status === 401 || e.status === 403)) keys.delete(p.keyName);
-        const busy = again === undefined && e instanceof ProviderError && e.status === 429 && (o.tier === "vision" || !(await anyReady(left)));
-        if (!busy) breaker.recordFailure(p.name);
+        const full = e instanceof ProviderError && e.status === 429;
+        const busy = again === undefined && p.free === undefined && full && (o.tier === "vision" || !(await anyReady(left)));
+        if (full && p.free !== undefined) breaker.releaseTrial(p.name);
+        else if (!busy) breaker.recordFailure(p.name);
         ledger.record({ ...row, inputTokens: 0, outputTokens: 0, costUsd: e instanceof ProviderError ? e.costUsd : 0, ms: took(), ok: false, error: msg.slice(0, 200), ...(correlationId ? { correlationId } : {}) });
         note(msg.slice(0, 200), e instanceof ProviderError ? e.said : undefined);
         if (busy) {
           again = p;
           await pause(BUSY_PAUSE_MS);
+          left.unshift(p);
+        } else if (full && p.free !== undefined && !freeAgain && (o.background === true || o.tier === "vision" || o.tier === "look")) {
+          freeAgain = true;
+          await pause(FREE_PAUSE_MS);
           left.unshift(p);
         }
       }
