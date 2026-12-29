@@ -42,11 +42,6 @@ export class HandMarked {
     return (this.db.prepare("SELECT * FROM f_hand_marked_turns WHERE class_id = ? AND iso_week = ? ORDER BY set_at, rowid").all(classId, isoWeek) as Row[]).map(toTurn);
   }
 
-  /** Every class's turns of the week. */
-  turnsOfWeek(isoWeek: string): HandMarkedTurn[] {
-    return (this.db.prepare("SELECT * FROM f_hand_marked_turns WHERE iso_week = ? ORDER BY class_id, set_at, rowid").all(isoWeek) as Row[]).map(toTurn);
-  }
-
   /** True when the teacher marks this student's work of the week by hand (never while the feature is off). */
   holds(classId: string, isoWeek: string, studentId: string): boolean {
     if (!this.active()) return false;

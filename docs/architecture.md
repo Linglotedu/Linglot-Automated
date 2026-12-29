@@ -228,5 +228,7 @@ Reachable by an exact command and, in the conversation, as one of the person's t
 | `verbatim` | Words the read-back must show letter for letter |
 | `requiresApproval`, `describeVi` + `describeEn` | An approval in every mode, and what the approver reads |
 
+A result with `quiet` holds nothing they did not know, so his answer is a 👍 (`packages/core/src/conversation/turn.ts`).
+
 Where to read first in the code: `packages/core/src/pipeline/pipeline.ts`, `commands/bus.ts`, `commands/access.ts`,
 `outbox/outbox.ts`, `packages/runtime/src/compose.ts`, and `packs/linglot/features/reminders/`.

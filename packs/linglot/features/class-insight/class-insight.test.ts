@@ -154,7 +154,7 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
     const { commands, outbox } = t.bot.services;
     const wrote = async (nonce: string): Promise<unknown> => {
       const out = await commands.run({ action: "class.open", args: { classId: "B2.2", nonce }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" });
-      return (out.result?.data as Record<string, unknown>).wroteToFamiliesToday;
+      return ((out.result?.data as Record<string, unknown>).iDid as Record<string, unknown> | undefined)?.wroteToFamiliesToday;
     };
     expect(await wrote("1")).toBeUndefined();
     const put = (threadId: string, text: string, feature: string, more: object = {}): string =>

@@ -47,9 +47,13 @@ export function isVerbatim(value: string, text: string): boolean {
   return v !== "" && text.normalize("NFC").includes(v);
 }
 
+/** What a description opens with: the request it answers, before the first colon or full stop. */
+const opening = (s: string): string => /^.*?(?=[:.;(](?:\s|$)|$)/su.exec(s)?.[0].trim() ?? s;
+
 /** The plain read-back of a command: its exact form, else its example, else its label with the values. */
 export function commandOf(t: Tool, args: Record<string, unknown>): Bi {
-  const label = t.intent?.label ?? t.info.description ?? { vi: t.info.id, en: t.info.id };
+  const says = t.info.description;
+  const label = t.intent?.label ?? (says ? { vi: opening(says.vi), en: opening(says.en) } : { vi: t.info.id, en: t.info.id });
   const exact = t.intent?.command?.(args);
   if (exact) return exact;
   const values = Object.entries(args).filter(([k, v]) => !NEVER_FROM_AI.has(k) && v !== undefined);

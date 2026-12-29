@@ -25,8 +25,10 @@ import { asksBack, commandOf, isVerbatim, NEVER_FROM_AI, showsAll, unquote, type
 
 /** How long what a question rests on may be read before the question is asked anyway. */
 const PREPARE_MS = 45_000;
-/** The prompt file (`packages/ai/prompts/conversation.v<N>.md`) and the feature name the AI ledger records. */
-const CONVERSATION_PROMPT = "conversation";
+/** The prompt files (`packages/ai/prompts/<name>.v<N>.md`): with colleagues; with families and outsiders he answers; in a family's group where he only records. */
+const PROMPTS = { staff: "conversation", family: "conversation-family", record: "conversation-record" } as const;
+const promptOf = (i: Pick<TurnInput, "audience" | "onlyReminds">): string => PROMPTS[i.onlyReminds === true ? "record" : i.audience === "staff" ? "staff" : "family"];
+/** The feature name the AI ledger records. */
 const CONVERSATION_FEATURE = "core-conversation";
 /** Reads an answer to a colleague before it goes: does it claim something nobody did? */
 const CLAIM_PROMPT = "claimed-done";
@@ -182,6 +184,15 @@ const NOT_RUN = "chưa chạy";
 /** Asked for and not done. */
 const undone = (r: Result): boolean => (r.status === "done" ? refused(r.data) : [NOT_RUN, "denied", "invalid", "error"].includes(r.status));
 
+/** A tool that names what is still to be done, or changed nothing (`data.next`, `data.nothingChanged`): he does it or says it. */
+const goesOn = (d: unknown): boolean => d !== null && typeof d === "object" && (typeof (d as { next?: unknown }).next === "string" || (d as { nothingChanged?: unknown }).nothingChanged === true);
+/** Asked for, not done or only in part, and no later try of the same tool did it. */
+const leftUndone = (own: readonly Result[]): boolean =>
+  own.some((r, n) => (undone(r) || partly(r.data)) && !own.slice(n + 1).some((x) => x.action === r.action && !undone(x) && !partly(x.data)));
+
+/** A 👍 instead of an answer, as the check of his answers reads it. */
+const ONLY_LIKED = "👍 (alone, without a word)";
+
 /** How many tools he has not seen are handed to him when he says he did something and nothing did it. */
 const MAY_FIT = 3;
 
@@ -216,7 +227,7 @@ function sameCall(a: { action: string; args?: unknown }, b: { action: string; ar
 const NOTHING_KNOWN = "Không có dữ liệu nào về việc này: em chưa biết.";
 
 /** `open`: a record he had in front of him, not something he looked up. `as` (what `status` leaves open), `given` and `ms` are for the record of the turn. */
-type Result = { id?: string; action: string; status: string; as?: string; given?: string[]; ms?: number; text: string; data?: unknown; open?: true; images?: string[]; files?: string[]; forFamily?: ActionResult["forFamily"]; piece?: string; anew?: string; final?: true; unlessPhotoWithin?: number };
+type Result = { id?: string; action: string; status: string; as?: string; given?: string[]; ms?: number; text: string; data?: unknown; open?: true; images?: string[]; files?: string[]; forFamily?: ActionResult["forFamily"]; piece?: string; anew?: string; final?: true; quiet?: true; unlessPhotoWithin?: number };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 const DAYS = ["", "thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"];
@@ -246,9 +257,9 @@ const resultText = (r: Result): string =>
 
 /** Whether the message is for him: the last line before it, and the only one that says so (two that disagreed made him silent to every other question of a family). */
 function forHim(i: TurnInput): string {
-  if (i.onlyReminds === true) return "Ở nhóm của gia đình, quản lý dặn em chỉ gửi bài nhắc và thả like, không viết câu trả lời nào. Họ báo việc gì (đã nộp bài, nghỉ học, xin nộp muộn) thì gọi đúng công cụ để ghi lại. Họ hỏi hay nhờ điều gì thì chuyển cho thầy cô của lớp (family.notice, kind question). Xong thì just_like. Họ chỉ đáp lời em (“dạ vâng”) thì just_like; họ nói với người khác thì im lặng (stay_silent).";
+  if (i.onlyReminds === true) return "Ghi lại điều họ báo, chuyển điều họ hỏi, rồi just_like; không viết câu nào cho họ.";
   if (i.rest !== undefined) return `Trong tin này họ đồng ý việc em vừa hỏi: việc đó em ĐÃ làm và đã báo ở tin cuối của em ở trên. Tin còn phần này nói với em, em phải trả lời hay làm nốt: «${i.rest}». Đừng làm lại hay nói lại việc đã xong.`;
-  if (i.mustAnswer) return "Tin này nói với em: phải trả lời.";
+  if (i.mustAnswer) return `Tin này nói với em: ${i.note === undefined ? "trả lời, hay just_like khi không có gì mới để nói" : "phải trả lời"}.`;
   if (i.goesOn === true) return "Người này đang nói chuyện với em, nên tin này nói tiếp với em: trả lời, hay làm luôn việc họ giao. Chỉ im lặng (stay_silent) khi họ gọi rõ một người khác (“chị Lan ơi”), hoặc tin không cần đáp.";
   if (i.overheard === true && i.afterHim === true) return "Tin này đến ngay sau tin của em ở trên, nên thường là trả lời em, hỏi em hay giao việc cho em: làm luôn (về ai, việc gì thì xem tin của em). Nhưng họ gọi người khác (“chị Lan ơi”, “… chị Lan ạ”) thì là chuyện giữa họ, còn báo đã làm xong việc em nhờ thì gọi công cụ ghi lại việc đó, nếu có, rồi im lặng (stay_silent).";
   if (i.overheard === true) return "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng (stay_silent); chỉ lên tiếng khi rõ là có việc cho em.";
@@ -451,7 +462,7 @@ export class Conversation {
           continue;
         }
         if (step) return step;
-        if (answer.liked && answer.asked.length <= TOOLS_PER_ROUND && results.filter((r) => r.open !== true).every((r) => r.status === "done" && r.unlessPhotoWithin === undefined)) return { kind: "like", tools: [...used] };
+        if (answer.liked && answer.asked.length <= TOOLS_PER_ROUND && results.filter((r) => r.open !== true).every((r) => r.status === "done" && r.unlessPhotoWithin === undefined && (i.audience !== "staff" || r.quiet === true))) return { kind: "like", tools: [...used] };
         // A tool an answer sends him to is at hand in the next step, whatever part it belongs to.
         const read = results.slice(before).map(resultText).join("\n");
         shown = [...shown, ...i.tools.filter((t) => !shown.includes(t) && read.includes(t.info.id))];
@@ -459,17 +470,29 @@ export class Conversation {
         if (round === TOOL_ROUNDS - 1) note("last-round", "Đủ thông tin rồi, giờ trả lời, không gọi thêm công cụ.");
         continue;
       }
-      if (answer.liked) return { kind: "like", tools: [...used] };
       const said = (why: string, problem: string): void => {
         // His own words go back with it; an empty step is no message a provider takes.
         if (answer.calls.length > 0) steps.push(resultsStep(answer.calls, new Map()));
         note(why, problem);
       };
+      if (answer.liked) {
+        // To a colleague a 👍 says that it is done: never where something was not, or was asked for and nobody did it.
+        const own = results.filter((r) => r.open !== true);
+        // A picture or file goes out with the words of the tool that made it.
+        if (i.audience === "staff" && upToDate(own).some((r) => r.images !== undefined || r.files !== undefined)) return this.plain(i, results, used);
+        // The small check may be wrong: when he likes it once more, that stands.
+        const short = i.audience === "staff" && (leftUndone(own) || goesOn(own.at(-1)?.data) || (!refused && (await this.claimOf(ONLY_LIKED, i, results)) !== "fine"));
+        if (!short) return { kind: "like", tools: [...used] };
+        if (refused) return this.plain(i, results, used);
+        refused = true;
+        said("only-liked", "Thả 👍 là nói đã rõ, đã xong, mà điều họ hỏi chưa ai trả lời, hay việc họ nhờ, lời họ dặn chưa có công cụ nào làm, ghi lại. Làm được thì gọi công cụ làm luôn; họ hỏi thì trả lời; không làm được thì viết một câu nói thật là chưa, và vướng gì.");
+        continue;
+      }
       const text = tidy(cut(answer.reply, 6_000), i.lang);
       if (answer.silent && !i.mustAnswer) {
         // They answered a question of his: what a tool did with it, or still has to know, is said in its own words.
         const acted = i.offered === undefined ? undefined : results.findLast((r) => r.open !== true && r.status === "done" && r.text !== "" && i.tools.some((t) => t.info.id === r.action && t.info.readOnly !== true));
-        return acted === undefined ? { kind: "silent" } : { kind: "reply", text: acted.text, tools: [...used], template: true };
+        return acted === undefined ? { kind: "silent" } : acted.quiet === true ? { kind: "like", tools: [...used] } : { kind: "reply", text: acted.text, tools: [...used], template: true };
       }
       if (text === "") {
         if (refused) return this.plain(i, results, used);
@@ -585,7 +608,8 @@ export class Conversation {
     const writes = own.filter((r) => r.as !== "again" && r.as !== "look-again" && i.tools.some((t) => t.info.id === r.action && t.info.readOnly !== true));
     if (writes.length > 0 && writes.every((r) => r.status === "done" && !refused(r.data) && !onlyWritten(r.data) && !partly(r.data))) return "fine";
     const did = own.map((r) => `${r.action} (${undone(r) ? "not done" : onlyWritten(r.data) ? "only written down" : r.status}): ${r.text === "" ? "(only looked up)" : cut(r.text, 400)}`);
-    const known = [...i.situation, ...results.filter((r) => r.open === true).map((r) => cut(JSON.stringify(r.data), 4_000))];
+    const deeds = (d: unknown): string => cut(JSON.stringify((d as { iDid?: unknown } | null | undefined)?.iDid ?? d), 1_500);
+    const known = [...i.situation, ...results.filter((r) => r.open === true).map((r) => deeds(r.data))];
     const pictures = upToDate(results).flatMap((r) => r.images ?? []).length;
     const files = upToDate(results).flatMap((r) => r.files ?? []).length;
     const heard = `KNOWN:\n${known.join("\n") || "(nothing)"}\n\nCHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(saidBy(i), 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n(${pictures === 0 ? "no picture goes" : `${pictures} pictures go`} with the answer${files === 0 ? "" : `, and ${files} file(s)`})\n\nANSWER:\n${text}`;
@@ -647,7 +671,7 @@ export class Conversation {
         ran.add(once);
         const [o, ms] = await this.timed(() => i.run(a.action, args));
         used.push(a.action);
-        results.push({ id: a.id, action: a.action, status: o.status, given: namesOf(args), ms, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.files?.length ? { files: o.result.files } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}), ...(o.result?.piece !== undefined ? { piece: o.result.piece } : {}), ...(o.result?.anew !== undefined ? { anew: o.result.anew } : {}), ...(o.result?.final === true ? { final: true as const } : {}), ...(o.result?.unlessPhotoWithin !== undefined ? { unlessPhotoWithin: o.result.unlessPhotoWithin } : {}) });
+        results.push({ id: a.id, action: a.action, status: o.status, given: namesOf(args), ms, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.files?.length ? { files: o.result.files } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}), ...(o.result?.piece !== undefined ? { piece: o.result.piece } : {}), ...(o.result?.anew !== undefined ? { anew: o.result.anew } : {}), ...(o.result?.final === true ? { final: true as const } : {}), ...(o.result?.quiet === true ? { quiet: true as const } : {}), ...(o.result?.unlessPhotoWithin !== undefined ? { unlessPhotoWithin: o.result.unlessPhotoWithin } : {}) });
         continue;
       }
       // A staff request that touches only its own class's thread runs there at once, with no read-back in front of families.
@@ -733,11 +757,11 @@ export class Conversation {
     const i = results.some((r) => r.images !== undefined) ? { ...turn, images: [] } : turn;
     const sent = i.images.length > 0;
     const input = {
-      text: situationOf(turn, this.d.clock.now(), results, first, sent), system: `EM LÀM ĐƯỢC GÌ:\n${i.sheet}`, ...(sent ? { images: i.images } : {}),
-      tools: aiTools(shown, { all: i.tools.length, maySilent: !i.mustAnswer, mayLike: i.audience !== "staff" && i.note === undefined, offered: i.offered !== undefined, lookAgain: i.lookAgain !== undefined, skills: i.tools.length > shown.length ? skillsOf(i.tools, this.d.skills) : [] }), steps, ...(mustCall ? { mustCall } : {}),
+      text: situationOf(turn, this.d.clock.now(), results, first, sent), ...(i.sheet === "" ? {} : { system: `EM LÀM ĐƯỢC GÌ:\n${i.sheet}` }), ...(sent ? { images: i.images } : {}),
+      tools: aiTools(shown, { all: i.tools.length, maySilent: !i.mustAnswer, mayLike: i.note === undefined, staff: i.audience === "staff", offered: i.offered !== undefined, lookAgain: i.lookAgain !== undefined, skills: i.tools.length > shown.length ? skillsOf(i.tools, this.d.skills) : [] }), steps, ...(mustCall ? { mustCall } : {}),
     };
     // One model for the whole talk, with a picture or without. Low reasoning keeps chat fast and cheap while picking tools reliably.
-    const opts = { tier: "writer", feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "low", maxTokens: THINKING_ROOM } as const;
+    const opts = { tier: "writer", feature: CONVERSATION_FEATURE, prompt: promptOf(i), effort: "low", maxTokens: THINKING_ROOM } as const;
     const once = async (): Promise<AiAnswer> => {
       const ms = this.d.timeoutMs();
       const from = this.now();

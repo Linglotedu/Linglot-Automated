@@ -253,14 +253,6 @@ export class SubmissionStore {
     this.emit("submission.moved", { id, classId: s.classId, isoWeeks: [s.isoWeek] });
   }
 
-  /** The student's latest submission received at or after `since` (to group a burst of photos into one). */
-  latestOf(studentId: string, since: Date): Submission | undefined {
-    const r = this.db
-      .prepare("SELECT * FROM p_linglot_submissions WHERE student_id = ? AND received_at >= ? ORDER BY received_at DESC, rowid DESC LIMIT 1")
-      .get(studentId, since.toISOString()) as SubmissionRow | undefined;
-    return r ? this.read(r) : undefined;
-  }
-
   /** When this class's first homework reached him; what was handed in before that he never saw. */
   firstOf(classId: string): Date | undefined {
     const r = this.db.prepare("SELECT MIN(received_at) AS at FROM p_linglot_submissions WHERE class_id = ?").get(classId) as { at: string | null };

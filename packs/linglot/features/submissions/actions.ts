@@ -182,6 +182,7 @@ function markRun(actx: ActionCtx, a: MarkArgs): ActionResult {
         en: `Recorded: ${names} handed in ${what.en} (${w.en})${a.onTime ? ", counted on time" : ""}. Nothing was sent to the family.${rest.en}`,
       }),
     ),
+    ...(!shadow && shown === undefined && rest.vi === "" ? { quiet: true as const } : {}),
     ...(shadow || shown === undefined ? {} : { data: { ok: true, next: `Bảng ${w.vi} đã gửi vào đây lúc ${hhmm(shown)} nay cũ rồi: ghi xong mọi ô họ nói thì gọi stats.file (classId ${a.classId}, week “${w.vi}”) đúng một lần để gửi bảng mới, không đợi họ nhắc.` } }),
   };
 }
@@ -191,8 +192,8 @@ const markAction = staffTool(defineAction({
   id: "submission.mark",
   feature: FEATURE_ID,
   description: {
-    vi: "Thầy cô báo học viên đã nộp bài: ghi nhận bài mà {{me}} không thấy (cô nhận qua tin riêng), hoặc tính một bài nộp muộn là đúng hạn. classId: mã lớp như B2.2; student: tên một hay nhiều bạn cùng nộp loại bài đó, cách nhau bằng dấu phẩy, nguyên văn như trong câu; kind: workbook, k12, shadowing, summary, notebook (vở ghi), workbook_fix (vở chữa Workbook), writing_fix (vở chữa bài viết, chép lại bài chữa), supplementary hoặc test (bỏ trống nếu không nói; tuần có nhiều bài thì {{me}} hỏi lại); week: this (tuần này) hoặc last (tuần trước), bỏ trống khi họ không nói; onTime: true khi người hỏi muốn tính đúng hạn; notYet: true khi họ bảo {{me}} ghi nhầm, các bạn đó chưa nộp: gỡ lời đã ghi.",
-    en: "A teacher says students handed work in: records homework the bot did not see (the teacher got it privately), or counts late work as on time. classId: a class code such as B2.2; student: the name of one or several students with that same kind of work, separated by commas, word for word as written; kind: workbook, k12, shadowing, summary, notebook, workbook_fix, writing_fix (corrected writing copied out), supplementary or test (empty when not said; when the week has several the bot asks which); week: this or last, empty when they do not say; onTime: true when the person wants it counted on time; notYet: true when they say I recorded it by mistake and these students have not handed it in: takes it back.",
+    vi: "Thầy cô báo học viên đã nộp bài mà {{me}} không thấy (nhận qua tin riêng), hay muốn tính một bài nộp muộn là đúng hạn. student: tên một hay nhiều bạn cùng nộp loại bài đó, cách nhau bằng dấu phẩy; kind: workbook, k12, shadowing, summary (bài viết), notebook (vở ghi), workbook_fix (vở chữa Workbook), writing_fix (vở chữa bài viết, chép lại bài chữa), supplementary hoặc test, bỏ trống khi họ không nói; week: this hoặc last, bỏ trống khi họ không nói; onTime: true khi muốn tính đúng hạn; notYet: true khi họ bảo {{me}} ghi nhầm, các bạn đó chưa nộp.",
+    en: "A teacher says that a student handed in work I did not see (a private message), or wants late work counted on time. student: one name or several with commas; kind: workbook, k12, shadowing, summary (writing), notebook, workbook_fix or writing_fix (corrections), supplementary or test; week: this or last; onTime: count it on time; notYet: my record was wrong, they have not handed it in.",
   },
   examples: [
     { vi: "Bài workbook của An lớp B2.2 cô nhận qua tin riêng rồi", en: "I got An's workbook for B2.2 privately" },
@@ -402,8 +403,8 @@ const missingAction = staffTool(defineAction({
   id: "homework.missing",
   feature: FEATURE_ID,
   description: {
-    vi: "Cả lớp ai chưa nộp bài trong tuần, theo từng bài, kèm tên các bạn thiếu, nộp muộn, được gia hạn, báo đã làm xong, gửi bằng link và bài chưa xếp được (một bạn thì student.open; lớp nói chung thì class.open). Chỉ đọc. classId: mã lớp như B2.2; kind: workbook, k12, shadowing, summary, notebook (vở ghi), workbook_fix (vở chữa Workbook), writing_fix (vở chữa bài viết), supplementary hoặc test (bỏ trống = mọi bài); week: this (tuần này, mặc định) hoặc last (tuần trước).",
-    en: "Who in a class has not handed in each of the week's assignments, with the names of who is missing, late, given more time, says it is done, sent a link, or sent work not placed yet (one student: student.open; the class in general: class.open). Read-only. classId: a class code such as B2.2; kind: workbook, k12, shadowing, summary, notebook, workbook_fix, writing_fix, supplementary or test (empty = all); week: this (default) or last.",
+    vi: "Cả lớp ai chưa nộp bài trong tuần, theo từng bài: các bạn thiếu, nộp muộn, được gia hạn, báo đã làm xong, gửi bằng link và bài chưa xếp được (một bạn thì student.open; lớp nói chung thì class.open). kind: workbook, k12, shadowing, summary (bài viết), notebook (vở ghi), workbook_fix (vở chữa Workbook), writing_fix (vở chữa bài viết), supplementary hoặc test, bỏ trống = mọi bài; week: this (mặc định) hoặc last.",
+    en: "Who of a class has not handed in this week's homework, by task: missing, late, extended, said to be done, sent as a link, not sorted yet (one student: student.open; the class in general: class.open). kind: workbook, k12, shadowing, summary (writing), notebook, workbook_fix or writing_fix (corrections), supplementary or test, empty for all; week: this (default) or last.",
   },
   examples: [
     { vi: "B2.2 ai chưa nộp workbook?", en: "who hasn't handed in the B2.2 workbook?" },

@@ -35,7 +35,7 @@ export function together(all: ActionResult[]): ActionResult {
     return `${said.map((x) => x.replace(UNDO, "")).join("\n")}${said.map((x) => UNDO.exec(x)?.[0]).find((x) => x !== undefined) ?? ""}`;
   };
   const [images, files] = [all.flatMap((r) => r.images ?? []), all.flatMap((r) => r.files ?? [])];
-  return { messageVi: text("messageVi"), messageEn: text("messageEn"), ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}), ...(data.length > 0 ? { data: { ...(Object.assign({}, ...data) as Record<string, unknown>), ...(data.some((d) => d.ok === false) ? { ok: false } : {}) } } : {}) };
+  return { messageVi: text("messageVi"), messageEn: text("messageEn"), ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}), ...(all.every((r) => r.quiet === true) ? { quiet: true } : {}), ...(data.length > 0 ? { data: { ...(Object.assign({}, ...data) as Record<string, unknown>), ...(data.some((d) => d.ok === false) ? { ok: false } : {}) } } : {}) };
 }
 
 /** What a command run by a tool said, facts included. */

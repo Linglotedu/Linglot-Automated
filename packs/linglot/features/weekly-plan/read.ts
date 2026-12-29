@@ -12,6 +12,8 @@ import { comparePosts, postedSince, postsToCompare, readPictures } from "./poste
 
 /** The statistics tab goes by one of these names. */
 const STATS_TABS = ["thong ke bai tap", "tro giang"];
+/** A write that failed is tried again this long after its last try. */
+const RETRY_AFTER_MS = 10 * 60_000;
 /** This many readings in a row fail before the management is told (once a day). */
 const FAILURES_TOLD = 6;
 
@@ -43,6 +45,7 @@ export async function readNow(ctx: Ctx, classId: string): Promise<boolean> {
  * the new week on Sunday, the pictures teachers posted, and what has to be asked about the files.
  */
 export async function tick(ctx: Ctx): Promise<void> {
+  await retryWrites(ctx);
   if (modeOf(ctx) === "off") return;
   const mine = seenOf(ctx);
   const classes = ctx.pack.classes.list({ status: "active" }).filter((c) => (c.sheetId ?? "") !== "");
@@ -61,6 +64,16 @@ export async function tick(ctx: Ctx): Promise<void> {
     if (after !== before) await ctx.pack.run({ action: "class.read", args: { classId: cls.id }, requester: { kind: "scheduler" }, reason: "the class's file is new or its student list changed" });
   }
   await each(ctx, classes, (cls) => ask(ctx, cls, mine.get(cls.id)));
+}
+
+/** Writes into the classes' files that failed, of whichever feature: each is held to its own feature's mode. */
+async function retryWrites(ctx: Ctx): Promise<void> {
+  try {
+    const now = ctx.clock.now().getTime();
+    if (ctx.pack.sheets.pending().some((w) => now - w.updatedAt.getTime() >= RETRY_AFTER_MS)) await ctx.pack.sheets.retry();
+  } catch (err) {
+    ctx.log.error({ err: msgOf(err) }, "weekly-plan step failed");
+  }
 }
 
 /** One class's trouble does not keep the others waiting. */

@@ -332,7 +332,7 @@ describe("nudges: a teacher's requests", () => {
 
   it("asked for the whole class after the evening's own reminder, he says when that was and sends nothing twice; a child named is reminded", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 23, 19, 25) });
-    const onRecord = async (): Promise<unknown> => ((await run(t, "class.open", GV, SG, { classId: CLASS })).result?.data as Record<string, unknown>).homeworkReminders;
+    const onRecord = async (): Promise<unknown> => ((await run(t, "class.open", GV, SG, { classId: CLASS })).result?.data as { iDid?: Record<string, unknown> }).iDid?.homeworkReminders;
     expect(await onRecord()).toBe("hôm nay chưa nhắc bạn nào");
     await until(t, 23, 19, 45);
     expect(await onRecord()).toMatch(/^hôm nay đã nhắc \d bạn, lần cuối 19:3\d$/u);

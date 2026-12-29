@@ -1,7 +1,7 @@
 import { isoWeekVn } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { addDays, vnDay, type SessionRecord } from "../../src/domain/calendar.js";
-import { addressOf, calmNow } from "../../src/teachers.js";
+import { addressOf, awayOn, calmNow } from "../../src/teachers.js";
 import { DAY_MS, ledgerOf, MIN, modeOf, ownKey, tell, type Ctx } from "./engine.js";
 import type { WatchSettings } from "./settings.js";
 
@@ -72,7 +72,7 @@ export function beforeLessonTick(ctx: Ctx): void {
   }
 }
 
-/** One message before the lesson, with all there is to do in it for a new student or class. */
+/** One message before the lesson: who is away, and all there is to do in it for a new student or class. */
 function remind(ctx: Ctx, s: SessionRecord, fresh: readonly Newcomer[], set: WatchSettings["beforeLesson"]): void {
   const now = ctx.clock.now();
   const [dueAt, until] = [new Date(s.startAt.getTime() - set.min * MIN), new Date(s.startAt.getTime() + OPEN_MIN * MIN)];
@@ -92,7 +92,7 @@ function remind(ctx: Ctx, s: SessionRecord, fresh: readonly Newcomer[], set: Wat
   const minutes = Math.round((s.startAt.getTime() - now.getTime()) / MIN);
   const text = ctx.templates.both("watch-before-lesson", {
     ...addressOf(ctx, ctx.pack.people.askedOf(s.classId)), classId: s.classId, soon: minutes > 0, begun: minutes <= 0, minutes,
-    first: namesOf(first), greet: greet.length > 0, watched: watched.map((x) => `${x.name} (buổi thứ ${nth.get(x) ?? 0})`).join(", "), opened, n: s.n ?? 0, nothing,
+    first: namesOf(first), greet: greet.length > 0, watched: watched.map((x) => `${x.name} (buổi thứ ${nth.get(x) ?? 0})`).join(", "), opened, n: s.n ?? 0, nothing, away: awayOn(ctx, s.classId, s.date).join(", "),
   });
   tell(ctx, { key: ownKey("before-lesson", s.classId, s.id), classId: s.classId, text, deadline: until });
   for (const x of greet) ledger.finish(welcomeKey(x), "done");

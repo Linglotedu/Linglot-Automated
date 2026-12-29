@@ -122,8 +122,10 @@ function asAiTool(t: Tool): AiTool {
   };
 }
 
+const LIKE_COLLEAGUE = "Thả 👍 vào tin này thay cho câu trả lời: họ dặn, báo một điều, cảm ơn, hay nhờ một việc đã làm xong mà không có gì mới để nói. Gọi cùng lúc với công cụ làm việc đó, hay sau khi nó xong. Họ hỏi, việc chưa làm được, còn thiếu gì, hay em làm khác lời họ thì viết, đừng thả.";
+
 /** Everything the model may call in this step. */
-export function aiTools(shown: readonly Tool[], o: { all: number; maySilent: boolean; mayLike?: boolean; offered: boolean; lookAgain?: boolean; skills?: SkillSet["skills"] }): AiTool[] {
+export function aiTools(shown: readonly Tool[], o: { all: number; maySilent: boolean; mayLike?: boolean; /** He speaks with a colleague. */ staff?: boolean; offered: boolean; lookAgain?: boolean; skills?: SkillSet["skills"] }): AiTool[] {
   const none = { type: "object", properties: {} };
   const skills = o.skills ?? [];
   return [
@@ -135,7 +137,7 @@ export function aiTools(shown: readonly Tool[], o: { all: number; maySilent: boo
     ...shown.map(asAiTool),
     ...(skills.length === 0 && o.all > shown.length ? [{ name: FIND_ACTION, description: "Tìm thêm công cụ khi những cái đang có không làm được việc này.", parameters: { type: "object", properties: { what: { type: "string", description: "Việc cần làm, nói bằng lời." } }, required: ["what"] } }] : []),
     ...(o.maySilent ? [{ name: STAY_SILENT, description: "Im lặng: tin này không nói với em, hay không cần ai trả lời.", parameters: none }] : []),
-    ...(o.mayLike === true ? [{ name: JUST_LIKE, description: "Thả 👍 vào tin này thay cho câu trả lời: khi họ chỉ báo một điều, không hỏi gì. Thả 👍 không ghi lại gì: họ nói lý do nộp muộn, xin nghỉ, hay đã làm xong thì PHẢI gọi công cụ ghi việc đó cùng lúc với cái này.", parameters: none }] : []),
+    ...(o.mayLike === true ? [{ name: JUST_LIKE, description: o.staff === true ? LIKE_COLLEAGUE : "Thả 👍 vào tin này thay cho câu trả lời: khi họ chỉ báo một điều, không hỏi gì. Thả 👍 không ghi lại gì: họ nói lý do nộp muộn, xin nghỉ, hay đã làm xong thì PHẢI gọi công cụ ghi việc đó cùng lúc với cái này.", parameters: none }] : []),
     ...(o.offered ? [{ name: THEY_AGREE, description: "CHỈ khi tin mới trả lời đúng câu em vừa hỏi, và ý là đồng ý: việc đó được làm luôn. Muốn khác đi ở chỗ nào đó, nhờ một việc khác hay hỏi chuyện khác thì không phải đồng ý: làm điều tin mới nói.", parameters: { type: "object", properties: { words: { type: "string", description: "Những chữ trong tin mới cho thấy họ đồng ý với đúng việc đó." } }, required: ["words"] } }] : []),
     ...(o.lookAgain === true ? [{ name: LOOK_AGAIN, description: "Xem lại ảnh họ gửi lúc nãy: em đã xem và trả lời rồi, giờ không còn thấy ảnh nữa. Tin mới hỏi thêm, nhờ thêm hay nói khác đi về điều trong ảnh thì gọi cái này trước, đừng trả lời theo trí nhớ. Tin mới nói chuyện khác thì không gọi.", parameters: none }] : []),
   ];

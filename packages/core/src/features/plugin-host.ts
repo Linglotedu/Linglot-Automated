@@ -27,7 +27,7 @@ import { coreMigrations } from "../settings/core-migrations.js";
 import { loadDefaultsYaml, SettingsRegistry } from "../settings/settings.js";
 import type { AiClient } from "../ai/types.js";
 import type { Clock } from "../time/clock.js";
-import { FEATURE_ID, type FeatureCtx, type FeatureDef, type JobDef, type PackDef, type Platform, type PlatformLog, type SchedulePort, type WorkflowDef } from "./feature.js";
+import { FEATURE_ID, type FeatureCtx, type FeatureDef, type JobDef, type PackDef, type Platform, type PlatformLog, type SchedulePort } from "./feature.js";
 import { guardDb } from "./guarded-db.js";
 import { loadTemplates, renderTemplate, TemplateError, type LoadedTemplate } from "./templates.js";
 
@@ -35,7 +35,6 @@ import { loadTemplates, renderTemplate, TemplateError, type LoadedTemplate } fro
 export type LoadReport = { loaded: string[]; failed: { id: string; reasonVi: string; reasonEn: string }[] };
 type HostReport = LoadReport & {
   jobs: { feature: string; job: JobDef }[];
-  workflows: { feature: string; workflow: WorkflowDef }[];
 };
 type HostOptions = {
   /** Applied first (idempotent). Compose normally migrates the core schema itself and leaves these out. */
@@ -65,7 +64,6 @@ export class PluginHost {
   private readonly loaded: string[] = [];
   private readonly failed: { id: string; reasonVi: string; reasonEn: string }[] = [];
   private readonly jobs: { feature: string; job: JobDef }[] = [];
-  private readonly workflows: { feature: string; workflow: WorkflowDef }[] = [];
   private readonly ctxs = new Map<string, FeatureCtx>();
   private readonly restoreHooks: { feature: string; run: (now: Date) => number }[] = [];
   private readonly templates = new Map<string, LoadedTemplate[]>();
@@ -85,7 +83,7 @@ export class PluginHost {
   }
 
   report(): HostReport {
-    return { loaded: [...this.loaded], failed: [...this.failed], jobs: [...this.jobs], workflows: [...this.workflows] };
+    return { loaded: [...this.loaded], failed: [...this.failed], jobs: [...this.jobs] };
   }
 
   /**
@@ -382,7 +380,6 @@ export class PluginHost {
       this.templates.set(def.id, x.templates);
       this.ctxs.set(def.id, ctx);
       for (const job of def.jobs ?? []) this.jobs.push({ feature: def.id, job });
-      for (const workflow of def.workflows ?? []) this.workflows.push({ feature: def.id, workflow });
     } catch (err) {
       for (const u of undo.reverse()) u();
       this.templates.delete(def.id);

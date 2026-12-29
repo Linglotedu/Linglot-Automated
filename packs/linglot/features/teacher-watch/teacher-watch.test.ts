@@ -4,6 +4,7 @@ import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type Incomin
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import type { Ctx } from "../../src/common.js";
 import { ClassStore, createLinglotPack, SessionCalendar, StudentStore, WeekStore, type Slot } from "../../src/index.js";
+import { NoticeStore } from "../../src/domain/notices.js";
 import { ScoreStore } from "../../src/domain/scores.js";
 import { TeacherTasks, type TeacherTask } from "../../src/domain/teacher-tasks.js";
 import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
@@ -179,6 +180,16 @@ describe("before a lesson (BS-11)", () => {
     join(t, "Gia Hưng");
     await until(t, 22, 19, 46);
     expect(toTeachers(t)).toEqual(["Cô Lan ơi, 15 phút nữa lớp B1.9 học. Cô chuẩn bị vào lớp giúp em nhé."]);
+  }, 60_000);
+
+  it("who asked to be away is named in it, not in a message of its own", async () => {
+    const t = await running({ modes: { "late-students": "auto" } });
+    t.bot.services.settings.setOverride(FEATURE, "beforeLesson.every", true, "test", "test");
+    t.bot.services.settings.setOverride(FEATURE, "beforeLesson.first", 0, "test", "test");
+    const id = (join(t, "Gia Hưng")[0] as { id: string }).id;
+    new NoticeStore({ db: t.bot.services.db, emit: () => {} }).add({ kind: "absence", threadId: "x", studentId: id, classId: CLASS, text: "Tối nay con nghỉ ạ", at: vnDate(2026, 12, 22, 18, 0) });
+    await until(t, 22, 19, 50);
+    expect(toTeachers(t)).toEqual(["Cô Lan ơi, 15 phút nữa lớp B1.9 học, hôm nay Gia Hưng xin nghỉ. Cô chuẩn bị vào lớp giúp em nhé."]);
   }, 60_000);
 });
 

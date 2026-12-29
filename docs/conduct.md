@@ -1,8 +1,8 @@
 # How Vinh behaves
 
-Who may ask him what, where he speaks, and how. His character and voice live in one place, the prompt
-`packages/ai/prompts/conversation.v1.md`. The model judges what people mean; code keeps only what a prompt cannot
-guarantee. How a turn runs: [architecture](architecture.md#4-how-a-message-flows).
+Who may ask him what, where he speaks, and how. His character and voice live in the prompts `packages/ai/prompts/conversation*.v1.md`:
+one for colleagues, one for families he answers, one for families' groups where he only records. The model judges what people mean;
+code keeps only what a prompt cannot guarantee. How a turn runs: [architecture](architecture.md#4-how-a-message-flows).
 
 ## In short
 
@@ -14,7 +14,9 @@ guarantee. How a turn runs: [architecture](architecture.md#4-how-a-message-flows
 - He states only what a tool returned, and says he did something only when a tool did it.
 - He never shows one family another's data, gives homework answers, discusses fees or staff matters with families, or
   promises an extension, a refund or a change of lesson or teacher.
-- A family that only tells him something gets a 👍, not a text.
+- **He writes only what somebody needs to read.** A 👍 answers a family that tells him something, and a colleague who tells him something or
+  asks for what is then done with nothing new to say. He writes to a colleague who asks, when something is not done or still missing, when
+  he did it differently, and when something went to a family: that line is what they answer to have it taken back.
 
 ## Who may do what, where
 
@@ -76,6 +78,7 @@ staff 60 (`conversation.staffPerHour`).
 | Teacher: "B2.2 ai chưa nộp workbook?" | The list |
 | Teacher: "Vinh nhắc lớp nộp bài giúp chị" | A read-back naming the groups and holding the text; done on the yes |
 | Teacher: "Cho Minh nộp đến chủ nhật" | Read-back, then the family is told |
+| Teacher: "Chị chuyển bài cho Minh rồi nhé" | 👍, and he asks no more |
 | Teacher sends several quick messages | One answer that covers them all |
 | Management: "Lớp nào đang chậm?" | The classes behind, with why |
 | Management, in a family's group: "Vinh hỏi bố Minh có học bù không" | "Dạ vâng ạ" there, the read-back by direct message |

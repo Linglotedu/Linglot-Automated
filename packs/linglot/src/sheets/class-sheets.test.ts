@@ -196,38 +196,6 @@ describe("ClassSheets.writeBlock", () => {
   });
 });
 
-describe("ClassSheets.fillColumn", () => {
-  it("writes only into the named date column, only the rows named", async () => {
-    const before = fake.snapshot(SHEET);
-    const out = await sheets.fillColumn("B2.2", "gv chinh", "21/12", { "Phạm Minh Hiền": "x", "na uy": "v" }, { feature: "teacher-watch", mode: "auto" });
-    expect(out).toEqual({ state: "done" });
-    expect(diff(before, fake.snapshot(SHEET))).toEqual(["GV CHÍNH!E3:  → x", "GV CHÍNH!E4:  → v"]);
-  });
-
-  it("keeps a value a person already put in the column and reports it", async () => {
-    (fake.sheets[SHEET]?.["GV CHÍNH"]?.[3] as string[])[4] = "p";
-    const out = await sheets.fillColumn("B2.2", "gv chinh", "21/12", { "Na Uy": "v" }, { feature: "teacher-watch", mode: "auto" });
-    expect(out).toEqual({ state: "done", personChanged: [{ cell: "E4", bot: "v", person: "p" }] });
-    expect(fake.writes).toEqual([]);
-  });
-
-  it("never creates a column: a missing one is skipped with a reason", async () => {
-    const before = fake.snapshot(SHEET);
-    const out = await sheets.fillColumn("B2.2", "gv chinh", "28/12", { "Na Uy": "x" }, { feature: "teacher-watch", mode: "auto" });
-    expect(out.state).toBe("skipped");
-    expect(out.reasonVi).toContain('chưa có cột "28/12"');
-    expect(out.reasonEn).toContain('has no column "28/12"');
-    expect(diff(before, fake.snapshot(SHEET))).toEqual([]);
-  });
-
-  it("in shadow stores a draft and touches nothing", async () => {
-    const out = await sheets.fillColumn("B2.2", "gv chinh", "21/12", { "Na Uy": "x" }, { feature: "teacher-watch", mode: "shadow" });
-    expect(out).toEqual({ state: "draft" });
-    expect(fake.calls).toEqual([]);
-    expect(drafted()).toEqual([{ classId: "B2.2", tab: "gv chinh", header: "21/12" }]);
-  });
-});
-
 describe("ClassSheets queue", () => {
   it("queues a failed write, retries it once per key, alerts once after 24 h and finishes after recovery", async () => {
     fake.failing = new Error("The service is currently unavailable.");
@@ -259,7 +227,7 @@ describe("ClassSheets queue", () => {
   it("does not retry a queued write once its feature is off, and keeps it as a draft once it is shadow", async () => {
     fake.failing = new Error("The service is currently unavailable.");
     expect(await sheets.writeBlock("B2.2", week12(), auto)).toEqual({ state: "queued" });
-    expect(await sheets.fillColumn("B2.2", "gv chinh", "21/12", { "Na Uy": "x" }, { feature: "teacher-watch", mode: "confirm" })).toEqual({ state: "queued" });
+    expect(await sheets.writeCells("B2.2", "gv chinh", [{ a1: "E4", value: "x" }], { feature: "teacher-watch", mode: "confirm" })).toEqual({ state: "queued" });
     fake.failing = undefined;
     fake.calls.length = 0;
     modes["weekly-plan"] = "off";
@@ -273,7 +241,16 @@ describe("ClassSheets queue", () => {
       ["weekly-plan", "skipped"],
     ]);
     expect(states[1]?.last_error).toContain("off");
-    expect(drafted()).toEqual([{ classId: "B2.2", tab: "gv chinh", header: "21/12" }]);
+    expect(drafted()).toEqual([{ classId: "B2.2", tab: "gv chinh", header: "E4" }]);
+  });
+
+  it("drops a waiting write of a kind it no longer makes", async () => {
+    t.db.prepare("INSERT INTO p_linglot_sheet_writes (id, class_id, sheet_id, tab, header, feature, kind, payload_json, state, attempts, created_at, updated_at) VALUES ('w1', 'B2.2', ?, 'gv chinh', '21/12', 'teacher-watch', 'column', '{\"kind\":\"column\"}', 'queued', 1, ?, ?)")
+      .run(SHEET, t.clock.now().toISOString(), t.clock.now().toISOString());
+    await sheets.retry();
+    expect(sheets.pending()).toEqual([]);
+    expect(fake.calls).toEqual([]);
+    expect(t.db.prepare("SELECT state, last_error FROM p_linglot_sheet_writes").get()).toEqual({ state: "skipped", last_error: "This kind of write is no longer made, so the waiting one was dropped." });
   });
 });
 

@@ -20,48 +20,40 @@ Read this before you change anything. All documents: [docs/README.md](docs/READM
 - **No AI attribution.** Never name or credit an AI or model in a commit, branch, tag, file or doc (the one-line
   `CLAUDE.md` is the only exception).
 
-## Behave: stop over-engineering
+## Keep it small
 
-This is **one English centre's Zalo assistant**, not a multi-tenant enterprise SaaS platform. Do not bury it in
-bureaucracy, defensive patches, or runaway AI spend:
+This is one English centre's Zalo assistant, not a platform for many. In code, prompts, tools, memory and messages the
+shorter version that does the job wins, and what nobody uses goes.
 
-- **Respect the AI bill.** Never turn on `reasoning_effort: "medium"` or `"high"` globally or on routine
-  classification/extraction/chat calls (`effort: "none"` for background/observers, `"low"` for chat/reading, `"medium"`
-  only for solving unkeyed exercises). Always pass a tight `maxTokens` (`128`–`2048`). Never fan out parallel vision
-  calls per exercise or retry a 60s timeout into a second hang.
-- **Keep prompt prefixes cacheable.** Never shuffle the static tool prefix per message or put volatile timestamps ahead
-  of static context. Prefer widening an existing record (`records.ts`) or tool over inventing yet another micro-tool.
-- **Let Vinh act like a human, not a courtroom.** Put hard code rails ONLY on irreversible harm (privacy isolation,
-  outbox safety, no duplicates, confirmation before external sends). Never add another approval layer, `AsyncLocalStorage`
-  escape hatch, or regex word-policing filter when clear context + prompt instructions solve it cleanly.
-- **Vietnamese first, zero ceremony.** Do not create `en/` template duplicates unless explicitly asked (`vi/` is the
-  source of truth). Do not add mandatory change-note gates, Windows-only launcher/installer code, or meta-tests that
-  police docs/file-trees instead of real runtime invariants.
-- **Fix root causes, never stack patches.** If a rule keeps getting worked around in 3 places, simplify or delete the
-  rule instead of adding a 4th exception.
+- **The AI bill.** `effort: "none"` in the background, `"low"` for chat and reading, `"medium"` only to solve an exercise without a
+  key. A tight `maxTokens` (`128` to `2048`). No parallel reading of one exercise, no second try after a 60 s timeout.
+- **Prompts.** The start of a prompt stays the same from message to message (it is cached): no shuffled tools, no time of day in
+  front. A new fact goes into an existing record (`records.ts`) or tool before a new tool is made.
+- **Messages.** He writes only what somebody needs to read ([conduct](docs/conduct.md#in-short)); what belongs together is one message.
+- **Rules.** Hard code only against harm that cannot be undone: one family's data shown to another, a message sent twice, a send
+  nobody agreed to. No further approval layer and no word lists where the context and the prompt settle it. A rule worked around
+  in three places is simplified or deleted, not given a fourth exception.
+- **Vietnamese first.** `vi/` templates are the source of truth; no `en/` twins, change-note duties or tests that police files
+  instead of what the program does.
 
 ## Before changing how he thinks
 
 CI answers with a scripted AI, so it stays green when Vinh gets worse. A change to a prompt, `effort`, `maxTokens`, a
 model, `SKILLS` (`packs/linglot/src/conversation/skills.ts`) or a tool's description is therefore tried on the real AI
-before it is installed ([how](docs/server.md#trying-a-version-before-installing-it)), and **sparingly: one short talk, once,
-with the finished version, at most 0.05 USD a day**. It spends the prepaid money live Vinh answers with. No second run, no
-comparison with the version before, no polishing of a wording on the real AI; every other change goes out on the free
-tests alone. More than this only after Tri has agreed to the price. What is easy to break:
+before it is installed ([how](docs/server.md#trying-a-version-before-installing-it)), and sparingly: **one short talk, once,
+with the finished version, at most 0.05 USD a day.** It spends the money live Vinh answers with: no second run, no comparison
+with the version before, no polishing. Every other change goes out on the free tests alone; more only after Tri has agreed to
+the price. What is easy to break:
 
-- **Every call names its `effort`.** One that names none runs with the provider's own setting, so another model reads the same
-  page less carefully and nobody sees why. "none" reaches only a provider set up with it (`reasoning_effort`, at OpenRouter
-  `reasoning.effort`, in `packages/ai/src/settings.ts`), the others get "low" (`effortFor` in `packages/ai/src/gateway.ts`).
-  Before changing a model there, ask it once with each effort; which model does what, and why, is in
-  [server.md](docs/server.md#which-model-does-what).
+- **Every call names its `effort`**; without one the provider's own setting decides, and nobody sees why a page is read worse.
+  "none" reaches only a provider set up for it, the others get "low" (`effortFor` in `packages/ai/src/gateway.ts`). Before
+  changing a model there, ask it once with each effort ([which model does what](docs/server.md#which-model-does-what)).
 - **At "low" he takes a tool he sees over opening a part.** What people report every day must be in `SKILLS.always`;
   otherwise he uses the nearest wrong tool, or says "đã ghi" with nothing recorded.
 - **A form (`ctx.ai.extract`) is filled in its own order**, so the prompt names the fields in that order. The gateway asks for
-  every field, since what may be left out gets passed over, first of all in front of one that must come: an optional one may
-  come back as `null` and is taken out again (`everyField`).
-- **A description opens with the request it answers**, in the words people use ("Lịch thi của lớp: thêm, đổi…"), and tools
-  that sound alike name each other: `class.request` is for the whole class, one
-  student's leave is `student.absent`, an exam date is `exam.schedule`.
+  every field, because what may be left out gets passed over; an optional one may come back as `null` and is taken out again.
+- **A description opens with the request it answers**, in the words people use, and tools that sound alike name each other:
+  `class.request` is for the whole class, one student's leave is `student.absent`, an exam date is `exam.schedule`.
 
 In that one talk, say those of these that the change touches, and look at the tool he calls and at his answer:
 
@@ -74,6 +66,7 @@ In that one talk, say those of these that the change touches, and look at the to
 | "bài … trang 58 bài 4 câu 1 đúng, câu 2 sai; cho 9,4" | `grading.correct`, never `grading.regrade` |
 | "B1.7 đã thu học phí xong rồi nhé" | `fees.collected` |
 | "cô chấm xong vở ghi của bạn … rồi" | `handmarked.done` |
+| "chị chuyển bài cho bạn … rồi nhé" | `grading.hold`, and only a 👍 |
 | "nhắn nhóm chính B1.7 là …", then "ừ gửi đi" | `control.broadcast` with his question first, then done |
 
 ## Process for a request
@@ -125,10 +118,6 @@ Agents do not run the commands that work on a real machine's data and Zalo (`sta
 After every push: `gh run list --branch main --limit 5`, and `gh run view <id> --log-failed` for a red run. A red CI
 means no release: fix it before anything else. A release appears under `gh release list` a few minutes after a green
 run on `main`.
-
-## Change notes
-
-Release notes are generated automatically from commits on `main`. Optional notes in `changes/` are no longer required by CI.
 
 ## Adding a feature
 

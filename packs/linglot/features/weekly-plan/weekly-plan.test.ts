@@ -3,6 +3,7 @@ import { passTo } from "@linglot/testkit/simulate";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { afterEach, describe, expect, it } from "vitest";
 import { ClassStore, ExamStore, SessionCalendar, TeacherTasks, WeekStore, createLinglotPack } from "../../src/index.js";
+import { ClassSheets } from "../../src/sheets/class-sheets.js";
 import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
 import { stillOpen, type FollowedDay } from "./follow.js";
 import { weeklyPlanMigrations } from "./migrations.js";
@@ -421,6 +422,18 @@ describe("weekly-plan: the new week on Sunday", () => {
     sheets.failing = undefined;
     await until(27, 9, 45);
     expect(said()).toHaveLength(1);
+  });
+
+  it("a write that failed is made once Google answers, without anybody writing anew", async () => {
+    await start();
+    const { db } = t.bot.services;
+    const writer = new ClassSheets({ port: sheets, db, clock: t.clock, classes: classes(), alert: () => {}, modeOf: () => "auto" });
+    sheets.failing = new Error("503");
+    expect(await writer.writeCells(CLASS, OWN, [{ a1: "H1", value: "x" }], { feature: "weekly-plan", mode: "auto" })).toEqual({ state: "queued" });
+    sheets.failing = undefined;
+    await until(21, 9, 15);
+    expect(tab(OWN)[0]?.[7]).toBe("x");
+    expect(writer.pending()).toEqual([]);
   });
 });
 

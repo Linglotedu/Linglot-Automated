@@ -26,14 +26,6 @@ export const ORDER = [
   new RegExp(String.raw`${START}${KID}${NAME}${IN}\s+${KEM}\s+(?<count>\d{1,2})\s+buoi${END}`),
   new RegExp(String.raw`^\s*${NAME}(?:\s+in\s+(?:class\s+)?${CLS})?\s+gets\s+(?<count>\d{1,2})\s+make-?\s?up\s+lessons?${END}`),
 ];
-export const DECLINE = [
-  new RegExp(String.raw`${START}khong\s+(?:can\s+|phai\s+)?${KEM}(?:\s+(?:cho\s+)?${KID}${NAME}${IN})?${END}`),
-  new RegExp(String.raw`${START}${KID}${NAME}${IN}\s+khong\s+(?:can\s+|phai\s+)?${KEM}${END}`),
-  new RegExp(String.raw`^\s*no\s+make-?\s?up\s+lessons?\s+for\s+${NAME}(?:\s+in\s+(?:class\s+)?${CLS})?${END}`),
-];
-/** A number by itself: an answer only while one student waits for it. */
-export const COUNT_ONLY = [new RegExp(String.raw`${START}${OK}(?<count>\d{1,2})\s+buoi(?:\s+thoi)?${END}`)];
-
 /** Said as done ("đã", "xong", "rồi"), and not as still to come. */
 const DONE_WORDS = String.raw`^(?=.*\b(?:da|xong|roi)\b)(?!.*\b(?:chua|khong|sap|se|mai|dinh|dang)\b)\s*(?:(?:vang|da\s+vang)\s*,?\s+)?`;
 const PART = String.raw`(?:\s+xong)?(?:\s+(?:het|du)(?<all>(?=\s|$)))?(?:\s+buoi\s+(?:hoc\s+)?(?<n>\d{1,3}))?(?:\s+(?<times>\d{1,2})\s+buoi)?(?:\s+(?:cho\s+)?${KID}${NAME}${IN})?(?:\s+(?:het|du)(?<rest>(?=\s|$)))?(?:\s+(?:xong|roi))*`;

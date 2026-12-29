@@ -34,8 +34,6 @@ export type WriteOutcome = {
   reasonVi?: string;
   reasonEn?: string;
   personChanged?: PersonChange[];
-  /** `fillColumn`: the row labels that were not found in the tab (nothing was written for them). */
-  missingRows?: string[];
 };
 
 export type SheetWriteRow = {
@@ -45,7 +43,7 @@ export type SheetWriteRow = {
   tab: string;
   header: string;
   feature: string;
-  kind: "block" | "column" | "cells";
+  kind: "block" | "cells";
   state: "draft" | "queued" | "done" | "skipped";
   attempts: number;
   lastError?: string;
@@ -54,10 +52,7 @@ export type SheetWriteRow = {
   updatedAt: Date;
 };
 
-/** In a `fillColumn` label, separates the name from the 1-based sheet row it belongs on ("Nguyễn An\u001f7"). */
-const ROW_MARK = "\u001f";
-
-type Payload = { kind: "block"; block: SheetBlock } | { kind: "column"; tab: string; columnHeader: string; values: Record<string, string> } | {
+type Payload = { kind: "block"; block: SheetBlock } | {
       kind: "cells"; tab: string; cells: SheetCell[];
       /** Looks given to empty areas together with the cells. */
       looks?: SheetLook[];
@@ -143,7 +138,7 @@ function findTab(titles: string[], prefix: string, own: string): string | undefi
  * The class sheets, written with the discipline of feature design §3.7: the bot writes only blocks it recognises by
  * their header, and inside them only cells it wrote itself whose value is still its own (a person's edit is kept and
  * reported; the one exception is a lesson's cell somebody just told him to change, `writeCells` with `told`); a new block goes below the last used row; nothing is deleted, reordered or inserted between rows.
- * `fillColumn` writes into an existing column only. Which tabs it may write at all is the class's `policy`. In shadow the write is stored as a draft and the sheet is not
+ * Which tabs it may write at all is the class's `policy`. In shadow the write is stored as a draft and the sheet is not
  * touched; a failed write is queued and `retry()` tries it again, with one alert per class after a day (base §6.8).
  */
 export class ClassSheets {
@@ -327,11 +322,6 @@ export class ClassSheets {
     return this.submit(classId, block.tab, block.header, { kind: "block", block }, o);
   }
 
-  /** Writes `values` (row label → value) into the column headed `columnHeader`; a missing column is skipped, never created. */
-  fillColumn(classId: string, tab: string, columnHeader: string, values: Record<string, string>, o: { feature: string; mode: Mode }): Promise<WriteOutcome> {
-    return this.submit(classId, tab, columnHeader, { kind: "column", tab, columnHeader, values }, o);
-  }
-
   /** When one of these writes of his (by `label`) last went into his own tab of the class's file. */
   writtenAt(classId: string, labels: readonly string[]): Date | undefined {
     const r = this.o.db
@@ -351,6 +341,12 @@ export class ClassSheets {
     this.retrying = true;
     try {
       for (const w of this.pending()) {
+        // An older version of the program may have left a kind of write that this one cannot make.
+        if (w.kind !== "block" && w.kind !== "cells") {
+          this.o.db.prepare("UPDATE p_linglot_sheet_writes SET state = 'skipped', last_error = ?, updated_at = ? WHERE id = ?")
+            .run("This kind of write is no longer made, so the waiting one was dropped.", this.o.clock.now().toISOString(), w.id);
+          continue;
+        }
         const row = this.o.db.prepare("SELECT payload_json FROM p_linglot_sheet_writes WHERE id = ?").get(w.id) as { payload_json: string };
         const payload = JSON.parse(row.payload_json) as Payload;
         // The mode switch is how an operator stops the bot touching sheets: it holds for writes already queued too.
@@ -413,9 +409,7 @@ export class ClassSheets {
       out =
         payload.kind === "block"
           ? await this.applyBlock(classId, sheetId, payload.block)
-          : payload.kind === "cells"
-            ? await this.applyCells(classId, sheetId, payload)
-            : await this.applyColumn(classId, sheetId, payload);
+          : await this.applyCells(classId, sheetId, payload);
     } catch (err) {
       this.store(classId, sheetId, tab, header, payload, feature, "queued", { attempted: true, error: err instanceof Error ? err.message : String(err) });
       return { state: "queued" };
@@ -534,50 +528,6 @@ export class ClassSheets {
       this.remember(classId, sheetId, title, toWrite);
     }
     return personChanged.length > 0 ? { state: "done", personChanged } : { state: "done" };
-  }
-
-  private async applyColumn(classId: string, sheetId: string, p: Extract<Payload, { kind: "column" }>): Promise<WriteOutcome> {
-    const title = await this.tabTitle(classId, sheetId, p.tab);
-    if (title === undefined) return this.noTab(classId, p.tab);
-    const rows = await this.o.port.read(sheetId, title);
-    const want = foldVi(p.columnHeader);
-    let headRow = -1;
-    let col = -1;
-    for (let r = 0; r < rows.length && headRow < 0; r++) {
-      const c = (rows[r] ?? []).findIndex((cell) => foldVi(cell) === want);
-      if (c >= 0) [headRow, col] = [r, c];
-    }
-    if (headRow < 0) {
-      return skipped(
-        `Tab "${title}" của lớp ${classId} chưa có cột "${p.columnHeader}"; bot không tự tạo cột, cần thêm cột rồi bot sẽ ghi.`,
-        `Tab "${title}" of class ${classId} has no column "${p.columnHeader}"; the bot never creates a column, so add it and the bot will write.`,
-      );
-    }
-    const toWrite: SheetCell[] = [];
-    const personChanged: PersonChange[] = [];
-    const missingRows: string[] = [];
-    for (const [raw, value] of Object.entries(p.values)) {
-      const [label, at] = raw.split(ROW_MARK) as [string, string | undefined];
-      const key = foldVi(label);
-      const named = (row: string[] | undefined): boolean => (row ?? []).slice(0, col).some((cell) => foldVi(cell) === key);
-      // The student's own row when it still holds their name; otherwise the first row with the name.
-      const want = at === undefined ? -1 : Number(at) - 1;
-      const r = want > headRow && named(rows[want]) ? want : rows.findIndex((row, i) => i > headRow && named(row));
-      if (r < 0) {
-        missingRows.push(label);
-        continue;
-      }
-      const a1 = a1Of(r + 1, col + 1);
-      const current = rows[r]?.[col] ?? "";
-      if (current === value) continue;
-      if (current === "" || this.botValue(sheetId, title, a1) === current) toWrite.push({ a1, value });
-      else personChanged.push({ cell: a1, bot: value, person: current });
-    }
-    if (toWrite.length > 0) {
-      await this.o.port.write(sheetId, title, toWrite);
-      this.remember(classId, sheetId, title, toWrite);
-    }
-    return { state: "done", ...(personChanged.length > 0 ? { personChanged } : {}), ...(missingRows.length > 0 ? { missingRows } : {}) };
   }
 
   private alertIfBehind(): void {

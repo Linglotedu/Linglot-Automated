@@ -120,6 +120,5 @@ export const ADJUSTABLE: Record<string, Adjustable> = {
   "report-reminder-minutes": amount({ vi: "Nhắc báo cáo buổi học sau giờ học", en: "The reminder for the lesson report after a lesson" }, "management", "teacher-watch", "reportNudgeAfterMin",
     (now) => [15, Number(now.reportLateAfterMin) - 1], MINUTES),
 };
-export const ADJUSTABLE_IDS = Object.keys(ADJUSTABLE) as [string, ...string[]];
 /** Not a setting: pauses one student's homework reminders through the action `student.pause`. */
 export const PAUSE_STUDENT = "pause-student-reminders";

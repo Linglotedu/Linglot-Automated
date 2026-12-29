@@ -451,7 +451,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, method: stri
   if ((path === "/api/settings/reset" || path === "/api/settings/set" || path === "/api/notes") && method === "POST") {
     const body = await readText(req);
     if (body === undefined) return reply({ status: 413, body: { error: "too large" } });
-    let o: { scope?: unknown; path?: unknown; classId?: unknown; text?: unknown; does?: unknown; id?: unknown; why?: unknown } = {};
+    let o: { scope?: unknown; path?: unknown; classId?: unknown; text?: unknown; does?: unknown; id?: unknown; why?: unknown; kind?: unknown } = {};
     try {
       o = JSON.parse(body || "{}") as typeof o;
     } catch {
@@ -459,7 +459,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, method: stri
     }
     if (path === "/api/notes") {
       if (typeof o.id !== "number" || (o.does !== "done" && o.does !== "forget")) return reply({ status: 400, body: { error: "does and id required" } });
-      const [action, args] = o.does === "done" ? ["notebook.decide", { status: "done", comment: typeof o.why === "string" ? o.why : "", tell: false }] as const : ["notebook.drop", {}] as const;
+      const [action, args] = o.does === "done" ? ["notebook.decide", { status: "done", comment: typeof o.why === "string" ? o.why : "", tell: false }] as const : o.kind === "reminder" ? ["notebook.unremind", {}] as const : ["notebook.drop", { fact: o.kind === "fact" }] as const;
       const out = await deps.bot.services.commands.run({ action, args: { ...args, id: o.id, nonce: randomUUID() }, requester: { kind: "admin-page" }, reason: `bot notes ${o.does}` });
       const ok = out.status === "done" && (out.result?.data as { ok?: boolean } | undefined)?.ok !== false;
       return reply({ status: ok ? 200 : 404, body: { ok } });

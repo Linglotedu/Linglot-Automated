@@ -5,7 +5,7 @@ import type { ClassRecord } from "../../src/domain/classes.js";
 import { resolveName } from "../../src/matching.js";
 import { roomUrlIn } from "../../src/domain/text.js";
 import type { LinglotServices } from "../../src/services.js";
-import { tellTeachers } from "../../src/teachers.js";
+import { awayOn, tellTeachers } from "../../src/teachers.js";
 import { readAttendance, readReply } from "./read.js";
 import type { LateStudentsSettings } from "./settings.js";
 
@@ -283,17 +283,22 @@ export function tick(ctx: Ctx): void {
   }
 }
 
-/** Shortly before a lesson: who asked to be away, once, in the class's teacher group. Nobody away: nothing is said. */
+/**
+ * Shortly before a lesson: who asked to be away, once, in the class's teacher group. Nobody away: nothing is said; nor where the teacher is
+ * reminded of the lesson at that time (BS-11), which names them too. That one goes first: hence the minute.
+ */
 export function tellExcused(ctx: Ctx): void {
   if (modeOf(ctx) === "off") return;
   const now = ctx.clock.now().getTime();
+  const reminded = ctx.db.prepare("SELECT 1 FROM outbox WHERE idempotency_key IN (?, ?) AND state IN ('queued', 'sending', 'sent', 'sent_unrecorded')");
   for (const s of ctx.pack.calendar.today(new Date(now))) {
     const before = ctx.settings.get<LateStudentsSettings>(s.classId).excusedBeforeMin * MIN;
     const start = s.startAt.getTime();
-    if (s.status === "cancelled" || now >= start || now < start - before || activeClass(ctx, s.classId) === undefined || modeOf(ctx, s.classId) === "off") continue;
-    const away = ctx.pack.students.list(s.classId).filter((x) => ctx.pack.attendance.away(x.id, s.date));
-    if (away.length === 0) continue;
-    const text = ctx.templates.both("late-excused", { classId: s.classId, time: hhmm(s.startAt), count: away.length, names: away.map((x) => x.name).join(", ") });
+    if (s.status === "cancelled" || now >= start || now < start - before + MIN || activeClass(ctx, s.classId) === undefined || modeOf(ctx, s.classId) === "off") continue;
+    const away = awayOn(ctx, s.classId, s.date);
+    const key = `teacher-watch:before-lesson:${s.classId}:${s.id}`;
+    if (away.length === 0 || reminded.get(key, `${key}#1`) !== undefined) continue;
+    const text = ctx.templates.both("late-excused", { classId: s.classId, time: hhmm(s.startAt), count: away.length, names: away.join(", ") });
     tellTeachers(ctx, { key: `${FEATURE_ID}:excused:${s.classId}:${s.id}`, classId: s.classId, text, tag: false, deadline: s.endAt });
   }
 }

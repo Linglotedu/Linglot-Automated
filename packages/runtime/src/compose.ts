@@ -6,7 +6,7 @@ import {
   Alerts, Archive, Asks, Broadcasts, CatchUp, CommandBus, ConnectionLog, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, MediaStore, migrate, MigrationError, ModeRegistry, Limiter, classOpen, startReach, startState,
   openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, ActionNames, IntentLog, Conversation, capabilitySheet, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
-  TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, FROM_DASHBOARD, langOf, type OutboxSettings, type QaSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
+  TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, FROM_DASHBOARD, langOf, type OutboxSettings, type QaSettings, withCoreFeatures, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type SignInState, type MachineConfig, type MaintenanceSettings, type Mode, type OutgoingMessage, type PackDef, type Platform, type SentRef
@@ -78,7 +78,6 @@ export type BotServices = {
   drafts: Drafts;
   commands: CommandBus;
   asks: Asks;
-  workflows: WorkflowEngine;
   scheduler: Scheduler;
   alerts: Alerts;
   plugins: PluginHost;
@@ -524,7 +523,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         }
       },
     });
-    const workflows = new WorkflowEngine({ db, clock, schedule: scheduler, asks, events, log: logger });
 
     const hasAiKey = async (): Promise<boolean> => {
       for (const n of AI_KEY_NAMES) {
@@ -574,7 +572,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const plugins = new PluginHost(platform);
     features = plugins.load(withCoreFeatures(o.pack, [maintenance.feature]), enabledWithCore(o.pack, o.enabled));
     heartbeat.beat();
-    for (const w of plugins.report().workflows) workflows.register(w.workflow);
     for (const f of features.failed) {
       alerts.raise({ level: "warn", key: `feature-failed:${f.id}`, titleVi: `Tính năng ${f.id} không nạp được`, detailVi: f.reasonVi, titleEn: `Feature ${f.id} did not load`, detailEn: f.reasonEn });
     }
@@ -597,7 +594,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
             : `Em CHƯA được cho bắt đầu: việc tự nhắn cho lớp, thầy cô và gia đình mới soạn nháp. Quản lý nhắn “Vinh bắt đầu đi” (hoặc “bắt đầu với lớp … trước”) là em làm thật; ngoài câu đó không cần duyệt hay báo từng nhà, từng nhóm.`,
           ...familyAnswers(settings, start.classes),
           ...(off > 0 ? [`${off} nhóm riêng em không nhắn vì quản lý bảo ngừng; “nhắn lại nhà … lớp …” là em nhắn lại.`] : []),
-          "Nhóm chính của lớp: em tự nhắc lịch học trước 30 phút và đăng bảng thống kê thứ Sáu, thứ Hai; tin khác thì người nhờ gửi duyệt một lần. Nhóm GV LINGLOT ONLINE: em chỉ đọc; ban quản lý muốn đăng gì vào đó thì gửi từ Bảng điều khiển, trang Zalo.",
+          "Nhóm chính của lớp: em tự nhắc lịch học trước giờ học và đăng bảng thống kê thứ Sáu, thứ Hai; tin khác thì người nhờ gửi duyệt một lần. Nhóm GV LINGLOT ONLINE: em chỉ đọc; ban quản lý muốn đăng gì vào đó thì gửi từ Bảng điều khiển, trang Zalo.",
           ...packState(),
         ] } : {}),
       });
@@ -620,7 +617,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const catchUp = new CatchUp({ link, clock, channel, groups: () => directory.activeGroups(), deliver: (events) => pipeline.catchUp(events), known: (e) => archive.has(e.msgId), log: logger });
     let channelStart: Promise<void> | undefined;
     const services: BotServices = {
-      db, machine, log: logger, events, settings, directory, archive, modes, outbox, dispatcher, broadcasts, drafts, commands, asks, workflows,
+      db, machine, log: logger, events, settings, directory, archive, modes, outbox, dispatcher, broadcasts, drafts, commands, asks,
       scheduler, alerts, plugins, pipeline, ai, checkClock: () => maintenance.checkClock(),
     };
     const theDb3 = db;
@@ -697,7 +694,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         broadcasts.stop();
         await dispatcher.stop();
         await asks.idle();
-        await workflows.idle();
         await alerts.flush();
       } catch (err) {
         logger.error({ err: msgOf(err) }, "error while stopping");

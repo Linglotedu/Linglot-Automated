@@ -21,7 +21,7 @@ Việc nào còn ở mức **nháp** thì Vinh chỉ soạn, không ai nhận.
 | Khi nào | Vinh làm gì | Ở đâu |
 |---|---|---|
 | Trước giờ học 30 phút | Nhắc lịch học | Nhóm chính |
-| Trước giờ học 15 phút | Báo bạn nào xin nghỉ, nếu có | Nhóm giáo viên |
+| Trước giờ học 15 phút | Nhắc giáo viên vào lớp, báo bạn nào xin nghỉ | Nhóm giáo viên |
 | Trước giờ học 5 phút | Nhắc nếu chưa có link Zoom | Nhóm giáo viên |
 | Thầy cô báo vắng, muộn | Mời bạn đó vào học ngay, kèm link | Nhóm riêng |
 | Sau giờ học 1 giờ | Nhắc nếu chưa có báo cáo buổi học | Nhóm giáo viên |
@@ -47,7 +47,8 @@ Trong **GV LINGLOT ONLINE**, Vinh đọc tin báo vắng, muộn. Vinh không t�
 Cứ nhắn như nói với người: có dấu hay không, tiếng Việt hay tiếng Anh. Nhiều tin liền nhau được đọc chung, trả lời một lần.
 
 - **Khi nào Vinh trả lời**: khi được gọi tên, gắn thẻ @Linglot, trả lời tin của Vinh, hoặc nhắn riêng. Vừa nói chuyện xong thì không cần gọi lại; trong nhóm giáo viên của lớp, tin ngay sau tin của Vinh cũng không cần gọi. Vinh không trả lời người lạ nhắn riêng.
-- **Việc trong trung tâm** (lịch học, ai dạy, danh sách lớp, điểm, ngày thi): Vinh làm ngay rồi báo lại. Cần đổi lại thì bảo một câu.
+- **Vinh thả 👍** là đã nhận, đã làm xong, không có gì cần nói thêm. Vinh viết khi được hỏi, khi việc chưa làm được hay còn thiếu gì, và khi vừa gửi gì cho gia đình (trả lời tin đó để thu hồi).
+- **Việc trong trung tâm** (lịch học, ai dạy, danh sách lớp, điểm, ngày thi): Vinh làm ngay. Cần đổi lại thì bảo một câu.
 - **Tin gửi cho người khác, hoặc hủy hẳn một việc**: Vinh đọc lại nơi nhận và nguyên văn, cô đồng ý mới gửi.
 - **Nhắc việc, dặn cách làm**: "mai 8h nhắc cô gọi phụ huynh", "tuần này đừng nhắc bạn An".
 - **Sửa cách làm của Vinh**: "lần sau em đừng…" được ghi vào trang **Sổ tay**; có người duyệt ở đó thì về sau Vinh mới theo.

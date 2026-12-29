@@ -88,10 +88,8 @@ describe("SubmissionStore", () => {
     ]);
   });
 
-  it("adds the pages of a burst to one submission and finds the student's latest", () => {
+  it("adds the pages of a burst to one submission", () => {
     const s = subs.record(sub(vnDate(2026, 12, 23, 19, 0)));
-    expect(subs.latestOf("st-minh", vnDate(2026, 12, 23, 18, 58))?.id).toBe(s.id);
-    expect(subs.latestOf("st-minh", vnDate(2026, 12, 23, 19, 1))).toBeUndefined();
     expect(subs.addMedia(s.id, ["m2", "m1", "m3"]).mediaIds).toEqual(["m1", "m2", "m3"]);
     expect(subs.get(s.id)?.mediaIds).toEqual(["m1", "m2", "m3"]);
   });

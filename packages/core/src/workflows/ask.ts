@@ -156,7 +156,6 @@ export class Asks implements AskPort {
   private readonly finalizing = new Set<string>();
   /** The message that gave each approval, until what came of it is told: what needs no words gets a 👍 there. */
   private readonly saidIn = new Map<string, MessageRef>();
-  private readonly listeners: ((askId: string, r: AskResult, context: Record<string, unknown>) => boolean | Promise<boolean>)[] = [];
 
   constructor(private readonly d: AsksDeps) {
     d.schedule.registerHandler(REMIND, (p) => this.onRemind(p as { askId: string; i: number }));
@@ -166,26 +165,15 @@ export class Asks implements AskPort {
     });
   }
 
-  /**
-   * Finishes what a restart interrupted: continuations still pending, and resolutions whose listeners were not
-   * told yet. Call at start, and again whenever a workflow definition registers.
-   */
+  /** Finishes what a restart interrupted: resolutions not yet finished, and continuations still pending. Call at start. */
   resume(): void {
     const rows = this.d.db.prepare("SELECT id FROM asks WHERE state <> 'open' AND (notified = 0 OR continuation = 'pending')").all() as { id: string }[];
-    for (const r of rows) this.track(this.finalize(r.id, false));
+    for (const r of rows) this.track(this.finalize(r.id));
   }
 
   /** Resolves when every running continuation has finished (for tests and shutdown). */
   async idle(): Promise<void> {
     while (this.inflight.size > 0) await Promise.allSettled([...this.inflight]);
-  }
-
-  /**
-   * `fn` is called after an ask resolves (any outcome). It returns false when it cannot take the news yet (for
-   * example its workflow is not registered); the ask then stays un-notified and `resume()` offers it again.
-   */
-  onResolve(fn: (askId: string, r: AskResult, context: Record<string, unknown>) => boolean | Promise<boolean>): void {
-    this.listeners.push(fn);
   }
 
   ask(q: AskQuestion): AskHandle {
@@ -420,7 +408,7 @@ export class Asks implements AskPort {
     this.d.log.info({ askId: ask.id, code: ask.code }, "ask revised");
     this.track(
       (async () => {
-        await this.finalize(ask.id, true);
+        await this.finalize(ask.id);
         const out = await this.d.commands().run({ action: on.action, args, requester: on.requester ?? { kind: "scheduler" }, reason: `${on.reason ?? "approval"}; revised from ${ask.code}` });
         if (out.status === "awaiting_confirmation") return;
         this.reply(e, { vi: "{{Me}} chưa đổi được bản nháp này, {{you}} ghi lại giúp {{me}} nguyên văn tin muốn gửi nhé.", en: "I could not change this draft; please write the whole message you want sent." }, `ask-revise-failed:${ask.id}:${e.msgId}`);
@@ -449,7 +437,7 @@ export class Asks implements AskPort {
     if (want === "approved") {
       this.d.commands().reopenPending?.(ask.id, { action: on.action, args: on.args, requester: on.requester ?? { kind: "person", zaloId: e.senderId, threadId: e.threadId } });
       decide("approved", "pending");
-      this.track(this.finalize(ask.id, false));
+      this.track(this.finalize(ask.id));
       return true;
     }
     const cancelled = this.d.commands().takeBack?.(ask.id) ?? 0;
@@ -567,7 +555,7 @@ export class Asks implements AskPort {
     this.d.log.info({ askId: ask.id, code: ask.code, outcome: r.outcome, ...(late ? { lateAnswerBy: answer.senderId } : {}) }, "ask resolved");
     if (late) this.reply(answer, lateText(ask), `ask-late:${ask.id}:${answer.msgId}`);
     else if (by?.kind === "message") this.saidIn.set(ask.id, by.ref);
-    this.track(this.finalize(ask.id, true));
+    this.track(this.finalize(ask.id));
   }
 
   /** The deadline has passed and no one is left to pass the ask on to: the deadline timer would expire it. */
@@ -576,41 +564,25 @@ export class Asks implements AskPort {
     return (JSON.parse(ask.escalate_json) as string[])[ask.escalate_idx] === undefined;
   }
 
-  /** After a resolution: the continuation, the outcome message, the workflow event and the listeners. Safe to repeat. */
-  private async finalize(askId: string, first: boolean): Promise<void> {
+  /** After a resolution: the continuation and the outcome message. Safe to repeat. */
+  private async finalize(askId: string): Promise<void> {
     if (this.finalizing.has(askId)) return;
     this.finalizing.add(askId);
     try {
-      await this.finalizeOnce(askId, first);
+      await this.finalizeOnce(askId);
     } finally {
       this.finalizing.delete(askId);
     }
   }
 
-  private async finalizeOnce(askId: string, first: boolean): Promise<void> {
+  private async finalizeOnce(askId: string): Promise<void> {
     const followup = await this.runContinuation(askId);
     const ask = this.row(askId);
     if (!ask || ask.state === "open") return;
     if (ask.continuation === null) this.d.commands().releasePending(askId);
     this.notifyOutcome(ask, followup);
-    if (first) {
-      await this.d.events.emit("workflow.finished", {
-        workflowId: askId, status: ask.state === "expired" ? "cancelled" : "done", at: this.d.clock.now(), outcome: ask.state,
-      });
-    }
-    if (ask.notified === 1) return;
-    const result = this.result(askId);
-    const context = JSON.parse(ask.context_json) as Record<string, unknown>;
-    let all = true;
-    for (const fn of this.listeners) {
-      try {
-        if (!(await fn(askId, result, context))) all = false;
-      } catch (err) {
-        this.d.log.error({ err, askId }, "ask listener failed");
-        all = false;
-      }
-    }
-    if (all) this.d.db.prepare("UPDATE asks SET notified = 1 WHERE id = ?").run(askId);
+    // Versions before this one read `notified`: a roll-back must not take the ask for unfinished.
+    if (ask.notified !== 1) this.d.db.prepare("UPDATE asks SET notified = 1 WHERE id = ?").run(askId);
   }
 
   /**

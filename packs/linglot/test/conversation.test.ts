@@ -88,7 +88,7 @@ describe("the conversation loop", () => {
     const next = t.ai.calls.filter((c) => isTurn(c.input)).at(-1)!.input;
     expect(resultsOf(next)[0]!.text).toMatch(/stats\.correct \([^;]*scores\.enter/u);
     expect(next.system).toContain("- stats.correct: ");
-    expect(next.system).not.toContain("- scores.enter: ");
+    expect(next.system).not.toContain("- homework.remindStudent: ");
 
     t.ai.reply(hears(/lam slide/), (i: AiInput) => (resultsOf(i).some((r) => r.status === "done") ? { reply: "Cái này em chưa làm được cô ạ, em ghi lại rồi." } : note("Làm slide bài giảng PowerPoint")));
     await t.say(CONTROL, BQL, "Vinh làm slide bài giảng cho cô nhé");
@@ -227,6 +227,38 @@ describe("the conversation loop", () => {
     await t.flush();
     expect(must).toEqual([false, false, true]);
     expect(textsTo(t, CONTROL).at(-1)).toContain("bắt đầu làm thật cho riêng lớp B1.9 nhé");
+  });
+
+  it("a 👍 says that it is done: with a tool that has nothing new to say, else he says it; and it is no answer to a question", async () => {
+    const t = await start();
+    const tool = (id: string, result: object = {}): void =>
+      t.bot.services.commands.register(defineAction({
+        id, feature: "control-room", args: z.object({ nonce: z.string().default(() => randomUUID()) }), permission: ["role:bql"], noConfirm: true, bookkeeping: true,
+        description: { vi: "Ghi một điều", en: "Write something down" }, idempotencyKey: (a) => a.nonce, run: () => Promise.resolve({ messageVi: "Dạ em ghi rồi, còn thiếu giờ ạ.", ...result }),
+      }));
+    tool("control.noted", { quiet: true });
+    tool("control.kept");
+    tool("control.same", { messageVi: "Dạ ô đó đã đúng rồi ạ.", data: { ok: true, nothingChanged: true } });
+    tool("control.drawn", { messageVi: "Dạ bảng đây ạ.", images: ["bang.png"] });
+    const thenLikes = (action: string, reply: string) => (i: AiInput): unknown => (resultsOf(i).length === 0 ? { tools: [{ action, args: {} }, { action: "just_like", args: {} }] } : { reply });
+    t.ai.doubts = (x) => /MESSAGE:\n[^\n]*mấy giờ[\s\S]*ANSWER:\s*👍/u.test(x);
+    t.ai.reply(hears(/chuyen roi nhe/), thenLikes("control.noted", "Dạ em ghi rồi ạ.")).reply(hears(/doi sang mai/), thenLikes("control.kept", "Mai mấy giờ ạ cô?"))
+      .reply(hears(/toi nay hoc/), (i: AiInput) => ((i.text ?? "").includes("Thả 👍 là nói") ? { reply: "Tối nay 20h cô ạ." } : { tools: [{ action: "just_like", args: {} }] })).reply(hears(/cam on/), { tools: [{ action: "just_like", args: {} }] });
+    const say = async (text: string): Promise<unknown> => {
+      await t.say(CONTROL, BQL, text);
+      await t.flush();
+      return [textsTo(t, CONTROL).at(-1), t.channel.reactions.length];
+    };
+    expect(await say("Vinh ơi cô chuyển rồi nhé")).toEqual([undefined, 1]);
+    expect(await say("Vinh ơi đổi sang mai nhé")).toEqual(["Mai mấy giờ ạ cô?", 1]);
+    expect(await say("Vinh ơi tối nay học mấy giờ")).toEqual(["Tối nay 20h cô ạ.", 1]);
+    expect(await say("cảm ơn Vinh nhé")).toEqual(["Tối nay 20h cô ạ.", 2]);
+    // A tool that changed nothing, or drew something: its words go out when he has none.
+    const onlyLikes = (action: string) => (i: AiInput): unknown => ({ tools: [{ action: resultsOf(i).length === 0 ? action : "just_like", args: {} }] });
+    t.ai.reply(hears(/sua o do/), onlyLikes("control.same")).reply(hears(/ve bang/), onlyLikes("control.drawn"));
+    expect(await say("Vinh ơi sửa ô đó nhé")).toEqual(["Dạ ô đó đã đúng rồi ạ.", 2]);
+    expect(await say("Vinh ơi vẽ bảng nhé")).toEqual(["Dạ bảng đây ạ.", 2]);
+    expect(t.channel.sent.at(-1)?.images).toEqual(["bang.png"]);
   });
 
   it("does what he says he did: an answer that claims something nobody did goes back to him, once", async () => {

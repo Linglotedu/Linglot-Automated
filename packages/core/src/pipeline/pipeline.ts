@@ -6,7 +6,7 @@ import type { CommandBus } from "../commands/bus.js";
 import type { IntentInfo } from "../commands/intent.js";
 import type { ActionInfo, ActionSummary, Mode } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank } from "../commands/access.js";
-import { familySheet, NO_ANSWER_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
+import { familySheet, OUTSIDER_SHEET } from "../conversation/capabilities.js";
 import { Addressees, tagsHim, toAll } from "../conversation/addressee.js";
 import { attachmentNote, HISTORY_LINES, photosOf, ThreadMemory, type Line } from "../conversation/memory.js";
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
@@ -578,11 +578,15 @@ export class Pipeline {
     if (isFamilyPlace(o.cls) && this.humanActive(o.e.threadId)) return;
     o.startTyping();
     const said: Bi[] = [];
+    let quiet = !isFamilyPlace(o.cls);
     for (const x of [args, ...(also ?? [])]) {
       const outcome = await this.d.commands.run({ action, args: x, requester: o.requester, reason, agreed: true });
       if (outcome.messageVi) said.push({ vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi });
+      quiet &&= outcome.status === "done" && outcome.result?.quiet === true;
     }
     if (said.length === 0) return;
+    // Done as they had agreed: a 👍 on their yes says it, and a yes that was itself a 👍 needs nothing.
+    if (quiet) return o.e.kind === "message" ? this.like(o, [action]) : undefined;
     const told = inOne(said);
     const text = this.oneLanguage({ vi: told.map((s) => s.vi).join("\n"), en: told.map((s) => s.en).join("\n") }, o);
     if (isFamilyPlace(o.cls)) this.familyReply(o, o.allowed.find((x) => x.id === action)?.feature, text);
@@ -827,6 +831,7 @@ export class Pipeline {
     const manages = !family && cls === "teachers" && (rank === "admin" || rank === "bql") && !roles.some((r) => (r.role === "gv" || r.role === "ta") && r.classId === o.group?.classId);
     const there = family || o.stranger !== undefined || !AMONG_COLLEAGUES.includes(cls) ? undefined : this.justSaidElsewhere(e, history);
     const title = persona.titles[e.senderId];
+    const onlyReminds = family && this.onlyReminds(o);
     const classes = [...new Set(roles.map((r) => r.classId).filter((c): c is string => c !== undefined))];
     const situation = [
       // In a family's group the role is the account's, and the child often writes from the parent's phone.
@@ -840,16 +845,15 @@ export class Pipeline {
       ...(manages ? ["Người này là quản lý: ở nhóm giáo viên thì làm việc họ bảo, đừng hỏi lại họ ở đây"] : []),
       ...(there !== undefined ? [`Mấy phút trước người này viết ở nơi khác: ${there}. Tin mới thường là nói tiếp việc đó; đừng kể lại chuyện nơi ấy ở đây`] : []),
       // Students write from a parent's account all the time: who is writing shows in the words, not in the account's role.
-      ...(isFamilyPlace(cls) && family ? [`Ở nhóm này em là ${persona.studentSelf} ${persona.name}: luôn tự xưng "${persona.studentSelf}", không bao giờ tự xưng "em", dù ai nhắn và dù họ gọi em là gì. Ai viết thì xem lời họ: tự xưng "em" hay "con", gọi "thầy", "cô", nói về bài của chính mình là học viên (hay dùng máy phụ huynh): gọi "${persona.studentAddress}", không gọi "con", "chị", "anh". Rõ là phụ huynh (nói "cháu", "con nhà tôi", "bé") mới gọi "anh/chị". Chưa rõ thì coi là học viên. Cả câu chỉ một cách gọi`] : []),
+      ...(isFamilyPlace(cls) && family && !onlyReminds ? [`Ở nhóm này em là ${persona.studentSelf} ${persona.name}: luôn tự xưng "${persona.studentSelf}", không bao giờ tự xưng "em", dù ai nhắn và dù họ gọi em là gì. Ai viết thì xem lời họ: tự xưng "em" hay "con", gọi "thầy", "cô", nói về bài của chính mình là học viên (hay dùng máy phụ huynh): gọi "${persona.studentAddress}", không gọi "con", "chị", "anh". Rõ là phụ huynh (nói "cháu", "con nhà tôi", "bé") mới gọi "anh/chị". Chưa rõ thì coi là học viên. Cả câu chỉ một cách gọi`] : []),
       ...(privately ? ["Nhóm này có phụ huynh đọc: câu trả lời của em sẽ gửi riêng cho người hỏi, không hiện trong nhóm"] : []),
       ...(waiting.length > 0 ? [`Em đã viết cho nhóm này mà CHƯA GỬI. Tin mới không cần gì thêm thì đừng viết nữa (im lặng hay just_like), câu cũ tự gửi. Cần viết thì viết MỘT câu gộp đủ ý cả hai: câu mới thay câu cũ. Câu cũ: ${waiting.map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}`] : []),
       ...(!family && carried.some((t) => t !== "") ? [`Người này nhắn liền mấy tin, em CHƯA làm và chưa trả lời tin trước: ${carried.filter((t) => t !== "").map((t) => `«${t.replace(/\s*\n\s*/gu, " / ")}»`).join(" ")}. Đọc chung với tin mới, làm đủ mọi việc trong đó, trả lời MỘT câu`] : []),
       ...(byHand.length > 0 ? [`Trong một ngày qua, ban quản lý tự viết và gửi các tin này bằng tài khoản của em, từ Bảng điều khiển (không phải em gửi nhầm; ai hỏi thì nói vậy): ${byHand.join("; ")}`] : []),
       ...(posts.length > 0 ? [`Em vừa đăng lên nhóm chính của lớp: ${posts.join("; ")}`] : []),
       ...(mode === "followup" && o.overheard !== true && o.rest === undefined && !goesOn ? ["Người này vừa nói chuyện với em, nên thường là họ nói tiếp với em"] : []),
-      `Trả lời bằng: ${o.lang === "en" ? "tiếng Anh" : "tiếng Việt"}`,
+      ...(onlyReminds ? [] : [`Trả lời bằng: ${o.lang === "en" ? "tiếng Anh" : "tiếng Việt"}`]),
     ];
-    const onlyReminds = family && this.onlyReminds(o);
     // He must answer who calls him, and whoever said more than yes to a question of his.
     const mustAnswer = o.rest !== undefined || (o.taken === undefined && o.overheard !== true && mode === "direct" && !onlyReminds);
     // A request about the thread itself runs as asked there; anything else a colleague asks in front of families runs as if asked by
@@ -882,7 +886,7 @@ export class Pipeline {
       photos, ...(before.length > 0 ? { lookAgain: () => this.openFiles(before, family).then((f) => ({ images: f.images, files: f.fileNotes })) } : {}),
       text: (e.text ?? "").normalize("NFC"), msgId: e.msgId, ...(attached !== "" ? { attached } : {}), images, ...(photos.length > opened ? { lostPhotos: photos.length - opened } : {}), ...(fileNotes.length > 0 ? { files: fileNotes } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
-      nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, ...(atHand.length > 0 ? { atHand } : {}), open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : onlyReminds ? NO_ANSWER_SHEET : family ? familySheet(persona.studentSelf) : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
+      nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, ...(atHand.length > 0 ? { atHand } : {}), open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : onlyReminds ? "" : family ? familySheet(persona.studentSelf) : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family && !onlyReminds && o.stranger === undefined ? { familyRules: this.d.notebook?.familyRulesFor?.(o.group?.classId) ?? [], standingNotes: this.d.notebook?.familyNotesFor?.({ threadId: e.threadId, personId: e.senderId }) ?? [] } : {}),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(family || o.stranger !== undefined ? {} : { noteDown: () => this.d.notebook?.noteDown?.({ text: e.text ?? "", personId: e.senderId, threadId: e.threadId, ...(about !== undefined ? { classId: about } : {}) }) }),
@@ -1204,6 +1208,8 @@ export class Pipeline {
       { threadId: e.threadId, threadKind: e.threadKind },
       { priority: 1, idempotencyKey: `like:${e.msgId}`, feature: (family ? this.featureOf(o, tools) : undefined) ?? "core-pipeline", correlationId: `msg:${e.msgId}`, purpose: "reaction", reaction: { ref: e.ref, emoji: "👍" } },
     );
+    // It is his answer: what they write next goes on from it, and what they had asked for is not done once more.
+    if (!family) this.said(e.threadId, e.senderId, "👍", false);
   }
 
   /**

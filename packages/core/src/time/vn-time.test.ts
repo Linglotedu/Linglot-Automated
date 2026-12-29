@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inQuietHours, isoWeekVn, nextVnTime, vnDate, vnParts } from "./vn-time.js";
+import { inQuietHours, isoWeekVn, vnDate, vnParts } from "./vn-time.js";
 
 describe("test environment", () => {
   it("runs in the requested machine time zone", () => {
@@ -54,24 +54,5 @@ describe("inQuietHours", () => {
   });
   it("rejects a malformed time", () => {
     expect(() => inQuietHours(new Date(0), "25:00")).toThrow();
-  });
-});
-
-describe("nextVnTime", () => {
-  it("finds the next Sunday 10:00 from Friday", () => {
-    expect(nextVnTime(vnDate(2026, 12, 18, 10, 0), 7, "10:00")).toEqual(vnDate(2026, 12, 20, 10, 0));
-  });
-  it("is strictly after `from`: the same moment gives next week", () => {
-    expect(nextVnTime(vnDate(2026, 12, 18, 10, 0), 5, "10:00")).toEqual(vnDate(2026, 12, 25, 10, 0));
-  });
-  it("uses today when the time is still ahead", () => {
-    expect(nextVnTime(vnDate(2026, 12, 18, 9, 0), 5, "10:00")).toEqual(vnDate(2026, 12, 18, 10, 0));
-  });
-  it("crosses month and year ends", () => {
-    expect(nextVnTime(vnDate(2026, 12, 30, 12, 0), 1, "08:15")).toEqual(vnDate(2027, 1, 4, 8, 15));
-  });
-  it("uses the Vietnam weekday, not the machine's", () => {
-    // 17:30 UTC Sunday is already Monday 00:30 in Vietnam.
-    expect(nextVnTime(new Date("2026-12-20T17:30:00Z"), 1, "07:00")).toEqual(vnDate(2026, 12, 21, 7, 0));
   });
 });

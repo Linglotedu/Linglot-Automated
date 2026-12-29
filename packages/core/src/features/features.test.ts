@@ -445,18 +445,16 @@ describe("PluginHost", () => {
     expect(platform.settings.effective<{ limit: number }>("from-assets").limit).toBe(7);
   });
 
-  it("registers intents and collects jobs and workflows", () => {
+  it("registers intents and collects jobs", () => {
     const job = { id: "tick", schedule: () => ({ cron: "0 8 * * *" }), catchUpMinutes: 60, run: async () => {} };
-    const wf = { id: "wf", initial: "a", states: { a: {} }, final: ["a"] };
     const f = feat("rich", {
-      jobs: [job], workflows: [wf],
+      jobs: [job],
       actions: [defineAction({ id: "rich/hi", feature: "rich", args: z.object({}), permission: ["scheduler"], idempotencyKey: () => "k", run: () => Promise.resolve({}) })],
       intents: [{ action: "rich/hi", feature: "rich", label: { vi: "Chào", en: "Hello" } }],
     });
     const host = new PluginHost(platform);
     host.load(pack([f]), ["rich"]);
     expect(host.report().jobs).toEqual([{ feature: "rich", job }]);
-    expect(host.report().workflows).toEqual([{ feature: "rich", workflow: wf }]);
     expect(platform.intents.info("rich/hi")?.label.vi).toBe("Chào");
   });
 

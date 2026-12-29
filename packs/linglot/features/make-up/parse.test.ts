@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BACK, COUNT_ONLY, DECLINE, DONE, match, ORDER } from "./parse.js";
+import { BACK, DONE, match, ORDER } from "./parse.js";
 
 describe("words about make-up lessons", () => {
   it.each([
@@ -9,13 +9,6 @@ describe("words about make-up lessons", () => {
     ["bạn Minh Khôi lớp B1.9 kèm bù 1 buổi", { count: 1, name: "Minh Khôi", classId: "B1.9" }],
     ["kèm bù cho Khôi 1 buổi", { count: 1, name: "Khôi" }],
   ])("order: %s", (t, want) => expect(match(ORDER, t)).toEqual(want));
-
-  it("a refusal, and a number by itself", () => {
-    expect(match(DECLINE, "Khôi không kèm")).toEqual({ name: "Khôi" });
-    expect(match(DECLINE, "không cần kèm Khôi đâu")).toEqual({ name: "Khôi" });
-    expect(match(COUNT_ONLY, "1 buổi em nhé")).toEqual({ count: 1 });
-    expect(match(COUNT_ONLY, "còn 1 buổi nữa là thi")).toBeUndefined();
-  });
 
   it.each([
     ["đã kèm buổi 12", { n: 12 }],

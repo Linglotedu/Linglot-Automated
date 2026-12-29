@@ -766,9 +766,9 @@ describe("command line", () => {
     const api = new FakeAdminClient();
     api.noteAnswer = (id) => (id === 99 ? { state: "missing" } : { state: "ok" });
     expect(await runCli(["notes", "done", "25", "99", "26", "--why", "có từ bản hôm nay"], env({ adminClient: () => api }))).toBe(1);
-    expect(await runCli(["notes", "forget", "M51"], env({ adminClient: () => api }))).toBe(0);
-    expect(api.notes.map((x) => [x.does, x.id, x.why])).toEqual([["done", 25, "có từ bản hôm nay"], ["done", 99, "có từ bản hôm nay"], ["done", 26, "có từ bản hôm nay"], ["forget", 51, ""]]);
-    expect(out.slice(-3)).toEqual(["Đã đóng mục 25.", "Đã đóng mục 26.", "Đã bỏ điều đang nhớ số 51."]);
+    expect(await runCli(["notes", "forget", "51", "F4", "R2"], env({ adminClient: () => api }))).toBe(0);
+    expect(api.notes.map((x) => [x.does, x.id, x.kind ?? x.why])).toEqual([["done", 25, "có từ bản hôm nay"], ["done", 99, "có từ bản hôm nay"], ["done", 26, "có từ bản hôm nay"], ["forget", 51, ""], ["forget", 4, "fact"], ["forget", 2, "reminder"]]);
+    expect(out.slice(-5)).toEqual(["Đã đóng mục 25.", "Đã đóng mục 26.", "Đã bỏ điều đang nhớ số 51.", "Đã bỏ điều đang nhớ số F4.", "Đã bỏ điều đang nhớ số R2."]);
     expect(err.at(-1)).toBe("Không có số 99.");
   });
 

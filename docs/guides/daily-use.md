@@ -21,7 +21,7 @@ While something is at **drafts**, Vinh only writes it; nobody receives it.
 | When | What Vinh does | Where |
 |---|---|---|
 | 30 minutes before a lesson | Lesson reminder | Main group |
-| 15 minutes before a lesson | Says who asked to be away, if anyone | Teacher group |
+| 15 minutes before a lesson | Reminds the teacher and says who asked to be away | Teacher group |
 | 5 minutes before a lesson | Reminds if there is no Zoom link yet | Teacher group |
 | A teacher reports someone absent or late | Invites that student to join now, with the link | Private group |
 | 1 hour after a lesson | Reminds if there is no lesson report yet | Teacher group |
@@ -47,7 +47,8 @@ In **GV LINGLOT ONLINE** Vinh reads who is absent or late. He posts nothing ther
 Write as you would to a person: with or without accents, in Vietnamese or English. Several messages in a row are answered once.
 
 - **When Vinh answers**: when called by name, tagged @Linglot, replied to, or messaged directly. Right after a talk you need not call him again, and in a class's teacher group neither does the message right after one of his. He does not answer direct messages from strangers.
-- **Work inside the centre** (timetable, who teaches, class lists, marks, exam dates): Vinh does it at once and tells you. One sentence changes it back.
+- **A 👍 from Vinh** means received and done, with nothing more to say. He writes when he is asked, when something could not be done or is still missing, and when something went to a family (reply to that line to take it back).
+- **Work inside the centre** (timetable, who teaches, class lists, marks, exam dates): Vinh does it at once. One sentence changes it back.
 - **A message to someone else, or dropping something for good**: Vinh reads back the target and the exact words, and sends only when you agree.
 - **Reminders and instructions**: "remind me at 8 tomorrow to call the parents", "don't chase An this week".
 - **Changing how Vinh works**: "next time, don't…" is written on the **Notebook** page; he follows it from then on only once somebody approves it there.

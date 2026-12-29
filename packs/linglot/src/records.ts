@@ -1,4 +1,5 @@
-import { classOpen, isoWeekVn, vnParts, type FeatureCtx } from "@linglot/core";
+import { classOpen, foldVi, isoWeekVn, vnParts, type FeatureCtx } from "@linglot/core";
+import { givenName } from "./common.js";
 import { addDays, vnDay, weekdayOf } from "./domain/calendar.js";
 import type { AssignmentKind } from "./domain/events.js";
 import type { Grading } from "./domain/gradings.js";
@@ -102,7 +103,7 @@ export function classFactsForAll(ctx: Ctx, classId: string, o: { drafts?: boolea
     classId,
     ...nearDays(ctx, classId),
     lessons: next.length > 0 ? next : usual.length > 0 ? `chưa có ngày cụ thể cho hai tuần tới; thường học ${usual.join(", ")}` : "chưa có buổi nào trong máy: chưa biết hôm nào học",
-    usualLessons: usual,
+    usualLessons: next.length > 0 ? usual : [],
     breaks: ctx.pack.classes.breaksOf(classId).filter((b) => b.to >= today).map((b) => `${day(b.from)} đến ${day(b.to)}: ${b.reason}`),
     lessonsInCourse: c.cycleLength,
     classBeganOn: c.startDate,
@@ -112,7 +113,9 @@ export function classFactsForAll(ctx: Ctx, classId: string, o: { drafts?: boolea
       const posted = r?.planPostedAt !== undefined || r?.postedByPerson !== undefined;
       const plan = posted || o.drafts === true ? (r?.planText ?? "") : "";
       if (homework.length === 0 && plan === "") return [];
-      return [known({ which: w === week ? "tuần này" : w > week ? "tuần sau" : "tuần trước", dates: span(w), plan: cut(plan, PLAN_CHARS), planPostedInMainGroup: posted, homework })];
+      // For the staff the work of these two weeks stands in `whoHandedIn`, with its deadlines.
+      const told = o.drafts === true && w <= week;
+      return [known({ which: w === week ? "tuần này" : w > week ? "tuần sau" : "tuần trước", dates: span(w), plan: cut(plan, PLAN_CHARS), planPostedInMainGroup: posted, homework: told ? [] : homework })];
     }),
   });
 }
@@ -280,6 +283,11 @@ function cameIn(ctx: Ctx, classId: string): Record<string, unknown> {
 export const notStarted = (ctx: Ctx, classId: string): string | undefined =>
   classOpen(ctx.pack.settings, classId) ? undefined : `em CHƯA bắt đầu ở lớp này: em chỉ đọc và soạn nháp, chưa gửi gì vào nhóm nào của lớp. Ban quản lý nói “Vinh bắt đầu với lớp ${classId}” thì em bắt đầu`;
 
+/** Where a week's table stands, in words. */
+const STATS_STATE = {
+  posted: "em đã đăng lên nhóm chính", "by-person": "thầy cô đã đăng lên nhóm chính", waiting: "em đã cho thầy cô xem, chưa đăng", draft: "mới là bản nháp", skipped: "không đăng", none: undefined,
+} as const;
+
 /** Everything about a class, for its staff and the management. */
 export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> {
   const now = ctx.clock.now();
@@ -319,23 +327,26 @@ export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> 
       notStarted: notStarted(ctx, classId),
       mainTeacher: name(c.gvId) ?? "chưa biết",
       assistant: name(c.ta),
-      startDate: c.startDate,
       googleSheet: (c.sheetId ?? "") === "" ? "chưa có link file của lớp" : `https://docs.google.com/spreadsheets/d/${c.sheetId}`,
       zoomRoom: c.zoomLink,
       mainGroup: of("main"),
       teacherGroup: of("teachers"),
-      // What he marked himself: without it he guesses whether a piece was sent, and to whom.
-      workIMarkedThisWeek: roster.flatMap((s) => markedOf(ctx, classId, s.id).filter((g) => now.getTime() - g.createdAt.getTime() < 7 * DAY).map((g) => `${s.name}, ${markedLine(ctx, g, false)}`)),
+      // A group's name is told where it does not say whose it is.
       students: roster.map((s) => {
-        const g = ctx.directory.groupsOfSubject(s.id).filter((x) => x.kind === "private" || x.kind === "one_to_one");
-        return `${s.name}: ${g.length > 0 ? `nhóm riêng "${g.map((x) => x.name).join('", "')}"` : "em chưa ở nhóm riêng"}`;
+        const own = ctx.directory.groupsOfSubject(s.id).filter((x) => x.kind === "private" || x.kind === "one_to_one").map((x) => x.name);
+        const odd = own.filter((g) => !foldVi(g).includes(foldVi(givenName(s.name))));
+        return own.length === 0 ? `${s.name} (em chưa ở nhóm riêng)` : odd.length > 0 ? `${s.name} (nhóm riêng "${odd.join('", "')}")` : s.name;
       }),
       cameIn: cameIn(ctx, classId),
       whoHandedIn: homework,
-      homeworkReminders: remindedToday(ctx, classId),
-      wroteToFamiliesToday: wroteToday(ctx, classId),
-      statsOfLastWeek: ctx.pack.statsState(classId, weekBefore(week)),
-      statsOfThisWeekInFile: statsInFile(ctx, classId, week),
+      // What he did himself: without it he guesses whether a piece was sent, and to whom, and his answers are checked against it.
+      iDid: known({
+        workIMarkedThisWeek: roster.flatMap((s) => markedOf(ctx, classId, s.id).filter((g) => now.getTime() - g.createdAt.getTime() < 7 * DAY).map((g) => `${s.name}, ${markedLine(ctx, g, false)}`)),
+        homeworkReminders: remindedToday(ctx, classId),
+        wroteToFamiliesToday: wroteToday(ctx, classId),
+        statsOfLastWeek: STATS_STATE[ctx.pack.statsState(classId, weekBefore(week)) ?? "none"],
+        statsOfThisWeekInFile: statsInFile(ctx, classId, week),
+      }),
       familyMessagesWaiting: waiting && waiting.waiting + waiting.openCases > 0 ? waiting.waiting + waiting.openCases : undefined,
     }),
   };

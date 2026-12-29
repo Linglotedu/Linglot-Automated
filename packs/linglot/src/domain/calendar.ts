@@ -487,11 +487,6 @@ export class SessionCalendar {
     return this.db.prepare("UPDATE p_linglot_sessions SET recording_url = ? WHERE id = ? AND recording_url IS NULL").run(url, id).changes > 0;
   }
 
-  /** The session took place (its report arrived). Only a planned session changes. */
-  markHeld(id: string): void {
-    this.db.prepare("UPDATE p_linglot_sessions SET status = 'held' WHERE id = ? AND status = 'planned'").run(id);
-  }
-
   /**
    * Stores the lesson report of a session (`p_linglot_session_reports`), its time and recording link on the session, and
    * marks a planned session held. Once per session: false when the session is unknown or already has a report.

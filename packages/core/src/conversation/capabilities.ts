@@ -13,19 +13,20 @@ type CapabilityInput = {
 /** What this version cannot do at all. Keep it in step with the code: no tool forwards a file, and only two tables can be had as a Word file. */
 const CANNOT = [
   "chuyển tệp hay ảnh người ta gửi trong chat sang nhóm khác, tự tạo tệp PDF, Excel (tệp Word chỉ có bảng thống kê bài tập và bảng kiểm tra nhóm chính)",
-  "gọi điện, nghe tin thoại, xem video, mở tệp Word, Excel, PowerPoint người ta gửi (ảnh và PDF thì xem được)",
-  "tra cứu trên mạng, vào K12 hay web LINGLOT, làm việc gì ngoài những công cụ được liệt kê",
+  "gọi điện, nghe tin thoại, xem video (ảnh, PDF, Word, Excel, PowerPoint người ta gửi thì xem được)",
+  "tra cứu trên mạng, vào K12 hay web LINGLOT, làm việc mà mở hết các phần cũng không có công cụ nào",
 ];
 
 export function capabilitySheet(i: CapabilityInput): string {
-  // Titles only: every message carries the whole list, and what a feature does stands in its tools and the guide (control.help).
+  // Only what does not run is named: every message carries this, and what a feature does stands in its tools and the guide (control.help).
   const of = (...modes: Mode[]): string[] => {
     const titles = i.features.filter((f) => modes.includes(f.mode)).map((f) => f.title);
     return titles.length > 0 ? [titles.join("; ")] : [];
   };
+  const running = i.features.some((f) => f.mode === "auto" || f.mode === "confirm");
   const block = (title: string, lines: string[]): string[] => (lines.length > 0 ? [title, ...lines] : []);
   return [
-    ...block("ĐANG CHẠY THẬT:", of("auto", "confirm")),
+    ...(running ? ["ĐANG CHẠY THẬT: mọi việc tự động không kể ở dưới."] : []),
     ...block("MỚI CHỈ SOẠN NHÁP (chưa gửi cho ai, chờ quản lý nhắn “Vinh bắt đầu đi”):", of("shadow")),
     ...block("ĐANG TẮT:", of("off")),
     ...block("KHÔNG LÀM ĐƯỢC:", CANNOT.map((x) => `- ${x}`)),
@@ -45,9 +46,6 @@ export const familySheet = (me: string): string => [
   `Việc của giáo viên (gửi link Zoom, chấm bài, trả lời riêng) thì nói giáo viên của lớp sẽ làm; ${me} chỉ hứa điều ${me} vừa làm bằng công cụ. Điều chưa trả lời được, như bài viết về gì mà hồ sơ không ghi, thì đừng đoán: gọi công cụ chuyển lời ngay trong lượt này, rồi mới nói là đã chuyển.`,
   "Không nhắc gì tới chuyện nội bộ của trung tâm, tính năng hay chế độ chạy.",
 ].join("\n");
-
-/** The same where he answers no family: what he does with their message is all there is to know. */
-export const NO_ANSWER_SHEET = "Bằng công cụ bên dưới, ghi lại điều gia đình báo (nghỉ học, đã nộp bài, xin nộp muộn, bài chấm sai) và chuyển câu hỏi của họ cho thầy cô, rồi thả like. Trả lời họ là việc của thầy cô và trung tâm.";
 
 /** For someone nobody knows (no role, writing by direct message or in a group nobody confirmed). */
 export const OUTSIDER_SHEET = [

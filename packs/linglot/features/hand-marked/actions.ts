@@ -197,7 +197,7 @@ export const doneAction = staffTool(defineAction({
     markDone(ctx, c.classId, w, t.studentId, byOf(actx));
     // Their word counts; what he sees is said beside it, so a misunderstanding shows.
     const unseen = ctx.pack.submissions.workbookIn(c.classId, w, t.studentId, ctx.clock.now()) ? { vi: "", en: "" } : { vi: `, dù {{me}} chưa thấy bạn ấy nộp Workbook tuần này`, en: ", though I have not seen this week's Workbook handed in" };
-    return Promise.resolve({ ...biMessage({ vi: `Dạ {{me}} ghi là ${name} lớp ${c.classId} đã được chấm tay xong ạ${unseen.vi}.`, en: `Noted: ${name}'s work in ${c.classId} is marked by hand${unseen.en}.` }), data: { classId: c.classId, student: name } });
+    return Promise.resolve({ ...biMessage({ vi: `Dạ {{me}} ghi là ${name} lớp ${c.classId} đã được chấm tay xong ạ${unseen.vi}.`, en: `Noted: ${name}'s work in ${c.classId} is marked by hand${unseen.en}.` }), data: { classId: c.classId, student: name }, ...(unseen.vi === "" ? { quiet: true as const } : {}) });
   },
 }));
 

@@ -8,7 +8,7 @@ Quy định: BS-1 §6, §12.
 
 - Tin báo được tính từ 15 phút trước giờ học đến hết giờ; tin cũ hơn 20 phút bị bỏ qua.
 - Em được nhắn một lần mỗi buổi. 10 phút không trả lời hay vào lớp thì báo nhóm giáo viên một lần.
-- 15 phút trước giờ học: báo nhóm giáo viên những bạn đã xin nghỉ.
+- 15 phút trước giờ học: báo nhóm giáo viên những bạn đã xin nghỉ. Buổi nào [teacher-watch](teacher-watch.md) nhắc giáo viên thì tên các bạn nằm trong lời nhắc đó.
 
 ## Lưu ý
 

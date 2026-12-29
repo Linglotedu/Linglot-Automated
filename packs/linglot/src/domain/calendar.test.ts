@@ -179,16 +179,13 @@ describe("SessionCalendar", () => {
     expect(cal.generate("B9.9", "2026-12-21", 14)).toEqual({ added: 0, superseded: 0 });
   });
 
-  it("lists today's sessions of every class, and marks a session held", () => {
+  it("lists today's sessions of every class", () => {
     classes.upsert("B1.7", { startDate: "2026-12-21" }, "bql-1");
     classes.setSlots("B1.7", [{ weekday: 1, start: "18:00", durationMin: 90 }], "2026-12-21", "bql-1");
     cal.generate("B2.2", "2026-12-21", 14);
     cal.generate("B1.7", "2026-12-21", 14);
     expect(cal.today(vnDate(2026, 12, 21, 6, 0)).map((s) => s.id)).toEqual(["B1.7-2026-12-21-1800", "B2.2-2026-12-21-2000"]);
     expect(cal.today(vnDate(2026, 12, 22, 6, 0))).toEqual([]);
-    cal.markHeld("B2.2-2026-12-21-2000");
-    expect(cal.get("B2.2-2026-12-21-2000")?.status).toBe("held");
-    expect(cal.today(vnDate(2026, 12, 21, 23, 0)).map((s) => s.id)).toContain("B2.2-2026-12-21-2000");
   });
 
   it("keeps the time a Zoom link was first seen", () => {

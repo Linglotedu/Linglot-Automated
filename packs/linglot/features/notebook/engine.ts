@@ -769,8 +769,8 @@ export class Notebook {
         if (m.kind === "person") return m.studentId !== undefined && m.studentId === child && (m.personId === undefined || (m.personId === q.personId && m.sourceThread === q.threadId)) ? 4 : 0;
         return m.kind !== "rule" || m.personId !== undefined ? 0 : m.classId === undefined ? 1 : m.classId === classId ? 2 : 0;
       }
-      // How a colleague is called stands in the situation already.
-      if (m.value?.facet === "address") return 0;
+      // How a colleague is called stands in the situation already, and what is a setting is done by the code: neither is worth a line in every talk.
+      if (m.value?.facet === "address" || m.value?.setting !== undefined) return 0;
       if (m.personId !== undefined) return m.personId === q.personId ? 4 : 0;
       if (m.classId === undefined) return 1;
       // How another class works may be told to any colleague; what is noted about its people only to the management.

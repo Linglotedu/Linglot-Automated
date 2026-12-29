@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  applyOutboxLimits, Archive, Asks, CommandBus, coreMigrations, defineAction, defineWorkflow, Directory, Dispatcher, EventBus, Limiter, migrate,
-  ModeRegistry, openDatabase, Outbox, registerOutboxSettings, Scheduler, SettingsRegistry, SMALL_OUTBOX_LIMITS, vnDate, WorkflowEngine,
+  applyOutboxLimits, Archive, Asks, CommandBus, coreMigrations, defineAction, Directory, Dispatcher, EventBus, Limiter, migrate,
+  ModeRegistry, openDatabase, Outbox, registerOutboxSettings, Scheduler, SettingsRegistry, SMALL_OUTBOX_LIMITS, vnDate,
   type CoreEvents, type Db, type IncomingEvent,
 } from "@linglot/core";
 import { FakeChannel } from "./fake-channel.js";
@@ -21,12 +21,10 @@ let clock: FakeClock;
 let channel: FakeChannel;
 let directory: Directory;
 let events: EventBus<CoreEvents>;
-let finished: { id: string; outcome: string | undefined }[];
 let dispatcher: Dispatcher;
 let scheduler: Scheduler;
 let asks: Asks;
 let bus: CommandBus;
-let engine: WorkflowEngine;
 let consumed: boolean[];
 let ran: { text: string }[];
 let alerts: { level: string; key: string }[];
@@ -41,10 +39,8 @@ function build(without: string[] = []): void {
   directory = new Directory(db, clock);
   const archive = new Archive(db, clock);
   events = new EventBus<CoreEvents>();
-  finished = [];
   alerts = [];
   events.on("alert.raised", (a) => void alerts.push({ level: a.level, key: a.key }));
-  events.on("workflow.finished", (e) => void finished.push({ id: e.workflowId, outcome: e.outcome }));
   outbox = new Outbox(db, { clock, settings });
   const limiter = new Limiter(db, { settings, lastIncomingAt: (t) => archive.lastIncomingAt(t) });
   dispatcher = new Dispatcher({
@@ -102,7 +98,6 @@ function build(without: string[] = []): void {
       run: () => Promise.reject(new Error("boom")),
     }),
   );
-  engine = new WorkflowEngine({ db, clock, schedule: scheduler, asks, events, log: noop });
   consumed = [];
   void channel.start((e: IncomingEvent) => void consumed.push(asks.tryConsume(e)));
   scheduler.start();
@@ -113,7 +108,6 @@ async function shutdown(): Promise<void> {
   await dispatcher.stop();
   await scheduler.stop();
   await asks.idle();
-  await engine.idle();
 }
 
 /** Lets the dispatcher send what is queued (jitter and spacing included). */
@@ -162,7 +156,7 @@ describe("approvals", () => {
     expect(consumed).toEqual([true]);
     expect(asks.result(a.id)).toEqual({ outcome: "approved", by: "bql2" });
     expect(ran).toEqual([{ text: "Mai nghỉ học" }]);
-    expect(finished.some((f) => f.id === a.id && f.outcome === "approved")).toBe(true);
+    expect(db.prepare("SELECT notified FROM asks WHERE id = ?").get(a.id)).toEqual({ notified: 1 });
   });
 
   it('is approved by "#A1 ok" and the action runs once', async () => {
@@ -355,7 +349,6 @@ describe("approvals", () => {
     expect(asks.result(a.id)).toEqual({ outcome: "expired" });
     expect(asks.isApproved(a.id)).toBe(false);
     expect(ran).toEqual([]);
-    expect(finished.some((f) => f.id === a.id && f.outcome === "expired")).toBe(true);
     await flush();
     expect(texts().some((t) => t.includes("Đã duyệt"))).toBe(false);
     const late = texts().find((t) => t.startsWith("#A1 đã hết hạn lúc 10:00 19/12"));
@@ -667,7 +660,6 @@ describe("reminders, escalation and expiry", () => {
     expect(asks.result(q.id).outcome).toBe("open");
     await flush(HOUR);
     expect(asks.result(q.id).outcome).toBe("expired");
-    expect(finished.some((f) => f.id === q.id && f.outcome === "expired")).toBe(true);
     // the first approval's own 24 h deadline: it is released when it expires
     await flush(24 * HOUR);
     expect(asks.result(a.id).outcome).toBe("expired");
@@ -713,66 +705,5 @@ describe("restart", () => {
     const first = asks.ask({ to: { threadId: GROUP }, textVi: "a", kind: "question" });
     const second = asks.ask({ to: { threadId: GROUP }, textVi: "b", kind: "question" });
     expect([first.code, second.code]).toEqual(["#E1", "#E2"]);
-  });
-});
-
-describe("workflow engine", () => {
-  type S = "waiting" | "confirmed" | "timedout";
-  const wf = defineWorkflow<S, { n: number; answer?: string }>({
-    id: "t/wf", initial: "waiting", final: ["confirmed", "timedout"],
-    states: {
-      waiting: {
-        onEnter: (ctx, data) => { data.n += 1; ctx.ask({ to: { threadId: GROUP }, textVi: "Xác nhận?", kind: "question" }); return Promise.resolve(); },
-        on: { "ask.resolved": (_c, data, p) => { const t = (p as { text?: string }).text; if (t !== undefined) data.answer = t; return Promise.resolve("confirmed"); } },
-        timeoutAfter: () => new Date(clock.now().getTime() + 5 * HOUR),
-        onTimeout: () => Promise.resolve("timedout"),
-      },
-      confirmed: {},
-      timedout: {},
-    },
-  });
-
-  it("moves on an ask answer and survives a restart in between", async () => {
-    const id = engine.start(wf, { n: 0 });
-    await engine.idle();
-    await flush();
-    await shutdown();
-    build();
-    engine.register(wf);
-    await flush(1000);
-    reply({ text: "#E1 có" });
-    await asks.idle();
-    await engine.idle();
-    expect(engine.state(id)).toBe("confirmed");
-    expect(finished.some((f) => f.id === id && f.outcome === "confirmed")).toBe(true);
-  });
-
-  it("keeps an answer that arrives before the workflow is registered and delivers it on register", async () => {
-    const id = engine.start(wf, { n: 0 });
-    await engine.idle();
-    await flush();
-    await shutdown();
-    build(); // no register yet
-    await flush(1000);
-    reply({ text: "#E1 có" });
-    await asks.idle();
-    expect(engine.state(id)).toBe("waiting");
-    expect((db.prepare("SELECT notified FROM asks WHERE code = '#E1'").get() as { notified: number }).notified).toBe(0);
-    engine.register(wf);
-    await asks.idle();
-    await engine.idle();
-    expect(engine.state(id)).toBe("confirmed");
-    expect((db.prepare("SELECT notified FROM asks WHERE code = '#E1'").get() as { notified: number }).notified).toBe(1);
-  });
-
-  it("times out through the scheduler after a restart", async () => {
-    const id = engine.start(wf, { n: 0 });
-    await engine.idle();
-    await shutdown();
-    build();
-    engine.register(wf);
-    await flush(5 * HOUR + 1000);
-    await engine.idle();
-    expect(engine.state(id)).toBe("timedout");
   });
 });

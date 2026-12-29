@@ -154,7 +154,7 @@ const seenAction = staffTool(defineAction({
     if (roundOf(ctx, a.classId, week)?.status === "posted") return Promise.resolve(biMessage({ vi: `Dạ thống kê lớp ${a.classId} {{me}} đăng rồi ạ.`, en: `I already posted the stats of ${a.classId}.` }));
     const by = actx.requester.kind === "person" ? actx.requester.zaloId : "bql";
     markByPerson(ctx, a.classId, week, by, now, ctx.pack.people.nameOf(by));
-    return Promise.resolve(biMessage({ vi: `Dạ {{me}} ghi nhận thống kê lớp ${a.classId} đăng rồi, {{me}} thôi nhắc ạ.`, en: `Noted: the stats of ${a.classId} are posted. I will not ask again.` }));
+    return Promise.resolve({ ...biMessage({ vi: `Dạ {{me}} ghi nhận thống kê lớp ${a.classId} đăng rồi, {{me}} thôi nhắc ạ.`, en: `Noted: the stats of ${a.classId} are posted. I will not ask again.` }), quiet: true });
   },
 }));
 
@@ -222,8 +222,8 @@ const fileAction = defineAction(staffTool({
   id: "stats.file",
   feature: FEATURE_ID,
   description: {
-    vi: "Bảng thống kê bài tập tuần theo số liệu lúc này: {{me}} gửi vào đây ảnh bảng và tệp Word, ghi luôn vào tab THỬ NGHIỆM TRỢ GIẢNG trong file lớp. Dùng khi họ bảo làm, làm lại, cập nhật, xuất, đưa hay cho xem thống kê. classId: mã lớp như B2.2, bỏ trống = mọi lớp (một tệp Word). week: tuần nào, nguyên văn lời họ (“tuần rồi”, “tuần 21-27/12”), họ không nói thì bỏ trống.",
-    en: "The table of a week's homework from the figures as they are now: I send its picture and a Word file here and write it into the tab THỬ NGHIỆM TRỢ GIẢNG of the class's file. For whoever wants the stats made, made again, updated, exported or shown. classId: a class code such as B2.2, empty = every class (one Word file). week: which week, in their own words (“last week”, “21-27/12”), empty when they do not say.",
+    vi: "Bảng thống kê bài tập tuần theo số liệu lúc này: {{me}} gửi vào đây ảnh bảng và tệp Word, ghi luôn vào tab THỬ NGHIỆM TRỢ GIẢNG trong file lớp. Dùng khi họ bảo làm, làm lại, cập nhật, xuất, đưa hay cho xem thống kê. classId: bỏ trống = mọi lớp (một tệp Word); week: tuần nào, nguyên văn lời họ (“tuần rồi”, “tuần 21-27/12”), họ không nói thì bỏ trống.",
+    en: "The weekly homework table as it stands now: I send its picture and a Word file here and write it into my own tab of the class's file. For making, updating, exporting or showing the statistics. classId: empty for every class (one Word file); week: their words, empty when not said.",
   },
   examples: [
     { vi: "lập giúp cô bảng thống kê của B2.2", en: "make the homework stats of B2.2 for me" },

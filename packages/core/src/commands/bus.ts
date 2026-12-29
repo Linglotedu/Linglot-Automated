@@ -17,7 +17,7 @@ import { isPermitted, mayAttempt, type ClassScopes } from "./permissions.js";
 import { reachOf } from "./access.js";
 import { actorOf, type ActionInfo, type ActionResult, type ActionSummary, type ApproverSpec, type Requester, type Shown } from "./types.js";
 
-/** What the workflow engine provides: opens an approval and later vouches that it was approved. */
+/** What the approvals (`Asks`) provide: opens an approval and later vouches that it was approved. */
 export interface AskPort {
   openApproval(o: {
     approver: ApproverSpec;
@@ -51,7 +51,7 @@ export type CommandInput = {
   args: unknown;
   requester: Requester;
   reason: string;
-  /** Set by the workflow engine when an approval resolved: `bus.run({ ...continuation, confirmed: true, confirmedBy: { askId } })`. */
+  /** Set by the approvals (`Asks`) when one resolved: `bus.run({ ...continuation, confirmed: true, confirmedBy: { askId } })`. */
   confirmed?: boolean;
   confirmedBy?: { askId: string };
   /**

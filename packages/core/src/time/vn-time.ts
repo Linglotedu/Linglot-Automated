@@ -54,16 +54,6 @@ function parseHm(hm: string): { hh: number; mm: number } {
   return { hh, mm };
 }
 
-/** The first instant strictly after `from` at which Vietnam reads the given weekday and HH:mm. */
-export function nextVnTime(from: Date, weekday: VnWeekday, hm: string): Date {
-  const { hh, mm } = parseHm(hm);
-  const p = vnParts(from);
-  const daysAhead = (weekday - p.weekday + 7) % 7;
-  let candidate = vnDate(p.y, p.m, p.d + daysAhead, hh, mm);
-  if (candidate.getTime() <= from.getTime()) candidate = vnDate(p.y, p.m, p.d + daysAhead + 7, hh, mm);
-  return candidate;
-}
-
 /** True from `start` (inclusive) to `end` (exclusive) on the Vietnam clock; the range may cross midnight. */
 export function inQuietHours(d: Date, start = "23:30", end = "06:00"): boolean {
   const s = parseHm(start);

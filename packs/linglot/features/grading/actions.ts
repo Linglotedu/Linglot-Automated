@@ -44,8 +44,8 @@ export const correctAction = staffTool(defineAction({
   id: "grading.correct",
   feature: FEATURE_ID,
   description: {
-    vi: "Giáo viên sửa bài {{me}} đã chấm: câu đúng hay sai, bài có giao hay không, hoặc điểm của giáo viên. {{Me}} sửa ngay và gửi ảnh mới vào nhóm giáo viên. changes: mỗi bạn, mỗi bài một phần: student (bỏ trống khi họ trả lời vào ảnh bài đó); page; exercise (“4”, “Listening 1”); items: số các câu, bỏ trống là cả bài; is: right, wrong, set (có giao), not_set (không giao, không tính); key: đáp án đúng họ nói; hoặc score: điểm họ cho cả bài làm. classId (không bắt buộc): mã lớp.",
-    en: "The teacher corrects work I marked: items right or wrong, an exercise that was or was not set, or a score of their own. I change it at once and send the new picture to the teacher group. changes: one part for each student and exercise: student (left out when they reply to the picture of that work); page; exercise (“4”, “Listening 1”); items: the numbers, left out for the whole exercise; is: right, wrong, set, not_set (not counted); key: the right answer they give; or score: theirs for the whole work. classId (optional): a class code.",
+    vi: "Giáo viên sửa bài {{me}} đã chấm: câu đúng hay sai, bài có giao hay không, hoặc điểm của giáo viên; {{me}} sửa ngay và gửi ảnh mới vào nhóm giáo viên. changes: mỗi bạn, mỗi bài một phần: student (bỏ trống khi họ trả lời vào ảnh bài đó); page; exercise (“4”, “Listening 1”); items: số các câu, bỏ trống là cả bài; is: right, wrong, set (có giao), not_set (không giao, không tính); key: đáp án đúng họ nói; hoặc score: điểm họ cho cả bài làm.",
+    en: "A teacher corrects work I marked: an answer right or wrong, an exercise set or not, or the teacher's own score; I put it right at once and send new pictures to the teachers' group. changes: one part for each student and exercise: student (empty when they reply to the picture); page; exercise; items: the numbers, empty for the whole exercise; is: right, wrong, set, not_set; key: the right answer they gave; or score: their score for the whole piece.",
   },
   examples: [
     { vi: "bài của Minh trang 24 bài 2 câu 3, 5 đúng nhé, còn An 8,5", en: "Minh page 24 exercise 2 items 3 and 5 are right, and An gets 8.5" },
@@ -116,8 +116,11 @@ function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "r
       const one = async (student: string): Promise<ActionResult> => {
         const here = kind === "regrade" ? await markAgainHere(actx, { ...a, student }) : undefined;
         if (here !== undefined) return here;
-        const said = await oneRequest(needCtx(actx), whoOf(actx.requester), kind, { ...a, student }, actx.mode);
-        return said?.again === undefined ? quiet(said) : { ...quiet(said), anew: said.again, data: BEGUN };
+        const who = whoOf(actx.requester);
+        const said = await oneRequest(needCtx(actx), who, kind, { ...a, student }, actx.mode);
+        // The marked pages come to the very group it was asked in; that somebody passed a piece on needs no word either.
+        const plain = said?.not === undefined && (said?.again === undefined ? a.why === "passed-on" : needCtx(actx).directory.group(who.threadId)?.kind === "teachers");
+        return { ...quiet(said), ...(said?.again === undefined ? {} : { anew: said.again, data: BEGUN }), ...(plain ? { quiet: true } : {}) };
       };
       const all: ActionResult[] = [];
       const names = namesIn(a.student);
@@ -131,8 +134,8 @@ const holdAction = studentAction(
   "grading.hold",
   "hold",
   {
-    vi: "Bài {{me}} đã chấm, thầy cô nói khỏi nhắc chuyển nữa. why: passed-on = đã chuyển cho bạn ấy rồi (“chuyển rồi nhé”; không nói tên ai thì bỏ trống student: mọi bài {{me}} đang nhờ chuyển); by-hand = giáo viên tự chấm tay, điểm nhập sau (bạn đến lượt chấm tay tuần này đã chấm xong thì dùng handmarked.done); not-this-work = bạn ấy không làm bài này, hay ảnh đó là bài cũ, bài khác: {{me}} không tính điểm, không tính là đã nộp. Nhiều bạn thì gọi mỗi bạn một lần. student: tên học viên, nguyên văn; classId (không bắt buộc).",
-    en: "Work I marked that the teachers say need not be asked about any more. why: passed-on = the student has it from them already (“passed it on”; when they name nobody leave student empty: everything I asked them to pass on); by-hand = they mark it themselves and enter the score later (this week's student marked by hand, once that is done: handmarked.done); not-this-work = the student did not do this homework, or the photos are of older or other work: it gets no mark and does not count as handed in. Several students: one call each. student: the student's name, word for word; classId (optional).",
+    vi: "Bài {{me}} đã chấm, thầy cô nói khỏi nhắc chuyển nữa. why: passed-on = đã chuyển cho bạn ấy rồi (“chuyển rồi nhé”; không nói tên ai thì bỏ trống student: mọi bài {{me}} đang nhờ chuyển); by-hand = giáo viên tự chấm tay, điểm nhập sau (bạn đến lượt chấm tay tuần này đã chấm xong thì handmarked.done); not-this-work = bạn ấy không làm bài này, hay ảnh đó là bài cũ, bài khác: không tính điểm, không tính là đã nộp. student: tên một hay nhiều bạn, cách nhau bằng dấu phẩy.",
+    en: "Work I marked that needs no more passing on. why: passed-on = the teacher gave it to the student (no name: all the work I am asking about); by-hand = the teacher marks it, the score comes later (this week's hand-marked student is done: handmarked.done); not-this-work = the student did not do this, or the photo is old or other work: no score, not counted as handed in. student: one name or several with commas.",
   },
   [{ vi: "Chị chuyển bài cho Minh rồi nhé", en: "I passed Minh's work on" }, { vi: "Bài Minh để chị chấm tay", en: "I will grade Minh's work by hand" }, { vi: "Minh không làm bài đâu, bài cũ đấy", en: "Minh did not do it, that is old work" }],
 );
@@ -141,8 +144,8 @@ const regradeAction = studentAction(
   "grading.regrade",
   "regrade",
   {
-    vi: "Đọc ảnh và chấm từ đầu bài tập về nhà một bạn đã nộp: chấm lại bài {{me}} đã chấm, kể cả bài bạn ấy đã nhận, hay chấm Workbook chưa ai chấm; ảnh và điểm vào nhóm giáo viên sau vài phút. Dùng khi họ bảo chấm bài của bạn nào, chấm lại, đọc lại, làm lại bài đó, hay bảo em tự chấm chỗ em chưa chắc; không dùng khi họ chỉ hỏi về điểm, về cách chấm, hay khi họ nói câu nào đúng, sai, cho điểm bao nhiêu (đó là grading.correct). student: tên học viên, nguyên văn; classId (không bắt buộc).",
-    en: "Reads the photos and marks from the start the homework a student handed in: again what I had marked, also when they have it already, or a Workbook nobody marked; pages and score come to the teachers' group in a few minutes. When they tell me to mark somebody's work, to mark it, read it or do it again, or to decide by myself what I was not sure of; not when they only ask about the score or how I marked, nor when they say which items are right or wrong or give a score (that is grading.correct). student: the student's name, word for word; classId (optional).",
+    vi: "Đọc ảnh và chấm từ đầu bài tập về nhà đã nộp: chấm lại bài {{me}} đã chấm, kể cả bài bạn ấy đã nhận, hay chấm Workbook chưa ai chấm; ảnh và điểm vào nhóm giáo viên sau vài phút. Dùng khi họ bảo chấm bài của bạn nào, chấm lại, đọc lại, làm lại, hay bảo {{me}} tự chấm chỗ chưa chắc; không dùng khi họ chỉ hỏi về điểm, hay nói câu nào đúng, sai, cho bao nhiêu điểm (đó là grading.correct). student: tên một hay nhiều bạn, cách nhau bằng dấu phẩy.",
+    en: "Reads the photos and marks homework from the start: work I marked before, also what the student already has, or a Workbook nobody marked; pictures and score come to the teachers' group in a few minutes. Not when they only ask about a mark, or say which answers are right or wrong (grading.correct). student: one name or several with commas.",
   },
   [{ vi: "chấm lại bài của Hà", en: "grade Ha's work again" }, { vi: "em đọc lại ảnh bài Minh đi, sai nhiều quá", en: "read Minh's photos again, there are many mistakes" }],
 );

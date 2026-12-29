@@ -40,6 +40,7 @@ export type PermissionRule = "scheduler" | "everyone" | `role:${string}` | `role
 export type ActionResult = {
   messageVi?: string;
   messageEn?: string;
+  /** Facts for the conversation. In a record `iDid` holds what he did himself: his answers are checked against it. */
   data?: unknown;
   /** Local pictures that go out with the answer of a conversation with staff (marked pages). */
   images?: string[];
@@ -55,7 +56,10 @@ export type ActionResult = {
   anew?: string;
   /** A deed that was asked for and could not be done: these words are the answer as they are, so that nothing is promised around them. */
   final?: true;
-  /** Done, and its words are no news to whoever asked for it: a 👍 on their message says as much. */
+  /**
+   * Done, and its words are no news to whoever asked for it: a 👍 on their message says as much. Never what went to a family or a main group:
+   * people answer that report to have it taken back.
+   */
   quiet?: true;
   /** Something is said to be missing that may be on its way: the answer to a family waits this many minutes, and a photo of theirs meanwhile withdraws it. */
   unlessPhotoWithin?: number;

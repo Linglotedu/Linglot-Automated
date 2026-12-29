@@ -70,8 +70,8 @@ const classOpen = defineAction({
   ...READ,
   id: "class.open",
   description: {
-    vi: "Mở hồ sơ một lớp: mọi thứ em đang có về lớp đó (lịch và các buổi, kế hoạch và bài tập từng tuần, ai nộp ai thiếu, giáo viên, danh sách học viên, nhóm Zalo của từng bạn, link file và link phòng). Bỏ trống classId: danh sách các lớp. Lớp đang nói tới thường đã mở sẵn ở HỒ SƠ ĐANG MỞ.",
-    en: "Opens a class's record: everything on file about it (lessons, plan and homework by week, who handed in, teachers, students, each student's Zalo group, file and room links). Without classId: the list of classes.",
+    vi: "Mở hồ sơ một lớp: lịch và các buổi, kế hoạch và bài tập từng tuần, ai nộp ai thiếu, giáo viên, học viên, nhóm Zalo, link file và link phòng. Bỏ trống classId: danh sách các lớp. Lớp đang nói tới thường đã mở sẵn ở HỒ SƠ ĐANG MỞ.",
+    en: "Opens a class's record: lessons, plan and homework by week, who handed in, teachers, students, Zalo groups, the links of file and room. Without classId: the list of classes.",
   },
   examples: [{ vi: "lớp B1.7 học ngày nào, ai dạy, còn ai thiếu bài", en: "when does B1.7 meet, who teaches, who is missing work" },
     { vi: "lớp mình tuần này thế nào", en: "how is my class this week" }],
@@ -93,8 +93,8 @@ const studentOpen = defineAction({
   ...READ,
   id: "student.open",
   description: {
-    vi: "Mở hồ sơ một học viên: bốn tuần gần nhất nộp gì, lúc nào, thiếu gì, điểm, bài đã chấm và đã trả chưa, buổi vắng, gia đình đã báo gì, nhóm Zalo riêng. Bạn được nhắc tên thường đã mở sẵn ở HỒ SƠ ĐANG MỞ. student: tên như người ta gọi; classId nếu biết.",
-    en: "Opens a student's record: the last four weeks of homework with times, what is missing, marks, marked work and whether it was given back, absences, what the family told us, the Zalo group. student: the name as people say it; classId when known.",
+    vi: "Mở hồ sơ một học viên: bốn tuần gần nhất nộp gì, lúc nào, thiếu gì, điểm, bài đã chấm và đã trả chưa, buổi vắng, gia đình đã báo gì, nhóm Zalo riêng. Bạn được nhắc tên thường đã mở sẵn ở HỒ SƠ ĐANG MỞ.",
+    en: "Opens a student's record: the last four weeks of homework with times, what is missing, marks, marked work and whether it was given back, absences, what the family told us, the Zalo group.",
   },
   examples: [{ vi: "Minh dạo này thế nào, tuần trước thiếu gì", en: "how is Minh doing, what was missing last week" },
     { vi: "Khôi nộp bài lúc mấy giờ, chấm chưa", en: "when did Khôi hand in, is it marked" }],
@@ -125,8 +125,8 @@ const sheetOpen = defineAction({
   ...READ,
   id: "sheet.open",
   description: {
-    vi: "Mở thẳng file Google Sheets của lớp (link sheet, link docs): không ghi tab thì ra tên các tab, ghi tab thì ra nội dung tab đó, mỗi ô kèm tên cột (dòng 12: B=Khôi là ô B12). find: chỉ lấy những dòng có chữ này và các dòng quanh nó. Dùng khi hồ sơ lớp chưa có điều cần tìm hoặc người ta bảo xem trong file. Muốn sửa thì sheet.edit.",
-    en: "Opens the class's Google Sheet itself: without tab, the names of its tabs; with tab, what it holds, each cell with its column (row 12: B=Khôi is B12). find: only the rows with these words and those around them. For what the class record does not have, or when told to look in the file. To change it: sheet.edit.",
+    vi: "Mở thẳng file Google Sheets của lớp (link sheet, link docs), khi hồ sơ lớp chưa có điều cần tìm hay họ bảo xem trong file. Không ghi tab: tên các tab; ghi tab: nội dung tab đó, mỗi ô kèm tên cột (dòng 12: B=Khôi là ô B12). find: chỉ lấy những dòng có chữ này và các dòng quanh nó. Muốn sửa thì sheet.edit.",
+    en: "Opens the class's Google Sheet itself, for what the class record does not have or when told to look in the file. Without tab: the names of its tabs; with tab: what it holds, each cell with its column (row 12: B=Khôi is B12). find: only the rows with these words and those around them. To change it: sheet.edit.",
   },
   examples: [{ vi: "xem trong file lớp B1.7 tab kế hoạch tuần này ghi gì", en: "look in the B1.7 sheet, what does the plan tab say this week" },
     { vi: "file lớp IE9 có những tab gì", en: "which tabs does the IE9 file have" }],
@@ -222,8 +222,8 @@ const zaloOpen = defineAction({
   ...READ,
   id: "zalo.open",
   description: {
-    vi: "Xem Zalo của em: không ghi group thì ra các nhóm em đang ở (có thể lọc theo classId); ghi group (tên nhóm, gần đúng cũng được) thì ra thành viên và những tin gần đây em còn giữ trong nhóm đó. Dùng khi hỏi em đã vào nhóm nào, nhóm có ai, trong nhóm vừa nói gì. Chỉ đọc.",
-    en: "Looks at my Zalo: without group, the groups I am in (classId narrows it); with group (its name, roughly is fine), its members and the recent messages I kept there. For which groups I am in, who is in one, what was said there. Read-only.",
+    vi: "Xem Zalo của em: không ghi group thì ra các nhóm em đang ở (lọc được theo classId); ghi group (tên nhóm, gần đúng cũng được) thì ra thành viên và những tin gần đây trong nhóm đó.",
+    en: "Looks at my Zalo: without group, the groups I am in (classId narrows it); with group (its name, roughly is fine), its members and the recent messages there.",
   },
   examples: [{ vi: "em vào nhóm giáo viên B1.7 chưa, trong đó có ai", en: "are you in the B1.7 teachers' group, who is in it" },
     { vi: "trong nhóm đó sáng nay nói gì", en: "what was said in that group this morning" }],
@@ -368,8 +368,8 @@ const zaloUnsend = defineAction({
   feature: FEATURE_ID,
   id: "zalo.unsend",
   description: {
-    vi: "Thu hồi tin em đã gửi trong nhóm Zalo, khi nhân viên bảo thu hồi, gỡ, xoá tin em gửi nhầm. Nhiều tin, nhiều nhóm hay phải chọn tin thì xem zalo.sent trước rồi ghi ids. Một tin thì group: tên nhóm (gần đúng cũng được), bỏ trống là nhóm đang nói; text: vài chữ trong tin đó, hoặc time: giờ gửi (“06:50”); bỏ trống cả hai là lần gửi gần nhất của em trong nhóm (cả chữ lẫn ảnh gửi cùng lúc). Trong ngày em gửi nhiều lần thì kết quả liệt kê ra: chọn đúng lần họ nói rồi gọi lại với time. Kết quả ghi alreadyTakenBack là tin đó đã thu hồi xong từ trước: nói vậy, đừng thu hồi tin khác thay vào. Chỉ thu hồi được tin của chính em.",
-    en: "Takes back what I sent in Zalo groups when staff ask me to unsend or remove it. Several messages or groups, or messages to be picked out: read zalo.sent first and give ids. One message: group, its name (roughly is fine), empty for this group; text, some words of it, or time, when it was sent (“06:50”); neither for the last thing I sent there (words and pictures together). When I sent there several times that day the result lists them: pick the one they mean and call again with time. alreadyTakenBack in the result means it was gone before: say so and take nothing else back instead. Only my own messages.",
+    vi: "Thu hồi tin của chính {{me}} trong nhóm Zalo, khi nhân viên bảo thu hồi, gỡ, xoá. Nhiều tin, nhiều nhóm hay phải chọn tin thì xem zalo.sent trước rồi ghi ids. Một tin: group: tên nhóm (gần đúng cũng được), bỏ trống là nhóm đang nói; text: vài chữ trong tin, hoặc time: giờ gửi (“06:50”); bỏ trống cả hai là lần gửi gần nhất trong nhóm, cả chữ lẫn ảnh. Kết quả liệt kê nhiều lần gửi thì chọn đúng lần họ nói rồi gọi lại với time. Kết quả ghi alreadyTakenBack: tin đó đã thu hồi từ trước, nói vậy, đừng thu hồi tin khác thay vào.",
+    en: "Takes back messages I sent in a Zalo group when a colleague says so. Several messages or groups: look at zalo.sent first and give ids. One message: the group, and a few of its words (text) or its time; without both, what I sent there last.",
   },
   examples: [{ vi: "thu hồi tin em vừa gửi trong nhóm B1.7 Minh đi", en: "unsend what you just sent in the B1.7 Minh group" }, { vi: "gỡ mấy ảnh chấm sai đó xuống giúp cô", en: "take those wrongly marked pictures down" }],
   args: z.object({ ids: z.array(z.number().int()).max(MAX_UNSENT).optional(), group: z.string().max(150).optional(), classId: zSaidClass.optional(), text: z.string().max(200).optional(), time: z.string().max(40).optional(), nonce }),
@@ -446,9 +446,12 @@ const zaloUnsend = defineAction({
       }
     }
     const before = lines(meant.filter((m) => m.gone !== undefined));
+    // Gone from the very chat it was asked in: they see it.
+    const seen = r.kind === "person" && takenBack.length > 0 && stillThere.length === 0 && takenBack.every((m) => m.threadId === r.threadId);
     return {
+      ...(seen ? { quiet: true as const } : {}),
       data: {
-        ok: stillThere.length === 0, takenBack: lines(takenBack), ...(takenBack.length > 0 ? { tellThem: "nói rõ tin nào, gửi lúc mấy giờ" } : {}), ...(before.length > 0 ? { alreadyTakenBack: before } : {}),
+        ok: stillThere.length === 0, takenBack: lines(takenBack), ...(takenBack.length > 0 && !seen ? { tellThem: "nói rõ tin nào, gửi lúc mấy giờ" } : {}), ...(before.length > 0 ? { alreadyTakenBack: before } : {}),
         ...(stillThere.length > 0 ? { stillThere: lines(stillThere), why: "Zalo không cho thu hồi những tin này (gửi lâu quá rồi, hoặc Zalo không đưa số của tin)" } : {}),
       },
     };

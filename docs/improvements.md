@@ -3,9 +3,6 @@
 What to change next, in this order, and why. Nothing here is built yet. Once an item is built, its facts move to the page it
 concerns and it leaves this list. All of them are proposals.
 
-The figures come from the live bot, 19 to 26/12/2026: one class, two since 25/12, much of it testing. They show a direction,
-no more.
-
 | Change | What people notice |
 |---|---|
 | [Real conversations decide what is installed](#real-conversations-decide-what-is-installed) | He does not get worse overnight |

@@ -75,6 +75,10 @@ export function tellTeachers(ctx: Ctx, o: TellTeachers): ToldTeachers {
   return { ok: true, direct, send };
 }
 
+/** The students of a class whose family or teacher said they would not be there that day. */
+export const awayOn = (ctx: Ctx, classId: string, date: string): string[] =>
+  ctx.pack.students.list(classId).filter((s) => ctx.pack.attendance.away(s.id, date)).map((s) => s.name);
+
 /**
  * How a teacher is addressed: "Cô Lan" first and then "cô"; "Cô (Thầy)" and then "thầy (cô)" while nobody said which.
  * `addr` in the middle of a sentence, `Addr` at its start.

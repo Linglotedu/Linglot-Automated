@@ -183,9 +183,6 @@ export type JobDef = {
   run: (ctx: FeatureCtx<AnyEvent>, info: { classId?: string; scheduledFor: Date; late: boolean }) => Promise<void>;
 };
 
-import type { WorkflowDef } from "../workflows/engine.js";
-export type { WorkflowDef };
-
 export type FeatureDef = {
   /** kebab-case */
   id: string;
@@ -219,7 +216,6 @@ export type FeatureDef = {
   actions?: AnyActionDef[];
   observers?: Observer[];
   jobs?: JobDef[];
-  workflows?: WorkflowDef[];
   intents?: RuleIntent[];
   /** Folder with `<lang>/<name>.md` and `<name>.sample.json`; relative paths resolve against `assetsRoot`. */
   templatesDir?: string;
