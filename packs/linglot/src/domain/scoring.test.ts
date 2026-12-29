@@ -193,6 +193,33 @@ describe("scoreItems", () => {
     expect(byKeyNumbers(two, [{ exercise: "3", item: "5", answer: "y", confidence: 1 }, { exercise: "3", item: "5b", answer: "has danced", confidence: 1 }]).map((a) => a.item)).toEqual(["5", "5b"]);
   });
 
+  it("takes an exercise that was read by its number alone for the key's with that number, and lets the name stay where two could be meant", () => {
+    const key = (exercise: string, ...answers: string[]): KeyItem[] => answers.map((x, i) => ({ exercise, item: String(i + 1), answers: [x] }));
+    const wrote = (exercise: string, ...answers: string[]): ExtractedAnswer[] => answers.map((answer, i) => ({ exercise, item: String(i + 1), answer, confidence: 1 }));
+    const names = (k: KeyItem[], ...a: ExtractedAnswer[][]): string[] => [...new Set(byKeyNumbers(k, a.flat()).map((x) => x.exercise))];
+    const page = [...key("vocabulary 1", "river", "window", "garden"), ...key("vocabulary 2", "picks", "looks"), ...key("writing 4", "ran", "saw")];
+    expect(names(page, wrote("1", "river", "window", "market"), wrote("2", "pick", "look"))).toEqual(["vocabulary 1", "vocabulary 2"]);
+    // The key may be the one with the bare number.
+    expect(names(key("1", "river", "window"), wrote("Grammar 1", "river", "lake"))).toEqual(["1"]);
+    // Two headings that count from 1: both were read, in their order; or one, told by its answers; or one that nothing tells.
+    const two = [...key("grammar 1", "been", "gone", "seen"), ...key("listening 1", "A", "B", "C")];
+    expect(names(two, wrote("1", "went", "go", "saw"), wrote("1 phần 2", "C", "C", "C"))).toEqual(["grammar 1", "listening 1"]);
+    expect(names(two, wrote("1", "A", "B", "C"))).toEqual(["listening 1"]);
+    expect(names(two, wrote("1", "A", "B", "A"))).toEqual(["1"]);
+    // An exercise 1 without a key above it: the answers say which is the key's; when they do not, neither is marked.
+    const one = key("grammar 1", "been", "gone", "seen");
+    expect(names(one, wrote("1", "yes", "no", "no"), wrote("1 phần 2", "been", "gone", "seen"))).toEqual(["1", "grammar 1"]);
+    expect(names(one, wrote("1", "yes", "no", "no"), wrote("1 phần 2", "been", "gone", "saw"))).toEqual(["1", "1 phần 2"]);
+    expect(names(one, wrote("1", "a story"))).toEqual(["1"]);
+    // One question left out and the rest wrong: the other exercise only has as many questions as were answered, which says nothing.
+    const five = [...key("grammar 1", "been", "gone", "seen", "sung", "made"), ...key("vocabulary 1", "river", "window", "garden", "market")];
+    expect(names(five, wrote("1", "be", "go", "see", "sing"))).toEqual(["1"]);
+    expect(names(five, wrote("1", "been", "gone", "seen", "sing"))).toEqual(["grammar 1"]);
+    expect(names(one, wrote("1", "yes", "no", "no"), wrote("1 phần 2", "being", "going"))).toEqual(["1", "1 phần 2"]);
+    // Another heading, or a number the page does not have, is another exercise.
+    expect(names(page, wrote("Vocabulary 1", "river"), wrote("1 phần 2", "a story"), wrote("Reading 2", "picks", "looks"), wrote("7", "ran"))).toEqual(["Vocabulary 1", "1 phần 2", "Reading 2", "7"]);
+  });
+
   it("matches labels written differently and keeps the box and the key's first answer", () => {
     const box = { x: 0.1, y: 0.2, w: 0.3, h: 0.05 };
     const r = scoreItems({ items: [{ exercise: "Bài 2", item: "Câu 3", answers: ["went", "had gone"] }] }, [{ exercise: "2", item: "3.", answer: "Had gone", confidence: 0.9, box }], strict);

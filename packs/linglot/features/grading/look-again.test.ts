@@ -97,6 +97,19 @@ describe("the closer look", () => {
     expect(items.filter((i) => i.doubt === true).map((i) => [i.exercise, i.item, i.answer, i.other])).toEqual([["1", "1", "a1", "stealed"]]);
   }, 60_000);
 
+  it("finds the exercises that the whole page's reading named by their number alone", async () => {
+    w = await markingBot({ noKey: true, answers: true });
+    addKey(w, 24, KEY_24.map((k) => ({ ...k, exercise: `vocabulary ${k.exercise}` })));
+    w.t.ai
+      .reply(isRead, read24({ "1/1": { answer: "x a1" }, "2/5": { answer: "b9" } }))
+      .reply(isAgain, closer([1, 2, 3, 4, 5].map((n) => ({ item: String(n), answer: `a${n}`, ...(n === 1 ? { struck: "x" } : {}) })), [1, 2, 3, 4, 5].map((n) => ({ item: String(n), answer: n === 5 ? "b9" : `b${n}` }))));
+    await sendPhoto(w.t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 10);
+    expect(w.t.ai.calls.find((c) => isAgain(c.input))?.input.system).toMatch(/exercise vocabulary 1, câu \/ items 1, 2, 3, 4, 5\n.*exercise vocabulary 2, câu/u);
+    const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
+    expect(items.map((i) => i.verdict)).toEqual([...Array<string>(9).fill("right"), "wrong"]);
+  }, 60_000);
+
   it("is given pictures no wider than high, where a model puts every place right, and its places are taken back onto the page", async () => {
     w = await markingBot();
     // An open book, 1800 x 1200: on the square he is shown it takes the upper two thirds. The answers of an exercise stand in one line.

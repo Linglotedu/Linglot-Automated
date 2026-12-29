@@ -11,7 +11,7 @@ import { annotate, type Corners } from "../../src/grading/annotate.js";
 import { placeAnswers } from "../../src/grading/answers-alone.js";
 import { countsOn } from "../../src/grading/one-page.js";
 import { placeTyped } from "../../src/grading/typed.js";
-import { byKeyNumbers, distinctExercises, exercisesBegun, formatScore, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
+import { byKeyNumbers, distinctExercises, exercisesBegun, formatScore, keyNames, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import { isToldOnly, type Submission } from "../../src/domain/submissions.js";
 import { asSquare, isPage, linesOf, offSquare, PAGE_CALL, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import { onThePen, writingOn } from "../../src/media/writing.js";
@@ -219,8 +219,12 @@ async function onWriting(ctx: Looker, page: Page, printed: string | undefined): 
  */
 export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, read: AnswersPage, unsureBelow: number, look: () => Promise<AnswersPage>, printed?: string, note?: (looks: Looks) => void): Promise<AnswersPage> {
   const settle = await onWriting(ctx, page, printed);
+  const named = (p: AnswersPage): AnswersPage => {
+    const names = keyNames(key.items, answersOf(p));
+    return names.size === 0 ? p : { ...p, exercises: p.exercises.map((e) => ({ ...e, exercise: names.get(e.exercise.trim()) ?? e.exercise })) };
+  };
   // First, so that the right part of the page is looked at from close up; and after, as that look can be off as well.
-  const got = settle(read);
+  const got = settle(named(read));
   const seen = await lookAgain(ctx, page, key, answersOf(got), unsureBelow);
   if (seen !== undefined) {
     note?.(looksOf(key, answersOf(got), seen));
@@ -228,7 +232,7 @@ export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, 
   }
   try {
     ctx.log.warn({}, "the answers of a page are not where its reading put them; it is read once more");
-    const more = settle(await look());
+    const more = settle(named(await look()));
     const again = await lookAgain(ctx, page, key, answersOf(more), unsureBelow);
     if (again !== undefined && again.size > 0) {
       note?.(looksOf(key, answersOf(more), again));

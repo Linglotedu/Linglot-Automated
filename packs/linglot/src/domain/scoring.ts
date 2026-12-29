@@ -278,8 +278,45 @@ function inParts(parts: readonly KeyItem[], a: ExtractedAnswer): ExtractedAnswer
   });
 }
 
-/** The answers under the numbers the key has: one written beside "5" where it says "5a" and "5b" is taken for those. */
-export function byKeyNumbers(items: readonly KeyItem[], answers: readonly ExtractedAnswer[]): ExtractedAnswer[] {
+/** "vocabulary" and "1" of "vocabulary 1"; "1", and the second "1" of a page (`distinctExercises`), have the number alone. */
+const headAndNumber = (exercise: string): string[] => /^(.*?)\s*(\d+)$/u.exec(normalizeLabel(exercise).replace(/ phần \d+$/u, ""))?.slice(1) ?? ["", ""];
+/** So many more right answers tell which of two exercises with the same number was read: of eight letters two are right by chance. */
+const TELLS = 3;
+
+/**
+ * What the key calls the exercises that a reading names by their number alone, or that the key does: read as "1", all of "vocabulary 1" went
+ * unmarked. A page may have that number under several headings, with a key or without: the answers tell which one it is, and where they do not,
+ * as many as were read are taken one after the other when there are just as many. Else the name stays, and nothing of it is marked.
+ */
+export function keyNames(items: readonly KeyItem[], answers: readonly Pick<ExtractedAnswer, "exercise" | "item" | "answer">[]): Map<string, string> {
+  const same = (a: string, b: string): boolean => normalizeLabel(a) === normalizeLabel(b);
+  const [read, known] = [[...new Set(answers.map((a) => a.exercise))], [...new Set(items.map((k) => k.exercise))]];
+  const [strange, free] = [read.filter((r) => !known.some((k) => same(k, r))), known.filter((k) => !read.some((r) => same(k, r)))];
+  const pairs = strange.flatMap((r) => free.flatMap((k) => {
+    const [[head, number], [h, n]] = [headAndNumber(r), headAndNumber(k)];
+    if (number === "" || n !== number || (h !== "" && head !== "")) return [];
+    const [own, its] = [answers.filter((a) => a.exercise === r), items.filter((i) => i.exercise === k)];
+    const met = own.flatMap((a) => its.filter((i) => same(i.item, a.item)).map((i) => matchesKey(a.answer, i.answers, { strictSpelling: true })));
+    const right = met.filter(Boolean).length;
+    // Something in it is right, or it has the very same questions.
+    return right > 0 || (met.length === own.length && met.length === its.length) ? [{ r, k, number, right }] : [];
+  }));
+  const names = new Map<string, string>();
+  const open = (): typeof pairs => pairs.filter((p) => !names.has(p.r) && ![...names.values()].includes(p.k));
+  for (let p; (p = open().find((x) => x.right >= TELLS && open().every((y) => y === x || (y.r !== x.r && y.k !== x.k) || x.right - y.right >= TELLS))) !== undefined; ) names.set(p.r, p.k);
+  for (const number of new Set(open().map((p) => p.number))) {
+    // All that has this number, also what fits nothing: a pupil who left a question out and has the rest wrong is no pair with the exercise it is.
+    const [rs, ks] = [strange, free].map((all) => all.filter((x) => headAndNumber(x)[1] === number && !names.has(x) && ![...names.values()].includes(x))) as [string[], string[]];
+    const pairsLeft = open();
+    if (rs.length === ks.length) rs.forEach((r, i) => pairsLeft.some((p) => p.r === r && p.k === ks[i]) && names.set(r, ks[i] as string));
+  }
+  return names;
+}
+
+/** The answers under the names and numbers the key has: one written beside "5" where it says "5a" and "5b" is taken for those. */
+export function byKeyNumbers(items: readonly KeyItem[], given: readonly ExtractedAnswer[]): ExtractedAnswer[] {
+  const names = keyNames(items, given);
+  const answers = names.size === 0 ? given : given.map((a) => ({ ...a, exercise: names.get(a.exercise) ?? a.exercise }));
   const known = new Set(items.map(labelKey));
   const read = new Set(answers.map(labelKey));
   return answers.flatMap((a) => {
