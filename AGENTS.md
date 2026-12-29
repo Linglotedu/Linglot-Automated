@@ -151,6 +151,7 @@ means: [architecture](docs/architecture.md#10-actions). What the code enforces:
   "bot" or "Linglot".
 - **Conversation.** Every declared action is one of Vinh's tools. Give it `description: { vi, en }`; `readOnly: true`
   only when it changes and sends nothing; `bookkeeping: true` for what stays inside and is undone by saying so;
+  `answersUs: true` for what people answer to a message of its feature (“đăng rồi”): it is then at hand where he asked;
   `verbatim` for words that will be sent; a nonce with a schema default. The model judges what people mean: do not add
   phrase lists or keyword rules for understanding; keep rules for what must never happen. What he can know is reached by a
   few connectors, one per source (`class.open`, `student.open`, `sheet.open`, `zalo.open`, `child.open` for families; facts

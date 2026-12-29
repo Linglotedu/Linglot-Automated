@@ -94,6 +94,7 @@ function saysOf(a: ScheduleArgs): ExamSays {
 const scheduleAction = staffTool(defineAction({
   id: "exam.schedule",
   feature: FEATURE_ID,
+  answersUs: true,
   description: {
     vi: "Lịch thi của lớp: thêm, đổi ngày thi giữa kỳ, cuối kỳ, hoặc báo đề thi đã xong; quản lý hay giáo viên tự báo, hoặc trả lời câu hỏi của Vinh. Mọi câu có ngày thi đều dùng cái này. Ghi lại và nhắc theo lịch mới. when: as-asked = giữ đúng lịch Vinh vừa hỏi (“thi luôn”, “đúng rồi”); session = buổi thứ mấy (session); date = ngày (day, month); this-week, next-week, week-after-next = tuần này, tuần sau, tuần sau nữa, tính từ hôm nay; weeks-later = lùi thêm mấy tuần (weeks); unknown = chưa biết, thứ 2 sau hỏi lại; paper-ready = làm đề xong. Không rõ là khi nào thì hỏi lại, không đoán. kind: midterm hoặc final CHỈ khi người nói nêu, không thì bỏ trống; classId: mã lớp nếu nêu, trong nhóm giáo viên thì bỏ trống.",
     en: "A class's exam date: adds or changes when it sits its midterm or final, or notes that the paper is ready; told unasked by a manager or teacher, or in answer to Vinh's question. Every sentence with an exam date is this. It is noted and the reminders follow it. when: as-asked = the date Vinh just asked about (“as planned”); session = a session number (session); date = a date (day, month); this-week, next-week, week-after-next, counted from today; weeks-later = so many weeks later (weeks); unknown = not known yet, asked again next Monday; paper-ready = the paper is done. When it is not clear which, ask; never guess. kind: midterm or final ONLY when named, else empty; classId: the class code when named, empty in a teacher group.",
@@ -136,6 +137,7 @@ type FeesArgs = z.infer<typeof feesArgs>;
 const feesAction = staffTool(defineAction({
   id: "fees.collected",
   feature: FEATURE_ID,
+  answersUs: true,
   description: {
     vi: "Ban quản lý báo đã thu xong học phí đợt tiếp theo của một lớp: Vinh thôi nhắc. Chỉ dùng khi họ nói đã thu xong cả lớp, không dùng cho một gia đình. classId: mã lớp nếu nêu.",
     en: "The management says the next fees of a class are all in: Vinh stops reminding. Only when they say the whole class is done, never for one family. classId: the class code when named.",

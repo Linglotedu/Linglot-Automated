@@ -3,8 +3,8 @@ import { createRequire } from "node:module";
 import { basename } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { afterEach, describe, expect, it } from "vitest";
-import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
+import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type Mode } from "@linglot/core";
+import { calls, createTestBot, hears, resultsOf, silent, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, FeatureReads, ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore, type LinglotEmit, type LinglotEvents } from "../../src/index.js";
 import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
 import { parseCorrection, parseEdit } from "./edits.js";
@@ -43,11 +43,11 @@ type World = { t: TestBot; fake: FakeSheets; an: string; ha: string; minh: strin
  * B2.2 on Monday 28/12 at 08:55, with its three groups, the private groups of An and Hà, and its file. Last week's plan set a
  * Workbook, TAK12 and the notebook. An did everything well; Hà lacks the notebook; Minh handed in his Workbook, marked or not.
  */
-async function start(o: { mode?: Mode; submissions?: Mode; grading?: Mode; at?: Date; marked?: boolean; k12?: boolean; teachers?: boolean } = {}): Promise<World> {
+async function start(o: { mode?: Mode; submissions?: Mode; grading?: Mode; at?: Date; marked?: boolean; k12?: boolean; teachers?: boolean; /** The tables of the weekly check of the main groups, which itself is off. */ check?: boolean } = {}): Promise<World> {
   const fake = new FakeSheets({ [SHEET]: { "THỐNG KÊ BÀI TẬP": [["Họ Tên", "Tuần 15 (14/12 - 20/12)"], ["", "Workbook", "K12"], ["Lê An", "9", "Tốt"]] } });
   tb = await createTestBot({
-    pack: createLinglotPack({ sheets: fake }), start: o.at ?? vnDate(2026, 12, 28, 8, 55), enabled: [FEATURE, "classes-timetable", "teacher-watch", "submissions", ...(o.grading ? ["grading"] : [])],
-    modes: { [FEATURE]: o.mode ?? "auto", "teacher-watch": "auto", submissions: o.submissions ?? "auto", ...(o.grading ? { grading: o.grading } : {}) }, heartbeatMs: 3_600_000,
+    pack: createLinglotPack({ sheets: fake }), start: o.at ?? vnDate(2026, 12, 28, 8, 55), enabled: [FEATURE, "classes-timetable", "teacher-watch", "submissions", ...(o.grading ? ["grading"] : []), ...(o.check ? ["post-check"] : [])],
+    modes: { [FEATURE]: o.mode ?? "auto", "teacher-watch": "auto", submissions: o.submissions ?? "auto", ...(o.grading ? { grading: o.grading } : {}), ...(o.check ? { "post-check": "off" as const } : {}) }, heartbeatMs: 3_600_000,
   });
   const t = tb;
   const db = t.bot.services.db;
@@ -132,13 +132,11 @@ describe("weekly-stats: a complete table", () => {
     await until(t, 28, 9, 2);
     expect(table(t)).toEqual([["Lê An", "9,5", "Rất tốt", "Đã nộp"], ["Trần Thu Hà", "8", "Rất tốt", "Chưa nộp"], ["Đỗ Đức Minh", "6", "Không đạt", "Đã nộp"]]);
     for (const g of [TEACHERS, CONTROL]) {
-      const own = sent(t, g);
-      const picture = own.find((m) => (m.images?.length ?? 0) > 0);
-      const ask = own.find((m) => (m.images?.length ?? 0) === 0);
-      expect(own).toHaveLength(2);
-      expect(existsSync(picture?.images?.[0] ?? "")).toBe(true);
-      expect(picture?.files?.map((f) => basename(f))).toEqual(["Thong-ke-bai-tap-B2.2-tuan-21-12-den-27-12.docx"]);
-      expect(ask?.text).toContain("11:00 em đăng lên nhóm chính kèm lời này");
+      const [asked, word, ...more] = sent(t, g);
+      expect(more).toEqual([]);
+      expect(existsSync(asked?.images?.[0] ?? "")).toBe(true);
+      expect(asked?.text).toContain("11:00 em đăng lên nhóm chính kèm lời này");
+      expect([word?.text, word?.files?.map((f) => basename(f))]).toEqual([undefined, ["Thong-ke-bai-tap-B2.2-tuan-21-12-den-27-12.docx"]]);
     }
     expect(sent(t, MG)).toEqual([]);
 
@@ -367,8 +365,12 @@ describe("weekly-stats: a complete table", () => {
     expect(sent(t, TEACHERS).find((m) => m.images)?.images).toHaveLength(2);
     expect(texts(t, TEACHERS).join("\n")).toContain("Khen vở ghi tuần này của bạn Đỗ Đức Minh: ghi bài đầy đủ, chữ rõ ràng, sạch đẹp.");
     await t.say(TEACHERS, GV, "sửa: bỏ khen vở");
-    await t.say(TEACHERS, GV, "duyệt");
+    await quiet(t);
+    const before = [sent(t, TEACHERS).length, sent(t, CONTROL).length];
+    await t.say(TEACHERS, GV, "duyệt", { msgId: "yes" });
     await until(t, 28, 11, 2);
+    // The yes gets a 👍, and nobody a line about it.
+    expect([[sent(t, TEACHERS).length, sent(t, CONTROL).length], t.channel.reactions.map((r) => [r.ref.msgId, r.emoji])]).toEqual([before, [["yes", "👍"]]]);
     expect(sent(t, MG)[0]?.images).toHaveLength(1);
     expect(texts(t, MG)[0]).not.toContain("vở");
   }, 240_000);
@@ -569,6 +571,29 @@ describe("weekly-stats: the table is asked for from Sunday 20:00 on (BS-12)", ()
     await t.say(MG, TA, "Thống kê tuần 21/12 - 27/12\nAn: 9,5\nHà: 8");
     await until(t, 28, 18, 0);
     expect([asked(t).length, marks(t), posted.map((e) => e.by)]).toEqual([3, 4, [TA]]);
+  }, 240_000);
+
+  it("nobody is asked for what may be there: a post still to be looked at, and a table the weekly check has recognised", async () => {
+    const { t, posted } = await sunday({ check: true });
+    const at = vnDate(2026, 12, 27, 19, 55);
+    const post = t.bot.services.db.prepare("INSERT INTO f_post_check_waiting (msg_id, group_id, sender_id, at, state) VALUES ('p1', ?, ?, ?, 'waiting')");
+    post.run(MG, TA, at.toISOString());
+    await until(t, 27, 20, 20);
+    expect(asked(t)).toEqual([]);
+    t.bot.services.db.prepare("UPDATE f_post_check_waiting SET state = 'done'").run();
+    await (t.bot.services.events as unknown as { emit(n: "results.seen", e: LinglotEvents["results.seen"]): Promise<void> }).emit("results.seen", { classId: CLASS, isoWeek: WEEK, by: TA, at });
+    await until(t, 28, 12, 0);
+    expect([asked(t), posted.map((e) => [e.by, e.isoWeek])]).toEqual([[], [[TA, WEEK]]]);
+  }, 240_000);
+
+  it("“gửi rồi nhé” after he asked is written down, and he asks no more", async () => {
+    const { t } = await sunday();
+    t.ai.reply(hears(/gui roi nhe/), (i: AiInput) => (resultsOf(i).length === 0 ? { tools: [{ action: "stats.seen", args: { classId: CLASS } }] } : silent));
+    await until(t, 27, 20, 3);
+    expect(asked(t)).toHaveLength(1);
+    await t.say(TEACHERS, TA, "cô gửi rồi nhé");
+    await until(t, 28, 12, 0);
+    expect(asked(t)).toHaveLength(1);
   }, 240_000);
 
   it("a table posted on Sunday afternoon, or the word that it is posted, is that week's: nobody is asked", async () => {

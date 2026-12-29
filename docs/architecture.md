@@ -222,6 +222,7 @@ Reachable by an exact command and, in the conversation, as one of the person's t
 | `idempotencyKey` | From a nonce with a schema default, so a retry never runs twice |
 | `description: { vi, en }` | What the model reads to pick the tool |
 | `readOnly`, `noConfirm`, `bookkeeping` | What may run without a read-back; leave unset when in doubt |
+| `answersUs`, `takesLong` | It takes the answer to a message of its feature, so it is offered where that one went; it may take minutes, so the person gets a 👍 at once |
 | `reach` | Where it may be asked for ([conduct](conduct.md#who-may-do-what-where)); unset derives it on the safe side |
 | `readBack` | The tool's own question, asked before it runs; nothing returned: nothing to ask, it runs and says why |
 | `verbatim` | Words the read-back must show letter for letter |

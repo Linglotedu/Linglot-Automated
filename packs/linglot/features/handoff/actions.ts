@@ -302,6 +302,7 @@ async function offerToKeep(ctx: Ctx, actx: ActionCtx, n: number, answerText: str
 const handoffAnswerAction = staffTool(defineAction({
   id: "handoff.answer",
   feature: FEATURE_ID,
+  answersUs: true,
   // The answer goes only to the thread of a question Vinh routed to this very person, and the run refuses anyone who was
   // not asked (or the management). So it is answered where the question arrived, the person's direct messages, like the
   // answer to an ask: the typed code is the person's confirmation. Free words are still read back (not read-only), and a

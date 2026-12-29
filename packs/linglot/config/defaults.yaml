@@ -266,8 +266,8 @@ handoff:
   contextMessages: 10
   _source:
     watchAfterMinutes: "Điều 3.3, Điều 9.3: trả lời tin nhắn PH kịp thời; Thiết kế §4.7: 2 giờ trong giờ làm việc"
-    escalateAfterMinutes: "Điều 12.4: vấn đề vượt thẩm quyền chuyển GV/BQL; kịch bản §8.E: 2 giờ làm việc không ai trả lời thì hỏi BQL"
-    remindAfterMinutes: "Tri, 26/12/2026: quá 3 giờ chưa ai trả lời gia đình thì nhắc giáo viên chính của lớp"
+    escalateAfterMinutes: "Điều 12.4: vấn đề vượt thẩm quyền chuyển GV/BQL; như mọi việc trong BS-1: nhắc giáo viên rồi, 2 giờ sau vẫn chưa xong thì báo nhóm vận hành"
+    remindAfterMinutes: "BS-3: quá 3 giờ chưa ai trả lời gia đình thì nhắc giáo viên chính của lớp; các câu của lớp vào một tin (Tri, 29/12/2026: Vinh chỉ nói khi cần)"
     contextMessages: "Kịch bản §8.A: chuyển kèm 10 tin gần nhất"
 
 family-qa:
@@ -311,7 +311,7 @@ risk-flags:
     missingWork: "Điều 7.1, Điều 12.2: HS không làm bài phải báo ngay; Thiết kế §6.1: 2 tuần thiếu bài, tuần tạm dừng hoặc gia đình đã xin phép không tính"
     falling: "Điều 7.1: HS chậm tiến bộ phải có giải pháp hoặc báo chuyên môn/BQL; Thiết kế §6.1: 3 tuần liền đi xuống, tổng cộng từ 1 điểm hoặc 1 mức (Điều 16.1)"
     checkOwnWork: "Điều 11.5 (dùng AI làm bài), Quy trình giáo viên 2 (điểm bài tập chênh lệch với năng lực): chỉ là câu hỏi cho GV, không bao giờ gửi gia đình"
-    autoCloseWeeks: "Điều 4.1: Nhắc nhở → Hỗ trợ → Khắc phục → Theo dõi; Thiết kế §6.1: 3 tuần liền ổn thì tự bỏ theo dõi và báo GV"
+    autoCloseWeeks: "Điều 4.1: Nhắc nhở → Hỗ trợ → Khắc phục → Theo dõi; Thiết kế §6.1: 3 tuần liền ổn thì tự bỏ theo dõi, không báo ai"
 
 test-cycles:
   midtermAt: 0

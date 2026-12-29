@@ -6,7 +6,7 @@ Quy định: BS-1 §6, §7, §9, §13, §14; BS-2; BS-4 đến BS-6; Điều 11.
 
 ## Khi nào chạy
 
-- Thứ 2–6, 19:30: mọi bài còn thiếu tới hôm nay. Vở ghi của buổi học tối đó thì từ hôm sau mới nhắc.
+- Thứ 2–6, 19:30: mọi bài còn thiếu tới hôm nay. Vở ghi của buổi học tối đó thì từ hôm sau mới nhắc. Vở chữa có hạn thứ 2 đến thứ 4 là của tuần trước, tin nhắc nói rõ.
 - Mỗi bạn một tin nhắc bài một ngày: hôm đó thầy cô đã nhờ Vinh nhắc rồi thì Vinh không tự nhắc nữa.
 - Thứ 6, sau bảng tạm thời (muộn nhất 21:00): bạn còn thiếu mà chưa được nhắc hôm đó.
 - Thứ 7, 08:00: một câu chung cho mọi bạn. 19:30: bạn đã được cho nộp muộn.

@@ -183,6 +183,7 @@ async function stepRun(actx: ActionCtx, a: StepArgs, apply: string): Promise<Act
 const remindedAction = staffTool(defineAction({
   id: "flag.reminded",
   feature: FEATURE_ID,
+  answersUs: true,
   description: {
     vi: "Giáo viên, trợ giảng báo đã nhắc một học viên đang có cờ theo dõi (“chị nhắc Minh rồi”): {{me}} ghi là đã nhắc. student: tên học viên nguyên văn; classId: mã lớp nếu có.",
     en: "A GV or TA says they reminded a flagged student (“I reminded Minh”): I note it. student: the name word for word; classId: the class code when given.",
@@ -206,6 +207,7 @@ const remindedAction = staffTool(defineAction({
 const closeAction = staffTool(defineAction({
   id: "flag.close",
   feature: FEATURE_ID,
+  answersUs: true,
   description: {
     vi: "Bỏ theo dõi một học viên (“Minh ổn rồi, bỏ theo dõi”): {{me}} đóng các cờ đang mở kèm lý do. Giáo viên, trợ giảng lớp đó, chuyên môn, ban quản lý. student: tên học viên nguyên văn; reason: lý do nguyên văn nếu có; classId: mã lớp nếu có.",
     en: "Stops watching a student (“Minh is fine now, stop watching”): I close the open flags with the reason. The class's GV or TA, chuyên môn, the management. student: the name word for word; reason: the reason word for word when given; classId: the class code when given.",

@@ -1,4 +1,4 @@
-Thống kê tuần {{from}} - {{to}} của lớp {{classId}} (ảnh ở trên) {{me}} làm xong rồi ạ. {{postAt}} {{me}} đăng lên nhóm chính kèm lời này:
+Thống kê tuần {{from}} - {{to}} của lớp {{classId}} đây ạ. {{postAt}} {{me}} đăng lên nhóm chính kèm lời này:
 
 {{comment}}
 {{#if hasNotes}}

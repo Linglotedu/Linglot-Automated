@@ -22,6 +22,8 @@ describe("which tools he is handed", () => {
     const set: SkillSet = { always: ["class.open"], skills: [{ id: "marking", what: "chấm bài", guide: "Chấm theo sách.", tools: ["pages.mark"] }, { id: "none", what: "không ai dùng được", tools: ["zz.zz"] }] };
     const shown = toolsFor(many, ["gửi tin nhắn vào nhóm", ""], set);
     expect(shown.map((t) => t.info.id)).toEqual(["class.open"]);
+    // What takes the answer to something he wrote here stands behind the fixed ones, once.
+    expect(toolsFor(many, ["", ""], set, ["pages.mark", "class.open", "zz.zz"]).map((t) => t.info.id)).toEqual(["class.open", "pages.mark"]);
     const [open] = aiTools(shown, { all: many.length, maySilent: false, offered: false, skills: skillsOf(many, set) });
     expect(open!.name).toBe(OPEN_SKILL);
     expect(JSON.stringify(open!.parameters)).not.toContain("none");

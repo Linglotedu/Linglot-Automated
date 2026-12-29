@@ -90,6 +90,15 @@ const bus = (t: TestBot) => t.bot.services.events as unknown as { emit<K extends
 const SATURDAY = "Em hoàn thành toàn bộ bài tập trong tuần để giáo viên chấm và thống kê.";
 
 describe("nudges: the week", () => {
+  it("says which week a book of corrected work is about: due on Monday it is last week's, due on Friday this week's", async () => {
+    for (const [day, said] of [[21, "writing_fix buổi 12 tuần trước"], [24, "writing_fix buổi 12"]] as const) {
+      await tb?.close();
+      const { t } = await start({ at: vnDate(2026, 12, day, 19, 20), plan: [["writing_fix", day]] });
+      await until(t, day, 19, 40);
+      expect(textsTo(t, PG.an)).toEqual([`An ơi, em còn thiếu ${said}. Em nộp vào nhóm này giúp thầy nhé.`]);
+    }
+  });
+
   it("one child on time, one who says it is done, one sick: each hears only what is theirs", async () => {
     const { t, ids, got } = await start({ at: vnDate(2026, 12, 22, 19, 20) });
     got("hien", "notebook");

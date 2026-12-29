@@ -345,6 +345,12 @@ export class Outbox {
     return rows.reverse().map((r) => ({ at: new Date(r.updated_at), text: (JSON.parse(r.message_json) as { text?: string }).text ?? "", unseen: r.reason === UNSEEN }));
   }
 
+  /** The features that wrote into this thread since then. */
+  featuresIn(threadId: string, since: Date): string[] {
+    const rows = this.db.prepare("SELECT DISTINCT feature FROM outbox WHERE thread_id = ? AND purpose = 'message' AND state IN ('sent', 'sent_unrecorded') AND sent_at >= ?").all(threadId, since.toISOString());
+    return (rows as { feature: string }[]).map((r) => r.feature);
+  }
+
   /** What features have already queued for this thread in answer to the message being processed. */
   saidFor(correlationId: string, threadId: string): string[] {
     const rows = this.db

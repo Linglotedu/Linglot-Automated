@@ -148,6 +148,7 @@ const answerArgs = z.object({ questionId: z.number().int().positive(), answer: z
 const answerAction = staffTool(defineAction({
   id: "notebook.answer",
   feature: FEATURE_ID,
+  answersUs: true,
   description: {
     vi: "Ghi lại câu trả lời cho một câu {{me}} đã hỏi và đang chờ trong cuộc trò chuyện này (danh sách câu đang chờ có kèm số). Dùng ngay khi tin của người đó trả lời một câu trong danh sách, dù không có mã hay trích dẫn. questionId: số của câu hỏi; answer: lời trả lời, nguyên văn.",
     en: "Records the answer to a question I asked and am waiting on in this conversation (the waiting list gives the numbers). Use it as soon as the person's message answers one of them, even without a code or a quote. questionId: its number; answer: their words.",

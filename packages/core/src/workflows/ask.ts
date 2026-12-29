@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { Db } from "../db/database.js";
 import type { Clock } from "../time/clock.js";
 import type { Directory } from "../directory/directory.js";
-import type { IncomingEvent, OutgoingMessage, ThreadKind } from "../channel/channel.js";
+import type { IncomingEvent, MessageRef, OutgoingMessage, ThreadKind } from "../channel/channel.js";
 import type { AskPort, CommandBus, CommandInput, CommandOutcome } from "../commands/bus.js";
-import type { ApproverSpec, Requester } from "../commands/types.js";
+import type { ApproverSpec, Requester, Shown } from "../commands/types.js";
 import type { EventBus } from "../events/bus.js";
 import type { CoreEvents } from "../events/types.js";
 import type { SchedulePort, PlatformLog } from "../features/feature.js";
@@ -34,6 +34,8 @@ export type AskQuestion = {
   context?: Record<string, unknown>;
   /** Runs through the command bus when the ask resolves (approved for approvals, answered for questions). */
   onResolved?: { action: string; args: unknown };
+  /** Goes out with the question, once: a reminder of it is words alone. */
+  shows?: Shown;
 };
 
 export type AskResult = { outcome: AskOutcome | "open"; text?: string; by?: string };
@@ -70,7 +72,7 @@ type Row = {
 };
 
 /** What the approver is told once the approved command has run (see `notifyOutcome`). */
-type Followup = { text?: Bi; sentTo: string[] };
+type Followup = { text?: Bi; sentTo: string[]; quiet?: true };
 
 /** Told to a person whose answer came after the approval's deadline (in Vietnam time). */
 function lateText(ask: Row): Bi {
@@ -152,6 +154,8 @@ function decisionWord(s: string): string {
 export class Asks implements AskPort {
   private readonly inflight = new Set<Promise<void>>();
   private readonly finalizing = new Set<string>();
+  /** The message that gave each approval, until what came of it is told: what needs no words gets a 👍 there. */
+  private readonly saidIn = new Map<string, MessageRef>();
   private readonly listeners: ((askId: string, r: AskResult, context: Record<string, unknown>) => boolean | Promise<boolean>)[] = [];
 
   constructor(private readonly d: AsksDeps) {
@@ -212,7 +216,7 @@ export class Asks implements AskPort {
     for (const t of new Set([...(q.to.threadId ? [q.to.threadId] : []), ...(q.to.threadIds ?? [])])) targets.push({ threadId: t, threadKind: "group" });
     for (const z of q.to.zaloIds ?? []) targets.push({ threadId: z, threadKind: "user" });
     if (targets.length === 0) this.d.log.warn({ askId: id }, "ask has nobody to send to");
-    this.send(row, targets, textOf(row), 0, targets.length === 1 ? `ask:${id}` : undefined);
+    this.send(row, targets, textOf(row), 0, targets.length === 1 ? `ask:${id}` : undefined, "", q.shows);
     (q.remindAt ?? []).forEach((at, i) => this.d.schedule.once(`ask:${id}:remind:${i}`, at, REMIND, { askId: id, i }));
     if (q.deadline) this.d.schedule.once(`ask:${id}:deadline:0`, q.deadline, DEADLINE, { askId: id, idx: 0 });
     return { id, code, result: () => Promise.resolve(this.result(id)) };
@@ -234,6 +238,7 @@ export class Asks implements AskPort {
     const h = this.ask({
       to, approver, textVi: o.textVi, ...(o.textEn !== undefined ? { textEn: o.textEn } : {}), kind: "approval",
       ...(o.deadline ? { deadline: o.deadline } : {}),
+      ...(o.shows ? { shows: o.shows } : {}),
       onResolved: { action: continuation.action, args: continuation.args },
       context: { continuation: { requester: continuation.requester, reason: continuation.reason } },
     });
@@ -561,6 +566,7 @@ export class Asks implements AskPort {
     this.cancelTimers(ask);
     this.d.log.info({ askId: ask.id, code: ask.code, outcome: r.outcome, ...(late ? { lateAnswerBy: answer.senderId } : {}) }, "ask resolved");
     if (late) this.reply(answer, lateText(ask), `ask-late:${ask.id}:${answer.msgId}`);
+    else if (by?.kind === "message") this.saidIn.set(ask.id, by.ref);
     this.track(this.finalize(ask.id, true));
   }
 
@@ -610,9 +616,21 @@ export class Asks implements AskPort {
   /**
    * Tells the thread(s) an approval was sent to how it ended. The person who approved gets, in the thread they approved in,
    * what the action did (its own reply, or the plain reason it failed) instead of the bare "approved"; nothing there when
-   * the action already wrote to that thread itself, and never in a group families read.
+   * the action already wrote to that thread itself, and never in a group families read. When what it did is no news to anybody (`quiet`) a 👍
+   * on the message that said yes is all, and a yes that was itself a 👍 needs nothing.
    */
   private notifyOutcome(ask: Row, followup?: Followup): void {
+    const yes = this.saidIn.get(ask.id);
+    this.saidIn.delete(ask.id);
+    if (followup?.quiet === true && ask.state === "approved" && ask.resolved_thread !== null) {
+      if (yes === undefined) return;
+      const threadKind: ThreadKind = (this.d.directory.group?.(ask.resolved_thread) ?? null) === null ? "user" : "group";
+      this.d.outbox.enqueue(
+        { threadId: ask.resolved_thread, threadKind },
+        { priority: 1, idempotencyKey: `ask-outcome:${ask.id}`, feature: "core-ask", correlationId: `ask:${ask.id}`, purpose: "reaction", reaction: { ref: yes, emoji: "👍" } },
+      );
+      return;
+    }
     // A revised draft says nothing more: the new one is already there to read.
     if (ask.kind !== "approval" || (ask.answer_text ?? "").startsWith("sửa:")) return;
     const overturned = (JSON.parse(ask.context_json) as { overturned?: boolean }).overturned === true ? ":owner" : "";
@@ -695,7 +713,7 @@ export class Asks implements AskPort {
       this.d.db.prepare("UPDATE asks SET continuation = 'done' WHERE id = ?").run(askId);
       const said = out.messageVi ?? out.result?.messageVi;
       const text = said === undefined || said === "" ? undefined : { vi: said, en: out.messageEn ?? out.result?.messageEn ?? said };
-      return { sentTo: out.sentTo ?? [], ...(text ? { text } : {}) };
+      return { sentTo: out.sentTo ?? [], ...(text ? { text } : {}), ...(out.result?.quiet === true ? { quiet: true } : {}) };
     } catch (err) {
       this.d.log.error({ err, askId }, "ask continuation failed; it will be retried at the next start");
     }
@@ -763,7 +781,8 @@ export class Asks implements AskPort {
     return kind === "main" || kind === "private" || kind === "one_to_one";
   }
 
-  private send(ask: Row, targets: { threadId: string; threadKind: ThreadKind }[], text: Bi, round: number, key?: string, suffix = ""): void {
+  /** Its pictures carry the words; a file is a message of its own on Zalo, so it goes behind them. */
+  private send(ask: Row, targets: { threadId: string; threadKind: ThreadKind }[], text: Bi, round: number, key?: string, suffix = "", shows: Shown = {}): void {
     const tail = (lang: "vi" | "en"): string => (ask.kind === "question" ? `\n${ask.code}\n${QUESTION_HINT[lang]}` : `\n${ask.code}`);
     for (const t of targets) {
       // The last guard: an approval or question code never goes into a group families read.
@@ -772,10 +791,13 @@ export class Asks implements AskPort {
         continue;
       }
       const r = this.d.outbox.enqueue(
-        { threadId: t.threadId, threadKind: t.threadKind, text: `${text.vi}${tail("vi")}`, textEn: `${text.en}${tail("en")}` },
+        { threadId: t.threadId, threadKind: t.threadKind, text: `${text.vi}${tail("vi")}`, textEn: `${text.en}${tail("en")}`, ...(shows.images?.length ? { images: shows.images } : {}) },
         { priority: 1, idempotencyKey: `${key ?? `ask:${ask.id}${suffix}:${t.threadId}`}`, feature: "core-ask", correlationId: `ask:${ask.id}` },
       );
       if (r.dropped || r.id === "") continue;
+      if (shows.files?.length) {
+        this.d.outbox.enqueue({ threadId: t.threadId, threadKind: t.threadKind, files: shows.files }, { priority: 1, idempotencyKey: `ask-files:${ask.id}:${t.threadId}`, feature: "core-ask", correlationId: `ask:${ask.id}` });
+      }
       // Every part of a long (often bilingual) ask is a target, so a 👍 or a quote on any part answers it.
       const insert = this.d.db.prepare("INSERT OR IGNORE INTO ask_targets (ask_id, outbox_id, thread_id, round) VALUES (?, ?, ?, ?)");
       for (const id of r.partIds ?? [r.id]) insert.run(ask.id, id, t.threadId, round);

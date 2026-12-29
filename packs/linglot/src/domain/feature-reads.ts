@@ -107,6 +107,20 @@ export class FeatureReads {
     }
   }
 
+  /** Whether he cannot tell yet what the staff posted in a main group since then: a post waits to be looked at or could not be read, or he came later (post-check). */
+  postsUnknown(groupId: string, since: Date): boolean {
+    try {
+      return this.db
+        .prepare(
+          `SELECT 1 WHERE EXISTS (SELECT 1 FROM f_post_check_waiting WHERE group_id = @group AND at >= @since AND state <> 'done')
+             OR EXISTS (SELECT 1 FROM f_post_check_groups WHERE group_id = @group AND read_from > @since)`,
+        )
+        .get({ group: groupId, since: since.toISOString() }) !== undefined;
+    } catch {
+      return false;
+    }
+  }
+
   /** Per class, the family messages still waiting for a reply and the passed-on questions not answered yet (handoff). */
   familiesWaiting(): FamiliesWaiting[] {
     const counts = new Map<string, FamiliesWaiting>();

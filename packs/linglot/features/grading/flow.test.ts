@@ -172,8 +172,19 @@ describe("marked pages go to the teacher group", () => {
     await until(w, 22, 10, 45);
     expect(textsTo(t, TEACHERS)).toEqual([
       "Bài Workbook của Đỗ Đức Minh em chấm xong rồi ạ, 10 điểm. Bài 2 em không thấy bạn làm trong ảnh nên chưa tính; có giao thì thầy cô trả lời vào ảnh này “bài 2 có giao” nhé. Thầy cô xem lại rồi chuyển vào nhóm riêng của Minh giúp em nhé.",
-      "Bài Workbook của Lê An em chấm xong rồi ạ, 10 điểm. Bài 2 em không thấy bạn làm trong ảnh nên chưa tính.",
+      "Bài Workbook của Lê An em chấm xong rồi ạ, 10 điểm.",
     ]);
+  }, 60_000);
+
+  it("names each child who left out an exercise that others did, and asks nothing", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, () => read24(reads(t) > 1 ? Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`2/${i}`, { answer: "" }])) : {}));
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 5);
+    await sendPhoto(t, AN.group, AN.zaloId, 2);
+    await until(w, 22, 10, 45);
+    expect(textsTo(t, TEACHERS)[1]).toBe("Bài Workbook của Lê An em chấm xong rồi ạ, 10 điểm. Bài 2 em không thấy bạn làm trong ảnh nên chưa tính.");
   }, 60_000);
 
   it("starts the 30 minutes again on a new photo, and sends the work once, whole", async () => {

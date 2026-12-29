@@ -1,4 +1,4 @@
-Thống kê tuần {{from}} - {{to}} của lớp {{classId}} {{me}} gửi ở trên sẽ đăng kèm lời này:
+Thống kê tuần {{from}} - {{to}} của lớp {{classId}} đây ạ, {{me}} sẽ đăng kèm lời này:
 
 {{comment}}
 

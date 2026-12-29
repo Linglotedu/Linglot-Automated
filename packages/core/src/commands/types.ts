@@ -55,9 +55,14 @@ export type ActionResult = {
   anew?: string;
   /** A deed that was asked for and could not be done: these words are the answer as they are, so that nothing is promised around them. */
   final?: true;
+  /** Done, and its words are no news to whoever asked for it: a 👍 on their message says as much. */
+  quiet?: true;
   /** Something is said to be missing that may be on its way: the answer to a family waits this many minutes, and a photo of theirs meanwhile withdraws it. */
   unlessPhotoWithin?: number;
 };
+
+/** Local pictures and files that go out with a question. */
+export type Shown = { images?: string[]; files?: string[] };
 
 /** What a message is about: its words with the quoted ones, the last lines before it, the class of the group or person, and whom the group is about. */
 export type Seen = { text: string; before: string[]; classId?: string; subjectId?: string };
@@ -95,6 +100,8 @@ export type ActionInfo = {
   family?: "read" | "notice";
   /** Vinh's own bookkeeping (ActionDef.bookkeeping): runs without a read-back. */
   bookkeeping?: boolean;
+  /** It takes the answer to a message of its feature (ActionDef.answersUs). */
+  answersUs?: boolean;
   asksFirst?: boolean;
   /** The question to put to the person before it runs, word for word (ActionDef.readBack). */
   readBack?: (args: unknown, asker?: Requester) => Bi | undefined;
@@ -102,6 +109,6 @@ export type ActionInfo = {
   prepare?: (args: unknown) => Promise<void>;
   /** What he is about to say he cannot do (ActionDef.cannot). */
   cannot?: (args: unknown) => string | undefined;
-  /** Said to the person when the action is still running after a while (ActionDef.waitLine). */
-  waitLine?: Bi;
+  /** It may take minutes (ActionDef.takesLong). */
+  takesLong?: boolean;
 };

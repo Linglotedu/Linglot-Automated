@@ -931,9 +931,6 @@ function askTeachers(ctx: Ctx, r: ActionCtx["requester"], out: ActionResult, stu
 
 const NO_BUDGET: Bi = { vi: "Tháng này hết phần chi phí AI dành cho chấm bài rồi ạ, nên {{me}} chưa chấm được.", en: "This month's AI budget for marking is used up, so I cannot mark this now." };
 
-/** Said when the marking takes longer than a moment. */
-export const MARKING: Bi = { vi: "{{Me}} chấm liền, chờ {{me}} một chút nhé.", en: "I am on it, give me a moment." };
-
 /** Handed-in work that could not be marked is said in these very words: the person counts on it being done. */
 async function hereRun(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
   const out = await markHere(actx, a, repliedKept(needCtx(actx), actx, a.student, a.classId));
@@ -1072,7 +1069,7 @@ export const hereAction = staffTool(defineAction({
   permission: [...VIEWERS, "role:staff"],
   scope: (a) => a.classId,
   noConfirm: true,
-  waitLine: MARKING,
+  takesLong: true,
   idempotencyKey: (a) => a.nonce,
   run: hereRun,
 }));

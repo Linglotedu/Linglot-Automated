@@ -67,6 +67,8 @@ type PipelineDeps = {
     sentFromDashboard?(since: Date): { threadId: string; at: Date; text: string }[];
     /** What went out into this thread since then, the oldest first. */
     sentInto?(threadId: string, since: Date): { at: Date; text: string; unseen: boolean }[];
+    /** The features that wrote into this thread since then. */
+    featuresIn?(threadId: string, since: Date): string[];
     /** Is this the last thing he said in the thread? */
     isLastSaid?(threadId: string, msgId: string): boolean;
     /** What features already queued for the thread in answer to the message with this correlation id. */
@@ -133,8 +135,8 @@ const JUST_ANSWERED_MS = 60_000;
 const MAX_IMAGES = 10;
 /** At most this many photos or files go to a tool that works on them. */
 const MAX_PIECE = 10;
-/** A tool still running after this long: the person is told once that he is on it. */
-const WAIT_LINE_MS = 15_000;
+/** What he wrote so long ago may still be answered: the tools for it are on the table (ActionDef.answersUs). */
+const ANSWERED_WITHIN_MS = 24 * 3_600_000;
 /** A message read back after a gap that is older than this is late: recorded, never answered. */
 const LATE_MS = 5 * 60_000;
 /** A colleague who tagged him this shortly before he came back still gets the answer. */
@@ -871,13 +873,16 @@ export class Pipeline {
     const about = o.group?.classId ?? ownClass;
     const seen = { text: [e.text ?? "", e.quote?.text ?? ""].join("\n"), before: history.slice(-8).map((l) => l.text), ...(about !== undefined ? { classId: about } : {}), ...(o.group?.confirmed === true && o.group.subjectId !== undefined ? { subjectId: o.group.subjectId } : {}) };
     const open = tools.flatMap((t) => (t.info.opens?.(seen) ?? []).map((args) => ({ action: t.info.id, args })));
+    const answersUs = family ? [] : tools.filter((t) => t.info.answersUs === true);
+    const wrote = answersUs.length > 0 ? (this.d.outbox.featuresIn?.(e.threadId, new Date(this.d.clock.now().getTime() - ANSWERED_WITHIN_MS)) ?? []) : [];
+    const atHand = answersUs.filter((t) => wrote.includes(t.summary.feature)).map((t) => t.info.id);
     const quoted = this.quotedLine(e, history, (id, name) => label(name, rankOfLine(id)));
     const attached = attachmentNote(e);
     return {
       photos, ...(before.length > 0 ? { lookAgain: () => this.openFiles(before, family).then((f) => ({ images: f.images, files: f.fileNotes })) } : {}),
       text: (e.text ?? "").normalize("NFC"), msgId: e.msgId, ...(attached !== "" ? { attached } : {}), images, ...(photos.length > opened ? { lostPhotos: photos.length - opened } : {}), ...(fileNotes.length > 0 ? { files: fileNotes } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
-      nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : onlyReminds ? NO_ANSWER_SHEET : family ? familySheet(persona.studentSelf) : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
+      nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, ...(atHand.length > 0 ? { atHand } : {}), open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : onlyReminds ? NO_ANSWER_SHEET : family ? familySheet(persona.studentSelf) : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family && !onlyReminds && o.stranger === undefined ? { familyRules: this.d.notebook?.familyRulesFor?.(o.group?.classId) ?? [], standingNotes: this.d.notebook?.familyNotesFor?.({ threadId: e.threadId, personId: e.senderId }) ?? [] } : {}),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(family || o.stranger !== undefined ? {} : { noteDown: () => this.d.notebook?.noteDown?.({ text: e.text ?? "", personId: e.senderId, threadId: e.threadId, ...(about !== undefined ? { classId: about } : {}) }) }),
@@ -887,17 +892,11 @@ export class Pipeline {
       run: async (action, args, agreed) => {
         const t = tools.find((x) => x.info.id === action);
         // Long work is delivered too, whatever the person writes meanwhile.
-        if (t?.info.readOnly !== true || t.info.waitLine !== undefined) recorded();
-        const line = family ? undefined : t?.info.waitLine;
-        const to = answerPlace(e, privately);
-        const stop = line === undefined ? undefined : this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + WAIT_LINE_MS), () => this.answerTo(o, to, this.oneLanguage(line, o), "wait"));
+        if (t?.info.readOnly !== true || t.info.takesLong === true) recorded();
+        if (!family && t?.info.takesLong === true) this.like(o, [action]);
         const repliesTo = family || e.quote === undefined ? undefined : this.d.archive.sendingOf?.(e.quote.msgId);
         const attachments = family ? [] : this.memory.pieceFor(e, MAX_PIECE, repliesTo !== undefined);
-        try {
-          return await this.d.commands.run({ action, args, requester: askerOf(t?.where), reason: `conversation, message ${e.msgId}`, ...(agreed === true ? { agreed } : {}), ...(attachments.length > 0 ? { attachments } : {}), ...(family ? {} : { words: [...carried, o.rest ?? e.text ?? ""].join("\n").trim() }), ...(repliesTo === undefined ? {} : { repliesTo }) });
-        } finally {
-          stop?.();
-        }
+        return this.d.commands.run({ action, args, requester: askerOf(t?.where), reason: `conversation, message ${e.msgId}`, ...(agreed === true ? { agreed } : {}), ...(attachments.length > 0 ? { attachments } : {}), ...(family ? {} : { words: [...carried, o.rest ?? e.text ?? ""].join("\n").trim() }), ...(repliesTo === undefined ? {} : { repliesTo }) });
       },
       fill: (text) => fillPersona(text, persona, "vi", audience, e.senderId),
     };
@@ -1196,13 +1195,14 @@ export class Pipeline {
     return FAMILY_THREADS.includes(o.cls) && !this.d.settings.effective<QaSettings>("qa", o.group?.classId).answers;
   }
 
-  /** A 👍 on a family's message, where he may answer them. */
+  /** A 👍 on a colleague's message, or on a family's where he may answer them. */
   private like(o: Asked, tools: readonly string[]): void {
     const { e } = o;
-    if (!o.voiced || !(FAMILY_REPLY_KINDS as readonly ThreadClass[]).includes(o.cls)) return;
+    const family = isFamilyPlace(o.cls);
+    if (family && (!o.voiced || !(FAMILY_REPLY_KINDS as readonly ThreadClass[]).includes(o.cls))) return;
     this.d.outbox.enqueue(
       { threadId: e.threadId, threadKind: e.threadKind },
-      { priority: 1, idempotencyKey: `like:${e.msgId}`, feature: this.featureOf(o, tools) ?? "core-pipeline", correlationId: `msg:${e.msgId}`, purpose: "reaction", reaction: { ref: e.ref, emoji: "👍" } },
+      { priority: 1, idempotencyKey: `like:${e.msgId}`, feature: (family ? this.featureOf(o, tools) : undefined) ?? "core-pipeline", correlationId: `msg:${e.msgId}`, purpose: "reaction", reaction: { ref: e.ref, emoji: "👍" } },
     );
   }
 

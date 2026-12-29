@@ -26,10 +26,11 @@ Giáo viên, trợ giảng (lớp mình), chuyên môn, ban quản lý.
 
 ## Lưu ý
 
-- Dấu mới: một dòng vào nhóm vận hành. "Cần giáo viên tự kiểm tra" chỉ vào nhóm giáo viên, không kết luận gì. Câu hỏi này chờ lúc
-  thích hợp (BS-8): ngoài giờ yên lặng và ngày nghỉ, cách tin gần nhất vào nhóm ít nhất 1 giờ, mỗi lớp một câu một lần; dấu đóng
-  trước đó thì không hỏi.
-- Tự đóng sau 3 tuần ổn (trừ "cần kiểm tra" thì có báo quản lý). "Không làm bài" đóng khi bài được nộp.
+- Các dấu của mọi lớp gộp thành một tin vào nhóm vận hành, gửi khi đã 2 phút không có thêm dấu nào; dấu đóng trước đó thì không báo. Bạn
+  hai tuần liền không nộp thì tin không kể thêm "thiếu bài".
+- "Cần giáo viên tự kiểm tra" chỉ vào nhóm giáo viên, không kết luận gì. Câu hỏi này chờ lúc thích hợp (BS-8): ngoài giờ yên lặng và
+  ngày nghỉ, cách tin gần nhất vào nhóm ít nhất 1 giờ, mỗi lớp một câu một lần; dấu đóng trước đó thì không hỏi.
+- Tự đóng sau 3 tuần ổn, không báo ai. "Không làm bài" đóng khi bài được nộp.
 - Bài tuần được cho tạm dừng, được miễn hoặc được nộp muộn không tính là thiếu. Tuần còn ảnh chưa xếp được vào bài nào thì không tính thiếu.
 - Tắt [thống kê tuần](weekly-stats.md) thì không có chốt tuần, nên các dấu theo tuần không chạy.
 

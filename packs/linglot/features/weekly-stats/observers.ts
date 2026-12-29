@@ -245,4 +245,8 @@ export const weeklyStatsObservers: Observer[] = [
   }),
   observer("stats-edit", "message.received", onEditMessage, (e) => e.kind === "message" && typeof e.text === "string"),
   observer("stats-by-person", "message.received", onGroupPost, (e) => e.kind === "message" && e.threadKind === "group"),
+  // The weekly check knows every post of the main groups, also one made while a post of his own only seemed to be there.
+  observer("stats-seen-there", "results.seen", (ctx, e: LinglotEvents["results.seen"]) => {
+    if (modeOf(ctx) !== "off" && dueWeek(ctx, e.classId, e.at) === e.isoWeek) markByPerson(ctx, e.classId, e.isoWeek, e.by, e.at, ctx.pack.people.nameOf(e.by));
+  }),
 ];

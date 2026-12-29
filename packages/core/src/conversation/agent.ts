@@ -73,11 +73,12 @@ const kept = (t: Tool): boolean => t.info.id.endsWith(".open") || t.info.bookkee
  * The fixed ones first and in the same order each time so provider prefix caching hits across messages.
  * With a `SkillSet`, only `set.always` is sent initially and the model opens specialized buckets via `open_skill`.
  */
-export function toolsFor(tools: readonly Tool[], queries: readonly string[], set?: SkillSet): Tool[] {
+export function toolsFor(tools: readonly Tool[], queries: readonly string[], set?: SkillSet, atHand: readonly string[] = []): Tool[] {
   if (tools.length <= SHOWN) return [...tools];
   if (set !== undefined) {
     const byId = new Map(tools.map((t) => [t.info.id, t]));
-    return set.always.flatMap((id) => {
+    // Those at hand stand behind the ones that are always there, so that these stay in the provider's cache.
+    return [...new Set([...set.always, ...atHand])].flatMap((id) => {
       const t = byId.get(id);
       return t === undefined ? [] : [t];
     });

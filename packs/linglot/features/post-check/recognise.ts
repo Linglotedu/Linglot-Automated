@@ -3,12 +3,12 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { aiIsAway, foldVi, MediaError, vnParts } from "@linglot/core";
 import { msgOf, oneLine } from "../../src/common.js";
-import { vnDay } from "../../src/domain/calendar.js";
+import { addDays, atTime, vnDay } from "../../src/domain/calendar.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { isPage, pagesOf } from "../../src/media/pages.js";
 import { datedRows, dayName, readCell } from "../../src/sheets/plan-tab.js";
 import { weekOfPost } from "./check.js";
-import { FEATURE_ID, MIN, modeOf, type Ctx } from "./engine.js";
+import { FEATURE_ID, MIN, modeOf, watched, type Ctx } from "./engine.js";
 import { dateIn, joinsLesson, keep, plannedDay, takeAgain, takeOwn, tried, type Found, type Kept } from "./take.js";
 
 export const PROMPT = "post-kind";
@@ -181,4 +181,12 @@ function note(ctx: Ctx, row: Row, kept: Kept, p: Answer): void {
       .map((d) => (d.off || d.start !== undefined || usual === undefined ? d : { ...d, start: usual }));
   }
   keep(ctx, { msgId: row.msg_id, threadId: row.group_id, senderId: row.sender_id, at }, found);
+  if (kind === "results") tellResults(ctx, row, at, found.date);
+}
+
+/** Who waits for a class's table hears that it is there. What is posted before Saturday is no more than Friday's provisional one. */
+function tellResults(ctx: Ctx, row: Row, at: Date, date: string | undefined): void {
+  const classId = watched(ctx).find((w) => w.groupIds.includes(row.group_id))?.classId;
+  const isoWeek = weekOfPost("results", at, date);
+  if (classId !== undefined && at >= atTime(addDays(mondayOfIsoWeek(isoWeek), 5), "00:00")) ctx.pack.emit("results.seen", { classId, isoWeek, by: row.sender_id, at });
 }

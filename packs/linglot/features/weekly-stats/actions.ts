@@ -28,6 +28,8 @@ const postArgs = z.object({
   nonce: z.string().min(1).max(10),
   /** The question the approvers read, with the words that go under the picture. */
   text: z.object({ vi: z.string(), en: z.string() }),
+  images: z.array(z.string()),
+  files: z.array(z.string()),
   threadIds: z.array(z.string()),
   zaloIds: z.array(z.string()),
 });
@@ -54,10 +56,10 @@ async function postRun(actx: ActionCtx, a: PostArgs): Promise<ActionResult> {
   const changed = ctx.db.prepare("UPDATE f_weekly_stats_rounds SET status = 'approved', approved_by = ? WHERE class_id = ? AND iso_week = ? AND status = 'drafting'").run(by, a.classId, a.isoWeek).changes;
   if (changed === 0) return biMessage(KEPT);
   if (now.getTime() < t.postAt.getTime()) {
-    return biMessage({ vi: `Dạ {{me}} nhận rồi ạ. ${set.postAt} {{me}} đăng thống kê lớp ${a.classId} lên nhóm chính.`, en: `Got it. I will post the stats of ${a.classId} in the main group at ${set.postAt}.` });
+    return { ...biMessage({ vi: `Dạ {{me}} nhận rồi ạ. ${set.postAt} {{me}} đăng thống kê lớp ${a.classId} lên nhóm chính.`, en: `Got it. I will post the stats of ${a.classId} in the main group at ${set.postAt}.` }), quiet: true };
   }
   const out = await postRound(ctx, { ...round, status: "approved", approvedBy: by });
-  return biMessage(out.ok ? DONE : out.reason);
+  return out.ok ? { ...biMessage(DONE), quiet: true } : biMessage(out.reason);
 }
 
 /**
@@ -75,6 +77,7 @@ export const postAction = defineAction({
   idempotencyKey: (a) => `${a.classId}:${a.isoWeek}:${a.nonce}`,
   describeVi: (a) => a.text.vi,
   describeEn: (a) => a.text.en,
+  shows: (a) => ({ images: a.images, files: a.files }),
   run: postRun,
 });
 
@@ -128,6 +131,7 @@ const seenArgs = z.object({ classId: zSaidClass, nonce });
 const seenAction = staffTool(defineAction({
   id: "stats.seen",
   feature: FEATURE_ID,
+  answersUs: true,
   description: {
     vi: "Ghi nhận thống kê tuần vừa rồi của một lớp đã có người đăng trên nhóm chính: {{me}} thôi nhắc và không đăng bảng của mình nữa. classId: mã lớp như B2.2.",
     en: "Records that somebody already posted a class's stats of last week in the main group: I stop asking and do not post my own table. classId: a class code such as B2.2.",

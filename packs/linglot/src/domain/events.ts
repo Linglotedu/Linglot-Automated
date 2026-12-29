@@ -20,6 +20,7 @@ export const LINGLOT_EVENTS = [
   "week.closed",
   "work.unmarked",
   "stats.posted",
+  "results.seen",
   "key.approved",
   "key.missing",
   "solved.changed",
@@ -89,6 +90,8 @@ export type LinglotEvents = {
   "work.unmarked": { classId: string; submissionIds: string[] };
   /** The week's stats reached the main group; `by` approved them. */
   "stats.posted": { classId: string; isoWeek: string; by: string; at: Date };
+  /** A person put the week's stats into the class's main group, as whoever looks at every post there recognised. */
+  "results.seen": { classId: string; isoWeek: string; by: string; at: Date };
   /** A book page's key was approved, or an approved key was fixed (a new version): drafts made with an older one may be re-scored. */
   "key.approved": { keyId: string; bookId: string; page: number; version: number; by: string };
   /** A teacher corrected an answer in a key Vinh solved himself: work marked with it is marked again. */

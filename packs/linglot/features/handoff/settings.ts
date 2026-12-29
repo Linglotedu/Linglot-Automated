@@ -7,9 +7,9 @@ import { z } from "zod";
 export const handoffSettingsSchema = z.object({
   /** A family member's question in a family or class group with no reply from staff or Vinh for this long goes to a person. */
   watchAfterMinutes: z.number().int().min(15).max(480),
-  /** A handed-off question nobody answered for this long goes to the management, once. */
+  /** Still nobody answered this long after the main teacher was reminded: the management is asked, once, for every class in one message. */
   escalateAfterMinutes: z.number().int().min(15).max(480),
-  /** The class's main teacher is reminded of one nobody answered for this long, once, by tag. */
+  /** The class's main teacher is reminded of handed-off questions nobody answered for this long, once, by tag, in one message. */
   remindAfterMinutes: z.number().int().min(15).max(480),
   /** How many earlier lines of the thread the person asked sees (only what the archive kept). */
   contextMessages: z.number().int().min(0).max(20),

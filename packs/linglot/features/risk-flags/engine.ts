@@ -1,5 +1,5 @@
 import { isoWeekVn, vnDate, type Bi, type FeatureCtx, type Mode } from "@linglot/core";
-import { msgOf } from "../../src/common.js";
+import { listBi, msgOf } from "../../src/common.js";
 import { absenteeOf } from "../../src/domain/attendance.js";
 import { addDays } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
@@ -203,17 +203,82 @@ const both = (x: string): Bi => ({ vi: x, en: x });
 const nameOf = (ctx: Ctx, studentId: string): string => ctx.pack.students.get(studentId)?.name ?? studentId;
 const joinEvidence = (ev: Evidence[]): Bi => ({ vi: ev.map((e) => e.vi).join("; "), en: ev.map((e) => e.en).join("; ") });
 
-/** One line for the management in the operations group; a draft in trial mode. `key` is said once, ever. */
+/** A message for the management in the operations group; a draft in trial mode. `key` is said once, ever. */
 const tellOperations = (ctx: Ctx, classId: string, key: string, text: Bi): void => void ctx.pack.askOperations({ key: `${FEATURE_ID}:${key}`, feature: FEATURE_ID, classId, text });
 
+/** He tells it once nothing more has come up for this long: on a Sunday evening the weeks of all classes close one after the other. */
+const TOGETHER_MS = 2 * 60_000;
+
+/** What is told about a flag, each once: that it is new, and that the next week was empty too (`again`). */
+type News = { flag: Flag; what: "new" | "again"; at: Date };
+
 /**
- * Tells a new flag at once to the operations group. Whether homework is the student's own is a question only the teacher can
- * answer: `askOwnWork` puts it to them.
+ * What the operations group has not heard about the open flags, the classes by code and the children as on the class list. Whether
+ * homework is the student's own is a question only the teacher can answer: `askOwnWork` puts it to them.
  */
-function tellNew(ctx: Ctx, f: Flag): void {
-  if (f.type === "check-own-work") return;
-  const data = { classId: f.classId, name: nameOf(ctx, f.studentId), evidence: joinEvidence(f.evidence) };
-  tellOperations(ctx, f.classId, `flag:${f.classId}:${f.id}`, ctx.templates.both("flag-bql", { ...data, what: TYPE_TEXT[f.type] }));
+function untold(ctx: Ctx, shadow: boolean): News[] {
+  const told = ctx.db.prepare("SELECT 1 FROM f_risk_flags_told WHERE flag_id = ? AND what = ?");
+  const news = ctx.pack.flags.open({ shadow }).flatMap((flag): News[] => {
+    const what = flag.escalatedAt === undefined ? "new" : "again";
+    return flag.type === "check-own-work" || told.get(flag.id, what) ? [] : [{ flag, what, at: flag.escalatedAt ?? flag.raisedAt }];
+  });
+  const classes = [...new Set(news.map((n) => n.flag.classId))].sort((a, b) => a.localeCompare(b, "vi", { numeric: true }));
+  const listed = classes.flatMap((id) => ctx.pack.students.list(id, { includeInactive: true }).map((s) => s.id));
+  return news.sort((a, b) => listed.indexOf(a.flag.studentId) - listed.indexOf(b.flag.studentId));
+}
+
+/** A flag in words, with its dated facts. That nothing came in a week is such a fact itself. */
+function factOf(f: Flag): Bi {
+  const ev = joinEvidence(f.evidence);
+  const what = TYPE_TEXT[f.type];
+  return f.type === "no-homework" ? ev : { vi: `${what.vi} (${ev.vi})`, en: `${what.en} (${ev.en})` };
+}
+
+/** One child is told in a sentence, several in short lists by what it is about. */
+function newsText(ctx: Ctx, news: News[]): Bi {
+  const again = news.filter((n) => n.what === "again");
+  // Who handed in nothing for two weeks has work missing in several weeks: that need not be said as well.
+  const fresh = news.filter((n) => n.what === "new" && !(n.flag.type === "missing-work" && again.some((a) => a.flag.studentId === n.flag.studentId)));
+  const { classId, studentId } = (news[0] as News).flag;
+  if (news.every((n) => n.flag.studentId === studentId)) {
+    const child = { classId, name: nameOf(ctx, studentId) };
+    const facts = listBi(fresh.map((n) => factOf(n.flag)));
+    const second = again[0];
+    if (second === undefined) return ctx.templates.both("flag-bql", { ...child, what: facts });
+    const week = closedWeeks(ctx, classId, second.at, 1)[0] as string;
+    return ctx.templates.both("flag-escalated", { ...child, week: ddmmOfDate(mondayOfIsoWeek(week)), also: facts });
+  }
+  const byClass = (list: News[]): { classId: string; names: string }[] =>
+    [...Map.groupBy(list, (n) => n.flag.classId)].map(([id, of]) => ({ classId: id, names: of.map((n) => nameOf(ctx, n.flag.studentId)).join(", ") }));
+  const nothing = fresh.filter((n) => n.flag.type === "no-homework");
+  const others = fresh.filter((n) => n.flag.type !== "no-homework");
+  return ctx.templates.both("flags-new", {
+    weeks: [...Map.groupBy(nothing, (n) => n.flag.evidence[0]?.date ?? "")].map(([monday, of]) => ({ week: ddmmOfDate(monday), classes: byClass(of) })),
+    again: byClass(again),
+    besides: others.length > 0 && nothing.length + again.length > 0,
+    others: others.map((n) => ({ classId: n.flag.classId, name: nameOf(ctx, n.flag.studentId), what: factOf(n.flag) })),
+  });
+}
+
+/**
+ * Once a minute: everything the operations group has not heard goes to it in one message for all classes, two minutes after the last
+ * of it came up. It is noted as told and queued in one transaction, so nothing is told twice, not even over a restart.
+ */
+export function tellNews(ctx: Ctx): void {
+  const mode = modeOf(ctx);
+  if (mode === "off") return;
+  const now = ctx.clock.now();
+  const all = untold(ctx, mode === "shadow");
+  if (all.some((n) => now.getTime() - n.at.getTime() < TOGETHER_MS)) return;
+  // What is about classes he has not started with is only drafted, so it is a message of its own.
+  for (const news of Map.groupBy(all, (n) => ctx.pack.modeOf(FEATURE_ID, n.flag.classId)).values()) {
+    const { flag, what } = news[0] as News;
+    ctx.db.transaction(() => {
+      const note = ctx.db.prepare("INSERT INTO f_risk_flags_told (flag_id, what, at) VALUES (?, ?, ?)");
+      for (const n of news) note.run(n.flag.id, n.what, now.toISOString());
+      tellOperations(ctx, flag.classId, `${what}:${flag.id}`, newsText(ctx, news));
+    })();
+  }
 }
 
 /**
@@ -234,12 +299,10 @@ export function askOwnWork(ctx: Ctx): void {
   }
 }
 
-/** Raises a flag when the rule gave evidence, and tells it when it is new. */
+/** Raises a flag when the rule gave evidence and none of the type is open; the minute's job tells it. */
 function tryRaise(ctx: Ctx, o: { classId: string; studentId: string; type: FlagType; evidence: Evidence[] | undefined; shadow: boolean }): Flag | undefined {
   if (o.evidence === undefined || o.evidence.length === 0) return undefined;
-  const f = ctx.pack.flags.raise({ studentId: o.studentId, classId: o.classId, type: o.type, evidence: o.evidence, rule: RULES[o.type], shadow: o.shadow });
-  if (f) tellNew(ctx, f);
-  return f;
+  return ctx.pack.flags.raise({ studentId: o.studentId, classId: o.classId, type: o.type, evidence: o.evidence, rule: RULES[o.type], shadow: o.shadow });
 }
 
 /** Facts count for a new flag only after the last flag of the type was closed (one flag per open period). */
@@ -369,14 +432,9 @@ function checkNoHomework(ctx: Ctx, classId: string, studentId: string, week: str
   if (open) {
     const flagWeek = noHomeworkWeekOf(ctx, open.id);
     if (flagWeek === week) return;
-    if (!nothing) {
-      if (w.submittedAny) closeWithNote(ctx, open, { vi: `đã nộp bài tuần ${ddmmOfDate(w.monday)}`, en: `handed in work in the week of ${ddmmOfDate(w.monday)}` });
-      return;
-    }
-    if (open.state === "escalated") return;
-    // Still nothing the next week (Điều 11.5): the management is told again.
-    ctx.pack.flags.escalate(open.id);
-    tellOperations(ctx, open.classId, `escalate:${open.classId}:${open.id}`, ctx.templates.both("flag-escalated", { classId: open.classId, name: nameOf(ctx, open.studentId), week: ddmmOfDate(w.monday) }));
+    // Still nothing the next week (Điều 11.5): the management is told again, once.
+    if (nothing) ctx.pack.flags.escalate(open.id);
+    else if (w.submittedAny) ctx.pack.flags.close(open.id, "bot", `đã nộp bài tuần ${ddmmOfDate(w.monday)}`);
     return;
   }
   if (!nothing) return;
@@ -388,12 +446,6 @@ function checkNoHomework(ctx: Ctx, classId: string, studentId: string, week: str
     shadow,
   });
   if (f) ctx.db.prepare("INSERT INTO f_risk_flags_reminders (flag_id, class_id, iso_week, student_id, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").run(f.id, classId, week, studentId, ctx.clock.now().toISOString());
-}
-
-/** The bot closes a flag and tells it where it was raised. A question about own work simply ends. */
-function closeWithNote(ctx: Ctx, f: Flag, why: Bi): void {
-  if (ctx.pack.flags.close(f.id, "bot", why.vi).closedBy !== "bot" || f.type === "check-own-work") return;
-  tellOperations(ctx, f.classId, `closed:${f.classId}:${f.id}`, ctx.templates.both("flag-closed", { classId: f.classId, name: nameOf(ctx, f.studentId), what: TYPE_TEXT[f.type], why }));
 }
 
 // --- closing by itself -----------------------------------------------------------------------------------------------------
@@ -408,7 +460,7 @@ function absentInWeek(ctx: Ctx, classId: string, studentId: string, week: string
     .some((s) => ctx.pack.attendance.wasAbsent(studentId, s.id) === true);
 }
 
-/** After `autoCloseWeeks` clean closed weeks since a flag was raised (everything handed in, no absence), it closes by itself. */
+/** After `autoCloseWeeks` clean closed weeks since a flag was raised (everything handed in, no absence), it closes, and nobody is told. */
 function autoClose(ctx: Ctx, classId: string, now: Date, shadow: boolean): void {
   const set = ctx.settings.get<RiskFlagsSettings>(classId);
   for (const f of ctx.pack.flags.open({ classId, shadow })) {
@@ -418,7 +470,7 @@ function autoClose(ctx: Ctx, classId: string, now: Date, shadow: boolean): void 
       const sw = studentWeek(ctx, classId, f.studentId, w, set);
       return sw.missing.length === 0 && (sw.submittedAny || !sw.hasWork || sw.excluded) && !absentInWeek(ctx, classId, f.studentId, w);
     });
-    if (clean) closeWithNote(ctx, f, { vi: `${set.autoCloseWeeks} tuần liền nộp đủ bài và đi học đều`, en: `${set.autoCloseWeeks} weeks in a row with all work handed in and no absence` });
+    if (clean) ctx.pack.flags.close(f.id, "bot", `${set.autoCloseWeeks} tuần liền nộp đủ bài và đi học đều`);
   }
 }
 

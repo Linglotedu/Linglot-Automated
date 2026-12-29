@@ -1,1 +1,6 @@
-{ "classId": "B1.7", "name": "Ngô Thảo", "week": "21/12" }
+{
+  "classId": "B1.7",
+  "name": "Ngô Thảo",
+  "week": "21/12",
+  "also": { "vi": "vắng nhiều buổi gần đây (vắng 3/4 buổi gần nhất; vắng buổi 5 (01/12); vắng buổi 7 (15/12); vắng buổi 8 (22/12))", "en": "missed several recent sessions (absent from 3 of the last 4 sessions; absent from session 5 (01/12); absent from session 7 (15/12); absent from session 8 (22/12))" }
+}

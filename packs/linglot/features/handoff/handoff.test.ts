@@ -9,8 +9,8 @@ import { handoffMigrations } from "./migrations.js";
 
 /**
  * Handing family messages to people (scenarios §1, §7, §8.A, §8.E; feature architecture §4.6–§4.7): the person's words
- * reach the family unchanged, a question someone answered in time is left alone, an unanswered one reaches the management
- * once, and nothing Vinh starts reaches a family in quiet hours.
+ * reach the family unchanged, a question someone answered in time is left alone, of an unanswered one the teacher is reminded
+ * and then the management asked, each once, and nothing Vinh starts reaches a family in quiet hours.
  */
 
 // Whole days pass here minute by minute.
@@ -65,6 +65,8 @@ async function start(o: { mode?: Mode; at?: Date; settings?: Record<string, unkn
 }
 
 const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
+/** What the management was told of questions nobody answered. */
+const passedOn = (t: TestBot): string[] => textsTo(t, CONTROL).filter((x) => x.includes("chưa ai trả lời"));
 const run = (t: TestBot, action: string, zaloId: string, threadId: string, args: Record<string, unknown>) =>
   t.bot.services.commands.run({ action, args, requester: { kind: "person", zaloId, threadId }, reason: "test" });
 const dm = (t: TestBot, from: string, text: string) => t.say(from, from, text, { threadKind: "user" });
@@ -83,6 +85,18 @@ async function answerCase(t: TestBot, from: string, code: number, words: string)
   await dm(t, from, "ok"); // free words are read back first
 }
 const QUESTION = "Thứ 6 này cô có dạy bù buổi nghỉ không ạ?";
+/** B1.1 with no GV and no TA, and one family's confirmed private group. */
+function classWithoutTeachers(t: TestBot): string {
+  const db = t.bot.services.db;
+  const d = t.bot.services.directory;
+  new ClassStore({ db, clock: t.clock, directory: d, emit: () => {} }).upsert("B1.1", { startDate: "2026-09-07" }, "test");
+  const [kid] = new StudentStore(db, t.clock).addMany("B1.1", [{ name: "Trần Bảo An", row: 1 }]).map((s) => s.id) as [string];
+  const person = { source: "person" as const, detail: "test", at: t.clock.now() };
+  d.upsertGroup({ zaloId: "g-pg-b1-1-an", name: "g-pg-b1-1-an", memberCount: 3 });
+  d.classifyGroup("g-pg-b1-1-an", { kind: "private", classId: "B1.1", subjectId: kid, confidence: 1, evidence: person });
+  d.setMemberRole("g-pg-b1-1-an", PARENT, { role: "ph", confidence: 1, evidence: person });
+  return "g-pg-b1-1-an";
+}
 
 describe("a routed question and its answer (scenarios §8.E)", () => {
   it("asks the GV with a code and relays the GV's words to the family exactly", async () => {
@@ -301,18 +315,19 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(textsTo(t, PG)[0]).toContain("“Có, thứ 6 20h.”");
   });
 
-  it("asks the management once when nobody answered within 2 working hours", async () => {
+  it("asks the management once when nobody answered within 2 working hours of the reminder", async () => {
     const { t } = await start();
     await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
     await t.flush();
-    await t.run(HOUR + 50 * MIN);
+    // The teacher is reminded at 13:00.
+    await t.run(4 * HOUR + 50 * MIN);
     await t.flush();
-    expect(textsTo(t, CONTROL)).toEqual([]);
+    expect([textsTo(t, GV).length, textsTo(t, CONTROL)]).toEqual([2, []]);
     await t.run(15 * MIN);
     await t.flush();
     expect(textsTo(t, CONTROL)).toHaveLength(1);
     expect(textsTo(t, CONTROL)[0]).toContain("tin này chưa ai trả lời");
-    await t.run(5 * HOUR);
+    await t.run(3 * HOUR);
     await t.flush();
     expect(textsTo(t, CONTROL)).toHaveLength(1);
     // The management may answer it too.
@@ -362,26 +377,85 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(textsTo(t, GV)[1]).toContain("chưa thấy ai trả lời");
   });
 
-  it("on a day the class is off a question still reaches its teacher and the management, and the teacher is reminded only when it is over", async () => {
+  it("on a day the class is off a question still reaches its teacher, who is reminded only when it is over, and the management after that", async () => {
     const { t } = await start();
     const { db, directory } = t.bot.services;
     new ClassStore({ db, clock: t.clock, directory, emit: () => {} }).addBreak(CLASS, "2026-12-22", "2026-12-22", "nghỉ lễ", "test");
     await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
     await t.run(12 * HOUR);
     await t.flush();
-    expect(textsTo(t, GV)).toHaveLength(1);
-    expect(textsTo(t, CONTROL)).toHaveLength(1);
+    expect([textsTo(t, GV).length, passedOn(t)]).toEqual([1, []]);
+    // Reminded at 08:00, when work begins.
     await t.run(10 * HOUR);
     await t.flush();
     expect(textsTo(t, GV)).toHaveLength(2);
     expect(textsTo(t, GV)[1]).toContain("chưa thấy ai trả lời");
+    expect(passedOn(t)).toEqual([]);
+    await t.run(2 * HOUR + MIN);
+    await t.flush();
+    expect(passedOn(t)).toHaveLength(1);
+  });
+
+  it("asks the management when the reminder was due where there is nobody to remind", async () => {
+    const { t } = await start();
+    // The class has no teacher: a teaching matter is asked of the BQL alone.
+    await run(t, "family.notice", PARENT, classWithoutTeachers(t), { kind: "question", topic: "teaching", text: QUESTION });
+    await t.run(2 * HOUR + 58 * MIN);
+    expect([textsTo(t, BQL).length, passedOn(t)]).toEqual([1, []]);
+    await t.run(4 * MIN);
+    expect(passedOn(t)).toEqual([expect.stringContaining(`“${QUESTION}”`) as string]);
+  });
+
+  describe("several questions nobody answered", () => {
+    const IN_MAIN = "Tuần sau lớp mình học mấy giờ ạ?";
+    const LONG = "Cô ơi cho em hỏi\nbài Workbook tuần này em làm đến trang 45 rồi nhưng bài 3 em chưa hiểu đề, em làm tiếp bài 4 trước rồi mai hỏi cô có được không ạ?";
+    /** At 10:00: Hiền's family (1) and a parent in the class group (2) of B2.2, and An's family (3) in B1.1, which has a teacher of its own. */
+    async function ask(t: TestBot): Promise<void> {
+      const { db, directory, events } = t.bot.services;
+      const an = classWithoutTeachers(t);
+      new ClassStore({ db, clock: t.clock, directory, emit: () => {} }).upsert("B1.1", { gvId: "gv-new" }, "test");
+      await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
+      await events.emit("family.needs-person", { threadId: MG, msgId: "m1", senderId: PARENT, topic: "unread", text: IN_MAIN, at: t.clock.now() });
+      await run(t, "family.notice", PARENT, an, { kind: "question", topic: "homework", text: LONG });
+    }
+
+    it("make one reminder a class and, two hours later, one message to the operations group with all of them", async () => {
+      const { t } = await start();
+      await ask(t);
+      // He kept no text of the one in the class group.
+      t.bot.services.db.prepare("UPDATE f_handoff_cases SET text = NULL WHERE n = 2").run();
+      await t.run(3 * HOUR + MIN);
+      expect(textsTo(t, GV).slice(2)).toEqual([
+        `Cô (Thầy) ơi, em chưa thấy ai trả lời mấy tin này của gia đình ạ:\n- Phạm Minh Hiền, 10:00 22/12: “${QUESTION}”\n- nhóm lớp B2.2, 10:00 22/12: (thầy (cô) xem trong nhóm giúp em)\nThầy (cô) trả lời kèm tên bạn giúp em nhé, em chuyển nguyên văn vào nhóm của bạn ấy.`,
+      ]);
+      expect([textsTo(t, "gv-new").length, passedOn(t)]).toEqual([2, []]);
+      await t.run(2 * HOUR);
+      const all = `Thầy cô ơi, mấy tin này của gia đình chưa ai trả lời nên em hỏi thầy cô ạ:\n- Phạm Minh Hiền (B2.2), 10:00 22/12: “${QUESTION}”\n- nhóm lớp B2.2, 10:00 22/12: (thầy cô xem trong nhóm giúp em)\n- Trần Bảo An (B1.1), 10:00 22/12: “Cô ơi cho em hỏi bài Workbook tuần này em làm đến trang 45 rồi nhưng bài 3 em chưa hiểu đề, em làm tiếp bài 4 trước rồi…”\nThầy cô trả lời kèm tên bạn giúp em nhé, em chuyển nguyên văn vào nhóm của bạn ấy.`;
+      expect(passedOn(t)).toEqual([all]);
+      await t.run(4 * HOUR);
+      expect([textsTo(t, GV).length, textsTo(t, "gv-new").length, passedOn(t).length]).toEqual([3, 2, 1]);
+    });
+
+    it("leave out one somebody answered in the family's group meanwhile, and one of a class he only drafts for by then", async () => {
+      const { t } = await start();
+      await ask(t);
+      await t.run(HOUR);
+      await t.say(PG, GV, "Có chị nhé, thứ 6 lúc 20h ạ.");
+      await t.run(2 * HOUR + MIN);
+      expect(textsTo(t, GV).slice(2)).toEqual([expect.stringContaining("nhóm lớp B2.2 nhắn lúc 10:00 22/12") as string]);
+      t.bot.services.settings.setOverride("outbox", "classes", [CLASS], "test", "test");
+      await t.run(2 * HOUR);
+      expect(passedOn(t)).toEqual([expect.stringContaining("ở nhóm lớp B2.2, lúc 10:00 22/12") as string]);
+      expect(t.bot.services.drafts.list({ feature: FEATURE }).map((x) => [x.threadId, x.idempotencyKey])).toEqual([[CONTROL, "operations:handoff:escalate:B1.1:3"]]);
+      expect([...textsTo(t, GV).slice(2), ...passedOn(t)].join("\n")).not.toContain(QUESTION);
+    });
   });
 
   it("closes a question a colleague answers in the family's group after the management was asked: it waits for nobody any more", async () => {
     const { t } = await start();
     const states = () => t.bot.services.db.prepare("SELECT state FROM f_handoff_cases").all();
     await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
-    await t.run(2 * HOUR + 5 * MIN);
+    await t.run(5 * HOUR + 5 * MIN);
     await t.flush();
     expect(textsTo(t, CONTROL)).toHaveLength(1);
     expect(states()).toEqual([{ state: "open" }]);
@@ -400,9 +474,9 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     // The GV answers straight in the family's group ten minutes later.
     await t.run(10 * MIN);
     await t.say(PG, GV, "Có chị nhé, thứ 6 lúc 20h ạ.");
-    await t.run(3 * HOUR);
+    await t.run(5 * HOUR);
     await t.flush();
-    expect([textsTo(t, BQL), textsTo(t, GV).length]).toEqual([[], 1]);
+    expect([textsTo(t, CONTROL), textsTo(t, BQL), textsTo(t, GV).length]).toEqual([[], [], 1]);
     // Then BQL (or the GV, out of habit) types an answer to the code: it is not relayed, and they are told why.
     await answerCase(t, BQL, 1, "Dạ không có buổi bù ạ.");
     await t.flush();
@@ -449,8 +523,9 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(textsTo(t, GV)[0]).toContain(QUESTION);
     expect(textsTo(t, CONTROL)).toEqual([]);
     await t.run(4 * HOUR);
-    expect(textsTo(t, CONTROL)).toHaveLength(1);
-    expect(textsTo(t, GV)).toHaveLength(2);
+    expect([textsTo(t, GV).length, textsTo(t, CONTROL)]).toEqual([2, []]);
+    await t.run(2 * HOUR);
+    expect([textsTo(t, GV).length, textsTo(t, CONTROL).length]).toEqual([2, 1]);
   });
 
   it("is not asked again when somebody of the centre answered in the family's group meanwhile, nor days later", async () => {
@@ -521,19 +596,6 @@ describe("family.notice", () => {
     const families = new Families({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory });
     expect(families.pausedUntil(hien)).toBeUndefined();
   });
-
-  /** B1.1 with no GV and no TA, and one family's confirmed private group. */
-  function classWithoutTeachers(t: TestBot): string {
-    const db = t.bot.services.db;
-    const d = t.bot.services.directory;
-    new ClassStore({ db, clock: t.clock, directory: d, emit: () => {} }).upsert("B1.1", { startDate: "2026-09-07" }, "test");
-    const [kid] = new StudentStore(db, t.clock).addMany("B1.1", [{ name: "Trần Bảo An", row: 1 }]).map((s) => s.id) as [string];
-    const person = { source: "person" as const, detail: "test", at: t.clock.now() };
-    d.upsertGroup({ zaloId: "g-pg-b1-1-an", name: "g-pg-b1-1-an", memberCount: 3 });
-    d.classifyGroup("g-pg-b1-1-an", { kind: "private", classId: "B1.1", subjectId: kid, confidence: 1, evidence: person });
-    d.setMemberRole("g-pg-b1-1-an", PARENT, { role: "ph", confidence: 1, evidence: person });
-    return "g-pg-b1-1-an";
-  }
 
   it("tells the management and raises an alert when the class has no GV or TA, and says so to the family", async () => {
     const { t } = await start();

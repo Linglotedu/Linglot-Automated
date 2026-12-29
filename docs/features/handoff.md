@@ -9,7 +9,7 @@ Quy định: Điều 3.3, 9.3, 12.4; BS-1 §2, §5; BS-2, BS-3.
 - Gia đình báo nghỉ, xin phép: báo ngay; hôm đó lớp không có buổi học thì Vinh nói thêm điều này. Cùng một câu trong 3 ngày chỉ báo một lần.
 - Xin gia hạn, thắc mắc, hỏi: hỏi thầy cô sau 5 phút (`qa.pgAnswerAfterMinutes`; đang hay sắp vào học, hoặc là lời phàn nàn, thì báo ngay). Các tin trong lúc đó gộp làm một; nhắn tiếp khi câu trước chưa ai trả lời thì thành một dòng “nhắn thêm”. Thầy cô trả lời ngay trong nhóm em trước đó thì không hỏi nữa.
 - Câu hỏi Vinh bỏ sót, 120 phút làm việc chưa ai trả lời: chuyển giáo viên, trợ giảng.
-- Câu đã chuyển cho thầy cô mà chưa ai trả lời: sau 120 phút làm việc hỏi ban quản lý, sau 180 phút nhắc giáo viên chính (tag tên; không nhắc từ 22:30 đến 07:00), mỗi bên một lần.
+- Câu đã chuyển cho thầy cô mà 180 phút làm việc chưa ai trả lời: nhắc giáo viên chính một lần (tag tên), gộp các câu của lớp vào một tin; ngoài giờ yên lặng và ngày nghỉ, cách tin gần nhất vào nhóm ít nhất 1 giờ (BS-8). Thêm 120 phút vẫn chưa ai trả lời thì hỏi ban quản lý một lần, gộp mọi lớp vào một tin; lớp chưa có ai để nhắc thì hỏi luôn lúc tới hạn nhắc.
 - Vào nhóm của gia đình Vinh chỉ gửi lời thầy cô trả lời; lớp được bật trả lời (`qa.answers`) thì gửi thêm một câu chờ.
 - Nhắc lại ai xin nghỉ ngay trước giờ học: [late-students](late-students.md).
 
@@ -34,6 +34,6 @@ Quy định: Điều 3.3, 9.3, 12.4; BS-1 §2, §5; BS-2, BS-3.
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
 | `watchAfterMinutes` | 120 | Chưa ai trả lời thì chuyển giáo viên |
-| `escalateAfterMinutes` | 120 | Vẫn chưa thì hỏi ban quản lý |
-| `remindAfterMinutes` | 180 | Vẫn chưa thì nhắc giáo viên chính |
+| `remindAfterMinutes` | 180 | Chuyển rồi vẫn chưa thì nhắc giáo viên chính |
+| `escalateAfterMinutes` | 120 | Nhắc rồi vẫn chưa thì hỏi ban quản lý |
 | `contextMessages` | 10 | Số tin trước gửi kèm |

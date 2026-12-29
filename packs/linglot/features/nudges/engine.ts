@@ -83,9 +83,16 @@ export function atTime(date: string, hm: string): Date {
   return vnDate(y, m, d, h, min);
 }
 
+/** The corrected work a child copies is last week's when its book is due early in the week; without that word families asked which week was meant. */
+const ofLastWeek = (i: MissingItem): boolean => (i.assignment.kind === "workbook_fix" || i.assignment.kind === "writing_fix") && weekdayOf(vnDay(i.dueAt)) <= 3;
+
 /** A piece of work by its name, or by its title when the list holds two of that kind. */
-const nameOf = ({ assignment: a }: MissingItem, list: MissingItem[]): Bi =>
-  list.filter((x) => x.assignment.kind === a.kind).length > 1 ? { vi: a.title, en: a.title } : { vi: workName(a, KIND_NAMES[a.kind].vi), en: KIND_NAMES[a.kind].en };
+function nameOf(i: MissingItem, list: MissingItem[]): Bi {
+  const a = i.assignment;
+  if (list.filter((x) => x.assignment.kind === a.kind).length > 1) return { vi: a.title, en: a.title };
+  const [vi, en] = [workName(a, KIND_NAMES[a.kind].vi), KIND_NAMES[a.kind].en];
+  return ofLastWeek(i) ? { vi: `${vi} tuần trước`, en: `${en} of last week` } : { vi, en };
+}
 const namesOf = (list: MissingItem[]): Bi => listBi(list.map((i) => nameOf(i, list)));
 
 /** The same with its due day, for a reminder a teacher asked for. */

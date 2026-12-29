@@ -15,7 +15,7 @@ import type { Bi } from "../i18n/lang.js";
 import type { ModeRegistry } from "./modes.js";
 import { isPermitted, mayAttempt, type ClassScopes } from "./permissions.js";
 import { reachOf } from "./access.js";
-import { actorOf, type ActionInfo, type ActionResult, type ActionSummary, type ApproverSpec, type Requester } from "./types.js";
+import { actorOf, type ActionInfo, type ActionResult, type ActionSummary, type ApproverSpec, type Requester, type Shown } from "./types.js";
 
 /** What the workflow engine provides: opens an approval and later vouches that it was approved. */
 export interface AskPort {
@@ -25,6 +25,7 @@ export interface AskPort {
     textEn?: string;
     continuation: { action: string; args: unknown; requester: Requester; reason: string };
     deadline?: Date;
+    shows?: Shown;
   }): { id: string; code: string };
   isApproved(askId: string): boolean;
   /** Could this person give the approval themselves? */
@@ -165,9 +166,9 @@ export class CommandBus {
     if (!a || a.internal === true) return undefined;
     return {
       id: a.id, args: a.args, ...(a.description ? { description: a.description } : {}), ...(a.readOnly ? { readOnly: true } : {}),
-      ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.waitLine ? { waitLine: a.waitLine } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
+      ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.takesLong ? { takesLong: true } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
       ...(a.opens ? { opens: a.opens } : {}), ...(a.onlyWhenTold ? { onlyWhenTold: true } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
-      ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}), ...(a.asksFirst ? { asksFirst: true } : {}), ...(a.bookkeeping ? { bookkeeping: true } : {}),
+      ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}), ...(a.asksFirst ? { asksFirst: true } : {}), ...(a.answersUs ? { answersUs: true } : {}), ...(a.bookkeeping ? { bookkeeping: true } : {}),
       ...(a.prepare ? { prepare: (args: unknown): Promise<void> => (a.prepare as (x: unknown) => Promise<void>)(args) } : {}),
       ...(a.cannot ? { cannot: (args: unknown): string | undefined => (a.cannot as (x: unknown) => string | undefined)(args) } : {}),
       ...(a.readBack ? { readBack: (args: unknown, asker?: Requester): Bi | undefined => (a.readBack as (x: unknown, feature?: unknown, asker?: Requester) => Bi | undefined)(args, undefined, asker) } : {}),
@@ -392,6 +393,7 @@ export class CommandBus {
         textEn: own?.en ?? def.describeEn?.(args, this.viewFor(def)) ?? `Confirm running "${def.id}"?`,
         continuation: { action: cmd.action, args: cmd.args, requester: cmd.requester, reason: cmd.reason },
         deadline,
+        ...(def.shows ? { shows: def.shows(args) } : {}),
       });
       this.holdPending(key, this.contentHash(def, args, cmd.requester), deadline, ask.id, now);
       return this.finish(cmd, correlationId, "awaiting_confirmation", {

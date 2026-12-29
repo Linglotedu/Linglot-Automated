@@ -819,7 +819,7 @@ function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, 
 }
 
 /** Nothing written there, or nothing seen of it: the photo may not show it. */
-const isBlank = (i: Graded): boolean => i.answer.trim() === "" && i.unclear !== true;
+export const isBlank = (i: Graded): boolean => i.answer.trim() === "" && i.unclear !== true;
 
 /** Exercises with no answer at all on a page where others were done (or `beside` one, on its photo): not counted until a teacher says they were set, nor asked about. */
 function leaveBlankExercises(items: Graded[], begun: ReadonlySet<string>, beside: boolean): Graded[] {

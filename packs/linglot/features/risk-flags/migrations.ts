@@ -26,4 +26,20 @@ CREATE TABLE f_risk_flags_reminders (
 );
 `,
   },
+  {
+    owner: "risk-flags",
+    id: "002_told",
+    sql: `
+-- What the operations group was told about a flag, each once: 'new' (it was raised), 'again' (the next week was empty too).
+CREATE TABLE f_risk_flags_told (
+  flag_id TEXT NOT NULL,
+  what    TEXT NOT NULL,
+  at      TEXT NOT NULL,
+  PRIMARY KEY (flag_id, what)
+);
+-- Until now each was told the moment it came up, so none of the flags that are there is told once more.
+INSERT INTO f_risk_flags_told (flag_id, what, at) SELECT id, 'new', raised_at FROM p_linglot_flags;
+INSERT INTO f_risk_flags_told (flag_id, what, at) SELECT id, 'again', escalated_at FROM p_linglot_flags WHERE escalated_at IS NOT NULL;
+`,
+  },
 ];

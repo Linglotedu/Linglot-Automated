@@ -151,6 +151,7 @@ type DoneArgs = z.infer<typeof doneArgs>;
 export const doneAction = staffTool(defineAction({
   id: "handmarked.done",
   feature: FEATURE_ID,
+  answersUs: true,
   description: {
     vi: "Giáo viên nói đã tự chấm tay xong bài Workbook của bạn được chọn tuần này (“chị chấm Minh rồi”): {{me}} ghi là xong. Gửi ảnh bài đã chấm vào nhóm riêng của bạn đó hoặc nhập điểm cũng tự tính là xong. Đã chuyển bài {{me}} chấm thì là grading.hold. student: tên học viên nguyên văn nếu có; classId: mã lớp nếu có.",
     en: "The teacher says they finished marking this week's chosen student's Workbook by hand (“I marked Minh's”): I note it. Sending the marked pages to that student's private group or entering the score counts by itself. That they passed on work I marked is grading.hold. student: the name word for word when given; classId: the class code when given.",

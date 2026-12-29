@@ -113,6 +113,8 @@ export type LinglotServices = {
   unansweredBetween: (from: Date, to: Date) => { classId: string; gvId?: string; count: number }[];
   /** Where a class's weekly stats about `isoWeek` stand (weekly-stats), undefined when none were made (read-only). */
   statsState: (classId: string, isoWeek: string) => StatsState | undefined;
+  /** Whether he cannot tell yet what the staff posted in a main group since then (post-check; read-only). */
+  postsUnknown: (groupId: string, since: Date) => boolean;
   /** Per class, family messages still waiting for a person and passed-on questions not answered (handoff; read-only). */
   familiesWaiting: () => FamiliesWaiting[];
   /** The weeks whose plan waits for the GV's approval (read-only). */
@@ -372,6 +374,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: sheetModeOf, policy: (classId) => sheetPolicyOf(platform, classId) }),
     steps: { skippedSince: (d) => reads.skippedSince(d) },
     statsState: (classId, isoWeek) => reads.statsStateOf(classId, isoWeek),
+    postsUnknown: (groupId, since) => reads.postsUnknown(groupId, since),
     familiesWaiting: () => reads.familiesWaiting(),
     unansweredBetween: (from, to) => reads.unansweredBetween(from, to),
     unreadScreenshots: (classId, isoWeek) => reads.unreadScreenshots(classId, isoWeek),

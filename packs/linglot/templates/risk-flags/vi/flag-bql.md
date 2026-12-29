@@ -1,1 +1,1 @@
-Lớp {{classId}}, bạn {{name}} {{what}} ({{evidence}}). {{Me}} báo để mọi người để ý bạn ạ.
+Lớp {{classId}}, bạn {{name}} {{what}}. {{Me}} báo để mọi người để ý bạn ạ.

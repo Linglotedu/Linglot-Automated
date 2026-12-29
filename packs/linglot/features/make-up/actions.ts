@@ -33,6 +33,7 @@ type OrderArgs = z.infer<typeof orderArgs>;
 const orderAction = staffTool(defineAction({
   id: "makeup.order",
   feature: FEATURE_ID,
+  answersUs: true,
   description: {
     vi: "Cô Hà hoặc cô Hiền chốt số buổi kèm bù cho một học viên nghỉ 2 buổi liền mà Vinh đã hỏi: Vinh giao ngay cho nhóm giáo viên của lớp. lessons: số buổi, 0 là không kèm. student: tên học viên nguyên văn; classId: mã lớp nếu nêu.",
     en: "The management decides how many make-up lessons a student who missed two lessons in a row gets, after Vinh asked: he then gives the task to the class's teacher group. lessons: how many, 0 for none. student: the name word for word; classId: the class code when named.",
@@ -79,6 +80,7 @@ type DoneArgs = z.infer<typeof doneArgs>;
 export const doneAction = staffTool(defineAction({
   id: "makeup.done",
   feature: FEATURE_ID,
+  answersUs: true,
   description: {
     vi: "Giáo viên báo đã kèm bù xong một buổi (hay mấy buổi) cho học viên: Vinh đánh dấu và thôi nhắc khi đủ. Chỉ dùng khi đã dạy rồi, không dùng khi mới hẹn. student: tên học viên nguyên văn; session: buổi học được bù nếu nêu (“kèm buổi 12”); lessons: số buổi vừa kèm nếu hơn một; all = true khi nói đã kèm đủ; classId: mã lớp nếu nêu.",
     en: "A teacher says a make-up lesson (or several) was given to a student: Vinh ticks it off and stops reminding once all are given. Only for lessons already given, not for planned ones. student: the name word for word; session: the lesson made up for, when named; lessons: how many were given, when more than one; all = true when they say all are done; classId: the class code when named.",

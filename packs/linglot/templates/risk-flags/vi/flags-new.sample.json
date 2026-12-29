@@ -1,0 +1,14 @@
+{
+  "weeks": [
+    { "week": "21/12", "classes": [{ "classId": "B1.7", "names": "Lê An, Trần Bình" }, { "classId": "B2.2", "names": "Đỗ Đức Minh" }] }
+  ],
+  "again": [{ "classId": "B2.2", "names": "Phạm Hoa" }],
+  "besides": true,
+  "others": [
+    {
+      "classId": "B1.9",
+      "name": "Ngô Thảo",
+      "what": { "vi": "vắng nhiều buổi gần đây (vắng 3/4 buổi gần nhất; vắng buổi 5 (01/12); vắng buổi 7 (15/12); vắng buổi 8 (22/12))", "en": "missed several recent sessions (absent from 3 of the last 4 sessions; absent from session 5 (01/12); absent from session 7 (15/12); absent from session 8 (22/12))" }
+    }
+  ]
+}

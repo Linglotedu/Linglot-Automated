@@ -1129,7 +1129,7 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(textsTo(t, GV).at(-1)).toContain("Bài 1: 1. B; 2. went; 3. True; 4. saw; 5. (chưa giải được)");
   }, 60_000);
 
-  it("says he is on it only when it takes more than 15 seconds", async () => {
+  it("says at once that he is on it, with a 👍", async () => {
     const m = await start(["B", "went", "True", "saw", "x"]);
     const { t } = m;
     t.ai.reply(hears(/cham/), calls("grading.here"));
@@ -1148,12 +1148,12 @@ describe("a piece a colleague shows him in a chat", () => {
     t.channel.addMedia("bai-doc", samplePdf(2), "application/pdf");
     t.channel.deliver({ threadId: STAFF_GROUP, senderId: GV, text: "Vinh chấm bài này", attachments: [{ kind: "file", name: "bai-doc.pdf", refId: "bai-doc" }] });
     await started;
-    await t.clock.advance(14_000);
-    expect(t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM outbox").get()).toEqual({ n: 0 });
-    await t.clock.advance(2_000);
+    await t.clock.advance(3_000);
+    // A 👍 says at once that he is at it, and no line of its own.
+    expect([t.channel.reactions.map((r) => r.emoji), textsTo(t, STAFF_GROUP)]).toEqual([["👍"], []]);
     go();
     await t.flush();
-    expect(textsTo(t, STAFF_GROUP)).toEqual(["Em chấm liền, chờ em một chút nhé.", expect.stringContaining("10 điểm")]);
+    expect(textsTo(t, STAFF_GROUP)).toEqual([expect.stringContaining("10 điểm")]);
   }, 60_000);
 
   it("is never a parent's or a student's tool", async () => {

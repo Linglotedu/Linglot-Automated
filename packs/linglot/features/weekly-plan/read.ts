@@ -3,7 +3,7 @@ import { msgOf } from "../../src/common.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { correctPlan } from "../../src/plan-file.js";
-import { inFewLines, parsePlanTab, statsHeaderProblems, type PlanWeek } from "../../src/sheets/plan-tab.js";
+import { linesFor, parsePlanTab, statsHeaderProblems, type PlanWeek } from "../../src/sheets/plan-tab.js";
 import { calmNow, tellTeachers } from "../../src/teachers.js";
 import { calledOff, copyNextWeek, copyWindow, render } from "./copy.js";
 import { atTime, copyKey, FEATURE_ID, ledgerOf, modeOf, PLAN_TAB, settingsOf, thisMonday, type Ctx } from "./engine.js";
@@ -161,7 +161,7 @@ function ask(ctx: Ctx, cls: ClassRecord, read: Seen | undefined): void {
   if (read === undefined || read.failures > 0) return;
   // A change was seen by two readings, or posted, before it was noted (`follow`).
   const open = ctx.pack.sheetProblems.unsaid(cls.id).filter((p) => (p.notedAt.getTime() < read.at || p.key.startsWith("plan-change:")) && !isPast(p.key, today));
-  const lines = inFewLines(open);
+  const lines = linesFor(open);
   const first = lines[0];
   if (!first || !calmNow(ctx, cls.id)) return;
   const set = settingsOf(ctx, cls.id);

@@ -9,7 +9,7 @@ import { isPage, pagesOf } from "../../src/media/pages.js";
 import type { LinglotServices } from "../../src/services.js";
 import { ddmmOf } from "../../src/stats.js";
 import { addressOf, awakeSince, calmNow, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
-import { backoff, blankExercises, drawGrading, FEATURE_ID, isPhotoOrFile, isStaff, labelKey, MAX_ATTEMPTS, modeOf, noteFailure, rowsOf, settingsOf, unreadPages, type Ctx } from "./engine.js";
+import { backoff, blankExercises, drawGrading, FEATURE_ID, isBlank, isPhotoOrFile, isStaff, labelKey, MAX_ATTEMPTS, modeOf, noteFailure, rowsOf, settingsOf, unreadPages, type Ctx } from "./engine.js";
 import { answersLine, lacksLine, solvedKeysOf, untoldKeys } from "./solve.js";
 import { closeExpired, closeQuestion, waitsUntil } from "./questions.js";
 import { assignmentOf, doubtsLine, itemsLine, kindName, nameOf, placesLine, recordScore, slipsLine, spellingLine, workOf } from "./work.js";
@@ -166,16 +166,26 @@ const lately = (ctx: Ctx, classId: string, ms: number): Grading[] =>
     .flatMap((r) => ctx.pack.gradings.get(r.id) ?? []);
 
 /**
+ * What is said of the exercises a child left out: one that nobody has done is told once and asked about, of one that others did every child
+ * who left it out is named.
+ */
+function leftOut(before: readonly Grading[], g: Grading): { hasBlank: boolean; blank: string; askBlank: boolean } {
+  const key = (b: { page: number; exercise: string }): string => `${b.page}|${b.exercise}`;
+  const told = new Set(before.flatMap((x) => blankExercises(x).map(key)));
+  const done = new Set(before.flatMap((x) => x.pages.flatMap((p) => (p.page === undefined ? [] : p.items.filter((i) => !isBlank(i)).map((i) => key({ page: p.page as number, exercise: i.exercise }))))));
+  const say = blankExercises(g).filter((b) => done.has(key(b)) || !told.has(key(b)));
+  return { hasBlank: say.length > 0, blank: [...new Set(say.map((b) => b.exercise))].join(", "), askBlank: say.some((b) => !done.has(key(b))) };
+}
+
+/**
  * The marked pages of one piece go to its class's teachers, and the mark is recorded; throws when they did not go. Pieces come one
- * after another: what is asked of the teachers is said with the first, and an exercise nobody did is asked about once.
+ * after another: what is asked of the teachers is said with the first.
  */
 export async function toTeachers(ctx: Ctx, g: Grading): Promise<void> {
   // The first time his own answers to a page are used in a class, its teachers see them.
   const shown = untoldKeys(ctx, g);
-  const asked = new Set(lately(ctx, g.classId, 7 * 24 * HOUR).flatMap((x) => blankExercises(x).map((b) => `${b.page ?? ""}|${b.exercise}`)));
   const text = ctx.templates.both("marked", {
-    ...markedData(ctx, g), hasAnswers: shown.length > 0, answers: answersLine(shown),
-    askBlank: blankExercises(g).some((b) => !asked.has(`${b.page ?? ""}|${b.exercise}`)),
+    ...markedData(ctx, g), hasAnswers: shown.length > 0, answers: answersLine(shown), ...leftOut(lately(ctx, g.classId, 7 * 24 * HOUR), g),
     askPass: g.score !== undefined && lately(ctx, g.classId, 12 * HOUR).length === 0,
   });
   const told = await sendMarked(ctx, g, `${FEATURE_ID}:marked:${g.classId}:${g.id}`, text);

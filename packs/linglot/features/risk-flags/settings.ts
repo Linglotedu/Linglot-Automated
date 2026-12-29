@@ -37,7 +37,7 @@ export const riskFlagsSettingsSchema = z.object({
     /** … and wrong answers they must share. */
     sameMinWrong: z.number().int().min(1).max(20),
   }),
-  /** A flag closes by itself after this many clean closed weeks (the management is told). */
+  /** A flag closes by itself after this many clean closed weeks. */
   autoCloseWeeks: z.number().int().min(1).max(12),
 });
 

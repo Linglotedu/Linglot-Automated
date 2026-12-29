@@ -93,6 +93,8 @@ export type TurnInput = {
   nameOf: (l: Line) => string;
   self: string;
   tools: Tool[];
+  /** Those among them that take the answer to something he wrote here lately (ActionDef.answersUs): on the table from the start. */
+  atHand?: string[];
   /** Records opened for him before he reads the message (ActionDef.opens). */
   open?: { action: string; args: Record<string, unknown> }[];
   sheet: string;
@@ -248,7 +250,7 @@ function forHim(i: TurnInput): string {
   if (i.rest !== undefined) return `Trong tin này họ đồng ý việc em vừa hỏi: việc đó em ĐÃ làm và đã báo ở tin cuối của em ở trên. Tin còn phần này nói với em, em phải trả lời hay làm nốt: «${i.rest}». Đừng làm lại hay nói lại việc đã xong.`;
   if (i.mustAnswer) return "Tin này nói với em: phải trả lời.";
   if (i.goesOn === true) return "Người này đang nói chuyện với em, nên tin này nói tiếp với em: trả lời, hay làm luôn việc họ giao. Chỉ im lặng (stay_silent) khi họ gọi rõ một người khác (“chị Lan ơi”), hoặc tin không cần đáp.";
-  if (i.overheard === true && i.afterHim === true) return "Tin này đến ngay sau tin của em ở trên, nên thường là trả lời em, hỏi em hay giao việc cho em: làm luôn (về ai, việc gì thì xem tin của em). Nhưng họ gọi người khác (“chị Lan ơi”, “… chị Lan ạ”) thì là chuyện giữa họ, còn báo đã xong thì không cần đáp: im lặng (stay_silent).";
+  if (i.overheard === true && i.afterHim === true) return "Tin này đến ngay sau tin của em ở trên, nên thường là trả lời em, hỏi em hay giao việc cho em: làm luôn (về ai, việc gì thì xem tin của em). Nhưng họ gọi người khác (“chị Lan ơi”, “… chị Lan ạ”) thì là chuyện giữa họ, còn báo đã làm xong việc em nhờ thì gọi công cụ ghi lại việc đó, nếu có, rồi im lặng (stay_silent).";
   if (i.overheard === true) return "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng (stay_silent); chỉ lên tiếng khi rõ là có việc cho em.";
   if (i.familyAsks === true) return "Gia đình hỏi ở nhóm riêng này là hỏi trung tâm: em trả lời, kể cả khi họ hỏi em là ai. Chỉ im lặng (stay_silent) khi họ gọi rõ người khác, hay tin không cần ai đáp.";
   return "Chưa chắc tin này nói với em: không phải thì im lặng (stay_silent).";
@@ -367,7 +369,7 @@ export class Conversation {
     did.push(...results.map(stepOf));
     const ran = new Set<string>();
     const steps: AiStep[] = [];
-    let shown: Tool[] = toolsFor(i.tools, [[i.text, i.quoted ?? ""].join(" "), i.history.slice(-4).map((l) => l.text).join(" ")], this.d.skills);
+    let shown: Tool[] = toolsFor(i.tools, [[i.text, i.quoted ?? ""].join(" "), i.history.slice(-4).map((l) => l.text).join(" ")], this.d.skills, i.atHand);
     const first: string[] = [...guidesFor(shown, this.d.skills), ...(i.files ?? []), ...(i.note !== undefined ? [i.note] : []), ...(i.offered !== undefined ? [offeredNote(i.offered)] : []), ...chosenIn(i)];
     let refused = false;
     let rephrased = false;

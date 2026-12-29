@@ -29,7 +29,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 - Workbook có ảnh mà chưa ai chấm (gửi trước khi Vinh vào nhóm riêng của em hoặc lúc tính năng tắt, nộp sau khi chốt, để thầy cô chấm tay): thầy cô bảo thì chấm ngay, xong là gửi. Bài nộp đúng hạn thì 09:00 thứ 2 Vinh tự chấm cho kịp [bảng tuần](weekly-stats.md).
 - Kế hoạch không ghi trang vẫn chấm được: Vinh tìm trang trong Workbook của lớp theo số trang, đề bài in trên trang và ảnh trang sách; bài gõ hay chép ra giấy thì theo chính các câu trả lời, so với đáp án (câu sai mà có chữ riêng của câu đó cũng tính, nên em sai nhiều vẫn chấm được), tờ sau làm tiếp bài dở của tờ trước. Không thấy thì hỏi thầy cô lớp có dùng sách khác không.
 - Thiếu đáp án thì bài chờ: kế hoạch có ghi trang thì Vinh hỏi thầy cô đáp án trang đó; không ghi trang mà cả quyển chưa có đáp án thì báo Tri [nạp sách](../server.md#adding-a-book). Thầy cô nói không có đáp án thì Vinh tự giải từ phần in và nói rõ.
-- Bài không thấy em làm trong ảnh thì không tính điểm và hỏi thầy cô có giao không, mỗi bài hỏi một lần trong 7 ngày.
+- Bài không thấy em làm trong ảnh thì không tính điểm. Cả lớp chưa ai làm thì nói và hỏi thầy cô có giao không một lần trong 7 ngày; đã có bạn làm thì nêu từng bạn bỏ.
 
 **Chấm thế nào**
 

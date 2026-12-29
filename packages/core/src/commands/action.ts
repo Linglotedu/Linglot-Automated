@@ -9,7 +9,7 @@ import type { SettingsRegistry } from "../settings/settings.js";
 import type { Logger } from "../log/logger.js";
 import type { TemplatesPort } from "../features/templates.js";
 import type { Bi } from "../i18n/lang.js";
-import type { ActionResult, ApproverSpec, Mode, PermissionRule, Requester, Seen } from "./types.js";
+import type { ActionResult, ApproverSpec, Mode, PermissionRule, Requester, Seen, Shown } from "./types.js";
 import type { Reach } from "./access.js";
 
 export type ActionCtx = {
@@ -144,15 +144,22 @@ export type ActionDef<A> = {
    * `noConfirm` and open no approval of its own.
    */
   bookkeeping?: boolean;
+  /** What goes out with the question that asks for its approval, from its arguments. */
+  shows?: (a: A) => Shown;
   /** Bookkeeping that is asked back once in a conversation all the same (who may see and do things). */
   asksFirst?: boolean;
+  /**
+   * It records what people answer to a message of this feature (“đăng rồi ạ”, “chuyển rồi nhé”): where the feature wrote within the last day it
+   * is on the table without being looked for, so that nobody who answered is asked again.
+   */
+  answersUs?: boolean;
   /**
    * With these arguments it says that something cannot be done: what, in words. In a conversation the tools he has not seen are
    * searched for it first, so that nobody hears “I cannot” about something he can do.
    */
   cannot?: (a: A) => string | undefined;
-  /** One honest line for an action that may take long: said once, in the conversation, when it is still running after about 15 seconds. */
-  waitLine?: Bi;
+  /** It may take minutes: a 👍 on the message that asked for it says at once that he is at it. */
+  takesLong?: boolean;
   /** For someone with no role who writes by direct message (passing their words on): offered and run only there. */
   outsider?: boolean;
   /**

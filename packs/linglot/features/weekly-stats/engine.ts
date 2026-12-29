@@ -246,18 +246,21 @@ export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promi
   const times = statsTimes(set, a.isoWeek);
   const postAt = hhmm(postFrom(now, times.postAt));
   const version = open && before ? { code: before.askCode ?? "", changes: list(changes), comment: commentOf(ctx, a), postAt, ...span } : undefined;
-  const caption = version ? ctx.templates.both("version", version) : ctx.templates.both("picture", span);
   const key = `${FEATURE_ID}:picture:${a.classId}:${a.isoWeek}:${round}`;
-  if (teachers.ok) tellTeachers(ctx, { key, classId: a.classId, text: caption, tag: false, images, files });
-  if (control !== undefined) ctx.send({ threadId: control, threadKind: "group", ...biText(caption), images, files }, { idempotencyKey: `${key}:operations`, priority: 1 });
-  // A class he has not started with: the picture was only drafted, and nobody is asked.
-  if (open || (mode === "shadow" && modeOf(ctx) !== "shadow")) return;
+  /** The table on its own: a new version of one that is asked about already, and drafts. */
+  const show = (): void => {
+    const caption = version ? ctx.templates.both("version", version) : ctx.templates.both("picture", span);
+    if (teachers.ok) tellTeachers(ctx, { key, classId: a.classId, text: caption, tag: false, images, files });
+    if (control !== undefined) ctx.send({ threadId: control, threadKind: "group", ...biText(caption), images, files }, { idempotencyKey: `${key}:operations`, priority: 1 });
+  };
+  // A class he has not started with: the picture is only drafted, and nobody is asked.
+  if (open || (mode === "shadow" && modeOf(ctx) !== "shadow")) return show();
 
   const text = ctx.templates.both("approval", { ...span, comment: commentOf(ctx, a), hasNotes: a.table.notes.length > 0, notes: lines(a.table.notes), postAt, until: set.until });
   const out = await ctx.pack.run({
     action: POST_ACTION,
     args: {
-      classId: a.classId, isoWeek: a.isoWeek, nonce: String(round), text,
+      classId: a.classId, isoWeek: a.isoWeek, nonce: String(round), text, images, files,
       threadIds: [...(teachers.ok && teachers.threadKind === "group" ? [teachers.groupId] : []), ...(control === undefined ? [] : [control])],
       // Everybody in the class's teacher group may answer there, on record as its teacher or not.
       zaloIds: [...new Set([ctx.pack.people.askedOf(a.classId), cls?.gvId, cls?.ta, ...(teachers.ok && teachers.threadKind === "group" ? ctx.pack.people.membersOf(teachers.groupId).map((m) => m.id) : [])])]
@@ -267,6 +270,7 @@ export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promi
     reason: `weekly stats ${a.classId} ${a.isoWeek}, version ${round}`,
   });
   if (out.status !== "awaiting_confirmation") {
+    show();
     if (mode !== "shadow") ctx.log.warn({ classId: a.classId, week: a.isoWeek, status: out.status, message: out.messageEn }, "weekly stats: the approval did not start");
     return;
   }
@@ -275,7 +279,7 @@ export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promi
     .run(out.askId ?? null, out.askCode ?? null, now.toISOString(), a.classId, a.isoWeek);
   // No teacher group yet: the main teacher alone is told how to answer, since the question itself went to the operations group.
   if (teachers.ok && teachers.threadKind === "user" && control !== undefined) {
-    tellTeachers(ctx, { key: `${key}:how`, classId: a.classId, text: ctx.templates.both("approve-alone", { ...span, code: out.askCode ?? "", comment: commentOf(ctx, a) }), tag: false });
+    tellTeachers(ctx, { key, classId: a.classId, text: ctx.templates.both("approve-alone", { ...span, code: out.askCode ?? "", comment: commentOf(ctx, a) }), tag: false, images, files });
   }
 }
 
@@ -423,6 +427,12 @@ function lastWord(ctx: Ctx, threadId: string, since: Date): Date | undefined {
 const hadWork = (ctx: Ctx, classId: string, week: string): boolean =>
   ctx.pack.weeks.assignments(classId, week).length > 0 || ctx.pack.calendar.lessonsIn(classId, atTime(mondayOfIsoWeek(week), "00:00"), new Date(atTime(statsDay(week), "00:00").getTime() - 1)).length > 0;
 
+/** Whether the table may be in the main group without his knowing, from Sunday noon on: nobody is asked for what may be there. */
+function mayBeThere(ctx: Ctx, classId: string, week: string): boolean {
+  const main = ctx.pack.classes.mainGroupOf(classId);
+  return main.ok && ctx.pack.postsUnknown(main.groupId, atTime(addDays(statsDay(week), -1), "12:00"));
+}
+
 /**
  * BS-12: from the close of the week on the teachers are asked to mark the writing and to post the week's stats in the main group, and again
  * `askEveryMinutes` after the last word about them until they are there: the marks still missing on Monday, or a table given to them to
@@ -438,12 +448,13 @@ function askForPost(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSe
   if (!to.ok) return;
   const round = roundOf(ctx, cls.id, week);
   const his = round?.status === "drafting" && round.askedAt !== undefined && !askIs(ctx, round.askId, "rejected");
-  if (his || memoryOf(ctx, cls.id, week).marking === true || round?.status === "approved" || round?.status === "posted" || !calmNow(ctx, cls.id) || !hadWork(ctx, cls.id, week)) return;
+  if (his || memoryOf(ctx, cls.id, week).marking === true || round?.status === "approved" || round?.status === "posted" || !calmNow(ctx, cls.id) || !hadWork(ctx, cls.id, week) || mayBeThere(ctx, cls.id, week)) return;
   const [step, key] = [`ask-post:${cls.id}:${week}`, `${FEATURE_ID}:ask-post:${cls.id}:${week}`];
   const first = ledgerOf(ctx).claim(step, { dueAt: from, until: end, now }) === "run";
+  const last = Math.max((lastWord(ctx, to.groupId, from) ?? from).getTime(), round?.askedAt?.getTime() ?? 0);
   if (first) ledgerOf(ctx).finish(step, "done");
   // In trial mode, and in a class he has not started with, one draft shows what he would say.
-  else if (now.getTime() - (lastWord(ctx, to.groupId, from) ?? from).getTime() < set.askEveryMinutes * MIN || ctx.db.prepare("SELECT 1 FROM outbox WHERE idempotency_key = ? AND state = 'draft'").get(key) !== undefined) return;
+  else if (now.getTime() - last < set.askEveryMinutes * MIN || ctx.db.prepare("SELECT 1 FROM outbox WHERE idempotency_key = ? AND state = 'draft'").get(key) !== undefined) return;
   const who = ctx.pack.people.route("homework", cls.id)[0];
   const work = ctx.pack.weeks.assignments(cls.id, week);
   const text = ctx.templates.both(first ? "ask-post" : "ask-post-again", {

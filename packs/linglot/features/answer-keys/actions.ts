@@ -132,6 +132,7 @@ const noneArgs = z.object({ page: zPage.optional(), book: z.string().min(1).max(
 const noneAction = staffTool(defineAction({
   id: NO_KEY_ACTION,
   feature: FEATURE_ID,
+  answersUs: true,
   description: {
     vi: "Thầy cô hoặc ban quản lý trả lời là trang {{me}} đang hỏi không có đáp án, hoặc bảo {{me}} cứ tự chấm: {{me}} tự giải bài rồi chấm. Chỉ dùng cho bài học sinh nộp đang chờ đáp án, không dùng để chấm ảnh hay tệp gửi trong chat. page, book, classId: chỉ khi họ nói rõ; bỏ trống là những trang {{me}} đang hỏi lớp này.",
     en: "A teacher or the management answers that the page I asked about has no answer key, or tells me to mark without one: I solve it myself and mark. Only for homework waiting for a key, not for marking a photo or file sent in the chat. page, book, classId: only when they name them; empty means the pages I am asking this class about.",

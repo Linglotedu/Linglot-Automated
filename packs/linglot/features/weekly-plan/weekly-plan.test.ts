@@ -236,15 +236,13 @@ describe("weekly-plan: a question that waits", () => {
     expect(open("plan-change:2027-01-05:gone", day(22))).toBe(true);
   });
 
-  it("weeks written from Sunday to Sunday all through the file are one line, not one question a week", async () => {
+  it("weeks written from Sunday to Sunday all through the file are somebody's way of writing them: he counts the real days and says nothing", async () => {
     await start({
       plan: [...block("KẾ HOẠCH TUẦN 11 LỚP B1.9 (13/12 - 20/12)", { 3: "HỌC BUỔI 11 lúc 20h" }), ...block("KẾ HOẠCH TUẦN 12 LỚP B1.9 (20/12 - 27/12)", { 3: "HỌC BUỔI 12 lúc 20h" })],
       stats: [["Họ và tên", "Tuần 11 (13/12 - 20/12)", "", "Tuần 12 (20/12 - 27/12)"]],
     });
     await until(21, 12);
-    expect(said()).toEqual([
-      "Thầy cô ơi, em xem file lớp B1.9: ngày ghi ở mấy tuần bị lệch (“13/12 - 20/12”, “20/12 - 27/12”; bên bảng thống kê “13/12 - 20/12”, “20/12 - 27/12”). Em vẫn tính mỗi tuần từ Thứ 2 đến Chủ nhật ạ.",
-    ]);
+    expect(said()).toEqual([]);
     expect(lessons()[0]).toBe("2026-12-22-2000 12");
   });
 
