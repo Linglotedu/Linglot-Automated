@@ -51,14 +51,12 @@ type Step = { reply: string; asked: Asked[]; calls: AiToolCall[]; silent: boolea
 
 export type FamilyCheckInput = {
   reply: string;
-  /** What the tools returned as data, merged; undefined when none returned any. */
-  facts: Record<string, unknown> | undefined;
+  /** What the tools returned as data, one entry for each that did; undefined when none returned any. */
+  facts: readonly Record<string, unknown>[] | undefined;
   /** The tools' own plain answers. */
   said: string;
   /** The person's message and the earlier lines. */
   heard: string;
-  /** His own name. */
-  self: string;
 };
 
 export type TurnInput = {
@@ -622,16 +620,15 @@ export class Conversation {
     }
   }
 
-  /** Why a reply to a family may not go out: it says something about a child, a mark or a permission that nobody showed him. */
+  /** Why a reply to a family may not go out: it states a fact that nobody showed him. */
   private problemOf(text: string, i: TurnInput, results: readonly Result[]): string | undefined {
     const done = results.filter((r) => r.status === "done");
     const data = done.map((r) => r.data).filter((x): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x));
     return this.d.familyCheck?.({
       reply: text,
-      facts: data.length === 0 ? undefined : (Object.assign({}, ...data) as Record<string, unknown>),
+      facts: data.length === 0 ? undefined : data,
       said: done.map((r) => r.text).join("\n"),
       heard: [i.text, i.quoted ?? "", ...i.history.map((l) => l.text)].join("\n"),
-      self: i.self,
     });
   }
 

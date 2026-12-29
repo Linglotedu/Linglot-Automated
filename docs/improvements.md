@@ -44,10 +44,6 @@ No new feature before the real conversations work. The log so far shows 56 of hi
 [turns on record](server.md#why-an-answer-was-wrong-or-slow) (from the end of January 2027), what nobody used is removed. What is switched off on purpose stays: answering families, and his own
 comments under marked work.
 
-No class is switched on for answering families ([conduct](conduct.md#in-families-groups)), and
-its check of what he promises (`grounding.ts`) goes by word lists, which [AGENTS.md](../AGENTS.md) rules out. Before a class is
-switched on, the lists go; comparing dates, times, amounts and links with the facts stays.
-
 ## Looked at and dropped
 
 | Idea | Why not |

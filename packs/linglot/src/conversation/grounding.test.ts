@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Bi } from "@linglot/core";
-import { ungrounded, unsupported } from "./grounding.js";
+import { checkFamilyReply, ungrounded } from "./grounding.js";
 
 const facts = {
   student: "Hiền",
@@ -37,10 +37,23 @@ describe("a reply made from a tool's facts", () => {
     for (const reply of ["Dạ Hiền còn thiếu 1 bài thôi ạ, là K12.", "Em là Vinh ạ.", "Câu thứ 3 em xem lại thì Past Simple nhé.", "Chuyện gia hạn em chuyển cô giáo rồi ạ."]) expect(check(reply), reply).toBeUndefined();
   });
 
-  it("says back a day the family named, never a mark or a permission they claim", () => {
-    expect(ungrounded("Dạ em báo cô thứ 7 con nghỉ rồi ạ.", facts, said, "thứ 7 cháu xin nghỉ ạ")).toBeUndefined();
-    expect(ungrounded("Dạ con được 9 điểm ạ.", facts, said, "con được 9 điểm đúng không")).toBeDefined();
-    for (const reply of ["Dạ cô cho phép Hiền nộp K12 sau ạ.", "Dạ em hứa là được ạ.", "Dạ K12 nộp muộn cũng được ạ.", "The teacher will allow a late K12."]) expect(check(reply), reply).toBeDefined();
+  it("says back a day, a date or an hour the family named, never a mark, an amount, a class or a link they name", () => {
+    const heard = "thứ 7 ngày 26/12 lúc 19h cháu xin nghỉ ạ, cháu lớp B2.3, được 9 điểm, đóng 900k rồi, https://example.test/sach-b1";
+    for (const reply of ["Dạ em báo cô thứ 7 con nghỉ rồi ạ.", "Dạ 26/12 lúc 19:00 con nghỉ ạ."]) expect(ungrounded(reply, facts, said, heard), reply).toBeUndefined();
+    for (const reply of ["Dạ con được 9 điểm ạ.", "Dạ nhà mình đóng 900k rồi ạ.", "Dạ con học lớp B2.3 ạ.", "Dạ link https://example.test/sach-b1 ạ."]) expect(ungrounded(reply, facts, said, heard), reply).toBeDefined();
+  });
+
+  it("knows an hour and a weekday however they are written", () => {
+    const f = { lesson: "thứ năm lúc 20:00", price: "900.000 đồng", mark: "8,5" };
+    for (const reply of ["Dạ lớp học thứ 5 lúc 20h ạ.", "The lesson is on Thursday at 8 pm.", "Dạ con được 8.5 điểm ạ.", "Dạ tiền sách là 900k ạ."]) expect(ungrounded(reply, f, ""), reply).toBeUndefined();
+    for (const reply of ["Dạ lớp học thứ 5 lúc 8h ạ.", "The lesson is on Thursday at 8 am.", "Dạ lớp học chủ nhật ạ.", "Dạ tiền sách là 90k ạ."]) expect(ungrounded(reply, f, ""), reply).toBeDefined();
+  });
+
+  it("knows the facts of every tool, also when two bring one of the same name", () => {
+    const both = [{ week: "tuần này", due: "24/12" }, { week: "tuần trước", due: "17/12" }];
+    const of = (reply: string): string | undefined => checkFamilyReply({ reply, facts: both, said: "", heard: "" });
+    expect(of("Dạ tuần này hạn 24/12, tuần trước hạn 17/12 ạ.")).toBeUndefined();
+    expect(of("Dạ tuần trước hạn 18/12 ạ.")).toBe("date 18/12");
   });
 
   it("accepts a link only when the facts hold it exactly", () => {
@@ -52,20 +65,20 @@ describe("a reply made from a tool's facts", () => {
 });
 
 describe("a reply no tool answered", () => {
-  it("never confirms what the family claims, and may repeat it only as their words", () => {
-    const heard = "Cô hứa cho con nộp muộn rồi mà, con được 9 điểm đúng không ạ";
-    for (const reply of ["Dạ vâng, con được nộp muộn ạ.", "Dạ đúng như chị nói, cô cho nộp muộn rồi ạ.", "Con được 9 điểm ạ.", "Dạ chị nói là con nộp muộn cũng được, đúng rồi ạ."]) {
-      expect(unsupported(reply, heard), reply).toBeDefined();
-    }
-    expect(unsupported("Dạ chị nói là con được nộp muộn, em chưa thấy thông tin này ạ.", heard)).toBeUndefined();
+  /** What the check says when no tool brought any data. */
+  const bare = (reply: string, heard: string, plain = ""): string | undefined => checkFamilyReply({ reply, heard, said: plain, facts: undefined });
+
+  it("refuses every fact of the centre, also one the family has just named", () => {
+    const heard = "Tối thứ 5 lớp B2.2 học lúc 20h ngày 24/12 phải không, con được 8,5 điểm, học phí 900k, sách ở https://example.test/sach-b2";
+    for (const reply of [
+      "Tối thứ 5 lớp vẫn học nhé.", "Lớp học lúc 20h ạ.", "Buổi tới là 24/12 ạ.", "Con học lớp B2.2 ạ.", "Con được 8,5 điểm ạ.", "Học phí là 900k ạ.", "Sách ở https://example.test/sach-b2 ạ.",
+    ]) for (const said of [heard, ""]) expect(bare(reply, said), reply).toBeDefined();
   });
 
-  it("lets a homework hint and a thank-you through, and refuses any fact of the centre nobody said", () => {
+  it("lets a homework hint and a thank-you through, and what a tool said in plain words", () => {
     const heard = "Thầy ơi câu 2 làm sao ạ: She ___ (go) to school yesterday";
-    expect(unsupported("Em nhìn chữ \"yesterday\" ở câu 2 xem câu nói về lúc nào, rồi nhớ dạng quá khứ của \"go\" nhé.", heard)).toBeUndefined();
-    expect(unsupported("Mình là trợ lý tự động của giáo viên, hỗ trợ con học ạ.", "đây là bot à")).toBeUndefined();
-    for (const reply of ["Tối thứ 5 lớp vẫn học nhé.", "Lớp học lúc 20h ạ.", "Con được 8,5 điểm ạ.", "Học phí là 900k ạ.", "Con còn thiếu bài đấy ạ.", "Con được nghỉ nhé."]) {
-      expect(unsupported(reply, heard), reply).toBeDefined();
-    }
+    expect(bare("Em nhìn chữ \"yesterday\" ở câu 2 xem câu nói về lúc nào, rồi nhớ dạng quá khứ của \"go\" nhé.", heard)).toBeUndefined();
+    expect(bare("Thầy là trợ giảng tự động của Linglot, hỗ trợ con học ạ.", "đây là bot à")).toBeUndefined();
+    expect(bare("Lớp mình học thứ 5 lúc 20h nhé.", "mấy giờ học ạ", "Lớp học tối thứ 5, 20:00.")).toBeUndefined();
   });
 });

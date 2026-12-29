@@ -116,7 +116,8 @@ that thread.
 - **Only `vision` sees a photo, and it stays with the talk to the answer.** Given its notes in words, the cheap model answered
   wrongly: "crossed out, looks like «saw»" became "the student wrote «saw»", and a notice "matched" a timetable it was not in. When
   `vision` does not answer, marking tries again later, sorting homework once more, and in chat he says that he could not open the photo.
-- With families every fact must come from a tool's result (`packs/linglot/src/conversation/grounding.ts`). A reply that fails
+- With families every link, class, date, hour, weekday, mark and amount must come from a tool's result
+  (`packs/linglot/src/conversation/grounding.ts`); what he may promise stands in his instructions and in the tools. A reply that fails
   is written again once; then the tool's plain answer goes, or nothing and an alert.
 - An answer after which no tool changed anything, or one was refused or did only a part (`data.missing`), is first read by a small call
   (`claimed-done`), with the records he had open, what the tools did and how many pictures go with it: one thing done does not speak for
