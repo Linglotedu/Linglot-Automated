@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatScore, matchesKey, needsJudge, normalizeAnswer, roundTenth, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "./scoring.js";
+import { byKeyNumbers, formatScore, matchesKey, needsJudge, normalizeAnswer, roundTenth, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "./scoring.js";
 
 const keyOf = (n: number, extra: KeyItem[] = []): { items: KeyItem[] } => ({
   items: [...Array.from({ length: n }, (_, i) => ({ exercise: "1", item: String(i + 1), answers: [`word${i + 1}`] })), ...extra],
@@ -175,6 +175,22 @@ describe("scoreItems", () => {
     expect(ask).toMatchObject({ verdict: "right", doubt: true, unclear: true, answer: "word1", other: "ward1" });
     expect(no).toMatchObject({ verdict: "wrong", answer: "nenxpaper", other: "nenspaper" });
     expect([no?.unclear, no?.doubt]).toEqual([undefined, undefined]);
+  });
+
+  it("puts an answer under the parts the key splits its number into: cut by a sign or its words, else the part it fits, or the first", () => {
+    const parts = (...answers: string[]): KeyItem[] => answers.map((x, i) => ({ exercise: "3", item: `5${"abc"[i] ?? ""}`, answers: [x] }));
+    const under = (key: KeyItem[], answer: string): string[] => byKeyNumbers(key, [{ exercise: "Bài 3", item: "5.", answer, confidence: 1, box: { x: 0.2, y: 0.5, w: 0.4, h: 0.02 } }]).map((a) => `${a.item}=${a.answer}@${a.box?.x.toFixed(2) ?? ""}`);
+    const two = parts("has never sung", "has danced");
+    expect(under(two, "has never sung")).toEqual(["5a=has never sung@0.20"]);
+    expect(under(two, "has danced")).toEqual(["5b=has danced@0.20"]);
+    expect(under(two, "has never sung / danced")).toEqual(["5a=has never sung@0.20", "5b=danced@0.48"]);
+    expect(under(two, "has never sung has dance")).toEqual(["5a=has never sung@0.20", "5b=has dance@0.44"]);
+    expect(under(two, "never sing")).toEqual(["5a=never sing@0.20"]);
+    expect(under(parts("Are", "going"), "is going")).toEqual(["5a=is@0.20", "5b=going@0.31"]);
+    expect(under(parts("red", "green", "blue"), "red, green, black")).toEqual(["5a=red@0.20", "5b=green@0.29", "5c=black@0.45"]);
+    // A number the key has as it is, and one of which a part was read, stay as they are.
+    expect(under([{ exercise: "3", item: "5", answers: ["x"] }], "y")).toEqual(["5.=y@0.20"]);
+    expect(byKeyNumbers(two, [{ exercise: "3", item: "5", answer: "y", confidence: 1 }, { exercise: "3", item: "5b", answer: "has danced", confidence: 1 }]).map((a) => a.item)).toEqual(["5", "5b"]);
   });
 
   it("matches labels written differently and keeps the box and the key's first answer", () => {

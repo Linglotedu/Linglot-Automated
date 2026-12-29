@@ -1,4 +1,4 @@
-import { editDistance, matchesKey, normalizeAnswer, normalizeLabel, type ExtractedAnswer, type KeyItem } from "../domain/scoring.js";
+import { byKeyNumbers, editDistance, matchesKey, normalizeAnswer, normalizeLabel, type ExtractedAnswer, type KeyItem } from "../domain/scoring.js";
 import { exercisesLike } from "./printed-key.js";
 
 /** An exercise as it stands on a sheet, and an exercise of the book. */
@@ -46,9 +46,11 @@ export function placeAnswers<K extends { page: number; items: readonly KeyItem[]
   const often = new Map<string, number>();
   for (const of of words.values()) for (const [n, list] of of) for (const w of list) often.set(`${n} ${w}`, (often.get(`${n} ${w}`) ?? 0) + 1);
   /** What an exercise has right by a place's key, and how many of its wrong answers have the telling word there all the same. */
+  const under = (b: Block, p: Place<K>): ExtractedAnswer[] => byKeyNumbers([...p.items.values()], b.answers.map((a) => ({ ...a, exercise: p.exercise })));
   const compare = (b: Block, p: Place<K>): { right: ExtractedAnswer[]; close: number } => {
-    const right = b.answers.filter((a) => a.answer.trim() !== "" && matchesKey(a.answer, p.items.get(normalizeLabel(a.item))?.answers ?? [], { strictSpelling: true }));
-    const close = b.answers.filter((a) => {
+    const answers = under(b, p);
+    const right = answers.filter((a) => a.answer.trim() !== "" && matchesKey(a.answer, p.items.get(normalizeLabel(a.item))?.answers ?? [], { strictSpelling: true }));
+    const close = answers.filter((a) => {
       const n = normalizeLabel(a.item);
       const known = (words.get(p)?.get(n) ?? []).filter((w) => (often.get(`${n} ${w}`) ?? 0) <= RARE);
       return !right.includes(a) && known.length > 0 && longWords(a.answer).some((w) => known.some((k) => nearly(w, k)));
@@ -61,7 +63,7 @@ export function placeAnswers<K extends { page: number; items: readonly KeyItem[]
   /** An answer in words that is right says much, one with the telling word something, a letter little; a wrong one speaks against it. */
   const speaks = (b: Block, p: Place<K>): number => {
     const { right, close } = facts(b, p);
-    const wrong = b.answers.filter((a) => a.answer.trim() !== "").length - right.length - close;
+    const wrong = under(b, p).filter((a) => a.answer.trim() !== "").length - right.length - close;
     return right.reduce((n, a) => n + (inWords(a) ? ENOUGH : 1), 0) + 2 * close - wrong + (!headed(b, p) ? 0 : telling(b) ? 3 : 1);
   };
 
@@ -92,7 +94,7 @@ export function placeAnswers<K extends { page: number; items: readonly KeyItem[]
     const beside = blocks.filter((x) => x.sheet === b.sheet || telling(b));
     const fits = [...new Set(beside.flatMap((x) => at.get(x)?.key ?? []))].flatMap((key) => {
       const like = exercisesLike(key.items, beside.filter((x) => (at.get(x)?.key ?? key) === key).map((x) => x.label))(b.label);
-      return places.filter((p) => p.key === key && (like.includes(p.exercise) || headed(b, p)) && free(b, p) && numbers(b).every((n) => p.items.has(n)));
+      return places.filter((p) => p.key === key && (like.includes(p.exercise) || headed(b, p)) && free(b, p) && under(b, p).every((a) => p.items.has(normalizeLabel(a.item))));
     }).sort((x, y) => facts(b, y).right.length - facts(b, x).right.length);
     const [one, other] = fits;
     if (one !== undefined && (other === undefined || facts(b, one).right.length - facts(b, other).right.length >= LEAD)) return one;
@@ -111,7 +113,7 @@ export function placeAnswers<K extends { page: number; items: readonly KeyItem[]
   return sheets.map((_, sheet) => {
     const mine = blocks.filter((b) => b.sheet === sheet);
     const keys = [...new Set(mine.flatMap((b) => at.get(b)?.key ?? []))].sort((a, b) => a.page - b.page);
-    const under = (b: Block): ExtractedAnswer[] => b.answers.map((a) => ({ ...a, exercise: at.get(b)?.exercise ?? a.exercise }));
-    return { placed: keys.map((key) => ({ key, answers: mine.filter((b) => at.get(b)?.key === key).flatMap(under) })), rest: mine.filter((b) => !at.has(b)).flatMap(under) };
+    const placed = (b: Block): ExtractedAnswer[] => { const p = at.get(b); return p === undefined ? b.answers : under(b, p); };
+    return { placed: keys.map((key) => ({ key, answers: mine.filter((b) => at.get(b)?.key === key).flatMap(placed) })), rest: mine.filter((b) => !at.has(b)).flatMap(placed) };
   });
 }

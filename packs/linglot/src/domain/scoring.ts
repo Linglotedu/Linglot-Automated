@@ -255,6 +255,41 @@ export function scoreOf(items: readonly Graded[]): { score: number | undefined; 
 /** One question of a page, whichever way its exercise and number were written. */
 export const labelKey = (x: { exercise: string; item: string }): string => `${normalizeLabel(x.exercise)}\u0000${normalizeLabel(x.item)}`;
 
+/**
+ * One answer to a question the key has in parts: "5: Are you going" where the key says 5a "Are", 5b "going". It is cut by a sign between the
+ * pieces, by its words where every part is one word, or into two where the key bears it out; else it is the part's it fits, or the first's.
+ */
+function inParts(parts: readonly KeyItem[], a: ExtractedAnswer): ExtractedAnswer[] {
+  const right = (s: string, n: number): boolean => matchesKey(s, parts[n]?.answers ?? [], { strictSpelling: true });
+  const whole = parts.findIndex((_, n) => right(a.answer, n));
+  const words = a.answer.trim().split(/\s+/u);
+  const signs = a.answer.split(/\s*(?:[;/|…]|\.{2,}|\s[-–]\s|,\s)\s*/u).filter((s) => s.trim() !== "");
+  const single = parts.every((k) => k.answers.some((x) => !/\s/u.test(x.trim())));
+  const halves = parts.length !== 2 ? [] : words.slice(1).map((_, n) => [words.slice(0, n + 1).join(" "), words.slice(n + 1).join(" ")]);
+  const cut = signs.length === parts.length ? signs : words.length === parts.length && single ? words : halves.find((h) => h.every(right)) ?? halves.find((h) => h.some(right));
+  if (whole >= 0 || cut === undefined) return [{ ...a, item: parts[Math.max(0, whole)]!.item }];
+  const letters = cut.reduce((n, s) => n + s.length, 0);
+  let from = 0;
+  return cut.map((answer, n) => {
+    const share = answer.length / letters;
+    const box = a.box === undefined ? {} : { box: { ...a.box, x: a.box.x + from * a.box.w, w: share * a.box.w } };
+    from += share;
+    return { exercise: a.exercise, item: parts[n]!.item, answer, confidence: a.confidence, ...box };
+  });
+}
+
+/** The answers under the numbers the key has: one written beside "5" where it says "5a" and "5b" is taken for those. */
+export function byKeyNumbers(items: readonly KeyItem[], answers: readonly ExtractedAnswer[]): ExtractedAnswer[] {
+  const known = new Set(items.map(labelKey));
+  const read = new Set(answers.map(labelKey));
+  return answers.flatMap((a) => {
+    const [exercise, item] = [normalizeLabel(a.exercise), normalizeLabel(a.item)];
+    if (known.has(labelKey(a)) || !/^\d+$/u.test(item)) return [a];
+    const parts = items.filter((k) => normalizeLabel(k.exercise) === exercise && new RegExp(`^${item}[a-z]$`, "u").test(normalizeLabel(k.item)));
+    return parts.length === 0 || parts.some((k) => read.has(labelKey(k))) ? [a] : inParts(parts, a);
+  });
+}
+
 /** The exercises something is written in. */
 export const exercisesBegun = (answers: readonly ExtractedAnswer[]): Set<string> => new Set(answers.filter((a) => normalizeAnswer(a.answer) !== "").map((a) => normalizeLabel(a.exercise)));
 

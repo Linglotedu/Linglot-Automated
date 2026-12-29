@@ -32,6 +32,12 @@ describe("placeAnswers", () => {
     ]);
   });
 
+  it("takes a number the key has in parts for those parts", () => {
+    const pages = [page(10, { "1": ["river", "window", "garden", "market"] }), page(40, { "1": ["has slept", "has eaten", "was seen", "were lost"] })];
+    pages[1]!.items = pages[1]!.items.map((k, i) => ({ ...k, item: ["1", "2a", "2b", "3"][i] ?? "" }));
+    expect(shownOn(pages, [sheet("1/1=has slept", "1/2=has eaten, was seen", "1/3=were lost")])).toEqual([["40: 1/1 1/2a 1/2b 1/3"]]);
+  });
+
   it("takes a second exercise 1 on the sheet for the other page's, by the heading of what stands beside it", () => {
     const one = sheet("1/1=river", "1/2=window", "1/3=garden", "1/4=market", "1 phần 2/1=c", "1 phần 2/2=a", "2/1=pick up", "2/2=look after");
     expect(shown([one])).toEqual([["10: 1/1 1/2 1/3 1/4", "11: vocabulary 1/1 vocabulary 1/2 vocabulary 2/1 vocabulary 2/2"]]);

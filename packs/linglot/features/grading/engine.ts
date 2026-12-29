@@ -11,7 +11,7 @@ import { annotate, type Corners } from "../../src/grading/annotate.js";
 import { placeAnswers } from "../../src/grading/answers-alone.js";
 import { countsOn } from "../../src/grading/one-page.js";
 import { placeTyped } from "../../src/grading/typed.js";
-import { distinctExercises, exercisesBegun, formatScore, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
+import { byKeyNumbers, distinctExercises, exercisesBegun, formatScore, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import { isToldOnly, type Submission } from "../../src/domain/submissions.js";
 import { asSquare, isPage, linesOf, offSquare, PAGE_CALL, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import { onThePen, writingOn } from "../../src/media/writing.js";
@@ -703,7 +703,7 @@ function readPages(ctx: Ctx, rows: PageRow[], bookId: string, said: readonly Sai
   const keyed = (row: PageRow, key: AnswerKey, answers: readonly ExtractedAnswer[]): ReadPage => ({
     row,
     key,
-    answers: answers.map((a) => {
+    answers: byKeyNumbers(key.items, answers).map((a) => {
       const own = said.find((s) => s.page === key.page && labelKey(s) === labelKey(a));
       return own === undefined ? a : { exercise: a.exercise, item: a.item, answer: own.answer, confidence: 1, said: true, ...(a.box !== undefined ? { box: a.box } : {}) };
     }),

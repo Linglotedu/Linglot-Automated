@@ -6,7 +6,7 @@ import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { clearOld } from "../../src/conversation/chat-pages.js";
-import { distinctExercises, exercisesBegun, formatScore, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
+import { byKeyNumbers, distinctExercises, exercisesBegun, formatScore, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { annotate, type Corners } from "../../src/grading/annotate.js";
 import { placeAnswers } from "../../src/grading/answers-alone.js";
 import { joinReadings } from "../../src/grading/one-page.js";
@@ -463,11 +463,12 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
     const page = pages[i];
     return page === undefined ? [] : [{ page, n: i + 1, printed: key.page, answers: its, items, key: { own: false, ...(isPrinted(key) ? { printed: titleOf(key.page) } : { page: key.page }) }, inPrint: new Set(items.map(labelKey)) }];
   });
-  const keyed = [...byAnswers, ...answers.flatMap((a, i): Keyed[] => {
+  const keyed = [...byAnswers, ...answers.flatMap((wrote, i): Keyed[] => {
     const page = pages[i];
-    if (a.length === 0 || page === undefined) return [];
+    if (wrote.length === 0 || page === undefined) return [];
     const from = stored[i];
     const print = from === undefined ? (printed[i] ?? { items: [], title: "" }) : { items: [], title: "" };
+    const a = byKeyNumbers(from?.items ?? print.items, wrote);
     const inPrint = new Set(print.items.map(labelKey));
     const wanted = new Set(a.map(labelKey));
     const his = surest([...(solved.find((s) => s.image === i + 1)?.items ?? []), ...onBook.filter((x) => wanted.has(labelKey(x)) && x.answers.length > 0)]).filter((x) => !inPrint.has(labelKey(x)));
