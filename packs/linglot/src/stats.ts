@@ -6,7 +6,7 @@ import { msgOf } from "./common.js";
 import { addDays } from "./domain/calendar.js";
 import type { ClassRecord } from "./domain/classes.js";
 import { buildTable, isStatKind, STAT_NAMES, type Cell, type FileWeek, type StatKind, type StatsTable } from "./domain/stats-table.js";
-import { missingFor } from "./domain/submissions.js";
+import { missingFor, weekClosesAt } from "./domain/submissions.js";
 import { mondayOfIsoWeek } from "./domain/weeks.js";
 import { resolveName } from "./matching.js";
 import { tableDocx } from "./media/table-docx.js";
@@ -97,11 +97,14 @@ export async function writeTable(ctx: Ctx, cls: ClassRecord, week: string, table
 
 const KEEP_MS = 30 * 86_400_000;
 
+const plainName = (name: string): string => name.replace(/[^\w.-]+/gu, "_");
+const drawnName = (name: string, classId: string, week: string): string => plainName(`${name}-${classId}-${week}`);
+
 /** Keeps a drawn picture or a Word file until it is sent; those older than 30 days go. Returns its path. A file's name is what people see in the chat. */
 export async function keepDrawn(ctx: Ctx, name: string, data: Buffer, ext: "png" | "docx" = "png"): Promise<string> {
   const dir = ctx.pack.drawnDir;
   await mkdir(dir, { recursive: true });
-  const file = join(dir, `${name}.${ext}`.replace(/[^\w.-]+/gu, "_"));
+  const file = join(dir, `${plainName(name)}.${ext}`);
   await writeFile(file, data);
   for (const old of await readdir(dir)) {
     const s = await stat(join(dir, old)).catch(() => undefined);
@@ -137,7 +140,27 @@ export const modelOf = (t: Pick<StatsTable, "columns" | "rows">, o: { title: str
 /** Draws the table and keeps the picture until it is sent. Returns its path. */
 export async function drawTable(ctx: Ctx, t: Pick<StatsTable, "columns" | "rows">, o: { classId: string; week: string; title: string; subtitle?: string; name: string }): Promise<string> {
   const png = await renderTable(modelOf(t, o));
-  return keepDrawn(ctx, `${o.name}-${o.classId}-${o.week}`, png);
+  return keepDrawn(ctx, drawnName(o.name, o.classId, o.week), png);
+}
+
+/** What each student has in red ("Chưa nộp") in the week's table as it stands now, without what people wrote in the class's file. */
+export function redIn(ctx: Ctx, classId: string, week: string): Map<string, StatKind[]> {
+  const now = ctx.clock.now();
+  const final = now.getTime() >= weekClosesAt(week, ctx.pack.submissions.weekTimes(classId)).getTime();
+  const t = buildTable(ctx.pack, classId, week, now, { final, kinds: {}, staffOnly: true });
+  return new Map((t?.rows ?? []).map((r) => [r.studentId, (t?.columns ?? []).filter((_, i) => r.cells[i]?.state === "missing")]));
+}
+
+/** A table he sent to whoever asked for it. */
+export const SHOWN = "xem";
+const SHOWN_LATELY_MS = 2 * 3_600_000;
+
+/** When he last sent this class's table of that week into this chat, if that was within two hours: people correct what they have before them. */
+export function shownAt(ctx: Ctx, threadId: string, classId: string, week: string): Date | undefined {
+  const r = ctx.db
+    .prepare("SELECT MAX(sent_at) AS at FROM outbox WHERE thread_id = ? AND sent_at >= ? AND instr(message_json, ?) > 0")
+    .get(threadId, new Date(ctx.clock.now().getTime() - SHOWN_LATELY_MS).toISOString(), `${drawnName(SHOWN, classId, week)}.png`) as { at: string | null } | undefined;
+  return r?.at == null ? undefined : new Date(r.at);
 }
 
 // --- a table somebody posted ---------------------------------------------------------------------------------------------------------

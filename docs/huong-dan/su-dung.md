@@ -92,7 +92,7 @@ Thầy cô cứ trả lời ngay trong nhóm "GV <lớp>", không cần mã. Th�
 - **Chưa có đáp án**: gửi ảnh trang đáp án rồi xác nhận danh sách Vinh đọc được. Không có đáp án thì bảo Vinh tự giải; Vinh nói rõ câu nào chưa chắc.
 - **Chấm ngay một bài**: gửi ảnh hoặc PDF (tối đa 10 trang) và nhờ Vinh. Vinh trả bài tại chỗ, không ghi điểm. Bài chép vào vở thì ghi thêm số trang. Muốn chấm lại: trả lời vào ảnh Vinh trả, nhắn “chấm lại”.
 
-**Bảng thứ 2.** Cần xem lúc nào thì bảo (“cho cô xin thống kê B2.2 tuần trước”): Vinh gửi ảnh và tệp Word theo số liệu lúc đó. Sai ô nào thì nói với Vinh trước 11h, hoặc bảo Vinh chưa đăng. Bảng không cần duyệt. Đủ điểm sau 11h thì Vinh đăng nửa giờ sau, muộn nhất 22h.
+**Bảng thứ 2.** Cần xem lúc nào thì bảo (“cho cô xin thống kê B2.2 tuần trước”): Vinh gửi ảnh và tệp Word theo số liệu lúc đó. Sai ô nào thì nói với Vinh trước 11h, hoặc bảo Vinh chưa đăng. Sửa một ô của bảng vừa xem (“Hiền nộp vở chữa bài viết rồi”) thì Vinh gửi luôn bảng mới. Gia đình báo bảng ghi sai thì Vinh chuyển lời vào nhóm giáo viên. Bảng không cần duyệt. Đủ điểm sau 11h thì Vinh đăng nửa giờ sau, muộn nhất 22h.
 
 ## Nhóm riêng của từng bạn
 

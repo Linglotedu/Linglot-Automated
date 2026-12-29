@@ -1,0 +1,1 @@
+{{#if student}}Để {{me}} nhờ thầy cô xem lại bảng thống kê cho em nhé.{{/if}}{{#if parent}}Dạ {{me}} nhờ thầy cô xem lại bảng thống kê cho con ngay ạ.{{/if}}

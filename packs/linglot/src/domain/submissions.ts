@@ -245,6 +245,14 @@ export class SubmissionStore {
     return r ? this.read(r) : undefined;
   }
 
+  /** What was recorded as handed in turned out to be no homework at all (a picture of the class's own table): it is as if it had not come. */
+  drop(id: string): void {
+    const s = this.get(id);
+    if (!s) return;
+    this.db.prepare("DELETE FROM p_linglot_submissions WHERE id = ?").run(id);
+    this.emit("submission.moved", { id, classId: s.classId, isoWeeks: [s.isoWeek] });
+  }
+
   /** The student's latest submission received at or after `since` (to group a burst of photos into one). */
   latestOf(studentId: string, since: Date): Submission | undefined {
     const r = this.db

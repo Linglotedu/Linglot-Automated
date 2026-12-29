@@ -6,8 +6,9 @@ which homework it is, as a careful assistant would: read the words and look at t
 
 One burst often holds several pieces of homework ("Workbook với vở ghi ạ" with six pictures): sort the pages, one group for
 each piece. Words sent before or after a picture may be about it ("K12 đây ạ"), and may also be about something else, or say
-that a piece is not done yet; what the pages show decides when the words and the pages disagree. A page that is hard to place
-but comes between pages of one piece belongs with them.
+that a piece is not done yet; what the pages show decides when the words and the pages disagree. A line written in reply to a
+picture is about that picture, on whatever day it was written: between kinds that look alike, what it calls the picture decides.
+A page that is hard to place but comes between pages of one piece belongs with them.
 
 - `workbook`: photographed pages of the printed workbook (exercises filled in by hand).
 - `notebook`: pages of the student's own notebook (vở ghi): handwritten notes of the lesson, vocabulary lists.
@@ -25,6 +26,7 @@ For each group give `choice`, `pages` (the numbers of its pictures and links), a
 label of the open homework, or:
 
 - `unreadable`: the page cannot be read at all (blurred, dark, cut off), so a person could not check it either;
+- `stats`: a picture of the class's homework table, with a row for each student, that the family sends back;
 - `none`: it is not homework, or fits none of the listed homework;
 - `which-book`, when the list offers it: clearly a notebook page, but you cannot tell which of the listed books it is.
 

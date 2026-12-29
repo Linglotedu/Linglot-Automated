@@ -10,6 +10,7 @@ import {
   isoWeekVn,
   MediaError,
   personaOf,
+  vnParts,
   type AttachmentRef,
   type Bi,
   type FeatureCtx,
@@ -20,11 +21,12 @@ import {
 import { msgOf, talksWithFamilies } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
+import { namesOf, type StatKind } from "../../src/domain/stats-table.js";
 import { BOOK_KINDS, seesSince } from "../../src/domain/submissions.js";
 import { mondayOfIsoWeek, type Assignment } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
-import { ddmmOf } from "../../src/stats.js";
+import { ddmmOf, redIn, showsResults, spanOf } from "../../src/stats.js";
 import { tellTeachers } from "../../src/teachers.js";
 import type { SubmissionsSettings } from "./settings.js";
 
@@ -269,7 +271,7 @@ export function guess(ctx: Ctx, src: Child, text: string | undefined, atts: Atta
 /** Words this long before the first photo may still be about it. */
 const WORDS_BEFORE_MS = 5 * MIN;
 const WORDS_KEPT_MS = 30 * MIN;
-type Said = { msgId: string; senderId: string; at: Date; words: string; files: boolean };
+type Said = { msgId: string; senderId: string; at: Date; words: string; files: boolean; /** The message they answer. */ about?: string; /** What they say of that photo was taken in. */ heard?: true };
 
 /** What families wrote in the last minutes. No text of a private group is stored, so neither is this: memory only, lost on a restart. */
 const saidBy = new WeakMap<LinglotServices, Map<string, Said[]>>();
@@ -281,16 +283,22 @@ function remember(ctx: Ctx, e: IncomingEvent, given = false): void {
   const threads = saidBy.get(ctx.pack) ?? new Map<string, Said[]>();
   saidBy.set(ctx.pack, threads);
   const recent = saidIn(ctx, e.threadId).filter((s) => s.msgId !== e.msgId && e.at.getTime() - s.at.getTime() < WORDS_KEPT_MS);
-  threads.set(e.threadId, [...recent, { msgId: e.msgId, senderId: e.senderId, at: e.at, words: wordsOf(e).slice(0, 500), files: filesOf(e).length > 0 }]);
+  threads.set(e.threadId, [...recent, { msgId: e.msgId, senderId: e.senderId, at: e.at, words: wordsOf(e).slice(0, 500), files: filesOf(e).length > 0, ...(e.quote === undefined ? {} : { about: e.quote.msgId }) }]);
 }
 
-/** The words sent apart from the photos, from a few minutes before them until now; in a class group only those of who sent the photos. */
+/** A message with pages of several assignments is kept once for each: "m1", "m1#2". */
+const messageOf = (p: Piece): string => p.msgId.replace(/#\d+$/u, "");
+/** Words written in answer to one of these photos, whenever that was. */
+const answers = (s: Said, pieces: readonly Piece[]): boolean => s.about !== undefined && pieces.some((p) => messageOf(p) === s.about);
+
+/** The words sent apart from the photos, from a few minutes before them until now, and any that answer one of them; in a class group only those of who sent the photos. */
 function wordsAround(ctx: Ctx, pieces: Piece[]): Said[] {
   const [first, last] = [pieces[0], pieces.at(-1)];
   if (!first || !last) return [];
-  const all = saidIn(ctx, first.row.thread_id).filter((s) => s.at.getTime() <= Date.parse(last.at) + WORDS_KEPT_MS);
-  const senders = new Set(all.filter((s) => pieces.some((p) => p.msgId === s.msgId)).map((s) => s.senderId));
-  return all.filter((s) => !s.files && s.words !== "" && s.at.getTime() >= Date.parse(first.at) - WORDS_BEFORE_MS && (first.row.may_write === 1 || senders.has(s.senderId)));
+  const all = saidIn(ctx, first.row.thread_id).filter((s) => !s.files && s.words !== "");
+  const senders = new Set(saidIn(ctx, first.row.thread_id).filter((s) => pieces.some((p) => p.msgId === s.msgId)).map((s) => s.senderId));
+  const near = (s: Said): boolean => s.at.getTime() >= Date.parse(first.at) - WORDS_BEFORE_MS && s.at.getTime() <= Date.parse(last.at) + WORDS_KEPT_MS;
+  return all.filter((s) => (near(s) || answers(s, pieces)) && (first.row.may_write === 1 || senders.has(s.senderId)));
 }
 
 // --- the observer ----------------------------------------------------------------------------------------------------------
@@ -422,14 +430,35 @@ function askAgain(ctx: Ctx, row: BurstRow): void {
   ctx.send({ threadId: row.thread_id, threadKind: "group", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:unreadable:${row.class_id}:${row.submission_id}` });
 }
 
+/** A picture of the table this old, looked at only now, is no news to anybody. */
+const OBJECTS_MS = 24 * 60 * MIN;
+
+/**
+ * A family says the week's table is wrong about their child: they sent it back, or say that they did hand in work it has in red (`kinds`).
+ * That is the teachers' to settle, so they hear it at once, once a day; the family hears nothing. The table before them is that of the week
+ * that ended, or from Friday on maybe the running week's. False when neither has anything in red that they could mean.
+ */
+export function objects(ctx: Ctx, o: Child & { at: Date; words: string; picture: boolean; kinds?: readonly AssignmentKind[] }): boolean {
+  const weeks = [...(vnParts(o.at).weekday >= 5 ? [isoWeekVn(o.at)] : []), weekBefore(o.at)];
+  const redOf = (week: string): StatKind[] => redIn(ctx, o.classId, week).get(o.studentId) ?? [];
+  const week = weeks.find((w) => redOf(w).some((k) => o.kinds?.includes(k) ?? true));
+  if (week === undefined || ctx.clock.now().getTime() - o.at.getTime() > OBJECTS_MS) return false;
+  const text = ctx.templates.both("table-wrong", {
+    name: ctx.pack.students.get(o.studentId)?.name ?? "", classId: o.classId, ...spanOf(week), at: `${hhmm(o.at)} ${ddmmAt(o.at)}`,
+    picture: o.picture, noPicture: !o.picture, words: o.words !== "", noWords: o.words === "", said: o.words, red: namesOf(redOf(week)),
+  });
+  tellTeachers(ctx, { key: `${FEATURE_ID}:table-wrong:${o.classId}:${week}:${o.studentId}:${vnDay(o.at)}`, classId: o.classId, text, tag: "gv" });
+  return true;
+}
+
 /** What the vision tier says of one page: its assignment, or why it has none; `unsure` when it is not sure enough. */
-type Reading = { is: Work | "which-book" | "unreadable" | "none" | "unsure"; confidence: number; neat: boolean };
+type Reading = { is: Work | "which-book" | "unreadable" | "stats" | "none" | "unsure"; confidence: number; neat: boolean };
 type Look = { outcome: string; read: Map<Piece, Reading[]> };
 
 const zLook = (choices: string[]) =>
   z.object({ groups: z.array(z.object({ choice: z.enum(choices as [string, ...string[]]), pages: z.array(z.number().int()).max(200), confidence: z.number().min(0).max(1), neat: z.boolean().nullish() })).max(40) });
 
-const hhmm = (d: Date): string => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+export const hhmm = (d: Date): string => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
 /** Pages of one PDF that are looked at, and how large a page is: enough to tell a notebook from a Workbook. */
 const LOOK_PDF_PAGES = 5;
 const LOOK_SIDE = 1200;
@@ -481,7 +510,10 @@ async function look(ctx: Ctx, rows: BurstRow[], pieces: Piece[], words: Said[]):
     const numbersOf = (p: Piece): string => numbered.flatMap((x, i) => (x === p ? [i + 1] : [])).join(", ");
     const caption = new Map(saidIn(ctx, row.thread_id).map((s) => [s.msgId, s.words]));
     const lines = [
-      ...words.map((s) => ({ at: s.at.toISOString(), line: `“${s.words}”` })),
+      ...words.map((s) => {
+        const about = pieces.filter((p) => messageOf(p) === s.about).map(numbersOf).filter((n) => n !== "").join(", ");
+        return { at: s.at.toISOString(), line: `“${s.words}”${about === "" ? "" : ` (trả lời vào ảnh ${about} / in reply to picture ${about})`}` };
+      }),
       ...[...new Set(pieces.map((p) => p.msgId))].map((id) => {
         const own = pieces.filter((p) => p.msgId === id);
         const what = own.map((p) => (isLink(p.att) ? `link ${numbersOf(p)} (${p.att.name ?? ""} ${p.att.url ?? ""})` : numbersOf(p) === "" ? "một ảnh không mở được / a file that did not open" : `ảnh / picture ${numbersOf(p)}`));
@@ -502,20 +534,21 @@ async function look(ctx: Ctx, rows: BurstRow[], pieces: Piece[], words: Said[]):
         return `a${i + 1}: ${a.title} (${a.kind}${how(a.kind)}, ${due}${more ? `, được gia hạn đến / extended to ${ddmmAt(more.dueAt)}` : ""}${done.has(a.id) ? ", đã nộp trước đó / something was handed in before" : ""})`;
       }),
       ...(books ? ["which-book: một quyển vở, không rõ là quyển nào / a notebook page, unclear which book"] : []),
+      "stats: ảnh chụp bảng thống kê bài tập của cả lớp, mỗi dòng một bạn / the homework table of the whole class, one row per student",
       "",
       "Tin của gia đình, theo thứ tự / the family's messages, in order:",
-      ...lines.map((l) => `${hhmm(new Date(l.at))} ${l.line}`),
+      ...lines.map((l) => `${hhmm(new Date(l.at))}${ddmmAt(new Date(l.at)) === ddmmAt(new Date(first.at)) ? "" : ` ${ddmmAt(new Date(l.at))}`} ${l.line}`),
     ].join("\n");
     let reply: z.infer<ReturnType<typeof zLook>>;
     try {
-      reply = await ctx.ai.extract(zLook([...labels, ...(books ? ["which-book"] : []), "unreadable", "none"]), { ...(seen.length > 0 ? { images: seen.map((s) => s.path) } : {}), system }, { tier: "look", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT, effort: "none", maxTokens: 1024 });
+      reply = await ctx.ai.extract(zLook([...labels, ...(books ? ["which-book"] : []), "stats", "unreadable", "none"]), { ...(seen.length > 0 ? { images: seen.map((s) => s.path) } : {}), system }, { tier: "look", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT, effort: "none", maxTokens: 1024 });
     } catch (err) {
       const away = aiIsAway(err);
       if (!away || row.outcome !== AWAY) ctx.log.warn({ err: msgOf(err), submission: row.submission_id }, away ? "the AI is away: the photos wait for it" : "burst not read by the vision tier; the rules' reading stays");
       return { outcome: away ? AWAY : "ai-failed", read };
     }
     for (const g of reply.groups) {
-      const is = g.confidence < set.minConfidence ? "unsure" : (options[labels.indexOf(g.choice)] ?? (g.choice as "which-book" | "unreadable" | "none"));
+      const is = g.confidence < set.minConfidence ? "unsure" : (options[labels.indexOf(g.choice)] ?? (g.choice as "which-book" | "unreadable" | "stats" | "none"));
       for (const piece of new Set(g.pages.flatMap((n) => numbered[n - 1] ?? []))) {
         read.set(piece, [...(read.get(piece) ?? []), { is, confidence: g.confidence, neat: g.neat === true && g.confidence >= set.neatConfidence }]);
       }
@@ -542,7 +575,7 @@ function file(ctx: Ctx, rows: BurstRow[], pieces: Piece[], seen: Look): Filed[] 
     const readings = seen.read.get(p) ?? [];
     const sure = readings.flatMap((r) => (typeof r.is === "object" ? [r.is.id] : []));
     if (sure.length > 0) return [...new Set(sure)];
-    if (readings.some((r) => r.is === "none")) return [""];
+    if (readings.some((r) => r.is === "none" || r.is === "stats")) return [""];
     return [p.row.kind_named === 1 || placed.length === 0 ? assignmentOf(p.row) : ""];
   };
   const keyed = pieces.map((piece) => ({ piece, keys: keysOf(piece) }));
@@ -594,8 +627,9 @@ function file(ctx: Ctx, rows: BurstRow[], pieces: Piece[], seen: Look): Filed[] 
     const was = store.get(id);
     if (chosen && sure.length > 0) store.reclassify(id, { ...placeOf(chosen), classifiedBy: "ai", confidence: Math.min(...sure.map((r) => r.confidence)) });
     else if (was && key === "" && was.assignmentId !== undefined) store.reclassify(id, { isoWeek: isoWeekVn(was.receivedAt), classifiedBy: "ai", confidence: SURE.nothing });
-    const outcome = sure.length > 0 ? "ai" : row.kind_named === 1 && key !== "" ? "rule" : (["which-book", "unreadable", "none"].find((o) => readings.some((r) => r.is === o)) ?? seen.outcome);
-    return { row, outcome, neat: readings.some((r) => r.neat), kind: chosen && sure.length > 0 ? chosen.kind : key === "" && (placed.length > 0 || outcome === "none") ? null : (row.kind as AssignmentKind | null) };
+    const table = readings.some((r) => r.is === "stats") && readings.every((r) => r.is === "stats" || r.is === "none");
+    const outcome = sure.length > 0 ? "ai" : row.kind_named === 1 && key !== "" ? "rule" : table ? "stats" : (["which-book", "unreadable", "none"].find((o) => readings.some((r) => r.is === o)) ?? seen.outcome);
+    return { row, outcome, neat: readings.some((r) => r.neat), kind: chosen && sure.length > 0 ? chosen.kind : key === "" && (placed.length > 0 || outcome === "none" || outcome === "stats") ? null : (row.kind as AssignmentKind | null) };
   });
 }
 
@@ -695,6 +729,14 @@ async function finish(ctx: Ctx, rows: BurstRow[], away: boolean): Promise<boolea
   if (blurred) askAgain(ctx, blurred.row);
   for (const { row, kind, outcome, neat } of filed) {
     const sub = ctx.pack.submissions.get(row.submission_id);
+    // Their class's own table is nothing they hand in; the names in it say whether it is that. If not, it stays a picture without a place.
+    if (sub && outcome === "stats") {
+      if ((await showsResults(ctx, row.class_id, piecesOf(ctx, [row]).map((p) => p.att))) !== true) continue;
+      const said = saidIn(ctx, row.thread_id).filter((s) => s.words !== "" && (words.includes(s) || pieces.some((p) => messageOf(p) === s.msgId)));
+      if (row.may_write === 1) objects(ctx, { ...childOf(row), at: sub.receivedAt, words: said.map((s) => s.words).join("\n"), picture: true });
+      ctx.pack.submissions.drop(sub.id);
+      continue;
+    }
     // Work that came after its week closed counts as not done: no mark is read from it, nothing is said about it.
     if (!sub || sub.closed) continue;
     if (outcome === "which-book" || (outcome === "ai-unsure" && row.kind_named === 0 && book(kind))) askWhichBook(ctx, row, sub.receivedAt);
@@ -723,6 +765,7 @@ export async function tick(ctx: Ctx): Promise<void> {
   // Cut off by a stop: the rules' reading stays.
   ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'done', outcome = 'interrupted', looked_at = ? WHERE state = 'reading'").run(ctx.clock.now().toISOString());
   await finishQuiet(ctx);
+  await hearAnswers(ctx);
   await readBack(ctx);
   placeAgain(ctx);
   await lookOnceMore(ctx);
@@ -732,18 +775,58 @@ export async function tick(ctx: Ctx): Promise<void> {
 const ONCE_MORE = 5;
 const ONCE_MORE_DAYS = 14;
 
+/** What a child writes by hand in a book: one is easily filed as another, when that other is not in the plan. */
+const BY_HAND = [...BOOK_KINDS, "summary"].map((k) => `'${k}'`).join(", ");
+
+/** Photos that are sorted already are sorted once more. False while the AI is away: they have their turn when it is back. */
+async function sortAgain(ctx: Ctx, rows: BurstRow[]): Promise<boolean> {
+  try {
+    for (const row of rows) ctx.db.prepare("UPDATE f_submissions_bursts SET needs_vision = 1 WHERE submission_id = ?").run(row.submission_id);
+    if (!(await finish(ctx, rows.map((row) => ({ ...row, needs_vision: 1 })), false))) return true;
+    for (const row of rows) ctx.db.prepare("UPDATE f_submissions_bursts SET looked_at = ? WHERE submission_id = ?").run(row.looked_at, row.submission_id);
+    return false;
+  } catch (err) {
+    ctx.log.error({ err: msgOf(err), submission: rows[0]?.submission_id }, "work not sorted once more");
+    return true;
+  }
+}
+
+/**
+ * Words in answer to a photo of theirs that is sorted already ("trang này là vở chữa ạ", days later too) say what it is: it is looked at once
+ * more, with them. What a person filed or he has marked stays where it is. While the AI is away the photo waits for it like a new one.
+ */
+async function hearAnswers(ctx: Ctx): Promise<void> {
+  const since = new Date(ctx.clock.now().getTime() - ONCE_MORE_DAYS * 24 * 60 * MIN).toISOString();
+  for (const [threadId, said] of saidBy.get(ctx.pack) ?? []) {
+    for (const s of said.filter((x) => x.about !== undefined && x.heard !== true && !x.files && x.words !== "")) {
+      s.heard = true;
+      const rows = ctx.db
+        .prepare(
+          `SELECT DISTINCT b.* FROM f_submissions_bursts b JOIN f_submissions_media m ON m.submission_id = b.submission_id JOIN p_linglot_submissions s ON s.id = b.submission_id
+           WHERE b.thread_id = ? AND (m.msg_id = ? OR m.msg_id LIKE ? || '#%') AND b.state = 'done' AND s.classified_by <> 'person' AND b.last_at > ?
+             AND NOT EXISTS (SELECT 1 FROM p_linglot_scores c WHERE c.student_id = s.student_id AND c.assignment_id = s.assignment_id AND c.source = 'bot')`,
+        )
+        .all(threadId, s.about, s.about, since) as BurstRow[];
+      if (rows.length > 0 && wordsAround(ctx, piecesOf(ctx, rows)).includes(s)) await sortAgain(ctx, rows);
+    }
+  }
+}
+
 /**
  * What fitted no homework is sorted once more when the homework of its week has changed since: the plan was written, or understood, only
- * afterwards. Photos that came together are looked at together, and the oldest first, for whether a page is this lesson's or the next one's
- * depends on what the student had already handed in. Nobody is told anything of it.
+ * afterwards. So is what he filed himself as one kind of writing by hand when another came into that week only later: a corrected piece of
+ * writing was "the writing" as long as the plan named no book for it. Photos that came together are looked at together, and the oldest first,
+ * for whether a page is this lesson's or the next one's depends on what the student had already handed in. Nobody is told anything of it.
  */
 async function lookOnceMore(ctx: Ctx): Promise<void> {
   const since = new Date(ctx.clock.now().getTime() - ONCE_MORE_DAYS * 24 * 60 * MIN).toISOString();
   const rows = ctx.db
     .prepare(
       `SELECT b.* FROM f_submissions_bursts b JOIN p_linglot_submissions s ON s.id = b.submission_id
-       WHERE b.state = 'done' AND s.assignment_id IS NULL AND s.classified_by <> 'person' AND COALESCE(b.kind, '') <> 'workbook' AND b.last_at > ?
-         AND EXISTS (SELECT 1 FROM p_linglot_assignments a WHERE a.class_id = s.class_id AND a.iso_week = s.iso_week AND a.created_at > b.looked_at)
+       WHERE b.state = 'done' AND s.classified_by <> 'person' AND b.last_at > ?
+         AND EXISTS (
+           SELECT 1 FROM p_linglot_assignments a WHERE a.class_id = s.class_id AND a.iso_week = s.iso_week AND a.created_at > b.looked_at
+             AND ((s.assignment_id IS NULL AND COALESCE(b.kind, '') <> 'workbook') OR (b.kind IN (${BY_HAND}) AND a.kind IN (${BY_HAND}) AND a.kind <> b.kind)))
        ORDER BY b.last_at, b.rowid`,
     )
     .all(since) as BurstRow[];
@@ -753,17 +836,7 @@ async function lookOnceMore(ctx: Ctx): Promise<void> {
     if (near) near.push(row);
     else bursts.push([row]);
   }
-  for (const burst of bursts.slice(0, ONCE_MORE)) {
-    try {
-      for (const row of burst) ctx.db.prepare("UPDATE f_submissions_bursts SET needs_vision = 1 WHERE submission_id = ?").run(row.submission_id);
-      if (!(await finish(ctx, burst.map((row) => ({ ...row, needs_vision: 1 })), false))) continue;
-      // The AI is away: they have their turn when it is back.
-      for (const row of burst) ctx.db.prepare("UPDATE f_submissions_bursts SET looked_at = ? WHERE submission_id = ?").run(row.looked_at, row.submission_id);
-      return;
-    } catch (err) {
-      ctx.log.error({ err: msgOf(err), submission: burst[0]?.submission_id }, "work without a place not sorted once more");
-    }
-  }
+  for (const burst of bursts.slice(0, ONCE_MORE)) if (!(await sortAgain(ctx, burst))) return;
 }
 
 /**

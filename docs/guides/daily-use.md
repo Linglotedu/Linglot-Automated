@@ -92,7 +92,7 @@ Teachers just answer in the "GV <class>" group, no codes. A heart or a reply tel
 - **No key yet**: send a photo of the key page and confirm the list Vinh read. If there is no key, tell Vinh to solve it himself; he says which answers he is not sure of.
 - **Marking one piece right away**: send a photo or PDF (up to 10 pages) and ask Vinh. He returns it in the same chat and records no score. For work written in an exercise book add the page numbers. To have it marked again, reply to the picture he returned: “mark it again”.
 
-**The Monday table.** Ask for it at any time (“the B2.2 table of last week, please”): he sends the picture and a Word file with the figures of that moment. If a cell is wrong, tell Vinh before 11:00, or tell him to hold the table. It needs no approval. When the marks are complete only after 11:00, Vinh posts it half an hour later, 22:00 at the latest.
+**The Monday table.** Ask for it at any time (“the B2.2 table of last week, please”): he sends the picture and a Word file with the figures of that moment. If a cell is wrong, tell Vinh before 11:00, or tell him to hold the table. When you correct a cell of a table you have just been shown (“Hiền nộp vở chữa bài viết rồi”: she handed in her corrected writing), he sends the new table at once. When a family says that the table is wrong, he passes it on to the teacher group. It needs no approval. When the marks are complete only after 11:00, Vinh posts it half an hour later, 22:00 at the latest.
 
 ## Each student's private group
 

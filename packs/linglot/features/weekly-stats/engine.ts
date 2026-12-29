@@ -10,7 +10,7 @@ import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import { statsLabel, type StatsWritten } from "../../src/sheets/stats-tab.js";
-import { drawTable, keepWord, loadTable, modelOf, spanOf, writeTable } from "../../src/stats.js";
+import { drawTable, keepWord, loadTable, modelOf, SHOWN, spanOf, writeTable } from "../../src/stats.js";
 import type { TableModel } from "../../src/media/table-image.js";
 import { addressOf, teachersOff, teachersQuiet, tellTeachers, type TellTeachers } from "../../src/teachers.js";
 import { pickBest } from "./notebook.js";
@@ -184,7 +184,7 @@ const wordOf = (ctx: Ctx, classId: string, week: string, table: StatsTable): Pro
 export function shownNow(ctx: Ctx, classId: string, week: string, figures: StatsTable): { table: StatsTable; picture: () => Promise<string>; page: TableModel } {
   const round = roundOf(ctx, classId, week);
   const table = round ? withCorrections(figures, round.args.table) : figures;
-  return { table, picture: () => drawn(ctx, classId, week, table, "xem"), page: modelOf(table, headingOf(classId, week)) };
+  return { table, picture: () => drawn(ctx, classId, week, table, SHOWN), page: modelOf(table, headingOf(classId, week)) };
 }
 
 /** Writes to the class's teachers; with nobody to write to, the operations group is told once. */
