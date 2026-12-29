@@ -5,7 +5,7 @@ import { isStatKind } from "../../src/domain/stats-table.js";
 import { DEFAULT_THRESHOLDS, matchStudent, type RosterName } from "../../src/matching.js";
 import { saysStats, showsResults, staffPostOf } from "../../src/stats.js";
 import { applyEdit, CLS, parseEdit, waitingRound } from "./edits.js";
-import { atTime, byPersonOf, FEATURE_ID, lookAgain, markByPerson, modeOf, onPostSent, onPostUnseen, POST_KEY_PREFIX, roundOf, settingsOf, statsDay, statsTimes, statsWeekAt, writeSoon, type Ctx } from "./engine.js";
+import { byPersonOf, FEATURE_ID, lookAgain, markByPerson, modeOf, onPostSent, onPostUnseen, POST_KEY_PREFIX, roundOf, settingsOf, statsTimes, weekPostedAt, writeSoon, type Ctx } from "./engine.js";
 
 // --- a table somebody posted ---------------------------------------------------------------------------------------------------
 
@@ -58,11 +58,10 @@ export function looksLikeStats(text: string, minRows = 2, roster?: RosterName[])
   return (roster ? students.size : rows) >= Math.max(1, minRows);
 }
 
-/** The week whose table a post at `at` may be: last week's, from Monday until the teachers are no longer asked for it. */
+/** The week whose table a post at `at` may be, until the teachers are no longer asked for it. */
 function dueWeek(ctx: Ctx, classId: string, at: Date): string | undefined {
-  const week = statsWeekAt(at);
-  const { end } = statsTimes(settingsOf(ctx, classId), week);
-  if (at.getTime() < atTime(statsDay(week), "00:00").getTime() || at.getTime() >= end.getTime()) return undefined;
+  const week = weekPostedAt(at);
+  if (at.getTime() >= statsTimes(settingsOf(ctx, classId), week).end.getTime()) return undefined;
   return roundOf(ctx, classId, week)?.status !== "posted" && byPersonOf(ctx, classId, week) === undefined ? week : undefined;
 }
 

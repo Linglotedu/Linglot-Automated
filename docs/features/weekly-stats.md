@@ -2,12 +2,12 @@
 
 Vinh ghi thống kê bài tập tuần vào file lớp, chốt tuần, lập bảng điểm, cho thầy cô xem rồi đăng lên nhóm chính.
 
-Quy định: BS-1 §5, §6, §9–§11, §14; BS-2; BS-10; Điều 14.4, 19 b; Quy trình trợ giảng 7, 8.
+Quy định: BS-1 §5, §6, §9–§11, §14; BS-2; BS-10; BS-12; Điều 14.4, 19 b; Quy trình trợ giảng 7, 8.
 
 ## Khi nào chạy
 
 - Hằng ngày: có bài nộp hay có điểm là ghi vào file lớp. Sáng thứ 2 (09:00) thêm tuần mới.
-- Chủ nhật 20:00: chốt tuần, ghi "Chưa nộp" vào file.
+- Chủ nhật 20:00: chốt tuần, ghi "Chưa nộp" vào file. Nhờ trợ giảng (lớp không có thì giáo viên) chấm bài viết và gửi thống kê lên nhóm chính. Bảng chưa có trên nhóm chính thì nhắc lại sau 2 giờ kể từ lời gần nhất về bảng này, đến khi có, không nhắc từ 22:30 đến 07:00, ngày nghỉ, và khi Vinh sắp tự đăng. Lớp kèm 1-1 không có nhóm chính nên không nhắc.
 - Thứ 2 09:00: bảng đủ điểm được gửi vào nhóm giáo viên và nhóm vận hành, ảnh kèm tệp Word (nhóm chính chỉ nhận ảnh). Còn bài chưa chấm thì nhắc giáo viên, nêu tên bạn (quá 5 bạn thì nêu số), kèm lưu ý trừ lương. Workbook Vinh có ảnh thì Vinh [tự chấm](grading.md); 10:00 mới nhắc bài Vinh không chấm được, không nhắc bài Vinh đang chấm.
 - Thứ 2 11:00: đăng bảng, sau khi thầy cô có ít nhất 10 phút để xem. Bảng xong hoặc sửa sau 11:00 thì đăng 30 phút sau khi cho xem, đến 22:00.
 - Từ 11:00, còn chưa chấm thì nhắc mỗi giờ, báo nhóm vận hành và ghi vào [sổ vi phạm](lapses-ledger.md). Không nhắc từ 22:30 đến 07:00, thôi nhắc từ thứ 6.
@@ -19,7 +19,8 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 
 - "sửa Workbook của An lớp B2.2 thành 8,6" (change the score); "sửa: bỏ khen vở".
 - "TAK12 của An lớp B2.2 đã hoàn thành" (done): từ thứ 6 tới lúc có bảng thì ghi là đã nộp, bảng lấy theo.
-- "thống kê B2.2 đăng rồi" (already posted).
+- "thống kê B2.2 đăng rồi" (already posted): Vinh thôi nhắc. Bảng thầy cô đăng từ trưa Chủ nhật thì Vinh tự nhận ra.
+- "đừng nhắc gửi thống kê lớp B2.2 nữa" (stop asking for it): ban quản lý.
 - "thống kê B2.2 đăng chưa" (was it posted).
 - "làm lại bảng B2.2 cho cô xem", "xuất thống kê B2.2 tuần 21-27/12 ra file word" (make it, show it, export it): ảnh và tệp Word của bảng theo số liệu lúc đó; bảng tuần này, tuần trước ghi luôn vào file lớp. Vinh nói thêm bài nào chờ chấm, kết quả nào chưa có, bài nào gửi sau giờ chốt, ảnh của bạn nào chưa rõ là bài gì. Không nói lớp thì một tệp mọi lớp, mỗi lớp một trang. Không nói tuần thì từ thứ 2 đến thứ 5 là tuần trước, từ thứ 6 là tuần này.
 - "bài nộp sau 20h chủ nhật lớp B2.2 vẫn tính là đã nộp nhé" (late work counts): ban quản lý, cho một lớp hoặc mọi lớp. Bảng ghi "Đã nộp", không chờ điểm.
@@ -53,6 +54,7 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 | `lateCounts` | false | Bài nộp sau giờ chốt vẫn tính là đã nộp |
 | `draftAt` / `postAt` / `until` | 09:00 / 11:00 / 22:00 | Lịch thứ 2 |
 | `hourlyMinutes` | 60 | Nhắc lại khi chưa chấm |
+| `askForPost` / `askEveryMinutes` | true / 120 | Nhắc gửi thống kê lên nhóm chính |
 | `kinds` | 7 loại bật | Cột của bảng |
 | `writeOwnTab` | true | Ghi vào file lớp |
 | `notes` | true | Tin riêng cho bạn còn thiếu |

@@ -32,7 +32,7 @@ While something is at **drafts**, Vinh only writes it; nobody receives it.
 | Sunday 08:00 | Copies the new week's plan | Teacher group |
 | Sunday 09:00 | Names the missing work, due by 20:00 that evening | Private groups |
 | Sunday 11:10 | Table of which classes posted their extra homework and weekly plan in the main group; again at 20:00 if something is missing | Operations group |
-| Sunday 20:00 | The week closes: work handed in later counts as not done (the management can tell Vinh to count it for a class) | |
+| Sunday 20:00 | The week closes: work handed in later counts as not done (the management can tell Vinh to count it for a class). Asks the teachers to mark the writing and post the statistics in the main group; while they are not there, again every 2 hours (“đăng rồi”, already posted, stops it) | Teacher group |
 | Monday 08:00 | The week before an exam week: asks whether the exam stays as planned or moves. In the exam week: reminds to prepare the paper. Says whose Workbook the teacher marks by hand this week | Teacher group |
 | Monday 09:00 | Shows last week's table in advance, reminds about unmarked work | Teacher group, operations group |
 | Monday 11:00 | Posts the table and praises good work; a gentle note to those with missing work | Main group; private groups |

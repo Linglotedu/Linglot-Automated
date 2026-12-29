@@ -11,6 +11,7 @@ import { breath, greyOf, loadCanvas } from "./flatten.js";
 import type { Box } from "../domain/scoring.js";
 import type { Page } from "./pages.js";
 import { solved, type Grey } from "./spots.js";
+import { bitmapWork } from "./turn.js";
 
 /** The long side of the picture the lines are measured on. */
 const SIDE = 1000;
@@ -200,7 +201,7 @@ function turnedBack(lib: Awaited<ReturnType<typeof loadCanvas>>, img: Image, deg
 }
 
 /** The page with its lines level, in a new file beside it; the page itself when they are, or when there are none to go by. The hash stays the sent picture's. */
-export async function level(page: Page): Promise<Page> {
+async function levelNow(page: Page): Promise<Page> {
   const lib = await loadCanvas();
   const img = await lib.loadImage(await readFile(page.path));
   const small = greyOf(lib, img, SIDE / 2);
@@ -259,6 +260,7 @@ export async function level(page: Page): Promise<Page> {
   await writeFile(path, await out.encode("jpeg", 90));
   return { ...page, path, width: out.width, height: out.height };
 }
+export const level = bitmapWork(levelNow);
 
 /**
  * The part of the level picture (shares of it) that is the page: where level lines stand close together, and all paper joined to that. Lines

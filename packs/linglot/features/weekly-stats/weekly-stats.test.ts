@@ -514,10 +514,12 @@ describe("weekly-stats: marks are missing", () => {
     expect(sent(t, MG)).toHaveLength(1);
   }, 240_000);
 
-  it("K12's list nobody sent is no teacher's fault: the teachers hear nothing, the operations group does, and the table waits", async () => {
+  it("K12's list nobody sent is no teacher's fault: the teachers hear of no marks, the operations group does, and the table waits", async () => {
     const { t, an, ha, minh } = await start({ k12: false });
+    await until(t, 28, 10, 50);
+    expect(texts(t, TEACHERS)).toEqual([expect.stringMatching(/gửi thống kê bài tập tuần 21\/12 - 27\/12 của lớp B2\.2 lên nhóm chính/u)]);
     await until(t, 28, 11, 2);
-    expect(texts(t, TEACHERS)).toEqual([]);
+    expect(texts(t, TEACHERS).filter((x) => x.includes("chưa chấm"))).toEqual([]);
     expect(texts(t, CONTROL).filter((x) => x.includes("B2.2: em chưa nhận được TAK12 trên K12"))).toHaveLength(1);
     expect(round(t)).toBeUndefined();
     for (const id of [an, ha, minh]) store(t).record({ classId: CLASS, isoWeek: WEEK, studentId: id, kind: "k12", correct: 16, assigned: 20, source: "import" });
@@ -535,6 +537,66 @@ describe("weekly-stats: marks are missing", () => {
     await t.say(GV, GV, `${/#A\d+/u.exec(how)?.[0] ?? ""} không`, { threadKind: "user" });
     await until(t, 28, 11, 2);
     expect(sent(t, MG)).toEqual([]);
+  }, 240_000);
+});
+
+describe("weekly-stats: the table is asked for from Sunday 20:00 on (BS-12)", () => {
+  const TA = "ta-co-mai";
+  /** Sunday 27/12 at 19:50, with an assistant, no mark for the last Workbook. */
+  const sunday = async (o: Parameters<typeof start>[0] = {}): Promise<World> => {
+    const w = await start({ marked: false, at: vnDate(2026, 12, 27, 19, 50), ...o });
+    const { db, directory } = w.t.bot.services;
+    new ClassStore({ db, clock: w.t.clock, directory, emit: () => {} }).upsert(CLASS, { ta: TA }, "test");
+    directory.grantRole(TA, "ta", { classId: CLASS });
+    return w;
+  };
+  const asked = (t: TestBot): string[] => texts(t, TEACHERS).filter((x) => x.includes("nhóm chính") && !x.includes("trừ lương"));
+  const marks = (t: TestBot): number => texts(t, TEACHERS).filter((x) => x.includes("trừ lương")).length;
+
+  it("the assistant is asked at the close and again every two hours, not at night, until a table is in the main group", async () => {
+    const { t, posted } = await sunday();
+    await until(t, 27, 20, 5);
+    expect(asked(t)).toEqual(["Cô (Thầy) ơi, thầy (cô) gửi thống kê bài tập tuần 21/12 - 27/12 của lớp B2.2 lên nhóm chính giúp em nhé, cho kịp tiến độ chung của trung tâm ạ."]);
+    expect(sent(t, TEACHERS).map((m) => m.mentionIds)).toEqual([[TA]]);
+    await until(t, 27, 22, 10);
+    await until(t, 28, 6, 55);
+    expect(asked(t).slice(1)).toEqual(["Cô (Thầy) ơi, em chưa thấy thống kê bài tập tuần 21/12 - 27/12 trên nhóm chính lớp B2.2 ạ. Thầy (cô) gửi giúp em nhé; đăng rồi thì nhắn em “đăng rồi” ạ."]);
+    await until(t, 28, 7, 5);
+    expect(asked(t)).toHaveLength(3);
+    // From 09:00 on it is the missing marks he speaks of, at their own pace: never both.
+    await until(t, 28, 13, 10);
+    expect([asked(t).length, marks(t)]).toEqual([3, 4]);
+    await t.say(MG, TA, "Thống kê tuần 21/12 - 27/12\nAn: 9,5\nHà: 8");
+    await until(t, 28, 18, 0);
+    expect([asked(t).length, marks(t), posted.map((e) => e.by)]).toEqual([3, 4, [TA]]);
+  }, 240_000);
+
+  it("a table posted on Sunday afternoon, or the word that it is posted, is that week's: nobody is asked", async () => {
+    const { t, posted } = await sunday({ at: vnDate(2026, 12, 27, 17, 0) });
+    await t.say(MG, TA, "Thống kê tuần 21/12 - 27/12\nAn: 9,5\nHà: 8");
+    await until(t, 28, 12, 0);
+    expect([sent(t, TEACHERS), posted.map((e) => [e.by, e.isoWeek])]).toEqual([[], [[TA, WEEK]]]);
+    await tb?.close();
+    const again = await sunday();
+    await until(again.t, 27, 20, 5);
+    await again.t.bot.services.commands.run({ action: "stats.seen", args: { classId: CLASS }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" });
+    await until(again.t, 28, 12, 0);
+    expect(sent(again.t, TEACHERS)).toHaveLength(1);
+  }, 240_000);
+
+  it("switched off by the management for a class: nothing; in trial mode, and in a class he has not started with: one draft", async () => {
+    const { t } = await sunday();
+    t.bot.services.settings.setOverride(FEATURE, "askForPost", false, "test", "test", CLASS);
+    await until(t, 27, 22, 30);
+    expect(sent(t, TEACHERS)).toEqual([]);
+    for (const trial of [true, false]) {
+      await tb?.close();
+      const w = await sunday(trial ? { mode: "shadow" } : {});
+      if (!trial) w.t.bot.services.settings.setOverride("outbox", "classes", ["B1.9"], "test", "test");
+      await until(w.t, 27, 22, 30);
+      const drafts = w.t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE thread_id = ? AND state = 'draft'").get(TEACHERS) as { n: number };
+      expect([sent(w.t, TEACHERS), drafts.n]).toEqual([[], 1]);
+    }
   }, 240_000);
 });
 

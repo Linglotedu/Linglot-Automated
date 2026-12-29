@@ -7,6 +7,7 @@ Quy định: BS-1 (Workbook); BS-2; BS-7; Điều 11.3, 14.3.
 
 ## Khi nào chạy
 
+- Chấm hai bài một lúc, bài thầy cô nhờ trước; các bài của cùng một em thì lần lượt.
 - 30 phút sau việc cuối (ảnh, đáp án, câu em trả lời): gửi nhóm giáo viên, ghi điểm. Mỗi em một tin; lời nhờ chuyển bài chỉ có ở tin đầu trong 12 giờ.
 - Sau 2 giờ chưa thấy thầy cô gửi vào nhóm riêng: nhắc một lần, trừ bài Vinh chưa chấm được điểm (22:30–07:00 không nhắc và không tính giờ), cách tin gần nhất vào nhóm ít nhất 1 giờ (BS-8).
 

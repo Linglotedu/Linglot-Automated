@@ -167,8 +167,9 @@ describe("marked pages go to the teacher group", () => {
     const { t } = w;
     t.ai.reply(isRead, read24(Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`2/${i}`, { answer: "" }]))));
     await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 5);
     await sendPhoto(t, AN.group, AN.zaloId, 2);
-    await until(w, 22, 10, 35);
+    await until(w, 22, 10, 45);
     expect(textsTo(t, TEACHERS)).toEqual([
       "Bài Workbook của Đỗ Đức Minh em chấm xong rồi ạ, 10 điểm. Bài 2 em không thấy bạn làm trong ảnh nên chưa tính; có giao thì thầy cô trả lời vào ảnh này “bài 2 có giao” nhé. Thầy cô xem lại rồi chuyển vào nhóm riêng của Minh giúp em nhé.",
       "Bài Workbook của Lê An em chấm xong rồi ạ, 10 điểm. Bài 2 em không thấy bạn làm trong ảnh nên chưa tính.",
@@ -714,6 +715,7 @@ describe("a teacher corrects", () => {
     t.ai.reply(isRead, () => (reads(t) > 2 ? page : { ...page, exercises: [page.exercises[reads(t) - 1]] }))
       .reply(hears(/^bai 2 cau 4 dung$/u), does("grading.correct", { changes: [{ exercise: "2", items: ["4"], is: "right" }] }));
     for (const seed of [1, 2]) await sendPhoto(t, MINH.group, MINH.zaloId, seed);
+    await until(w, 22, 10, 5);
     await sendPhoto(t, AN.group, AN.zaloId, 3);
     await until(w, 22, 10, 40);
     const post = t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE thread_id = ? AND message_json LIKE '%\"images\":[%,%]%' AND sent_msg_id IS NOT NULL").all(TEACHERS) as { id: string }[];

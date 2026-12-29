@@ -1,0 +1,1 @@
+{{teacher}} ơi, {{addr}} {{#if writing}}chấm luận rồi {{/if}}gửi thống kê bài tập tuần {{from}} - {{to}} của lớp {{classId}} lên nhóm chính giúp {{me}} nhé, cho kịp tiến độ chung của trung tâm ạ.

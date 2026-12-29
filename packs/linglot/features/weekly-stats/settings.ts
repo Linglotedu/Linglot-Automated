@@ -18,6 +18,9 @@ export const weeklyStatsSettingsSchema = z.object({
   until: zTime,
   /** From `postAt`, how often the teachers are asked again for marks and the table, until the table is seen in the main group (60 minutes). */
   hourlyMinutes: z.number().int().min(30).max(600),
+  /** From the close on the teachers are asked to post the week's stats in the main group (BS-12), and again so long after the last word about them. */
+  askForPost: z.boolean(),
+  askEveryMinutes: z.number().int().min(60).max(600),
   /** The columns of the table: each kind of homework, in the weeks that have it. */
   kinds: z.object({
     workbook: z.boolean(),
@@ -51,6 +54,8 @@ export const WEEKLY_STATS_DEFAULTS: WeeklyStatsSettings = {
   postAt: "11:00",
   until: "22:00",
   hourlyMinutes: 60,
+  askForPost: true,
+  askEveryMinutes: 120,
   kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true },
   writeOwnTab: true,
   notes: true,

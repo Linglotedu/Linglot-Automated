@@ -26,6 +26,7 @@ Chỉ ban quản lý, hỏi tuần nào cũng được.
 - "?" là chưa chắc, lý do ở cột ghi chú. Chưa chắc thì không ghi "Chưa".
 - Tin của giáo viên chỉ giữ 7 ngày để tra lỗi, sau đó chỉ còn ai đưa gì, lúc nào.
 - Người của trung tâm: có vai trò, hoặc ở nhóm giáo viên, nhóm điều hành. Bài từ tài khoản Linglot cũng tính; file của người khác chỉ nêu ở ghi chú.
+- Thống kê tạm thời hôm thứ 6 không tính là thống kê của tuần.
 - Giờ học theo lịch của lớp; lớp chưa có trong hệ thống thì theo kế hoạch đã đưa.
 - Vào một nhóm, Vinh đọc lại tin cũ một lần, đủ để kiểm tra tuần trước.
 

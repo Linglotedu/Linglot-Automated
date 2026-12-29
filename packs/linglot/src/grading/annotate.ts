@@ -17,6 +17,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TICK, type Box, type Graded } from "../domain/scoring.js";
+import { bitmapWork } from "../media/turn.js";
 
 /** The teacher's red pen. */
 export const MARK_RED = "#D81E1E";
@@ -453,7 +454,7 @@ function inkOf(lib: CanvasLib, page: Awaited<ReturnType<CanvasLib["loadImage"]>>
 }
 
 /** Draws the marks on the page and saves it as PNG at `out`. */
-export async function annotate(i: AnnotateInput): Promise<{ path: string; width: number; height: number }> {
+async function annotateNow(i: AnnotateInput): Promise<{ path: string; width: number; height: number }> {
   const lib = await loadMarks();
   const page = await lib.loadImage(i.page.path);
   const overlay = overlaySvg({ width: i.page.width, height: i.page.height, items: i.items, score: i.score, comment: i.comment, name: i.name, sheet: i.sheet, ...inkOf(lib, page, i.page) }, await fontMeasure("hand"));
@@ -468,6 +469,7 @@ export async function annotate(i: AnnotateInput): Promise<{ path: string; width:
   await writeFile(i.out, await c.encode("png"));
   return { path: i.out, width: overlay.width, height: overlay.height };
 }
+export const annotate = bitmapWork(annotateNow);
 
 /** Self-test: the font is there and a mark with Vietnamese diacritics draws (release bundle and Docker image). */
 export async function annotateSelfTest(): Promise<void> {

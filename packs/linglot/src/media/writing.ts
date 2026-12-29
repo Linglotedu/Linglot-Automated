@@ -8,6 +8,7 @@ import type { Box } from "../domain/scoring.js";
 import { breath, lay, shotOf, walk } from "./flatten.js";
 import { inkOf } from "./level.js";
 import type { Grey } from "./spots.js";
+import { bitmapWork } from "./turn.js";
 
 /** The pen on a picture, in small squares: 1 where there is some. `cell`: the side of a square, as shares of the picture. */
 export type Writing = { w: number; h: number; on: Uint8Array };
@@ -86,7 +87,7 @@ function rulesOn({ w, h, px }: Grey): Uint8Array {
 }
 
 /** What the student wrote on this picture. `clean`: the page of the book it is, as it was printed. */
-export async function writingOn(path: string, clean?: string): Promise<Writing | undefined> {
+async function writingOnNow(path: string, clean?: string): Promise<Writing | undefined> {
   const got = clean === undefined ? await shotOf(path).then(({ grey }) => ({ grey, print: rulesOn(grey) })) : await printOn(path, clean);
   if (got === undefined) return undefined;
   const { grey, print } = got;
@@ -95,6 +96,7 @@ export async function writingOn(path: string, clean?: string): Promise<Writing |
   for (let y = 0; y < grey.h; y++) for (let x = 0; x < grey.w; x++) if (print[y * grey.w + x] === 0 && grey.px[y * grey.w + x]! < PEN) n[Math.floor(y / CELL) * w + Math.floor(x / CELL)]!++;
   return { w, h, on: n.map((v) => (v >= 2 ? 1 : 0)) };
 }
+export const writingOn = bitmapWork(writingOnNow);
 
 /** One place that was read, and how many letters stand there: none on a line left empty. */
 export type Read = { box: Box; letters: number };

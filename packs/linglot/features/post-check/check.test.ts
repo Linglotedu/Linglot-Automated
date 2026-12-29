@@ -143,6 +143,10 @@ describe("statistics and lesson reports", () => {
     };
     expect(stats([RESULTS])).toEqual(["Kịp thời", []]);
     expect(stats([{ kind: "results", at: at("28/12 15:20") }], "28/12 20:00")).toEqual(["Chậm (light)", ["thống kê đưa 15h20 T2"]]);
+    // Friday's is the provisional one: alone it is not the week's.
+    const friday: Post = { kind: "results", at: at("25/12 21:00"), date: "2026-12-21" };
+    expect(stats([friday], "28/12 20:00")).toEqual(["Chưa (strong)", []]);
+    expect(stats([friday, { kind: "results", at: at("28/12 9:00") }], "28/12 20:00")).toEqual(["Kịp thời", []]);
     expect(stats([])).toEqual(["Chưa (strong)", []]);
     expect(monday({ off: "break" }).cells).toEqual([{ text: "Nghỉ" }, { text: "Nghỉ" }]);
     // Its only lesson was called off: the homework went on, and so do its statistics.

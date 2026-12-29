@@ -10,7 +10,7 @@ import { vnDay } from "../../src/domain/calendar.js";
 import { readWeek, weekIn } from "../../src/domain/when.js";
 import { ddmmOf, keepWord, spanOf } from "../../src/stats.js";
 import { applyEdit } from "./edits.js";
-import { atTime, byPersonOf, FEATURE_ID, figuresFor, hhmm, markByPerson, POST_ACTION, postFrom, postRound, roundOf, settingsOf, shownNow, statsTimes, statsWeekAt, writeWeek, type Ctx } from "./engine.js";
+import { atTime, byPersonOf, FEATURE_ID, figuresFor, hhmm, markByPerson, POST_ACTION, postFrom, postRound, roundOf, settingsOf, shownNow, statsTimes, statsWeekAt, weekPostedAt, writeWeek, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const zWeek = z.string().regex(/^\d{4}-W\d{2}$/u);
@@ -129,7 +129,7 @@ const seenAction = staffTool(defineAction({
   id: "stats.seen",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi nhận thống kê tuần trước của một lớp đã có người đăng trên nhóm chính: {{me}} thôi nhắc và không đăng bảng của mình nữa. classId: mã lớp như B2.2.",
+    vi: "Ghi nhận thống kê tuần vừa rồi của một lớp đã có người đăng trên nhóm chính: {{me}} thôi nhắc và không đăng bảng của mình nữa. classId: mã lớp như B2.2.",
     en: "Records that somebody already posted a class's stats of last week in the main group: I stop asking and do not post my own table. classId: a class code such as B2.2.",
   },
   examples: [{ vi: "thống kê B2.2 đăng rồi", en: "the B2.2 stats are posted" }, { vi: "cô đăng bảng tuần lên nhóm B2.2 rồi nhé", en: "I posted the week's table in B2.2" }],
@@ -145,7 +145,7 @@ const seenAction = staffTool(defineAction({
   run: (actx, a: z.infer<typeof seenArgs>): Promise<ActionResult> => {
     const ctx = needCtx(actx);
     const now = ctx.clock.now();
-    const week = statsWeekAt(now);
+    const week = weekPostedAt(now);
     if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: `(Chế độ thử) Thống kê lớp ${a.classId} đã có người đăng.`, en: `(Trial mode) The stats of ${a.classId} were posted by somebody.` }));
     if (roundOf(ctx, a.classId, week)?.status === "posted") return Promise.resolve(biMessage({ vi: `Dạ thống kê lớp ${a.classId} {{me}} đăng rồi ạ.`, en: `I already posted the stats of ${a.classId}.` }));
     const by = actx.requester.kind === "person" ? actx.requester.zaloId : "bql";

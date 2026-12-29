@@ -122,7 +122,8 @@ function isOff(c: Checked, week: string): boolean {
 /** What is posted once for the whole week: the extra homework and the plan before it begins, the statistics after it. */
 function onceAWeek(c: Checked, q: Question, kind: "plan" | "homework" | "results", name: string, onTime: string): Cell {
   const from = atTime(addDays(mondayOfIsoWeek(q.week), kind === "results" ? 5 : -3), "00:00");
-  const ofWeek = c.posts.filter((p) => p.kind === kind && weekOfPost(kind, p.at, p.date) === q.week);
+  // Friday's table is the provisional one: what the week came to is posted after it.
+  const ofWeek = c.posts.filter((p) => p.kind === kind && weekOfPost(kind, p.at, p.date) === q.week && (kind !== "results" || p.at >= from));
   const first = ofWeek.find((p) => p.none !== true);
   if (first && first.at <= q.limit) return { text: onTime, notes: [] };
   if (ofWeek.some((p) => p.none === true)) return { text: "Không có", notes: [`giáo viên báo tuần này không có ${name}`] };

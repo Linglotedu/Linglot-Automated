@@ -19,7 +19,8 @@ const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here
 const KIND_FIELD = (vi: string, en: string) => ({ labelVi: `Cột ${vi} trong thống kê bài tập tuần`, labelEn: `${en} column in the weekly homework stats`, edit: "page" as const });
 
 /**
- * The weekly stats. On Sunday at 20:00 the week closes. On Monday at 09:00 each class's table is put together
+ * The weekly stats. On Sunday at 20:00 the week closes, and until its table is in the main group the teachers are asked for it
+ * every two hours (BS-12). On Monday at 09:00 each class's table is put together
  * from the marks Vinh has and what the teachers wrote in the class's file: complete, its picture is shown to the class's teachers and
  * the operations group, and is posted at 11:00 with a comment, the best students and the best notebook; the children
  * who lack something get a gentle private note. Work left unmarked is asked for at 09:00, and from 11:00 every hour until
@@ -34,7 +35,7 @@ export const weeklyStats = defineFeature({
     vi: "20:00 Chủ nhật Vinh chốt tuần. 09:00 thứ 2 Vinh lập bảng thống kê từng lớp từ điểm đã có và file của lớp: đủ rồi thì gửi ảnh bảng kèm lời nhận xét vào nhóm giáo viên và nhóm vận hành cho mọi người xem, 11:00 tự đăng lên nhóm chính (ai nhắn “không” thì chưa đăng) và nhắn riêng nhẹ nhàng các em còn thiếu bài. Còn bài chưa chấm thì nhắc giáo viên lúc 09:00, từ 11:00 cứ một giờ nhắc lại đến khi thấy thống kê trên nhóm chính. Điểm có đến đâu Vinh ghi vào file của lớp đến đó.",
     en: "On Sunday at 20:00 Vinh closes the week. On Monday at 09:00 he puts each class's table together from the marks he has and the class's file: when it is complete, its picture and a comment go to the teacher group and the operations group to look at, and at 11:00 it is posted in the main group (a “không” holds it back), with a gentle private note to each child who still lacks something. Work not marked yet is asked for at 09:00, and from 11:00 every hour until the stats are seen in the main group. Marks are written into the class's file as they come in.",
   },
-  source: ["BS-1", "Quy trình trợ giảng 7", "Quy trình trợ giảng 8", "Điều 14.4", "Điều 19 b"],
+  source: ["BS-1", "BS-12", "Quy trình trợ giảng 7", "Quy trình trợ giảng 8", "Điều 14.4", "Điều 19 b"],
   secrets: ["GOOGLE_SA_JSON"],
   hosts: ["oauth2.googleapis.com", "sheets.googleapis.com"],
   defaultMode: "shadow",
@@ -48,6 +49,8 @@ export const weeklyStats = defineFeature({
       postAt: { labelVi: "Giờ đăng thống kê thứ 2 lên nhóm chính", labelEn: "Time the Monday stats are posted in the main group", edit: "page" },
       until: { labelVi: "Sau giờ này thứ 2 không đăng nữa", labelEn: "After this time on Monday the stats are no longer posted", edit: "page" },
       hourlyMinutes: { labelVi: "Từ giờ đăng, mấy phút nhắc giáo viên một lần khi còn bài chưa chấm", labelEn: "From the posting time, minutes between reminders while work is unmarked", edit: "page" },
+      askForPost: { labelVi: "Từ giờ chốt tuần, nhờ giáo viên chấm bài viết và gửi thống kê lên nhóm chính, nhắc đến khi có", labelEn: "From the close of the week, ask the teachers to mark the writing and post the stats in the main group, until they are there", edit: "page" },
+      askEveryMinutes: { labelVi: "Chưa có thống kê trên nhóm chính thì mấy phút nhắc lại một lần (tính từ lời nhắc gần nhất về bảng này)", labelEn: "Minutes between those reminders, from the last word about the table", edit: "page" },
       "kinds.workbook": KIND_FIELD("Workbook", "Workbook"),
       "kinds.k12": KIND_FIELD("TAK12", "TAK12"),
       "kinds.shadowing": KIND_FIELD("Shadowing", "Shadowing"),

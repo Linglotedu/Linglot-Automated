@@ -174,6 +174,8 @@ weekly-stats:
   postAt: "11:00"
   until: "22:00"
   hourlyMinutes: 60
+  askForPost: true
+  askEveryMinutes: 120
   kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true }
   writeOwnTab: true
   notes: true
@@ -188,6 +190,8 @@ weekly-stats:
     postAt: "BS-1 (§6, §10): 11h thứ 2 đăng lên nhóm chính"
     until: "BS-1 (§10, §14): duyệt muộn thì đăng ngay khi có người duyệt, trong ngày thứ 2"
     hourlyMinutes: "BS-1 (§10, §12): từ 11h thứ 2 cứ 1 giờ nhắc 1 lần đến khi thấy thống kê trên nhóm chính"
+    askForPost: "BS-12: từ 20h Chủ nhật nhờ giáo viên chấm luận, gửi thống kê lên nhóm chính"
+    askEveryMinutes: "BS-12: chưa gửi thì cứ 2 tiếng nhắc một lần, đến khi gửi thì thôi"
     kinds: "BS-1 (§10): các cột của bảng"
     writeOwnTab: "Trung tâm, 24/12/2026: Vinh thống kê vào tab THỬ NGHIỆM TRỢ GIẢNG của từng file, tự thêm tuần mới"
     notes: "BS-1 (§5, §6): 11h thứ 2 nhắn nhẹ nhàng các em cần nhắc trong nhóm riêng"

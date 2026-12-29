@@ -7,6 +7,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import type { Canvas, Image } from "@napi-rs/canvas";
 import { backOf, seen, smaller, solved, spotsOf, viewOf, evened, type Grey, type Spots, type View } from "./spots.js";
+import { bitmapWork } from "./turn.js";
 
 type CanvasLib = typeof import("@napi-rs/canvas");
 let canvasLib: Promise<CanvasLib> | undefined;
@@ -245,7 +246,7 @@ function coverOf(view: View, shot: Shot, page: { w: number; h: number }): number
 }
 
 /** Where a page of the book lies on the photo; undefined when the photo shows another page, or too little of this one. */
-export async function lay(shot: Shot, path: string): Promise<Laid | undefined> {
+async function layNow(shot: Shot, path: string): Promise<Laid | undefined> {
   const clean = await cleanOf(path);
   await breath();
   const first = viewOf(shot.spots, clean.spots, SIDE);
@@ -277,6 +278,7 @@ export async function lay(shot: Shot, path: string): Promise<Laid | undefined> {
   if (fitOf(smaller(page, 2), photo, 24) < SURE) return undefined;
   return { page, back, net, share: photo.inside.reduce((s, v) => s + v, 0) / photo.inside.length, covers: coverOf(got.view, shot, page) };
 }
+export const lay = bitmapWork(layNow);
 
 // --- pictures ------------------------------------------------------------------------------------------------------------------------
 
@@ -315,13 +317,14 @@ async function cleanOf(path: string): Promise<Clean> {
   return clean;
 }
 
-export async function shotOf(path: string): Promise<Shot> {
+async function shotOfNow(path: string): Promise<Shot> {
   const grey = evened(await greyAt(path));
   await breath();
   const small = smaller(grey, CLOSE_UP);
   const close = spotsOf(small, 1200);
   return { path, w: grey.w, h: grey.h, grey, spots: spotsOf(grey), close: { ...close, x: close.x.map((x) => (x * grey.w) / small.w), y: close.y.map((y) => (y * grey.h) / small.h), size: close.size.map((s) => s * CLOSE_UP) } };
 }
+export const shotOf = bitmapWork(shotOfNow);
 
 /**
  * How bright the paper is, place by place and colour by colour, from the pixels that are blank on the clean page: what is darker there is a
@@ -368,7 +371,7 @@ function paperOf(rgb: Uint8ClampedArray, w: number, h: number, blank: Uint8Array
 }
 
 /** The page as the photo shows it, flat, into a file. Of a page that is only partly on the photo, that part. */
-export async function drawFlat(shot: Shot, { page, back, net }: Laid, around: Around, out: string): Promise<{ width: number; height: number }> {
+async function drawFlatNow(shot: Shot, { page, back, net }: Laid, around: Around, out: string): Promise<{ width: number; height: number }> {
   const lib = await loadCanvas();
   await breath();
   // The part of the page, and of the paper around it, that the photo shows.
@@ -463,3 +466,4 @@ export async function drawFlat(shot: Shot, { page, back, net }: Laid, around: Ar
   await writeFile(out, await canvas.encode("jpeg", 90));
   return { width: w, height: h };
 }
+export const drawFlat = bitmapWork(drawFlatNow);

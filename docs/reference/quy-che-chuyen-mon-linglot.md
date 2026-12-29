@@ -320,3 +320,9 @@ Trong bảng thống kê bài tập, chỗ nào, mục nào học viên không n
 1. Trước buổi dạy 15 phút, Vinh nhắc giáo viên bằng tin nhắn trong nhóm giáo viên của lớp. Giờ học lấy theo kế hoạch tuần.
 2. Học viên mới vào lớp: Vinh nhắc giáo viên chào học viên, gửi tài liệu, file sách cho học viên; buổi đầu cho học viên ở lại 5 phút để hướng dẫn cách nộp bài tập của trung tâm; 2 buổi tiếp theo theo dõi học viên học tốt không, có hòa nhập được với lớp không, để có kết luận sĩ số chính thức.
 3. Lớp mới khai giảng: giáo viên theo dõi toàn bộ lớp trong 3 buổi đầu; học viên nào còn non thì mạnh dạn cho rút khỏi khóa học, chuyển lớp thấp hơn.
+
+**BS-12. Nhắc giáo viên gửi thống kê bài tập lên nhóm chính** (thêm ngày 29/12/2026, theo yêu cầu của cô Hà)
+
+1. 20h tối Chủ nhật hằng tuần, Vinh nhắn các nhóm giáo viên chấm luận và gửi thống kê bài tập lên nhóm chính, cho kịp tiến độ chung của trung tâm.
+2. Nhắc xong tối Chủ nhật, nhóm nào giáo viên chưa gửi lên nhóm chính kết quả thống kê bài tập của tuần vừa rồi thì cứ hai tiếng nhắc một lần, nhắc cho đến khi gửi thì thôi.
+3. Tag tên trợ giảng của lớp trong tin nhắc.

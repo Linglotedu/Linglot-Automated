@@ -27,6 +27,7 @@ import type { Canvas, Image } from "@napi-rs/canvas";
 import { openDocumentFile, type Refused } from "./documents.js";
 import { drawDocument, type DrawnLine } from "./draw-document.js";
 import { openPhoto, photoKind, tiffPages } from "./photos.js";
+import { bitmapWork } from "./turn.js";
 
 type MediaIn = { path: string; mime: string };
 type PageFrom = { mediaPath: string; pdfPage?: number };
@@ -149,7 +150,7 @@ const wholeBook = (index: number, mediaPath: string, pages: number): PageError =
 const isPdf = (m: MediaIn, head: Buffer): boolean => m.mime === "application/pdf" || head.subarray(0, 5).toString("latin1") === "%PDF-";
 
 /** Pages of every piece of media, in order: a photo gives one page, a PDF one per page (up to the limit). */
-export async function pagesOf(media: MediaIn[], o: PagesOptions = {}): Promise<PageResult[]> {
+async function pagesOfNow(media: MediaIn[], o: PagesOptions = {}): Promise<PageResult[]> {
   const opts = { ...PAGE_DEFAULTS, ...o };
   const out: PageResult[] = [];
   for (const [i, m] of media.entries()) {
@@ -172,6 +173,7 @@ export async function pagesOf(media: MediaIn[], o: PagesOptions = {}): Promise<P
   }
   return out;
 }
+export const pagesOf = bitmapWork(pagesOfNow);
 
 /** The pages of one file, whatever it is: a photo in any format, a PDF, a scan of many pages, an office file, a zip of these. */
 async function pagesOfFile(bytes: Buffer, m: MediaIn, index: number, dir: string, stem: string, o: Settled, depth: number): Promise<PageResult[]> {
@@ -464,7 +466,7 @@ export function imageSize(b: Buffer): { width: number; height: number } | undefi
 }
 
 /** A part of a page (fractions of it), drawn larger into a file of its own: small print and thin underlining are lost in a whole page. */
-export async function zoom(page: Pick<Page, "path">, part: { x: number; y: number; w: number; h: number }, name: string): Promise<string> {
+async function zoomNow(page: Pick<Page, "path">, part: { x: number; y: number; w: number; h: number }, name: string): Promise<string> {
   const lib = await loadCanvas();
   const img = await lib.loadImage(await readFile(page.path));
   const [x, y] = [Math.max(0, part.x) * img.width, Math.max(0, part.y) * img.height];
@@ -478,13 +480,14 @@ export async function zoom(page: Pick<Page, "path">, part: { x: number; y: numbe
   await writeFile(path, await c.encode("jpeg", 90));
   return path;
 }
+export const zoom = bitmapWork(zoomNow);
 
 /**
  * A picture for a model that is to say where something stands on it. On a wide one it now and then measures the height by the width, and every
  * place comes out too high; on a square both are the same. So a picture wider than high gets white paper below it. `high`: how much of the
  * square's height is the picture.
  */
-export async function asSquare(path: string): Promise<{ path: string; high: number }> {
+async function asSquareNow(path: string): Promise<{ path: string; high: number }> {
   const lib = await loadCanvas();
   const img = await lib.loadImage(await readFile(path));
   if (img.height >= img.width) return { path, high: 1 };
@@ -497,6 +500,7 @@ export async function asSquare(path: string): Promise<{ path: string; high: numb
   await writeFile(to, await c.encode("jpeg", 90));
   return { path: to, high: img.height / img.width };
 }
+export const asSquare = bitmapWork(asSquareNow);
 
 /** A place read on such a square, `[top, left, bottom, right]` or a corner `[y, x]` in thousandths, as the place on the picture itself. */
 export const offSquare = (at: readonly number[], high: number): number[] => at.map((v, i) => (i % 2 === 0 ? Math.min(1000, v / high) : v));
@@ -505,7 +509,7 @@ export const offSquare = (at: readonly number[], high: number): number[] => at.m
  * The page alone, cut out of a photo that also shows the table or the page beside it, and enlarged: the same handwriting is read much
  * better. `part`: where it lies (fractions of the photo); a little more is kept around it. The hash stays the sent picture's.
  */
-export async function cutOut(page: Page, part: { x: number; y: number; w: number; h: number }, name: string): Promise<Page> {
+async function cutOutNow(page: Page, part: { x: number; y: number; w: number; h: number }, name: string): Promise<Page> {
   const lib = await loadCanvas();
   const img = await lib.loadImage(await readFile(page.path));
   const [x0, y0] = [Math.max(0, part.x - 0.025) * img.width, Math.max(0, part.y - 0.025) * img.height];
@@ -519,12 +523,13 @@ export async function cutOut(page: Page, part: { x: number; y: number; w: number
   await writeFile(path, await c.encode("jpeg", 90));
   return { ...page, path, width: c.width, height: c.height };
 }
+export const cutOut = bitmapWork(cutOutNow);
 
 /** Which side of a picture the top of its text is on, as the reader of the page says. */
 export type TopSide = "top" | "right" | "bottom" | "left";
 
 /** The page the right way up, in a new file beside it, when its text's top is on another side. The hash stays the sent picture's. */
-export async function turnPage(page: Page, top: TopSide): Promise<Page> {
+async function turnPageNow(page: Page, top: TopSide): Promise<Page> {
   if (top === "top") return page;
   const lib = await loadCanvas();
   const img = await lib.loadImage(await readFile(page.path));
@@ -546,6 +551,7 @@ export async function turnPage(page: Page, top: TopSide): Promise<Page> {
   await writeFile(path, await (lean === 0 ? straight : draw(lean)).encode("jpeg", 90));
   return { ...page, path, width, height };
 }
+export const turnPage = bitmapWork(turnPageNow);
 
 /**
  * Does the page lie on its side? Told from the picture itself, since a model asked which way a page lies is often wrong: the lines of
@@ -553,11 +559,12 @@ export async function turnPage(page: Page, top: TopSide): Promise<Page> {
  * strongly as its bands stand out. Which of the two sides is up it cannot tell. "unsure": a drawing, a crossword or a photo weighs as
  * much as the text.
  */
-export async function lieOf(page: Pick<Page, "path">): Promise<"upright" | "side" | "unsure"> {
+async function lieOfNow(page: Pick<Page, "path">): Promise<"upright" | "side" | "unsure"> {
   const lib = await loadCanvas();
   const { across, down } = lies(lib, await lib.loadImage(await readFile(page.path)));
   return across >= 1.6 * down ? "upright" : down >= 1.6 * across ? "side" : "unsure";
 }
+export const lieOf = bitmapWork(lieOfNow);
 
 /** How much of the writing on a picture runs across it, and how much up and down. */
 function lies(lib: CanvasLib, img: Image): { across: number; down: number } {
@@ -567,10 +574,11 @@ function lies(lib: CanvasLib, img: Image): { across: number; down: number } {
 }
 
 /** Where lines of text run across a page that is the right way up: small squares (fractions of the picture), each half over the next. */
-export async function textOn(page: Pick<Page, "path">): Promise<{ x: number; y: number; w: number; h: number }[]> {
+async function textOnNow(page: Pick<Page, "path">): Promise<{ x: number; y: number; w: number; h: number }[]> {
   const lib = await loadCanvas();
   return squaresOf(lib, await lib.loadImage(await readFile(page.path))).filter((s) => s.lie >= 0.3);
 }
+export const textOn = bitmapWork(textOnNow);
 
 /** The small squares of a picture with ink in them (fractions of it), and how their lines lie: 1 all across, -1 all up and down. */
 function squaresOf(lib: CanvasLib, img: Image): { x: number; y: number; w: number; h: number; lie: number }[] {

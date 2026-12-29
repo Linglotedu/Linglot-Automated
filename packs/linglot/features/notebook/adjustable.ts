@@ -103,6 +103,7 @@ export const ADJUSTABLE: Record<string, Adjustable> = {
   "teacher-reminder-minutes": amount({ vi: "Nhắc giáo viên trong nhóm giáo viên trước giờ học", en: "Reminding the teacher in the teachers' group before a lesson" }, "management", "teacher-watch", "beforeLesson.min", () => [5, 120], MINUTES),
   // A link after this moment counts as late, so it is not the teachers' own to move.
   "link-reminder-minutes": amount({ vi: "Nhắc giáo viên gửi link trước giờ học", en: "Asking the teacher for the lesson link before a lesson" }, "management", "teacher-watch", "linkAlertBeforeMin", () => [3, 60], MINUTES),
+  "stats-post-reminder": toggle({ vi: "Nhắc thầy cô gửi thống kê bài tập lên nhóm chính (từ tối Chủ nhật, 2 tiếng một lần)", en: "Reminding the teachers to post the homework stats in the main group" }, "management", "weekly-stats", "askForPost"),
   "late-homework-counts": toggle({ vi: "Bài nộp sau 20:00 Chủ nhật vẫn tính là đã nộp", en: "Homework sent after Sunday 20:00 counts as handed in" }, "management", "weekly-stats", "lateCounts"),
   "fees-from-lesson": {
     label: { vi: "Nhắc thu học phí đợt tiếp theo bắt đầu từ", en: "The reminder to collect the next fees starts from" }, who: "management", oneClass: true, takes: "a lesson's number in the course, 1 to 60 (“đến buổi thứ … nhắc cô thu tiền”)",

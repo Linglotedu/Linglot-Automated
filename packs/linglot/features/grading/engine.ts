@@ -668,11 +668,27 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
   }
 }
 
+/** The book pages being solved right now: another piece with the same page waits for the answers. */
+const solving = new Map<string, Promise<unknown>>();
+
+/** Solves these pages, one piece at a time where two have the same page. */
+async function solvePages(ctx: Ctx, rows: readonly PageRow[], bookId: string, pages: readonly number[]): Promise<"ok" | "budget"> {
+  const keys = pages.map((p) => `${bookId}|${p}`);
+  for (let at = keys.find((k) => solving.has(k)); at !== undefined; at = keys.find((k) => solving.has(k))) await solving.get(at)?.catch(() => undefined);
+  const work = solveNow(ctx, rows, bookId, pages);
+  for (const k of keys) solving.set(k, work);
+  try {
+    return await work;
+  } finally {
+    for (const k of keys) solving.delete(k);
+  }
+}
+
 /**
  * Solves book pages the teachers have no key of, from the student's photos of them, and keeps the answers as Vinh's own provisional
  * keys. One call for all the photos; a page already solved from a whole photo is not solved again.
  */
-async function solvePages(ctx: Ctx, rows: readonly PageRow[], bookId: string, pages: readonly number[]): Promise<"ok" | "budget"> {
+async function solveNow(ctx: Ctx, rows: readonly PageRow[], bookId: string, pages: readonly number[]): Promise<"ok" | "budget"> {
   const todo = pages.filter((p) => solvesHimself(ctx, bookId, p) && ctx.pack.solved.forPage(bookId, p)?.cut !== false);
   const photos = rows.filter(isOwn).slice(0, 10);
   if (todo.length === 0 || photos.length === 0) return "ok";
@@ -1110,13 +1126,16 @@ async function rescoreChanged(ctx: Ctx): Promise<void> {
 // --- the jobs ---------------------------------------------------------------------------------------------------------------
 
 const TICK = "grading:tick";
+/** So many pieces are marked at the same time: nearly all of a piece's minutes are spent waiting for the model. */
+const AT_ONCE = 2;
 /** How long a failed step waits before it is tried again: 2, 4, 8 … minutes. */
 export const backoff = (attempts: number): number => 2 ** attempts * 60_000;
 
 /**
  * Every minute: work whose key changed are graded again, then every queued submission (new, or waiting for a key or the
- * budget, which are looked at again each time at no cost) goes as far as it can, what was asked for last first. What is due is sent
- * (`then`) after each piece: with a class's worth waiting, a tick lasts half an hour. One tick at a time.
+ * budget, which are looked at again each time at no cost) goes as far as it can, what was asked for last first, two at a time and never two
+ * of one student: the second may hold pages of the first. What is due is sent (`then`) after each piece, for a tick lasts long with a class's
+ * worth waiting. One tick at a time.
  */
 export async function tick(ctx: Ctx, then: () => Promise<void> = () => Promise.resolve()): Promise<void> {
   if (modeOf(ctx) === "off" || ctx.pack.busy.has(TICK)) return;
@@ -1126,22 +1145,38 @@ export async function tick(ctx: Ctx, then: () => Promise<void> = () => Promise.r
     const queue = ctx.db.prepare("SELECT * FROM f_grading_queue WHERE state IN ('pending', 'waiting') ORDER BY wanted_at IS NULL, wanted_at DESC, created_at, rowid");
     const marked = ctx.db.prepare("SELECT 1 FROM f_grading_queue WHERE submission_id = ? AND state = 'graded'");
     const seen = new Set<string>();
+    const students = new Set<string>();
+    /** The AI is away: this tick takes up nothing new, the next one tries again. */
+    let away = false;
     const next = (): QueueRow | undefined =>
-      (queue.all() as QueueRow[]).find((r) => !seen.has(r.submission_id) && (r.attempts === 0 || ctx.clock.now().getTime() - Date.parse(r.updated_at) >= backoff(r.attempts)));
-    for (let row = next(); row !== undefined; row = next()) {
-      seen.add(row.submission_id);
-      try {
-        await gradeOne(ctx, row);
-      } catch (err) {
-        // While the AI is away the work waits for it, looked at every few minutes and never given up.
-        const attempts = aiIsAway(err) ? Math.min(row.attempts + 1, 3) : row.attempts + 1;
-        ctx.log.error({ err: msgOf(err), submission: row.submission_id, attempts }, "submission not graded");
-        noteFailure(ctx, row.submission_id, attempts, row.state);
-        seen.delete(row.submission_id); // its turn comes again after its pause, in this tick when it is still going
+      away
+        ? undefined
+        : (queue.all() as QueueRow[]).find((r) => !seen.has(r.submission_id) && !students.has(r.student_id) && (r.attempts === 0 || ctx.clock.now().getTime() - Date.parse(r.updated_at) >= backoff(r.attempts)));
+    let sending: Promise<void> = Promise.resolve();
+    const send = (): Promise<void> => (sending = sending.catch(() => undefined).then(then));
+    const work = async (): Promise<void> => {
+      for (let row = next(); row !== undefined; row = next()) {
+        seen.add(row.submission_id);
+        students.add(row.student_id);
+        try {
+          await gradeOne(ctx, row);
+        } catch (err) {
+          // While the AI is away the work waits for it, looked at every few minutes and never given up.
+          away ||= aiIsAway(err);
+          const attempts = aiIsAway(err) ? Math.min(row.attempts + 1, 3) : row.attempts + 1;
+          ctx.log.error({ err: msgOf(err), submission: row.submission_id, attempts }, "submission not graded");
+          noteFailure(ctx, row.submission_id, attempts, row.state);
+          seen.delete(row.submission_id); // its turn comes again after its pause, in this tick when it is still going
+        } finally {
+          students.delete(row.student_id);
+        }
+        if (marked.get(row.submission_id) !== undefined) await send();
       }
-      if (marked.get(row.submission_id) !== undefined) await then();
-    }
-    await then();
+    };
+    // Both have come to their end before the tick has, whatever one of them met.
+    const failed = (await Promise.allSettled(Array.from({ length: AT_ONCE }, work))).find((x) => x.status === "rejected");
+    if (failed) throw failed.reason;
+    await send();
   } finally {
     ctx.pack.busy.delete(TICK);
   }

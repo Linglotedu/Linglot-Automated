@@ -12,7 +12,7 @@ import type { LinglotServices } from "../../src/services.js";
 import { statsLabel, type StatsWritten } from "../../src/sheets/stats-tab.js";
 import { drawTable, keepWord, loadTable, modelOf, SHOWN, spanOf, writeTable } from "../../src/stats.js";
 import type { TableModel } from "../../src/media/table-image.js";
-import { addressOf, teachersOff, teachersQuiet, tellTeachers, type TellTeachers } from "../../src/teachers.js";
+import { addressOf, calmNow, teachersOff, teachersQuiet, tellTeachers, type TellTeachers } from "../../src/teachers.js";
 import { pickBest } from "./notebook.js";
 import type { WeeklyStatsSettings } from "./settings.js";
 
@@ -61,6 +61,8 @@ export const hhmm = (d: Date): string => `${pad(vnParts(d).hh)}:${pad(vnParts(d)
 
 /** The week whose stats are made in the week of `now`: the one before it. */
 export const statsWeekAt = (now: Date): string => isoWeekVn(new Date(now.getTime() - 7 * DAY));
+/** The week whose table people post, or say is posted, at `at`: from Sunday noon on the one that ends that evening. */
+export const weekPostedAt = (at: Date): string => (vnParts(at).weekday === 7 && vnParts(at).hh >= 12 ? isoWeekVn(at) : statsWeekAt(at));
 /** The Monday (yyyy-mm-dd) after the ISO week `week`: the day its stats are made, approved and posted. */
 export const statsDay = (week: string): string => addDays(mondayOfIsoWeek(week), 7);
 
@@ -396,7 +398,58 @@ export async function onPostUnseen(ctx: Ctx, e: { outboxId: string; reason: stri
   if (round?.status !== "unseen") return;
   const a = round.args;
   const text = ctx.templates.both("by-hand", { ...addressOf(ctx, ctx.pack.people.askedOf(classId)), classId, ...spanOf(week), comment: commentOf(ctx, a) });
-  tell(ctx, week, { key: `${taskKey("post", classId, week)}:${round.round}`, classId, text, images: await imagesOf(ctx, a), files: [await wordOf(ctx, classId, week, a.table)], task: { text: postItTask(classId, week) } });
+  tell(ctx, week, { key: `${byHandKey(classId, week)}${round.round}`, classId, text, images: await imagesOf(ctx, a), files: [await wordOf(ctx, classId, week, a.table)] });
+}
+
+/** The teachers have his table, to post it themselves. */
+const byHandKey = (classId: string, week: string): string => `${taskKey("post", classId, week)}:`;
+const gaveIt = (ctx: Ctx, classId: string, week: string): boolean =>
+  ctx.db.prepare("SELECT 1 FROM outbox WHERE feature = ? AND substr(idempotency_key, 1, ?) = ? LIMIT 1").get(FEATURE_ID, byHandKey(classId, week).length, byHandKey(classId, week)) !== undefined;
+
+// --- asking for the table in the main group ---------------------------------------------------------------------------------------------
+
+/** The last word about the week's stats in the place where a class's teachers are written to, whatever it asked for, a follow-up of teacher-watch too. */
+function lastWord(ctx: Ctx, threadId: string, since: Date): Date | undefined {
+  const r = ctx.db
+    .prepare(
+      `SELECT MAX(COALESCE(sent_at, created_at)) AS at FROM outbox
+       WHERE thread_id = ? AND created_at >= ? AND state IN ('queued', 'sending', 'sent', 'sent_unrecorded') AND (feature = ? OR idempotency_key LIKE ?)`,
+    )
+    .get(threadId, since.toISOString(), FEATURE_ID, `teacher-watch:%:${FEATURE_ID}:%`) as { at: string | null };
+  return r.at === null ? undefined : new Date(r.at);
+}
+
+/** Whether that week has anything to count for the class: homework in its plan, or at least a lesson. */
+const hadWork = (ctx: Ctx, classId: string, week: string): boolean =>
+  ctx.pack.weeks.assignments(classId, week).length > 0 || ctx.pack.calendar.lessonsIn(classId, atTime(mondayOfIsoWeek(week), "00:00"), new Date(atTime(statsDay(week), "00:00").getTime() - 1)).length > 0;
+
+/**
+ * BS-12: from the close of the week on the teachers are asked to mark the writing and to post the week's stats in the main group, and again
+ * `askEveryMinutes` after the last word about them until they are there: the marks still missing on Monday, or a table given to them to
+ * post, was such a word, so no two reminders run side by side. Not while it waits for him (Workbooks he is marking, a table he is about to
+ * post), nor in the hour before Monday's own step, which says more, nor in a class of one learner, which has no main group. With the manners
+ * of BS-8.
+ */
+function askForPost(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, now: Date): void {
+  const [from, { draftAt, end }] = [closesAt(set, week), statsTimes(set, week)];
+  if (!set.askForPost || !ctx.pack.classes.isGroup(cls.id) || now.getTime() < from.getTime() || now.getTime() >= end.getTime() || byPersonOf(ctx, cls.id, week) !== undefined) return;
+  if (now.getTime() >= draftAt.getTime() - HOUR && now.getTime() < draftAt.getTime()) return;
+  const to = ctx.pack.classes.teacherGroupOf(cls.id);
+  if (!to.ok) return;
+  const round = roundOf(ctx, cls.id, week);
+  const his = round?.status === "drafting" && round.askedAt !== undefined && !askIs(ctx, round.askId, "rejected");
+  if (his || memoryOf(ctx, cls.id, week).marking === true || round?.status === "approved" || round?.status === "posted" || !calmNow(ctx, cls.id) || !hadWork(ctx, cls.id, week)) return;
+  const [step, key] = [`ask-post:${cls.id}:${week}`, `${FEATURE_ID}:ask-post:${cls.id}:${week}`];
+  const first = ledgerOf(ctx).claim(step, { dueAt: from, until: end, now }) === "run";
+  if (first) ledgerOf(ctx).finish(step, "done");
+  // In trial mode, and in a class he has not started with, one draft shows what he would say.
+  else if (now.getTime() - (lastWord(ctx, to.groupId, from) ?? from).getTime() < set.askEveryMinutes * MIN || ctx.db.prepare("SELECT 1 FROM outbox WHERE idempotency_key = ? AND state = 'draft'").get(key) !== undefined) return;
+  const who = ctx.pack.people.route("homework", cls.id)[0];
+  const work = ctx.pack.weeks.assignments(cls.id, week);
+  const text = ctx.templates.both(first ? "ask-post" : "ask-post-again", {
+    ...addressOf(ctx, who), classId: cls.id, ...spanOf(week), writing: work.length === 0 || work.some((a) => a.kind === "summary"),
+  });
+  tell(ctx, week, { key: first ? key : `${key}:${now.toISOString()}`, classId: cls.id, tag: who ?? false, text, deadline: new Date(now.getTime() + HOUR) });
 }
 
 // --- the tick -------------------------------------------------------------------------------------------------------------
@@ -426,7 +479,7 @@ function closeStep(ctx: Ctx, cls: ClassRecord, set: WeeklyStatsSettings, now: Da
 }
 
 /** What this run of the bot remembers of a class's Monday between two looks. Lost at a restart, which only means one more look. */
-type Memory = { lookedAt: number; changed?: string };
+type Memory = { lookedAt: number; changed?: string; /** The table waits for Workbooks he is marking himself. */ marking?: boolean };
 const memories = new WeakMap<FeatureDb, Map<string, Memory>>();
 function memoryOf(ctx: Ctx, classId: string, week: string): Memory {
   const all = memories.get(ctx.db) ?? new Map<string, Memory>();
@@ -461,8 +514,7 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
   let round = roundOf(ctx, cls.id, week);
   if (round?.status === "posted") return undefined;
   if (round?.status === "unseen") {
-    const asked = ctx.pack.teacherTasks.openTasks(cls.id).some((x) => x.key.startsWith(taskKey("post", cls.id, week)));
-    return asked ? { classId: cls.id, why: { vi: "{{me}} đăng mà Zalo không hiện lên nhóm chính, {{me}} nhờ thầy cô đăng rồi", en: "Zalo did not show my post in the main group, so I asked the teachers to post it" }, made: true } : undefined;
+    return gaveIt(ctx, cls.id, week) ? { classId: cls.id, why: { vi: "{{me}} đăng mà Zalo không hiện lên nhóm chính, {{me}} nhờ thầy cô đăng rồi", en: "Zalo did not show my post in the main group, so I asked the teachers to post it" }, made: true } : undefined;
   }
   if (now.getTime() >= t.until.getTime() && (round?.status === "drafting" || round?.status === "approved")) {
     ctx.db.prepare("UPDATE f_weekly_stats_rounds SET status = 'skipped' WHERE class_id = ? AND iso_week = ? AND status IN ('drafting', 'approved')").run(cls.id, week);
@@ -484,6 +536,7 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
   if (now.getTime() >= t.until.getTime() && teachersQuiet(ctx, cls.id)) return undefined;
   if (now.getTime() - memory.lookedAt >= (now.getTime() < t.until.getTime() ? LOOK_MS : 6 * LOOK_MS) || onTime) {
     memory.lookedAt = now.getTime();
+    memory.marking = false;
     const table = await loadTable(ctx, cls.id, week, { final: true, kinds: set.kinds });
     if (!table) return undefined;
     const blanks = blanksOf(table);
@@ -496,7 +549,7 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
     else {
       closeTasks(ctx, cls.id, week, ["unmarked", "hourly"]);
       if (now.getTime() >= t.until.getTime()) {
-        tell(ctx, week, { key: taskKey("post", cls.id, week), classId: cls.id, text: ctx.templates.both("post-it", { ...addressOf(ctx, ctx.pack.people.askedOf(cls.id)), classId: cls.id, ...spanOf(week) }), task: { text: postItTask(cls.id, week) } });
+        tell(ctx, week, { key: taskKey("post", cls.id, week), classId: cls.id, text: ctx.templates.both("post-it", { ...addressOf(ctx, ctx.pack.people.askedOf(cls.id)), classId: cls.id, ...spanOf(week) }) });
         return undefined;
       }
       const best = set.bestNotebook ? await pickBest(ctx, cls.id, week, set, table) : undefined;
@@ -520,11 +573,6 @@ const LOOK_OVER_MS = 30 * MIN;
 const LEAST_LOOK_MS = 10 * MIN;
 export const postFrom = (shownAt: Date, postAt: Date): Date =>
   new Date(shownAt.getTime() < postAt.getTime() ? Math.max(postAt.getTime(), shownAt.getTime() + LEAST_LOOK_MS) : shownAt.getTime() + LOOK_OVER_MS);
-
-const postItTask = (classId: string, week: string): Bi => {
-  const { from, to } = spanOf(week);
-  return { vi: `đăng thống kê tuần ${from} - ${to} của lớp ${classId} lên nhóm chính`, en: `post the stats of ${from} - ${to} of class ${classId} in the main group` };
-};
 
 /** The file or a mark changed while the table waits for a yes: once two looks in a row agree, the new version is shown. */
 async function followChanges(ctx: Ctx, round: Round, table: StatsTable, memory: Memory): Promise<void> {
@@ -568,6 +616,7 @@ function mineToMark(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSe
 function waiting(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, now: Date, table: StatsTable): Late {
   const t = statsTimes(set, week);
   const mine = mineToMark(ctx, cls, week, set, now, table);
+  memoryOf(ctx, cls.id, week).marking = mine.length > 0;
   const theirs = { ...table, rows: table.rows.map((r) => (mine.includes(r.studentId) ? { ...r, cells: r.cells.map((c, i) => (table.columns[i] === "workbook" ? { ...c, owner: undefined } : c)) } : r)) };
   const work = stillFrom(theirs, "teacher");
   const due = now.getTime() >= t.postAt.getTime();
@@ -734,6 +783,8 @@ export async function tick(ctx: Ctx): Promise<void> {
         // Off on that Monday: there was no hour to be late for.
         if (l && !ctx.pack.classes.offOn(cls.id, statsDay(week)) && (modeOf(ctx) === "shadow" || modeOf(ctx, cls.id) !== "shadow")) late.push(l);
       }
+      // After what Monday asks for in this minute: that is a word about the table too.
+      for (const w of [week, isoWeekVn(now)]) askForPost(ctx, cls, w, set, now);
     } catch (err) {
       ctx.log.error({ classId: cls.id, week, err: msgOf(err) }, "weekly-stats step failed");
     }

@@ -1,0 +1,1 @@
+{{teacher}} ơi, {{me}} chưa thấy thống kê bài tập tuần {{from}} - {{to}} trên nhóm chính lớp {{classId}} ạ. {{Addr}} gửi giúp {{me}} nhé; đăng rồi thì nhắn {{me}} “đăng rồi” ạ.
