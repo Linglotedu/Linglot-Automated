@@ -19,7 +19,7 @@ Quy định: BS-1 §7, §9; BS-2; Điều 14; Quy trình trợ giảng 3, 6.
 ## Lưu ý
 
 - Nơi nhận: nhóm riêng đã xác nhận và nhóm lớp 1-1 (👍 ở tin đầu). Nhóm chưa xác nhận chỉ ghi nội bộ. Ở nhóm chính chỉ nhận khi người gửi thuộc đúng một gia đình của lớp, và chỉ có một con ở lớp đó; link không kèm gì thì bỏ qua.
-- Xếp bài theo chú thích trước, rồi theo bài đến hạn gần nhất; khi cần thì đọc ảnh, một lần cho cả đợt, kèm lời nhắn 5 phút trước đó. Ảnh chụp TAK12, Shadowing chuyển sang [ghi điểm](scores-capture.md).
+- Xếp bài theo chú thích trước, rồi theo bài đến hạn gần nhất; khi cần thì đọc ảnh, một lần cho cả đợt, kèm lời nhắn 5 phút trước đó. Bài viết làm trên web, nên ở lớp có vở chữa bài viết thì trang chép tay cả bài là vở đó. Ảnh chụp TAK12, Shadowing chuyển sang [ghi điểm](scores-capture.md).
 - "Em nộp rồi" được tin, cả bài giấy: thả 👍 và thôi nhắc bài đó. Bảng của thầy cô vẫn cho thấy bài giấy chưa có ảnh; TAK12, bài web thì [danh sách đủ cả lớp](results-import.md) gửi sau đó quyết định.
 - Thầy cô ghi "Đã nộp" ở tab thống kê trong file lớp thì bài đó là đã nộp. Vinh đọc tab này ngay trước khi nhắc ai.
 - Ảnh mờ hoặc không tải được: báo nhóm giáo viên để thầy cô nhờ em chụp lại. AI không đọc được thì đọc lại một lần, vẫn không được thì giữ cách xếp theo chú thích và hạn. AI ngừng hẳn (hết tiền, mất kết nối) thì ảnh chờ tới 3 ngày, có AI lại là đọc.

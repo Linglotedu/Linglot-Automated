@@ -491,12 +491,15 @@ async function look(ctx: Ctx, rows: BurstRow[], pieces: Piece[], words: Said[]):
     const labels = options.map((_, i) => `a${i + 1}`);
     const books = new Set(options.filter((a) => BOOK_KINDS.includes(a.kind)).map((a) => a.kind)).size > 1;
     const done = handedIn(ctx, child, options, own);
+    // Writing is done on the website (BS-1 §14). Where its corrections have a book of their own, a whole piece by hand is that book, whatever it looks like.
+    const both = (["summary", "writing_fix"] as const).every((k) => options.some((a) => a.kind === k));
+    const how = (k: AssignmentKind): string => (!both ? "" : k === "summary" ? ", đánh máy hoặc màn hình web / typed or the website's screen, never handwritten" : k === "writing_fix" ? ", bài viết chép tay / any piece of writing by hand" : "");
     const system = [
       "Bài tập đang mở / open assignments:",
       ...options.map((a, i) => {
         const more = ctx.pack.submissions.extensionOf(child.studentId, a.id);
         const due = a.dueAt === undefined ? "kế hoạch không ghi hạn / no due day in the plan" : `hạn / due ${ddmmAt(a.dueAt)}`;
-        return `a${i + 1}: ${a.title} (${a.kind}, ${due}${more ? `, được gia hạn đến / extended to ${ddmmAt(more.dueAt)}` : ""}${done.has(a.id) ? ", đã nộp trước đó / something was handed in before" : ""})`;
+        return `a${i + 1}: ${a.title} (${a.kind}${how(a.kind)}, ${due}${more ? `, được gia hạn đến / extended to ${ddmmAt(more.dueAt)}` : ""}${done.has(a.id) ? ", đã nộp trước đó / something was handed in before" : ""})`;
       }),
       ...(books ? ["which-book: một quyển vở, không rõ là quyển nào / a notebook page, unclear which book"] : []),
       "",

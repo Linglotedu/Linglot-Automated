@@ -666,6 +666,24 @@ describe("submissions: the lesson the work comes from", () => {
 });
 
 describe("submissions: the three books", () => {
+  it("a piece of writing by hand is the corrections book where the class keeps one, for writing is done on the website", async () => {
+    const { t } = await start();
+    const week = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    const add = (kind: "summary" | "writing_fix", title: string): string => week.addAssignment({ classId: CLASS, isoWeek: WEEK, kind, title, dueAt: vnDate(2026, 12, 25, 23, 59) });
+    const writing = add("summary", "Bài viết");
+    // The page goes to what the list says is made by hand, else to the writing.
+    t.ai.reply(isVision, (i: AiInput) => sorted([/^(a\d+): .* by hand/mu.exec(i.system ?? "")?.[1] ?? /^(a\d+): Bài viết/mu.exec(i.system ?? "")?.[1] ?? "none", [1]]));
+    t.channel.addMedia("p1", "bài viết chép tay", "image/jpeg");
+    await send(t, PG, STUDENT, 1);
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: writing, classifiedBy: "ai" }));
+    const corrections = add("writing_fix", "Vở chữa bài viết");
+    t.channel.addMedia("p2", "bài viết chép tay", "image/jpeg");
+    await send(t, PG, STUDENT, 2);
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(subs(t).bySource("m2")).toMatchObject({ assignmentId: corrections, classifiedBy: "ai" }));
+  });
+
   it("asks the child which book it is, in private, and files it by the answer", async () => {
     const { t, books } = await withBooks();
     answering(t);
