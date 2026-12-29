@@ -24,6 +24,7 @@ import { lookAgain, type Looker, type SeenAgain } from "./look-again.js";
 import { tellLatePhoto, tellUnread } from "./flow.js";
 import { askedOf, judged, judgeNew, type Asked } from "./judge.js";
 import { printedQuestions, readQuestions } from "./printed-questions.js";
+import { keepForTests } from "./test-pages.js";
 import { forgetKept } from "./kept.js";
 import { askPhoto, askUnclear, moveQuestion, saidOf, type Said } from "./questions.js";
 import type { GradingSettings } from "./settings.js";
@@ -1123,7 +1124,8 @@ export async function tick(ctx: Ctx, then: () => Promise<void> = () => Promise.r
 }
 
 /**
- * Once a day: page files made for grading are deleted when the media they came from is (after `MEDIA_KEEP_DAYS` days), and
+ * Once a day: page files made for grading are deleted when the media they came from is (after `MEDIA_KEEP_DAYS` days; a nameless copy of a
+ * marked page stays, `test-pages.ts`), and
  * so are older pictures beside them, which a page was turned or cut out of; annotated copies go after `ANNOTATED_KEEP_DAYS`.
  */
 export async function sweepPages(ctx: Ctx): Promise<number> {
@@ -1134,6 +1136,7 @@ export async function sweepPages(ctx: Ctx): Promise<number> {
     idx: number;
     path: string;
   }[];
+  for (const r of old) await keepForTests(ctx, r.submission_id, r.path);
   let removed = 0;
   const pages = (ctx.db.prepare("SELECT DISTINCT path FROM f_grading_pages WHERE path IS NOT NULL").all() as { path: string }[]).map((r) => dirname(r.path));
   const folders = new Map(pages.flatMap((dir) => [[dir, cutoff], [join(dir, ANNOTATED_DIR), daysAgo(ANNOTATED_KEEP_DAYS)]] as [string, string][]));

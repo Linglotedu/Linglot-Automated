@@ -244,6 +244,7 @@ grading:
   sendAfterMin: 30
   returnReminderAfterMin: 120
   childAnswerHours: 12
+  testPages: 500
   _source:
     unsureBelow: "BS-7: chữ đọc dưới 0,8 vẫn chấm đúng hoặc sai, và câu đó nêu cho giáo viên"
     maxPdfPages: "Kế hoạch Giai đoạn 3, Task 2: một tệp PDF chấm tối đa 10 trang, học sinh được báo phần còn lại"
@@ -252,6 +253,7 @@ grading:
     sendAfterMin: "BS-1: bài đã chấm vào nhóm giáo viên 30 phút sau ảnh cuối, câu trả lời của em hoặc đáp án"
     returnReminderAfterMin: "BS-1: sau 2 giờ chưa thấy ảnh trong nhóm riêng của em thì nhắc nhóm giáo viên, nêu tên"
     childAnswerHours: "BS-1 §8: chỗ chữ không rõ thì hỏi em (lớp Vinh trả lời gia đình); 12 giờ chưa trả lời thì gửi thầy cô như đã chấm"
+    testPages: "Tri, 29/12/2026: giữ trang đã chấm, không kèm tên, để thử mô hình khác; khoảng 1 MB mỗi trang"
 
 handoff:
   watchAfterMinutes: 120

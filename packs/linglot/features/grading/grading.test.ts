@@ -1,4 +1,5 @@
-import { existsSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, extname, join } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiCallOpts, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
@@ -8,6 +9,7 @@ import { AnswerKeyStore, ClassBooks } from "../../src/domain/keys.js";
 import { formatScore, type KeyItem } from "../../src/domain/scoring.js";
 import { ClassStore, createLinglotPack, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import { blankExercises, commentShown, drawGrading, sweepPages, waitingOf, type Ctx } from "./engine.js";
+import { truthSchema } from "./eval.js";
 import { gradingMigrations } from "./migrations.js";
 
 /**
@@ -615,6 +617,36 @@ describe("grading: the comment and the marks", () => {
     await sweepPages(ctxOf(t));
     expect(existsSync(page)).toBe(false);
   });
+
+  it("keeps a nameless copy of a marked page when it is deleted, with the key and the marks as they stand, for as many pages as are wanted", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 40);
+    const g = gradings(t).forSubmission(id);
+    const path = g?.pages[0]?.path;
+    if (!g || path === undefined) throw new Error("no grading");
+    const wrong = g.pages[0]?.items.find((i) => i.verdict === "wrong");
+    if (!wrong) throw new Error("nothing wrong in it");
+    gradings(t).correct(g.id, { kind: "item", page: 24, exercise: wrong.exercise, item: wrong.item, verdict: "right" }, GV);
+    const place = join(dirname(dirname(path)), "kept", "test-pages");
+    await sweepPages(ctxOf(t));
+    expect(existsSync(place)).toBe(false);
+    await t.clock.leap(31 * 86_400_000);
+    await sweepPages(ctxOf(t));
+    expect(existsSync(path)).toBe(false);
+    const [name, ...more] = readdirSync(place);
+    expect(more).toEqual([]);
+    const files = readdirSync(join(place, name ?? ""));
+    expect(files.sort()).toEqual([`page${extname(path)}`, "truth.json"]);
+    const text = readFileSync(join(place, name ?? "", "truth.json"), "utf8");
+    const truth = JSON.parse(text) as { items: { exercise: string; item: string; verdict: string; by?: string }[] };
+    expect(truthSchema.safeParse(truth).success).toBe(true);
+    expect(truth).toMatchObject({ page: 24, book: BOOK, checked: false });
+    expect(truth.items.find((i) => i.exercise === wrong.exercise && i.item === wrong.item)).toMatchObject({ verdict: "right", by: "teacher" });
+    for (const secret of [id, w.minh, CLASS, "Minh", "2026"]) expect([secret, text.includes(secret), name?.includes(secret)]).toEqual([secret, false, false]);
+  }, 60_000);
 
   it("fails rather than send a partial set when a stored page cannot be drawn", async () => {
     const w = await start();

@@ -51,7 +51,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 
 **Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 10 trang): trả ngay ở nơi được nhờ, không ghi điểm, chạy cả khi ở nháp. “Chấm lại” (gọi tên em, hoặc trả lời vào ảnh bút đỏ) thì chấm từ ảnh gốc của bài đó, trong 30 ngày; gửi kèm ảnh chụp lại thì chấm ảnh mới. Bài lấy từ nhóm riêng của em thì Vinh nói rõ bài đó gửi lúc nào; là Workbook chưa ai chấm thì chấm như bài nộp, có ghi điểm, gửi vào nhóm giáo viên. Thiếu đề hay đáp án thì dùng Workbook, Student's Book đang giữ, và khi biết là trang nào thì đọc lại ảnh kỹ như bài nộp; không có thì tự giải và nói rõ, hoặc hỏi. Bài nào để trống cả thì không tính và nói rõ.
 
-**Bộ chấm thử**: `node apps/bot/dist/main.js grading-eval --folder <thư mục>`; mỗi trang một thư mục gồm ảnh sạch và `truth.json` (`level`, `page`, `items`: `exercise`, `item`, `answers`, `verdict`).
+**Bộ chấm thử**: `node apps/bot/dist/main.js grading-eval --folder <thư mục>`; mỗi trang một thư mục gồm ảnh sạch và `truth.json` (`level`, `page`, `items`: `exercise`, `item`, `answers`, `verdict`). Trang đã chấm quá 30 ngày thì Vinh xóa, nhưng giữ một bản không kèm tên, lớp, ngày ở `data/media/kept/test-pages` cùng đáp án và kết quả chấm lúc đó (`checked: false`: chưa ai soát lại); chữ em tự viết trên trang, kể cả tên, vẫn còn trên ảnh.
 
 ## Cài đặt
 
@@ -61,6 +61,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 | `returnReminderAfterMin` | 120 | Phút chưa chuyển thì nhắc |
 | `childAnswerHours` | 12 | Giờ chờ em trả lời |
 | `unsureBelow` | 0.8 | Đọc chắc dưới mức này thì báo thầy cô |
+| `testPages` | 500 | Số trang giữ lại để thử mô hình khác, mới nhất (0 = không giữ) |
 | `strictSpelling` | true | So với đáp án thì phải đúng từng chữ; câu nào khác đáp án thì mới xét như ở trên |
 | `commentVoice` | none | Nhận xét dưới bài: `none` thầy cô tự viết, `persona` Vinh viết, `teacher` Vinh viết giọng giáo viên |
 | `maxPdfPages` | 10 | Trang tối đa của một PDF |

@@ -19,6 +19,8 @@ export const gradingSettingsSchema = z.object({
   returnReminderAfterMin: z.number().int().min(10).max(48 * 60),
   /** A question to the student (an unclear answer, a blurred photo) is waited for this long; then the work goes to the teachers as he marked it. */
   childAnswerHours: z.number().int().min(1).max(72),
+  /** So many marked pages stay for good, without a name, to try other models on (`test-pages.ts`); 0: none. Not per class. */
+  testPages: z.number().int().min(0).max(2000),
 });
 
 export type GradingSettings = z.infer<typeof gradingSettingsSchema>;
@@ -31,4 +33,5 @@ export const GRADING_DEFAULTS: GradingSettings = {
   sendAfterMin: 30,
   returnReminderAfterMin: 120,
   childAnswerHours: 12,
+  testPages: 500,
 };

@@ -47,6 +47,7 @@ export const grading = defineFeature({
       sendAfterMin: { labelVi: "Số phút sau ảnh cuối, câu trả lời của em hoặc đáp án thì gửi bài đã chấm vào nhóm giáo viên", labelEn: "Minutes after the last photo, the student's answer or the key when the marked work goes to the teacher group", edit: "page" },
       returnReminderAfterMin: { labelVi: "Số phút thầy cô chưa chuyển bài cho học sinh thì nhắc", labelEn: "Minutes without the work passed on to the student before the teachers are reminded", edit: "page" },
       childAnswerHours: { labelVi: "Số giờ chờ học sinh trả lời câu hỏi lại (hết giờ thì gửi giáo viên như đã chấm)", labelEn: "Hours to wait for the student's answer about unclear writing (then the work goes to the teachers as marked)", edit: "page" },
+      testPages: { labelVi: "Số trang đã chấm giữ lại lâu dài, không kèm tên, để thử mô hình khác (0 = không giữ)", labelEn: "Marked pages kept for good, without a name, to try other models on (0 = none)", edit: "page" },
       commentVoice: {
         labelVi: "Dòng nhận xét dưới bài đã chấm: Vinh không viết (giáo viên tự viết), Vinh viết và xưng thầy, hay Vinh viết giọng giáo viên lớp",
         labelEn: "The comment under marked work: Vinh writes none (the teacher does), Vinh writes one as himself, or one in the class teacher's voice",
