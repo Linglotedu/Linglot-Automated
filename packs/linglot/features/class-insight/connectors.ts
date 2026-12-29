@@ -251,28 +251,28 @@ const zaloOpen = defineAction({
   },
 });
 
-/** Messages this close together went out as one: the words and the pictures under them. */
+/** What only Zalo's history shows (typed or sent on the account by hand) went out as one when it is this close together: the words and the pictures under them. */
 const ONE_SENDING_MS = 60_000;
 const MAX_UNSENT = 30;
 const SENT_LINES = 80;
 const SENT_DAYS = 14;
 
-/** One message Vinh sent: from the outbox (which knows what he said and Zalo's ids for it), else from Zalo's own history. `unsure`: it was cut off, so nobody knows its ids or whether it came. */
-type Sent = { id?: number; msgId: string; cliMsgId: string; threadId: string; threadKind: "group"; at: Date; text: string; images: number; gone?: string; unsure?: true };
+/** One message Vinh sent: from the outbox (which knows what he said and Zalo's ids for it), else from Zalo's own history. `unsure`: it was cut off, so nobody knows its ids or whether it came. `one`: what he sent as one, words, pictures and files. */
+type Sent = { id?: number; one?: string; msgId: string; cliMsgId: string; threadId: string; threadKind: "group"; at: Date; text: string; images: number; gone?: string; unsure?: true };
 
 function sentIn(ctx: Ctx, groups: readonly GroupRecord[]): Sent[] {
   const rows = ctx.db
     .prepare(
-      `SELECT o.seq, o.thread_id, o.message_json, o.sent_msg_id, o.sent_cli_msg_id, COALESCE(o.sent_at, o.created_at) AS sent_at, t.at AS gone FROM outbox o
+      `SELECT o.seq, o.part_group, o.thread_id, o.message_json, o.sent_msg_id, o.sent_cli_msg_id, COALESCE(o.sent_at, o.created_at) AS sent_at, t.at AS gone FROM outbox o
        LEFT JOIN f_class_insight_taken_back t ON t.msg_id = o.sent_msg_id
        WHERE (o.state = 'sent' AND o.sent_msg_id IS NOT NULL OR o.state = 'failed' AND o.reason = 'uncertain delivery') AND o.purpose = 'message' AND o.thread_kind = 'group'
          AND COALESCE(o.sent_at, o.created_at) > ? AND o.thread_id IN (SELECT value FROM json_each(?)) ORDER BY COALESCE(o.sent_at, o.created_at) DESC, o.seq DESC`,
     )
     .all(new Date(ctx.clock.now().getTime() - SENT_DAYS * 86_400_000).toISOString(), JSON.stringify(groups.map((g) => g.zaloId))) as
-    { seq: number; thread_id: string; message_json: string; sent_msg_id: string | null; sent_cli_msg_id: string | null; sent_at: string; gone: string | null }[];
+    { seq: number; part_group: string; thread_id: string; message_json: string; sent_msg_id: string | null; sent_cli_msg_id: string | null; sent_at: string; gone: string | null }[];
   return rows.map((r) => {
     const m = JSON.parse(r.message_json) as { text?: string; images?: unknown[] };
-    const sent = { cliMsgId: r.sent_cli_msg_id ?? "", threadId: r.thread_id, threadKind: "group" as const, at: new Date(r.sent_at), text: m.text ?? "", images: m.images?.length ?? 0, ...(r.gone !== null ? { gone: r.gone } : {}) };
+    const sent = { one: r.part_group, cliMsgId: r.sent_cli_msg_id ?? "", threadId: r.thread_id, threadKind: "group" as const, at: new Date(r.sent_at), text: m.text ?? "", images: m.images?.length ?? 0, ...(r.gone !== null ? { gone: r.gone } : {}) };
     return r.sent_msg_id === null ? { ...sent, msgId: "", unsure: true } : { ...sent, id: r.seq, msgId: r.sent_msg_id };
   });
 }
@@ -289,7 +289,7 @@ function withParts(ctx: Ctx, sent: readonly Sent[]): Sent[] {
     .all(JSON.stringify(sent.flatMap((m) => m.id ?? []))) as { id: number; msgId: string; gone: string | null }[];
   return sent.flatMap((m) => [
     m,
-    ...parts.filter((p) => p.id === m.id).map((p): Sent => ({ msgId: p.msgId, cliMsgId: "", threadId: m.threadId, threadKind: m.threadKind, at: m.at, text: "", images: 1, ...(p.gone !== null ? { gone: p.gone } : {}) })),
+    ...parts.filter((p) => p.id === m.id).map((p): Sent => ({ ...(m.one === undefined ? {} : { one: m.one }), msgId: p.msgId, cliMsgId: "", threadId: m.threadId, threadKind: m.threadKind, at: m.at, text: "", images: 1, ...(p.gone !== null ? { gone: p.gone } : {}) })),
   ]);
 }
 
@@ -327,9 +327,15 @@ async function writtenIn(ctx: Ctx, g: GroupRecord): Promise<Sent[]> {
   }
   return mine.sort((x, y) => y.at.getTime() - x.at.getTime());
 }
-/** Words and pictures of one sending. */
-const together = (x: Sent, y: Sent): boolean => Math.abs(x.at.getTime() - y.at.getTime()) <= ONE_SENDING_MS;
-const hm = (d: Date): string => { const p = vnParts(d); return `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")} ${p.d}/${p.m}`; };
+/**
+ * Words and pictures of one sending. Two answers of one minute are two (“gỡ tin vừa rồi” is the last one). Of what the outbox did not keep only
+ * the time tells: a picture may be his, words a person typed on the account are not.
+ */
+const together = (x: Sent, y: Sent): boolean =>
+  x.one !== undefined && y.one !== undefined ? x.one === y.one
+    : Math.abs(x.at.getTime() - y.at.getTime()) <= ONE_SENDING_MS && (x.one === y.one || (x.one === undefined ? x : y).text === "");
+const hms = (d: Date): string => { const p = vnParts(d); return [p.hh, p.mm, d.getUTCSeconds()].map((n) => String(n).padStart(2, "0")).join(":"); };
+const hm = (d: Date): string => { const p = vnParts(d); return `${hms(d).slice(0, 5)} ${p.d}/${p.m}`; };
 
 const zaloSent = defineAction({
   ...READ,
@@ -395,11 +401,13 @@ const zaloUnsend = defineAction({
       if (g === undefined || fit.length > 1) return { data: { ok: false, why: "chưa rõ tin ở nhóm nào", whichGroup: (fit.length > 0 ? fit : open).slice(0, 60).map(groupLine) } };
       const mine = await writtenIn(ctx, g);
       const words = foldVi(a.text ?? "").trim();
-      const time = a.time === undefined ? undefined : readClock(a.time);
-      // The day's sendings up to then, for him to pick the one they mean.
-      const sendings = (until: Date): string[] => mine.filter((m, k) => m.gone === undefined && until.getTime() - m.at.getTime() < 86_400_000 && !mine.slice(0, k).some((x) => together(x, m)))
-        .map((m) => `${hm(m.at)}: ${m.text.slice(0, 120)}${mine.some((x) => x.images > 0 && together(x, m)) ? " [kèm ảnh]" : ""}`);
-      const first = mine.find((m) => (time === undefined || hm(m.at).startsWith(time)) && foldVi(m.text).includes(words));
+      // To the second where the list below gave it so.
+      const time = a.time === undefined ? undefined : (/\d{2}:\d{2}:\d{2}/u.exec(a.time)?.[0] ?? readClock(a.time));
+      const each = mine.filter((m, k) => m.gone === undefined && !mine.slice(0, k).some((x) => together(x, m)));
+      // The day's sendings up to then, for him to pick the one they mean; two of one minute with their seconds.
+      const sendings = (until: Date, of = each): string[] => of.filter((m) => until.getTime() - m.at.getTime() < 86_400_000)
+        .map((m) => `${each.some((x) => x !== m && hm(x.at) === hm(m.at)) ? `${hms(m.at)}${hm(m.at).slice(5)}` : hm(m.at)}: ${m.text.slice(0, 120)}${mine.some((x) => x.images > 0 && together(x, m)) ? " [kèm ảnh]" : ""}`);
+      const first = mine.find((m) => (time === undefined || hms(m.at).startsWith(time)) && foldVi(m.text).includes(words));
       if (first === undefined) {
         const today = sendings(ctx.clock.now());
         if (today.length > 0) return { data: { ok: false, why: `chưa thu hồi tin nào: trong nhóm “${g.name}” không có tin nào của em đúng giờ hay đúng chữ đó, chỉ có các lần gửi dưới đây. Có lần nào là lần họ nói thì gọi lại với time của nó`, sendings: today } };
@@ -407,8 +415,8 @@ const zaloUnsend = defineAction({
       }
       meant = mine.filter((m) => together(m, first));
       // “What you sent this morning” need not be the last.
-      const that = words === "" && time === undefined && first.gone === undefined ? sendings(first.at) : [];
-      if (that.length > 1) return { data: { ok: false, why: "chưa thu hồi tin nào: trong nhóm này em gửi nhiều lần, chọn đúng lần họ nói rồi gọi lại với time", sendings: that } };
+      const that = words === "" && first.gone === undefined ? sendings(first.at, time === undefined ? each : each.filter((m) => hms(m.at).startsWith(time))) : [];
+      if (that.length > 1) return { data: { ok: false, why: "chưa thu hồi tin nào: em gửi nhiều lần như dưới đây, mới nhất trước; chọn đúng lần họ nói rồi gọi lại với time ghi y như vậy", sendings: that } };
       for (const [thread, ids] of reportedIn(ctx, meant)) {
         const there = open.find((x) => x.zaloId === thread);
         if (there !== undefined) meant.push(...(await writtenIn(ctx, there)).filter((m) => ids.has(m.msgId)));

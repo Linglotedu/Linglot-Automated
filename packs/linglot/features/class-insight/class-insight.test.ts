@@ -283,6 +283,31 @@ describe("class-insight: staff.remind", () => {
   }, 120_000);
 });
 
+describe("class-insight: taking back what he sent", () => {
+  it("two answers of one minute are two: he picks the one they mean by its seconds, and the other one stays", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    const TG = "g-gv-b2-2";
+    t.bot.services.directory.upsertGroup({ zaloId: TG, name: "GV B2.2", memberCount: 4 });
+    t.bot.services.directory.classifyGroup(TG, { kind: "teachers", classId: "B2.2", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    for (const text of ["Dạ em ghi rồi ạ.", "Dạ bảng đây ạ."]) {
+      t.bot.services.outbox.enqueue({ threadId: TG, threadKind: "group", text }, { priority: 1, idempotencyKey: text, feature: "core-pipeline", correlationId: text });
+      await t.run(20_000);
+      await t.flush();
+    }
+    expect(textsTo(t, TG)).toHaveLength(2);
+    const unsend = async (args: Record<string, unknown>) =>
+      (await t.bot.services.commands.run({ action: "zalo.unsend", args, requester: { kind: "person", zaloId: GV, threadId: TG }, reason: "test" })).result?.data as { ok?: boolean; sendings?: string[] } | undefined;
+    const asked = await unsend({});
+    expect(asked).toMatchObject({ ok: false });
+    expect(asked?.sendings).toEqual([expect.stringMatching(/^10:00:\d\d 23\/12: Dạ bảng đây ạ\.$/u), expect.stringMatching(/^10:00:\d\d 23\/12: Dạ em ghi rồi ạ\.$/u)]);
+    expect((await unsend({ time: "10:00" }))?.sendings).toEqual(asked?.sendings);
+    expect(t.channel.unsent).toEqual([]);
+    await unsend({ time: asked?.sendings?.[0]?.split(": ")[0] });
+    const last = t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE idempotency_key LIKE 'Dạ bảng đây ạ.%'").get() as { id: string };
+    expect(t.channel.unsent.map((x) => x.msgId)).toEqual([last.id]);
+  }, 60_000);
+});
+
 describe("class-insight: pieces", () => {
   it("migrations are additive and use the feature's own tables", () => {
     for (const m of classInsightMigrations) {
