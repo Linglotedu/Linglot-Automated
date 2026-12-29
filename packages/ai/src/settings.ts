@@ -54,15 +54,17 @@ type Model = Pick<ProviderConfig, "name" | "model" | "tiers"> & {
   price: [inputPerM: number, outputPerM: number];
   /** It goes to these hosts and no others, tried in this order: the cheap or the sound ones, which may keep what they are sent or learn from it. */
   hosts?: string[];
+  /** Asked before the others that keep nothing: the one that never hung in our own trials. */
+  first?: string[];
 };
 
 /**
  * One key for models of many makers: at the cheapest host that takes every field of the request. A host that keeps nothing of what it
  * is sent and learns nothing from it is asked for where that costs no more.
  */
-const openRouter = ({ price: [inputPerM, outputPerM], hosts, ...model }: Model, extra: Record<string, unknown>): ProviderConfig => ({
+const openRouter = ({ price: [inputPerM, outputPerM], hosts, first, ...model }: Model, extra: Record<string, unknown>): ProviderConfig => ({
   ...model, enabled: true, type: "openai", baseUrl: "https://openrouter.ai/api/v1", keyName: "AI_OPENROUTER_KEY",
-  extra: { provider: { ...(hosts ? { order: hosts, allow_fallbacks: false } : { zdr: true, data_collection: "deny", sort: "price" }), require_parameters: true }, ...extra }, price: { inputPerM, outputPerM },
+  extra: { provider: { ...(hosts ? { order: hosts, allow_fallbacks: false } : { zdr: true, data_collection: "deny", sort: "price", ...(first ? { order: first } : {}) }), require_parameters: true }, ...extra }, price: { inputPerM, outputPerM },
 });
 const NO_THINKING = { reasoning: { effort: "none" } };
 
@@ -76,7 +78,8 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
     // It always thinks first, so it talks and leaves the small checks to the next one. Left out: Google's host, which breaks its tool calls.
     // With handwriting it only stands in: it reads well and is less sure of where on the page an answer stands.
     openRouter({ name: "muse", model: "meta/muse-ember-1.1-20261208", tiers: ["writer", "vision"], price: [0.07, 0.35], hosts: ["meta", "azure"] }, { reasoning: { effort: "low" } }),
-    openRouter({ name: "deepseek", model: "deepseek/deepseek-v4.1-flash-20260910", tiers: ["fast", "writer"], price: [0.14, 0.42] }, NO_THINKING),
+    // On 47 real sentences of the staff (30/12) as good behind Muse as the version of September, at a quarter of its price.
+    openRouter({ name: "deepseek", model: "deepseek/deepseek-v4.1-flash-20261214", tiers: ["fast", "writer"], price: [0.035, 0.22], first: ["modelrun/fp4"] }, NO_THINKING),
     openRouter({ name: "luna", model: "openai/gpt-6-luna-20260922", tiers: ["fast", "writer"], price: [0.1, 0.5] }, { ...NO_THINKING, temperature: null }),
     openRouter({ name: "qwen", model: "qwen/qwen4-35b-a3b-20261203", tiers: ["look"], price: [0.06, 0.36] }, NO_THINKING),
     openRouter({ name: "haiku", model: "anthropic/claude-haiku-5.5-20261007", tiers: ["look"], price: [0.1, 0.5] }, { ...NO_THINKING, temperature: null }),

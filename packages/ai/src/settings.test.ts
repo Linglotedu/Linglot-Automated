@@ -23,9 +23,10 @@ describe("default AI providers", () => {
 
   it("asks no dear model, and a host that keeps what it is sent only by its name", () => {
     const named: Record<string, string[]> = { mistral: ["mistral/contributor", "mistral/zdr"], muse: ["meta", "azure"] };
+    const first: Record<string, string[]> = { deepseek: ["modelrun/fp4"] };
     for (const p of providers) expect(p.price?.outputPerM ?? 0, p.name).toBeLessThanOrEqual(2.5);
     for (const p of providers.filter((x) => x.keyName === "AI_OPENROUTER_KEY")) {
-      expect(p.extra.provider, p.name).toEqual({ ...(named[p.name] ? { order: named[p.name], allow_fallbacks: false } : { zdr: true, data_collection: "deny", sort: "price" }), require_parameters: true });
+      expect(p.extra.provider, p.name).toEqual({ ...(named[p.name] ? { order: named[p.name], allow_fallbacks: false } : { zdr: true, data_collection: "deny", sort: "price", ...(first[p.name] ? { order: first[p.name] } : {}) }), require_parameters: true });
       expect(p.model, p.name).toMatch(/-20\d{6}$/u);
     }
   });

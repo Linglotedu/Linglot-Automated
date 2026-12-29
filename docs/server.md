@@ -67,7 +67,7 @@ Each call asks the first model of its row, and the next one by itself when that 
 
 | Work | Asked in this order | USD per million tokens, in / out | A month with two classes |
 |---|---|---|---|
-| Talking (`writer`) | Muse Ember 1.1; DeepSeek v4.1 Flash; GPT-6 Luna; Gemini 3.5 Flash-Lite at Google | 0.07 / 0.35; 0.05 / 0.24; 0.10 / 0.50; 0.30 / 2.50 | 1 to 2 USD |
+| Talking (`writer`) | Muse Ember 1.1; DeepSeek v4.1 Flash of 14/12/2026; GPT-6 Luna; Gemini 3.5 Flash-Lite at Google | 0.07 / 0.35; 0.035 / 0.22; 0.10 / 0.50; 0.30 / 2.50 | 1 to 2 USD |
 | Small checks, judging open answers (`fast`) | The same without Muse, which always thinks first | | under 0.20 USD |
 | Simple pictures: screens, lists, plans (`look`) | Qwen4 35B; Haiku 5.5; Gemini 3.5 Flash-Lite at Google | 0.02 / 0.15; 0.10 / 0.50; 0.30 / 2.50 | under 0.10 USD |
 | Handwriting: marking, answer keys (`vision`) | Mistral 5 Flash, asked a second time when it is only busy; Muse Ember 1.1 | 0.084 / 0.24; 0.07 / 0.35 | 2 to 3 USD |
@@ -86,7 +86,8 @@ Each call asks the first model of its row, and the next one by itself when that 
   others are cheaper or better, the model has a list of hosts by name (`hosts`) and goes to no other. Muse goes to Meta and Azure: Google's
   host wrote its tool calls with names no tool has, in six of six tries on 28/12/2026. Mistral goes to its maker's own two, first the
   cheaper one, which answers only while the OpenRouter account's privacy settings allow paid hosts that learn (on since 28/12/2026); without
-  it the other one marks, at 0.105 / 0.30.
+  it the other one marks, at 0.105 / 0.30. DeepSeek is asked at ModelRun `first`, then at any other that keeps nothing: there none of 165 calls
+  hung (28/12), while Baidu, the cheapest of all, was silent for a minute in three of 130 (30/12) and keeps what it is sent.
 
 ## Trying a version before installing it
 
