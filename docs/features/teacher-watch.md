@@ -21,7 +21,7 @@ Quy định: BS-1 §6, §11–§14; BS-8; BS-11; Điều 19 b, 22; Quy trình gi
 - Người được hỏi và gắn thẻ là giáo viên chính. Lớp có người khác lo việc thì đặt `asked` cho lớp đó: mọi tính năng nhắc người ấy thay, cả việc đã nhờ từ trước. Người ấy rời nhóm giáo viên thì lại là giáo viên chính; sổ vi phạm vẫn ghi cho giáo viên chính.
 - Không nhắc lại từ 22:30 đến 07:00. Tin đầu đi đúng giờ; nếu trễ hơn 30 phút vào ban đêm (bot vừa tắt) thì chờ sáng.
 - Nhắc chấm bài và hỏi đầu báo cáo: thả tim hay trả lời là xong.
-- Học viên mới là bạn thêm vào sau danh sách đầu của lớp; bạn đã có nhóm riêng từ hôm trước thì không phải. Buổi bạn vắng không tính. Từ nửa lớp trở lên vào cùng một ngày là danh sách mới của lớp, không phải học viên mới. Lớp mới khai giảng: kế hoạch ghi buổi 1 đến 3 và không ghi “đợt 2”; lớp 1-1 không tính.
+- Học viên mới là bạn thêm vào từ hôm sau ngày Vinh có danh sách lớp; bạn đã có nhóm riêng từ hôm trước thì không phải. Buổi bạn vắng không tính. Từ nửa lớp trở lên vào cùng một ngày là danh sách mới của lớp, không phải học viên mới. Lớp mới khai giảng: kế hoạch ghi buổi 1 đến 3 và không ghi “đợt 2”; lớp 1-1 không tính.
 - Báo cáo nhận ra theo tiêu đề hoặc ít nhất 4 trong 5 mục (2–3 mục thì AI xem lại); đọc được cả báo cáo dạng bảng hoặc ảnh. AI đang ngừng thì ảnh chờ tới 20 giờ, có AI lại là đọc, tính từ lúc gửi; trong lúc chờ không nhắc thiếu báo cáo.
 - Link muộn và báo cáo muộn hơn 3 giờ được ghi vào [sổ vi phạm](lapses-ledger.md) như một sự việc, không tính tiền.
 - Lớp chưa có đúng một nhóm chính đã xác nhận thì không nhắc link và báo cáo.

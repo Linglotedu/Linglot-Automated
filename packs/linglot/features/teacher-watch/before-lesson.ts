@@ -24,15 +24,16 @@ const ASKED_AT_H = 9;
 type Newcomer = { id: string; name: string; joinedAt: Date };
 
 /**
- * Who came into the class after its first list. Half the class or more on one day is a new list of it, not new students; and whoever had a
- * private group before that day was in the class already and only put on the list late.
+ * Who came into the class after its first list. On the day of that list it is still being put right, and half the class or more on one day is a
+ * new list of it: no new students. Nor is whoever had a private group before that day: in the class already, and only put on the list late.
  */
 function newcomers(ctx: Ctx, classId: string): Newcomer[] {
   const came = ctx.pack.students.joinedSince(classId, new Date(ctx.clock.now().getTime() - NEW_DAYS * DAY_MS));
   const all = ctx.pack.students.list(classId).length;
+  const { at: listed } = ctx.db.prepare("SELECT MIN(created_at) AS at FROM p_linglot_students WHERE class_id = ?").get(classId) as { at: string | null };
   const known = ctx.db.prepare("SELECT MIN(created_at) AS at FROM dir_groups WHERE subject_id = ? AND kind = 'private'");
   const before = (s: Newcomer): boolean => { const { at } = known.get(s.id) as { at: string | null }; return at !== null && vnDay(new Date(at)) < vnDay(s.joinedAt); };
-  return came.filter((s) => came.filter((x) => vnDay(x.joinedAt) === vnDay(s.joinedAt)).length * 2 < all && !before(s));
+  return came.filter((s) => vnDay(s.joinedAt) !== vnDay(new Date(listed ?? 0)) && came.filter((x) => vnDay(x.joinedAt) === vnDay(s.joinedAt)).length * 2 < all && !before(s));
 }
 
 /** The lessons of the class since the student joined, up to `until`, without those the student missed or is off for. */

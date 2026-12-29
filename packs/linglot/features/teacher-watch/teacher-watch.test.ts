@@ -92,11 +92,13 @@ const AGAIN = "Cô Lan ơi, em nhắc lại việc này với ạ: gửi báo c�
 describe("before a lesson (BS-11)", () => {
   const students = (t: TestBot) => new StudentStore(t.bot.services.db, t.clock);
   const join = (t: TestBot, ...names: string[]) => students(t).addMany(CLASS, names.map((name, i) => ({ name, row: 20 + i })));
-  /** A class of six, known since the morning of the first lesson. */
+  /** A class of seven, known since the evening before the first lesson; the last one was put on the list a little later. */
   const running = async (o: Options = {}): Promise<TestBot> => {
-    const t = await start({ start: vnDate(2026, 12, 22, 10, 0), ...o });
+    const t = await start({ start: vnDate(2026, 12, 21, 23, 30), ...o });
     t.bot.services.settings.setOverride(FEATURE, "beforeLesson.first", 3, "test", "test");
     students(t).addMany(CLASS, ["Lê An", "Trần Bình", "Vũ Chi", "Đỗ Dương", "Hồ Giang", "Mai Khôi"].map((name, i) => ({ name, row: i + 1 })));
+    await until(t, 21, 23, 40);
+    join(t, "Phan Oanh");
     await until(t, 22, 10, 30);
     return t;
   };
@@ -144,12 +146,12 @@ describe("before a lesson (BS-11)", () => {
     const [tu] = join(t, "Minh Tú");
     d.classifyGroup("g-tu", { kind: "private", classId: CLASS, subjectId: tu?.id ?? "", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
     await until(t, 24, 10, 0);
-    join(t, "Bảo Lâm", "Cao Minh", "Đinh Ngọc", "Phan Oanh", "Tạ Phúc", "Lý Quân", "Ngô Sơn", "Hà My");
+    join(t, "Bảo Lâm", "Cao Minh", "Đinh Ngọc", "Quách Nhi", "Tạ Phúc", "Lý Quân", "Ngô Sơn", "Hà My", "Kiều Vân");
     await until(t, 25, 20, 30);
     expect(about(t, /Gia Hưng/u)).toHaveLength(1);
     await until(t, 29, 19, 46);
     expect(about(t, /Gia Hưng/u).at(-1)).toContain("Gia Hưng (buổi thứ 2)");
-    expect(about(t, /Bảo Lâm|Minh Tú/u)).toEqual([]);
+    expect(about(t, /Bảo Lâm|Minh Tú|Phan Oanh/u)).toEqual([]);
   }, 120_000);
 
   it("a class that is really new is watched as a whole and its headcount asked for; a second course of a class is not new", async () => {
