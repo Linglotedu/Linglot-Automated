@@ -564,6 +564,7 @@ describe("submissions: the lesson the work comes from", () => {
     const { t, hien, workbook } = await start("auto", vnDate(2026, 12, 27, 21, 50));
     lessonsOn(t, 7);
     subs(t).mark({ studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: workbook, by: GV });
+    await minutes(t, 1);
     await send(t, PG, STUDENT, 1, "workbook ạ");
     await send(t, PG_AN, "ph-me-an", 2, "workbook ạ");
     await minutes(t, 5);
@@ -572,22 +573,29 @@ describe("submissions: the lesson the work comes from", () => {
     await minutes(t, 2);
     expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: next, isoWeek: "2026-W53", late: false });
     expect(subs(t).bySource("m2")).toMatchObject({ assignmentId: workbook, isoWeek: WEEK, late: true });
-    expect([takenFor(t, hien, [27, 21, 0], "workbook ạ"), takenFor(t, hien, [27, 21, 50], "workbook ạ")]).toEqual(["Workbook buổi 12 (21/12)", "Workbook buổi 13"]);
+    expect([takenFor(t, hien, [27, 21, 0], "workbook ạ"), takenFor(t, hien, [27, 21, 55], "workbook ạ")]).toEqual(["Workbook buổi 12 (21/12)", "Workbook buổi 13"]);
   });
 
   it("a book of corrections sent the evening before the next one is due is that one, from who has handed this week's in", async () => {
-    const { t, hien } = await start("auto", vnDate(2026, 12, 27, 21, 50));
+    const { t, hien, an } = await start("auto", vnDate(2026, 12, 27, 21, 50));
     const mine = homework(t, WEEK, "writing_fix", "Vở chữa bài viết 19", vnDate(2026, 12, 21, 23, 59));
     const next = homework(t, "2026-W53", "writing_fix", "Vở chữa bài viết 20", vnDate(2026, 12, 28, 23, 59));
     const sent = (day: number) => takenFor(t, hien, [day, 21, 57], "vở chữa bài viết ạ");
     expect(sent(27)).toBe("Vở chữa bài viết 19");
     subs(t).record({ studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: mine, mediaIds: [], receivedAt: vnDate(2026, 12, 22, 20, 0), sourceMsgId: "tuesday", classifiedBy: "rule", confidence: 1 });
     expect([sent(26), sent(27)]).toEqual(["Vở chữa bài viết 19", "Vở chữa bài viết 20"]);
+    // An's only page of that week came on Sunday evening too, and the teacher then says that it is in: her word is about that page.
+    const file = (sourceMsgId: string, isoWeek: string, assignmentId: string) => subs(t).record({ studentId: an, classId: CLASS, isoWeek, assignmentId, mediaIds: [], receivedAt: vnDate(2026, 12, 27, 18, 2), sourceMsgId, classifiedBy: "rule", confidence: 1 });
+    file("an", WEEK, mine);
+    file("an-moved", "2026-W53", next);
+    await minutes(t, 1);
+    subs(t).mark({ studentId: an, classId: CLASS, isoWeek: WEEK, assignmentId: mine, by: GV });
     // Filed as late before the next week's plan was written: it moves there.
     subs(t).record({ studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: mine, mediaIds: [], receivedAt: vnDate(2026, 12, 27, 21, 40), sourceMsgId: "sunday", classifiedBy: "rule", confidence: 1 });
     await minutes(t, 2);
     expect(subs(t).bySource("sunday")).toMatchObject({ assignmentId: next, isoWeek: "2026-W53", late: false });
     expect(subs(t).bySource("tuesday")).toMatchObject({ assignmentId: mine, isoWeek: WEEK });
+    for (const id of ["an", "an-moved"]) expect(subs(t).bySource(id)).toMatchObject({ assignmentId: mine, isoWeek: WEEK });
   });
 
   it("a Workbook sent in the night after a Sunday lesson is that week's although its plan names none, also where it was filed for the next one", async () => {
