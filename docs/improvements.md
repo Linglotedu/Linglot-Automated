@@ -6,7 +6,6 @@ concerns and it leaves this list. All of them are proposals.
 | Change | What people notice |
 |---|---|
 | [Real conversations decide what is installed](#real-conversations-decide-what-is-installed) | He does not get worse overnight |
-| [An alarm from outside](#an-alarm-from-outside) | Tri hears when Vinh is down |
 | [Fewer features](#fewer-features) | Less that can go wrong |
 
 ## Real conversations decide what is installed
@@ -26,17 +25,6 @@ things that the tests and documents called done were wrong on the real AI.
 
 **Costs** about 0.30 USD a run (0.01 USD a conversation), more than [AGENTS.md](../AGENTS.md#before-changing-how-he-thinks) allows for
 tests, so it waits until Tri agrees to the price.
-
-## An alarm from outside
-
-**Now.** The bot sends its own alerts. If the bot or the server stops, nobody is told.
-
-**Change.** Both parts need Tri's accounts:
-
-- Cloudflare's [tunnel alert](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/monitor-tunnels/notifications/)
-  by e-mail covers the server and its connection. No code.
-- A service that expects a regular sign of life, such as [Healthchecks](https://healthchecks.io/docs/), covers the bot: the server
-  reports only while `health.json` is fresh.
 
 ## Fewer features
 

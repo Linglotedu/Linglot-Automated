@@ -22,7 +22,7 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 - "thống kê B2.2 đăng rồi" (already posted): Vinh thôi nhắc. Bảng thầy cô đăng từ trưa Chủ nhật thì Vinh tự nhận ra.
 - "đừng nhắc gửi thống kê lớp B2.2 nữa" (stop asking for it): ban quản lý.
 - "thống kê B2.2 đăng chưa" (was it posted).
-- "làm lại bảng B2.2 cho cô xem", "xuất thống kê B2.2 tuần 21-27/12 ra file word" (make it, show it, export it): ảnh và tệp Word của bảng theo số liệu lúc đó; không nói tuần nào thì là tuần đang nói tới trong nhóm, chưa nói tuần nào thì từ thứ 2 đến thứ 5 là tuần trước, từ thứ 6 là tuần này; bảng tuần này, tuần trước ghi luôn vào file lớp. Vinh nói thêm bài nào chờ chấm, kết quả nào chưa có, bài nào gửi sau giờ chốt, ảnh của bạn nào chưa rõ là bài gì. Không nói lớp thì một tệp mọi lớp, mỗi lớp một trang. Không nói tuần thì từ thứ 2 đến thứ 5 là tuần trước, từ thứ 6 là tuần này.
+- "làm lại bảng B2.2 cho cô xem", "xuất thống kê B2.2 tuần 21-27/12 ra file word" (make it, show it, export it): ảnh và tệp Word của bảng theo số liệu lúc đó; không nói tuần nào thì là tuần đang nói tới trong nhóm, chưa nói tuần nào thì từ thứ 2 đến thứ 5 là tuần trước, từ thứ 6 là tuần này; bảng tuần này, tuần trước ghi luôn vào file lớp. Vinh nói thêm bài nào chờ chấm, kết quả nào chưa có, bài nào gửi sau giờ chốt, ảnh của bạn nào chưa rõ là bài gì. Không nói lớp thì một tệp mọi lớp, mỗi lớp một trang.
 - "bài nộp sau 20h chủ nhật lớp B2.2 vẫn tính là đã nộp nhé" (late work counts): ban quản lý, cho một lớp hoặc mọi lớp. Bảng ghi "Đã nộp", không chờ điểm.
 
 ## Trong file lớp

@@ -196,8 +196,8 @@ Under `/srv/linglot/data` on the server:
   Less than 3 GB free on the disk raises an alert.
 - **Backups** nightly, integrity-checked; the newest 30 are kept, also of those made by hand. An encrypted copy goes to
   `backupCopyDir` when set.
-- **Alerts** by Telegram and e-mail, the machine's and the AI's also privately to the admin on Zalo, while he runs; `health.json` carries the heartbeat. Nobody is
-  told yet when he or the server stops ([improvements](improvements.md#an-alarm-from-outside)).
+- **Alerts** by Telegram and e-mail, the machine's and the AI's also privately to the admin on Zalo, while he runs; `health.json` carries the heartbeat.
+  When he or the server stops, two services outside write an e-mail ([server](server.md#an-alarm-from-outside)).
 
 ## 9. Dashboard, server, releases
 

@@ -12,7 +12,6 @@ the dashboard or into Tri's private notes.
 | About 30 Workbook papers a teacher has marked, clean photos and verdicts ([grading](features/grading.md)) | Knowing how well he marks | The teacher checks every marked page |
 | Screenshots of the LINGLOT web marks, names hidden; or an official export of these or of K12 | Testing how well he reads them ([results-import](features/results-import.md)) | He reads what he is sent; none of the web page has come yet |
 | Per level, how to hand in and where the books are | Only a class where he is to [answer families](features/family-qa.md) | The teachers answer |
-| Zalo ids in `results-import.coordinatorId` and `ownerId` | Tags on the K12 and web reminders | The reminders go untagged |
 
 ## Questions for cô Hà
 
@@ -32,5 +31,4 @@ the dashboard or into Tri's private notes.
 | Which class starts next | Only the classes he was started for |
 | Which [improvements](improvements.md) to build next, and in what order | Nothing changes |
 | An AI key with its own small limit in GitHub, to [try real conversations before a release](improvements.md#real-conversations-decide-what-is-installed) | A person tries them |
-| An outside [alarm](improvements.md#an-alarm-from-outside): Cloudflare's e-mail alert and a Healthchecks account | Nobody is told when the server stops |
 | cô Hà in the GitHub organisation | Not added |

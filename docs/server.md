@@ -8,7 +8,7 @@ itself every night, and its dashboard opens at a web address behind Cloudflare's
 
 | | |
 |---|---|
-| Version, connection | `/srv/linglot/data/health.json` |
+| Version, connection | `/srv/linglot/data/health.json`; `linglot-alive` says it in one line |
 | Update now | `linglot-update` (it goes back by itself when the new version does not run or does not reach Zalo, and leaves that one alone from then on) |
 | What it says | `docker logs --tail 50 linglot`, or `/srv/linglot/data/logs` (`bot-…`; `zalo-…` for the connection) |
 | Restart | `docker restart linglot`; Zalo stays signed in |
@@ -183,3 +183,13 @@ A backup that stays on the server is lost with it. Set `backupCopyDir: /data/bac
 and give the dashboard a "Password for off-site backups" (Settings → Keys and passwords → Other keys). Every night at
 02:30, and whenever someone presses "Back up now", an encrypted copy lands in that folder. Another computer then fetches
 the folder over SSH on a schedule; it only reads, and it never starts the bot.
+
+## An alarm from outside
+
+The bot sends its own alerts only while it runs. When he or the server stops, two services outside write an e-mail:
+
+- **[Healthchecks.io](https://healthchecks.io)** expects a sign of life. `linglot-alive.timer` sends one every 5 minutes, only while
+  `health.json` is less than 10 minutes old, says `running`, and Zalo is connected (`deploy/server/alive.py`). After 15 minutes without
+  one the e-mail goes out, and another when he is back. On a new server: a check with period 5 and grace 15 minutes, its address alone in
+  `/etc/linglot-alive.url` (`chmod 600`: whoever has it can send a false sign), then `linglot-alive` once by hand; it says what it did.
+- **Cloudflare**, Notifications, "Tunnel health alert" on "Down", covers the server and its connection.

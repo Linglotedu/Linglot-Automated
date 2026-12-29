@@ -41,5 +41,5 @@ Quy định: BS-1 §8, §10, §15; BS-8.
 | `repeatMinutes` / `giveUpMinutes` | 60 / 120 | Hỏi lại (ít nhất 60) và thôi chờ |
 | `ownerAfterMinutes` | 60 | Sau bao lâu báo chủ trung tâm |
 | `coordinatorName`, `ownerName` | (tên) | Cách gọi trong tin |
-| `coordinatorId`, `ownerId` | trống | Tài khoản Zalo, chỉ đọc |
+| `coordinatorId`, `ownerId` | trống | Tài khoản Zalo để gắn thẻ, đặt bằng lệnh trên máy chủ ([server](../server.md#day-to-day)) |
 | `maxPictures` / `maxFileKb` / `maxRows` / `maxPasteChars` | 6 / 512 / 300 / 30000 | Giới hạn mỗi lần |

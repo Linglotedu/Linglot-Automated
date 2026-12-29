@@ -37,6 +37,7 @@ install -d -m 755 /srv/linglot
 install -d -m 700 -o 1000 -g 1000 /srv/linglot/data
 install -m 644 "$here/docker-compose.yml" /srv/linglot/docker-compose.yml
 install -m 755 "$here/update.sh" /usr/local/bin/linglot-update
+install -m 755 "$here/alive.py" /usr/local/bin/linglot-alive
 [ -e /srv/linglot/tunnel.env ] || install -m 600 /dev/null /srv/linglot/tunnel.env
 
 cat > /etc/systemd/system/linglot-update.service <<'U'
@@ -55,7 +56,25 @@ OnCalendar=*-*-* 03:00:00
 [Install]
 WantedBy=timers.target
 U
+# A sign of life to the outside, once its address is in /etc/linglot-alive.url (docs/server.md, "An alarm from outside").
+cat > /etc/systemd/system/linglot-alive.service <<'U'
+[Unit]
+Description=Sign of life of the Linglot assistant to the outside
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/linglot-alive
+U
+cat > /etc/systemd/system/linglot-alive.timer <<'U'
+[Unit]
+Description=Every 5 minutes: is the Linglot assistant alive?
+[Timer]
+OnCalendar=*:0/5
+RandomizedDelaySec=20
+[Install]
+WantedBy=timers.target
+U
 systemctl daemon-reload
-systemctl enable -q --now linglot-update.timer
+systemctl enable -q --now linglot-update.timer linglot-alive.timer
 docker compose --project-directory /srv/linglot pull -q linglot
 echo "Ready. Next: move the data in."
