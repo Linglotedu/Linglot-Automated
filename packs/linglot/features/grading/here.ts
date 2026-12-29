@@ -17,7 +17,7 @@ import type { QuestionPage } from "../../src/domain/library.js";
 import { resolveName } from "../../src/matching.js";
 import { recognizeGroup } from "../../src/recognition.js";
 import { asSquare, isPage, isTyped, PAGE_CALL, pagesOf, samePage, type Page } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, approvedKeys, asker, asRead, asTyped, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isStaff, keyOf, labelKey, itemsPerPhoto, markedAlready, modeOf, onPicture, readClosely, readWhole, rowsOf, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
+import { answersOf, answersPageSchema, approvedKeys, asker, asRead, asTyped, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isStaff, keyOf, labelKey, itemsPerPhoto, markedAlready, modeOf, onPicture, readClosely, readWhole, rowsOf, sheetOf, stillMarking, VIEWERS, type AnswersPage, type Ctx } from "./engine.js";
 import { mayAct, maySee, quietPlace, repliedTo } from "./corrections.js";
 import { handsIn, markedData, noteReturned, passedKey, takeBackUndelivered, toTeachers } from "./flow.js";
 import { askedOf, judged, judgeNew, type Asked } from "./judge.js";
@@ -102,9 +102,11 @@ async function pagesFor(ctx: Ctx, refs: readonly AttachmentRef[]): Promise<{ pag
 
 /**
  * The photos as they are marked, and what is on each. A page of the centre's books is pulled flat before it is read (`flat.ts`): at once when it
- * was named or the class works on it, else when its first reading tells which pages it may be. `on`: that page of the book.
+ * was named or the class works on it, else when its first reading tells which pages it may be. `on`: that page of the book; `whole`: it was
+ * read with its questions beside it (`readKnown`).
  */
-type Seen = { pages: Page[]; read: ReadPage[]; on: (QuestionPage | undefined)[] };
+type Seen = { pages: Page[]; read: ReadPage[]; on: (QuestionPage | undefined)[]; whole: (AnswersPage | undefined)[] };
+type Shown = { page: Page; read: ReadPage; on: QuestionPage | undefined; whole?: AnswersPage };
 async function lookAt(ctx: Ctx, sent: readonly Page[], classId: string | undefined, said: string): Promise<Seen> {
   const { library } = ctx.pack;
   const bookId = bookOf(ctx, said, classId);
@@ -117,19 +119,50 @@ async function lookAt(ctx: Ctx, sent: readonly Page[], classId: string | undefin
     const found = await flat(expected);
     sheets.push(...(found.length > 0 ? found.map((f) => ({ photo: f.picture, flat, on: f.at })) : [{ photo, flat }]));
   }
-  const { pages, read } = await readUpright(ctx, sheets.map((s) => s.photo));
-  const all: { page: Page; read: ReadPage; on: QuestionPage | undefined }[] = [];
-  for (const [i, { flat, on }] of sheets.entries()) {
-    const [page, r] = [pages[i] as Page, read[i] as ReadPage];
+  /** Read as homework is where the book has its answers, else like any other page. */
+  const onBook = async (page: Page, on: QuestionPage): Promise<Shown> => {
+    const whole = await readKnown(ctx, page, on);
+    return whole === undefined ? { page, read: (await readAll(ctx, [page]))[0] as ReadPage, on } : { page, read: { ...whole, image: 1, printed: on.page, tasks: [] }, on, whole };
+  };
+  const others = sheets.filter((s) => s.on === undefined);
+  const [known, { pages, read }] = await Promise.all([Promise.all(sheets.map((s) => (s.on === undefined ? Promise.resolve(undefined) : onBook(s.photo, s.on)))), readUpright(ctx, others.map((s) => s.photo))]);
+  const all: Shown[] = [];
+  for (const [i, sheet] of sheets.entries()) {
+    if (known[i] !== undefined) {
+      all.push(known[i]);
+      continue;
+    }
+    const { flat, on } = sheet;
+    const at = others.indexOf(sheet);
+    const [page, r] = [pages[at] as Page, read[at] as ReadPage];
     const may = on !== undefined || r.exercises.length === 0 ? [] : library.likelyPages(bookOf(ctx, [said, r.book ?? ""].join(" "), classId), { seen: [r.tasks.join(" ")], named: r.printed == null ? [] : [r.printed], near: r.printed == null ? [] : [facing(r.printed)] }, MAX_BOOK_PAGES);
     const found = await flat(may);
     if (found.length === 0) all.push({ page, read: r, on });
-    else for (const [n, again] of (await readAll(ctx, found.map((f) => f.picture))).entries()) all.push({ page: found[n]?.picture as Page, read: again, on: found[n]?.at });
+    else all.push(...(await Promise.all(found.map((f) => onBook(f.picture, f.at)))));
   }
   // What the book says of a page is surer than what was read of its number.
-  const told = all.map(({ page, read: r, on }) => ({ page, on, read: on === undefined ? r : { ...r, printed: on.page, book: on.title } }));
+  const told = all.map(({ page, read: r, on, whole }) => ({ page, on, whole, read: on === undefined ? r : { ...r, printed: on.page, book: on.title } }));
   if (told.every((s) => s.read.printed != null)) told.sort((a, b) => (a.read.printed ?? 0) - (b.read.printed ?? 0));
-  return { pages: told.map((s) => s.page), read: told.map((s, i) => ({ ...s.read, image: i + 1 })), on: told.map((s) => s.on) };
+  return { pages: told.map((s) => s.page), read: told.map((s, i) => ({ ...s.read, image: i + 1 })), on: told.map((s) => s.on), whole: told.map((s) => s.whole) };
+}
+
+/**
+ * A page of the book that is known by its print is read at once as homework is, with its questions beside it (`readAsHomework` goes on from
+ * there): nobody waits for a reading that only says which page it is. Undefined where the book's answers to it are not kept, or nothing came of it.
+ */
+async function readKnown(ctx: Ctx, photo: Page, q: QuestionPage): Promise<AnswersPage | undefined> {
+  // The keys by page number are the workbook's; page 24 of another book of the same name is another page.
+  const stored = q.workbook ? keyOf(ctx, q.bookId, q.page) : undefined;
+  const items = stored !== undefined && !isPrinted(stored) ? stored.items : (printedKeyOf(ctx.pack, q)?.items ?? []);
+  if (items.length === 0) return undefined;
+  try {
+    const got = await readWhole(ctx.ai, photo.path, extractSystem([{ page: q.page, key: { items: items.map((k) => ({ ...k, exercise: normalizeLabel(k.exercise) })) } }]), q.path);
+    return (got.page !== undefined && got.page !== q.page) || got.unreadable === true || got.exercises.length === 0 ? undefined : got;
+  } catch (err) {
+    if (isBudgetError(err)) throw err;
+    ctx.log.warn({ err: msgOf(err) }, "a known page was not read with its questions; it is read like any other");
+    return undefined;
+  }
 }
 
 /** The pages the right way up and what is on them, or the marks would lie across it. */
@@ -260,14 +293,14 @@ function knownPages(ctx: Ctx, stored: readonly ({ page: number; items: KeyItem[]
   return [...stored.flatMap((s, i) => (s === undefined ? [] : [{ page: s.page, items: s.items, on: [i], ...(on[i] === undefined ? {} : { printed: on[i].path }) }])), ...books];
 }
 
-/** The photos of a known page, read as homework is: with the book's exercises and questions beside each, then each exercise from close up. */
-async function readAsHomework(ctx: Ctx, photos: readonly { photo: Page; first: ExtractedAnswer[] }[], known: KnownPage, unsureBelow: number): Promise<ExtractedAnswer[][]> {
+/** The photos of a known page, read as homework is: with the book's exercises and questions beside each (`whole`: that is done), then each exercise from close up. */
+async function readAsHomework(ctx: Ctx, photos: readonly { photo: Page; first: ExtractedAnswer[]; whole: AnswersPage | undefined }[], known: KnownPage, unsureBelow: number): Promise<ExtractedAnswer[][]> {
   const key = { items: known.items.map((k) => ({ ...k, exercise: normalizeLabel(k.exercise) })) };
-  const read = await Promise.all(photos.map(async ({ photo, first }) => {
+  const read = await Promise.all(photos.map(async ({ photo, first, whole }) => {
     try {
       if (first.length === 0) return { first };
       const look = (): ReturnType<typeof readWhole> => readWhole(ctx.ai, photo.path, extractSystem([{ page: known.page, key }]), known.printed);
-      const got = await look();
+      const got = whole ?? (await look());
       // The page is found already: only a reading that calls it another one, or none of the book's (null), is not of this page.
       if ((got.page !== undefined && got.page !== known.page) || got.exercises.length === 0) return { first };
       return { first, again: answersOf((await asTyped(photo, got)) ?? (await readClosely(ctx, photo, key, got, unsureBelow, look, known.printed))).map((a) => ({ ...a, exercise: normalizeLabel(a.exercise) })) };
@@ -400,7 +433,7 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
   const early = place(first, []).placed;
   const known = knownPages(ctx, stored, matches, looked.on).filter((k) => k.on.some((i) => written[i] === true) && !k.on.some((i) => early.filter((s) => s.i === i).length > 1));
   const again = await Promise.all(known.map(async (k) => {
-    const got = await readAsHomework(ctx, k.on.map((i) => ({ photo: pages[i] as Page, first: first[i] ?? [] })), k, set.unsureBelow);
+    const got = await readAsHomework(ctx, k.on.map((i) => ({ photo: pages[i] as Page, first: first[i] ?? [], whole: looked.whole[i] })), k, set.unsureBelow);
     return k.on.map((i, at) => [i, got[at] ?? []] as const);
   }));
   // A page of no book he knows is looked at from close up as well; a typed one says itself what stands where.

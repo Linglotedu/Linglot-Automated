@@ -365,6 +365,21 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(textsTo(t, PG).at(-1)).toContain("“Có nhé, thứ 6 lúc 20h”");
   });
 
+  it("a question that is settled is closed: nothing goes to the family, and nobody is reminded of it", async () => {
+    const { t } = await start();
+    await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
+    await t.flush();
+    const before = [textsTo(t, PG).length, textsTo(t, GV).length];
+    expect((await run(t, "handoff.settled", "gv-lop-khac", "gv-lop-khac", { code: 1 })).messageVi).toContain("không có câu hỏi nào như vậy");
+    const done = await run(t, "handoff.settled", GV, GV, { student: "Minh Hiền" });
+    expect([done.messageVi, done.result?.quiet]).toEqual(["Dạ câu hỏi đó xong rồi, {{me}} không nhắc nữa ạ.", true]);
+    expect((await run(t, "handoff.settled", GV, GV, { student: "Minh Hiền" })).messageVi).toContain("không có câu hỏi nào đang chờ");
+    await t.run(8 * HOUR);
+    await t.flush();
+    expect([textsTo(t, PG).length, textsTo(t, GV).length]).toEqual(before);
+    expect(textsTo(t, CONTROL)).toEqual([]);
+  });
+
   it("reminds no teacher at night: what falls due then comes in the morning", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 22, 19, 45), settings: { "staff.defaultHours": { from: "06:00", to: "23:30" } } });
     await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });

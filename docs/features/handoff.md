@@ -15,7 +15,7 @@ Quy định: Điều 3.3, 9.3, 12.4; BS-1 §2, §5; BS-2, BS-3.
 
 ## Lệnh
 
-- Trả lời ngay dưới tin Vinh chuyển (người được hỏi, giáo viên của lớp, ban quản lý).
+- Trả lời ngay dưới tin Vinh chuyển (người được hỏi, giáo viên của lớp, ban quản lý). Việc đã xong, không cần trả lời thì báo vậy ("bạn ấy nộp rồi", the matter is settled): Vinh không gửi gì cho gia đình và thôi nhắc.
 - "nhắn gia đình Phạm Minh Hiền lớp B2.2: tuần này con làm bài tốt" (tell the family of … : …): giáo viên, trợ giảng của lớp, ban quản lý. Vinh viết thành tin trọn câu, đọc lại đúng tin đó, đồng ý thì gửi y như vậy.
 - "tin phụ huynh nào chưa được trả lời?" (unanswered messages): nhân viên.
 - "bạn An lớp chị ốm nghỉ tối nay" (An is ill tonight): giáo viên, trợ giảng của lớp, ban quản lý.

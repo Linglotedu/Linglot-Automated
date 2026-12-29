@@ -812,7 +812,8 @@ describe("submissions: the three books", () => {
     t.channel.addMedia("p1", "trang vở", "image/jpeg");
     await send(t, PG, STUDENT, 1);
     await minutes(t, 3);
-    await vi.waitFor(() => expect(subs(t).bySource("m1")?.assignmentId).toBe(books.notebook));
+    // Filed by the look, not only by the rules before it: the clock would leap over the look otherwise.
+    await vi.waitFor(() => expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: books.notebook, classifiedBy: "ai" }));
     await t.clock.leap(20 * 3_600_000);
     // Words that answer another message say nothing about it.
     await t.say(PG, STUDENT, "dạ em cảm ơn thầy", { msgId: "r0", quote: { msgId: "another", senderId: GV } });

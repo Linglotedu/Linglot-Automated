@@ -200,9 +200,12 @@ export const talk: Command = async (env, { flags, dataDir }) => {
     // Zalo's list of groups, as the machine last saw it: without it a fresh look would find him in none.
     tb.channel.groups = d.activeGroups().map((g) => ({ id: g.zaloId, name: g.name, memberCount: g.memberCount ?? 0 }));
     const person = { source: "person" as const, detail: "talk", at: tb.clock.now() };
-    if (script.messages.some((m) => m.where === "staff")) {
+    // The class's own teachers' group, where what he asks by himself goes too; a made-up one for a class that has none.
+    const staffClass = script.messages.find((m) => m.where === "staff" && m.class !== undefined)?.class ?? "B1.1";
+    const staffGroup = d.activeGroups().find((g) => g.kind === "teachers" && g.classId === staffClass)?.zaloId ?? STAFF_GROUP;
+    if (staffGroup === STAFF_GROUP && script.messages.some((m) => m.where === "staff")) {
       d.upsertGroup({ zaloId: STAFF_GROUP, name: "Nhóm giáo viên (thử)", memberCount: 5 });
-      d.classifyGroup(STAFF_GROUP, { kind: "teachers", classId: script.messages.find((m) => m.where === "staff" && m.class !== undefined)?.class ?? "B1.1", confidence: 1, evidence: person });
+      d.classifyGroup(STAFF_GROUP, { kind: "teachers", classId: staffClass, confidence: 1, evidence: person });
     }
     // A class's main group, as after a lesson nobody reported yet: what is posted there is read as the first report.
     const inMain = script.messages.find((m) => m.where === "main")?.class;
@@ -255,7 +258,7 @@ export const talk: Command = async (env, { flags, dataDir }) => {
         break;
       }
       const who = `talk-${m.from}`;
-      const thread = { control, test, staff: STAFF_GROUP, family: familyGroup, main: mainGroup, dm: who }[m.where];
+      const thread = { control, test, staff: staffGroup, family: familyGroup, main: mainGroup, dm: who }[m.where];
       if (m.role !== undefined) {
         if (m.role === "ph" || m.role === "hs") d.setMemberRole(thread, who, { role: m.role, confidence: 1, evidence: person });
         else if (!d.rolesOf(who).some((r) => r.role === m.role)) d.grantRole(who, m.role, m.class !== undefined && m.where !== "family" ? { classId: m.class } : {});

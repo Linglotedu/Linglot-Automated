@@ -53,6 +53,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "handmarked.set": { classId: "IE8", students: ["An"] },
   "handmarked.who": { classId: "IE8" },
   "handoff.answer": { code: 7, text: "Thứ 6 lớp học bù nhé" },
+  "handoff.settled": { code: 7 },
   "homework.missing": { classId: "IE8" },
   "homework.remindClass": { classId: "IE8" },
   "homework.remindStudent": {},

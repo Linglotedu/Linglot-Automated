@@ -21,7 +21,7 @@ import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
 import { commentFactsOf, writeComment, type CommentFacts } from "./comment.js";
 import { findPages } from "./find-page.js";
 import { pagesLately } from "./flat.js";
-import { lookAgain, type Looker, type SeenAgain } from "./look-again.js";
+import { lookAgain, looksOf, type Looker, type Looks, type SeenAgain } from "./look-again.js";
 import { tellLatePhoto, tellUnread } from "./flow.js";
 import { askedOf, judged, judgeNew, type Asked } from "./judge.js";
 import { printedQuestions, readQuestions } from "./printed-questions.js";
@@ -101,7 +101,7 @@ export const answersPageSchema = z.object({
     .max(40)
     .default([]),
 });
-type AnswersPage = z.infer<typeof answersPageSchema>;
+export type AnswersPage = z.infer<typeof answersPageSchema>;
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
@@ -215,19 +215,25 @@ async function onWriting(ctx: Looker, page: Page, printed: string | undefined): 
 /**
  * The page's reading (`got`), each exercise looked at once more from close up. `look` reads the page once again: now and then a reading puts
  * all its answers too high by the same measure, and none is found where it says. Where that is no better, the reading stands without
- * places, and its marks go into the list under the page instead of over another exercise.
+ * places, and its marks go into the list under the page instead of over another exercise. `note` is told what the closer look changed.
  */
-export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, read: AnswersPage, unsureBelow: number, look: () => Promise<AnswersPage>, printed?: string): Promise<AnswersPage> {
+export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, read: AnswersPage, unsureBelow: number, look: () => Promise<AnswersPage>, printed?: string, note?: (looks: Looks) => void): Promise<AnswersPage> {
   const settle = await onWriting(ctx, page, printed);
   // First, so that the right part of the page is looked at from close up; and after, as that look can be off as well.
   const got = settle(read);
   const seen = await lookAgain(ctx, page, key, answersOf(got), unsureBelow);
-  if (seen !== undefined) return settle(withCloser(got, seen));
+  if (seen !== undefined) {
+    note?.(looksOf(key, answersOf(got), seen));
+    return settle(withCloser(got, seen));
+  }
   try {
     ctx.log.warn({}, "the answers of a page are not where its reading put them; it is read once more");
     const more = settle(await look());
     const again = await lookAgain(ctx, page, key, answersOf(more), unsureBelow);
-    if (again !== undefined && again.size > 0) return settle(withCloser(more, again));
+    if (again !== undefined && again.size > 0) {
+      note?.(looksOf(key, answersOf(more), again));
+      return settle(withCloser(more, again));
+    }
   } catch (err) {
     if (aiIsAway(err)) throw err;
     ctx.log.warn({ err: msgOf(err) }, "a page was not read once more; its first reading is kept without places");
@@ -636,8 +642,11 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
   if (!budgetLeft(ctx)) return "budget";
   const found = foundOn(row, bookId);
   const offered = found === undefined ? options : options.filter((p) => p === found);
+  let looks: Looks | undefined;
   const keep = (read: AnswersPage, page: number | null): void =>
-    void ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = ?, read_page = ? WHERE submission_id = ? AND idx = ?").run(JSON.stringify(read), page, row.submission_id, row.idx);
+    void ctx.db
+      .prepare("UPDATE f_grading_pages SET extraction_json = ?, read_page = ?, looks_json = ? WHERE submission_id = ? AND idx = ?")
+      .run(JSON.stringify(read), page, looks === undefined ? null : JSON.stringify(looks), row.submission_id, row.idx);
   // Nothing to read on a page that is only a text. One without a key is read when its key is there: that is asked for first.
   const own = found == null ? undefined : keyOf(ctx, bookId, found);
   if (found != null && (own === undefined ? offered.length === 0 && !sure : own.items.length === 0)) {
@@ -657,7 +666,7 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
     if (page.path !== sent.path) ctx.db.prepare("UPDATE f_grading_pages SET path = ?, width = ?, height = ? WHERE submission_id = ? AND idx = ?").run(page.path, page.width, page.height, row.submission_id, row.idx);
     const is = found !== undefined ? (offered[0] ?? null) : got.page != null && options.includes(got.page) ? got.page : null;
     const key = is === null ? undefined : keyOf(ctx, bookId, is);
-    const read = (await asTyped(page, got)) ?? (await readClosely(ctx, page, key ?? asRead(got), got, unsureBelow, () => look(page.path), printed));
+    const read = (await asTyped(page, got)) ?? (await readClosely(ctx, page, key ?? asRead(got), got, unsureBelow, () => look(page.path), printed, (l) => { looks = l; }));
     keep(found === undefined ? read : { ...read, page: is, printed: found }, is);
     return "ok";
   } catch (err) {

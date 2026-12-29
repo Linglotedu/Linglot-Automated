@@ -302,4 +302,12 @@ CREATE TABLE f_grading_fair (
 );
 `,
   },
+  {
+    owner: "grading",
+    id: "011_two_looks",
+    sql: `
+-- What the second look at a page said otherwise than the first ("Looks", look-again.ts): it shows in which exercises a second look is worth its price.
+ALTER TABLE f_grading_pages ADD COLUMN looks_json TEXT;
+`,
+  },
 ];

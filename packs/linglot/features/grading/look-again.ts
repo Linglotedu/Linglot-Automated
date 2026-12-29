@@ -19,6 +19,24 @@ export type Looker = Pick<Ctx, "ai"> & { log: Pick<Ctx["log"], "warn"> };
 /** What the closer look read for one item, and where on the page it saw it. */
 export type SeenAgain = Pick<ExtractedAnswer, "answer" | "confidence" | "other" | "box">;
 
+/**
+ * What the second look at a page changed (`f_grading_pages.looks_json`): how many answers were looked at twice, and those it says something else
+ * of, with whether each reading is right by the key (null: no key). It shows where a second look is needed at all.
+ */
+export type Looks = { twice: number; changed: { at: string; first: string; sure: number; right: boolean | null; now: string; nowRight: boolean | null; doubt?: true }[] };
+
+export function looksOf(key: Pick<AnswerKey, "items">, first: readonly ExtractedAnswer[], seen: ReadonlyMap<string, SeenAgain>): Looks {
+  const answers = new Map(key.items.map((k) => [labelKey(k), k.answers]));
+  const right = (at: string, s: string): boolean | null => ((answers.get(at) ?? []).length === 0 ? null : matchesKey(s, answers.get(at) ?? [], { strictSpelling: true }));
+  const both = first.flatMap((f) => { const [at, now] = [labelKey(f), seen.get(labelKey(f))]; return now === undefined ? [] : [{ at, f, now }]; });
+  return {
+    twice: both.length,
+    changed: both.filter(({ f, now }) => normalizeAnswer(f.answer) !== normalizeAnswer(now.answer) || (now.other !== undefined && f.other === undefined)).map(({ at, f, now }) => ({
+      at, first: f.answer, sure: f.confidence, right: right(at, f.answer), now: now.answer, nowRight: right(at, now.answer), ...(now.other === undefined ? {} : { doubt: true as const }),
+    })),
+  };
+}
+
 const againSchema = z.object({
   exercises: z
     .array(z.object({

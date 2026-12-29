@@ -14,6 +14,13 @@ export const handoffIntents: RuleIntent[] = [
     command: (a) => ({ vi: `trả lời ${str(a.student) || "gia đình"}: ${str(a.text)}`, en: `answer ${str(a.student) || "the family"}: ${str(a.text)}` }),
   },
   {
+    action: "handoff.settled",
+    feature: FEATURE_ID,
+    label: { vi: "Việc gia đình hỏi đã xong", en: "A family's question is settled" },
+    example: { vi: "<tên> nộp rồi nhé, khỏi trả lời", en: "<name> has sent it, no answer needed" },
+    command: (a) => ({ vi: `câu hỏi của ${str(a.student) || "gia đình"} xong rồi`, en: `the question of ${str(a.student) || "the family"} is settled` }),
+  },
+  {
     // "nhắn gia đình Minh lớp B2.2: …": the teacher's words to one family's private group.
     action: "family.relay",
     feature: FEATURE_ID,

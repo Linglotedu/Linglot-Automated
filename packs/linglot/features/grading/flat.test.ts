@@ -93,13 +93,14 @@ describe("a photo of a page taken from the side", () => {
       .reply((i) => (i.system ?? "").includes("Which book pages"), () => { throw new Error("the page is known"); })
       .reply(hears(/cham bai nay trang 24/), calls("grading.here", { which: "trang 24" }))
       .reply(hears(/cham bai nay/), calls("grading.here", {}));
-    for (const [n, said, readings] of [[1, "Vinh chấm bài này nhé", 2], [2, "Vinh chấm bài này trang 24 nhé", 1]] as const) {
+    for (const [n, said, readings] of [[1, "Vinh chấm bài này nhé", 1], [2, "Vinh chấm bài này trang 24 nhé", 0]] as const) {
       t.ai.calls.length = 0;
       t.channel.addMedia(`chat-${n}`, await photoOf([{ seed: 24 }], { tilt: [10 * n, -18, 90 * n] }), "image/jpeg");
       await t.say(TEACHERS, GV, said, { attachments: [photo(`chat-${n}`)] });
       await t.flush();
+      // Once the page is known by its print, it is read as homework is and not once more before that.
       expect(seen(m, isHereRead)).toHaveLength(readings);
-      expect(seen(m, isHereRead).at(-1)).toEqual(["-flat24.jpg"]);
+      expect(seen(m, isHereRead).flat()).not.toContain("-flat24.jpg");
       expect(seen(m, isRead)).toEqual([["-flat24.jpg", "0001.jpg"]]);
       expect(sentTo(t, TEACHERS).at(-1)?.text).toContain(`đúng ${KEY_24.length - 1}/${KEY_24.length} câu`);
     }

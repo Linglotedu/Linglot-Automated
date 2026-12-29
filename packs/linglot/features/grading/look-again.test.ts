@@ -6,6 +6,7 @@ import { addKey, AN, CLASS, GV, isRead, KEY_24, markingBot, MINH, read24, reads,
 import type { Box } from "../../src/domain/scoring.js";
 import { imageSize } from "../../src/media/pages.js";
 import { around } from "./check.js";
+import type { Looks } from "./look-again.js";
 
 /** Every exercise that was done is read once more, enlarged, before it is marked. */
 
@@ -48,6 +49,13 @@ describe("the closer look", () => {
     expect(items[4]?.doubt).toBeUndefined();
     expect(items.filter((i) => i.doubt === true).map((i) => [i.item, i.answer, i.other, i.unclear])).toEqual([["3", "b3", "gone", true]]);
     expect(items.slice(5).map((i) => [i.answer, i.verdict, i.other])).toEqual([["b1", "right", undefined], ["gone", "wrong", undefined], ["b3", "right", "gone"], ["b", "wrong", undefined], ["b5", "right", undefined]]);
+    // What the second look was worth stands beside the page: each answer it changed, and whether either reading is right.
+    const looks = JSON.parse((w.t.bot.services.db.prepare("SELECT looks_json AS j FROM f_grading_pages").get() as { j: string }).j) as Looks;
+    expect(looks.twice).toBe(10);
+    expect(looks.changed.map((c) => [c.first, c.right, c.now, c.nowRight, c.doubt === true])).toEqual([
+      ["x a1", false, "a1", true, false], ["a3", false, "a2", true, false], ["a2", false, "a3", true, false], ["a9", false, "a4", true, false], ["been", false, "been", false, true],
+      ["b2", true, "gone", false, false], ["b3", true, "gone", false, true], ["b4", true, "b", false, false],
+    ]);
   }, 60_000);
 
   it("knows the choice a line is meant for that runs under the word beside it, and asks where a word more would make the answer right", async () => {

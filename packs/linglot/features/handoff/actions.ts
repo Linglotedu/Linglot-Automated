@@ -210,10 +210,8 @@ const answerArgs = z.object({
 });
 type AnswerArgs = z.infer<typeof answerArgs>;
 
-async function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
-  const ctx = needCtx(actx);
-  const r = actx.requester;
-  if (r.kind !== "person") return {};
+/** Which question the words are about, or what is said when that cannot be told: the number they give, the child they name, or the only one still open here. */
+function questionMeant(ctx: Ctx, r: { zaloId: string; threadId: string }, a: { code?: number | undefined; student?: string | undefined }, text: string): number | ActionResult {
   let n = a.code;
   if (n === undefined) {
     // People answer by replying to the question, with no number: the name in it, or the only one still open here, says which it is.
@@ -231,11 +229,20 @@ async function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
     if (one === undefined) {
       return notDone(
         fit.length > 0 ? { vi: "{{You}} trả lời bạn nào ạ?", en: "Which of them is this answer for?" } : { vi: "{{Me}} không có câu hỏi nào đang chờ của bạn này ạ. {{You}} muốn {{me}} nhắn gia đình bạn nào ạ?", en: "I have no open question from this student. Which family shall I write to?" },
-        { why: fit.length > 0 ? "đang có nhiều câu chờ trả lời" : "không có câu nào đang chờ (nhắn gia đình thì family.relay)", need: "câu trả lời này cho bạn nào", facts: { text: a.text, open: open.map((c) => `${c.name || c.threadId}: ${c.text}`) } },
+        { why: fit.length > 0 ? "đang có nhiều câu chờ trả lời" : "không có câu nào đang chờ (nhắn gia đình thì family.relay)", need: "câu trả lời này cho bạn nào", facts: { text, open: open.map((c) => `${c.name || c.threadId}: ${c.text}`) } },
       );
     }
     n = one.n;
   }
+  return n;
+}
+
+async function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
+  const ctx = needCtx(actx);
+  const r = actx.requester;
+  if (r.kind !== "person") return {};
+  const n = questionMeant(ctx, r, a, a.text);
+  if (typeof n !== "number") return n;
   const code = codeOf(n);
   const out = answerCase(ctx, n, r.zaloId, a.text);
   switch (out.kind) {
@@ -255,6 +262,8 @@ async function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
       );
     case "voiceless":
       return notDone(ctx.templates.both("relay-voiceless", { where: out.where }), { why: "chưa được nhắn vào nhóm của gia đình này", need: "ban quản lý cho phép nhắn nhóm này" });
+    case "settled": // only without a text (`settled`)
+      return {};
     case "relayed":
       await offerToKeep(ctx, actx, n, a.text);
       return relayedReply(ctx, out);
@@ -320,6 +329,41 @@ const handoffAnswerAction = staffTool(defineAction({
   args: answerArgs,
   idempotencyKey: (a: AnswerArgs) => `${a.code ?? a.student ?? ""}:${a.nonce}`,
   run: answer,
+}));
+
+// --- handoff.settled -------------------------------------------------------------------------------------------------------
+
+const settledArgs = answerArgs.omit({ text: true });
+
+/** "HS đã nộp rồi": nothing is left to answer. Nothing goes to the family, and nobody is reminded of the question any more. */
+function settled(actx: ActionCtx, a: z.infer<typeof settledArgs>): ActionResult {
+  const ctx = needCtx(actx);
+  const r = actx.requester;
+  if (r.kind !== "person") return {};
+  const n = questionMeant(ctx, r, a, "");
+  if (typeof n !== "number") return n;
+  const out = answerCase(ctx, n, r.zaloId, undefined);
+  if (out.kind === "unknown" || out.kind === "not-asked") return notDone({ vi: "{{Me}} không có câu hỏi nào như vậy đang chờ {{you}} ạ.", en: "I have no such question waiting for you." }, { why: "không có câu này, hoặc câu này hỏi người khác" });
+  return { ...biMessage({ vi: "Dạ câu hỏi đó xong rồi, {{me}} không nhắc nữa ạ.", en: "That question is settled; I will not ask about it again." }), quiet: true };
+}
+
+const handoffSettledAction = staffTool(defineAction({
+  id: "handoff.settled",
+  feature: FEATURE_ID,
+  answersUs: true,
+  reach: "read",
+  permission: ["everyone"],
+  noConfirm: true,
+  bookkeeping: true,
+  addressedOnly: true,
+  description: {
+    vi: "Họ báo việc trong câu hỏi của gia đình mà {{me}} đã chuyển và đang chờ là xong rồi, khỏi trả lời (“bạn ấy nộp rồi”, “chị gọi cho mẹ rồi”): {{me}} thôi chờ, thôi nhắc, không gửi gì cho gia đình. student: tên học viên trong tin {{me}} chuyển; code chỉ khi họ gõ mã.",
+    en: "They say that the matter of a family's question I passed on is done and needs no answer (“she has sent it”, “I called his mother”): I stop waiting and reminding, and send the family nothing. student: the name in my message; code only when they type one.",
+  },
+  examples: [{ vi: "bạn ấy gửi bài rồi nhé", en: "she has sent it" }, { vi: "cô gọi cho mẹ An rồi, khỏi trả lời nữa", en: "I called An's mother, no need to answer" }],
+  args: settledArgs,
+  idempotencyKey: (a) => `${a.code ?? a.student ?? ""}:${a.nonce}`,
+  run: (actx, a) => Promise.resolve(settled(actx, a)),
 }));
 
 // --- family.relay ----------------------------------------------------------------------------------------------------------
@@ -478,6 +522,6 @@ const watchUnansweredAction = staffTool(defineAction({
   scope: (a: UnansweredArgs) => a.classId,
 }));
 
-export const handoffActions: AnyActionDef[] = [familyNoticeAction, handoffAnswerAction, familyRelayAction, studentAbsentAction, watchUnansweredAction];
+export const handoffActions: AnyActionDef[] = [familyNoticeAction, handoffAnswerAction, handoffSettledAction, familyRelayAction, studentAbsentAction, watchUnansweredAction];
 
 

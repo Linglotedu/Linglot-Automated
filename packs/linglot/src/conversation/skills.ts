@@ -28,7 +28,7 @@ export const SKILLS: SkillSet = {
     },
     {
       id: "messages", what: "tin nhắn: thông báo vào nhóm chính một hay nhiều lớp, nhắn riêng nhân viên hay gia đình, trả lời câu gia đình hỏi, tin em đã gửi, bỏ tin đang chờ, ai chưa được trả lời",
-      tools: ["control.broadcast", "staff.remind", "family.relay", "handoff.answer", "watch.unanswered", "zalo.sent", "control.cancelHeld", "control.sentToday", "family.voice"],
+      tools: ["control.broadcast", "staff.remind", "family.relay", "handoff.answer", "handoff.settled", "watch.unanswered", "zalo.sent", "control.cancelHeld", "control.sentToday", "family.voice"],
     },
     {
       id: "classes", what: "lớp: sửa file Google Sheets, danh sách học viên, lịch học, đã thu học phí, ghép nhóm Zalo với lớp",

@@ -561,6 +561,7 @@ type AnswerOutcome =
   | { kind: "already"; at: Date }
   | { kind: "answered-there"; at: Date; where: Bi }
   | { kind: "voiceless"; where: Bi }
+  | { kind: "settled"; where: Bi }
   | { kind: "relayed"; where: Bi; at?: Date };
 
 /** The management of the whole centre: a BQL or admin role for every class (a class-scoped one does not count). */
@@ -584,9 +585,10 @@ function mayAnswer(ctx: HandoffCtx, r: CaseRow, by: string): boolean {
  * The answer of a person asked about case `n`: their words go to the family's thread unchanged, in Vinh's frame. Only the
  * people asked or those it was passed on to, while they are still the class's staff, and the centre's management may
  * answer; a case is answered once. A case someone from the centre already answered by typing in the family's thread is
- * closed there and nothing is relayed (`answered-there`): the family never gets a second, perhaps different answer.
+ * closed there and nothing is relayed (`answered-there`): the family never gets a second, perhaps different answer. Without
+ * `text` the matter is settled: it is closed and nothing is sent.
  */
-export function answerCase(ctx: HandoffCtx, n: number, by: string, text: string): AnswerOutcome {
+export function answerCase(ctx: HandoffCtx, n: number, by: string, text: string | undefined): AnswerOutcome {
   const r = caseRow(ctx, n);
   if (!r) return { kind: "unknown" };
   if (!mayAnswer(ctx, r, by)) return { kind: "not-asked" };
@@ -600,11 +602,12 @@ export function answerCase(ctx: HandoffCtx, n: number, by: string, text: string)
     closeAnsweredInThread(ctx, r, hit);
     return { kind: "answered-there", at: hit.at, where };
   }
-  const sent = relay(ctx, { threadId: r.thread_id, classId: r.class_id, by, text, key: `handoff:relay:${r.class_id}:${r.n}` });
-  if (!sent.ok) return { kind: "voiceless", where };
+  const sent = text === undefined ? undefined : relay(ctx, { threadId: r.thread_id, classId: r.class_id, by, text, key: `handoff:relay:${r.class_id}:${r.n}` });
+  if (sent?.ok === false) return { kind: "voiceless", where };
+  // Settled with no word to the family: '', where NULL means that somebody answered them directly.
   ctx.db
     .prepare("UPDATE f_handoff_cases SET state = 'answered', answered_by = ?, answer_text = ?, answered_at = ? WHERE n = ? AND state = 'open'")
-    .run(by, text, ctx.clock.now().toISOString(), r.n);
+    .run(by, text ?? "", ctx.clock.now().toISOString(), r.n);
   // A line that came while they were answering is a question of its own: they have not read it.
   if (r.posts > 0 && r.new_text !== null) {
     handOff(ctx, {
@@ -612,5 +615,5 @@ export function answerCase(ctx: HandoffCtx, n: number, by: string, text: string)
       ...(r.new_text !== "" ? { text: r.new_text } : {}), ...(r.student_id !== null ? { studentId: r.student_id } : {}),
     });
   }
-  return { kind: "relayed", where, ...(sent.at ? { at: sent.at } : {}) };
+  return sent === undefined ? { kind: "settled", where } : { kind: "relayed", where, ...(sent.at ? { at: sent.at } : {}) };
 }
