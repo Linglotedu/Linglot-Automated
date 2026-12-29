@@ -5,6 +5,8 @@ import { zTime, zWeekday } from "@linglot/core";
 export const watchSettingsSchema = z.object({
   /** Minutes before the lesson when the teachers are told that no lesson link was posted; a link after it is late (T−5). */
   linkAlertBeforeMin: z.number().int().min(0).max(180),
+  /** BS-11: how long before a lesson the teacher is reminded of it; for how many first lessons of a new student or class (0: none); `every`: of the other lessons too. */
+  beforeLesson: z.object({ min: z.number().int().min(5).max(120), first: z.number().int().min(0).max(10), every: z.boolean() }),
   /** Minutes after the lesson ends when the teachers are asked for the lesson report. */
   reportNudgeAfterMin: z.number().int().min(1).max(1440),
   /** Minutes after the lesson ends when a missing report becomes a fact for the management (pay). */
@@ -33,6 +35,7 @@ export type WatchSettings = z.infer<typeof watchSettingsSchema>;
 
 export const WATCH_DEFAULTS: WatchSettings = {
   linkAlertBeforeMin: 5,
+  beforeLesson: { min: 15, first: 0, every: false },
   reportNudgeAfterMin: 60,
   reportLateAfterMin: 180,
   recordingWaitMin: 5,

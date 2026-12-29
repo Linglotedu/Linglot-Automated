@@ -39,7 +39,7 @@ export function ledgerOf(ctx: Ctx): StepLedger {
 const linkKey = (sessionId: string): string => `link-nudge:${sessionId}`;
 
 /** This feature's own tasks: `teacher-watch:<what>:<class>:<session or week>`. */
-type OwnTask = "report" | "recording" | "heading" | "sheet" | "marking";
+type OwnTask = "report" | "recording" | "heading" | "sheet" | "marking" | "before-lesson" | "newcomer" | "who-stays";
 export const ownKey = (what: OwnTask, classId: string, about: string): string => `${FEATURE_ID}:${what}:${classId}:${about}`;
 export function ownTask(key: string): { what: string; about: string } | undefined {
   const [feature, what, , ...about] = key.split(":");

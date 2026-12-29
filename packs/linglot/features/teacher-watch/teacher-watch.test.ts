@@ -89,6 +89,97 @@ const RECORD_ASK = "Cô Lan ơi, em chưa thấy link record trong báo cáo bu�
 const SEEN = "Cô Lan ơi, cô đã nhận được tin nhắn chưa ạ? (nhờ gửi đáp án trang 12)";
 const AGAIN = "Cô Lan ơi, em nhắc lại việc này với ạ: gửi báo cáo buổi học ngày 22/12 lớp B1.9 lên nhóm chính. Cô làm sớm giúp em nhé.";
 
+describe("before a lesson (BS-11)", () => {
+  const students = (t: TestBot) => new StudentStore(t.bot.services.db, t.clock);
+  const join = (t: TestBot, ...names: string[]) => students(t).addMany(CLASS, names.map((name, i) => ({ name, row: 20 + i })));
+  /** A class of six, known since the morning of the first lesson. */
+  const running = async (o: Options = {}): Promise<TestBot> => {
+    const t = await start({ start: vnDate(2026, 12, 22, 10, 0), ...o });
+    t.bot.services.settings.setOverride(FEATURE, "beforeLesson.first", 3, "test", "test");
+    students(t).addMany(CLASS, ["Lê An", "Trần Bình", "Vũ Chi", "Đỗ Dương", "Hồ Giang", "Mai Khôi"].map((name, i) => ({ name, row: i + 1 })));
+    await until(t, 22, 10, 30);
+    return t;
+  };
+  const about = (t: TestBot, re: RegExp): string[] => toTeachers(t).filter((x) => re.test(x));
+  const WELCOME = "Cô Lan ơi, lớp B1.9 có bạn mới: Gia Hưng. Cô chào bạn và gửi tài liệu, file sách cho bạn giúp em nhé.";
+
+  it("a new student: the welcome, the first lesson, the two after it, then who stays, which a heart does not answer", async () => {
+    const t = await running();
+    join(t, "Gia Hưng");
+    await until(t, 22, 10, 32);
+    expect(toTeachers(t)).toEqual([WELCOME]);
+    await react(t, GV, lastId(t), "❤");
+    expect(tasks(t).openTasks()).toEqual([]);
+    await until(t, 22, 19, 44);
+    expect(toTeachers(t)).toEqual([WELCOME]);
+    await until(t, 22, 19, 46);
+    expect(toTeachers(t).at(-1)).toBe("Cô Lan ơi, 15 phút nữa lớp B1.9 học. Đây là buổi đầu của Gia Hưng: cuối buổi giữ bạn ở lại 5 phút để hướng dẫn cách nộp bài tập của trung tâm giúp em nhé.");
+    await t.restart();
+    await until(t, 25, 19, 46);
+    expect(toTeachers(t).at(-1)).toBe("Cô Lan ơi, 15 phút nữa lớp B1.9 học. Cô để ý giúp em Gia Hưng (buổi thứ 2): bạn học có tốt không, có hòa nhập được với lớp không nhé.");
+    await until(t, 29, 19, 46);
+    expect(toTeachers(t).at(-1)).toContain("Gia Hưng (buổi thứ 3)");
+    expect(about(t, /chốt sĩ số/u)).toEqual([]);
+    await until(t, 30, 12, 0);
+    expect(about(t, /chốt sĩ số/u)).toEqual(["Cô Lan ơi, Gia Hưng học lớp B1.9 được 3 buổi rồi ạ. Bạn có theo kịp và học chính thức luôn không? Cô trả lời giúp em để chốt sĩ số nhé."]);
+    const open = () => tasks(t).openTasks().filter((x) => x.key.includes("who-stays")).length;
+    await react(t, GV, (t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE idempotency_key LIKE '%who-stays%'").get() as { id: string }).id, "❤");
+    expect(open()).toBe(1);
+    await t.say(TEACHERS, GV, "Hưng theo được, học chính thức em nhé");
+    expect(open()).toBe(0);
+    expect(about(t, /bạn mới|buổi đầu/u)).toHaveLength(2);
+  }, 120_000);
+
+  it("joined a few minutes before the lesson: one message with both; a lesson the student is off for does not count; a new list of the class is nobody new", async () => {
+    const t = await running();
+    await until(t, 22, 19, 50);
+    const [hung] = join(t, "Gia Hưng");
+    await until(t, 22, 19, 53);
+    expect(about(t, /Gia Hưng/u)).toEqual(["Cô Lan ơi, 9 phút nữa lớp B1.9 học. Đây là buổi đầu của Gia Hưng: cô chào bạn, gửi tài liệu và file sách, cuối buổi giữ bạn ở lại 5 phút để hướng dẫn cách nộp bài tập của trung tâm giúp em nhé."]);
+    t.bot.services.db.prepare("INSERT INTO p_linglot_absences (session_id, student_id, class_id, present, excused, set_by, set_at) VALUES (?, ?, ?, 0, 1, 'test', '')").run(FRI, hung?.id, CLASS);
+    // In a group of her own since the day before: she was in the class, and only the list did not have her.
+    const d = t.bot.services.directory;
+    d.upsertGroup({ zaloId: "g-tu", name: "B1.9 Minh Tú", memberCount: 4 });
+    await until(t, 23, 9, 0);
+    const [tu] = join(t, "Minh Tú");
+    d.classifyGroup("g-tu", { kind: "private", classId: CLASS, subjectId: tu?.id ?? "", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    await until(t, 24, 10, 0);
+    join(t, "Bảo Lâm", "Cao Minh", "Đinh Ngọc", "Phan Oanh", "Tạ Phúc", "Lý Quân", "Ngô Sơn", "Hà My");
+    await until(t, 25, 20, 30);
+    expect(about(t, /Gia Hưng/u)).toHaveLength(1);
+    await until(t, 29, 19, 46);
+    expect(about(t, /Gia Hưng/u).at(-1)).toContain("Gia Hưng (buổi thứ 2)");
+    expect(about(t, /Bảo Lâm|Minh Tú/u)).toEqual([]);
+  }, 120_000);
+
+  it("a class that is really new is watched as a whole and its headcount asked for; a second course of a class is not new", async () => {
+    const plan = (t: TestBot, heading: string): void => {
+      new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).upsert(CLASS, "2026-W52", { startDate: "2026-12-21", planText: heading }, "test");
+      calendar(t).applyPlan(CLASS, { monday: "2026-12-21", days: [{ date: "2026-12-22", lessons: [{ start: "20:00", n: 2 }] }, { date: "2026-12-25", lessons: [{ start: "20:00", n: 3 }] }] });
+    };
+    const t = await running();
+    plan(t, "KẾ HOẠCH TUẦN 1 LỚP B1.9 (21/12 - 27/12)");
+    await until(t, 22, 19, 46);
+    expect(toTeachers(t)).toEqual(["Cô Lan ơi, 15 phút nữa lớp B1.9 học. Đây là buổi 2 của lớp mới: cô theo dõi cả lớp giúp em, bạn nào còn non thì mình chuyển lớp thấp hơn hoặc cho rút khỏi khóa sớm nhé."]);
+    await until(t, 26, 12, 0);
+    expect(about(t, /để chốt sĩ số/u)).toEqual(["Cô Lan ơi, lớp mới B1.9 học được 3 buổi rồi ạ. Bạn nào học chính thức, bạn nào nên chuyển lớp thấp hơn hoặc rút khỏi khóa? Cô trả lời giúp em để chốt sĩ số nhé."]);
+    await t.close();
+    const t2 = await running();
+    plan(t2, "ĐỢT 2: KẾ HOẠCH TUẦN 1 LỚP B1.9 (21/12 - 27/12)");
+    await until(t2, 26, 12, 0);
+    expect(about(t2, /lớp mới|phút nữa|sĩ số/u)).toEqual([]);
+  }, 120_000);
+
+  it("(every) also a lesson with nothing new in it", async () => {
+    const t = await running();
+    t.bot.services.settings.setOverride(FEATURE, "beforeLesson.every", true, "test", "test");
+    t.bot.services.settings.setOverride(FEATURE, "beforeLesson.first", 0, "test", "test");
+    join(t, "Gia Hưng");
+    await until(t, 22, 19, 46);
+    expect(toTeachers(t)).toEqual(["Cô Lan ơi, 15 phút nữa lớp B1.9 học. Cô chuẩn bị vào lớp giúp em nhé."]);
+  }, 60_000);
+});
+
 describe("the lesson link", () => {
   it("none at 5 minutes before: the main teacher is tagged in the teacher group once, across a restart", async () => {
     const t = await start();

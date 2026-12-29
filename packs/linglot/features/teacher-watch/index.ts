@@ -36,6 +36,9 @@ export const teacherWatch = defineFeature({
     defaults: WATCH_DEFAULTS,
     fields: {
       linkAlertBeforeMin: { labelVi: "Số phút trước giờ học nhắc giáo viên khi chưa có link phòng học", labelEn: "Minutes before the lesson when the teachers are reminded if there is no lesson link", edit: "page" },
+      "beforeLesson.min": { labelVi: "Số phút trước giờ học nhắc giáo viên trong nhóm giáo viên", labelEn: "Minutes before the lesson when the teacher is reminded in the teachers' group", edit: "page" },
+      "beforeLesson.every": { labelVi: "Nhắc giáo viên trước mọi buổi dạy (tắt: chỉ buổi có học viên mới, lớp mới)", labelEn: "Remind the teacher before every lesson (off: only of a new student or class)", edit: "page" },
+      "beforeLesson.first": { labelVi: "Số buổi đầu nhắc giáo viên theo dõi học viên mới, lớp mới (0 = không nhắc)", labelEn: "First lessons in which a new student or class is watched (0 = none)", edit: "page" },
       reportNudgeAfterMin: { labelVi: "Số phút sau buổi học nhắc giáo viên gửi báo cáo", labelEn: "Minutes after the lesson when the teachers are reminded of the report", edit: "page" },
       reportLateAfterMin: { labelVi: "Số phút sau buổi học thì báo cáo tính là muộn (ghi lại cho ban quản lý)", labelEn: "Minutes after the lesson when the report counts as late (noted for the management)", edit: "page" },
       recordingWaitMin: { labelVi: "Số phút chờ link record sau khi báo cáo lên nhóm", labelEn: "Minutes to wait for the recording link after the report", edit: "page" },

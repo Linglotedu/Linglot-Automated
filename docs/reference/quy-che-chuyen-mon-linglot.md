@@ -314,3 +314,9 @@ Sau mỗi hạn, Vinh gửi ban quản lý một bảng, mỗi lớp một dòng
 **BS-10. Bài không nộp viết chữ đỏ** (thêm ngày 28/12/2026, theo yêu cầu của cô Hà)
 
 Trong bảng thống kê bài tập, chỗ nào, mục nào học viên không nộp thì viết bằng chữ màu đỏ.
+
+**BS-11. Nhắc giáo viên trước giờ dạy; học viên mới, lớp mới** (thêm ngày 29/12/2026, theo yêu cầu của cô Hà)
+
+1. Trước buổi dạy 15 phút, Vinh nhắc giáo viên bằng tin nhắn trong nhóm giáo viên của lớp. Giờ học lấy theo kế hoạch tuần.
+2. Học viên mới vào lớp: Vinh nhắc giáo viên chào học viên, gửi tài liệu, file sách cho học viên; buổi đầu cho học viên ở lại 5 phút để hướng dẫn cách nộp bài tập của trung tâm; 2 buổi tiếp theo theo dõi học viên học tốt không, có hòa nhập được với lớp không, để có kết luận sĩ số chính thức.
+3. Lớp mới khai giảng: giáo viên theo dõi toàn bộ lớp trong 3 buổi đầu; học viên nào còn non thì mạnh dạn cho rút khỏi khóa học, chuyển lớp thấp hơn.

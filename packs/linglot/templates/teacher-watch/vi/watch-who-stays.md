@@ -1,0 +1,1 @@
+{{teacher}} ơi, {{#if names}}{{names}} học lớp {{classId}} được {{lessons}} buổi rồi ạ. Bạn có theo kịp và học chính thức luôn không?{{/if}}{{#if whole}}lớp mới {{classId}} học được {{lessons}} buổi rồi ạ. Bạn nào học chính thức, bạn nào nên chuyển lớp thấp hơn hoặc rút khỏi khóa?{{/if}} {{Addr}} trả lời giúp {{me}} để chốt sĩ số nhé.

@@ -1,0 +1,1 @@
+{{teacher}} ơi, lớp {{classId}} có bạn mới: {{names}}. {{Addr}} chào bạn và gửi tài liệu, file sách cho bạn giúp {{me}} nhé.

@@ -49,6 +49,7 @@ staff:
 
 teacher-watch:
   linkAlertBeforeMin: 5
+  beforeLesson: { min: 15, first: 0, every: false }
   reportNudgeAfterMin: 60
   reportLateAfterMin: 180
   recordingWaitMin: 5
@@ -62,6 +63,7 @@ teacher-watch:
   quietUntil: "07:00"
   _source:
     linkAlertBeforeMin: "BS-1 (§6, §12): trước giờ học 5 phút; Điều 22"
+    beforeLesson: "BS-11: trước giờ học 15 phút, 3 buổi đầu; tắt đến khi trung tâm cho bắt đầu"
     reportNudgeAfterMin: "BS-1 (§6, §12): 1 giờ sau khi học xong"
     reportLateAfterMin: "Quy trình giáo viên 3; Điều 22: quá 3 giờ là muộn (chỉ ghi sự việc)"
     recordingWaitMin: "BS-1 (§12): đọc các tin liền kề trước khi báo thiếu record"

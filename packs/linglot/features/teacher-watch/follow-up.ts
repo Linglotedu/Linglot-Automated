@@ -6,8 +6,8 @@ import { FEATURE_ID, MIN, modeOf, ownTask, tell, type Ctx } from "./engine.js";
 import type { WatchSettings } from "./settings.js";
 import { sheetComplete } from "./sheet-check.js";
 
-/** Asks whose only answer is "seen": nobody can check the marks on the web page, or who is right about a lesson's number. */
-const SEEN_IS_ENOUGH = new Set<string>(["heading", "marking"]);
+/** Asks whose only answer is "seen": nobody can check the marks on the web page, who is right about a lesson's number, or a welcome said in a chat of their own. */
+const SEEN_IS_ENOUGH = new Set<string>(["heading", "marking", "newcomer"]);
 const seenIsEnough = (t: TeacherTask): boolean => SEEN_IS_ENOUGH.has(ownTask(t.key)?.what ?? "");
 
 type LadderStep = TeacherTaskStep | "again";
@@ -200,4 +200,8 @@ export function onTeacherEvent(ctx: Ctx, e: IncomingEvent): void {
   const target = e.kind === "reaction" ? e.reaction?.targetMsgId : e.quote?.msgId;
   const seen = [...(target !== undefined ? tasks.ack(target, e.senderId) : []), ...classIds.flatMap((id) => tasks.ackAll(id, e.senderId, e.senderId === people.askedOf(id) ? people.gvOf(id) : undefined))];
   for (const t of seen) if (seenIsEnough(t)) tasks.done(t.key);
+  // Who stays is said in words: a heart is no answer to it.
+  if (e.kind !== "message") return;
+  const theirs = (t: TeacherTask): boolean => [t.personId, people.gvOf(t.classId), people.askedOf(t.classId)].includes(e.senderId);
+  for (const t of tasks.openTasks()) if (ownTask(t.key)?.what === "who-stays" && classIds.includes(t.classId) && theirs(t)) tasks.done(t.key);
 }

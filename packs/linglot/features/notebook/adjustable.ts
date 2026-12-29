@@ -43,7 +43,7 @@ function time(label: Bi, who: Adjustable["who"], from: string, to: string, chang
 /** A number of minutes (or days): "25", or "+10" / "-10" against the value in force. */
 function amount(label: Bi, who: Adjustable["who"], scope: string, path: string, range: (now: Record<string, unknown>) => [number, number], unit: Bi): Adjustable {
   return {
-    label, who, takes: `a number of ${unit.en}, or +n, -n against the present value`,
+    label, who, takes: `a number of ${unit.en}; +n or -n only for more or less than now (“sớm hơn 5 phút”)`,
     build(value, now) {
       const settings = now(scope);
       const present = path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], settings) as number;
@@ -98,8 +98,9 @@ export const ADJUSTABLE: Record<string, Adjustable> = {
       return b.ok && b.changes[0]?.value === false ? { ...b, said: { vi: "tắt, {{me}} chỉ nhắc bài và thả like, họ hỏi gì thì thầy cô trả lời", en: "off: I only send and like, and the teachers answer" } } : b;
     },
   },
-  "lesson-reminder-minutes": amount({ vi: "Nhắc lịch học trước giờ học", en: "The lesson reminder before a lesson" }, "class", "reminders", "soonBeforeMin", () => [10, 180], MINUTES),
+  "lesson-reminder-minutes": amount({ vi: "Nhắc học viên trong nhóm chính trước giờ học", en: "The students' reminder in the main group before a lesson" }, "class", "reminders", "soonBeforeMin", () => [10, 180], MINUTES),
   "late-student-minutes": amount({ vi: "Nhắn bạn vắng, muộn mà im lặng thì báo giáo viên sau", en: "Telling the teachers when an absent or late student stays silent, after" }, "class", "late-students", "silenceMin", () => [3, 60], MINUTES),
+  "teacher-reminder-minutes": amount({ vi: "Nhắc giáo viên trong nhóm giáo viên trước giờ học", en: "Reminding the teacher in the teachers' group before a lesson" }, "management", "teacher-watch", "beforeLesson.min", () => [5, 120], MINUTES),
   // A link after this moment counts as late, so it is not the teachers' own to move.
   "link-reminder-minutes": amount({ vi: "Nhắc giáo viên gửi link trước giờ học", en: "Asking the teacher for the lesson link before a lesson" }, "management", "teacher-watch", "linkAlertBeforeMin", () => [3, 60], MINUTES),
   "late-homework-counts": toggle({ vi: "Bài nộp sau 20:00 Chủ nhật vẫn tính là đã nộp", en: "Homework sent after Sunday 20:00 counts as handed in" }, "management", "weekly-stats", "lateCounts"),

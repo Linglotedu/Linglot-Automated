@@ -107,6 +107,11 @@ export class StepLedger {
     return rows.map((r) => ({ key: r.key, dueAt: new Date(r.due_at) }));
   }
 
+  /** How a step stands; undefined while nobody has taken it up. */
+  state(key: string): StepState | undefined {
+    return this.row(key)?.state;
+  }
+
   private row(key: string): Row | undefined {
     return this.db.prepare(`SELECT state FROM ${this.table} WHERE "key" = ?`).get(key) as Row | undefined;
   }

@@ -2,10 +2,13 @@
 
 Vinh nhắc giáo viên những việc quanh buổi học và theo tiếp những việc đã nhờ. Tin vào nhóm giáo viên của lớp (chưa có thì nhắn riêng giáo viên chính).
 
-Quy định: BS-1 §6, §11–§14; BS-8; Điều 19 b, 22; Quy trình giáo viên 1, 3, 7.
+Quy định: BS-1 §6, §11–§14; BS-8; BS-11; Điều 19 b, 22; Quy trình giáo viên 1, 3, 7.
 
 ## Khi nào chạy
 
+- Có học viên mới vào lớp đang học: nhắc giáo viên chào bạn, gửi tài liệu và file sách; thả tim hay trả lời là xong.
+- 15 phút trước giờ học: buổi đầu của học viên mới thì nhắc cho bạn ở lại 5 phút để hướng dẫn nộp bài; buổi thứ 2, thứ 3 thì nhắc để ý bạn học và hòa nhập ra sao; lớp mới khai giảng thì nhắc theo dõi cả lớp trong 3 buổi đầu. Bật `beforeLesson.every` thì buổi nào cũng nhắc.
+- 9:00 sáng sau buổi thứ 3: hỏi giáo viên bạn nào học chính thức, để chốt sĩ số; giáo viên trả lời là xong, thả tim thì chưa.
 - 5 phút trước giờ học, chưa có link Zoom/Meet ở nhóm chính (lớp 1-1: nhóm 1-1): tag giáo viên, mỗi buổi một tin. Link gửi sau đó chỉ được ghi lại.
 - Sau buổi học 1 giờ chưa có báo cáo: nhắc.
 - Báo cáo lên rồi 5 phút chưa có link record: nhắc. Đầu báo cáo sai ngày hoặc số buổi: hỏi ngay.
@@ -18,6 +21,7 @@ Quy định: BS-1 §6, §11–§14; BS-8; Điều 19 b, 22; Quy trình giáo vi�
 - Người được hỏi và gắn thẻ là giáo viên chính. Lớp có người khác lo việc thì đặt `asked` cho lớp đó: mọi tính năng nhắc người ấy thay, cả việc đã nhờ từ trước. Người ấy rời nhóm giáo viên thì lại là giáo viên chính; sổ vi phạm vẫn ghi cho giáo viên chính.
 - Không nhắc lại từ 22:30 đến 07:00. Tin đầu đi đúng giờ; nếu trễ hơn 30 phút vào ban đêm (bot vừa tắt) thì chờ sáng.
 - Nhắc chấm bài và hỏi đầu báo cáo: thả tim hay trả lời là xong.
+- Học viên mới là bạn thêm vào sau danh sách đầu của lớp; bạn đã có nhóm riêng từ hôm trước thì không phải. Buổi bạn vắng không tính. Từ nửa lớp trở lên vào cùng một ngày là danh sách mới của lớp, không phải học viên mới. Lớp mới khai giảng: kế hoạch ghi buổi 1 đến 3 và không ghi “đợt 2”; lớp 1-1 không tính.
 - Báo cáo nhận ra theo tiêu đề hoặc ít nhất 4 trong 5 mục (2–3 mục thì AI xem lại); đọc được cả báo cáo dạng bảng hoặc ảnh. AI đang ngừng thì ảnh chờ tới 20 giờ, có AI lại là đọc, tính từ lúc gửi; trong lúc chờ không nhắc thiếu báo cáo.
 - Link muộn và báo cáo muộn hơn 3 giờ được ghi vào [sổ vi phạm](lapses-ledger.md) như một sự việc, không tính tiền.
 - Lớp chưa có đúng một nhóm chính đã xác nhận thì không nhắc link và báo cáo.
@@ -28,6 +32,7 @@ Quy định: BS-1 §6, §11–§14; BS-8; Điều 19 b, 22; Quy trình giáo vi�
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
 | `linkAlertBeforeMin` | 5 | Nhắc link trước giờ học |
+| `beforeLesson.min` / `.first` / `.every` | 15 / 0 / tắt | Nhắc trước giờ học mấy phút / số buổi đầu theo dõi học viên mới, lớp mới (quy định là 3; 0 = chưa bật) / nhắc cả buổi không có gì mới |
 | `reportNudgeAfterMin` / `reportLateAfterMin` | 60 / 180 | Nhắc báo cáo / tính là muộn |
 | `recordingWaitMin` | 5 | Chờ link record |
 | `markingAt` | thứ 7 21:30 | Nhắc chấm bài |

@@ -1,5 +1,6 @@
 import type { JobDef } from "@linglot/core";
 import { cronAt } from "../../src/domain/text.js";
+import { beforeLessonTick } from "./before-lesson.js";
 import { linkTick, type Ctx } from "./engine.js";
 import { followUp } from "./follow-up.js";
 import { markingTick } from "./marking.js";
@@ -16,6 +17,7 @@ export const teacherWatchJobs: JobDef[] = [
     catchUpMinutes: 2,
     async run(c) {
       const ctx = c as Ctx;
+      beforeLessonTick(ctx);
       linkTick(ctx);
       await readWaiting(ctx);
       reportTick(ctx);

@@ -17,7 +17,7 @@ about him: false. `kind` is then still what is right instead.
 `kind`, the first of these that is right:
 - `forget`: something in KEPT is to be dropped, and nothing new is said in its place. Its number goes in `ids`.
 - `setting`: how Vinh works, when an entry of SETTINGS does it, or a part of it, also for one day ("hôm nay nhắc bài lúc 20h thôi"), and also when a wish (P…)
-  in KEPT says the same. `setting`: its id. `value`: what it becomes. `left`: what was said that this setting does not do, in the words said: what another
+  in KEPT says the same. It has to be the same thing told to the same people: to remind the teachers is not the entry that reminds the students. `setting`: its id. `value`: what it becomes. `left`: what was said that this setting does not do, in the words said: what another
   entry does ("và cuối tuần thì thôi"), a condition, an exception, somebody who has to agree first; not which class, which student or until when.
 - `address`: what a colleague, or the one who speaks, is called: "gọi chị là chị Hoa", "Nam là thầy chứ không phải cô". `value`: "chị Hoa", "thầy".
   `who`: the colleague it is about; "" when it is the one who speaks.
@@ -33,14 +33,15 @@ about him: false. `kind` is then still what is right instead.
   `vinh.pause`: he is to stop all of it for now ("tạm nghỉ lớp B1.9 đã"). One part of it alone ("hôm nay đừng nhắc bài", "chỉ nhắc bài thôi") is neither. "" for
   other work to do.
 - `mistake`: only what Vinh did wrong or misunderstood, with nothing in it to keep or to do.
-- `change`: how Vinh should work, write or answer from now on, when no setting does it.
+- `change`: how Vinh should work, write or answer from now on, when no setting does it; also what he is to do by himself at certain times or whenever
+  something happens ("lớp nào sắp thi thì em báo cô trước một tuần"). Never a `fact`: he does it only once it is built.
 - `fact`: anything else that is so at the school, for a level (B2: all its classes) or for a class: rules, fees, news, who does what, the days off of a level.
 - `nothing`: thanks, small talk, a question.
 
 `scope`: the class (B1.9, IE8) or the level (A2, B1, B2, C1, IELTS) it is about; "" for the whole school or for several.
 `until`: the last day it holds, dd/mm/yyyy, when it ends by itself: today for "hôm nay", the Sunday of the week named, the last day of a holiday, the day of an
 event, the last day to pay. "" when it goes on; a day on which something starts is no end.
-`internal`: true when only colleagues may hear it: money, staff and their meetings, complaints, a student by name, or it was said so. Otherwise false: a
+`internal`: true when only colleagues may hear it: money, staff and their meetings, what the teachers or Vinh are to do, complaints, a student by name, or it was said so. Otherwise false: a
 holiday, a date, a rule for the classes, a book, how many sessions the old or the new course has are what parents ask about.
 `ids`: the numbers in KEPT that TOLD makes untrue or says again: the same matter with another day, hour or rule. Never what can stay true beside it.
 

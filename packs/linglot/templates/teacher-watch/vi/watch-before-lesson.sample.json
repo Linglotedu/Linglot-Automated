@@ -1,0 +1,21 @@
+{
+  "teacher": "Cô Lan",
+  "addr": {
+    "vi": "cô",
+    "en": "you"
+  },
+  "Addr": {
+    "vi": "Cô",
+    "en": "you"
+  },
+  "classId": "B1.9",
+  "soon": true,
+  "begun": false,
+  "minutes": 15,
+  "first": "Gia Hưng",
+  "greet": false,
+  "watched": "Bảo Lâm (buổi thứ 2)",
+  "opened": false,
+  "n": 4,
+  "nothing": false
+}
