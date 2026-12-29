@@ -24,7 +24,7 @@ export function notDone(reply: Bi, o: { why: string; need?: string; keep?: boole
   return { ...biMessage(reply), data: { ok: false, why: o.why, ...(o.need !== undefined ? { need: o.need } : {}), ...o.facts, ...(o.keep === false ? { keep: false } : {}) } };
 }
 
-/** Several changes of one sentence as one answer: what each said, the facts of all, not done when any was not. */
+/** Several changes of one sentence as one answer: what each said, the facts, pictures and files of all, not done when any was not. */
 export function together(all: ActionResult[]): ActionResult {
   if (all.length === 1) return all[0] as ActionResult;
   const UNDO = /\n(?:Cần đổi lại thì|Tell me to change it back).*$/u;
@@ -34,7 +34,8 @@ export function together(all: ActionResult[]): ActionResult {
     const said = all.map((r) => r[l] ?? "").filter((x) => x !== "");
     return `${said.map((x) => x.replace(UNDO, "")).join("\n")}${said.map((x) => UNDO.exec(x)?.[0]).find((x) => x !== undefined) ?? ""}`;
   };
-  return { messageVi: text("messageVi"), messageEn: text("messageEn"), ...(data.length > 0 ? { data: { ...(Object.assign({}, ...data) as Record<string, unknown>), ...(data.some((d) => d.ok === false) ? { ok: false } : {}) } } : {}) };
+  const [images, files] = [all.flatMap((r) => r.images ?? []), all.flatMap((r) => r.files ?? [])];
+  return { messageVi: text("messageVi"), messageEn: text("messageEn"), ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}), ...(data.length > 0 ? { data: { ...(Object.assign({}, ...data) as Record<string, unknown>), ...(data.some((d) => d.ok === false) ? { ok: false } : {}) } } : {}) };
 }
 
 /** What a command run by a tool said, facts included. */

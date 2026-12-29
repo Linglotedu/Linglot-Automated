@@ -7,7 +7,6 @@ import type { Command, Flags } from "./common.js";
 import { doctor } from "./doctor.js";
 import type { CliEnv } from "./env.js";
 import { features } from "./features.js";
-import { gradingEval } from "./grading-eval.js";
 import { loadBook } from "./load-book.js";
 import { migrateCommand } from "./migrate.js";
 import { notes } from "./notes.js";
@@ -18,7 +17,7 @@ import { start } from "./start.js";
 import { talk } from "./talk.js";
 
 const COMMANDS: Record<string, Command> = {
-  start, admin: adminCommand, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate, settings, notes, "grading-eval": gradingEval, "load-book": loadBook, talk,
+  start, admin: adminCommand, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate, settings, notes, "load-book": loadBook, talk,
 };
 
 export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
@@ -32,7 +31,6 @@ export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
   features                                                        danh sách tính năng và chế độ
   simulate                                                        mô phỏng một ngày của cả bot trên kênh giả
   simulate --pilot                                                mô phỏng tuần thử của một lớp trên kênh giả
-  grading-eval --folder <thư mục>                                 chạy bộ chấm thử, ghi kết quả từng trình độ (tốn phí AI)
   load-book <thư mục>                                             nạp một quyển sách đã chuẩn bị sẵn (book.json và ảnh các trang), không dùng AI
   talk --file <kịch bản.json> [--live | --print-prompt]           nói chuyện thử với Vinh theo kịch bản, không gửi gì (--live: AI thật, tối đa 20 lượt; --print-prompt: ghi nguyên văn lời nhắc ra tệp, không gọi AI)
   settings set <phạm vi.đường dẫn> <giá trị> [--class <lớp>]      đặt giá trị riêng cho một cài đặt, qua bot đang chạy (cho Tri)

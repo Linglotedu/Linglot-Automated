@@ -9,8 +9,8 @@ import { AnswerKeyStore, ClassBooks } from "../../src/domain/keys.js";
 import { formatScore, type KeyItem } from "../../src/domain/scoring.js";
 import { ClassStore, createLinglotPack, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import { blankExercises, commentShown, drawGrading, sweepPages, waitingOf, type Ctx } from "./engine.js";
-import { truthSchema } from "./eval.js";
 import { gradingMigrations } from "./migrations.js";
+import { truthSchema } from "./test-pages.js";
 
 /**
  * Reading and scoring: photos of a workbook page become a draft grading scored in code, once per submission; a re-sent photo is
@@ -650,6 +650,34 @@ describe("grading: the comment and the marks", () => {
     t.bot.services.settings.setOverride("grading", "testPages", 0, "test", "test");
     await sweepPages(ctxOf(t));
     expect(readdirSync(place)).toEqual([]);
+  }, 60_000);
+
+  it("keeps it already two days after the piece went back, once, and with what was put right later when the page goes", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 40);
+    const g = gradings(t).forSubmission(id);
+    const path = g?.pages[0]?.path;
+    const wrong = g?.pages[0]?.items.find((i) => i.verdict === "wrong");
+    if (!g || path === undefined || !wrong) throw new Error("no grading");
+    gradings(t).markReturned(g.id, t.clock.now());
+    const place = join(dirname(dirname(path)), "kept", "test-pages");
+    await t.clock.leap(47 * 3_600_000);
+    await sweepPages(ctxOf(t));
+    expect(existsSync(place)).toBe(false);
+    const kept = async (days: number): Promise<unknown> => {
+      await t.clock.leap(days * 86_400_000);
+      await sweepPages(ctxOf(t));
+      const names = readdirSync(place);
+      const { items } = JSON.parse(readFileSync(join(place, names[0] ?? "", "truth.json"), "utf8")) as { items: { exercise: string; item: string; verdict: string }[] };
+      return [names.length, existsSync(path), items.find((i) => i.exercise === wrong.exercise && i.item === wrong.item)?.verdict];
+    };
+    expect(await kept(1)).toEqual([1, true, "wrong"]);
+    gradings(t).correct(g.id, { kind: "item", page: 24, exercise: wrong.exercise, item: wrong.item, verdict: "right" }, GV);
+    expect(await kept(1)).toEqual([1, true, "wrong"]);
+    expect(await kept(31)).toEqual([1, false, "right"]);
   }, 60_000);
 
   it("fails rather than send a partial set when a stored page cannot be drawn", async () => {

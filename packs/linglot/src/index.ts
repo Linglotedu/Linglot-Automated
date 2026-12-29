@@ -95,8 +95,7 @@ export { GoogleKey, type GoogleStatus } from "./sheets/google-status.js";
 export { GoogleAuth, SHEETS_READONLY_SCOPE, SHEETS_SCOPE } from "./sheets/google-auth.js";
 export { scoreFromSheetCell } from "./sheets/score-cell.js";
 export { STEPS_TABLE_SQL, StepLedger, type ClaimResult, type StepOutcome } from "./domain/steps.js";
-export { EvalResults, agreementOf, type AgreementGrading, type EvalResult, type LevelAgreement } from "./domain/accuracy.js";
-export { evalLine, runGradingEval, truthSchema, type EvalDeps, type EvalPage, type Truth } from "../features/grading/eval.js";
+export { agreementOf, type AgreementGrading, type LevelAgreement } from "./domain/accuracy.js";
 export { GRADING_DEFAULTS, gradingSettingsSchema, type GradingSettings } from "../features/grading/settings.js";
 
 /** `config/defaults.yaml` beside the sources (development). In a release bundle the pack names no file and the host reads the copy that scripts/build-release.mjs puts in `assets/config/linglot.yaml`. */

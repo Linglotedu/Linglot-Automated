@@ -33,6 +33,19 @@ describe("a Workbook nobody marked", () => {
     expect(await ask(w, "An")).toContain("chưa có bài nào");
   }, 60_000);
 
+  it("is marked for everybody named in one sentence, and he says of whom he has nothing", async () => {
+    w = await markingBot({ mode: "off" });
+    w.t.ai.reply(isRead, read24());
+    await sendPhoto(w.t, MINH.group, MINH.zaloId, 1);
+    await sendPhoto(w.t, AN.group, AN.zaloId, 2);
+    await until(w, 22, 10, 10);
+    begin(w);
+    const said = await ask(w, "Đức Minh, An và Bảo Hoa");
+    expect(said?.split("\n")).toEqual([expect.stringContaining("chấm bài của Đỗ Đức Minh"), expect.stringContaining("chấm bài của Lê An"), expect.stringContaining("“Bảo Hoa”")]);
+    await until(w, 22, 10, 14);
+    expect([marked(w, w.minh), marked(w, w.an)]).toEqual([[["sent", 10]], [["sent", 10]]]);
+  }, 60_000);
+
   it("gets its mark as homework also when it is taken from the student's own group", async () => {
     w = await markingBot({ mode: "off" });
     w.t.ai.reply(isRead, read24());

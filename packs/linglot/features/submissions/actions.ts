@@ -12,7 +12,7 @@ import { mondayOfIsoWeek, workName, type Assignment } from "../../src/domain/wee
 import { readDate } from "../../src/domain/when.js";
 import { headingsOf } from "../../src/sheets/stats-tab.js";
 import { ddmmOf, redIn, shownAt, spanOf } from "../../src/stats.js";
-import { findStudent } from "../../src/student-person.js";
+import { findStudent, namesIn } from "../../src/student-person.js";
 import { weekMeant, weekNamed } from "../../src/week-meant.js";
 import { ddmmAt, FEATURE_ID, hhmm, kindsIn, linksOf, objects, weekBefore, type Ctx } from "./engine.js";
 
@@ -94,9 +94,6 @@ function bookMeant(ctx: Ctx, classId: string, isoWeek: string, kind: AssignmentK
   const kept = set.length > 0 ? set : FIX_KINDS.filter((k) => heads.has(k as "workbook_fix" | "writing_fix"));
   return kept.length === 1 ? kept[0] : kind;
 }
-
-/** "An, Bình và Lê Na": one name, or several with the same work. */
-const namesIn = (said: string): string[] => said.split(/[,;\n]|\s(?:và|and)\s/u).map((x) => x.trim()).filter((x) => x !== "");
 
 function markRun(actx: ActionCtx, a: MarkArgs): ActionResult {
   const ctx = needCtx(actx);

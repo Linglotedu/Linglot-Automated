@@ -25,7 +25,7 @@ import { lookAgain, type Looker, type SeenAgain } from "./look-again.js";
 import { tellLatePhoto, tellUnread } from "./flow.js";
 import { askedOf, judged, judgeNew, type Asked } from "./judge.js";
 import { printedQuestions, readQuestions } from "./printed-questions.js";
-import { dropOldest, keepForTests } from "./test-pages.js";
+import { dropOldest, keepForTests, keepReturned } from "./test-pages.js";
 import { forgetKept } from "./kept.js";
 import { askPhoto, askUnclear, moveQuestion, saidOf, type Said } from "./questions.js";
 import type { GradingSettings } from "./settings.js";
@@ -1196,6 +1196,7 @@ export async function sweepPages(ctx: Ctx): Promise<number> {
     path: string;
   }[];
   for (const r of old) await keepForTests(ctx, r.submission_id, r.path);
+  await keepReturned(ctx);
   await dropOldest(ctx);
   let removed = 0;
   const pages = (ctx.db.prepare("SELECT DISTINCT path FROM f_grading_pages WHERE path IS NOT NULL").all() as { path: string }[]).map((r) => dirname(r.path));

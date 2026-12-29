@@ -25,6 +25,8 @@ type AiGatewayDeps = {
   mediaRoot: string;
   /** Waits; a test does not. */
   pause?: (ms: number) => Promise<void>;
+  /** `SECOND_AFTER_MS`; a test takes less. */
+  secondAfterMs?: number;
 };
 
 type ProviderStatus = {
@@ -91,6 +93,9 @@ const SILENT_MS = 60_000;
 
 /** A model that is only busy (429) is asked again after this long when nobody else does its work: a moment later it mostly answers. */
 const BUSY_PAUSE_MS = 8_000;
+
+/** People wait for what the writer says. Its usual model takes three seconds, 99 of 100 answers are there within seven, and a broken line shows only after fifteen. */
+const SECOND_AFTER_MS = 8_000;
 
 /** What each kind of work is to a person who reads an alert. */
 const WORK: Record<Tier, { vi: string; en: string }> = { fast: { vi: "kiểm tra nhanh", en: "quick checks" }, writer: { vi: "nói chuyện", en: "talk" }, look: { vi: "xem ảnh", en: "looking at pictures" }, vision: { vi: "chấm bài", en: "marking" } };
@@ -388,15 +393,24 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     let usualBad = false;
     const inChars = system.length + turns.reduce((n, t) => n + t.text.length, 0) + (agent ? JSON.stringify([agent.tools, agent.steps.map((x) => ({ ...x, raw: undefined }))]).length : 0);
     const imageCount = turns.reduce((n, t) => n + (t.images?.length ?? 0), 0);
-    for (let p = left.shift(); p !== undefined; p = left.shift()) {
-      const key = await secret(p.keyName);
-      if (p.keyName !== "" && key === undefined) continue;
-      usual ??= p;
-      if (p !== again && !breaker.tryAcquire(p.name)) {
-        errors.push(`${p.name}: skipped, circuit breaker open`);
-        continue;
+    type Done = Completion & { api: string };
+    /** The next model that has its key and is not resting. */
+    const nextOne = async (): Promise<{ p: ProviderConfig; key: string | undefined } | undefined> => {
+      for (let p = left.shift(); p !== undefined; p = left.shift()) {
+        const key = await secret(p.keyName);
+        if (p.keyName !== "" && key === undefined) continue;
+        usual ??= p;
+        if (p !== again && !breaker.tryAcquire(p.name)) {
+          errors.push(`${p.name}: skipped, circuit breaker open`);
+          continue;
+        }
+        tried++;
+        return { p, key };
       }
-      tried++;
+      return undefined;
+    };
+    /** Asks one model. Undefined when it gave no answer, which is noted. */
+    const ask = async ({ p, key }: { p: ProviderConfig; key: string | undefined }): Promise<Done | undefined> => {
       const row = { at: deps.clock.now(), feature: o.feature, tier: o.tier, provider: p.name, model: p.model, promptId: prompt.id, promptVersion: prompt.version };
       const took = (): number => deps.clock.now().getTime() - row.at.getTime();
       const correlationId = currentCorrelationId();
@@ -421,15 +435,14 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
           breaker.recordFailure(p.name);
           ledger.record({ ...row, ...counted, ok: false, error: msg, ...(correlationId ? { correlationId } : {}) });
           note(msg, r.garbled?.said ?? r.said("reply"));
-          continue;
+          return undefined;
         }
         breaker.recordSuccess(p.name);
         ledger.record({ ...row, ...counted, ok: true, ...(correlationId ? { correlationId } : {}) });
         await warnSafely(s, o.feature);
         await warnRefused(refused, o.tier, p);
-        await noteSilence(usual, errors, o.tier, p);
-        await noteOdd(usual, o.tier, usualBad || (p === usual && counted.ms >= SLOW_MS), p);
-        if (r.cut === true) json?.onCut();
+        if (p === usual || errors.length > 0) await noteSilence(usual ?? p, errors, o.tier, p);
+        await noteOdd(usual ?? p, o.tier, usualBad || (p === usual && counted.ms >= SLOW_MS), p);
         return { ...r, text, api: apiOf(p) };
       } catch (e) {
         const msg = describe(e);
@@ -448,6 +461,25 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
           left.unshift(p);
         }
       }
+      return undefined;
+    };
+    /**
+     * The writer's answer, or the next model's: when it has been silent for so long, that one is asked as well, and the first answer counts.
+     * The other call comes to its end by itself, and what it cost is counted like any other.
+     */
+    const orTheNext = async (first: Promise<Done | undefined>): Promise<Done | undefined> => {
+      let timer: NodeJS.Timeout | undefined;
+      const silentYet = await Promise.race([first.then(() => false), new Promise<true>((over) => (timer = setTimeout(() => over(true), deps.secondAfterMs ?? SECOND_AFTER_MS)))]);
+      clearTimeout(timer);
+      const next = silentYet ? await nextOne() : undefined;
+      if (next === undefined) return first;
+      const second = ask(next);
+      return Promise.race([first.then((r) => r ?? second), second.then((r) => r ?? first)]);
+    };
+    for (let one = await nextOne(); one !== undefined; one = await nextOne()) {
+      const got = await (o.tier === "writer" ? orTheNext(ask(one)) : ask(one));
+      if (got?.cut === true) json?.onCut();
+      if (got !== undefined) return got;
     }
     if (tried === 0 && errors.length === 0) throw new AiUnavailableError(`No AI provider is ready for tier "${o.tier}". Check the keys and models in the AI settings.`);
     await warnRefused(refused, o.tier);

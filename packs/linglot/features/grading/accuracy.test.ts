@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { vnDate } from "@linglot/core";
 import type { TestBot } from "@linglot/testkit/test-bot";
-import { CLASS, GV, isRead, markingBot, MINH, AN, recordEval, read24, sendPhoto, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
+import { CLASS, GV, isRead, markingBot, MINH, AN, read24, sendPhoto, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
 import { readAnswers, type Asked } from "./questions.js";
 
 /**
@@ -31,7 +31,6 @@ describe("what staff can ask", () => {
     await sendPhoto(t, AN.group, AN.zaloId, 2);
     await until(w, 22, 11, 8);
     const open = await command(t, "grading.status", { classId: CLASS }, GV);
-    expect(open).not.toContain("chấm thử");
     expect(open).toMatch(/thầy cô chưa chuyển cho: .*Lê An/u);
   }, 60_000);
 
@@ -41,13 +40,12 @@ describe("what staff can ask", () => {
     t.bot.services.directory.grantRole(BQL, "bql");
     t.bot.services.directory.grantRole(CM_B1, "chuyen_mon", { classId: "B1" });
     const { gradings } = w.ctx.pack;
-    recordEval(w);
     const items = [1, 2, 3, 4].map((n) => ({ exercise: "1", item: String(n), answer: "x", verdict: "right" as const, confidence: 0.95 }));
     const g = gradings.draft({ submissionId: "sub-1", studentId: w.minh, classId: CLASS, isoWeek: "2026-W51", pages: [{ page: 24, hash: "h", path: "p", items }], score: 10, comment: { vi: "", en: "" }, keyVersions: ["k"] });
     gradings.markSent(g.id);
     gradings.correct(g.id, { kind: "item", exercise: "1", item: "2", verdict: "wrong" }, GV);
     const bql = await command(t, "grading.accuracy", {}, BQL);
-    expect(bql).toContain("B2: 4 tuần qua thầy cô giữ nguyên 75,0 % số câu đã chấm (4 câu); bộ chấm thử khớp 99,0 % số câu (30 trang");
+    expect(bql).toContain("B2: 4 tuần qua thầy cô giữ nguyên 75,0 % số câu đã chấm (4 câu).");
     expect(await command(t, "grading.accuracy", { level: "B2" }, CM_B1)).toContain("chỉ báo độ chính xác");
     expect(await command(t, "grading.accuracy", {}, CM_B1)).not.toContain("B2:");
   }, 60_000);

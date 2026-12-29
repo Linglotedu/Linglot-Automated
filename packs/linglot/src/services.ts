@@ -82,7 +82,7 @@ export type LinglotServices = {
   notebook: Notebook;
   /** Midterm and final tests of each class's cycle, and what was entered for them. */
   tests: TestCycles;
-  /** How well the bot grades: per level, the GV's agreement over four weeks and the eval set's result (shown, never a condition). */
+  /** How well the bot grades: per level, the GV's agreement over four weeks (shown, never a condition). */
   accuracy: GradingAccuracy;
   /** What teachers were asked to do and how far the follow-up has come. Open one with `tellTeachers`; teacher-watch follows up. */
   teacherTasks: TeacherTasks;

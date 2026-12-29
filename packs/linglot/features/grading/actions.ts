@@ -3,11 +3,11 @@ import { z } from "zod";
 import { biMessage, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type Requester } from "@linglot/core";
 import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
-import { noClasses, notDone, staffTool } from "../../src/coping.js";
+import { noClasses, notDone, staffTool, together } from "../../src/coping.js";
 import { LEVELS, levelOf } from "../../src/domain/classes.js";
 import type { Grading } from "../../src/domain/gradings.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
-import { studentAmong } from "../../src/student-person.js";
+import { namesIn, studentAmong } from "../../src/student-person.js";
 import { boundGrading, classesFor, correctRequest, maySee, oneRequest, quietPlace, type Said, type Who, type HoldWhy } from "./corrections.js";
 import { drawGrading, FEATURE_ID, photosGone, waitingOf, VIEWERS, type Ctx } from "./engine.js";
 import { mineAnswer } from "./family.js";
@@ -113,11 +113,16 @@ function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "r
     ...(kind === "regrade" ? { onlyWhenTold: true, waitLine: MARKING } : {}),
     idempotencyKey: (a) => a.nonce,
     async run(actx, a: StudentArgs & { why?: HoldWhy }): Promise<ActionResult> {
-      const here = kind === "regrade" ? await markAgainHere(actx, a) : undefined;
-      if (here !== undefined) return here;
-      const said = await oneRequest(needCtx(actx), whoOf(actx.requester), kind, a, actx.mode);
-      if (said?.again === undefined) return quiet(said);
-      return { ...quiet(said), anew: said.again, data: BEGUN };
+      const one = async (student: string): Promise<ActionResult> => {
+        const here = kind === "regrade" ? await markAgainHere(actx, { ...a, student }) : undefined;
+        if (here !== undefined) return here;
+        const said = await oneRequest(needCtx(actx), whoOf(actx.requester), kind, { ...a, student }, actx.mode);
+        return said?.again === undefined ? quiet(said) : { ...quiet(said), anew: said.again, data: BEGUN };
+      };
+      const all: ActionResult[] = [];
+      const names = namesIn(a.student);
+      for (const student of names.length > 0 ? names : [""]) all.push(await one(student));
+      return together(all);
     },
   }));
 }
@@ -316,8 +321,8 @@ const accuracyAction = staffTool(defineAction({
   id: "grading.accuracy",
   feature: FEATURE_ID,
   description: {
-    vi: "Chấm bài có chính xác không: theo từng trình độ, 4 tuần qua thầy cô giữ nguyên bao nhiêu phần trăm số câu {{me}} chấm; bộ chấm thử khớp bao nhiêu, nếu đã chạy. Chỉ đọc; ban quản lý và chuyên môn. level (không bắt buộc): A2, B1, B2, C1 hoặc IELTS.",
-    en: "Is grading accurate: per level, the share of my item verdicts the teachers kept in the last four weeks; the eval set's result, when it was run. Read-only; the management and chuyên môn. level (optional): A2, B1, B2, C1 or IELTS.",
+    vi: "Chấm bài có chính xác không: theo từng trình độ, 4 tuần qua thầy cô giữ nguyên bao nhiêu phần trăm số câu {{me}} chấm. Chỉ đọc; ban quản lý và chuyên môn. level (không bắt buộc): A2, B1, B2, C1 hay IELTS.",
+    en: "Is grading accurate: per level, the share of my item verdicts the teachers kept in the last four weeks. Read-only; the management and chuyên môn. level (optional): A2, B1, B2, C1 or IELTS.",
   },
   examples: [
     { vi: "Chấm bài có chính xác không?", en: "Is the grading accurate?" },

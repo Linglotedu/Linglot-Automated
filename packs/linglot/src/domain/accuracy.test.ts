@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accuracyLine, agreementOf, botGradedItems, type AgreementGrading, type EvalResult } from "./accuracy.js";
+import { accuracyLine, agreementOf, botGradedItems, type AgreementGrading } from "./accuracy.js";
 import type { Disagreement } from "./gradings.js";
 
 /** The agreement maths on a fixed list (Phase 3 plan, Task 9): items the teachers left ÷ items graded. */
@@ -50,13 +50,12 @@ describe("agreementOf", () => {
 });
 
 describe("a level's line", () => {
-  it("shows the teachers' agreement and the eval set's result, numbers only, and holds nothing back", () => {
-    const r: EvalResult = { level: "B2", pages: 12, items: 120, itemsAgreed: 110, runAt: at };
+  it("shows the teachers' agreement, numbers only", () => {
     const [, b2] = agreementOf(GRADINGS, DISAGREEMENTS);
-    expect(accuracyLine("B2", b2, r)).toEqual({
-      vi: "B2: 4 tuần qua thầy cô giữ nguyên 85,0 % số câu đã chấm (20 câu); bộ chấm thử khớp 91,6 % số câu (12 trang, ngày 20/12).",
-      en: "B2: the teachers kept 85.0 % of the item verdicts in the last four weeks (20 items); eval set: 91.6 % of items agreed (12 pages, on 20/12).",
+    expect(accuracyLine("B2", b2)).toEqual({
+      vi: "B2: 4 tuần qua thầy cô giữ nguyên 85,0 % số câu đã chấm (20 câu).",
+      en: "B2: the teachers kept 85.0 % of the item verdicts in the last four weeks (20 items).",
     });
-    expect(accuracyLine("B2", undefined, undefined).vi).toBe("B2: 4 tuần qua chưa có bài nào gửi thầy cô.");
+    expect(accuracyLine("B2", undefined).vi).toBe("B2: 4 tuần qua chưa có bài nào gửi thầy cô.");
   });
 });

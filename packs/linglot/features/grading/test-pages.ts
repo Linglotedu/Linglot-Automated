@@ -1,18 +1,42 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
+import { z } from "zod";
 import { KEPT_MEDIA } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { keyOf, labelKey, type Ctx } from "./engine.js";
-import { truthSchema, type Truth } from "./eval.js";
 import type { GradingSettings } from "./settings.js";
 
 /**
- * Real handwriting to try another model or a changed prompt on (`grading-eval`): before a marked page is deleted a copy of it is kept, with the
- * key and the marks as they stand by then, a teacher's among them. No name, class, group or date goes along, and the folder's name says
- * nothing; what a child wrote on the page itself stays on it. The pages never leave the machine but for the models they are tried on.
+ * Real handwriting to try another model or a changed prompt on: two days after a marked page went back to its student, and once more before
+ * it is deleted, a copy of it is kept with the key and the marks as they stand by then, a teacher's among them. No name, class, group or date
+ * goes along, and the folder's name says nothing; what a child wrote on the page itself stays on it. The pages never leave the machine but
+ * for the models they are tried on.
  */
 const FOLDER = "test-pages";
+const DAY = 86_400_000;
+/** By then a teacher who saw a mistake has said so. What was not taken in the days after it is taken before it is deleted. */
+const [SETTLED_MS, TAKEN_MS] = [2 * DAY, 7 * DAY];
+
+/** What is written beside the picture: the level, the book page, and each item with its accepted answers (`open`: only samples) and its verdict. */
+export const truthSchema = z.object({
+  level: z.enum(["A2", "B1", "B2", "C1", "IELTS"]),
+  page: z.number().int().min(1).max(2000),
+  items: z
+    .array(
+      z.object({
+        exercise: z.string().min(1).max(20),
+        item: z.string().min(1).max(20),
+        answers: z.array(z.string().min(1).max(200)).min(1).max(10),
+        verdict: z.enum(["right", "wrong", "excluded"]),
+        open: z.boolean().optional(),
+      }),
+    )
+    .min(1)
+    .max(200),
+});
+type Truth = z.infer<typeof truthSchema>;
 
 type Kept = Truth & {
   book: string;
@@ -43,7 +67,7 @@ function truthOf(ctx: Ctx, submissionId: string, path: string): Kept | undefined
   return items.some((i) => i.verdict !== "excluded") ? { level, page: page.page, book, checked: false, items } : undefined;
 }
 
-/** Keeps a page that is about to be deleted. One that cannot be kept is deleted all the same. */
+/** Keeps a copy of a page. One that cannot be kept stops nothing. */
 export async function keepForTests(ctx: Ctx, submissionId: string, path: string): Promise<void> {
   const { testPages } = ctx.settings.get<GradingSettings>();
   if (testPages === 0) return;
@@ -57,6 +81,18 @@ export async function keepForTests(ctx: Ctx, submissionId: string, path: string)
   } catch (err) {
     ctx.log.warn({ err: msgOf(err) }, "a marked page not kept for tests");
   }
+}
+
+/** The pages of the pieces that went back two days ago. */
+export async function keepReturned(ctx: Ctx): Promise<void> {
+  const ago = (ms: number): string => new Date(ctx.clock.now().getTime() - ms).toISOString();
+  const pages = ctx.db
+    .prepare(
+      `SELECT p.submission_id AS id, p.path FROM f_grading_pages p JOIN p_linglot_gradings g ON g.submission_id = p.submission_id
+       WHERE g.state = 'returned' AND g.returned_at > ? AND g.returned_at <= ? AND p.removed_at IS NULL AND p.path IS NOT NULL`,
+    )
+    .all(ago(TAKEN_MS), ago(SETTLED_MS)) as { id: string; path: string }[];
+  for (const p of pages) if (!existsSync(join(placeOf(p.path), nameOf(p.path)))) await keepForTests(ctx, p.id, p.path);
 }
 
 /** The newest stay, as many as are wanted: none when that is 0. */

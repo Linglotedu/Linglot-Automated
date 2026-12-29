@@ -26,6 +26,9 @@ export function studentAmong(ctx: Ctx, roster: StudentRecord[], typed: string): 
   return almost.length === 1 ? { ok: true, student: almost[0] as StudentRecord } : { ok: false, options: almost };
 }
 
+/** "An, Bình và Lê Na": one name, or each of several. */
+export const namesIn = (said: string): string[] => said.split(/[,;\n]|\s(?:và|and)\s/u).map((x) => x.trim()).filter((x) => x !== "");
+
 /** The student of a class a colleague names, or what to say: who it could be, or that the class has no list yet. */
 export function findStudent(ctx: Ctx, classId: string, typed: string): { ok: true; student: StudentRecord } | { ok: false; result: ActionResult } {
   const roster = ctx.pack.students.list(classId);

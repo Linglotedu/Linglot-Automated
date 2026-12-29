@@ -56,8 +56,6 @@ export async function markingBot(o: { mode?: Mode; modes?: Record<string, Mode>;
 export function addKey(w: Marking, page: number, items: KeyItem[]): string {
   return w.ctx.pack.keys.approve(w.ctx.pack.keys.draft({ bookId: BOOK, page, items, by: GV }).id, GV).id;
 }
-/** The eval set was run for the level: 99 % of the items on 30 pages. */
-export const recordEval = (w: Marking): void => w.ctx.pack.accuracy.evals.record([{ level: "B2", pages: 30, items: 300, itemsAgreed: 297, runAt: w.t.clock.now() }]);
 
 /** A drawn page with "handwriting" placed from a seed, so two seeds are two different pages; `width` in pixels. With `pages` 2 an open book; seed 0 is an empty sheet. */
 export async function pagePhoto(seed: number, width = 900, pages = 1): Promise<Buffer> {

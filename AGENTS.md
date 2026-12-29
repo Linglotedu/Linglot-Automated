@@ -118,7 +118,6 @@ Node 24.24.0 (`.nvmrc`); install with `npm ci`.
 | `node apps/bot/dist/main.js features` | Every feature with its version and mode. Read-only. |
 | `node apps/bot/dist/main.js start --fake-channel` | The bot and its admin page without Zalo, for development. |
 | `node apps/bot/dist/main.js load-book <folder>` | Loads a prepared book with its answers into the data of the machine it runs on ([how](docs/server.md#adding-a-book)). |
-| `node apps/bot/dist/main.js grading-eval --folder <path>` | Grades the eval set with the real vision tier ([grading](docs/features/grading.md)). Costs money: Tri agrees to the price first. On the PC only, never with data in the repo. |
 
 Agents do not run the commands that work on a real machine's data and Zalo (`start` without `--fake-channel`,
 `check`, `doctor`, `backup`, `restore`, `settings reset`).

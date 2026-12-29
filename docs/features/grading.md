@@ -52,7 +52,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 
 **Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 10 trang): trả ngay ở nơi được nhờ, không ghi điểm, chạy cả khi ở nháp. “Chấm lại” (gọi tên em, hoặc trả lời vào ảnh bút đỏ) thì chấm từ ảnh gốc của bài đó, trong 30 ngày; gửi kèm ảnh chụp lại thì chấm ảnh mới. Bài lấy từ nhóm riêng của em thì Vinh nói rõ bài đó gửi lúc nào; là Workbook chưa ai chấm thì chấm như bài nộp, có ghi điểm, gửi vào nhóm giáo viên. Thiếu đề hay đáp án thì dùng Workbook, Student's Book đang giữ, và khi biết là trang nào thì đọc lại ảnh kỹ như bài nộp; không có thì tự giải và nói rõ, hoặc hỏi. Bài nào để trống cả thì không tính và nói rõ.
 
-**Bộ chấm thử**: `node apps/bot/dist/main.js grading-eval --folder <thư mục>`; mỗi trang một thư mục gồm ảnh sạch và `truth.json` (`level`, `page`, `items`: `exercise`, `item`, `answers`, `verdict`). Trang đã chấm quá 30 ngày thì Vinh xóa, nhưng giữ một bản không kèm tên, lớp, ngày ở `data/media/kept/test-pages` cùng đáp án và kết quả chấm lúc đó (`checked: false`: chưa ai soát lại); chữ em tự viết trên trang, kể cả tên, vẫn còn trên ảnh.
+**Trang giữ để thử mô hình khác**: hai ngày sau khi bài về tay em, Vinh giữ một bản không kèm tên, lớp, ngày ở `data/media/kept/test-pages`: ảnh sạch và `truth.json` (đáp án, kết quả chấm lúc đó; `checked: false`: chưa ai soát lại). Ảnh gốc xóa sau 30 ngày; ngay trước đó bản giữ được ghi lại theo lời sửa sau cùng của thầy cô. Chữ em tự viết trên trang, kể cả tên, vẫn còn trên ảnh.
 
 ## Cài đặt
 

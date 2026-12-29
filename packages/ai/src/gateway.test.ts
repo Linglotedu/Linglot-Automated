@@ -46,13 +46,14 @@ const fetchImpl: typeof fetch = async (input, init) => {
   return handler(req);
 };
 
-function gateway(emit?: (e: AlertEvent) => Promise<void>): AiGateway {
+function gateway(emit?: (e: AlertEvent) => Promise<void>, secondAfterMs?: number): AiGateway {
   return createAiGateway({
     db, clock, settings, fetchImpl, promptsRoot: dir, mediaRoot: dir,
     getSecret: (n) => Promise.resolve(secrets[n]),
     log: { warn: (o) => void warnings.push(o) },
     events: { emit: (_k, e) => (emit ? emit(e) : (alerts.push(e), Promise.resolve())) },
     pause: (ms) => (pauses.push(ms), Promise.resolve()),
+    ...(secondAfterMs === undefined ? {} : { secondAfterMs }),
   });
 }
 
@@ -169,6 +170,32 @@ describe("fallback and provider selection", () => {
     secrets = {};
     await gateway().write({ text: "hi" }, OPTS);
     expect(seen[0]!.headers.authorization).toBeUndefined();
+  });
+
+  it("asks the next model as well when the writer has been silent for long: the first answer counts, and the other call is counted when it ends", async () => {
+    const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+    const used = { prompt_tokens: 100, completion_tokens: 10 };
+    routes.slow = async () => (await wait(200), chat("late", used));
+    routes.next = async () => (await wait(10), chat("in time", used));
+    routes.third = () => chat("third");
+    useProviders([P("slow"), P("next"), P("third")]);
+    const gw = gateway(undefined, 50);
+    expect(await gw.write({ text: "hi" }, { ...OPTS, tier: "writer" })).toBe("in time");
+    await wait(250);
+    expect(rows().map((r) => [r.provider, r.ok, r.output_tokens])).toEqual([["next", 1, 10], ["slow", 1, 10]]);
+    // The second gives no answer: the first one's is waited for, and nobody else is asked.
+    routes.next = () => chat("");
+    expect(await gw.write({ text: "hi" }, { ...OPTS, tier: "writer" })).toBe("late");
+    // Both give none: the third is asked.
+    routes.slow = async () => (await wait(200), json({}, 503));
+    expect(await gw.write({ text: "hi" }, { ...OPTS, tier: "writer" })).toBe("third");
+    // An answer in time is one call; other work waits for its own model as before.
+    seen = [];
+    routes.slow = () => chat("at once");
+    expect(await gw.write({ text: "hi" }, { ...OPTS, tier: "writer" })).toBe("at once");
+    routes.slow = async () => (await wait(120), chat("late"));
+    expect(await gw.write({ text: "hi" }, OPTS)).toBe("late");
+    expect(seen.map((r) => new URL(r.url).hostname)).toEqual(["slow.test", "slow.test"]);
   });
 
   it("asks a busy model once more after a pause, but only when nobody else does its work", async () => {

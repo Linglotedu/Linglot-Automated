@@ -618,10 +618,9 @@ describe("“tự chấm đi” under his own post", () => {
 });
 
 describe("where nothing goes out", () => {
-  it("needs no trial set: a level nobody measured is marked and sent to the teachers, and to them alone", async () => {
+  it("sends what is marked to the teachers, and to them alone", async () => {
     w = await markingBot();
     const { t } = w;
-    expect(w.ctx.pack.accuracy.evals.all()).toEqual([]);
     t.ai.reply(isRead, read24());
     await sendPhoto(t, MINH.group, MINH.zaloId, 1);
     await until(w, 22, 10, 32);
