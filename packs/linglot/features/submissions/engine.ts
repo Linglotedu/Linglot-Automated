@@ -5,9 +5,11 @@ import { z } from "zod";
 import {
   aiIsAway,
   biText,
+  cameByLink,
   fillPersona,
   foldVi,
   isoWeekVn,
+  linksIn,
   MediaError,
   personaOf,
   vnParts,
@@ -89,7 +91,7 @@ export function sourceOf(ctx: Ctx, e: IncomingEvent): Source | undefined {
     if (child) return { ...child, react: true, mayWrite: true };
     return g.subjectId === undefined ? undefined : { studentId: g.subjectId, classId: g.classId, react: false, mayWrite: false };
   }
-  if (g.kind !== "main" || atts.every(isLink)) return undefined;
+  if (g.kind !== "main" || atts.every(cameByLink)) return undefined;
   const classId = g.classId;
   const children = ctx.directory
     .groupsOfClass(classId)
@@ -103,16 +105,15 @@ export function sourceOf(ctx: Ctx, e: IncomingEvent): Source | undefined {
 }
 
 /** Where families keep a file they hand in as a link, scanner apps included. The centre's own spreadsheets and forms are not work handed in. */
-const FILE_LINK = /https?:\/\/(?:docs\.google\.com\/(?!(?:\S*\/)?(?:spreadsheets|forms)\b)|(?:drive\.google\.com|photos\.app\.goo\.gl|photos\.google\.com|1drv\.ms|onedrive\.live\.com|(?:www\.)?dropbox\.com|(?:[\w-]+\.)*camscanner\.com|(?:acrobat|documentcloud)\.adobe\.com|(?:www\.|share\.)?icloud\.com)\/)[^\s<>"]*/giu;
+const FILE_LINK = /^https?:\/\/(?:docs\.google\.com\/(?!(?:\S*\/)?(?:spreadsheets|forms)\b)|(?:drive\.google\.com|photos\.app\.goo\.gl|photos\.google\.com|1drv\.ms|onedrive\.live\.com|(?:www\.)?dropbox\.com|(?:[\w-]+\.)*camscanner\.com|(?:acrobat|documentcloud)\.adobe\.com|(?:www\.|share\.)?icloud\.com)\/)/iu;
+/** A link only a person can open; one he can open is a file like any other. */
 const isLink = (a: AttachmentRef): boolean => a.kind === "link";
 
 /** What a message hands in: its photos and files, and the links to a file (a link card, or a link in the words). Videos and voice notes are not homework pages. */
-export function filesOf(e: Pick<IncomingEvent, "attachments" | "text" | "msgId">): AttachmentRef[] {
-  const name = e.attachments.find(isLink)?.name;
-  const urls = [...e.attachments.filter(isLink).map((a) => a.url ?? ""), e.text ?? ""].flatMap((t) => t.match(FILE_LINK) ?? []).map((u) => u.replace(/[).,;!?]+$/u, ""));
-  const links = [...new Set(urls)].map((url, i): AttachmentRef => ({ kind: "link", refId: `link:${e.msgId}:${i + 1}`, url, ...(name !== undefined ? { name } : {}) }));
-  return [...e.attachments.filter((a) => a.kind === "photo" || a.kind === "file"), ...links];
-}
+export const filesOf = (e: Pick<IncomingEvent, "attachments" | "text" | "msgId">): AttachmentRef[] => [
+  ...e.attachments.filter((a) => a.kind === "photo" || a.kind === "file"),
+  ...linksIn(e).filter((a) => FILE_LINK.test(a.url ?? "")),
+];
 
 /** The words of a message, without the addresses in it. */
 const wordsOf = (e: Pick<IncomingEvent, "text">): string => (e.text ?? "").replace(/https?:\/\/\S+/gu, " ").replace(/\s+/gu, " ").trim();
@@ -258,7 +259,7 @@ export function guess(ctx: Ctx, src: Child, text: string | undefined, atts: Atta
     if (pick) return { kind: pick.kind, kindNamed: kinds.size === 1, assignment: pick, confidence: kinds.size === 1 ? SURE.onlyOne : SURE.unsure, options: all };
   }
   // An address says nothing about the work.
-  if (atts.every(isLink)) return { kindNamed: false, confidence: SURE.nothing, options: all };
+  if (atts.every(cameByLink)) return { kindNamed: false, confidence: SURE.nothing, options: all };
   if (looksLikeScreenshot(atts)) return { kindNamed: false, confidence: SURE.screenshot, options: all };
   // Only its words, or a look at it, make a page a Workbook the plan does not ask for. While it may be one, or last week's work, the only page homework is not sure either.
   const pages = nearest(ctx, src, open(all.filter((a) => isPlanned(a) && PAGE_KINDS.includes(a.kind))), at);
@@ -463,9 +464,17 @@ const zLook = (choices: string[]) =>
   z.object({ groups: z.array(z.object({ choice: z.enum(choices as [string, ...string[]]), pages: z.array(z.number().int()).max(200), confidence: z.number().min(0).max(1), neat: z.boolean().nullish() })).max(40) });
 
 export const hhmm = (d: Date): string => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
-/** Pages of one PDF that are looked at, and how large a page is: enough to tell a notebook from a Workbook. */
-const LOOK_PDF_PAGES = 5;
+/** How large a page is that is only looked at: enough to tell a notebook from a Workbook. */
 const LOOK_SIDE = 1200;
+
+/** A link that showed him nothing is one for a person to open, and is told as that from now on. */
+function leaveToPerson(ctx: Ctx, piece: Piece): void {
+  piece.att = { ...piece.att, kind: "link" };
+  const row = ctx.db.prepare("SELECT attachments_json FROM f_submissions_media WHERE msg_id = ?").get(piece.msgId) as { attachments_json: string } | undefined;
+  if (!row) return;
+  const atts = (JSON.parse(row.attachments_json) as AttachmentRef[]).map((a) => (a.refId === piece.att.refId ? piece.att : a));
+  ctx.db.prepare("UPDATE f_submissions_media SET attachments_json = ? WHERE msg_id = ?").run(JSON.stringify(atts), piece.msgId);
+}
 
 /** Every photo and page of the burst as pictures, at most `most`; `made` are files to delete afterwards. */
 async function picturesOf(ctx: Ctx, pieces: Piece[], most: number): Promise<{ seen: { piece: Piece; path: string }[]; failed: number; made: string[] }> {
@@ -473,19 +482,31 @@ async function picturesOf(ctx: Ctx, pieces: Piece[], most: number): Promise<{ se
   const made: string[] = [];
   let failed = 0;
   for (const piece of pieces.filter((p) => !isLink(p.att))) {
-    if (seen.length >= most) break;
+    const left = most - seen.length;
+    if (left <= 0) break;
+    let paths: string[] = [];
     try {
       const f = await ctx.media.get(piece.att);
-      const pages = (await pagesOf([f], { outDir: join(dirname(f.path), "look"), maxPdfPages: LOOK_PDF_PAGES, maxSide: LOOK_SIDE })).filter(isPage).map((p) => p.path);
+      const pages = (await pagesOf([f], { outDir: join(dirname(f.path), "look"), maxPdfPages: left, maxSide: LOOK_SIDE })).filter(isPage).map((p) => p.path);
       made.push(...pages);
-      const paths = pages.length > 0 ? pages : f.mime.startsWith("image/") ? [f.path] : [];
-      seen.push(...paths.slice(0, most - seen.length).map((path) => ({ piece, path })));
+      paths = pages.length > 0 ? pages : f.mime.startsWith("image/") ? [f.path] : [];
     } catch (err) {
       if (!(err instanceof MediaError)) throw err;
-      failed++;
+      if (!cameByLink(piece.att)) failed++;
     }
+    if (paths.length === 0 && cameByLink(piece.att)) leaveToPerson(ctx, piece);
+    seen.push(...paths.slice(0, left).map((path) => ({ piece, path })));
   }
   return { seen, failed, made };
+}
+
+/** The lesson that notes or a Workbook come from, as far as he knows it: its day, its number and what was taught. That stands on the pages too, and tells one week's from another's. */
+function lessonLine(ctx: Ctx, classId: string, a: Work): string {
+  const lesson = a.dueAt === undefined ? undefined : ctx.pack.calendar.lessonOf({ classId, kind: a.kind, dueAt: a.dueAt });
+  if (lesson === undefined) return "";
+  const held = ctx.pack.calendar.list(classId, lesson.startAt, new Date(lesson.startAt.getTime() + 1))[0];
+  const taught = held === undefined ? undefined : ctx.pack.calendar.reportOf(held.id)?.fields.content;
+  return `, của buổi / from the lesson of ${ddmmAt(lesson.startAt)}${held?.n === undefined ? "" : ` (buổi ${held.n})`}${typeof taught === "string" && taught !== "" ? `: “${taught.slice(0, 200)}”` : ""}`;
 }
 
 /**
@@ -530,12 +551,13 @@ async function look(ctx: Ctx, rows: BurstRow[], pieces: Piece[], words: Said[]):
     // Writing is done on the website (BS-1 §14). Where its corrections have a book of their own, a whole piece by hand is that book, whatever it looks like.
     const both = (["summary", "writing_fix"] as const).every((k) => options.some((a) => a.kind === k));
     const how = (k: AssignmentKind): string => (!both ? "" : k === "summary" ? ", đánh máy hoặc màn hình web / typed or the website's screen, never handwritten" : k === "writing_fix" ? ", bài viết chép tay / any piece of writing by hand" : "");
+    const week = isoWeekVn(new Date(first.at));
     const system = [
-      "Bài tập đang mở / open assignments:",
+      `Gửi ngày / sent on ${ddmmAt(new Date(first.at))}. Bài tập đang mở / open assignments:`,
       ...options.map((a, i) => {
         const more = ctx.pack.submissions.extensionOf(child.studentId, a.id);
         const due = a.dueAt === undefined ? "kế hoạch không ghi hạn / no due day in the plan" : `hạn / due ${ddmmAt(a.dueAt)}`;
-        return `a${i + 1}: ${a.title} (${a.kind}${how(a.kind)}, ${due}${more ? `, được gia hạn đến / extended to ${ddmmAt(more.dueAt)}` : ""}${done.has(a.id) ? ", đã nộp trước đó / something was handed in before" : ""})`;
+        return `a${i + 1}: ${a.title} (${a.kind}${how(a.kind)}, ${a.isoWeek < week ? "TUẦN TRƯỚC / LAST WEEK'S, " : ""}${due}${lessonLine(ctx, child.classId, a)}${more ? `, được gia hạn đến / extended to ${ddmmAt(more.dueAt)}` : ""}${done.has(a.id) ? ", đã nộp trước đó / something was handed in before" : ""})`;
       }),
       ...(books ? ["which-book: một quyển vở, không rõ là quyển nào / a notebook page, unclear which book"] : []),
       "stats: ảnh chụp bảng thống kê bài tập của cả lớp, mỗi dòng một bạn / the homework table of the whole class, one row per student",

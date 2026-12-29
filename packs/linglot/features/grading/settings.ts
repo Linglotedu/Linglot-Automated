@@ -27,7 +27,7 @@ export type GradingSettings = z.infer<typeof gradingSettingsSchema>;
 
 export const GRADING_DEFAULTS: GradingSettings = {
   unsureBelow: 0.8,
-  maxPdfPages: 10,
+  maxPdfPages: 20,
   strictSpelling: true,
   commentVoice: "none",
   sendAfterMin: 30,

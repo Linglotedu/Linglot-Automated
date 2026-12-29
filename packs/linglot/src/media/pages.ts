@@ -11,8 +11,8 @@
  * What a student sends is untrusted. A file over `maxBytes` is refused before it is read; a photo's width and height are
  * read from its header and one over `maxPixels` is refused before it is decoded (a decompression bomb never reaches
  * Skia); a format whose header is not known is never decoded. A PDF is drawn in a worker thread with pdfjs's eval and
- * font loading off, a heap limit (`pdfMemoryMb`) and a time limit (`pdfTimeoutMs`): past either the worker is stopped
- * and the file is abandoned. A file of more than `bookFrom` pages is a book: it is counted, and no page of it is opened,
+ * font loading off, a heap limit (`pdfMemoryMb`) and a time limit (`pdfTimeoutMs`): past either the worker is stopped,
+ * and the pages it had drawn by then are what is read. A file of more than `bookFrom` pages is a book: it is counted, and no page of it is opened,
  * whoever asks (chat, marking, homework, answer keys). Books are prepared by hand (`src/domain/prepared-book.ts`).
  */
 import { createHash } from "node:crypto";
@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
+import { MAX_FILE_BYTES } from "@linglot/core";
 import type { Canvas, Image } from "@napi-rs/canvas";
 import { openDocumentFile, type Refused } from "./documents.js";
 import { drawDocument, type DrawnLine } from "./draw-document.js";
@@ -66,13 +67,13 @@ type PagesOptions = {
   smallSide?: number;
   /** A photo whose long side is below this holds no line anybody could read. */
   minSide?: number;
-  /** A file larger than this is refused before it is read (the media store downloads at most 15 MB). */
+  /** A file larger than this is refused before it is read. */
   maxBytes?: number;
   /** A photo with more pixels than this (read from its header) is refused before it is decoded. */
   maxPixels?: number;
   /** Keep beside each page drawn from an office or text file what its lines say and where they are (`linesOf`). */
   keepLines?: boolean;
-  /** How long one PDF may take to draw, all its pages together; past it the file is abandoned. */
+  /** How long one PDF may take to draw, all its pages together; past it only the pages drawn by then are read. */
   pdfTimeoutMs?: number;
   /** The heap limit of the worker that draws a PDF; past it the file is abandoned. */
   pdfMemoryMb?: number;
@@ -84,10 +85,10 @@ const PAGE_DEFAULTS = {
   maxSide: 2000,
   smallSide: 1000,
   minSide: 150,
-  maxBytes: 15 * 1024 * 1024,
+  maxBytes: MAX_FILE_BYTES,
   maxPixels: 40_000_000,
   keepLines: false,
-  pdfTimeoutMs: 60_000,
+  pdfTimeoutMs: 180_000,
   pdfMemoryMb: 512,
 } as const;
 
@@ -297,6 +298,7 @@ async function main() {
       parentPort.postMessage({ type: "unreadable" });
       return;
     }
+    parentPort.postMessage({ type: "open", numPages: doc.numPages });
     const count = doc.numPages > d.bookFrom ? 0 : Math.min(doc.numPages, d.maxPdfPages);
     for (let n = 1; n <= count; n++) {
       try {
@@ -316,7 +318,7 @@ async function main() {
         parentPort.postMessage({ type: "page-error", n });
       }
     }
-    parentPort.postMessage({ type: "done", numPages: doc.numPages });
+    parentPort.postMessage({ type: "done" });
   } finally {
     await task.destroy();
   }
@@ -328,12 +330,12 @@ type WorkerNote =
   | { type: "page"; n: number; path: string; width: number; height: number }
   | { type: "page-error"; n: number }
   | { type: "unreadable" }
-  | { type: "done"; numPages: number };
+  | { type: "open"; numPages: number }
+  | { type: "done" };
 
 /** What the worker drew, or why the PDF was abandoned. */
 type Drawn = { ok: true; pages: WorkerNote[]; numPages: number } | { ok: false; code: "unreadable" | "too-heavy" };
 
-/** Runs the PDF worker under the time and heap limits; past either it is stopped and the file is abandoned. */
 /**
  * What pdfjs opens a PDF with: no eval, no font loading, and native memory bounded too (the worker's resourceLimits cover
  * only the JS heap): no embedded image over `maxPixels`, no canvas over `maxPixels` RGBA pixels.
@@ -342,6 +344,7 @@ export function pdfOpenOptions(maxPixels: number): { isEvalSupported: false; dis
   return { isEvalSupported: false, disableFontFace: true, maxImageSize: maxPixels, canvasMaxAreaInBytes: maxPixels * 4 };
 }
 
+/** Runs the PDF worker under the time and heap limits; past either it is stopped, and the pages it had drawn by then are kept. */
 function drawPdf(bytes: Buffer, dir: string, stem: string, o: Settled): Promise<Drawn> {
   const req = createRequire(import.meta.url);
   const workerData = {
@@ -358,6 +361,7 @@ function drawPdf(bytes: Buffer, dir: string, stem: string, o: Settled): Promise<
   };
   return new Promise((resolve) => {
     const notes: WorkerNote[] = [];
+    let numPages = 0;
     let settled = false;
     const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(PDF_WORKER)}`), {
       workerData,
@@ -370,14 +374,16 @@ function drawPdf(bytes: Buffer, dir: string, stem: string, o: Settled): Promise<
       void worker.terminate();
       resolve(d);
     };
-    const timer = setTimeout(() => end({ ok: false, code: "too-heavy" }), o.pdfTimeoutMs);
+    const tooHeavy = (): void => end(notes.some((n) => n.type === "page") ? { ok: true, pages: notes, numPages } : { ok: false, code: "too-heavy" });
+    const timer = setTimeout(tooHeavy, o.pdfTimeoutMs);
     worker.on("message", (m: WorkerNote) => {
       if (m.type === "unreadable") end({ ok: false, code: "unreadable" });
-      else if (m.type === "done") end({ ok: true, pages: notes, numPages: m.numPages });
+      else if (m.type === "open") numPages = m.numPages;
+      else if (m.type === "done") end({ ok: true, pages: notes, numPages });
       else notes.push(m);
     });
     // Out of memory ends the worker with ERR_WORKER_OUT_OF_MEMORY; any other failure is a file that cannot be opened.
-    worker.on("error", (err: Error & { code?: string }) => end({ ok: false, code: err.code === "ERR_WORKER_OUT_OF_MEMORY" ? "too-heavy" : "unreadable" }));
+    worker.on("error", (err: Error & { code?: string }) => (err.code === "ERR_WORKER_OUT_OF_MEMORY" ? tooHeavy() : end({ ok: false, code: "unreadable" })));
     worker.on("exit", () => end({ ok: false, code: "unreadable" }));
   });
 }
@@ -402,7 +408,7 @@ async function pdfPages(bytes: Buffer, mediaPath: string, index: number, dir: st
     }
     if (note.type === "page" || note.type === "page-error") out.push({ ...failure("unreadable", index, mediaPath), from: { mediaPath, pdfPage: note.n } });
   }
-  if (drawn.numPages > o.maxPdfPages) out.push(tooLong(index, mediaPath, drawn.numPages, o.maxPdfPages));
+  if (drawn.numPages > drawn.pages.length) out.push(tooLong(index, mediaPath, drawn.numPages, drawn.pages.length));
   return out;
 }
 

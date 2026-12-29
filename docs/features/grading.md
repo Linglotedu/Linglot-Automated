@@ -50,7 +50,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 - “Cho xem lại bài của Minh”: đúng bản đã chấm. “Chấm lại”, “đọc lại bài”: bài nộp sau cùng, kể cả bài đã trả. Vinh đọc lại mọi ảnh, kể cả ảnh lần trước không mở được, vài phút sau bản mới vào nhóm giáo viên, điểm có thể khác; bài chấm xong mà chưa gửi thì gửi luôn.
 - AI lỗi khi thầy cô gửi ảnh vào nhóm riêng: coi mọi bài đang chờ của em là đã chuyển.
 
-**Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 10 trang): trả ngay ở nơi được nhờ, không ghi điểm, chạy cả khi ở nháp. “Chấm lại” (gọi tên em, hoặc trả lời vào ảnh bút đỏ) thì chấm từ ảnh gốc của bài đó, trong 30 ngày; gửi kèm ảnh chụp lại thì chấm ảnh mới. Bài lấy từ nhóm riêng của em thì Vinh nói rõ bài đó gửi lúc nào; là Workbook chưa ai chấm thì chấm như bài nộp, có ghi điểm, gửi vào nhóm giáo viên. Thiếu đề hay đáp án thì dùng Workbook, Student's Book đang giữ, và khi biết là trang nào thì đọc lại ảnh kỹ như bài nộp; không có thì tự giải và nói rõ, hoặc hỏi. Bài nào để trống cả thì không tính và nói rõ.
+**Chấm giúp trong chat** (nhân viên, ban quản lý; tối đa 20 trang): trả ngay ở nơi được nhờ, không ghi điểm, chạy cả khi ở nháp. “Chấm lại” (gọi tên em, hoặc trả lời vào ảnh bút đỏ) thì chấm từ ảnh gốc của bài đó, trong 30 ngày; gửi kèm ảnh chụp lại thì chấm ảnh mới. Bài lấy từ nhóm riêng của em thì Vinh nói rõ bài đó gửi lúc nào; là Workbook chưa ai chấm thì chấm như bài nộp, có ghi điểm, gửi vào nhóm giáo viên. Thiếu đề hay đáp án thì dùng Workbook, Student's Book đang giữ, và khi biết là trang nào thì đọc lại ảnh kỹ như bài nộp; không có thì tự giải và nói rõ, hoặc hỏi. Bài nào để trống cả thì không tính và nói rõ.
 
 **Trang giữ để thử mô hình khác**: hai ngày sau khi bài về tay em, Vinh giữ một bản không kèm tên, lớp, ngày ở `data/media/kept/test-pages`: ảnh sạch và `truth.json` (đáp án, kết quả chấm lúc đó; `checked: false`: chưa ai soát lại). Ảnh gốc xóa sau 30 ngày; ngay trước đó bản giữ được ghi lại theo lời sửa sau cùng của thầy cô. Chữ em tự viết trên trang, kể cả tên, vẫn còn trên ảnh.
 
@@ -65,4 +65,4 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 | `testPages` | 500 | Số trang giữ lại để thử mô hình khác, mới nhất (0 = không giữ) |
 | `strictSpelling` | true | So với đáp án thì phải đúng từng chữ; câu nào khác đáp án thì mới xét như ở trên |
 | `commentVoice` | none | Nhận xét dưới bài: `none` thầy cô tự viết, `persona` Vinh viết, `teacher` Vinh viết giọng giáo viên |
-| `maxPdfPages` | 10 | Trang tối đa của một PDF |
+| `maxPdfPages` | 20 | Trang tối đa của một PDF |

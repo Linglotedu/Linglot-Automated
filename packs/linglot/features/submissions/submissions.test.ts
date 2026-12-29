@@ -504,6 +504,23 @@ describe("submissions: what the work is", () => {
     expect(out.result?.messageVi).not.toMatch(/thiếu[^\n]*Phạm Minh Hiền/u);
   });
 
+  it("opens what is behind a link: its pages say what it is, and it is no link for the teacher any more", async () => {
+    const { t, workbook } = await start();
+    const scan = "https://link.camscanner.com/sl/made-up";
+    t.channel.addMedia("link:m1:1", "trang workbook", "image/jpeg");
+    t.ai.reply(isVision, (i: AiInput) => {
+      expect(i.images).toHaveLength(1);
+      return sorted([/(a\d+): Workbook/u.exec(i.system ?? "")?.[1] ?? "none", [1]]);
+    });
+    await t.say(PG, STUDENT, scan, { msgId: "m1", attachments: [{ kind: "link", refId: "m1", url: scan }] });
+    // A link alone in the class group is still nobody's homework.
+    await t.say(MG, PARENT, scan, { msgId: "m2" });
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(subs(t).forWeek(CLASS, WEEK)).toMatchObject([{ sourceMsgId: "m1", assignmentId: workbook, classifiedBy: "ai", mediaIds: ["link:m1:1"] }]));
+    const out = await t.bot.services.commands.run({ action: "homework.missing", args: { classId: CLASS }, requester: asGv, reason: "test" });
+    expect(out.result?.data).toMatchObject({ links: [] });
+  });
+
   it("files work of last week that the student has more time for, on time", async () => {
     const { t, hien } = await start();
     const last = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: "2026-W51", kind: "notebook", title: "Vở ghi buổi 11", dueAt: vnDate(2026, 12, 19, 23, 59) });
@@ -568,6 +585,25 @@ describe("submissions: the lesson the work comes from", () => {
     calendar.cancel(`${CLASS}-2026-12-21-2000`, "cô bận", "test");
     calendar.says(CLASS, { date: "2026-12-23", lessons: [{ start: "20:00" }], texts: [], reason: "dời", by: "test" });
     expect([takenFor(t, hien, [22, 10, 0], "workbook ạ"), takenFor(t, hien, [23, 20, 10], "workbook ạ")]).toEqual(["Workbook buổi 11 (14/12)", "Workbook buổi 12 (21/12)"]);
+  });
+
+  it("tells the look what day it is, whose week each book is of, and what its lesson taught", async () => {
+    const { t } = await start("auto", vnDate(2026, 12, 21, 22, 0));
+    homework(t, "2026-W51", "notebook", "Vở ghi", vnDate(2026, 12, 14, 23, 59));
+    homework(t, WEEK, "notebook", "Vở ghi", vnDate(2026, 12, 21, 23, 59));
+    const calendar = lessonsOn(t, 1);
+    const report = (day: string, content: string) => calendar.recordReport(`${CLASS}-${day}-2000`, { receivedAt: t.clock.now(), fields: { content }, ratings: [], absentees: [], unparsed: [] });
+    expect([report("2026-12-14", "Unit 3 - Từ vựng về thời tiết"), report("2026-12-21", "Unit 4 - Đọc: Chợ nổi")]).toEqual([true, true]);
+    t.channel.addMedia("p1", "vở ghi", "image/jpeg");
+    t.ai.reply(isVision, (i: AiInput) => {
+      expect(i.system).toMatch(/^Gửi ngày \/ sent on 21\/12\. /u);
+      expect(i.system).toMatch(/Vở ghi \(notebook, TUẦN TRƯỚC \/ LAST WEEK'S, hạn \/ due 14\/12, của buổi \/ from the lesson of 14\/12 \(buổi 2\): “Unit 3 - Từ vựng về thời tiết”\)/u);
+      expect(i.system).toMatch(/Vở ghi \(notebook, hạn \/ due 21\/12, của buổi \/ from the lesson of 21\/12 \(buổi 3\): “Unit 4 - Đọc: Chợ nổi”\)/u);
+      return sorted([/(a\d+): Vở ghi \(notebook, hạn/u.exec(i.system ?? "")?.[1] ?? "none", [1]]);
+    });
+    await send(t, PG, STUDENT, 1);
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(subs(t).bySource("m1")).toMatchObject({ isoWeek: WEEK, classifiedBy: "ai", late: false }));
   });
 
   it("with two lessons in the week nobody can say which one it is from: it is this week's", async () => {

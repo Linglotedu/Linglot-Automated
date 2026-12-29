@@ -6,8 +6,10 @@ import { MAX_MEDIA_BYTES, MediaError, type AttachmentRef, type DownloadedMedia, 
 import type { Clock } from "../time/clock.js";
 
 /** What a feature gets: a photo or file of a message, on disk. Rejects only with `MediaError`. */
-/** `maxBytes`: for a file known to be big, such as a book; `MAX_MEDIA_BYTES` without it. */
-export type MediaPort = { get(ref: AttachmentRef, o?: { maxBytes?: number }): Promise<LocalFile> };
+export type MediaPort = { get(ref: AttachmentRef): Promise<LocalFile> };
+
+/** The largest photo or file he opens (40 MB): a scan of ten photos straight from a phone fits, a book of scans does not. */
+export const MAX_FILE_BYTES = 40 * 1024 * 1024;
 
 /** How long a downloaded photo or file stays in `data/media`. */
 export const MEDIA_KEEP_DAYS = 30;
@@ -70,14 +72,12 @@ export class MediaStore implements MediaPort {
     },
   ) {}
 
-  get(ref: AttachmentRef, o: { maxBytes?: number } = {}): Promise<LocalFile> {
-    const max = o.maxBytes ?? MAX_MEDIA_BYTES;
+  get(ref: AttachmentRef): Promise<LocalFile> {
     const key = hex(`${ref.kind}:${ref.refId}:${ref.name ?? ""}`).slice(0, 32);
-    const flight = `${key}:${max}`;
-    const running = this.inFlight.get(flight);
+    const running = this.inFlight.get(key);
     if (running) return running;
-    const p = this.fetch(ref, key, max).finally(() => this.inFlight.delete(flight));
-    this.inFlight.set(flight, p);
+    const p = this.fetch(ref, key).finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, p);
     return p;
   }
 
@@ -117,16 +117,16 @@ export class MediaStore implements MediaPort {
     return removed;
   }
 
-  private async fetch(ref: AttachmentRef, key: string, max: number): Promise<LocalFile> {
+  private async fetch(ref: AttachmentRef, key: string): Promise<LocalFile> {
     await this.sweepDaily();
     const { dir } = this.deps;
     const metaPath = join(dir, `${key}.json`);
     try {
       const cached = await this.cached(metaPath);
       if (cached) return cached;
-      if (ref.size !== undefined && ref.size > max) throw new MediaError("too-large", `The ${ref.kind} is ${ref.size} bytes`);
-      let got = await this.download(ref, max);
-      if (got.bytes.byteLength > max) throw new MediaError("too-large", `The ${ref.kind} is ${got.bytes.byteLength} bytes`);
+      if (ref.size !== undefined && ref.size > MAX_FILE_BYTES) throw new MediaError("too-large", `The ${ref.kind} is ${ref.size} bytes`);
+      let got = await this.download(ref);
+      if (got.bytes.byteLength > MAX_FILE_BYTES) throw new MediaError("too-large", `The ${ref.kind} is ${got.bytes.byteLength} bytes`);
       // One that cannot be converted is kept as it came: whoever opens it says what is wrong with it.
       got = (await this.deps.convert?.({ bytes: got.bytes, mime: mimeOf(got.bytes, got.mime) }).catch(() => undefined)) ?? got;
       const mime = mimeOf(got.bytes, got.mime);
@@ -146,13 +146,16 @@ export class MediaStore implements MediaPort {
     }
   }
 
-  /** A hiccup of the network is tried again at once, twice; an answer that says no is not. */
-  private async download(ref: AttachmentRef, max: number): Promise<DownloadedMedia> {
-    for (let left = 2; ; left--) {
+  /** A hiccup of the network is tried again at once, twice; an answer that says no is not. A big one is asked for once more, with the time a big one takes. */
+  private async download(ref: AttachmentRef): Promise<DownloadedMedia> {
+    let max = MAX_MEDIA_BYTES;
+    for (let left = 2; ; ) {
       try {
         return await this.deps.download(ref, max);
       } catch (err) {
-        if (left === 0 || !(err instanceof MediaError) || err.reason !== "failed") throw err;
+        if (!(err instanceof MediaError)) throw err;
+        if (err.reason === "too-large" && max < MAX_FILE_BYTES) max = MAX_FILE_BYTES;
+        else if (err.reason !== "failed" || left-- === 0) throw err;
       }
     }
   }

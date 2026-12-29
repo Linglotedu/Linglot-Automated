@@ -85,4 +85,14 @@ UPDATE f_submissions_bursts SET looked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'
 ALTER TABLE f_submissions_read_back ADD COLUMN from_at TEXT;
 `,
   },
+  {
+    owner: "submissions",
+    id: "006_whose_lesson",
+    sql: `
+-- Nothing told him what day it was, nor what each lesson had taught, so notes of this week's lesson were filed as last week's. Those are sorted once more.
+UPDATE f_submissions_bursts SET looked_at = '2026-12-01T00:00:00.000Z'
+WHERE state = 'done' AND outcome = 'ai' AND kind = 'notebook' AND last_at >= '2026-12-27T17:00:00.000Z'
+  AND submission_id IN (SELECT id FROM p_linglot_submissions WHERE classified_by = 'ai' AND late = 1);
+`,
+  },
 ];

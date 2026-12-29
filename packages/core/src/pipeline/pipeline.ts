@@ -9,6 +9,7 @@ import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type Pla
 import { familySheet, OUTSIDER_SHEET } from "../conversation/capabilities.js";
 import { Addressees, tagsHim, toAll } from "../conversation/addressee.js";
 import { attachmentNote, HISTORY_LINES, photosOf, ThreadMemory, type Line } from "../conversation/memory.js";
+import { cameByLink } from "../media/links.js";
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
 import { inOne } from "../conversation/one-line.js";
 import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
@@ -132,7 +133,7 @@ const FOLLOW_UP_MS = 5 * 60_000;
 /** His tag alone, this soon behind his answer to the same person, belongs to what he has answered. */
 const JUST_ANSWERED_MS = 60_000;
 /** At most this many pictures go with one answer, photos and drawn PDF pages together. */
-const MAX_IMAGES = 10;
+const MAX_IMAGES = 20;
 /** At most this many photos or files go to a tool that works on them. */
 const MAX_PIECE = 10;
 /** What he wrote so long ago may still be answered: the tools for it are on the table (ActionDef.answersUs). */
@@ -950,7 +951,10 @@ export class Pipeline {
       } catch (err) {
         // Kind, reason and server only: enough to repair it, and no address or name of the file.
         this.d.log.warn({ kind: ref.kind, reason: (err as { reason?: string }).reason, err: err instanceof Error ? err.message : "error" }, "conversation: a photo or file could not be fetched");
-        if (ref.kind === "file") {
+        if (cameByLink(ref)) {
+          fileNotes.push(`Link ${named(ref)} em không mở được: chưa chia sẻ cho người có link, hoặc sau đó không phải một tài liệu. Họ cần em xem bên trong thì nói thật và nhờ mở quyền xem hoặc gửi thẳng tệp; không thì đừng nhắc`);
+          seen++;
+        } else if (ref.kind === "file") {
           fileNotes.push((err as { reason?: string }).reason === "too-large" ? `Tệp ${named(ref)} lớn quá nên em không mở được: ${instead}` : `Tệp ${named(ref)} em tải về không được: lỗi ở phía em, không phải tại người gửi. Nói thật như vậy, gọi nó là tệp chứ không phải ảnh`);
           seen++;
         }

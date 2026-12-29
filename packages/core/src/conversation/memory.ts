@@ -1,5 +1,6 @@
 import type { ArchivedMessage } from "../archive/archive.js";
 import type { AttachmentRef, IncomingEvent } from "../channel/channel.js";
+import { linksIn } from "../media/links.js";
 
 /** How many earlier messages of a thread Vinh reads, and for how long the memory keeps them. */
 export const HISTORY_LINES = 20;
@@ -21,11 +22,11 @@ export type Line = { at: Date; msgId?: string; senderId?: string; senderName: st
 type Photo = { at: number; msgId: string; cliMsgId: string; senderId: string; refs: AttachmentRef[]; words: boolean; answered?: true };
 
 const isPhoto = (a: AttachmentRef): boolean => a.kind === "photo" || (a.kind === "file" && /\.(?:jpe?g|jfif|png|webp|gif|bmp|heic|heif|avif|jxl|tiff?)$/iu.test(a.name ?? ""));
-/** What he looks at: photos, and every file, whose pages are drawn as pictures (`PackDef.conversation.pages`). What it is, its content says. */
-export const photosOf = (e: Pick<IncomingEvent, "attachments">): AttachmentRef[] => e.attachments.filter((a) => a.kind === "photo" || a.kind === "file");
+/** What he looks at: photos, and every file, sent or behind a link, whose pages are drawn as pictures (`PackDef.conversation.pages`). What it is, its content says. */
+export const photosOf = (e: Pick<IncomingEvent, "attachments" | "text" | "msgId">): AttachmentRef[] => [...e.attachments, ...linksIn(e)].filter((a) => a.kind === "photo" || a.kind === "file");
 
 /** The photo or file of a quoted message that is no longer in memory, as the channel repeats it. */
-const quotedPhotos = (e: IncomingEvent): AttachmentRef[] => photosOf({ attachments: e.quote?.attachments ?? [] });
+const quotedPhotos = (e: IncomingEvent): AttachmentRef[] => (e.quote === undefined ? [] : photosOf({ ...e.quote, attachments: e.quote.attachments ?? [] }));
 
 /** A quote is sent with the same moment as the message it quotes, give or take the rounding. */
 const SAME_MOMENT_MS = 2_000;

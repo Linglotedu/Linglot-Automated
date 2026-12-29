@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Clock, DoctorLine } from "@linglot/core";
-import { makeZip, type ZipEntry } from "./zip.js";
+import { makeZip, type Clock, type DoctorLine, type ZipEntry } from "@linglot/core";
 
 const LOG_DAYS = 3;
 const LOG_RE = /^(?:bot|zalo)-(\d{4}-\d{2}-\d{2})\.log$/;

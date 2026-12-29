@@ -27,6 +27,19 @@ describe("the piece of work a message is about", () => {
     expect(piece(m, photo(3, 65))).toEqual(["p2", "p3"]);
   });
 
+  it("a file behind a link is a piece like one that was sent, also when a message replies to it", () => {
+    const m = new ThreadMemory();
+    const scan = "https://link.camscanner.com/sl/made-up";
+    const says = (n: number, s: number, more: Partial<IncomingEvent>): IncomingEvent => ({ ...photo(n, s), attachments: [], ...more });
+    const sent = says(1, 0, { text: `Bài của An nhé ${scan}` });
+    m.hear(sent);
+    expect(piece(m, says(2, 30, { text: "chấm giúp chị" }))).toEqual(["link:m1:1"]);
+    const reply = says(3, 60, { text: "chấm giúp chị", quote: { msgId: "m1", senderId: "co", text: sent.text ?? "", attachments: [] } });
+    expect(piece(new ThreadMemory(), reply)).toEqual(["link:m1:1"]);
+    // A web page is nothing he opens.
+    expect(piece(new ThreadMemory(), says(4, 90, { text: "xem https://example.test/bai nhé" }))).toEqual([]);
+  });
+
   it("a picture of his own that a message replies to is no piece: only what they sent after it is", () => {
     const m = new ThreadMemory();
     m.hear(photo(1, 0));

@@ -8,7 +8,7 @@ import {
   openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, ActionNames, IntentLog, Conversation, capabilitySheet, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, FROM_DASHBOARD, langOf, type OutboxSettings, type QaSettings, withCoreFeatures, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
-  copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
+  copyDatabase, downloadFile, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type SignInState, type MachineConfig, type MaintenanceSettings, type Mode, type OutgoingMessage, type PackDef, type Platform, type SentRef
 } from "@linglot/core";
 import { AI_PROMPTS_DIR, aiMigrations, createAiGateway, registerAiSettings } from "@linglot/ai";
@@ -560,7 +560,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         ...(channel.oldMessages ? { oldMessages: (id, from) => (channel.oldMessages as NonNullable<Channel["oldMessages"]>)(id, from) } satisfies Partial<Channel> : {}),
         ...(channel.unsend ? { unsend: (ref) => (channel.unsend as NonNullable<Channel["unsend"]>)(ref) } satisfies Partial<Channel> : {}),
       },
-      media: new MediaStore({ dir: join(dataDir, "media"), download: (a, max) => channel.downloadMedia(a, max), clock, convert: o.pack.convertMedia }),
+      media: new MediaStore({ dir: join(dataDir, "media"), download: (a, max) => downloadFile(a, max, (ref, most) => channel.downloadMedia(ref, most)), clock, convert: o.pack.convertMedia }),
       pinned,
       admins: () => machine.admins,
       sendHold: { reason: () => dispatcher.sendHoldReason(), lift: () => dispatcher.liftSendHold() },

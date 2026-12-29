@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { biMessage, biText, compactVi, defineAction, foldVi, MediaError, REFUSAL_TEXT, vnParts, type ActionCtx, type ActionResult, type AttachmentRef, type Bi, type IncomingEvent } from "@linglot/core";
+import { biMessage, biText, compactVi, defineAction, foldVi, MediaError, photosOf, REFUSAL_TEXT, vnParts, type ActionCtx, type ActionResult, type AttachmentRef, type Bi, type IncomingEvent } from "@linglot/core";
 import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
@@ -17,7 +17,7 @@ import type { QuestionPage } from "../../src/domain/library.js";
 import { resolveName } from "../../src/matching.js";
 import { recognizeGroup } from "../../src/recognition.js";
 import { asSquare, isPage, isTyped, PAGE_CALL, pagesOf, samePage, type Page } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, approvedKeys, asker, asRead, asTyped, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, itemsPerPhoto, markedAlready, modeOf, onPicture, readClosely, readWhole, rowsOf, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
+import { answersOf, answersPageSchema, approvedKeys, asker, asRead, asTyped, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isStaff, keyOf, labelKey, itemsPerPhoto, markedAlready, modeOf, onPicture, readClosely, readWhole, rowsOf, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
 import { mayAct, maySee, quietPlace, repliedTo } from "./corrections.js";
 import { handsIn, markedData, noteReturned, passedKey, takeBackUndelivered, toTeachers } from "./flow.js";
 import { askedOf, judged, judgeNew, type Asked } from "./judge.js";
@@ -40,7 +40,7 @@ import { doubtsLine, exerciseName, kindName, labelOf, nameOf, placesLine, slipsL
  */
 const READ_PROMPT = "page-read";
 const PICK_PROMPT = "piece-pick";
-const MAX_PAGES = 10;
+const MAX_PAGES = 20;
 /** Pages read in one call: more would make the answer too long. */
 const PER_CALL = 5;
 
@@ -67,7 +67,7 @@ const no = (b: Bi, why: string, need?: string, teachersKnow?: Bi): ActionResult 
 
 // --- the pages -----------------------------------------------------------------------------------------------------------------
 
-/** The pages of what was sent, at most ten, and what could not be opened. */
+/** The pages of what was sent, at most `MAX_PAGES`, and what could not be opened. */
 async function pagesFor(ctx: Ctx, refs: readonly AttachmentRef[]): Promise<{ pages: Page[]; problems: Bi[] }> {
   const pages: Page[] = [];
   const problems: Bi[] = [];
@@ -883,7 +883,7 @@ async function worksIn(ctx: Ctx, groupId: string): Promise<Piece[]> {
   const byTime = [...new Map(sent.map((e) => [e.msgId, e])).values()].sort((a, b) => a.at.getTime() - b.at.getTime() || a.msgId.localeCompare(b.msgId, "en", { numeric: true }));
   const pieces: (Piece & { last: number })[] = [];
   for (const e of byTime) {
-    const refs = e.attachments.filter(isPhotoOrFile);
+    const refs = photosOf(e);
     const before = pieces.at(-1);
     if (before !== undefined && e.at.getTime() - before.last <= ONE_PIECE_MS) {
       before.refs.push(...refs);

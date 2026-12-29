@@ -4,21 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MAX_MEDIA_BYTES, MediaError, type AttachmentRef, type DownloadedMedia } from "../channel/channel.js";
-import { MEDIA_KEEP_DAYS, MediaStore } from "./store.js";
+import { MAX_FILE_BYTES, MEDIA_KEEP_DAYS, MediaStore } from "./store.js";
 
 const DAY = 86_400_000;
 let dir: string;
 let now: Date;
 let downloads: AttachmentRef[];
-let serve: (ref: AttachmentRef) => Promise<DownloadedMedia>;
+let serve: (ref: AttachmentRef, max: number) => Promise<DownloadedMedia>;
 
 const store = () =>
   new MediaStore({
     dir: join(dir, "media"),
     clock: { now: () => now },
-    download: (ref) => {
+    download: (ref, max) => {
       downloads.push(ref);
-      return serve(ref);
+      return serve(ref, max);
     },
   });
 const photo = (refId: string): AttachmentRef => ({ kind: "photo", refId, url: "https://photo.example.test/x.jpg" });
@@ -36,7 +36,7 @@ describe("MediaStore", () => {
   it("has a photo nothing opens turned into one that opens, as it comes in", async () => {
     const jxl = new Uint8Array([0xff, 0x0a, 0x2a, 0x34]);
     serve = () => Promise.resolve({ bytes: jxl, mime: "image/jxl" });
-    const deps = { dir: join(dir, "media"), clock: { now: () => now }, download: () => serve(photo("q")) };
+    const deps = { dir: join(dir, "media"), clock: { now: () => now }, download: () => serve(photo("q"), 0) };
     expect((await new MediaStore(deps).get(photo("q"))).mime).toBe("image/jxl");
     // Kept from before it could be turned: fetched again, then converted.
     const seen: string[] = [];
@@ -94,10 +94,22 @@ describe("MediaStore", () => {
     await expect(store().get(photo("m1"))).rejects.toMatchObject({ name: "MediaError", reason: "failed" });
     serve = () => Promise.reject(new MediaError("not-found", "gone"));
     await expect(store().get(photo("m2"))).rejects.toMatchObject({ reason: "not-found" });
-    serve = () => Promise.resolve({ bytes: new Uint8Array(MAX_MEDIA_BYTES + 1), mime: "image/png" });
+    serve = () => Promise.resolve({ bytes: new Uint8Array(MAX_FILE_BYTES + 1), mime: "image/png" });
     await expect(store().get(photo("m3"))).rejects.toMatchObject({ reason: "too-large" });
-    await expect(store().get({ ...photo("m4"), size: MAX_MEDIA_BYTES + 1 })).rejects.toBeInstanceOf(MediaError);
+    await expect(store().get({ ...photo("m4"), size: MAX_FILE_BYTES + 1 })).rejects.toBeInstanceOf(MediaError);
     expect(downloads.map((d) => d.refId)).toEqual(["m1", "m2", "m3"]);
+  });
+
+  it("asks for a big file once more, as a big one, and gives up on one that is over the limit", async () => {
+    const limits: number[] = [];
+    serve = (_, max) => {
+      limits.push(max);
+      return max < MAX_FILE_BYTES ? Promise.reject(new MediaError("too-large", "x")) : Promise.resolve({ bytes: new Uint8Array(5), mime: "application/pdf" });
+    };
+    expect((await store().get(photo("m1"))).bytes).toBe(5);
+    serve = (_, max) => { limits.push(max); return Promise.reject(new MediaError("too-large", "x")); };
+    await expect(store().get(photo("m2"))).rejects.toMatchObject({ reason: "too-large" });
+    expect(limits).toEqual([MAX_MEDIA_BYTES, MAX_FILE_BYTES, MAX_MEDIA_BYTES, MAX_FILE_BYTES]);
   });
 
   it(`forgets what was stored more than ${MEDIA_KEEP_DAYS} days ago and downloads it again`, async () => {
