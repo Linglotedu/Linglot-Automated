@@ -36,6 +36,8 @@ export const aiSettingsSchema = z.object({
   defaultPrice: z.object({ inputPerM: z.number().min(0), outputPerM: z.number().min(0) }),
   /** Largest image file (bytes) the gateway will read from disk. */
   maxImageBytes: z.number().int().min(1),
+  /** Of each small question so many of the newest are kept as they were asked, to try another model on (`gateway.ts`, keepSample); 0: none. */
+  samples: z.number().int().min(0).max(500),
   dailyUsd: z.number().positive(),
   monthlyUsd: z.number().positive(),
   /** A feature's own most per Vietnam month (USD), inside `monthlyUsd`; a feature not named has no share of its own. */
@@ -97,6 +99,7 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   ],
   defaultPrice: { inputPerM: 1, outputPerM: 5 },
   maxImageBytes: 10_000_000,
+  samples: 60,
   dailyUsd: 5,
   monthlyUsd: 30,
   // Grading reads photos with the vision tier; its share keeps US$10 a month for everything else (F-9).

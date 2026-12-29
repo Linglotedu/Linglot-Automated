@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -820,6 +820,34 @@ describe("images", () => {
       rmSync(other, { recursive: true, force: true });
     }
     expect(seen).toHaveLength(0);
+  });
+
+  it("keeps the newest questions as they were asked, with picture and answer, but no handwriting; one it cannot keep costs no answer", async () => {
+    routes.good = (r) => chat(JSON.stringify({ kind: `k${seen.length}`, model: r.json.model }));
+    useProviders([P("good", { tiers: ["look", "vision"] })]);
+    settings.setOverride("ai", "samples", 2, "test", "test");
+    writeFileSync(join(dir, "a.png"), png);
+    const kept = join(dir, "ai-samples", "t");
+    const gw = gateway();
+    const ask = async (text: string, tier: "look" | "vision" = "look"): Promise<unknown> => {
+      await clock.advance(1000);
+      return gw.extract(z.object({ kind: z.string() }), { text, system: "s", images: [join(dir, "a.png")] }, { ...OPTS, tier });
+    };
+    for (const text of ["one", "two", "three"]) await ask(text);
+    await ask("a child's page", "vision");
+    const files = readdirSync(kept).sort();
+    const notes = files.filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(kept, f), "utf8")) as { text: string; images: string[]; answer: unknown });
+    expect(notes).toMatchObject([{ tier: "look", prompt: "t", system: "s", text: "two", answer: { kind: "k2" } }, { text: "three", answer: { kind: "k3" } }]);
+    expect(notes.flatMap((n) => n.images)).toEqual(files.filter((f) => f.endsWith(".png")));
+    expect(readFileSync(join(kept, notes[1]?.images[0] ?? ""))).toEqual(png);
+    settings.setOverride("ai", "samples", 0, "test", "test");
+    await ask("four");
+    expect(readdirSync(kept)).toHaveLength(4);
+    settings.setOverride("ai", "samples", 2, "test", "test");
+    rmSync(join(dir, "ai-samples"), { recursive: true });
+    writeFileSync(join(dir, "ai-samples"), "in the way");
+    await expect(ask("five")).resolves.toEqual({ kind: "k6" });
+    expect(warnings).toHaveLength(1);
   });
 
   it("passes data URLs through", async () => {

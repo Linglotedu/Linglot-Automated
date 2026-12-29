@@ -1,5 +1,6 @@
-import { readFile, realpath, stat } from "node:fs/promises";
-import { extname, isAbsolute, relative } from "node:path";
+import { randomUUID } from "node:crypto";
+import { copyFile, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { extname, isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
 import { currentCorrelationId, vnParts, type AiAnswer, type AiCallOpts, type AiClient, type AiInput, type AlertEvent, type Clock, type Db, type SettingsRegistry, type Tier } from "@linglot/core";
 import { Breaker } from "./breaker.js";
@@ -499,6 +500,30 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     return { prompt, system, turns };
   }
 
+  /**
+   * Keeps what was asked and what was said, the pictures too: another model is tried on real questions, not on invented ones, which hide what it
+   * gets wrong. What families wrote is kept with it (Tri, 30/12). Under the media it goes with them, after 30 days at most, and is in no backup.
+   * Marked pages are kept by the marking itself (`test-pages.ts`). One that cannot be written is one less: the answer is what counts.
+   */
+  async function keepSample(input: AiInput, o: AiCallOpts, answer: unknown): Promise<void> {
+    const most = cfg().samples;
+    if (most === 0 || o.tier === "vision") return;
+    try {
+      const dir = join(deps.mediaRoot, "ai-samples", o.prompt);
+      await mkdir(dir, { recursive: true });
+      const at = deps.clock.now().toISOString();
+      const name = `${at.replace(/\D/gu, "")}-${randomUUID().slice(0, 4)}`;
+      const images = (input.images ?? []).filter((p) => !p.startsWith("data:")).map((p, i) => [p, `${name}-${i + 1}${extname(p)}`] as const);
+      for (const [from, to] of images) await copyFile(from, join(dir, to));
+      await writeFile(join(dir, `${name}.json`), JSON.stringify({ at, tier: o.tier, prompt: o.prompt, system: input.system, text: input.text, images: images.map(([, to]) => to), answer }));
+      const files = await readdir(dir);
+      const old = files.filter((f) => f.endsWith(".json")).sort().slice(0, -most).map((f) => f.slice(0, -".json".length));
+      for (const f of files) if (old.some((n) => f.startsWith(n))) await rm(join(dir, f), { force: true });
+    } catch (e) {
+      deps.log.warn({ prompt: o.prompt, error: describe(e) }, "a question to the AI not kept for tests");
+    }
+  }
+
   async function structured<T>(schema: z.ZodType<T>, input: AiInput, o: AiCallOpts, hint?: string): Promise<T> {
     const own = formOf(schema);
     const full = own && everyField(own);
@@ -514,7 +539,10 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       let hint: string;
       try {
         const parsed = schema.safeParse(withoutEmpty(own, parseJson(reply)));
-        if (parsed.success) return parsed.data;
+        if (parsed.success) {
+          await keepSample(input, o, parsed.data);
+          return parsed.data;
+        }
         lastError = parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
         hint = lastError;
       } catch (e) {

@@ -188,11 +188,11 @@ Under `/srv/linglot/data` on the server:
 - **Settings**: code defaults, then `defaults.yaml`, then a global, then a class override, stored with who and why. Machine
   values (port, pinned groups, admins, test mode) are in `config/machine.yaml`.
 - **Secrets**: encrypted (AES-256-GCM), never in a backup.
-- **Message text** is stored for the control, test and staff groups and staff direct messages; families' only where
-  `archive.familyText` is on. Archive 365 days, logs 90 days without text, names or tokens.
+- **Message text** is stored for the control, test and staff groups and staff direct messages, and for the groups of families and classes while
+  `archive.familyText` is on (off by default; on for the centre since 30/12/2026). Archive 365 days, logs 90 days without text, names or tokens.
 - **Drafts** (what he would have sent while on trial) go after a day.
 - **Pictures and files** people sent, and the pages made from them, go after 30 days, copies with marks after 7; the books stay, and of marked Workbook pages a copy without name, class or date
-  (`grading.testPages`), to try other models on.
+  (`grading.testPages`), to try other models on. So are the newest small questions to the AI, with what families wrote in them (`ai.samples`), 30 days at most.
   Less than 3 GB free on the disk raises an alert.
 - **Backups** nightly, integrity-checked; the newest 30 are kept, also of those made by hand. An encrypted copy goes to
   `backupCopyDir` when set.

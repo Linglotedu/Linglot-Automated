@@ -80,6 +80,8 @@ Each call asks the first model of its row, and the next one by itself when that 
 - Handwriting is judged on real pages only. On eight of them (30/12/2026) Mistral read 95 % of the answers as they were written, GLM 5.3 Flash 91 %
   and Gemma 4 31B 79 %, which on invented pages had been as good. Muse only stands in: its marks may land a line off.
 - A name with a date is the version that was tried. A newer one is another model and takes a trial of its own.
+- For such a trial the newest 60 of each small question (checks, simple pictures) are kept as they were asked, a family's words too, with pictures
+  and answer, in `data/media/ai-samples/<prompt>`: 30 days at most, in no backup. The setting `ai.samples` says how many; 0 keeps none.
 - The hosts behind OpenRouter are asked cheapest first, and only those that keep nothing of what they are sent and learn nothing from it. Where
   others are cheaper or better, the model has a list of hosts by name (`hosts`) and goes to no other. Muse goes to Meta and Azure: Google's
   host wrote its tool calls with names no tool has, in six of six tries on 28/12/2026. Mistral goes to its maker's own two, first the
