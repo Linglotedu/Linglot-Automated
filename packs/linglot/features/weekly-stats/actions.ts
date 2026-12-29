@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, isoWeekVn, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
+import { biMessage, defineAction, isoWeekVn, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type Requester } from "@linglot/core";
 import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
@@ -9,6 +9,7 @@ import type { ClassRecord } from "../../src/domain/classes.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import { readWeek, weekIn } from "../../src/domain/when.js";
 import { ddmmOf, keepWord, spanOf } from "../../src/stats.js";
+import { weekSpokenOf } from "../../src/week-meant.js";
 import { applyEdit } from "./edits.js";
 import { atTime, byPersonOf, FEATURE_ID, figuresFor, hhmm, markByPerson, POST_ACTION, postFrom, postRound, roundOf, settingsOf, shownNow, statsTimes, statsWeekAt, weekPostedAt, writeWeek, type Ctx } from "./engine.js";
 
@@ -168,11 +169,18 @@ const CELLS = "Trong ảnh và tệp Word không có ô trống. “Chưa có đ
 /** A day or two and nothing else. In a whole sentence such words say something else as well ("bảng để đăng thứ 2"). */
 const DAYS_ALONE = /^(?:(?:từ|đến|ngày|from|to|last|this|week)|[\d\s/.–—-])+$/iu;
 
-/** The week they name in their own words. Not named: from Monday to Thursday the one that ended, whose table is due; from Friday this one. */
-function weekAsked(said: string | undefined, now: Date): string {
+/**
+ * The week they name in their own words. Not named: this week or last week, whichever this chat is about (they asked who has handed in this week,
+ * and now want the table); else from Monday to Thursday the one that ended, whose table is due, and from Friday this one.
+ */
+function weekAsked(ctx: Ctx, r: Requester, said: string | undefined): string {
+  const now = ctx.clock.now();
   const monday = said === undefined ? undefined : (weekIn(said, vnDay(now)) ?? (DAYS_ALONE.test(said.normalize("NFC")) ? readWeek(said, vnDay(now)) : undefined));
   if (monday !== undefined) return isoWeekVn(atTime(monday, "12:00"));
-  return vnParts(now).weekday <= 4 ? statsWeekAt(now) : isoWeekVn(now);
+  const [mine, before] = [isoWeekVn(now), isoWeekVn(new Date(now.getTime() - 7 * 86_400_000))];
+  const spoken = weekSpokenOf(ctx, r);
+  if (spoken === mine || spoken === before) return spoken;
+  return vnParts(now).weekday <= 4 ? statsWeekAt(now) : mine;
 }
 
 type Made = { classId: string; why?: Bi; shown?: ReturnType<typeof shownNow>; file?: Bi; link?: string | undefined };
@@ -242,7 +250,7 @@ const fileAction = defineAction(staffTool({
   describeEn: (a) => `make the weekly stats of ${a.classId ?? "every class"} and write them into the class file`,
   async run(actx, a: z.infer<typeof fileArgs>): Promise<ActionResult> {
     const ctx = needCtx(actx);
-    const week = weekAsked(a.week, ctx.clock.now());
+    const week = weekAsked(ctx, actx.requester, a.week);
     const { from, to } = spanOf(week);
     const classes = a.classId !== undefined ? [ctx.pack.classes.view(a.classId)] : ctx.pack.classes.list({ status: "active" });
     if (classes.length === 0) return noClasses(ctx, actx.requester);

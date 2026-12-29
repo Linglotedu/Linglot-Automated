@@ -14,7 +14,7 @@ export function weekNamed(ctx: Ctx, said: string | undefined): string | undefine
 }
 
 /** The week that was named last in this chat, by them or by him ("Thống kê bài tập tuần 21/12 - 27/12"), within two hours: what is said next is about it. */
-function weekSpokenOf(ctx: Ctx, r: Requester): string | undefined {
+export function weekSpokenOf(ctx: Ctx, r: Requester): string | undefined {
   if (r.kind !== "person") return undefined;
   const lines = ctx.db
     .prepare("SELECT text FROM messages WHERE thread_id = ? AND at >= ? AND text IS NOT NULL AND direction IN ('in', 'out') ORDER BY at DESC LIMIT 20")

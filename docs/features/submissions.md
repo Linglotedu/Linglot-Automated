@@ -6,7 +6,7 @@ Quy định: BS-1 §7, §9; BS-2; Điều 14; Quy trình trợ giảng 3, 6.
 
 ## Khi nào chạy
 
-- Người không phải nhân viên gửi ảnh, file hoặc link (Drive, Docs, Google Photos, OneDrive, Dropbox) trong lớp đang học. Không nhận video, âm thanh.
+- Người không phải nhân viên gửi ảnh, file hoặc link (Drive, Docs, Google Photos, OneDrive, Dropbox, iCloud, ứng dụng quét như CamScanner, Adobe Scan) trong lớp đang học. Không nhận video, âm thanh.
 - Người trong ban quản lý không dạy lớp đó có thể là phụ huynh: ảnh họ gửi trong nhóm riêng của một bạn là bài của bạn ấy, trừ khi là [bài đã chấm chuyển lại](grading.md).
 - Tin gửi liền nhau trong 2 phút tính là một lần nộp.
 

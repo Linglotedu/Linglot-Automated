@@ -322,6 +322,28 @@ describe("weekly-stats: the week closes on Sunday at 20:00, and marks enter the 
     expect(table(t)[1]).toEqual(["Trần Thu Hà", "8", "Rất tốt", "Đã nộp"]);
   }, 120_000);
 
+  it("no week named: the table is of the week they are talking about, and so is what they say behind it", async () => {
+    const { t, ha } = await start({ at: vnDate(2026, 12, 29, 22, 20) });
+    const s = t.bot.services;
+    const notes = new WeekStore({ db: s.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: "2026-W53", kind: "notebook", title: "Vở ghi", dueAt: vnDate(2026, 12, 29, 23, 59) });
+    const run = async (action: string, args: object, words = ""): Promise<string> =>
+      (await s.commands.run({ action, args: { classId: CLASS, ...args }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, words, reason: "test" })).result?.messageVi ?? "";
+    const says = async (text: string): Promise<void> => {
+      s.outbox.enqueue({ threadId: TEACHERS, threadKind: "group", text }, { priority: 1, idempotencyKey: text, feature: "core-admin", correlationId: text, cleared: "core-admin", reader: { audience: "staff" } });
+      await t.flush();
+      await t.clock.leap(5_000);
+    };
+    // Nothing was said before: on a Tuesday it is the table that is due, last week's.
+    expect(await run("stats.file", {})).toContain("tuần 21/12 - 27/12");
+    await says("Dạ tuần này mới có vở ghi của Lê An ạ.");
+    expect(await run("stats.file", {})).toContain("tuần 28/12 - 03/01");
+    await says("Dạ em ghi bảng thống kê tuần 28/12 - 03/01 vào file lớp rồi ạ.");
+    expect(await run("submission.mark", { student: "Hà", kind: "notebook", week: "this" }, "Hà gửi bản quét rồi nhé")).toContain("Trần Thu Hà đã nộp Vở ghi (Vở ghi) (tuần 28/12–03/01)");
+    expect(new SubmissionStore({ db: s.db, clock: t.clock, emit: () => {} }).forWeek(CLASS, "2026-W53").filter((x) => x.assignmentId === notes).map((x) => x.studentId)).toEqual([ha]);
+    // A week they name is the one they get.
+    expect(await run("stats.file", { week: "tuần trước" })).toContain("tuần 21/12 - 27/12");
+  }, 120_000);
+
   it("asked in the chat he writes now and says how the week stands; nothing where he does not take in the homework", async () => {
     const { t, fake, minh } = await start({ at: vnDate(2026, 12, 27, 19, 50), marked: false, mode: "shadow" });
     new SubmissionStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).record({ studentId: minh, classId: CLASS, isoWeek: WEEK, mediaIds: ["m2"], receivedAt: vnDate(2026, 12, 26, 9, 0), sourceMsgId: "loose", classifiedBy: "rule", confidence: 0.4 });

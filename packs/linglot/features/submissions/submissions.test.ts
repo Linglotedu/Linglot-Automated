@@ -487,6 +487,23 @@ describe("submissions: what the work is", () => {
     expect(out.result?.messageVi).toContain(`- Phạm Minh Hiền (Workbook): ${doc}`);
   });
 
+  it("a scan shared by its app is work handed in, and the words behind it say what it is", async () => {
+    const { t, books } = await withBooks();
+    const scan = "https://link.camscanner.com/sl/made-up";
+    t.ai.reply((i: AiInput) => i.system?.includes("the family's messages, in order:") === true, (i: AiInput) => {
+      expect(i.system).toMatch(/camscanner\.com[^]*“Đây là vở ghi của em ạ”/u);
+      return sorted([/(a\d+): notebook buổi 12/u.exec(i.system ?? "")?.[1] ?? "none", [1]]);
+    });
+    await t.say(PG, STUDENT, scan, { msgId: "m1", attachments: [{ kind: "link", refId: "m1", url: scan }] });
+    await t.clock.leap(14_000);
+    await t.say(PG, STUDENT, "Đây là vở ghi của em ạ", { msgId: "m2" });
+    await minutes(t, 4);
+    await vi.waitFor(() => expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: books.notebook }));
+    const out = await t.bot.services.commands.run({ action: "homework.missing", args: { classId: CLASS, kind: "notebook" }, requester: asGv, reason: "test" });
+    expect(out.result?.data).toMatchObject({ links: [{ name: "Phạm Minh Hiền", kind: "notebook", url: scan }] });
+    expect(out.result?.messageVi).not.toMatch(/thiếu[^\n]*Phạm Minh Hiền/u);
+  });
+
   it("files work of last week that the student has more time for, on time", async () => {
     const { t, hien } = await start();
     const last = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: "2026-W51", kind: "notebook", title: "Vở ghi buổi 11", dueAt: vnDate(2026, 12, 19, 23, 59) });
