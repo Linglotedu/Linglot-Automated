@@ -91,7 +91,7 @@ type Form = { properties?: Record<string, Form>; required?: string[]; items?: Fo
 /** An account has to stay silent this long before a person hears of it: one bad minute is not worth a message. */
 const SILENT_MS = 60_000;
 
-/** A model that is only busy (429) is asked again after this long when nobody else does its work: a moment later it mostly answers. */
+/** A model that is only busy (429) is asked again after this long when nobody else does its work, or does it less well: a moment later it mostly answers. */
 const BUSY_PAUSE_MS = 8_000;
 
 /** People wait for what the writer says. Its usual model takes three seconds, 99 of 100 answers are there within seven, and a broken line shows only after fifteen. */
@@ -451,7 +451,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         if (e instanceof ProviderError && NEEDS_A_PERSON.includes(e.status)) refused.push({ p, status: e.status });
         // Refused: the key may have been changed since it was read.
         if (e instanceof ProviderError && (e.status === 401 || e.status === 403)) keys.delete(p.keyName);
-        const busy = again === undefined && e instanceof ProviderError && e.status === 429 && !(await anyReady(left));
+        const busy = again === undefined && e instanceof ProviderError && e.status === 429 && (o.tier === "vision" || !(await anyReady(left)));
         if (!busy) breaker.recordFailure(p.name);
         ledger.record({ ...row, inputTokens: 0, outputTokens: 0, costUsd: e instanceof ProviderError ? e.costUsd : 0, ms: took(), ok: false, error: msg.slice(0, 200), ...(correlationId ? { correlationId } : {}) });
         note(msg.slice(0, 200), e instanceof ProviderError ? e.said : undefined);

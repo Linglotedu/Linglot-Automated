@@ -70,13 +70,15 @@ Each call asks the first model of its row, and the next one by itself when that 
 | Talking (`writer`) | Muse Ember 1.1; DeepSeek v4.1 Flash; GPT-6 Luna; Gemini 3.5 Flash-Lite at Google | 0.07 / 0.35; 0.05 / 0.24; 0.10 / 0.50; 0.30 / 2.50 | 1 to 2 USD |
 | Small checks, judging open answers (`fast`) | The same without Muse, which always thinks first | | under 0.20 USD |
 | Simple pictures: screens, lists, plans (`look`) | Qwen4 35B; Haiku 5.5; Gemini 3.5 Flash-Lite at Google | 0.02 / 0.15; 0.10 / 0.50; 0.30 / 2.50 | under 0.10 USD |
-| Handwriting: marking, answer keys (`vision`) | Mistral 5 Flash alone; while it is away, marking waits | 0.084 / 0.24 | under 2 USD |
+| Handwriting: marking, answer keys (`vision`) | Mistral 5 Flash, asked a second time when it is only busy; Muse Ember 1.1 | 0.084 / 0.24; 0.07 / 0.35 | 2 to 3 USD |
 
 - They are the cheapest that did the work well in our own trial of 27 and 28/12/2026, on invented people, handwriting and screens. Gemini 3.8
   Flash was a little surer of a blurred photo and costs more than twice as much a page even at half price.
 - All read tidy handwriting. The cheap ones go wrong in which gap a word belongs to, in where on the page it stands, in exercises nobody
   began, which they solve themselves, and in putting a child's mistake right without a word. So handwriting has a model of its own, and the
   code compares its two looks at each page (`packs/linglot/features/grading/look-again.ts`, [what comes of it](features/grading.md)).
+- Handwriting is judged on real pages only. On eight of them (30/12/2026) Mistral read 95 % of the answers as they were written, GLM 5.3 Flash 91 %
+  and Gemma 4 31B 79 %, which on invented pages had been as good. Muse only stands in: its marks may land a line off.
 - A name with a date is the version that was tried. A newer one is another model and takes a trial of its own.
 - The hosts behind OpenRouter are asked cheapest first, and only those that keep nothing of what they are sent and learn nothing from it. Where
   others are cheaper or better, the model has a list of hosts by name (`hosts`) and goes to no other. Muse goes to Meta and Azure: Google's

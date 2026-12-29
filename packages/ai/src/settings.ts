@@ -69,11 +69,12 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   // stands last, for the day the first account is empty. The dated names are the versions that were tried: a newer one takes its own trial.
   // What was tried for what, and what it costs: docs/server.md, "Which model does what".
   providers: [
-    // It always thinks first, so it talks and leaves the small checks to the next one. Left out: Google's host, which breaks its tool calls.
-    openRouter({ name: "muse", model: "meta/muse-ember-1.1-20261208", tiers: ["writer"], price: [0.07, 0.35], hosts: ["meta", "azure"] }, { reasoning: { effort: "low" } }),
-    openRouter({ name: "deepseek", model: "deepseek/deepseek-v4.1-flash-20260910", tiers: ["fast", "writer"], price: [0.14, 0.42] }, NO_THINKING),
-    // Alone with a child's handwriting: while it is away the marking waits. It always thinks first; "low" is the least it knows.
+    // It reads a child's handwriting best, on real pages too (30/12). It always thinks first; "low" is the least it knows.
     openRouter({ name: "mistral", model: "mistralai/mistral-5-flash-20261217", tiers: ["vision"], price: [0.084, 0.24], hosts: ["mistral/contributor", "mistral/zdr"] }, { reasoning: { effort: "low" }, temperature: null }),
+    // It always thinks first, so it talks and leaves the small checks to the next one. Left out: Google's host, which breaks its tool calls.
+    // With handwriting it only stands in: it reads well and is less sure of where on the page an answer stands.
+    openRouter({ name: "muse", model: "meta/muse-ember-1.1-20261208", tiers: ["writer", "vision"], price: [0.07, 0.35], hosts: ["meta", "azure"] }, { reasoning: { effort: "low" } }),
+    openRouter({ name: "deepseek", model: "deepseek/deepseek-v4.1-flash-20260910", tiers: ["fast", "writer"], price: [0.14, 0.42] }, NO_THINKING),
     openRouter({ name: "luna", model: "openai/gpt-6-luna-20260922", tiers: ["fast", "writer"], price: [0.1, 0.5] }, { ...NO_THINKING, temperature: null }),
     openRouter({ name: "qwen", model: "qwen/qwen4-35b-a3b-20261203", tiers: ["look"], price: [0.06, 0.36] }, NO_THINKING),
     openRouter({ name: "haiku", model: "anthropic/claude-haiku-5.5-20261007", tiers: ["look"], price: [0.1, 0.5] }, { ...NO_THINKING, temperature: null }),

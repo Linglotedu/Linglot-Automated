@@ -198,7 +198,7 @@ describe("fallback and provider selection", () => {
     expect(seen.map((r) => new URL(r.url).hostname)).toEqual(["slow.test", "slow.test"]);
   });
 
-  it("asks a busy model once more after a pause, but only when nobody else does its work", async () => {
+  it("asks a busy model once more after a pause when nobody else does its work, and always with handwriting", async () => {
     let n = 0;
     routes.busy = () => (n++ === 0 ? json({}, 429) : chat("at last"));
     routes.other = () => chat("other");
@@ -208,10 +208,15 @@ describe("fallback and provider selection", () => {
     n = 0;
     useProviders([P("busy"), P("other")]);
     await expect(gateway().write({ text: "x" }, OPTS)).resolves.toBe("other");
+    // A child's handwriting is worth the wait: whoever stands in reads it less well.
+    n = 0;
+    useProviders([P("busy"), P("other")]);
+    await expect(gateway().write({ text: "x" }, { ...OPTS, tier: "vision" })).resolves.toBe("at last");
     routes.busy = () => json({}, 429);
+    await expect(gateway().write({ text: "x" }, { ...OPTS, tier: "vision" })).resolves.toBe("other");
     useProviders([P("busy")]);
     await expect(gateway().write({ text: "x" }, OPTS)).rejects.toThrow(/429[\s\S]*429/);
-    expect(pauses).toEqual([8000, 8000]);
+    expect(pauses).toEqual([8000, 8000, 8000, 8000]);
   });
 
   it("gives a busy model its second try also after two failures, and as the one trial after the breaker's rest", async () => {

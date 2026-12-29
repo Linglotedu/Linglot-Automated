@@ -17,8 +17,8 @@ describe("default AI providers", () => {
     expect(new Set(providers.map((p) => p.name)).size).toBe(providers.length);
   });
 
-  it("leaves a child's handwriting to the one model that marked it right, whatever other key is stored", () => {
-    expect(providersForTier(providers, "vision").map((p) => p.name)).toEqual(["mistral"]);
+  it("leaves a child's handwriting to the model that marked it right, with one behind it that reads it too, whatever other key is stored", () => {
+    expect(providersForTier(providers, "vision").map((p) => p.name)).toEqual(["mistral", "muse"]);
   });
 
   it("asks no dear model, and a host that keeps what it is sent only by its name", () => {
