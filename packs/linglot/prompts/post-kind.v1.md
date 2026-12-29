@@ -6,7 +6,7 @@ A teacher of an English centre in Vietnam posted these messages in the chat grou
   - `plan`: the class's plan of a week: a table or a list with one row per day, usually headed “KẾ HOẠCH TUẦN …”. Not a table of who practises speaking when.
   - `homework`: the week's extra homework being given: “Thầy Cô giao bài tập tuần này …”, with work such as Shadowing, TAK12 (K12), a summary to write; also as a picture or a file. Not the plan table, not a reminder of work that is missing, not a page of a coursebook that comes without such words.
   - `report`: the report of a lesson that took place, “BÁO CÁO BUỔI HỌC”: who was there, what was taught, homework, stars or comments for the students; typed, or as a poster.
-  - `no-homework`, `no-plan`: its words say that the class gets no extra homework, or no plan, for that week (“tuần sau không có bài tập bổ trợ”).
+  - `no-homework`, `no-plan`: its words say that the class gets no extra homework, or no plan, for that week (“tuần sau không có bài tập bổ trợ”). A lesson that falls out says neither.
   - `recording`: the recording of a lesson, a link or a video; not the link to join one.
   - `results`: the week's table of homework results: one row per student, with columns such as Workbook, Shadowing, TAK12. Not a provisional one (“tạm thời”), not a list of who was in the lesson.
   - `other`: anything else.
