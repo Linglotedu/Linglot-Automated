@@ -28,7 +28,7 @@ type World = { t: TestBot; done: LinglotEvents["stats.friday"][] };
 
 /** B2.2 on Friday evening: Workbook due Thursday (An has 8.6, Minh handed his in), TAK12 today (no list sent), the notebook on Saturday. */
 async function start(o: { mode?: Mode; at?: Date; mainGroup?: boolean; work?: boolean } = {}): Promise<World> {
-  tb = await createTestBot({ pack: createLinglotPack(), start: o.at ?? vnDate(2026, 12, 25, 20, 20), modes: { [FEATURE]: o.mode ?? "auto", "post-check": "off" }, heartbeatMs: 3_600_000 });
+  tb = await createTestBot({ pack: createLinglotPack(), start: o.at ?? vnDate(2026, 12, 25, 20, 20), enabled: [FEATURE, "control-room", "post-check"], modes: { [FEATURE]: o.mode ?? "auto", "post-check": "off" }, heartbeatMs: 3_600_000 });
   const t = tb;
   const db = t.bot.services.db;
   const d = t.bot.services.directory;

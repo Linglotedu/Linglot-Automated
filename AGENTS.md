@@ -81,9 +81,9 @@ In that one talk, say those of these that the change touches, and look at the to
 4. **Document** (see [Documents](#documents)).
 5. **Stay in the lane.** Content = defaults and templates. Code = inside `packs/linglot/` unless the core truly lacks
    something; then stop and tell Tri.
-6. **Test.** Tests for the new behaviour (shadow mode, a restart, a simulated week for anything scheduled);
-   `npm run check` must pass.
-7. **Ship.** A clear English commit, push, then check CI and the release (below). Never change a running
+6. **Test.** Tests for the new behaviour (shadow mode, a restart, a simulated week for anything scheduled), then as under
+   [Testing](#testing).
+7. **Ship.** A clear English commit, push, then check CI and the release. Never change a running
    feature's mode in a commit: modes are runtime settings.
 8. **Explain.** Tell the requester what changed, what they will see, and that it is installed at 03:00 the next night, or at
    once with `linglot-update` on the server.
@@ -100,9 +100,9 @@ Node 24.24.0 (`.nvmrc`); install with `npm ci`.
 
 | Command | What it does |
 |---|---|
-| `npm run check` | Type-check (builds every `dist/`), lint with the boundary rules, all tests and repo checks. What CI runs; run it before every push. |
-| `npm run typecheck` | Only `tsc -b`; needed before the bot commands below, which use `apps/bot/dist/`. |
-| `npm test` | All tests. One file: `npx vitest run <path>`. On Windows their temporary folders go to `test-tmp` beside the repository (`test/temp.ts`), and each run removes what stopped runs left there. |
+| `npx vitest run <path>` | The tests of a file or a folder, straight from the sources. On Windows their temporary folders go to `test-tmp` beside the repository (`test/temp.ts`), and each run removes what stopped runs left there. |
+| `npm run typecheck` | The type-check, and every `dist/`, which the bot commands below use. TypeScript 7 (`typescript-7`); version 6 beside it is only for eslint's type rules, which cannot use 7 yet. |
+| `npm run check` | Type-check, lint with the boundary rules and all tests, one after the other on this machine. Slow: GitHub does it in parallel. |
 | `node apps/bot/dist/main.js --help` | The bot's command line. |
 | `node apps/bot/dist/main.js simulate` | One day of the whole bot on the fake channel in a temporary folder. Never touches real data or Zalo. Exit 0 = every check held. |
 | `node apps/bot/dist/main.js simulate --pilot` | The pilot week of one class against cô Hà's requirements (`apps/bot/src/simulation/pilot/`). |
@@ -115,9 +115,24 @@ Node 24.24.0 (`.nvmrc`); install with `npm ci`.
 Agents do not run the commands that work on a real machine's data and Zalo (`start` without `--fake-channel`,
 `check`, `doctor`, `backup`, `restore`, `settings reset`).
 
-After every push: `gh run list --branch main --limit 5`, and `gh run view <id> --log-failed` for a red run. A red CI
-means no release: fix it before anything else. A release appears under `gh release list` a few minutes after a green
-run on `main`.
+## Testing
+
+First the part you change, then everything once, on GitHub, in about two minutes. Nothing is tested twice.
+
+| Change | Here | On GitHub | Besides |
+|---|---|---|---|
+| Words, documents, templates | nothing | one run | |
+| Code | `npm run typecheck`, `npx eslint <files>`, `npx vitest run` of the part's folder (`packs/linglot/features/<id>`) | one run | |
+| It moves live data, or adds a reminder | the same | one run | a rehearsal on a copy of the live data, from the minute of the install on |
+| How he thinks | the same | one run | the [one short talk](#before-changing-how-he-thinks) |
+
+- **The run:** the change on a side branch, `gh workflow run CI --ref <branch>`: type-check and lint, all tests in parts, the server
+  image. The push to `main` that follows has the same tree and is not tested again; one that nobody tested is. Then
+  `gh run view <id> --log-failed` for a red one: a red run means no release, so it comes before anything else.
+- **The release** appears a minute later (`gh release list`), but not when only documents or tests changed: he is not started anew for that.
+- **A test loads only the features it is about:** `enabled: [...]` in `createTestBot`. With all of them a pretend day takes ten times as
+  long. The few that load everything are there to see the parts meet.
+- **No test file over about 50 seconds:** a file runs on one processor core, so the longest one sets the time of the whole run.
 
 ## Adding a feature
 

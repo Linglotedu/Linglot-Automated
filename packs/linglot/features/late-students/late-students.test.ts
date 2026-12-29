@@ -58,7 +58,7 @@ const NAMES_B211 = ["Phạm Gia Khôi", "Lê Đức Minh", "Vũ Văn Minh", "Ngu
 
 /** Tuesday 22/12/2026 19:55. B2.11 (Cô Lan) and B1.7 (Cô Hoa) both teach at 20:00 for 90 minutes. */
 async function start(o: { mode?: Mode; familiesOff?: string[]; link?: boolean } = {}): Promise<World> {
-  tb = await createTestBot({ pack: createLinglotPack(), start: vnDate(2026, 12, 22, 19, 55), modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000 });
+  tb = await createTestBot({ pack: createLinglotPack(), start: vnDate(2026, 12, 22, 19, 55), enabled: [FEATURE, "control-room"], modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000 });
   const t = tb;
   t.ai.reply(/\n\nMESSAGE:\n/u, (i: { text?: string }) => ({ students: [], ...READ[(i.text ?? "").split("\n\nMESSAGE:\n")[1] ?? ""] }));
   for (const [text, choice] of Object.entries(REPLIES)) t.ai.reply((i) => i.text === text, choice);

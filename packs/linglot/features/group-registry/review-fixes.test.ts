@@ -42,6 +42,7 @@ async function start(o: { mode?: "shadow" | "auto"; afternoon?: boolean } = {}):
   tb = await createTestBot({
     bilingual: true,
     pack: createLinglotPack({ roster }),
+    enabled: [FEATURE, "control-room"],
     modes: { [FEATURE]: o.mode ?? "auto" },
     ...(o.afternoon ? { start: AFTERNOON } : {}),
     settings: { "group-registry.sheets": [{ classId: "B2.2", sheetId: "sheet-1" }] },

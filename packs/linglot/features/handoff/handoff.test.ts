@@ -36,10 +36,11 @@ afterEach(async () => {
 type World = { t: TestBot; hien: string };
 
 /** Tuesday 22/12/2026 (default 10:00). B2.2 with its GV, one BQL, Hiền's confirmed private group and the class group. */
-async function start(o: { mode?: Mode; at?: Date; settings?: Record<string, unknown>; modes?: Record<string, Mode> } = {}): Promise<World> {
+async function start(o: { mode?: Mode; at?: Date; settings?: Record<string, unknown>; modes?: Record<string, Mode>; /** More features than these, for a test about them meeting. */ extra?: string[] } = {}): Promise<World> {
   tb = await createTestBot({
     pack: createLinglotPack(),
     start: o.at ?? vnDate(2026, 12, 22, 10, 0),
+    enabled: [FEATURE, "control-room", "staff", ...Object.keys(o.modes ?? {}), ...(o.extra ?? [])],
     modes: { ...o.modes, [FEATURE]: o.mode ?? "auto" },
     // The hours these scenarios were written for: quiet 21:30–07:00, staff working 08:00–21:30.
     // Answers to families are on here; "without an answer of his" is how the centre has it.
@@ -817,7 +818,7 @@ describe("the parent-response watch (§4.7)", () => {
 
 describe("family.relay", () => {
   it("sends the message the GV agreed to, and nothing around it, to the family's confirmed group; finds nobody it cannot name", async () => {
-    const { t } = await start();
+    const { t } = await start({ extra: ["notebook"] });
     const words = "Tuần này Hiền làm bài rất tốt, chị khen con giúp cô nhé!";
     const out = await run(t, "family.relay", GV, "g-sg", { classId: CLASS, student: "Phạm Minh Hiền", text: words });
     expect(out.status).toBe("done");

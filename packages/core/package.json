@@ -9,6 +9,7 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "linglot-src": "./src/index.ts",
       "default": "./dist/index.js"
     }
   },

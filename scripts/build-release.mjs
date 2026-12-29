@@ -219,7 +219,8 @@ async function buildRelease(o = {}) {
   mkdirSync(stage, { recursive: true });
   writeFileSync(join(outDir, MARKER), "made by scripts/build-release.mjs\n");
 
-  if (!o.skipTsc) run(process.execPath, [join(repo, "node_modules", "typescript", "bin", "tsc"), "-b"], { cwd: repo });
+  // The same compiler as `npm run typecheck`; the older `typescript` beside it is there for eslint, whose type rules cannot use 7 yet.
+  if (!o.skipTsc) run(process.execPath, [join(repo, "node_modules", "typescript-7", "bin", "tsc"), "-b"], { cwd: repo });
 
   await build({ ...BUNDLE, entryPoints: [join(repo, "apps", "bot", "src", "main.ts")], outfile: join(stage, "bot.mjs"), external: EXTERNALS });
   await buildZaloBridge(stage);

@@ -53,6 +53,11 @@ const MAX_OCCURRENCES = 20_000;
 const RESYNC_MS = 60_000;
 /** A job that comes again within this time is a repeating tick: the next one does the work, so a skipped one is only logged. */
 const REPEATS_WITHIN_MS = 12 * 60 * MINUTE;
+/**
+ * Within this time a run that a stop cut short is not taken up again either, so its start is not written down: some thirty such jobs run
+ * every minute.
+ */
+const OFTEN_MS = 60 * MINUTE;
 
 type Row = {
   key: string; feature: string; job_id: string; class_id: string | null; next_run_at: string | null; last_run_at: string | null;
@@ -209,7 +214,7 @@ export class Scheduler implements SchedulePort {
   list(): JobRow[] {
     return (this.d.db.prepare("SELECT * FROM jobs ORDER BY key").all() as Row[]).map((r) => ({
       key: r.key, feature: r.feature, jobId: r.job_id, classId: r.class_id, nextRunAt: date(r.next_run_at), lastRunAt: date(r.last_run_at),
-      lastStatus: r.last_status, lastError: r.last_error, pausedReason: r.paused_reason, consecutiveFailures: r.consecutive_failures, active: r.active === 1,
+      lastStatus: this.running.has(r.key) ? "running" : r.last_status, lastError: r.last_error, pausedReason: r.paused_reason, consecutiveFailures: r.consecutive_failures, active: r.active === 1,
     }));
   }
 
@@ -337,18 +342,19 @@ export class Scheduler implements SchedulePort {
     }
   }
 
-  /** Computes and stores next_run_at: the first due time after now. */
-  private setNext(row: Row, def: JobDef): void {
-    const spec = this.specOf(row, def);
-    let next: Date | null = null;
-    if (spec) {
-      try {
-        next = nextOf(spec, this.d.clock.now(), date(row.last_scheduled_for));
-      } catch (err) {
-        this.d.log.error({ job: row.key, err: msgOf(err) }, "job schedule is invalid");
-      }
+  /** The first due time after now. */
+  private nextRun(row: Row, spec: ScheduleSpec | undefined): Date | null {
+    if (!spec) return null;
+    try {
+      return nextOf(spec, this.d.clock.now(), date(row.last_scheduled_for));
+    } catch (err) {
+      this.d.log.error({ job: row.key, err: msgOf(err) }, "job schedule is invalid");
+      return null;
     }
-    this.d.db.prepare("UPDATE jobs SET next_run_at = ? WHERE key = ?").run(iso(next), row.key);
+  }
+
+  private setNext(row: Row, def: JobDef): void {
+    this.d.db.prepare("UPDATE jobs SET next_run_at = ? WHERE key = ?").run(iso(this.nextRun(row, this.specOf(row, def))), row.key);
   }
 
   /** Makes the rows match the loaded jobs and classes, recomputes times, and (on start) catches up. */
@@ -400,7 +406,7 @@ export class Scheduler implements SchedulePort {
       scheduledFor = this.latestDue(row, def, new Date(row.next_run_at), now);
     }
     if (scheduledFor === null) return;
-    this.track(this.dispatch(row.key, scheduledFor));
+    this.track(this.dispatch(row, def, scheduledFor));
   }
 
   /** The last occurrence that is due by `now`, starting from the stored due time. */
@@ -420,10 +426,9 @@ export class Scheduler implements SchedulePort {
     this.jobSlots.cancel(key);
   }
 
-  private arm(key: string): void {
+  private arm(key: string, row: Row | undefined = this.row(key)): void {
     this.disarm(key);
     if (!this.started) return;
-    const row = this.row(key);
     if (!row || row.paused_reason !== null || row.active === 0 || row.next_run_at === null || !this.defOf(row)) return;
     const due = row.next_run_at;
     this.jobSlots.arm(key, this.d.clock, new Date(due), () => this.track(this.onDue(key, due)));
@@ -434,8 +439,7 @@ export class Scheduler implements SchedulePort {
     if (!row || !this.started || row.paused_reason !== null || row.active === 0 || row.next_run_at !== expected) return;
     const def = this.defOf(row);
     if (!def) return;
-    if (this.retireIfClassGone(row, def)) return;
-    await this.dispatch(key, this.latestDue(row, def, new Date(expected), this.d.clock.now()));
+    await this.dispatch(row, def, this.latestDue(row, def, new Date(expected), this.d.clock.now()));
   }
 
   /** A per-class row whose class has gone is removed (kept, inactive, when paused so its pause state is not lost). */
@@ -448,19 +452,18 @@ export class Scheduler implements SchedulePort {
     return true;
   }
 
-  /** Decides whether the due run still happens, advances the schedule, then runs the job. */
-  private async dispatch(key: string, scheduledFor: Date): Promise<void> {
-    const row = this.row(key);
-    if (!row) return;
-    const def = this.defOf(row);
-    if (!def) return;
+  /** Decides whether the due run still happens, advances the schedule, then runs the job. `row`: as just read. */
+  private async dispatch(row: Row, def: JobDef, scheduledFor: Date): Promise<void> {
+    const key = row.key;
     if (this.retireIfClassGone(row, def)) return;
     const now = this.d.clock.now();
     const lateMs = Math.max(0, now.getTime() - scheduledFor.getTime());
     // Move on first, so the next occurrence is armed whatever happens to this run.
-    this.d.db.prepare("UPDATE jobs SET last_scheduled_for = ? WHERE key = ?").run(scheduledFor.toISOString(), key);
-    this.setNext(this.mustRow(key), def);
-    this.arm(key);
+    const moved: Row = { ...row, last_scheduled_for: scheduledFor.toISOString() };
+    const next = this.nextRun(moved, this.specOf(row, def));
+    moved.next_run_at = iso(next);
+    this.d.db.prepare("UPDATE jobs SET last_scheduled_for = ?, next_run_at = ? WHERE key = ?").run(moved.last_scheduled_for, moved.next_run_at, key);
+    this.arm(key, moved);
 
     // A real timer always fires a little late: "no catch-up" means minutes, not milliseconds.
     if (lateMs > Math.max(def.catchUpMinutes * MINUTE, TIMER_GRACE_MS)) {
@@ -498,13 +501,14 @@ export class Scheduler implements SchedulePort {
       });
       return;
     }
-    await this.execute(row, def, ctx, scheduledFor, lateMs > LATE_AFTER_MS);
+    await this.execute(row, def, ctx, scheduledFor, lateMs > LATE_AFTER_MS, next !== null && next.getTime() - now.getTime() <= OFTEN_MS);
   }
 
-  private async execute(row: Row, def: JobDef, ctx: FeatureCtx, scheduledFor: Date, late: boolean): Promise<void> {
+  private async execute(row: Row, def: JobDef, ctx: FeatureCtx, scheduledFor: Date, late: boolean, often: boolean): Promise<void> {
     const key = row.key;
     this.running.add(key);
-    this.d.db.prepare("UPDATE jobs SET last_status = 'running', running_for = ?, last_run_at = ? WHERE key = ?").run(scheduledFor.toISOString(), this.d.clock.now().toISOString(), key);
+    const began = this.d.clock.now().toISOString();
+    if (!often) this.d.db.prepare("UPDATE jobs SET last_status = 'running', running_for = ?, last_run_at = ? WHERE key = ?").run(scheduledFor.toISOString(), began, key);
     let error: string | undefined;
     await withCorrelation(newCorrelationId(), async () => {
       try {
@@ -516,11 +520,11 @@ export class Scheduler implements SchedulePort {
     });
     this.running.delete(key);
     if (error === undefined) {
-      this.d.db.prepare("UPDATE jobs SET last_status = 'done', last_error = NULL, running_for = NULL, consecutive_failures = 0 WHERE key = ?").run(key);
+      this.d.db.prepare("UPDATE jobs SET last_status = 'done', last_run_at = ?, last_error = NULL, running_for = NULL, consecutive_failures = 0 WHERE key = ?").run(began, key);
       return;
     }
     const failures = (this.row(key)?.consecutive_failures ?? 0) + 1;
-    this.d.db.prepare("UPDATE jobs SET last_status = 'error', last_error = ?, running_for = NULL, consecutive_failures = ? WHERE key = ?").run(error, failures, key);
+    this.d.db.prepare("UPDATE jobs SET last_status = 'error', last_run_at = ?, last_error = ?, running_for = NULL, consecutive_failures = ? WHERE key = ?").run(began, error, failures, key);
     if (failures >= FAILURES_BEFORE_PAUSE) {
       // People see a short Vietnamese reason; the error itself stays in last_error and the log.
       this.d.log.warn({ job: key, failures, error }, "job paused after repeated failures");

@@ -49,6 +49,7 @@ async function start(o: { mode?: "shadow" | "confirm" | "auto"; machine?: Partia
     bilingual: true,
     pack: createLinglotPack({ roster }),
     ...(o.afternoon ? { start: AFTERNOON } : {}),
+    enabled: [FEATURE, "control-room"],
     modes: { [FEATURE]: o.mode ?? "auto" },
     ...(o.machine ? { machine: o.machine } : {}),
     ...(o.sheets === false ? {} : { settings: { "group-registry.sheets": [{ classId: "B2.2", sheetId: "sheet-1" }] } }),
@@ -421,7 +422,7 @@ describe("group-registry: roster import", () => {
   });
 
   it("asks for the class's spreadsheet and does nothing without a Google key or sheets", async () => {
-    tb = await createTestBot({ bilingual: true, pack: createLinglotPack(), modes: { [FEATURE]: "auto" }, heartbeatMs: HEARTBEAT_MS });
+    tb = await createTestBot({ bilingual: true, pack: createLinglotPack(), enabled: [FEATURE, "control-room"], modes: { [FEATURE]: "auto" }, heartbeatMs: HEARTBEAT_MS });
     tb.bot.services.directory.grantRole(BQL, "bql");
     await tell(tb, "nhập danh sách B2.2", "registry.importRoster", { classId: "B2.2" });
     await tb.flush();

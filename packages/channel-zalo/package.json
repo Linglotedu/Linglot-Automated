@@ -6,7 +6,7 @@
   "sideEffects": false,
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "exports": { ".": { "types": "./dist/index.d.ts", "linglot-src": "./src/index.ts", "default": "./dist/index.js" } },
   "engines": { "node": ">=24.24.0 <25" },
   "dependencies": { "@linglot/core": "0.0.0", "zca-js": "2.4.0" },
   "devDependencies": { "@linglot/testkit": "0.0.0" }

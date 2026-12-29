@@ -166,6 +166,18 @@ describe("recurring jobs", () => {
     expect(alerts.map((a) => a.key)).toEqual(["job-skipped:hw:daily"]);
   });
 
+  it("a job of every few minutes shows that it runs, and one cut short is left to its next time", async () => {
+    let finish = (): void => {};
+    addJob({ id: "tick", schedule: () => ({ cron: "*/5 * * * *" }), catchUpMinutes: 1, run: () => new Promise((done) => (finish = done)) });
+    scheduler.start();
+    await clock.set(vn(18, 12, 5));
+    expect(scheduler.list()[0]).toMatchObject({ lastStatus: "running", nextRunAt: vn(18, 12, 10) });
+    expect(db.prepare("SELECT last_status AS state, running_for AS since FROM jobs").get()).toEqual({ state: null, since: null });
+    finish();
+    await clock.advance(0);
+    expect(scheduler.list()[0]).toMatchObject({ lastStatus: "done", lastRunAt: vn(18, 12, 5) });
+  });
+
   it("keeps one row per class and regenerates after a class override changes its time", async () => {
     classes = ["A1", "B2"];
     addJob({

@@ -1,18 +1,44 @@
 name: CI
 
-# Work branches are checked in a pull request or by hand (gh workflow run CI --ref <branch>), so one fault is not reported twice.
+# Each change is tested once: on its side branch (gh workflow run CI --ref <branch>) or in a pull request. The push to main that follows has
+# the same tree, so it is not tested again; a tree nobody has tested is.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  check:
+  before:
+    runs-on: ubuntu-latest
+    outputs:
+      tested: ${{ steps.look.outputs.tested }}
+    steps:
+      - name: Has this very tree been tested already?
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tested=
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            tree=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq .commit.tree.sha)
+            tested=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?status=success&per_page=60" \
+              --jq "[.workflow_runs[] | select(.head_commit.tree_id == \"$tree\" and .head_repository.full_name == \"$GITHUB_REPOSITORY\") | .html_url][0] // \"\"")
+          fi
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+          echo "${tested:-no}"
+
+  static:
+    needs: before
+    if: needs.before.outputs.tested == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -25,10 +51,34 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Type-check, lint and test
-        run: npm run check
+      - run: npm run typecheck
+      - name: Lint, and the tests of what was built
+        run: |
+          npx vitest run --project built &
+          npm run lint
+          wait $!
       - name: Released migrations unchanged
         run: node dist/scripts/scripts/repo-checks/released-migrations-cli.js
+
+  # They read the sources, so nothing is compiled first.
+  tests:
+    needs: before
+    if: needs.before.outputs.tested == ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run --project '!built' --shard=${{ matrix.part }}/6
 
   # The server image: built (never pushed), self-tested inside, and started once on a fresh volume.
   docker:

@@ -26,8 +26,8 @@ afterEach(async () => {
 });
 
 /** The class is on file with two children; `groups`: name → who is in it. The id of a group is its name. */
-async function start(groups: Record<string, string[]>, o: { at?: Date; classes?: boolean } = {}): Promise<TestBot> {
-  tb = await createTestBot({ pack: createLinglotPack(), start: o.at ?? vnDate(2026, 12, 21, 10, 0), modes: { "group-registry": "auto" }, heartbeatMs: 3_600_000 });
+async function start(groups: Record<string, string[]>, o: { at?: Date; classes?: boolean; extra?: string[] } = {}): Promise<TestBot> {
+  tb = await createTestBot({ pack: createLinglotPack(), start: o.at ?? vnDate(2026, 12, 21, 10, 0), enabled: ["group-registry", "control-room", ...(o.extra ?? [])], modes: { "group-registry": "auto" }, heartbeatMs: 3_600_000 });
   const t = tb;
   const { db, directory } = t.bot.services;
   directory.grantRole(BOSS, "bql");
@@ -121,7 +121,7 @@ describe("a place already taken", () => {
 
 describe("a class or child not on file", () => {
   it("has its main group recognised, and nothing about a child goes to its teacher or private group", async () => {
-    const t = await start({ "B2.7 NHÓM CHÍNH": [BOSS], "GV B2.7": [BOSS], "B2.7. Gia Hân": [BOSS] }, { classes: false });
+    const t = await start({ "B2.7 NHÓM CHÍNH": [BOSS], "GV B2.7": [BOSS], "B2.7. Gia Hân": [BOSS] }, { classes: false, extra: ["nudges", "reminders", "teacher-watch", "weekly-stats", "friday-progress"] });
     expect(group(t, "B2.7 NHÓM CHÍNH")).toMatchObject({ kind: "main", classId: "B2.7", confirmed: true });
     expect(group(t, "B2.7. Gia Hân")?.subjectId).toBeUndefined();
     // Every weekday reminder time passes: with no class and no child on file there is nobody to write about.

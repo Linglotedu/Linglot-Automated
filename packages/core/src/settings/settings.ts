@@ -133,6 +133,8 @@ const show = (v: unknown): string => JSON.stringify(v) ?? String(v);
 export class SettingsRegistry {
   private readonly scopes = new Map<string, { schema: z.ZodType; defaults: Obj; fields: Record<string, FieldMeta> }>();
   private readonly warned = new Set<string>();
+  /** What `effective` answered last, by scope and class: every job asks several times a minute, and a setting changes a few times a week. */
+  private readonly answers = new Map<string, Obj>();
 
   constructor(
     private readonly db: Db,
@@ -143,6 +145,12 @@ export class SettingsRegistry {
   register<T>(scope: string, schema: z.ZodType<T>, defaults: unknown, opts: RegisterOptions = {}): void {
     const parsed = schema.parse(defaults);
     this.scopes.set(scope, { schema, defaults: parsed as Obj, fields: opts.fields ?? {} });
+    this.answers.clear();
+  }
+
+  /** The table was changed past this registry: the stored overrides are read again. */
+  reread(): void {
+    this.answers.clear();
   }
 
   /** The default values of every registered scope (`{ [scope]: defaults }`), for the release bundle's `assets/defaults.json`. */
@@ -187,9 +195,14 @@ export class SettingsRegistry {
   /** Defaults, then global overrides, then the class's overrides. Overrides the current schema cannot take are ignored with one warning. */
   effective<T>(scope: string, classId?: string): T {
     const s = this.need(scope);
+    const key = `${scope}|${classId ?? ""}`;
+    const known = this.answers.get(key);
+    if (known !== undefined) return known as T;
     const rows = this.rows(scope);
     let current = this.applyLayer(scope, s.schema, s.defaults, rows.filter((r) => r.class_id === ""));
     if (classId) current = this.applyLayer(scope, s.schema, current, rows.filter((r) => r.class_id === classId));
+    // What is written inside a transaction may still be taken back.
+    if (!this.db.inTransaction) this.answers.set(key, current);
     return current as T;
   }
 
@@ -215,10 +228,12 @@ export class SettingsRegistry {
          ON CONFLICT (scope, path, class_id) DO UPDATE SET value_json = excluded.value_json, set_by = excluded.set_by, reason = excluded.reason, set_at = excluded.set_at`,
       )
       .run(scope, path, classId ?? "", JSON.stringify(value), by, reason, this.deps.now().toISOString());
+    this.answers.clear();
   }
 
   clearOverride(scope: string, path: string, classId?: string): void {
     this.db.prepare("DELETE FROM settings_override WHERE scope = ? AND path = ? AND class_id = ?").run(scope, path, classId ?? "");
+    this.answers.clear();
   }
 
   overrides(scope?: string): Override[] {

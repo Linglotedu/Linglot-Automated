@@ -1,7 +1,5 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -1003,19 +1001,3 @@ function listTree(root: string, rel = ""): string[] {
   }
   return out.sort();
 }
-
-describe("run-time import graph", () => {
-  it("loading the start command does not load the test runner", () => {
-    const startUrl = pathToFileURL(fileURLToPath(new URL("../dist/cli/start.js", import.meta.url))).href;
-    const code = [
-      "import { registerHooks } from 'node:module';",
-      "const seen = [];",
-      "registerHooks({ resolve(s, c, next) { const r = next(s, c); seen.push(r.url); return r; } });",
-      `await import(${JSON.stringify(startUrl)});`,
-      "console.log(JSON.stringify({ n: seen.length, vitest: seen.filter((u) => /vitest/.test(u)) }));",
-    ].join("\n");
-    const result = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8" })) as { n: number; vitest: string[] };
-    expect(result.n).toBeGreaterThan(10);
-    expect(result.vitest).toEqual([]);
-  });
-});

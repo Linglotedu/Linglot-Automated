@@ -142,6 +142,24 @@ describe("SettingsRegistry", () => {
     expect(make().r.effective<S>("hw").weekday).toBe(5);
   });
 
+  it("keeps its answer until something is written: a change shows at once, and one taken back with its transaction leaves nothing", () => {
+    const { r } = make();
+    expect(r.effective<S>("hw", "B2.2").postAt).toBe(defaults.postAt);
+    r.setOverride("hw", "postAt", "21:00", "tri", "r");
+    expect([r.effective<S>("hw").postAt, r.effective<S>("hw", "B2.2").postAt]).toEqual(["21:00", "21:00"]);
+    const takenBack = db.transaction(() => {
+      r.setOverride("hw", "postAt", "22:00", "tri", "r");
+      expect(r.effective<S>("hw").postAt).toBe("22:00");
+      throw new Error("back");
+    });
+    expect(takenBack).toThrow("back");
+    expect(r.effective<S>("hw").postAt).toBe("21:00");
+    // Written past the registry: seen once it is told.
+    db.prepare("DELETE FROM settings_override").run();
+    r.reread();
+    expect(r.effective<S>("hw").postAt).toBe(defaults.postAt);
+  });
+
   it("hiddenDefaults lists an override whose default later changed", () => {
     make().r.setOverride("hw", "postAt", "21:00", "tri", "r");
     const r2 = new SettingsRegistry(db, { now: clock.now, logger: { warn: vi.fn() } });

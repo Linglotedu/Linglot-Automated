@@ -89,7 +89,7 @@ const post = (cls: string, text: string, o: Partial<IncomingEvent> = {}, by = GV
 
 /** Reading a picture and drawing a table take real time, which the pretended clock does not wait for. */
 async function settled(): Promise<void> {
-  const busy = (): boolean => db().prepare("SELECT 1 FROM jobs WHERE last_status = 'running' AND key LIKE ?").get(`${FEATURE}%`) !== undefined;
+  const busy = (): boolean => t.bot.services.scheduler.list().some((j) => j.feature === FEATURE && j.lastStatus === "running");
   while (busy()) {
     await new Promise((resolve) => setTimeout(resolve, 10));
     await t.run(100);

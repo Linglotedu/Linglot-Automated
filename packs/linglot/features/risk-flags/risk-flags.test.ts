@@ -49,8 +49,8 @@ const stores = (t: TestBot) => {
 };
 
 /** Monday 21/12/2026 10:00. B2.2 (cô Lan) meets on Tuesdays at 20:00 since 03/11; Hà's private group is confirmed. */
-async function start(o: { mode?: Mode } = {}): Promise<World> {
-  tb = await createTestBot({ pack: createLinglotPack(), start: vnDate(2026, 12, 21, 10, 0), modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000 });
+async function start(o: { mode?: Mode; /** More features than the flags and the control room. */ extra?: string[] } = {}): Promise<World> {
+  tb = await createTestBot({ pack: createLinglotPack(), start: vnDate(2026, 12, 21, 10, 0), enabled: [FEATURE, "control-room", ...(o.extra ?? [])], modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000 });
   const t = tb;
   const d = t.bot.services.directory;
   const s = stores(t);

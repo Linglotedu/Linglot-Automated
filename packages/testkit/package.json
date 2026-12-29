@@ -8,18 +8,22 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "linglot-src": "./src/index.ts",
       "default": "./dist/index.js"
     },
     "./fakes": {
       "types": "./dist/fakes.d.ts",
+      "linglot-src": "./src/fakes.ts",
       "default": "./dist/fakes.js"
     },
     "./test-bot": {
       "types": "./dist/test-bot.d.ts",
+      "linglot-src": "./src/test-bot.ts",
       "default": "./dist/test-bot.js"
     },
     "./simulate": {
       "types": "./dist/simulate.d.ts",
+      "linglot-src": "./src/simulate.ts",
       "default": "./dist/simulate.js"
     }
   },

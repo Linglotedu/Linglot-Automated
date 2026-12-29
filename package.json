@@ -11,7 +11,7 @@
     "packs/*"
   ],
   "scripts": {
-    "typecheck": "tsc -b",
+    "typecheck": "node node_modules/typescript-7/bin/tsc -b",
     "lint": "eslint .",
     "test": "vitest run",
     "check": "npm run typecheck && npm run lint && npm test",
@@ -22,6 +22,7 @@
     "esbuild": "0.28.2",
     "eslint": "10.17.0",
     "typescript": "6.0.3",
+    "typescript-7": "npm:typescript@7.1.2",
     "typescript-eslint": "8.76.0",
     "vitest": "5.1.2"
   }

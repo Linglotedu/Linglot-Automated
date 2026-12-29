@@ -54,7 +54,7 @@ async function start(o: Options = {}): Promise<TestBot> {
     start: o.start ?? MORNING,
     modes: { [FEATURE]: o.mode ?? "auto", [REGISTRY]: o.registry ?? "auto", ...(o.later ? { [o.later.id]: "auto" } : {}) },
     ...(o.settings ? { settings: o.settings } : {}),
-    ...(o.enabled ? { enabled: o.enabled } : {}),
+    enabled: o.enabled ?? [FEATURE, REGISTRY, "control-room", ...(o.later ? [o.later.id] : [])],
     // A simulated day writes a heartbeat file every 30 s by default: hourly is enough here.
     heartbeatMs: 3_600_000,
   });
@@ -267,7 +267,7 @@ describe("classes-timetable: cancelled lessons and breaks", () => {
   });
 
   it("says when the class does meet when a day has no lesson, and keeps what was said", async () => {
-    const t = await start();
+    const t = await start({ enabled: [FEATURE, REGISTRY, "control-room", "notebook"] });
     await tell(t, BQL, "B1.7 nghỉ thứ 3 tuần này", { op: "cancel", classId: "B1.7", date: "thứ 3 tuần này" });
     await t.flush();
     expect(textsTo(t, CONTROL).some((x) => x.includes("Thứ 3 22/12/2026 lớp B1.7 không có lịch học") && x.includes("Thứ 2 20:00") && x.includes("Em ghi lại lời"))).toBe(true);

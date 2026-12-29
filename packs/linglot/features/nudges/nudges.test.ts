@@ -35,8 +35,8 @@ const PLAN: [AssignmentKind, number][] = [["notebook", 22], ["shadowing", 23], [
 const TITLES: Partial<Record<AssignmentKind, string>> = { notebook: "Vở ghi", summary: "Letter", supplementary: "Bài bổ trợ" };
 
 /** `known`: when the class came to him; Monday morning, so he saw its whole week. */
-async function start(o: { mode?: Mode; at: Date; known?: Date; joined?: Partial<Record<Kid, Date>>; plan?: [AssignmentKind, number][]; modes?: Record<string, Mode>; /** The statistics tab of the class's file. */ stats?: string[][] }): Promise<World> {
-  tb = await createTestBot({ pack: createLinglotPack(o.stats === undefined ? {} : { sheets: new FakeSheets({ s: { "THỐNG KÊ BÀI TẬP": o.stats } }) }), start: o.at, modes: { [FEATURE]: o.mode ?? "auto", submissions: "auto", ...o.modes }, heartbeatMs: 3_600_000 });
+async function start(o: { mode?: Mode; at: Date; known?: Date; /** More features than the ones the chasing needs. */ extra?: string[]; joined?: Partial<Record<Kid, Date>>; plan?: [AssignmentKind, number][]; modes?: Record<string, Mode>; /** The statistics tab of the class's file. */ stats?: string[][] }): Promise<World> {
+  tb = await createTestBot({ pack: createLinglotPack(o.stats === undefined ? {} : { sheets: new FakeSheets({ s: { "THỐNG KÊ BÀI TẬP": o.stats } }) }), start: o.at, enabled: [FEATURE, "control-room", "submissions", ...(o.extra ?? []), ...Object.keys(o.modes ?? {})], modes: { [FEATURE]: o.mode ?? "auto", submissions: "auto", ...o.modes }, heartbeatMs: 3_600_000 });
   const t = tb;
   const db = t.bot.services.db;
   const d = t.bot.services.directory;
@@ -331,7 +331,7 @@ describe("nudges: a teacher's requests", () => {
   }, 240_000);
 
   it("asked for the whole class after the evening's own reminder, he says when that was and sends nothing twice; a child named is reminded", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 23, 19, 25) });
+    const { t } = await start({ at: vnDate(2026, 12, 23, 19, 25), extra: ["class-insight", "family-qa", "late-students", "grading"] });
     const onRecord = async (): Promise<unknown> => ((await run(t, "class.open", GV, SG, { classId: CLASS })).result?.data as { iDid?: Record<string, unknown> }).iDid?.homeworkReminders;
     expect(await onRecord()).toBe("hôm nay chưa nhắc bạn nào");
     await until(t, 23, 19, 45);

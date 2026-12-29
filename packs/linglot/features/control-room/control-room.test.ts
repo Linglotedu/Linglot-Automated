@@ -39,6 +39,8 @@ type StartOptions = {
   /** Give the first roles by hand (default). The first-roles test turns it off. */
   roles?: boolean;
   classify?: boolean;
+  /** More features than the control room and the registry. */
+  extra?: string[];
 };
 
 async function start(o: StartOptions = {}): Promise<TestBot> {
@@ -46,6 +48,7 @@ async function start(o: StartOptions = {}): Promise<TestBot> {
     bilingual: true,
     pack: createLinglotPack(),
     start: o.start ?? MORNING,
+    enabled: [FEATURE, "control-room", "group-registry", ...(o.extra ?? [])],
     modes: o.mode === "default" ? {} : { [FEATURE]: o.mode ?? "auto" },
     machine: { admins: [ADMIN], ...o.machine },
     heartbeatMs: 3_600_000,
@@ -107,7 +110,7 @@ describe("control-room: who may ask, and where", () => {
   });
 
   it("asked when he sends something, the guide holds the times as they are set now, those of the question first, a class's own too", async () => {
-    const t = await start();
+    const t = await start({ extra: ["nudges"] });
     const { settings } = t.bot.services;
     settings.setOverride("nudges", "sunday.at", "10:15", "test", "test");
     settings.setOverride("nudges", "sunday.at", "09:30", "test", "test", "B1.1");

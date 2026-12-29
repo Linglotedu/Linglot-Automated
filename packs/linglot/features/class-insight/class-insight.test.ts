@@ -51,10 +51,12 @@ const stores = (t: TestBot) => {
  * Tuesday 19:00; plan posted, Workbook due Friday 25/12: 2 of 5) and C1.2 (Cô Hoa, Wednesday 20:00; lessons, no plan this week).
  * Hiền's family group in B2.2 is confirmed; BQL Cô Hà.
  */
-async function start(o: { at: Date; mode?: Mode; modes?: Record<string, Mode> }): Promise<World> {
+async function start(o: { at: Date; mode?: Mode; modes?: Record<string, Mode>; extra?: string[] }): Promise<World> {
   tb = await createTestBot({
     pack: createLinglotPack(),
     start: o.at,
+    // A class's record also reads what marking, hand-ins, the answers to families and the lesson links have on file.
+    enabled: [FEATURE, "control-room", "family-qa", "late-students", "grading", "submissions", ...(o.extra ?? []), ...Object.keys(o.modes ?? {})],
     modes: { ...o.modes, [FEATURE]: o.mode ?? "auto" },
     heartbeatMs: 3_600_000,
   });
@@ -259,7 +261,7 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
 
 describe("class-insight: staff.remind", () => {
   it("reads back what waits, sends one direct message to the GV after 'ok', and not twice a day", async () => {
-    const { t, b22 } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    const { t, b22 } = await start({ at: vnDate(2026, 12, 23, 10, 0), extra: ["handoff"] });
     t.bot.services.db
       .prepare("INSERT INTO f_handoff_waiting (msg_id, thread_id, class_id, student_id, sender_id, at, state) VALUES (?, ?, ?, ?, ?, ?, 'waiting')")
       .run("m-parent-1", PG, "B2.2", b22[0], PARENT, vnDate(2026, 12, 23, 8, 0).toISOString());

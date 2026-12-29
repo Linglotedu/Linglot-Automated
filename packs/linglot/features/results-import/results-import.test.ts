@@ -30,8 +30,8 @@ afterEach(async () => {
 type World = { t: TestBot; ids: Record<string, string> };
 
 /** Friday 25/12/2026 19:29 by default. B1.9 (five children, two of them end in "Minh") and B2.2; cô Hà and cô Hiền are management, a student sits in the group. */
-async function start(o: { at?: Date; mode?: Mode } = {}): Promise<World> {
-  tb = await createTestBot({ pack: createLinglotPack(), start: o.at ?? vnDate(2026, 12, 25, 19, 29), modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000 });
+async function start(o: { at?: Date; mode?: Mode; /** More features than the reader and the control room. */ extra?: string[] } = {}): Promise<World> {
+  tb = await createTestBot({ pack: createLinglotPack(), start: o.at ?? vnDate(2026, 12, 25, 19, 29), enabled: [FEATURE, "control-room", ...(o.extra ?? [])], modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000 });
   const t = tb;
   const db = t.bot.services.db;
   const d = t.bot.services.directory;
@@ -245,7 +245,7 @@ describe("results-import: reading a table", () => {
   });
 
   it("K12's own list of a class: exercises done, no hand-in times, sent after Sunday 20:00 with a tag to him; a child he is told of later counts then", async () => {
-    const { t, ids } = await start({ at: vnDate(2026, 12, 27, 20, 54) });
+    const { t, ids } = await start({ extra: ["notebook"], at: vnDate(2026, 12, 27, 20, 54) });
     t.bot.services.modes.set("notebook", "auto", { kind: "admin-page" }, "test");
     const assignmentId = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "k12", title: "TAK12", dueAt: vnDate(2026, 12, 26, 23, 59) });
     await minutes(t, 1);
@@ -464,7 +464,7 @@ describe("results-import: files and pictures", () => {
   });
 
   it("a list a teacher shows in another chat is read the same way, with who has not handed in; what is written out beside a picture counts before it", async () => {
-    const { t, ids } = await start({ at: vnDate(2026, 12, 28, 19, 0) });
+    const { t, ids } = await start({ extra: ["scores-capture"], at: vnDate(2026, 12, 28, 19, 0) });
     t.bot.services.modes.set("scores-capture", "auto", { kind: "admin-page" }, "test");
     const TEACHERS = "g-gv-b1-9";
     t.bot.services.directory.upsertGroup({ zaloId: TEACHERS, name: TEACHERS, memberCount: 3 });
@@ -507,7 +507,7 @@ describe("results-import: files and pictures", () => {
   });
 
   it("a name one reading of the picture got wrong is settled by the other one or by a yes, and who has not handed in counts all the same", async () => {
-    const { t, ids } = await start({ at: vnDate(2026, 12, 28, 20, 0) });
+    const { t, ids } = await start({ extra: ["scores-capture"], at: vnDate(2026, 12, 28, 20, 0) });
     t.bot.services.modes.set("scores-capture", "auto", { kind: "admin-page" }, "test");
     const [TEACHERS, HIS] = ["g-gv-b19", "Bạn “Nguyễn Bảo Yên” 81 điểm là bạn nào của lớp ạ?"];
     const d = t.bot.services.directory;
@@ -538,7 +538,7 @@ describe("results-import: files and pictures", () => {
   });
 
   it("where a class counts late work, a line handed in after Sunday 20:00 is recorded like the others", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 28, 6, 0) });
+    const { t } = await start({ extra: ["weekly-stats"], at: vnDate(2026, 12, 28, 6, 0) });
     t.bot.services.settings.setOverride("weekly-stats", "lateCounts", true, "test", "test", CLASS);
     await send(t, OWNER, `K12 ${CLASS}\n${PASTE}`);
     expect(reports(t)[0]).not.toContain("Bỏ");

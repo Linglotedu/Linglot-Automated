@@ -205,8 +205,8 @@ Cloudflare Tunnel behind Access. While no control group is chosen, `/` opens the
 environment variables win over `machine.yaml`, and `/healthz` answers the health check.
 
 ```
-push to main -> CI: npm run check, released migrations unchanged, Docker build + self-test
-             -> Release: build + self-test Linux Docker image, push ghcr.io/...:latest, tag release
+push to main -> CI: type-check, lint, tests in parts (not again for a tree already tested), Docker build + self-test
+             -> Release, when something new reaches the server: build + self-test Linux Docker image, push ghcr.io/...:latest, tag release
                 -> server image: taken at 03:00 or with linglot-update
 ```
 

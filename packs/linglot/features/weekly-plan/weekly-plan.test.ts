@@ -30,12 +30,13 @@ let t: TestBot;
 let sheets: FakeSheets;
 afterEach(() => t.close());
 
-async function start(o: { plan?: string[][]; stats?: string[][]; at?: Date; mode?: Mode; people?: boolean; slots?: boolean; tabs?: Record<string, string[][]> } = {}): Promise<void> {
+async function start(o: { plan?: string[][]; stats?: string[][]; at?: Date; mode?: Mode; people?: boolean; slots?: boolean; tabs?: Record<string, string[][]>; extra?: string[] } = {}): Promise<void> {
   sheets = new FakeSheets({ [SHEET]: { "KẾ HOẠCH": structuredClone(o.plan ?? [...w51, ...w52]), ...(o.stats ? { "TRỢ GIẢNG": o.stats } : {}), ...o.tabs } });
   t = await createTestBot({
     pack: createLinglotPack({ sheets }),
     start: o.at ?? vnDate(2026, 12, 21, 9, 0),
     // The weekly check looks at the teachers' posts as well: here only this feature's own looks count.
+    enabled: ["weekly-plan", "classes-timetable", "post-check", "control-room", ...(o.extra ?? [])],
     modes: { "weekly-plan": o.mode ?? "auto", "classes-timetable": "auto", "post-check": "off" },
     heartbeatMs: 3_600_000,
   });
@@ -327,7 +328,7 @@ describe("weekly-plan: days off written in the file", () => {
 
 describe("weekly-plan: the new week on Sunday", () => {
   it("is told to, and asked of, whoever is named in the main teacher's place", async () => {
-    await start({ at: vnDate(2026, 12, 27, 7, 30) });
+    await start({ extra: ["teacher-watch"], at: vnDate(2026, 12, 27, 7, 30) });
     const s = t.bot.services;
     s.db.prepare("INSERT INTO p_linglot_group_members (group_id, person_id, name) VALUES (?, 'u-mai', 'Mai')").run(TEACHERS);
     s.db.prepare("INSERT INTO p_linglot_staff_names (person_id, name, title, set_by, set_at) VALUES ('u-mai', 'Mai', 'cô', 'test', '')").run();

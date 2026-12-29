@@ -17,8 +17,34 @@ permissions:
   packages: write
 
 jobs:
-  image:
+  # A change of documents or tests alone is no reason to start Vinh anew at 03:00.
+  new:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      any: ${{ steps.look.outputs.any }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Does anything new reach the server?
+        id: look
+        run: |
+          last=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)
+          if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':(exclude)docs' ':(exclude,glob)*.md' ':(exclude).github' ':(exclude)test' \
+            ':(exclude,glob)**/test/**' ':(exclude,glob)**/*.test.ts' ':(exclude)vitest.config.ts' ':(exclude,glob)eslint.config.*' \
+            ':(exclude)scripts/repo-checks'; then
+            echo "Nothing new for the server since $last."
+          else
+            echo "any=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+  image:
+    needs: new
+    if: needs.new.outputs.any == 'yes'
     runs-on: ubuntu-latest
     env:
       IMAGE: ghcr.io/linglotedu/linglot-automated
