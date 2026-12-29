@@ -37,6 +37,10 @@ export type ConversationCase = {
   expect: string;
   args?: Record<string, unknown>;
   acceptable?: string[];
+  /** What was said there before it, the oldest first: by him (`feature`: what he asked it for) or by somebody else. */
+  before?: { by: "vinh" | "other"; text: string; feature?: string }[];
+  /** The line answers this one of `before`. */
+  quote?: number;
   note?: string;
 };
 /** `reached`: the person got the tool's answer there (not redirected, not refused). `ok`: the labelled answer, reached. */
@@ -142,11 +146,23 @@ export async function runConversationEval(o: { cases: ConversationCase[]; live?:
       if (c.who === "parent") d.setMemberRole(thread, who, { role: "ph", confidence: 1, evidence: person });
       if (c.who === "student") d.setMemberRole(thread, who, { role: "hs", confidence: 1, evidence: person });
 
+      const threadKind = c.where === "dm" ? ("user" as const) : ("group" as const);
+      const said0: { msgId: string; senderId: string; text: string }[] = [];
+      current = undefined;
+      for (const [n, b] of (c.before ?? []).entries()) {
+        const key = `eval:${i}:${n}`;
+        if (b.by === "vinh") s.outbox.enqueue({ threadId: thread, threadKind, text: b.text }, { priority: 1, idempotencyKey: key, feature: b.feature ?? "core-pipeline", correlationId: key });
+        else await tb.say(thread, `other-${i}`, b.text, { msgId: key, threadKind });
+        await tb.flush();
+        const his = s.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE idempotency_key = ?").get(key) as { id: string | null } | undefined;
+        said0.push({ msgId: his?.id ?? key, senderId: b.by === "vinh" ? SELF : `other-${i}`, text: b.text });
+      }
+
       const lastLog = (s.db.prepare("SELECT COALESCE(MAX(id), 0) AS n FROM intent_log").get() as { n: number }).n;
       const sentBefore = tb.channel.sent.length;
       const lastAudit = (s.db.prepare("SELECT COUNT(*) AS n FROM audit").get() as { n: number }).n;
       const alertsBefore = alerts.length;
-      const opts: Partial<IncomingEvent> = { msgId: `m-eval-${i}`, ...(c.where === "dm" ? { threadKind: "user" as const } : {}), ...(c.tagged ? { mentions: [SELF] } : {}) };
+      const opts: Partial<IncomingEvent> = { msgId: `m-eval-${i}`, ...(c.where === "dm" ? { threadKind: "user" as const } : {}), ...(c.tagged ? { mentions: [SELF] } : {}), ...(c.quote === undefined ? {} : { quote: said0[c.quote] as (typeof said0)[number] }) };
       current = c;
       await tb.say(thread, who, c.text, opts);
       await tb.flush();
@@ -158,7 +174,7 @@ export async function runConversationEval(o: { cases: ConversationCase[]; live?:
       let how: string;
       if (row !== undefined) {
         how = `ai:${row.outcome}`;
-        got = ["run", "ran", "confirm", "redirect"].includes(row.outcome) && row.action ? row.action : handed ? "person" : "none";
+        got = ["run", "ran", "confirm", "redirect", "like"].includes(row.outcome) && row.action ? row.action : handed ? "person" : "none";
       } else if (handed) {
         how = "rule:person";
         got = "person";

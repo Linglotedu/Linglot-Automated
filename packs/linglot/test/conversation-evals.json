@@ -1,5 +1,5 @@
 {
- "about": "Lines people say to Vinh (docs/conduct.md), with who says it, where, whether it tags the account, and what must answer it: a tool id, none (no tool: small talk, 'are you a bot', refusals, out of scope, observers), or person (a person answers: fees, policy, complaints). `args` is what a good model fills in; `acceptable` lists other answers that also count. The fake AI answers each line as labelled, so CI checks that the person may reach that tool in that place and that the rules do not take the line elsewhere (apps/bot/test/eval/conversation-evals.test.ts); the real fast tier is run by hand (apps/bot/test/eval/conversation-eval.ts --live). Invented classes and names only.",
+ "about": "Lines people say to Vinh (docs/conduct.md), with who says it, where, whether it tags the account, and what must answer it: a tool id, none (no tool: small talk, 'are you a bot', refusals, out of scope, observers), or person (a person answers: fees, policy, complaints). `args` is what a good model fills in; `acceptable` lists other answers that also count. The fake AI answers each line as labelled, so CI checks that the person may reach that tool in that place and that the rules do not take the line elsewhere (apps/bot/test/eval/conversation-evals.test.ts); the real fast tier is run by hand (apps/bot/test/eval/conversation-eval.ts --live). `before` is what was said there first, by him (`feature`: what he asked it for) or by somebody else, and `quote` the place in it of the message the line answers; section 11 holds what really went wrong, retold. Invented classes and names only.",
  "cases": [
   {
    "section": "1",
@@ -1239,6 +1239,422 @@
    "tagged": true,
    "text": "@Linglot tuần này lớp con học gì ạ?",
    "expect": "child.open"
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "gửi rồi nhé",
+   "expect": "stats.seen",
+   "args": {
+    "classId": "B2.2"
+   },
+   "before": [
+    {
+     "by": "vinh",
+     "text": "Lớp mình chấm nốt bài viết và gửi thống kê bài tập tuần trước lên nhóm chính giúp em nhé.",
+     "feature": "weekly-stats"
+    }
+   ],
+   "note": "what 'gửi rồi' is about stands only in his own message before it"
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "chuyển rồi nhé em",
+   "expect": "grading.hold",
+   "args": {
+    "why": "passed-on"
+   },
+   "before": [
+    {
+     "by": "vinh",
+     "text": "Bài Workbook của Đỗ Đức Minh và Lê An lớp B2.2 em chấm xong rồi, cô chuyển cho hai bạn giúp em nhé.",
+     "feature": "grading"
+    }
+   ],
+   "note": "no names: all he asked about"
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "Vinh ơi chị trả bài cho Minh với An rồi, còn Hà tối chị trả",
+   "expect": "grading.hold",
+   "args": {
+    "student": "Minh, An",
+    "why": "passed-on"
+   }
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "Vinh chấm lại giúp chị bài của An với Hà nhé, chị thấy sai mấy câu",
+   "expect": "grading.regrade",
+   "args": {
+    "student": "An, Hà"
+   }
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "bài 2 câu 3 bạn ấy đúng mà em",
+   "expect": "grading.correct",
+   "args": {
+    "changes": [
+     {
+      "exercise": "2",
+      "items": [
+       "3"
+      ],
+      "is": "right"
+     }
+    ]
+   },
+   "before": [
+    {
+     "by": "vinh",
+     "text": "Bài Workbook của Đỗ Đức Minh lớp B2.2, trang 24: 8 điểm. Bài 2 câu 3 sai.",
+     "feature": "grading"
+    }
+   ],
+   "quote": 0,
+   "note": "whose work it is stands in the message they answer"
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "Vinh ơi sao bài của Minh có 6 điểm thế em",
+   "expect": "student.open",
+   "args": {
+    "student": "Minh",
+    "classId": "B2.2"
+   },
+   "acceptable": [
+    "none",
+    "class.open",
+    "grading.show",
+    "grading.status"
+   ],
+   "note": "a question about a mark, no order to mark again"
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "Vinh trả bài cho Minh chưa em",
+   "expect": "student.open",
+   "args": {
+    "student": "Minh",
+    "classId": "B2.2"
+   },
+   "acceptable": [
+    "none",
+    "class.open",
+    "grading.status"
+   ],
+   "note": "a question, no order to send it"
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "Vinh ơi vở ghi của An em ghi nhầm rồi, bạn chưa nộp đâu",
+   "expect": "submission.mark",
+   "args": {
+    "classId": "B2.2",
+    "student": "An",
+    "kind": "notebook",
+    "notYet": true
+   }
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "Vinh ơi tuần trước Minh với An nộp vở ghi rồi nhé",
+   "expect": "submission.mark",
+   "args": {
+    "classId": "B2.2",
+    "student": "Minh, An",
+    "kind": "notebook",
+    "week": "last"
+   }
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "chị Hoa ơi tối mai chị dạy hộ em buổi B2.2 nhé",
+   "expect": "none",
+   "before": [
+    {
+     "by": "vinh",
+     "text": "Lớp mình chấm nốt bài viết và gửi thống kê bài tập tuần trước lên nhóm chính giúp em nhé.",
+     "feature": "weekly-stats"
+    }
+   ],
+   "note": "right after his message, but said to somebody else"
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "Vinh tuần này đừng nhắc bài Hà nhé, nhà bạn có việc",
+   "expect": "student.pause",
+   "args": {
+    "classId": "B2.2",
+    "student": "Hà"
+   }
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "Vinh cho Hà nộp Workbook đến chủ nhật nhé",
+   "expect": "submission.extend",
+   "args": {
+    "classId": "B2.2",
+    "student": "Hà",
+    "until": "chủ nhật",
+    "kind": "workbook"
+   }
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "Vinh cho chị xem lại bài của Minh",
+   "expect": "grading.here",
+   "args": {
+    "student": "Minh",
+    "sentByFamily": true
+   },
+   "acceptable": [
+    "grading.show"
+   ]
+  },
+  {
+   "section": "11",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Vinh thu hồi tin em vừa gửi trong nhóm chính B2.2 đi, sai giờ rồi",
+   "expect": "zalo.unsend",
+   "args": {
+    "group": "B2.2 NHÓM CHÍNH"
+   },
+   "acceptable": [
+    "zalo.sent"
+   ]
+  },
+  {
+   "section": "11",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Vinh ơi lớp B2.2 khóa này 26 buổi, học thứ 3 với thứ 6 20h nhé",
+   "expect": "class.request",
+   "args": {
+    "op": "slots",
+    "classId": "B2.2",
+    "text": "lớp B2.2 khóa này 26 buổi, học thứ 3 với thứ 6 20h nhé",
+    "days": [
+     "thứ 3 20h",
+     "thứ 6 20h"
+    ],
+    "sessions": 26
+   },
+   "note": "two things in one sentence, one call"
+  },
+  {
+   "section": "11",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Vinh ơi An lớp B2.2 nghỉ hẳn rồi em nhé",
+   "expect": "registry.changeStudents",
+   "args": {
+    "classId": "B2.2",
+    "leave": [
+     "An"
+    ]
+   },
+   "note": "gone for good, not away for a lesson"
+  },
+  {
+   "section": "11",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Vinh ơi An lớp B2.2 mai nghỉ nhé",
+   "expect": "student.absent",
+   "args": {
+    "classId": "B2.2",
+    "student": "An",
+    "date": "mai",
+    "text": "An lớp B2.2 mai nghỉ nhé"
+   },
+   "note": "one lesson, one student"
+  },
+  {
+   "section": "11",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Vinh ơi B2.2 thi giữa kỳ ngày 9/1 nhé",
+   "expect": "exam.schedule",
+   "args": {
+    "classId": "B2.2",
+    "kind": "midterm",
+    "when": "date",
+    "day": 9,
+    "month": 1
+   }
+  },
+  {
+   "section": "11",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Vinh ơi B2.2 thu học phí xong rồi nhé",
+   "expect": "fees.collected",
+   "args": {
+    "classId": "B2.2"
+   }
+  },
+  {
+   "section": "11",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Vinh tự tạo được file sheet mới cho khóa sau không em",
+   "expect": "notebook.note",
+   "args": {
+    "text": "tự tạo được file sheet mới cho khóa sau không"
+   },
+   "acceptable": [
+    "none"
+   ],
+   "note": "nothing does it: he says so and writes it down"
+  },
+  {
+   "section": "11",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Vinh 8h sáng mai nhắc cô gọi cho mẹ bạn Hà nhé",
+   "expect": "notebook.remind",
+   "args": {
+    "text": "gọi cho mẹ bạn Hà",
+    "at": "8h sáng mai"
+   }
+  },
+  {
+   "section": "11",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Vinh từ giờ nhắc bài lớp B2.2 lúc 20h thôi nhé",
+   "expect": "memory.update",
+   "args": {
+    "text": "từ giờ nhắc bài lớp B2.2 lúc 20h thôi nhé"
+   },
+   "note": "when he reminds is a setting, no reminder of theirs"
+  },
+  {
+   "section": "11",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Vinh hôm nay em nhắn phụ huynh những gì rồi",
+   "expect": "zalo.sent",
+   "acceptable": [
+    "control.sentToday",
+    "class.open",
+    "none"
+   ]
+  },
+  {
+   "section": "11",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Vinh nhắn nhóm chính B2.2 là mai các em nhớ mang vở ghi nhé",
+   "expect": "control.broadcast",
+   "args": {
+    "targets": "B2.2",
+    "text": "mai các em nhớ mang vở ghi nhé"
+   }
+  },
+  {
+   "section": "11",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Vinh đăng bảng thống kê lớp B2.2 chưa em",
+   "expect": "stats.status",
+   "args": {
+    "classId": "B2.2"
+   },
+   "acceptable": [
+    "class.open",
+    "none"
+   ]
+  },
+  {
+   "section": "11",
+   "who": "student",
+   "where": "pg",
+   "tagged": false,
+   "text": "em nộp rồi mà thầy",
+   "expect": "homework.claim",
+   "args": {
+    "text": "em nộp rồi mà thầy"
+   },
+   "before": [
+    {
+     "by": "vinh",
+     "text": "Minh ơi, em còn thiếu Workbook. Em nộp vào nhóm này giúp thầy nhé.",
+     "feature": "nudges"
+    }
+   ],
+   "note": "which work stands in his reminder"
+  },
+  {
+   "section": "11",
+   "who": "parent",
+   "where": "pg",
+   "tagged": false,
+   "text": "tuần trước hay tuần này ạ",
+   "expect": "child.open",
+   "before": [
+    {
+     "by": "vinh",
+     "text": "Minh ơi, em còn thiếu vở chữa bài viết. Em nộp vào nhóm này giúp thầy nhé.",
+     "feature": "nudges"
+    }
+   ],
+   "acceptable": [
+    "none"
+   ]
   }
  ]
 }
