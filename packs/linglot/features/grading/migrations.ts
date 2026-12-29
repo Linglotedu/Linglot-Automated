@@ -278,4 +278,28 @@ CREATE TABLE f_grading_here (
 CREATE INDEX f_grading_here_at ON f_grading_here (at);
 `,
   },
+  {
+    owner: "grading",
+    id: "010_fair",
+    sql: `
+-- What a workbook page asks, read once from the centre's clean copy of the book: [{"exercise", "item", "instruction", "question"}].
+CREATE TABLE f_grading_printed (
+  book_id    TEXT NOT NULL,
+  page       INTEGER NOT NULL,
+  items_json TEXT NOT NULL,
+  at         TEXT NOT NULL,
+  PRIMARY KEY (book_id, page)
+);
+-- What was said of an answer that is not, word for word, the key's: the question with its key as a hash, the answer as it is compared. fix: the
+-- one word that is only misspelt, as it should be. The same answer gets the same mark in the whole class. (Before 29/12: f_grading_judged.)
+CREATE TABLE f_grading_fair (
+  question TEXT NOT NULL,
+  answer   TEXT NOT NULL,
+  verdict  TEXT NOT NULL,
+  fix      TEXT,
+  at       TEXT NOT NULL,
+  PRIMARY KEY (question, answer)
+);
+`,
+  },
 ];

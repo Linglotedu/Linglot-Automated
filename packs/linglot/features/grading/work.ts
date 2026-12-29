@@ -139,6 +139,9 @@ export function doubtsLine(sheets: readonly Sheet<Graded>[]): Bi {
   return { vi: all.map((x) => x.vi).join("; "), en: all.map((x) => x.en).join("; ") };
 }
 
+/** The answers that count as right although one word is misspelt: the teachers hear which, and may think otherwise. */
+export const spellingLine = (sheets: readonly Sheet<Graded>[]): Bi => placesLine(sheets.map((s) => ({ ...s, items: s.items.filter((i) => i.verdict === "right" && i.fix !== undefined) })));
+
 /** The words alone; of a mistake put right ("was I -> I was") what stands behind the arrow. */
 const wordsOf = (s: string): string => normalizeAnswer(s.split(/[-–—=]+>|→|⇒/u).at(-1) ?? s).replace(/[^\p{L}\p{N}']+/gu, " ").trim();
 /** The same words, or the one within the other: three at least, so that it is not by chance. */

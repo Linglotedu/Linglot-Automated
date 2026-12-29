@@ -244,8 +244,28 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
     return best ?? { x: clamp(end - s * 0.4, 0, W - s), y: Math.max(0, own.y + own.h * 0.3 - s / 2), w: s, h: s };
   };
 
+  // In one line or in two, whichever finds a better place right beside the answer. In a crowded text there is none, and beside an empty
+  // line it could be the answer to another: then it goes to the nearest empty part of the page with the number of its question, as in a
+  // margin ("3. a few"). False when the page is full.
+  const put = (text: string, own: Rect, px: number, item: string, blank: boolean, j: () => number): boolean => {
+    const tries = (line: string, smallest: number, reach: number) =>
+      [[line], wrapText(line, px, Math.max(W * 0.12, measure(line, px) * 0.62), measure)].filter((l, n) => n === 0 || l.length === 2).flatMap((lines) => {
+        const r = place(own, Math.max(...lines.map((x) => measure(x, px))) * 1.02, px * 0.98 * lines.length, smallest, reach);
+        return r === undefined ? [] : [{ lines, r, cost: r.far / size + (1 - r.scale) * 5 + lines.length * 0.4 }];
+      }).sort((a, b) => a.cost - b.cost)[0];
+    const numbered = `${item}. ${text}`;
+    const found = (blank ? undefined : tries(text, 0.57, size * 0.4)) ?? tries(numbered, 0.66, size * 6) ?? tries(numbered, 0.57, W * 0.35);
+    if (found === undefined) return false;
+    const { lines, r } = found;
+    const small = px * r.scale;
+    taken.push(r);
+    const turn = 0.7 * j() - 0.3;
+    lines.forEach((x, n) => parts.push(write(x, r.x, r.y + small * (0.78 + 0.98 * n), small, turn)));
+    return true;
+  };
+
   // Corrections are written first, the short ones on their own lines before the long ones; ticks fit in anywhere.
-  const turnOf = (it: Graded): number => (it.verdict !== "wrong" ? 2 : measure(xmlSafe(it.key ?? "").trim(), size) > W * 0.25 ? 1 : 0);
+  const turnOf = (it: Graded): number => (it.verdict === "right" && it.fix !== undefined ? 0 : it.verdict !== "wrong" ? 2 : measure(xmlSafe(it.key ?? "").trim(), size) > W * 0.25 ? 1 : 0);
   const order = o.items.map((it, n) => ({ it, n })).sort((a, b) => turnOf(a.it) - turnOf(b.it) || a.n - b.n);
   for (const { it } of order) {
     // Nothing beside what does not count: the line to the teachers names it.
@@ -265,6 +285,8 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
       taken.push(r);
       const [x, y, k] = [r.x, r.y + r.h, r.w];
       parts.push(stroke(`M ${r1(x)} ${r1(y - k * 0.42 + j())} Q ${r1(x + k * 0.2)} ${r1(y - k * 0.25)} ${r1(x + k * 0.32)} ${r1(y - k * 0.04)} Q ${r1(x + k * 0.5)} ${r1(y - k * 0.6)} ${r1(x + k * (0.95 + 0.06 * j()))} ${r1(y - k * 0.98)}`));
+      // One word misspelt and nothing else wrong: that word, as it should be, behind the tick.
+      if (it.fix !== undefined) put(xmlSafe(it.fix).trim(), { ...own, w: Math.max(own.w, r.x + r.w - own.x) }, px * 0.9, it.item, false, j);
       continue;
     }
     const blank = it.answer.trim() === "";
@@ -294,25 +316,7 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
         continue;
       }
     }
-    // In one line or in two, whichever finds a better place right beside the answer. In a crowded text there is none, and beside an empty
-    // line it could be the answer to another: then it goes to the nearest empty part of the page with the number of its question, as in a
-    // margin ("3. a few").
-    const tries = (text: string, smallest: number, reach: number) =>
-      [[text], wrapText(text, px, Math.max(W * 0.12, measure(text, px) * 0.62), measure)].filter((l, n) => n === 0 || l.length === 2).flatMap((lines) => {
-        const r = place(own, Math.max(...lines.map((t) => measure(t, px))) * 1.02, px * 0.98 * lines.length, smallest, reach);
-        return r === undefined ? [] : [{ lines, r, cost: r.far / size + (1 - r.scale) * 5 + lines.length * 0.4 }];
-      }).sort((a, b) => a.cost - b.cost)[0];
-    const numbered = `${it.item}. ${key}`;
-    const found = (blank ? undefined : tries(key, 0.57, size * 0.4)) ?? tries(numbered, 0.66, size * 6) ?? tries(numbered, 0.57, W * 0.35);
-    if (found === undefined) {
-      unplaced.push(unplacedLabel(it, key));
-      continue;
-    }
-    const { lines, r } = found;
-    const small = px * r.scale;
-    taken.push(r);
-    const turn = 0.7 * j() - 0.3;
-    lines.forEach((t, n) => parts.push(write(t, r.x, r.y + small * (0.78 + 0.98 * n), small, turn)));
+    if (!put(key, own, px, it.item, blank, j)) unplaced.push(unplacedLabel(it, key));
   }
 
   let outH = H;

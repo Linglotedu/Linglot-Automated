@@ -33,6 +33,7 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 **Chấm thế nào**
 
 - AI chỉ đọc chữ, máy tính điểm thang 10. Ảnh nhỏ được phóng to trước khi đọc và ghi bút đỏ. Bài nào em có làm cũng được cắt riêng, phóng to đọc lần hai, kể cả bài trên giấy riêng hay sách khác; bút đỏ ghi theo chỗ thấy trên ảnh phóng to: dấu ✓ sát ngay câu trả lời, trên cùng dòng; đáp án của câu bỏ trống viết lên đúng dòng kẻ (dài quá thì ra chỗ trống gần đó, kèm số câu). Bài gõ trong file (Word…) thì chữ gì ở đâu lấy thẳng từ file, AI chỉ nói câu nào là câu nào. Không câu nào nằm đúng chỗ đã đọc thì đọc lại trang một lần; vẫn vậy thì câu sai ghi thành danh sách dưới trang. Chữ đã gạch bỏ không tính. Trang không đọc được thì đọc lại một lần; vẫn không được thì câu nào chưa thấy ở đâu là chưa tính, còn lại xem [ảnh mờ](submissions.md#lưu-ý).
+- Câu không giống từng chữ với đáp án thì Vinh đọc cùng đề in trong sách rồi mới xét. Cách khác mà đúng thì tính đúng (xếp từ theo hai cách đều có nghĩa, chỉ viết phần được sửa). Sai chính tả một chữ mà bài không luyện (tên riêng, chữ chép từ đề) vẫn tính đúng: ✓ kèm chữ đúng, và nêu trong tin cho thầy cô. Sai ở điểm bài đang luyện thì sai; câu chỉ có một đáp án thì theo đáp án. Cùng một câu trả lời thì cả lớp được chấm như nhau.
 - Câu nào Vinh cũng tự quyết đúng hay sai và tính điểm; câu chưa chắc nêu trong tin cho thầy cô (“bài 2 câu 3 (tạm tính đúng)”), không ghi dấu gì trong ảnh. Câu lần đầu đọc rõ là sai mà phóng to lại thành đúng, hay hai câu đổi số cho nhau giữa hai lần đọc (số in mờ), cũng là chưa chắc: tạm tính đúng. Câu chọn chữ cái thì so chữ, không cần theo thứ tự: đáp án “B, C” mà ghi thiếu một chữ là sai. Chỉ không tính câu ảnh thiếu đề (như bài nghe) và câu Vinh không giải được. Câu sai mà giống đáp án câu khác cùng bài chưa đúng (từ ba chữ): Vinh báo có thể ghi lệch số, vẫn tính sai.
 - Ảnh chụp nghiêng, ngược, trang cong hay có bóng tối: trang của sách đang giữ thì được kéo phẳng và làm sáng trước khi đọc, bút đỏ ghi trên trang phẳng đó. Là trang nào thì so chữ in với ảnh trang sách, không cần AI (các trang được giao và các trang lớp mới nộp được so trước). Trang sách khác thì chỉ xoay thẳng, cắt khỏi ảnh để phóng to, chỗ nào còn dòng chữ của trang thì giữ lại.
 - Một trang gửi thành hai ảnh vẫn là một trang, câu nào cũng chỉ tính một lần. Ảnh chụp sách mở đôi được tách thành hai trang. Chấm lại thì đọc từ ảnh gốc.
@@ -60,6 +61,6 @@ Giáo viên, trợ giảng, ban quản lý (trả lời vào ảnh cũng đượ
 | `returnReminderAfterMin` | 120 | Phút chưa chuyển thì nhắc |
 | `childAnswerHours` | 12 | Giờ chờ em trả lời |
 | `unsureBelow` | 0.8 | Đọc chắc dưới mức này thì báo thầy cô |
-| `strictSpelling` | true | Đúng chính tả tuyệt đối |
+| `strictSpelling` | true | So với đáp án thì phải đúng từng chữ; câu nào khác đáp án thì mới xét như ở trên |
 | `commentVoice` | none | Nhận xét dưới bài: `none` thầy cô tự viết, `persona` Vinh viết, `teacher` Vinh viết giọng giáo viên |
 | `maxPdfPages` | 10 | Trang tối đa của một PDF |

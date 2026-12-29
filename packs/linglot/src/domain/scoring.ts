@@ -75,7 +75,12 @@ export type Graded = {
   unclear?: boolean;
   other?: string;
   said?: boolean;
+  /** Right but for the spelling of a word the exercise is not about: that word as it should be, written beside the tick. */
+  fix?: string;
 };
+
+/** What a model said of an answer that is not, word for word, the key's (`judge.ts` of the grading feature). */
+export type Judged = { verdict: "right" | "wrong"; fix?: string };
 
 /** A reading below this confidence is a doubt (the setting `grading.unsureBelow` replaces it). */
 const UNSURE_BELOW = 0.8;
@@ -228,9 +233,13 @@ function isAccepted(answer: string, accepted: readonly string[], o: { strictSpel
 /** Letters where the key has letters: right or wrong is a fact, however the question is marked. */
 const isChoice = (answer: string, answers: readonly string[]): boolean => (lettersOf(answer) !== undefined || /^[A-H]{2,4}$/u.test(answer.trim())) && answers.some((k) => lettersOf(k) !== undefined);
 
-/** True when a model has to say whether this answer to an open question will do: it is none of the samples, and more than a mark or a choice. */
+/**
+ * True when a model has to say whether this answer will do: it is not what the key says, and more than a mark or a choice. Where boxes are ticked
+ * or sentences marked, the key is a fact.
+ */
 export const needsJudge = (k: Pick<KeyItem, "open" | "answers">, answer: string): boolean =>
-  k.open === true && normalizeAnswer(answer) !== "" && !MARK.test(answer.trim()) && !isChoice(answer, k.answers) && !matchesKey(answer, k.answers, { strictSpelling: true });
+  normalizeAnswer(answer) !== "" && !MARK.test(answer.trim()) && k.answers.length > 0 && (k.open === true || !k.answers.some((x) => x === NOT_TICKED || MARK.test(x)))
+  && !isChoice(answer, k.answers) && !matchesKey(answer, k.answers, { strictSpelling: true });
 
 /**
  * The score of graded items: 10 × right ÷ (right + wrong), rounded to 0.1. Unsure and excluded items are left out,
@@ -251,8 +260,8 @@ export const exercisesBegun = (answers: readonly ExtractedAnswer[]): Set<string>
 
 /**
  * Grades one page's answers against its key, in code (a model never scores). Every answer is decided, right or wrong by `matchesKey`, a
- * blank wrong; an open item whose answer is none of the samples takes the verdict `judge` gives (a model's reading of meaning and grammar,
- * made beforehand). What he is not sure of is decided the likelier way and marked `doubt`: of two readings the one that is the right
+ * blank wrong; an answer that is not the key's takes the verdict `judge` gives (a model that read it beside the question, beforehand), and
+ * without one it is wrong, or to an open question right and a doubt. What he is not sure of is decided the likelier way and marked `doubt`: of two readings the one that is the right
  * answer (a student rarely writes the key by chance, a reader easily drops a word); an answer in which the judge saw no clear mistake is
  * right; an item not seen in an exercise that was begun is a gap; and what his own unsure answer says. `unsure`, and not counted, is
  * only what there is nothing to decide by: no answer known, an exercise of which nothing was seen (`begun`: the exercises something is
@@ -262,7 +271,7 @@ export const exercisesBegun = (answers: readonly ExtractedAnswer[]): Set<string>
 export function scoreItems(
   key: Pick<AnswerKey, "items">,
   answers: readonly ExtractedAnswer[],
-  o: { strictSpelling: boolean; unsureBelow?: number; judge?: (i: { exercise: string; item: string; answer: string }) => "right" | "wrong" | undefined; begun?: ReadonlySet<string>; lost?: boolean },
+  o: { strictSpelling: boolean; unsureBelow?: number; judge?: (i: { exercise: string; item: string; answer: string }) => Judged | undefined; begun?: ReadonlySet<string>; lost?: boolean },
 ): { items: Graded[]; score: number | undefined; right: number; graded: number } {
   const unsureBelow = o.unsureBelow ?? UNSURE_BELOW;
   const read = new Map<string, ExtractedAnswer>();
@@ -298,13 +307,14 @@ export function scoreItems(
       // Of two mistakes it does not matter which one it is, nor could the student settle anything by saying so.
       const matters = other === undefined || right(g.answer);
       if (matters) g.unclear = true;
-      doubt ||= matters || needsJudge(ki, g.answer);
+      doubt ||= matters || (ki.open === true && needsJudge(ki, g.answer));
     }
     if (right(g.answer)) g.verdict = "right";
     else if (needsJudge(ki, g.answer)) {
       const said = o.judge?.({ exercise: ki.exercise, item: ki.item, answer: g.answer });
-      g.verdict = said ?? "right";
-      doubt ||= said === undefined;
+      g.verdict = said?.verdict ?? (ki.open === true ? "right" : "wrong");
+      if (said?.fix !== undefined) g.fix = said.fix;
+      doubt ||= said === undefined && ki.open === true;
     } else g.verdict = "wrong";
     if (doubt) g.doubt = true;
     return g;

@@ -176,3 +176,33 @@ describe("which page of the workbook a photo shows", () => {
     expect(textsTo(m.t, TEACHERS).join("\n").includes("Có 1 ảnh em không đọc được")).toBe(told);
   }, 60_000);
 });
+
+describe("an answer that is not, word for word, the key's", () => {
+  it("is judged beside the question as the book prints it, which is read from the book once; a slip counts as right, with the word put right", async () => {
+    const m = await start();
+    const { library } = m.ctx.pack;
+    const sheet = library.sheetPath(library.idFor(BOOK, `Workbook ${BOOK}`), 1);
+    const isQuestions = (i: AiInput): boolean => i.images?.length === 1 && i.images[0] === sheet;
+    const isJudge = (i: AiInput): boolean => (i.text ?? "").startsWith("ANSWERS:");
+    m.t.ai
+      .reply(isFind, { pages: [{ box_2d: [0, 0, 1000, 1000], printed: 24, tasks: TASKS[24] }] })
+      .reply(isRead, read24({ "1/1": { answer: "wennt" }, "1/2": { answer: "buyed" } }))
+      .reply(isQuestions, { items: [{ exercise: "1", item: "1", instruction: "Write the past simple of these verbs.", question: "go ___" }, { exercise: "1", item: "2", instruction: null, question: "buy ___" }] })
+      .reply(isJudge, { items: [{ id: 1, sentence: "wennt", verdict: "slip", fix: "went" }, { id: 2, sentence: "buyed", verdict: "wrong" }] });
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    await until(m, 22, 10, 33);
+    const [asked] = inputs(m, isJudge);
+    expect(JSON.parse(asked?.text?.slice("ANSWERS:".length) ?? "")).toMatchObject([
+      { instruction: "Write the past simple of these verbs.", question: "go ___", only: true, answer: "wennt" },
+      { instruction: "Write the past simple of these verbs.", question: "buy ___", answer: "buyed" },
+    ]);
+    const first = (): unknown => marked(m)?.pages[0]?.items.slice(0, 2).map((i) => [i.verdict, i.fix, i.doubt]);
+    expect(first()).toEqual([["right", "went", undefined], ["wrong", undefined, undefined]]);
+    expect(textsTo(m.t, TEACHERS).at(-1)).toContain("Em tính đúng bài 1 câu 1, chỉ sửa chính tả một chữ.");
+    // Marked again: what was said and what was read stand.
+    await m.t.bot.services.commands.run({ action: "grading.regrade", args: { student: "Minh" }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "test" });
+    await until(m, 22, 10, 45);
+    expect(first()).toEqual([["right", "went", undefined], ["wrong", undefined, undefined]]);
+    expect([inputs(m, isQuestions).length, inputs(m, isJudge).length]).toEqual([1, 1]);
+  }, 60_000);
+});

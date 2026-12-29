@@ -6,7 +6,7 @@ import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { clearOld } from "../../src/conversation/chat-pages.js";
-import { distinctExercises, exercisesBegun, formatScore, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
+import { distinctExercises, exercisesBegun, formatScore, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { annotate, type Corners } from "../../src/grading/annotate.js";
 import { placeAnswers } from "../../src/grading/answers-alone.js";
 import { joinReadings } from "../../src/grading/one-page.js";
@@ -17,10 +17,11 @@ import type { QuestionPage } from "../../src/domain/library.js";
 import { resolveName } from "../../src/matching.js";
 import { recognizeGroup } from "../../src/recognition.js";
 import { asSquare, isPage, isTyped, PAGE_CALL, pagesOf, samePage, type Page } from "../../src/media/pages.js";
-import { answersOf, answersPageSchema, approvedKeys, asRead, asTyped, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, itemsPerPhoto, markedAlready, modeOf, onPicture, readClosely, readWhole, rowsOf, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
+import { answersOf, answersPageSchema, approvedKeys, asker, asRead, asTyped, budgetLeft, commentOf, commentShown, drawGrading, extractSystem, FEATURE_ID, isBudgetError, isPhotoOrFile, isStaff, keyOf, labelKey, itemsPerPhoto, markedAlready, modeOf, onPicture, readClosely, readWhole, rowsOf, sheetOf, stillMarking, VIEWERS, type Ctx } from "./engine.js";
 import { mayAct, maySee, quietPlace, repliedTo } from "./corrections.js";
 import { handsIn, markedData, noteReturned, passedKey, takeBackUndelivered, toTeachers } from "./flow.js";
-import { judged, judgeNew } from "./judge.js";
+import { askedOf, judged, judgeNew, type Asked } from "./judge.js";
+import { readQuestions } from "./printed-questions.js";
 import { checkWrong } from "./check.js";
 import { facing, flattener, isFlat, pagesLately, type Flattener } from "./flat.js";
 import { keep, keptIn, keptOf, keptSince, noteGiven, type Kept } from "./kept.js";
@@ -28,7 +29,7 @@ import type { GradingSettings } from "./settings.js";
 import { hisAnswer, lacksLine, solvePictures, surest, type SolvedPage } from "./solve.js";
 import { BEGUN, markingNow, unmarkedHomework, want } from "./unmarked.js";
 import { turnedOver, upright } from "./upright.js";
-import { doubtsLine, exerciseName, kindName, labelOf, nameOf, placesLine, slipsLine, workOf } from "./work.js";
+import { doubtsLine, exerciseName, kindName, labelOf, nameOf, placesLine, slipsLine, spellingLine, workOf } from "./work.js";
 
 /**
  * `grading.here`: a colleague shows a piece of work in a chat and asks to have it marked. It is read, marked with the teachers' key
@@ -477,10 +478,18 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], { classId, 
     const key: Marked["key"] = from ?? { own: items.length + rest.length > print.items.length, ...(print.items.length > 0 ? { printed: print.title } : {}) };
     return [{ page, n: i + 1, printed: pageOf(i), answers: a, items: [...items, ...rest], key, inPrint }];
   })].sort((x, y) => x.n - y.n);
-  await judgeNew(ctx, keyed.flatMap((k) => k.items.flatMap((i) => (i.open !== true ? [] : k.answers.filter((a) => labelKey(a) === labelKey(i) && a.answer.trim() !== "").map((a) => ({ samples: i.answers, answer: a.answer }))))));
+  // What he solved himself is looked at again on the page (`checkWrong`); there the judge reads only answers to open questions.
+  const asked = (k: Keyed): ((i: { exercise: string; item: string; answer: string }) => Asked | undefined) => {
+    const items = new Map(k.items.filter((i) => i.open === true || !k.key.own || k.inPrint.has(labelKey(i))).map((i) => [labelKey(i), i]));
+    const byBook = bookId === undefined || k.printed === undefined ? undefined : asker(ctx, bookId, { page: k.printed, items: k.items });
+    return (i) => { const item = items.get(labelKey(i)); return item && (byBook?.(i) ?? askedOf(item, i.answer, {})); };
+  };
+  const toJudge = keyed.map((k) => ({ k, answers: k.items.flatMap((i) => k.answers.filter((a) => labelKey(a) === labelKey(i) && needsJudge(i, a.answer) && asked(k)(a) !== undefined)) })).filter((x) => x.answers.length > 0);
+  if (bookId !== undefined) for (const { k } of toJudge) if (k.printed !== undefined) await readQuestions(ctx, bookId, { page: k.printed, items: k.items });
+  await judgeNew(ctx, toJudge.flatMap(({ k, answers }) => { const ask = asked(k); return answers.flatMap((a) => ask(a) ?? []); }));
   const marked = await Promise.all(keyed.map(async (k): Promise<Marked> => {
-    const samples = new Map(k.items.map((i) => [labelKey(i), i.answers]));
-    const { items } = scoreItems({ items: k.items }, k.answers, { strictSpelling: set.strictSpelling, unsureBelow: set.unsureBelow, judge: (i) => judged(ctx, { samples: samples.get(labelKey(i)) ?? [], answer: i.answer }) });
+    const ask = asked(k);
+    const { items } = scoreItems({ items: k.items }, k.answers, { strictSpelling: set.strictSpelling, unsureBelow: set.unsureBelow, judge: (i) => { const x = ask(i); return x && judged(ctx, x); } });
     // What the book prints is right: only an answer of his own is looked at again before it counts as wrong.
     const checked = k.key.own ? await checkWrong(ctx, k.page, items, [...pages, ...book], (i) => !k.inPrint.has(labelKey(i))) : items;
     return { page: k.page, n: k.n, ...(k.printed !== undefined ? { printed: k.printed } : {}), sheet: sheetOf(read[k.n - 1]), items: checked, key: k.key };
@@ -581,6 +590,7 @@ function hereData(marked: readonly Marked[], unsolved: readonly KeyItem[], total
   const unsure = placesLine(sheets.map((s) => ({ ...s, items: s.items.filter((i) => i.verdict === "unsure" && !lacking.has(labelKey(i))) })));
   const doubts = doubtsLine(sheets);
   const slips = slipsLine(sheets);
+  const spelling = spellingLine(sheets);
   const lacks = lacksLine(unsolved);
   const books = [...new Set(marked.flatMap((m) => (m.key.own || m.key.page === undefined ? [] : [m.key.page])))];
   const printed = [...new Set(marked.flatMap((m) => m.key.printed ?? []))];
@@ -604,6 +614,8 @@ function hereData(marked: readonly Marked[], unsolved: readonly KeyItem[], total
     doubts,
     hasSlips: slips.vi !== "",
     slips,
+    hasSpelling: spelling.vi !== "",
+    spelling,
     hasUnsure: unsure.vi !== "",
     unsure,
     hasLacks: lacks.vi !== "",

@@ -77,10 +77,12 @@ describe("matching answers", () => {
     expect(verdicts([["✓", "right", "empty"], ["✓", "right", "empty"], ["✓", "right", "empty"]], ["", "✓", "has gone"])).toEqual(["right", "right", "wrong"]);
   });
 
-  it("asks a model only about words that are none of the samples, never about a blank or a mere mark", () => {
+  it("asks a model about words that are not the key's, never about a blank, a mere mark or where the key is one", () => {
     const open = { open: true, answers: ["has charged", "He has charged me."] };
     expect(["has charged", "", "✗", "has"].map((x) => needsJudge(open, x))).toEqual([false, false, false, true]);
-    expect(needsJudge({ answers: ["has charged"] }, "has")).toBe(false);
+    expect(needsJudge({ answers: ["are bored with"] }, "bored with")).toBe(true);
+    expect(needsJudge({ answers: ["✓", "empty"] }, "has gone")).toBe(false);
+    expect(needsJudge({ answers: ["F", "False"] }, "T")).toBe(false);
   });
 
   it("several right choices count in any order and however they are written, an order only as it is; no model judges a letter", () => {
@@ -150,12 +152,22 @@ describe("scoreItems", () => {
     const ans = (item: string, answer: string): ExtractedAnswer => ({ exercise: "5", item, answer, confidence: 0.95 });
     const r = scoreItems(key, [ans("1", "I like it"), ans("2", "I love this game."), ans("3", "I liking game"), ans("4", "Maybe so")], {
       ...strict,
-      judge: (i) => (i.answer === "I love this game." ? "right" : i.answer === "I liking game" ? "wrong" : undefined),
+      judge: (i) => (i.answer === "I love this game." ? { verdict: "right" } : i.answer === "I liking game" ? { verdict: "wrong" } : undefined),
     });
     expect(r.items.map((i) => i.verdict)).toEqual(["right", "right", "wrong", "right"]);
     expect(r.items.map((i) => i.doubt)).toEqual([undefined, undefined, undefined, true]);
     // The number is counted here: 3 of 4.
     expect(r.score).toBe(7.5);
+  });
+
+  it("asks the judge about one right answer too: written otherwise it is right, with a word put right where it says so, and without a word from it wrong", () => {
+    const key: { items: KeyItem[] } = { items: ["1", "2", "3"].map((item) => ({ exercise: "3", item, answers: ["are bored with"] })) };
+    const ans = (item: string, answer: string): ExtractedAnswer => ({ exercise: "3", item, answer, confidence: 0.95 });
+    const r = scoreItems(key, [ans("1", "bored with"), ans("2", "are bord with"), ans("3", "look for")], {
+      ...strict,
+      judge: (i) => (i.item === "1" ? { verdict: "right" } : i.item === "2" ? { verdict: "right", fix: "bored" } : undefined),
+    });
+    expect(r.items.map((i) => [i.verdict, i.fix, i.doubt])).toEqual([["right", undefined, undefined], ["right", "bored", undefined], ["wrong", undefined, undefined]]);
   });
 
   it("of two readings of unclear writing takes the one that is right, in doubt; of two mistakes it does not matter which", () => {

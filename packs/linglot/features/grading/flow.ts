@@ -12,7 +12,7 @@ import { addressOf, awakeSince, calmNow, tellTeachers, type ToldTeachers } from 
 import { backoff, blankExercises, drawGrading, FEATURE_ID, isPhotoOrFile, isStaff, labelKey, MAX_ATTEMPTS, modeOf, noteFailure, rowsOf, settingsOf, unreadPages, type Ctx } from "./engine.js";
 import { answersLine, lacksLine, solvedKeysOf, untoldKeys } from "./solve.js";
 import { closeExpired, closeQuestion, waitsUntil } from "./questions.js";
-import { assignmentOf, doubtsLine, itemsLine, kindName, nameOf, placesLine, recordScore, slipsLine, workOf } from "./work.js";
+import { assignmentOf, doubtsLine, itemsLine, kindName, nameOf, placesLine, recordScore, slipsLine, spellingLine, workOf } from "./work.js";
 
 /**
  * From a marked page to the student (BS-1 §8). 30 minutes after the last photo, answer of the student or answer key, the marked
@@ -43,6 +43,7 @@ export function markedData(ctx: Ctx, g: Grading): Record<string, unknown> {
   const unsure = placesLine(undecided(g).map((p) => ({ ...p, items: p.items.filter((i) => !lacking.some((l) => same(l, i))) })));
   const doubts = doubtsLine(g.pages);
   const slips = slipsLine(g.pages);
+  const spelling = spellingLine(g.pages);
   const blank = [...new Set(blankExercises(g).map((b) => b.exercise))].join(", ");
   const said = g.pages.flatMap((p) => p.items).filter((i) => i.said === true);
   const unknown = g.pages.filter((p) => p.page === undefined).length;
@@ -65,6 +66,8 @@ export function markedData(ctx: Ctx, g: Grading): Record<string, unknown> {
     doubts,
     hasSlips: slips.vi !== "",
     slips,
+    hasSpelling: spelling.vi !== "",
+    spelling,
     hasUnsure: unsure.vi !== "",
     unsure,
     hasBlank: blank !== "",

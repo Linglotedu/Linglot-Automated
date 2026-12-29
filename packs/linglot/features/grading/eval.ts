@@ -3,10 +3,10 @@ import { extname, join } from "node:path";
 import { z } from "zod";
 import type { AiClient } from "@linglot/core";
 import type { EvalResult } from "../../src/domain/accuracy.js";
-import { needsJudge, scoreItems, type Graded, type KeyItem } from "../../src/domain/scoring.js";
+import { needsJudge, scoreItems, type Graded, type Judged, type KeyItem } from "../../src/domain/scoring.js";
 import { isPage, pagesOf } from "../../src/media/pages.js";
 import { answersOf, extractSystem, isBudgetError, readClosely, readWhole } from "./engine.js";
-import { askJudge } from "./judge.js";
+import { askedOf, askJudge } from "./judge.js";
 
 /**
  * The eval set: pages the GV already graded by hand, each in its own folder with one photo (or
@@ -101,16 +101,16 @@ async function evalPage(dir: string, index: number, d: EvalDeps): Promise<EvalPa
   }
   const answers = answersOf(read);
   // Open questions are read for meaning as in real marking: an answer that is none of the samples.
-  const open = key.items.flatMap((k) => answers.filter((a) => a.exercise === k.exercise && a.item === k.item && needsJudge(k, a.answer)).map((a) => ({ a, samples: k.answers })));
+  const open = key.items.flatMap((k) => answers.filter((a) => a.exercise === k.exercise && a.item === k.item && needsJudge(k, a.answer)).map((a) => ({ a, k })));
   let said: Awaited<ReturnType<typeof askJudge>> = [];
   if (open.length > 0) {
     try {
-      said = await askJudge(d.ai, open.map((x) => ({ samples: x.samples, answer: x.a.answer })));
+      said = await askJudge(d.ai, open.map((x) => askedOf(x.k, x.a.answer, {})));
     } catch (err) {
       if (isBudgetError(err)) throw err;
     }
   }
-  const judge = (i: { exercise: string; item: string }): "right" | "wrong" | undefined => {
+  const judge = (i: { exercise: string; item: string }): Judged | undefined => {
     const v = said[open.findIndex((x) => x.a.exercise === i.exercise && x.a.item === i.item)];
     return v === "unsure" ? undefined : v;
   };

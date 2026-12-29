@@ -277,6 +277,7 @@ export class GradingStore {
       if (key !== undefined && key !== "") next.key = key;
       delete next.doubt;
       delete next.unclear;
+      delete next.fix;
       const pages = g.pages.map((p, pi) => (pi !== pageIndex ? p : { ...p, items: p.items.map((it, ii) => (ii === itemIndex ? next : it)) }));
       const score = g.scoreOverride ?? scoreOf(itemsOf(pages)).score;
       this.db.prepare("UPDATE p_linglot_gradings SET pages_json = ?, score = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(pages), score ?? null, at, gradingId);

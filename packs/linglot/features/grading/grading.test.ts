@@ -368,8 +368,8 @@ describe("grading: a submission becomes a draft scored in code", () => {
     approveKey(t, 24, ["1", "2", "3"].map((item) => ({ exercise: "5", item, answers: ["I like reading."], open: true })));
     const answers = ["I enjoy music.", "I enjoying music.", "Because."];
     t.ai.reply(isAnswersRead, { page: 24, exercises: [{ exercise: "5", items: answers.map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95 })) }] });
-    const isJudge = (i: AiInput): boolean => (i.text ?? "").startsWith("OPEN ANSWERS:");
-    t.ai.reply(isJudge, { items: [{ id: 1, verdict: "right" }, { id: 2, verdict: "wrong" }, { id: 3, verdict: "unsure" }] });
+    const isJudge = (i: AiInput): boolean => (i.text ?? "").startsWith("ANSWERS:");
+    t.ai.reply(isJudge, { items: [{ id: 1, sentence: "", verdict: "right" }, { id: 2, sentence: "", verdict: "wrong" }, { id: 3, sentence: "", verdict: "unsure" }] });
     const a = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
     await minutes(t, 2);
     const g = gradings(t).forSubmission(a);

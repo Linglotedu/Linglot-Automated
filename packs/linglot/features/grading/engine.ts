@@ -22,7 +22,8 @@ import { findPages } from "./find-page.js";
 import { pagesLately } from "./flat.js";
 import { lookAgain, type Looker, type SeenAgain } from "./look-again.js";
 import { tellLatePhoto, tellUnread } from "./flow.js";
-import { judged, judgeNew, type OpenAnswer } from "./judge.js";
+import { askedOf, judged, judgeNew, type Asked } from "./judge.js";
+import { printedQuestions, readQuestions } from "./printed-questions.js";
 import { forgetKept } from "./kept.js";
 import { askPhoto, askUnclear, moveQuestion, saidOf, type Said } from "./questions.js";
 import type { GradingSettings } from "./settings.js";
@@ -717,16 +718,25 @@ export function itemsPerPhoto<P extends { key: Pick<AnswerKey, "page" | "items">
   return out;
 }
 
-/** The answers to open questions on these pages that are none of the key's samples: a model reads them for meaning. */
-function openAnswers(ctx: Ctx, bookId: string, pages: readonly ReadPage[]): OpenAnswer[] {
-  const tasks = new Map(ctx.pack.library.workbookPages(bookId).map((p) => [p.page, p.tasks]));
-  return pages.flatMap((p) =>
-    p.key.items.flatMap((k) =>
-      p.answers
-        .filter((a) => labelKey(a) === labelKey(k) && needsJudge(k, a.answer))
-        .map((a) => ({ samples: k.answers, answer: a.answer, exercise: k.exercise, item: k.item, tasks: tasks.get(p.key.page) ?? "" })),
-    ),
-  );
+/** Puts an answer on this page to the judge, beside the question as the book prints it. */
+export function asker(ctx: Ctx, bookId: string, key: Pick<AnswerKey, "page" | "items">): (i: { exercise: string; item: string; answer: string }) => Asked | undefined {
+  const printed = printedQuestions(ctx, bookId, key.page);
+  const items = new Map(key.items.map((k) => [labelKey(k), k]));
+  const told = new Map(key.items.flatMap((k) => { const t = printed.get(labelKey(k))?.instruction; return t === undefined ? [] : [[normalizeLabel(k.exercise), t] as const]; }));
+  // Not read from the book: what all exercises of the page ask for.
+  const tasks = printed.size > 0 ? undefined : ctx.pack.library.workbookPages(bookId).find((p) => p.page === key.page)?.tasks;
+  return (i) => {
+    const k = items.get(labelKey(i));
+    const [instruction, question] = [told.get(normalizeLabel(i.exercise)) ?? tasks, printed.get(labelKey(i))?.question];
+    return k && askedOf(k, i.answer, { about: `${bookId} ${key.page}`, ...(instruction ? { instruction } : {}), ...(question ? { question } : {}) });
+  };
+}
+
+/** The answers on these pages that are not the key's go to the judge, all of a piece at once. */
+async function judgeAll(ctx: Ctx, bookId: string, pages: readonly ReadPage[]): Promise<void> {
+  const open = pages.map((p) => ({ p, answers: p.key.items.flatMap((k) => p.answers.filter((a) => labelKey(a) === labelKey(k) && needsJudge(k, a.answer))) })).filter((x) => x.answers.length > 0);
+  for (const { p } of open) await readQuestions(ctx, bookId, p.key);
+  await judgeNew(ctx, open.flatMap(({ p, answers }) => { const ask = asker(ctx, bookId, p.key); return answers.flatMap((a) => ask(a) ?? []); }));
 }
 
 /**
@@ -748,14 +758,14 @@ function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, 
     const items = p.key.items.filter((k) => mine.get(p)?.has(labelKey(k)) === true && (!known || named.includes(normalizeLabel(k.exercise))));
     if (items.length === 0) continue;
     versions.add(p.key.id);
-    const samples = new Map(p.key.items.map((k) => [labelKey(k), k.answers]));
+    const ask = asker(ctx, bookId, p.key);
     const begun = exercisesBegun(read.keyed.flatMap((x) => (x.key.page === p.key.page ? x.answers : [])));
     const graded = scoreItems({ items }, p.answers, {
       strictSpelling: set.strictSpelling,
       unsureBelow: set.unsureBelow,
       begun,
       lost,
-      judge: (i) => judged(ctx, { samples: samples.get(labelKey(i)) ?? [], answer: i.answer }),
+      judge: (i) => { const x = ask(i); return x && judged(ctx, x); },
     }).items;
     const beside = !o.set.some((s) => s.page === p.key.page) && read.keyed.some((x) => x.row.hash === p.row.hash && x.answers.some((a) => a.answer.trim() !== ""));
     pages.push({ page: p.key.page, hash: p.row.hash ?? "", path: p.row.path ?? "", items: known ? graded : leaveBlankExercises(graded, begun, beside) });
@@ -1014,7 +1024,7 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
   }
   rows = pageRows(ctx, sub.id);
   const said = saidOf(ctx, sub.id);
-  await judgeNew(ctx, openAnswers(ctx, plan.bookId, readPages(ctx, rows, plan.bookId, said, pagesSet.pages.map((p) => p.page)).keyed));
+  await judgeAll(ctx, plan.bookId, readPages(ctx, rows, plan.bookId, said, pagesSet.pages.map((p) => p.page)).keyed);
   const built = build(ctx, rows, plan.bookId, set, { set: pagesSet.pages, said });
   const problems = problemsOf(rows, built.unreadable);
   const asked = askPhoto(ctx, sub, problems);
