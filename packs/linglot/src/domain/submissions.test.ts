@@ -117,6 +117,16 @@ describe("SubmissionStore", () => {
     const onTime = subs.mark({ studentId: "st-minh", classId: "B2.2", isoWeek: WEEK, onTime: true, by: "gv-lan" });
     expect(onTime).toEqual([{ ...late, late: false, onTimeBy: "gv-lan" }]);
   });
+
+  it("a GV's word is kept beside a photo, once, and stays when the photo turns out to be other work", () => {
+    const photo = subs.record(sub(vnDate(2026, 12, 22, 20, 0), { assignmentId: "a-k12" }));
+    t.clock.set(vnDate(2026, 12, 28, 9, 0));
+    const word = { studentId: "st-minh", classId: "B2.2", isoWeek: WEEK, assignmentId: "a-k12", by: "gv-lan" };
+    expect([subs.mark(word).length, subs.mark(word).length]).toEqual([2, 2]);
+    subs.reclassify(photo.id, { isoWeek: WEEK, classifiedBy: "ai", confidence: 1 });
+    // It came when the photo came: on time.
+    expect(subs.forWeek("B2.2", WEEK).filter((s) => s.assignmentId === "a-k12")).toMatchObject([{ classifiedBy: "person", receivedAt: photo.receivedAt, late: false, mediaIds: [] }]);
+  });
 });
 
 describe("missingFor", () => {

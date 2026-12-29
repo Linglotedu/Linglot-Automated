@@ -19,7 +19,7 @@ import {
   type OldMessagesPage,
 } from "@linglot/core";
 import { msgOf, talksWithFamilies } from "../../src/common.js";
-import { vnDay } from "../../src/domain/calendar.js";
+import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
 import { namesOf, type StatKind } from "../../src/domain/stats-table.js";
 import { BOOK_KINDS, seesSince } from "../../src/domain/submissions.js";
@@ -173,7 +173,8 @@ const placeOf = (a: Work): { isoWeek: string; assignmentId?: string } => ({ isoW
  * What work of a student received at `at` may be: the class's homework of the week it is sent in (work after Sunday's close stays in that
  * week and counts as not done, it does not move on), and older ones this student still has more time for. Work never goes to a closed week by
  * guesswork, but where the calendar knows the lesson the Workbook or the notes come from, that lesson decides: before it begins they are the
- * last lesson's, so last week's, late; once it has ended (on a Sunday evening), what comes from who has handed this week's in is next week's.
+ * last lesson's, so last week's, late; once it has ended (on a Sunday evening), what comes from who has handed this week's in is next week's,
+ * and so is what is due the day after.
  * `earlier`: also the rest of last week's, for the vision tier alone, which may see that the pages are plainly that week's; such work counts
  * as late and never makes that week done. `except`: the submissions being looked at.
  */
@@ -192,7 +193,9 @@ function openWork(ctx: Ctx, child: Child, at: Date, o: { earlier?: boolean; exce
   const tooSoon = (a: Assignment, end: Date): boolean => a.kind === "workbook" && !now.some((b) => b.kind === "workbook") && at.getTime() - end.getTime() < NIGHT_MS;
   const given = next.filter((a) => {
     const lesson = calendar.lessonOf(a);
-    return lesson !== undefined && lesson.endAt <= at && !tooSoon(a, lesson.endAt) && now.every((b) => b.kind !== a.kind || handed.has(b.id));
+    // No lesson says when a book of corrections may come: the evening before it is due.
+    const isOn = lesson === undefined ? vnDay(a.dueAt) === addDays(vnDay(at), 1) : lesson.endAt <= at && !tooSoon(a, lesson.endAt);
+    return isOn && now.every((b) => b.kind !== a.kind || handed.has(b.id));
   });
   const moved = (a: Assignment): boolean => given.some((b) => b.kind === a.kind);
   const extended = submissions.runningExtensions(child.studentId, at);
@@ -565,18 +568,20 @@ type Filed = { row: BurstRow; kind: AssignmentKind | null; outcome: string; neat
 /**
  * Files each page where the vision tier saw it: one submission per assignment, those the rules made first. A page that is none
  * of the open work is kept unplaced. One it could not tell stays where its caption put it, or where the rules did when no page was placed; else it is kept unplaced, for a person.
+ * A page that had its place before moves to a better one, and never loses it: the words of that day are gone by now.
  */
 function file(ctx: Ctx, rows: BurstRow[], pieces: Piece[], seen: Look): Filed[] {
   const store = ctx.pack.submissions;
   const placed = [...seen.read.values()].flat().filter((r) => typeof r.is === "object");
-  const assignmentOf = (r: BurstRow): string => store.get(r.submission_id)?.assignmentId ?? (r.kind_named === 1 && r.kind === "workbook" ? UNPLANNED : "");
+  const again = (r: BurstRow): boolean => r.looked_at !== null;
+  const assignmentOf = (r: BurstRow): string => store.get(r.submission_id)?.assignmentId ?? (r.kind === "workbook" && (r.kind_named === 1 || again(r)) ? UNPLANNED : "");
   /** The assignments a page belongs under; "" for none. */
   const keysOf = (p: Piece): string[] => {
     const readings = seen.read.get(p) ?? [];
     const sure = readings.flatMap((r) => (typeof r.is === "object" ? [r.is.id] : []));
     if (sure.length > 0) return [...new Set(sure)];
-    if (readings.some((r) => r.is === "none" || r.is === "stats")) return [""];
-    return [p.row.kind_named === 1 || placed.length === 0 ? assignmentOf(p.row) : ""];
+    if (readings.some((r) => r.is === "stats") || (readings.some((r) => r.is === "none") && !again(p.row))) return [""];
+    return [p.row.kind_named === 1 || placed.length === 0 || again(p.row) ? assignmentOf(p.row) : ""];
   };
   const keyed = pieces.map((piece) => ({ piece, keys: keysOf(piece) }));
   // Each submission of the rules keeps one assignment: its own when a page of it is there, else the first of its pages.
@@ -610,13 +615,13 @@ function file(ctx: Ctx, rows: BurstRow[], pieces: Piece[], seen: Look): Filed[] 
     }
   }
   // The pages move to their submissions; a message with pages of several is kept once for each.
-  const again = new Map<string, number>();
+  const copies = new Map<string, number>();
   for (const id of new Set(pieces.map((p) => p.msgId))) ctx.db.prepare("DELETE FROM f_submissions_media WHERE msg_id = ?").run(id);
   return [...target.entries()].map(([id, { key, row }]) => {
     const own = content.get(id) ?? [];
     for (const msgId of new Set(own.map((p) => p.msgId))) {
-      const n = (again.get(msgId) ?? 0) + 1;
-      again.set(msgId, n);
+      const n = (copies.get(msgId) ?? 0) + 1;
+      copies.set(msgId, n);
       const of = own.filter((p) => p.msgId === msgId);
       keepMedia(ctx, n === 1 ? msgId : `${msgId}#${n}`, id, of.map((p) => p.att), of[0]?.at ?? "");
     }
@@ -628,7 +633,7 @@ function file(ctx: Ctx, rows: BurstRow[], pieces: Piece[], seen: Look): Filed[] 
     if (chosen && sure.length > 0) store.reclassify(id, { ...placeOf(chosen), classifiedBy: "ai", confidence: Math.min(...sure.map((r) => r.confidence)) });
     else if (was && key === "" && was.assignmentId !== undefined) store.reclassify(id, { isoWeek: isoWeekVn(was.receivedAt), classifiedBy: "ai", confidence: SURE.nothing });
     const table = readings.some((r) => r.is === "stats") && readings.every((r) => r.is === "stats" || r.is === "none");
-    const outcome = sure.length > 0 ? "ai" : row.kind_named === 1 && key !== "" ? "rule" : table ? "stats" : (["which-book", "unreadable", "none"].find((o) => readings.some((r) => r.is === o)) ?? seen.outcome);
+    const outcome = sure.length > 0 ? "ai" : again(row) && key !== "" ? (row.outcome ?? "ai") : row.kind_named === 1 && key !== "" ? "rule" : table ? "stats" : (["which-book", "unreadable", "none"].find((o) => readings.some((r) => r.is === o)) ?? seen.outcome);
     return { row, outcome, neat: readings.some((r) => r.neat), kind: chosen && sure.length > 0 ? chosen.kind : key === "" && (placed.length > 0 || outcome === "none" || outcome === "stats") ? null : (row.kind as AssignmentKind | null) };
   });
 }
@@ -862,7 +867,7 @@ function placeAgain(ctx: Ctx): void {
   const late = ctx.db
     .prepare(
       `SELECT s.id, s.student_id AS studentId, s.class_id AS classId, s.iso_week AS isoWeek, s.received_at AS receivedAt, s.classified_by AS classifiedBy, s.confidence, a.kind FROM p_linglot_submissions s
-       JOIN p_linglot_assignments a ON a.id = s.assignment_id AND a.kind IN ('workbook', 'notebook')
+       JOIN p_linglot_assignments a ON a.id = s.assignment_id AND a.kind IN ('workbook', 'notebook', 'workbook_fix', 'writing_fix')
        WHERE s.late = 1 AND s.on_time_by IS NULL AND s.classified_by <> 'person' AND s.received_at > ?`,
     )
     .all(new Date(ctx.clock.now().getTime() - 7 * 24 * 60 * MIN).toISOString()) as (Child & { id: string; isoWeek: string; receivedAt: string; classifiedBy: "rule" | "ai"; confidence: number; kind: AssignmentKind })[];

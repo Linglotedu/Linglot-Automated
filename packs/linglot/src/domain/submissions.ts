@@ -274,9 +274,9 @@ export class SubmissionStore {
   }
 
   /**
-   * A GV or TA says the student did this work ("nhận qua tin riêng rồi", "tính đúng hạn cho bạn"). When nothing of the
-   * student for that week (and assignment, when named) is recorded, one submission is added as `person`; with `onTime`,
-   * every matching submission is counted on time. Work that came after the week closed counts again once a person says so.
+   * A GV or TA says the student did this work ("nhận qua tin riêng rồi", "tính đúng hạn cho bạn"). One submission is added as `person`,
+   * also beside photos of it: those may turn out to be other work, and the word would go with them. With `onTime` every
+   * matching submission is counted on time. Work that came after the week closed counts again once a person says so.
    * Returns the matching submissions. Safe to repeat.
    */
   mark(m: { studentId: string; classId: string; isoWeek: string; assignmentId?: string; onTime?: boolean; by: string }): Submission[] {
@@ -288,14 +288,15 @@ export class SubmissionStore {
       )
         .map(this.read)
         .filter((s) => m.assignmentId === undefined || s.assignmentId === m.assignmentId);
-    if (matching().length === 0) {
+    const before = matching();
+    if (m.assignmentId === undefined ? before.length === 0 : !before.some(isToldOnly)) {
       this.record({
         studentId: m.studentId,
         classId: m.classId,
         isoWeek: m.isoWeek,
         ...(m.assignmentId === undefined ? {} : { assignmentId: m.assignmentId }),
         mediaIds: [],
-        receivedAt: this.clock.now(),
+        receivedAt: before[0]?.receivedAt ?? this.clock.now(),
         sourceMsgId: `${TOLD}${m.classId}:${m.isoWeek}:${m.studentId}:${m.assignmentId ?? ""}`,
         classifiedBy: "person",
         confidence: 1,

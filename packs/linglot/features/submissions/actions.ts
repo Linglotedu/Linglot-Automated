@@ -6,7 +6,7 @@ import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
-import { namesOf } from "../../src/domain/stats-table.js";
+import { namesOf, type StatKind } from "../../src/domain/stats-table.js";
 import { isToldOnly, missingFor, sawWeek, SITE_KINDS, weekClosesAt, type MissingItem, type Submission } from "../../src/domain/submissions.js";
 import { mondayOfIsoWeek, workName, type Assignment } from "../../src/domain/weeks.js";
 import { readDate } from "../../src/domain/when.js";
@@ -144,20 +144,26 @@ function markRun(actx: ActionCtx, a: MarkArgs): ActionResult {
         { why: "không có lời ghi nào như vậy", keep: false },
       );
     }
+    // The word is gone; a photo of it still says that it was handed in.
+    const photos = ctx.pack.submissions.forWeek(a.classId, isoWeek, { closed: true }).filter((s) => s.counts && list.some((x) => x.id === s.assignmentId));
+    const shown = gone.filter((s) => photos.some((x) => x.studentId === s.id)).map((s) => s.name).join(", ");
+    const bare = gone.filter((s) => !photos.some((x) => x.studentId === s.id)).map((s) => s.name).join(", ");
     return biMessage(withTrial(shadow, {
-      vi: `Đã gỡ: ${gone.map((s) => s.name).join(", ")} chưa nộp ${what.vi} (${w.vi}).${rest.vi}`,
-      en: `Taken back: ${gone.map((s) => s.name).join(", ")} did not hand in ${what.en} (${w.en}).${rest.en}`,
+      vi: `${bare === "" ? `Đã gỡ lời ghi ${what.vi} (${w.vi}).` : `Đã gỡ: ${bare} chưa nộp ${what.vi} (${w.vi}).`}${shown === "" ? "" : ` ${shown} có gửi ảnh bài này nên vẫn là đã nộp.`}${rest.vi}`,
+      en: `${bare === "" ? `Taken back what was noted of ${what.en} (${w.en}).` : `Taken back: ${bare} did not hand in ${what.en} (${w.en}).`}${shown === "" ? "" : ` ${shown} sent a photo of it, so it stays handed in.`}${rest.en}`,
     }));
   }
   const handed = ctx.pack.submissions.forWeek(a.classId, isoWeek, { closed: true }).filter((s) => s.counts);
   const isNew = a.onTime === true || students.some((s) => list.some((x) => !handed.some((h) => h.studentId === s.id && h.assignmentId === x.id)));
+  const red = isNew ? new Map<string, StatKind[]>() : redIn(ctx, a.classId, isoWeek);
+  /** What they named is right already and the work it is mixed up with is in red: they mean that one, and this is no word about the other. */
+  const meansOther = (s: { id: string }): boolean => list.some((x) => (red.get(s.id) ?? []).some((k) => k !== x.kind && KIN.some((kin) => kin.includes(k) && kin.includes(x.kind))));
   if (!shadow) {
     const by = byOf(actx.requester);
-    for (const s of students) for (const x of list) ctx.pack.submissions.mark({ studentId: s.id, classId: a.classId, isoWeek, assignmentId: x.id, ...(a.onTime ? { onTime: true } : {}), by });
+    for (const s of students.filter((x) => !meansOther(x))) for (const x of list) ctx.pack.submissions.mark({ studentId: s.id, classId: a.classId, isoWeek, assignmentId: x.id, ...(a.onTime ? { onTime: true } : {}), by });
   }
   // This cell was right already: whoever has the table before them means another one, still in red.
   if (!isNew) {
-    const red = redIn(ctx, a.classId, isoWeek);
     const still = students.map((s) => ({ student: s.name, kinds: red.get(s.id) ?? [] })).filter((s) => s.kinds.length > 0);
     const left = still.map((s) => ({ student: s.student, ...namesOf(s.kinds) }));
     return {

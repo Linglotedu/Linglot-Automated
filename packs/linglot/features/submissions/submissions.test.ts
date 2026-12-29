@@ -532,7 +532,7 @@ describe("submissions: the lesson the work comes from", () => {
     calendar.generate(CLASS, "2026-12-01", 42);
     return calendar;
   };
-  const homework = (t: TestBot, isoWeek: string, kind: "workbook" | "notebook", title: string, dueAt: Date): string =>
+  const homework = (t: TestBot, isoWeek: string, kind: "workbook" | "notebook" | "writing_fix", title: string, dueAt: Date): string =>
     new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek, kind, title, dueAt });
   const rules = (t: TestBot, studentId: string, [day, h, m]: [number, number, number], text = "") =>
     guess(t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx, { studentId, classId: CLASS }, text, [photo(1)], vnDate(2026, 12, day, h, m));
@@ -573,6 +573,21 @@ describe("submissions: the lesson the work comes from", () => {
     expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: next, isoWeek: "2026-W53", late: false });
     expect(subs(t).bySource("m2")).toMatchObject({ assignmentId: workbook, isoWeek: WEEK, late: true });
     expect([takenFor(t, hien, [27, 21, 0], "workbook ạ"), takenFor(t, hien, [27, 21, 50], "workbook ạ")]).toEqual(["Workbook buổi 12 (21/12)", "Workbook buổi 13"]);
+  });
+
+  it("a book of corrections sent the evening before the next one is due is that one, from who has handed this week's in", async () => {
+    const { t, hien } = await start("auto", vnDate(2026, 12, 27, 21, 50));
+    const mine = homework(t, WEEK, "writing_fix", "Vở chữa bài viết 19", vnDate(2026, 12, 21, 23, 59));
+    const next = homework(t, "2026-W53", "writing_fix", "Vở chữa bài viết 20", vnDate(2026, 12, 28, 23, 59));
+    const sent = (day: number) => takenFor(t, hien, [day, 21, 57], "vở chữa bài viết ạ");
+    expect(sent(27)).toBe("Vở chữa bài viết 19");
+    subs(t).record({ studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: mine, mediaIds: [], receivedAt: vnDate(2026, 12, 22, 20, 0), sourceMsgId: "tuesday", classifiedBy: "rule", confidence: 1 });
+    expect([sent(26), sent(27)]).toEqual(["Vở chữa bài viết 19", "Vở chữa bài viết 20"]);
+    // Filed as late before the next week's plan was written: it moves there.
+    subs(t).record({ studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: mine, mediaIds: [], receivedAt: vnDate(2026, 12, 27, 21, 40), sourceMsgId: "sunday", classifiedBy: "rule", confidence: 1 });
+    await minutes(t, 2);
+    expect(subs(t).bySource("sunday")).toMatchObject({ assignmentId: next, isoWeek: "2026-W53", late: false });
+    expect(subs(t).bySource("tuesday")).toMatchObject({ assignmentId: mine, isoWeek: WEEK });
   });
 
   it("a Workbook sent in the night after a Sunday lesson is that week's although its plan names none, also where it was filed for the next one", async () => {
@@ -690,6 +705,26 @@ describe("submissions: the three books", () => {
     const before = looks(t).length;
     await minutes(t, 10);
     expect([looks(t).length, textsTo(t, PG)]).toEqual([before, []]);
+  });
+
+  it("a second look never takes a page's place away: the words of that day are gone, and without them he sees no homework in it", async () => {
+    const { t } = await start();
+    const week = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    const add = (kind: "summary" | "writing_fix", title: string): string => week.addAssignment({ classId: CLASS, isoWeek: WEEK, kind, title, dueAt: vnDate(2026, 12, 25, 23, 59) });
+    const writing = add("summary", "Bài viết");
+    t.ai.reply(isVision, (i: AiInput) => sorted([i.system?.includes("“bài của con ạ”") === true ? (/^(a\d+): Bài viết/mu.exec(i.system)?.[1] ?? "none") : "none", [1]]));
+    t.channel.addMedia("p1", "trang giấy", "image/jpeg");
+    await send(t, PG, STUDENT, 1, "bài của con ạ");
+    await passUntil(t, 3, () => expect(subs(t).bySource("m1")?.assignmentId).toBe(writing));
+    await t.clock.leap(3_600_000);
+    // Something else said in between: what was said an hour ago is forgotten.
+    await t.say(PG, STUDENT, "em chào thầy ạ");
+    add("writing_fix", "Vở chữa bài viết");
+    await passUntil(t, 3, () => expect(looks(t)).toHaveLength(2));
+    await minutes(t, 2);
+    expect(looks(t)[1]?.input.system).not.toContain("bài của con ạ");
+    expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: writing, isoWeek: WEEK });
+    expect(t.bot.services.db.prepare("SELECT kind, outcome FROM f_submissions_bursts WHERE first_msg_id = 'm1'").get()).toEqual({ kind: "summary", outcome: "ai" });
   });
 
   it("what a person filed stays there when another kind of writing by hand comes into the week", async () => {
@@ -989,16 +1024,29 @@ describe("submissions: the staff tools", () => {
     expect(have(book)).toEqual([an, ha].sort());
   });
 
+  it("a word taken back leaves a photo of the same work, and he says so", async () => {
+    const { t, hien, an } = await start();
+    await send(t, PG, STUDENT, 1, "workbook ạ");
+    const mark = async (more: object = {}) => (await t.bot.services.commands.run({ action: "submission.mark", args: { classId: CLASS, student: "Hiền, An", kind: "workbook", ...more }, requester: asGv, words: "nhầm rồi em", reason: "test" })).messageVi ?? "";
+    await mark();
+    expect(subs(t).forWeek(CLASS, WEEK).map((s) => s.studentId).sort()).toEqual([hien, hien, an].sort());
+    expect(await mark({ notYet: true })).toMatch(/^Đã gỡ: Lê An chưa nộp Workbook .*Phạm Minh Hiền có gửi ảnh bài này nên vẫn là đã nộp\./u);
+    expect(subs(t).forWeek(CLASS, WEEK).map((s) => s.studentId)).toEqual([hien]);
+  });
+
   it("work that is down as handed in already: he says that nothing changed, and which one is still in red", async () => {
-    const { t } = await start("auto", vnDate(2026, 12, 28, 21, 0));
+    const { t, hien } = await start("auto", vnDate(2026, 12, 28, 21, 0));
     const weeks = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
     for (const [kind, title] of [["summary", "Bài viết"], ["writing_fix", "Vở chữa bài viết"]] as const) weeks.addAssignment({ classId: CLASS, isoWeek: WEEK, kind, title, dueAt: vnDate(2026, 12, 25, 23, 59) });
     const mark = async (student: string, kind: string) => (await t.bot.services.commands.run({ action: "submission.mark", args: { classId: CLASS, student, kind }, requester: asGv, words: "tuần 21/12 - 27/12 bạn nộp rồi mà", reason: "test" })).result;
-    expect((await mark("Hiền", "summary"))?.messageVi).toContain("Đã ghi: Phạm Minh Hiền đã nộp Bài viết");
+    const writing = weeks.assignments(CLASS, WEEK).find((a) => a.kind === "summary")?.id ?? "";
+    subs(t).record({ studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: writing, mediaIds: ["p1"], receivedAt: vnDate(2026, 12, 23, 20, 0), sourceMsgId: "m1", classifiedBy: "ai", confidence: 0.9 });
     await mark("An, Hà", "writing_fix");
     const same = await mark("Hiền", "summary");
     expect(same?.messageVi).toContain("đã ghi là đã nộp từ trước rồi ạ, lần này không có gì đổi. Phạm Minh Hiền còn “Chưa nộp”: vở chữa bài viết.");
     expect(same?.data).toMatchObject({ ok: true, nothingChanged: true, stillRed: [{ student: "Phạm Minh Hiền", kinds: ["writing_fix"] }] });
+    // Said of the other book, it is no word about this one: nothing is kept beside the photo.
+    expect(subs(t).forWeek(CLASS, WEEK).filter((s) => s.assignmentId === writing).map((s) => s.sourceMsgId)).toEqual(["m1"]);
     // The one in red it is: that changes something, and there is no table in this chat to put right.
     const red = await mark("Hiền", "writing_fix");
     expect([red?.messageVi, red?.data]).toEqual([expect.stringContaining("Đã ghi: Phạm Minh Hiền đã nộp vở chữa bài viết"), undefined]);
