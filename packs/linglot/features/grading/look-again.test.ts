@@ -22,7 +22,10 @@ type Seen = { item: string; answer: string; confidence?: number; struck?: string
 const onPiece = (top: number, left: number, bottom: number, right: number): number[] => [(top - 0.05) / 0.66, left / 0.52, (bottom - 0.05) / 0.66, right / 0.52].map((v) => v * 1000);
 /** Where `read24` has question `n` of exercise 1. */
 const line = (n: number): number[] => onPiece(0.12 * n, 0.1, 0.12 * n + 0.04, 0.3);
-const closer = (...pictures: Seen[][]): unknown => ({ exercises: pictures.map((items, i) => ({ picture: i + 1, items: items.map((x) => ({ confidence: 0.95, ...x })) })) });
+/** Which exercise a closer look is asked about: each is a call of its own. */
+const exerciseOf = (i: AiInput): string => /exercise ([^,]+), câu/u.exec(i.system ?? "")?.[1] ?? "";
+/** The first list is exercise 1's. */
+const closer = (...exercises: Seen[][]): ((i: AiInput) => unknown) => (i) => ({ exercises: [{ picture: 1, items: (exercises[Number(/\d+$/u.exec(exerciseOf(i))?.[0]) - 1] ?? []).map((x) => ({ confidence: 0.95, ...x })) }] });
 
 describe("the closer look", () => {
   it("is what counts: a crossed-out word is left out, a wrong choice first taken for the right one is found, only a real doubt is left", async () => {
@@ -38,10 +41,8 @@ describe("the closer look", () => {
       ]));
     await sendPhoto(w.t, MINH.group, MINH.zaloId, 1);
     await until(w, 22, 10, 10);
-    const [look, ...more] = w.t.ai.calls.filter((c) => isAgain(c.input));
-    expect(more).toEqual([]);
-    expect(look?.input.images).toHaveLength(2);
-    expect(look?.input.system).toMatch(/exercise 1, câu \/ items 1, 2, 3, 4, 5\n.*exercise 2, câu \/ items 1, 2, 3, 4, 5$/u);
+    const asked = w.t.ai.calls.filter((c) => isAgain(c.input)).map((c) => `${c.input.images?.length ?? 0}: ${c.input.system ?? ""}`);
+    expect(asked.sort()).toEqual([1, 2].map((n) => `1: ảnh / picture 1: bài / exercise ${n}, câu / items 1, 2, 3, 4, 5`));
     const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
     expect(items.slice(0, 5).map((i) => [i.answer, i.verdict])).toEqual([["a1", "right"], ["a2", "right"], ["a3", "right"], ["a4", "right"], ["been", "wrong"]]);
     // Neither "been" nor "gone" is the answer there: whichever it is, it is wrong.
@@ -105,7 +106,7 @@ describe("the closer look", () => {
       .reply(isAgain, closer([1, 2, 3, 4, 5].map((n) => ({ item: String(n), answer: `a${n}`, ...(n === 1 ? { struck: "x" } : {}) })), [1, 2, 3, 4, 5].map((n) => ({ item: String(n), answer: n === 5 ? "b9" : `b${n}` }))));
     await sendPhoto(w.t, MINH.group, MINH.zaloId, 1);
     await until(w, 22, 10, 10);
-    expect(w.t.ai.calls.find((c) => isAgain(c.input))?.input.system).toMatch(/exercise vocabulary 1, câu \/ items 1, 2, 3, 4, 5\n.*exercise vocabulary 2, câu/u);
+    expect(w.t.ai.calls.filter((c) => isAgain(c.input)).map((c) => exerciseOf(c.input)).sort()).toEqual(["vocabulary 1", "vocabulary 2"]);
     const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
     expect(items.map((i) => i.verdict)).toEqual([...Array<string>(9).fill("right"), "wrong"]);
   }, 60_000);
@@ -166,16 +167,17 @@ describe("the closer look", () => {
     w = await markingBot();
     const nothing = closer([1, 2, 3, 4, 5].map((n) => ({ item: String(n), answer: "" })), []);
     const plain = closer(...["a", "b"].map((x) => [1, 2, 3, 4, 5].map((n) => ({ item: String(n), answer: `${x}${n}` }))));
+    // Two exercises a look: the first page is found at its second look, the other one never.
     let look = 0;
-    w.t.ai.reply(isRead, read24()).reply(isAgain, () => (++look === 2 ? plain : nothing));
+    w.t.ai.reply(isRead, read24()).reply(isAgain, (i: AiInput) => ([3, 4].includes(++look) ? plain : nothing)(i));
     const marked = async (who: typeof MINH, id: string, seed: number, minute: number): Promise<unknown[]> => {
       await sendPhoto((w as Marking).t, who.group, who.zaloId, seed);
       await until(w as Marking, 22, 10, minute);
       const items = (w as Marking).ctx.pack.gradings.ofStudent(CLASS, id)[0]?.pages[0]?.items ?? [];
       return [items.filter((i) => i.verdict === "right" && i.doubt === undefined).length, items.filter((i) => i.box !== undefined).length];
     };
-    expect([await marked(MINH, w.minh, 1, 10), look, reads(w.t)]).toEqual([[10, 10], 2, 2]);
-    expect([await marked(AN, w.an, 2, 25), look, reads(w.t)]).toEqual([[10, 0], 4, 4]);
+    expect([await marked(MINH, w.minh, 1, 10), look, reads(w.t)]).toEqual([[10, 10], 4, 2]);
+    expect([await marked(AN, w.an, 2, 25), look, reads(w.t)]).toEqual([[10, 0], 8, 4]);
   }, 60_000);
 
   it("is not needed on a page he drew of a typed file: places and letters are the file's, also when one drawn before has it marked again", async () => {
@@ -204,6 +206,20 @@ describe("the closer look", () => {
     expect(existsSync(lines)).toBe(true);
     expect(marked()).toEqual(right);
     expect([reads(t), t.ai.calls.filter((c) => isAgain(c.input)).length]).toEqual([2, 0]);
+  }, 60_000);
+
+  it("keeps the first reading of an exercise whose closer look fails, and what was seen of the others", async () => {
+    w = await markingBot({ noKey: true });
+    addKey(w, 24, KEY_24);
+    w.t.ai.reply(isRead, read24({ "1/1": { answer: "x a1" }, "2/1": { answer: "x b1" } })).reply(isAgain, (i: AiInput) => {
+      if (exerciseOf(i) === "2") throw new Error("the host is overloaded");
+      return closer([{ item: "1", struck: "x", answer: "a1" }, ...[2, 3, 4, 5].map((n) => ({ item: String(n), answer: `a${n}` }))])(i);
+    });
+    await sendPhoto(w.t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 10);
+    const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
+    expect([items[0], items[5]].map((i) => [i?.answer, i?.verdict])).toEqual([["a1", "right"], ["x b1", "wrong"]]);
+    expect(items.filter((i) => i.verdict === "right")).toHaveLength(9);
   }, 60_000);
 
   it("takes an exercise whose only answer was the print as not done, and never drops an answer it no longer finds", async () => {

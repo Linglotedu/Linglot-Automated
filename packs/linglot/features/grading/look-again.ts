@@ -128,8 +128,9 @@ function done(key: Pick<AnswerKey, "items">, read: readonly ExtractedAnswer[]): 
 /**
  * Reads every exercise that was done once more, enlarged, before it is marked. On a whole page a crossed-out word is taken for part of the
  * answer, gaps that stand out of order change places, and where the student underlined the wrong word the right one is read; from close up
- * they are read as they are. One call for all the exercises of the page. Returns what counts instead of the first reading, by `labelKey`;
- * undefined where not one of its answers is found again: they stand somewhere else, and other exercises were cut out.
+ * they are read as they are. Each exercise is a call of its own: asked for all at once, the model took one picture for another, or thought until
+ * it had no room left for the answer, and the page was paid for twice. One that fails keeps its first reading. Returns what counts instead of the
+ * first reading, by `labelKey`; undefined where not one of its answers is found again: they stand somewhere else, and other exercises were cut out.
  */
 export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, read: readonly ExtractedAnswer[], unsureBelow: number): Promise<Map<string, SeenAgain> | undefined> {
   const parts = done(key, read).flatMap((exercise) => {
@@ -138,50 +139,48 @@ export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "i
   });
   const seen = new Map<string, SeenAgain>();
   if (parts.length === 0) return seen;
-  const items = (exercise: string): string => key.items.filter((k) => k.exercise === exercise).map((k) => k.item).join(", ");
   const accepted = new Map(key.items.map((k) => [labelKey(k), k.answers]));
   const first = new Map(read.map((a) => [labelKey(a), a]));
   const written = (exercise: string): number => read.filter((a) => normalizeLabel(a.exercise) === normalizeLabel(exercise) && a.answer.trim() !== "").length;
   let found = 0;
-  try {
-    const cuts: { path: string; high: number }[] = [];
-    for (const [i, p] of parts.entries()) cuts.push(await asSquare(await zoom(page, p.part, `again${i + 1}`)));
-    const system = parts.map((p, i) => `ảnh / picture ${i + 1}: bài / exercise ${p.exercise}, câu / items ${items(p.exercise)}`).join("\n");
-    const got = await ctx.ai.extract(againSchema, { images: cuts.map((c) => c.path), system }, { tier: "vision", feature: FEATURE_ID, prompt: AGAIN_PROMPT, effort: "low", ...PAGE_CALL });
-    for (const e of got.exercises) {
-      const [cut, high] = [parts[e.picture - 1], cuts[e.picture - 1]?.high ?? 1];
-      if (cut === undefined) continue;
-      const { exercise, part } = cut;
-      // One answer in the whole exercise, and none from close up: that one was the print.
-      const undone = e.items.every((i) => i.answer.trim() === "") && written(exercise) < 2;
-      const choices = choicesOf(key, exercise);
-      const items = e.items.map((i) => {
-        const at = labelKey({ exercise, item: i.item });
-        const place = boxOf({ box_2d: offSquare(i.box_2d, high) });
-        const right = (s: string): boolean => matchesKey(s, accepted.get(at) ?? [], { strictSpelling: true });
-        return { ...i, at, right, before: first.get(at), answer: meant(i.answer, choices), box: place === undefined ? undefined : onPage(part, place) };
-      });
-      for (const i of items) {
-        const before = i.before?.answer ?? "";
-        if (before.trim() !== "" && i.answer.trim() !== "" && (same(i.answer, before) || oneLetterApart(i.answer, before) !== undefined || wordsMore(i.answer, before))) found++;
-        const other = items.find((x) => changedPlaces(i, x));
-        // Where there is only "been" and "gone" to choose from, every answer stands in another gap too.
-        const elsewhere = choices.length > 0 ? [] : items.filter((x) => x !== i).map((x) => x.answer);
-        if (undone) seen.set(i.at, { answer: "", confidence: 1 });
-        else if (i.answer.trim() === "" && before.trim() !== "") seen.set(i.at, { answer: before, confidence: unsureBelow - 0.05 });
-        // A right answer would be lost to a number taken for the one beside it: either way of numbering the two counts, and it is a doubt.
-        else if (other !== undefined && [i, other].some((x) => x.right(x.before?.answer ?? "") && !x.right(x.answer))) seen.set(i.at, { answer: before, other: i.answer, confidence: unsureBelow - 0.05 });
-        else {
-          const now = readingOf(i, before, i.right, unsureBelow);
-          const quiet = i.before !== undefined && i.right(now.answer) && !i.right(before) && putRight(now.answer, i.struck ?? "", i.before, elsewhere);
-          seen.set(i.at, { ...(quiet ? { answer: now.answer, other: before, confidence: unsureBelow - 0.05 } : now), ...(i.box === undefined ? {} : { box: i.box }) });
-        }
+  const looks = await Promise.allSettled(parts.map(async ({ exercise, part }, i) => {
+    const cut = await asSquare(await zoom(page, part, `again${i + 1}`));
+    const system = `ảnh / picture 1: bài / exercise ${exercise}, câu / items ${key.items.filter((k) => k.exercise === exercise).map((k) => k.item).join(", ")}`;
+    const got = await ctx.ai.extract(againSchema, { images: [cut.path], system }, { tier: "vision", feature: FEATURE_ID, prompt: AGAIN_PROMPT, effort: "low", ...PAGE_CALL });
+    return { exercise, part, high: cut.high, given: got.exercises[0]?.items ?? [] };
+  }));
+  for (const look of looks) {
+    if (look.status === "rejected") {
+      if (aiIsAway(look.reason)) throw look.reason;
+      ctx.log.warn({ err: msgOf(look.reason) }, "the closer look at an exercise failed; its first reading is kept");
+      continue;
+    }
+    const { exercise, part, high, given } = look.value;
+    // One answer in the whole exercise, and none from close up: that one was the print.
+    const undone = given.every((i) => i.answer.trim() === "") && written(exercise) < 2;
+    const choices = choicesOf(key, exercise);
+    const items = given.map((i) => {
+      const at = labelKey({ exercise, item: i.item });
+      const place = boxOf({ box_2d: offSquare(i.box_2d, high) });
+      const right = (s: string): boolean => matchesKey(s, accepted.get(at) ?? [], { strictSpelling: true });
+      return { ...i, at, right, before: first.get(at), answer: meant(i.answer, choices), box: place === undefined ? undefined : onPage(part, place) };
+    });
+    for (const i of items) {
+      const before = i.before?.answer ?? "";
+      if (before.trim() !== "" && i.answer.trim() !== "" && (same(i.answer, before) || oneLetterApart(i.answer, before) !== undefined || wordsMore(i.answer, before))) found++;
+      const other = items.find((x) => changedPlaces(i, x));
+      // Where there is only "been" and "gone" to choose from, every answer stands in another gap too.
+      const elsewhere = choices.length > 0 ? [] : items.filter((x) => x !== i).map((x) => x.answer);
+      if (undone) seen.set(i.at, { answer: "", confidence: 1 });
+      else if (i.answer.trim() === "" && before.trim() !== "") seen.set(i.at, { answer: before, confidence: unsureBelow - 0.05 });
+      // A right answer would be lost to a number taken for the one beside it: either way of numbering the two counts, and it is a doubt.
+      else if (other !== undefined && [i, other].some((x) => x.right(x.before?.answer ?? "") && !x.right(x.answer))) seen.set(i.at, { answer: before, other: i.answer, confidence: unsureBelow - 0.05 });
+      else {
+        const now = readingOf(i, before, i.right, unsureBelow);
+        const quiet = i.before !== undefined && i.right(now.answer) && !i.right(before) && putRight(now.answer, i.struck ?? "", i.before, elsewhere);
+        seen.set(i.at, { ...(quiet ? { answer: now.answer, other: before, confidence: unsureBelow - 0.05 } : now), ...(i.box === undefined ? {} : { box: i.box }) });
       }
     }
-  } catch (err) {
-    if (aiIsAway(err)) throw err;
-    ctx.log.warn({ err: msgOf(err) }, "the closer look at a page failed; its first reading is kept");
-    return seen;
   }
-  return found === 0 && parts.some((p) => written(p.exercise) > 1) ? undefined : seen;
+  return found === 0 && looks.every((l) => l.status === "fulfilled") && parts.some((p) => written(p.exercise) > 1) ? undefined : seen;
 }
