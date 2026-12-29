@@ -154,13 +154,19 @@ export function redIn(ctx: Ctx, classId: string, week: string): Map<string, Stat
 /** A table he sent to whoever asked for it. */
 export const SHOWN = "xem";
 const SHOWN_LATELY_MS = 2 * 3_600_000;
+const SHOWN_TWICE_MS = 15 * 60_000;
 
-/** When he last sent this class's table of that week into this chat, if that was within two hours: people correct what they have before them. */
+/**
+ * When he sent this class's table of that week into this chat, if it is time to send it anew after a correction: within two hours, for people
+ * correct what they have before them; not when he sent it twice in the last quarter of an hour, for corrections come one after another.
+ */
 export function shownAt(ctx: Ctx, threadId: string, classId: string, week: string): Date | undefined {
-  const r = ctx.db
-    .prepare("SELECT MAX(sent_at) AS at FROM outbox WHERE thread_id = ? AND sent_at >= ? AND instr(message_json, ?) > 0")
-    .get(threadId, new Date(ctx.clock.now().getTime() - SHOWN_LATELY_MS).toISOString(), `${drawnName(SHOWN, classId, week)}.png`) as { at: string | null } | undefined;
-  return r?.at == null ? undefined : new Date(r.at);
+  const now = ctx.clock.now().getTime();
+  const sent = ctx.db
+    .prepare("SELECT sent_at AS at FROM outbox WHERE thread_id = ? AND sent_at >= ? AND instr(message_json, ?) > 0 ORDER BY sent_at DESC LIMIT 2")
+    .all(threadId, new Date(now - SHOWN_LATELY_MS).toISOString(), `${drawnName(SHOWN, classId, week)}.png`) as { at: string }[];
+  const [last, before] = sent.map((x) => new Date(x.at));
+  return before !== undefined && now - before.getTime() < SHOWN_TWICE_MS ? undefined : last;
 }
 
 // --- a table somebody posted ---------------------------------------------------------------------------------------------------------

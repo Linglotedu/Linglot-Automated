@@ -13,7 +13,7 @@ Quy định: BS-1 §7, §9; BS-2; Điều 14; Quy trình trợ giảng 3, 6.
 ## Lệnh
 
 - Học viên, phụ huynh: "em làm xong TAK12 rồi ạ" (I have done TAK12).
-- Giáo viên: "Minh nộp Workbook rồi" (Minh handed in Workbook), "tuần 21-27/12 đã nộp vở ghi: An, Hà, Minh" (several at once), ghi ngay; "vở ghi của An em ghi nhầm, bạn chưa nộp" (take it back) thì bỏ lời ghi đó. Không nói tuần thì là tuần đang nhắc tới trong chat; "vở chép chữa" là quyển chữa bài lớp đang dùng. Bài đó đã ghi từ trước thì Vinh nói là không có gì đổi và nêu ô nào của bạn còn "Chưa nộp". Bảng thống kê tuần đó vừa gửi vào chat trong 2 giờ thì ghi xong Vinh gửi luôn bảng mới. "cho Hiền nộp K12 đến 27/12" (extend), đọc lại và chờ "ok", rồi báo gia đình.
+- Giáo viên: "Minh nộp Workbook rồi" (Minh handed in Workbook), "tuần 21-27/12 đã nộp vở ghi: An, Hà, Minh" (several at once), ghi ngay; "vở ghi của An em ghi nhầm, bạn chưa nộp" (take it back) thì bỏ lời ghi đó. Không nói tuần thì là tuần đang nhắc tới trong chat; "vở chép chữa" là quyển chữa bài lớp đang dùng. Bài đó đã ghi từ trước thì Vinh nói là không có gì đổi và nêu ô nào của bạn còn "Chưa nộp". Bảng thống kê tuần đó vừa gửi vào chat trong 2 giờ thì ghi xong Vinh gửi luôn bảng mới (15 phút nhiều nhất hai bảng). "cho Hiền nộp K12 đến 27/12" (extend), đọc lại và chờ "ok", rồi báo gia đình.
 - "lớp B2.2 còn ai chưa nộp bài" (who has not handed in).
 
 ## Lưu ý

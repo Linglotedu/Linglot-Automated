@@ -1054,13 +1054,24 @@ describe("submissions: the staff tools", () => {
 
   it("a table of that week he sent into this chat in the last two hours is old then: the new one is sent without being asked for", async () => {
     const { t } = await start("auto", vnDate(2026, 12, 28, 21, 0));
-    const mark = async (student: string, threadId = GV) => (await t.bot.services.commands.run({ action: "submission.mark", args: { classId: CLASS, student, kind: "workbook" }, requester: { ...asGv, threadId }, words: "tuần 21/12 - 27/12 bạn nộp rồi", reason: "test" })).result?.data;
+    const mark = async (student: string, threadId = GV, notYet = false) => (await t.bot.services.commands.run({ action: "submission.mark", args: { classId: CLASS, student, kind: "workbook", ...(notYet ? { notYet } : {}) }, requester: { ...asGv, threadId }, words: "tuần 21/12 - 27/12 bạn nộp rồi", reason: "test" })).result?.data;
     const picture = join(t.dir, "xem-B2.2-2026-W52.png");
     writeFileSync(picture, "bảng");
-    t.bot.services.outbox.enqueue({ threadId: GV, threadKind: "user", text: "Bảng đây ạ.", images: [picture] }, { priority: 1, idempotencyKey: "table", feature: "core-admin", correlationId: "table", cleared: "core-admin", reader: { audience: "staff" } });
-    await t.flush();
-    expect(await mark("An")).toMatchObject({ ok: true, next: expect.stringContaining("gọi stats.file (classId B2.2, week “tuần 21/12–27/12”) đúng một lần") as string });
+    const show = async (key: string): Promise<void> => {
+      t.bot.services.outbox.enqueue({ threadId: GV, threadKind: "user", text: "Bảng đây ạ.", images: [picture] }, { priority: 1, idempotencyKey: key, feature: "core-admin", correlationId: key, cleared: "core-admin", reader: { audience: "staff" } });
+      await t.flush();
+    };
+    const anew = { ok: true, next: expect.stringContaining("gọi stats.file (classId B2.2, week “tuần 21/12–27/12”) đúng một lần") as string };
+    await show("table");
     expect(await mark("Hà", "another-chat")).toBeUndefined();
+    expect(await mark("An")).toMatchObject(anew);
+    // Sent anew, and more corrections come: not a table after each.
+    await show("table again");
+    await mark("An", GV, true);
+    expect(await mark("An")).toBeUndefined();
+    await t.clock.leap(20 * 60_000);
+    await mark("An", GV, true);
+    expect(await mark("An")).toMatchObject(anew);
     await t.clock.leap(3 * 3_600_000);
     expect(await mark("Hiền")).toBeUndefined();
   });
