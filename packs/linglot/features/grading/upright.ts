@@ -1,5 +1,6 @@
 import { aiIsAway } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
+import { level } from "../../src/media/level.js";
 import { isTyped, lieOf, turnPage, type Page, type TopSide } from "../../src/media/pages.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
 import { isFlat } from "./flat.js";
@@ -21,10 +22,18 @@ async function better(ctx: Ctx, page: Page, ...ways: [TopSide, ...TopSide[]]): P
   }
 }
 
-/** The page the right way up, before it is read: one that lies on its side is turned, and one that may is looked at each way. */
+/**
+ * The page the right way up, before it is read: one that lies on its side is turned, and one that may is looked at each way. Then its lines are
+ * laid level, so that a page from an exercise book photographed from the side is read and marked straight too.
+ */
 export async function upright(ctx: Ctx, page: Page): Promise<Page> {
-  const lie = isTyped(page) || isFlat(page) ? "upright" : await lieOf(page).catch(() => "upright" as const);
-  return lie === "upright" ? page : lie === "side" ? better(ctx, page, "left", "right") : better(ctx, page, "top", "left", "right");
+  if (isTyped(page) || isFlat(page)) return page;
+  const lie = await lieOf(page).catch(() => "upright" as const);
+  const up = lie === "upright" ? page : await (lie === "side" ? better(ctx, page, "left", "right") : better(ctx, page, "top", "left", "right"));
+  return level(up).catch((err: unknown) => {
+    ctx.log.warn({ err: msgOf(err) }, "the lines of a page could not be laid level; it is read as it was sent");
+    return up;
+  });
 }
 
 /** The same for a page its reader calls upside down: turned over only when that really is better. */

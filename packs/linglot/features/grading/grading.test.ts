@@ -646,6 +646,10 @@ describe("grading: the comment and the marks", () => {
     expect(truth).toMatchObject({ page: 24, book: BOOK, checked: false });
     expect(truth.items.find((i) => i.exercise === wrong.exercise && i.item === wrong.item)).toMatchObject({ verdict: "right", by: "teacher" });
     for (const secret of [id, w.minh, CLASS, "Minh", "2026"]) expect([secret, text.includes(secret), name?.includes(secret)]).toEqual([secret, false, false]);
+    // Switched off, what was kept goes too, also on a day when no page is deleted.
+    t.bot.services.settings.setOverride("grading", "testPages", 0, "test", "test");
+    await sweepPages(ctxOf(t));
+    expect(readdirSync(place)).toEqual([]);
   }, 60_000);
 
   it("fails rather than send a partial set when a stored page cannot be drawn", async () => {

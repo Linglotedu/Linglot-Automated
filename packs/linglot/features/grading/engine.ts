@@ -14,6 +14,7 @@ import { placeTyped } from "../../src/grading/typed.js";
 import { distinctExercises, exercisesBegun, formatScore, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import { isToldOnly, type Submission } from "../../src/domain/submissions.js";
 import { asSquare, isPage, linesOf, offSquare, PAGE_CALL, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
+import { onThePen, writingOn } from "../../src/media/writing.js";
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
@@ -24,7 +25,7 @@ import { lookAgain, type Looker, type SeenAgain } from "./look-again.js";
 import { tellLatePhoto, tellUnread } from "./flow.js";
 import { askedOf, judged, judgeNew, type Asked } from "./judge.js";
 import { printedQuestions, readQuestions } from "./printed-questions.js";
-import { keepForTests } from "./test-pages.js";
+import { dropOldest, keepForTests } from "./test-pages.js";
 import { forgetKept } from "./kept.js";
 import { askPhoto, askUnclear, moveQuestion, saidOf, type Said } from "./questions.js";
 import type { GradingSettings } from "./settings.js";
@@ -191,19 +192,42 @@ function withCloser(got: AnswersPage, seen: ReadonlyMap<string, SeenAgain>): Ans
   return { ...got, exercises: got.exercises.map((e) => ({ ...e, items: e.items.map((i) => item(e.exercise, i)) })) };
 }
 
+/** Puts the places of a reading onto what the student wrote on this page, exercise by exercise (`media/writing.ts`). `printed`: that page in the centre's book. */
+async function onWriting(ctx: Looker, page: Page, printed: string | undefined): Promise<(got: AnswersPage) => AnswersPage> {
+  const writing = await writingOn(page.path, printed).catch((err: unknown) => {
+    ctx.log.warn({ err: msgOf(err) }, "what a student wrote was not found on the page; its marks go where the reading put the answers");
+    return undefined;
+  });
+  if (writing === undefined) return (got) => got;
+  return (got) => ({
+    ...got,
+    exercises: got.exercises.map((e) => {
+      const placed = e.items.flatMap((i) => {
+        const box = boxOf(i);
+        return box === undefined ? [] : [{ i, box, letters: i.answer.replace(/\s/gu, "").length }];
+      });
+      const moved = new Map(onThePen(writing, placed).flatMap((box, n) => (box === placed[n]!.box ? [] : [[placed[n]!.i, box]])));
+      return { ...e, items: e.items.map((i) => (moved.has(i) ? { ...i, box_2d: box2d(moved.get(i)!) } : i)) };
+    }),
+  });
+}
+
 /**
  * The page's reading (`got`), each exercise looked at once more from close up. `look` reads the page once again: now and then a reading puts
  * all its answers too high by the same measure, and none is found where it says. Where that is no better, the reading stands without
  * places, and its marks go into the list under the page instead of over another exercise.
  */
-export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, got: AnswersPage, unsureBelow: number, look: () => Promise<AnswersPage>): Promise<AnswersPage> {
+export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, read: AnswersPage, unsureBelow: number, look: () => Promise<AnswersPage>, printed?: string): Promise<AnswersPage> {
+  const settle = await onWriting(ctx, page, printed);
+  // First, so that the right part of the page is looked at from close up; and after, as that look can be off as well.
+  const got = settle(read);
   const seen = await lookAgain(ctx, page, key, answersOf(got), unsureBelow);
-  if (seen !== undefined) return withCloser(got, seen);
+  if (seen !== undefined) return settle(withCloser(got, seen));
   try {
     ctx.log.warn({}, "the answers of a page are not where its reading put them; it is read once more");
-    const more = await look();
+    const more = settle(await look());
     const again = await lookAgain(ctx, page, key, answersOf(more), unsureBelow);
-    if (again !== undefined && again.size > 0) return withCloser(more, again);
+    if (again !== undefined && again.size > 0) return settle(withCloser(more, again));
   } catch (err) {
     if (aiIsAway(err)) throw err;
     ctx.log.warn({ err: msgOf(err) }, "a page was not read once more; its first reading is kept without places");
@@ -633,7 +657,7 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
     if (page.path !== sent.path) ctx.db.prepare("UPDATE f_grading_pages SET path = ?, width = ?, height = ? WHERE submission_id = ? AND idx = ?").run(page.path, page.width, page.height, row.submission_id, row.idx);
     const is = found !== undefined ? (offered[0] ?? null) : got.page != null && options.includes(got.page) ? got.page : null;
     const key = is === null ? undefined : keyOf(ctx, bookId, is);
-    const read = (await asTyped(page, got)) ?? (await readClosely(ctx, page, key ?? asRead(got), got, unsureBelow, () => look(page.path)));
+    const read = (await asTyped(page, got)) ?? (await readClosely(ctx, page, key ?? asRead(got), got, unsureBelow, () => look(page.path), printed));
     keep(found === undefined ? read : { ...read, page: is, printed: found }, is);
     return "ok";
   } catch (err) {
@@ -910,9 +934,9 @@ export async function drawGrading(ctx: Ctx, g: Grading): Promise<string[]> {
 /**
  * A photo sent later for the same homework makes one piece of work with what came before, while that is still Vinh's draft: the
  * earlier pages move over and their grading is dropped. Marking the teachers have or changed is kept and returned: the new photo
- * is theirs to decide about.
+ * is theirs to decide about. They have decided when they asked for it (`wantedAt`) after that marking.
  */
-function takeEarlier(ctx: Ctx, sub: Submission): Grading | undefined {
+function takeEarlier(ctx: Ctx, sub: Submission, wantedAt: string | null): Grading | undefined {
   if (sub.assignmentId === undefined) return undefined;
   const earlier = ctx.db
     .prepare(
@@ -921,9 +945,9 @@ function takeEarlier(ctx: Ctx, sub: Submission): Grading | undefined {
     )
     .all(sub.studentId, sub.classId, sub.assignmentId, sub.id) as { submission_id: string }[];
   const found = earlier.flatMap(({ submission_id: id }) => ctx.pack.gradings.forSubmission(id) ?? []);
-  const kept = found.find(settled);
+  const kept = found.find((g) => settled(g) && (wantedAt === null || g.createdAt.toISOString() > wantedAt));
   if (kept) return kept;
-  for (const g of found) {
+  for (const g of found.filter((x) => !settled(x))) {
     const id = g.submissionId;
     const rows = pageRows(ctx, id).filter((r) => isOwn(r) && !unreadableRead(r));
     const first = Math.min(0, ...pageRows(ctx, sub.id).map((r) => r.idx)) - rows.length;
@@ -1017,7 +1041,7 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
     if (missing.length > 0) return waitForKeys(ctx, row, { bookId: plan.bookId, pages: missing });
   }
   const fresh = rows.some((r) => isOwn(r) && !unreadableRead(r));
-  const kept = fresh ? takeEarlier(ctx, sub) : undefined;
+  const kept = fresh ? takeEarlier(ctx, sub, row.wanted_at) : undefined;
   if (kept) {
     setState(ctx, sub.id, "skipped", { reason: AFTER_MARKED });
     if (kept.state !== "held") tellLatePhoto(ctx, kept, sub.id);
@@ -1137,6 +1161,7 @@ export async function sweepPages(ctx: Ctx): Promise<number> {
     path: string;
   }[];
   for (const r of old) await keepForTests(ctx, r.submission_id, r.path);
+  await dropOldest(ctx);
   let removed = 0;
   const pages = (ctx.db.prepare("SELECT DISTINCT path FROM f_grading_pages WHERE path IS NOT NULL").all() as { path: string }[]).map((r) => dirname(r.path));
   const folders = new Map(pages.flatMap((dir) => [[dir, cutoff], [join(dir, ANNOTATED_DIR), daysAgo(ANNOTATED_KEEP_DAYS)]] as [string, string][]));

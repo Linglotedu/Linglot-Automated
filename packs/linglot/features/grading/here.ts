@@ -270,7 +270,7 @@ async function readAsHomework(ctx: Ctx, photos: readonly { photo: Page; first: E
       const got = await look();
       // The page is found already: only a reading that calls it another one, or none of the book's (null), is not of this page.
       if ((got.page !== undefined && got.page !== known.page) || got.exercises.length === 0) return { first };
-      return { first, again: answersOf((await asTyped(photo, got)) ?? (await readClosely(ctx, photo, key, got, unsureBelow, look))).map((a) => ({ ...a, exercise: normalizeLabel(a.exercise) })) };
+      return { first, again: answersOf((await asTyped(photo, got)) ?? (await readClosely(ctx, photo, key, got, unsureBelow, look, known.printed))).map((a) => ({ ...a, exercise: normalizeLabel(a.exercise) })) };
     } catch (err) {
       if (isBudgetError(err)) throw err;
       ctx.log.warn({ err: msgOf(err) }, "a page was not read again with its key; the first reading is kept");

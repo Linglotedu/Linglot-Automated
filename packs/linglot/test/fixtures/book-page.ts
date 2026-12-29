@@ -14,6 +14,19 @@ function random(seed: number): () => number {
   return () => (r = (Math.imul(r, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff;
 }
 
+/** A page of an exercise book: nothing but its lines. */
+function drawPaper(kind: "ruled" | "squared"): Canvas {
+  if (!GlobalFonts.has(HAND)) GlobalFonts.registerFromPath(fontAt("Mynerve.ttf"), HAND);
+  const c = createCanvas(PAGE.w, PAGE.h);
+  const g = c.getContext("2d");
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, PAGE.w, PAGE.h);
+  g.fillStyle = "#b4b8bd";
+  for (let y = 60; y < PAGE.h; y += kind === "ruled" ? 44 : 22) g.fillRect(0, y, PAGE.w, 2);
+  if (kind === "squared") for (let x = 20; x < PAGE.w; x += 22) g.fillRect(x, 0, 2, PAGE.h);
+  return c;
+}
+
 function drawPage(seed: number): Canvas {
   if (!GlobalFonts.has(FONT)) GlobalFonts.registerFromPath(fontAt("DejaVuSans.ttf"), FONT);
   if (!GlobalFonts.has(HAND)) GlobalFonts.registerFromPath(fontAt("Mynerve.ttf"), HAND);
@@ -42,7 +55,7 @@ export const bookPage = async (seed: number): Promise<Buffer> => drawPage(seed).
 
 /** `x`, `y`: where on the page it is written, as shares of it; past 1 it stands on the paper beside the book's picture. */
 type Writing = { text: string; x: number; y: number };
-type Shown = { seed: number; writing?: readonly Writing[] };
+type Shown = { seed: number; writing?: readonly Writing[]; paper?: "ruled" | "squared" };
 /** `tilt`: degrees around the lines, down the page, and in the picture; `curl`: how high the page stands at its spine; `close`: how much nearer than the whole page. */
 type Side = { tilt?: readonly [number, number, number]; curl?: number; shadow?: boolean; close?: number };
 
@@ -65,14 +78,14 @@ export async function photoOf(pages: readonly Shown[], { tilt = [0, 0, 0], curl 
     const k = ((close * 0.8 * Math.min(W / all, H / PAGE.h)) * 2600) / (2600 - z2);
     return [W / 2 + k * (x2 * Math.cos(c) - y1 * Math.sin(c)), H / 2 + k * (x2 * Math.sin(c) + y1 * Math.cos(c))];
   };
-  for (const [i, { seed, writing = [] }] of pages.entries()) {
+  for (const [i, { seed, writing = [], paper: own }] of pages.entries()) {
     // The paper is a little wider than the book's picture of it.
     const EDGE = 90;
     const paper = createCanvas(PAGE.w + 2 * EDGE, PAGE.h);
     const p = paper.getContext("2d");
     p.fillStyle = "#ffffff";
     p.fillRect(0, 0, paper.width, paper.height);
-    p.drawImage(drawPage(seed), EDGE, 0);
+    p.drawImage(own === undefined ? drawPage(seed) : drawPaper(own), EDGE, 0);
     p.fillStyle = "#1f3fbf";
     p.font = `30px "${HAND}"`;
     for (const t of writing) p.fillText(t.text, EDGE + t.x * PAGE.w, t.y * PAGE.h);

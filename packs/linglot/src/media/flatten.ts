@@ -5,14 +5,14 @@
  * side the photo was taken from, then block after block of its print is found again near where it should be, and that is the curl.
  */
 import { readFile, writeFile } from "node:fs/promises";
-import type { Image } from "@napi-rs/canvas";
+import type { Canvas, Image } from "@napi-rs/canvas";
 import { backOf, seen, smaller, solved, spotsOf, viewOf, evened, type Grey, type Spots, type View } from "./spots.js";
 
 type CanvasLib = typeof import("@napi-rs/canvas");
 let canvasLib: Promise<CanvasLib> | undefined;
-const loadCanvas = (): Promise<CanvasLib> => (canvasLib ??= import("@napi-rs/canvas"));
+export const loadCanvas = (): Promise<CanvasLib> => (canvasLib ??= import("@napi-rs/canvas"));
 /** The arithmetic runs in steps of a second at most, and everything else has its turn between them. */
-const breath = (): Promise<void> => new Promise((r) => setImmediate(r));
+export const breath = (): Promise<void> => new Promise((r) => setImmediate(r));
 
 /** The long side of the pictures on which spots are looked for; the page is measured in these units too. */
 const SIDE = 1200;
@@ -63,7 +63,7 @@ function drawn(photo: Grey, back: View, net: Net | undefined, page: { w: number;
 }
 
 /** Goes over a part of the page pixel by pixel (`k` to a unit, from `x0`, `y0`) and says where on the photo each one is. */
-function walk(back: View, net: Net | undefined, page: { w: number; h: number }, part: { x0: number; y0: number; w: number; h: number; k: number }, at: (i: number, x: number, y: number) => void): void {
+export function walk(back: View, net: Net | undefined, page: { w: number; h: number }, part: { x0: number; y0: number; w: number; h: number; k: number }, at: (i: number, x: number, y: number) => void): void {
   const [b0, b1, b2, b3, b4, b5, b6, b7, b8] = back as [number, number, number, number, number, number, number, number, number];
   const [across, down] = [new Float64Array(COLS), new Float64Array(COLS)];
   for (let y = 0; y < part.h; y++) {
@@ -280,7 +280,8 @@ export async function lay(shot: Shot, path: string): Promise<Laid | undefined> {
 
 // --- pictures ------------------------------------------------------------------------------------------------------------------------
 
-function greyOf(lib: CanvasLib, src: Image, side: number): Grey {
+/** The grey copy of a picture whose long side is `side`. */
+export function greyOf(lib: CanvasLib, src: Image | Canvas, side: number): Grey {
   const k = side / Math.max(src.width, src.height);
   const [w, h] = [Math.max(1, Math.round(src.width * k)), Math.max(1, Math.round(src.height * k))];
   const c = lib.createCanvas(w, h);

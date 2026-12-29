@@ -54,15 +54,17 @@ export async function keepForTests(ctx: Ctx, submissionId: string, path: string)
     await mkdir(dir, { recursive: true });
     await copyFile(path, join(dir, `page${extname(path)}`));
     await writeFile(join(dir, "truth.json"), JSON.stringify(truth, null, 1));
-    await dropOldest(placeOf(path), testPages);
   } catch (err) {
     ctx.log.warn({ err: msgOf(err) }, "a marked page not kept for tests");
   }
 }
 
-/** The newest `most` stay. */
-async function dropOldest(place: string, most: number): Promise<void> {
-  const names = await readdir(place);
+/** The newest stay, as many as are wanted: none when that is 0. */
+export async function dropOldest(ctx: Ctx): Promise<void> {
+  const page = ctx.db.prepare("SELECT path FROM f_grading_pages WHERE path IS NOT NULL LIMIT 1").get() as { path: string } | undefined;
+  if (page === undefined) return;
+  const [place, most] = [placeOf(page.path), ctx.settings.get<GradingSettings>().testPages];
+  const names = await readdir(place).catch(() => []);
   if (names.length <= most) return;
   const all = await Promise.all(names.map(async (n) => ({ dir: join(place, n), at: (await stat(join(place, n))).mtimeMs })));
   for (const { dir } of all.sort((a, b) => b.at - a.at).slice(most)) await rm(dir, { recursive: true, force: true });

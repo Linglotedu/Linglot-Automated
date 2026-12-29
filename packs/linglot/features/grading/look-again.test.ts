@@ -102,7 +102,7 @@ describe("the closer look", () => {
     w.t.ai
       .reply(isRead, { page: 24, exercises: ["a", "b"].map((x, e) => ({ exercise: String(e + 1), items: (rows[e] ?? []).map((b, i) => ({ item: String(i + 1), answer: `${x}${i + 1}`, confidence: 0.95, box_2d: onSquare(b, { x: 0, y: 0, w: 1, h: 1 }, 2 / 3) })) })) })
       .reply(isAgain, closer(...cuts.map(({ part, high }, e) => (rows[e] ?? []).map((b, i) => ({ item: String(i + 1), answer: `${"ab"[e] ?? ""}${i + 1}`, box_2d: onSquare(lower(b), part, high) })))));
-    await sendPhoto(w.t, MINH.group, MINH.zaloId, 1, "", 900, 2);
+    await sendPhoto(w.t, MINH.group, MINH.zaloId, 0, "", 900, 2);
     await until(w, 22, 10, 10);
     const shapes = w.t.ai.calls.filter((c) => isRead(c.input) || isAgain(c.input)).flatMap((c) => (c.input.images ?? []).map((p) => imageSize(readFileSync(p)))).map((s) => (s?.height ?? 0) / (s?.width ?? 1));
     expect(shapes).toEqual([1, 1, 1]);
@@ -130,7 +130,7 @@ describe("the closer look", () => {
         // The whole page had them the right way round, each on its own line.
         { item: "1", answer: "b2", box_2d: [100, 300, 160, 700] }, { item: "2", answer: "b1", box_2d: [300, 300, 360, 700] }, ...[3, 4, 5].map((n) => ({ item: String(n), answer: `b${n}` })),
       ]));
-    await sendPhoto(w.t, MINH.group, MINH.zaloId, 1);
+    await sendPhoto(w.t, MINH.group, MINH.zaloId, 0);
     await until(w, 22, 10, 10);
     const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
     expect(items.map((i) => i.verdict)).toEqual(["right", "right", "right", "right", "right", "wrong", "wrong", "right", "right", "right"]);

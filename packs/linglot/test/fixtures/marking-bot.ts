@@ -59,7 +59,7 @@ export function addKey(w: Marking, page: number, items: KeyItem[]): string {
 /** The eval set was run for the level: 99 % of the items on 30 pages. */
 export const recordEval = (w: Marking): void => w.ctx.pack.accuracy.evals.record([{ level: "B2", pages: 30, items: 300, itemsAgreed: 297, runAt: w.t.clock.now() }]);
 
-/** A drawn page with "handwriting" placed from a seed, so two seeds are two different pages; `width` in pixels. With `pages` 2 an open book. */
+/** A drawn page with "handwriting" placed from a seed, so two seeds are two different pages; `width` in pixels. With `pages` 2 an open book; seed 0 is an empty sheet. */
 export async function pagePhoto(seed: number, width = 900, pages = 1): Promise<Buffer> {
   const c = createCanvas(width * pages, (width * 4) / 3);
   const g = c.getContext("2d");
@@ -69,7 +69,8 @@ export async function pagePhoto(seed: number, width = 900, pages = 1): Promise<B
   g.fillStyle = "#000000";
   let r = seed;
   const rand = (): number => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;
-  for (let y = 120; y < 1100; y += 60) {
+  // An empty sheet: every place on it is taken as it was read.
+  for (let y = seed === 0 ? 1100 : 120; y < 1100; y += 60) {
     for (let x = 60; x < 780; ) {
       const w = 30 + Math.floor(rand() * 140);
       if (rand() > 0.35) for (let p = 0; p < pages; p++) g.fillRect(x + 900 * p, y, w, 18);

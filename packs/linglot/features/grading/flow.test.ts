@@ -7,6 +7,7 @@ import { calls, hears, resultsOf } from "@linglot/testkit/test-bot";
 import { missingFor } from "../../src/domain/submissions.js";
 import { AN, addKey, CLASS, GV, idle, isRead, KEY_24, lastPicture, markingBot, MINH, photo, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
 import { sweepPages } from "./engine.js";
+import { want } from "./unmarked.js";
 
 /**
  * A marked page goes to the teacher group 30 minutes after the last photo, answer or key, never to a private group; a family hears
@@ -362,6 +363,25 @@ describe("what a student sends after the marking is the teachers'", () => {
     expect(gradings(w).get(sent?.id ?? "")?.state).toBe("superseded");
     expect(pictures(w, TEACHERS)).toHaveLength(2);
     expect(gradings(w).waiting(CLASS)).toHaveLength(1);
+  }, 60_000);
+
+  it("a second copy a teacher wants marked is marked, though the first is with the student already", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24());
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 33);
+    const first = latest(w, w.minh);
+    gradings(w).markReturned(first?.id ?? "", t.clock.now());
+    await sendPhoto(t, MINH.group, MINH.zaloId, 2);
+    await until(w, 22, 11, 15);
+    expect(pictures(w, TEACHERS)).toHaveLength(1);
+    const second = t.bot.services.db.prepare("SELECT submission_id AS id FROM f_grading_queue WHERE reason = 'after-marked'").get() as { id: string };
+    want(w.ctx, { id: second.id, studentId: w.minh, classId: CLASS });
+    await until(w, 22, 11, 25);
+    expect(gradings(w).forSubmission(second.id)?.state).toBe("sent");
+    expect(gradings(w).get(first?.id ?? "")?.state).toBe("returned");
+    expect(pictures(w, TEACHERS)).toHaveLength(2);
   }, 60_000);
 });
 
