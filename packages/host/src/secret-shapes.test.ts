@@ -12,7 +12,6 @@ describe("secretShapeProblem", () => {
     expect(secretShapeProblem("AI_GEMINI_KEY", GEMINI)).toBeUndefined();
     expect(secretShapeProblem("AI_GEMINI_KEY", "AQ.Ab8RN6abcdefghij-klmnopqrstuvwxyz_0123456789.ABCD")).toBeUndefined(); // newer AI Studio form
     expect(secretShapeProblem("AI_GEMINI_KEY", "AQ.short")).toBeDefined();
-    expect(secretShapeProblem("HEALTHCHECK_URL", "https://hc-ping.com/0f3a2b1c-1111-2222-3333-444455556666")).toBeUndefined();
     expect(secretShapeProblem("SMTP_URL", "anything")).toBeUndefined(); // no known shape
   });
 
@@ -24,9 +23,8 @@ describe("secretShapeProblem", () => {
     expect(secretShapeProblem("TELEGRAM_BOT_TOKEN", "-100123")?.vi).toContain("giống mã cuộc trò chuyện Telegram");
   });
 
-  it("refuses a value of no known shape, and a plain http URL", () => {
+  it("refuses a value of no known shape", () => {
     expect(secretShapeProblem("TELEGRAM_CHAT_ID", "12a34")?.en).toBe("This does not have the shape of the Telegram chat ID. Not saved. Copy it again in full, with no extra spaces.");
-    expect(secretShapeProblem("HEALTHCHECK_URL", "http://hc-ping.com/abc")).toBeDefined();
     expect(secretShapeProblem("TELEGRAM_BOT_TOKEN", "123:short")).toBeDefined();
   });
 });

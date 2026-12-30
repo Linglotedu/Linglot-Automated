@@ -348,7 +348,6 @@ export const SECRET_LABEL: Record<string, T> = {
   GOOGLE_SA_JSON: t("Tài khoản dịch vụ Google (JSON)", "Google service account (JSON)"),
   GITHUB_READ_TOKEN: t("Token GitHub chỉ đọc (không bắt buộc, chỉ khi repo riêng tư)", "Read-only GitHub token (optional, only for a private repository)"),
   BACKUP_PASSPHRASE: t("Mật khẩu cho bản sao lưu ngoài máy", "Password for off-site backups"),
-  HEALTHCHECK_URL: t("Đường dẫn kiểm tra từ xa (healthchecks.io)", "Remote check URL (healthchecks.io)"),
   STAFF_RELAY_KEY: t("Khoá nhận tin điểm danh từ công cụ Zoom", "Key for attendance messages from the Zoom tool"),
 };
 
@@ -481,8 +480,6 @@ export const SETTINGS = {
   testAlertSent: t("Đã gửi tin thử tới Telegram. Tri sẽ nhận được tin đó; nếu không nhận được, mã bot hoặc mã cuộc trò chuyện bị sai.", "The test message was sent to Telegram. Tri should receive it; if not, the bot token or the chat ID is wrong."),
   testAlertSkipped: t("Chưa gửi thử được: còn thiếu mã bot hoặc mã cuộc trò chuyện Telegram. Nhập cả hai khoá ở trên.", "No test was sent: the Telegram bot token or chat ID is missing. Enter both keys above."),
   testAlertFailed: (why: string): T => t(`Tin thử tới Telegram KHÔNG gửi được (${why}): mã bot hoặc mã cuộc trò chuyện sai, hoặc máy chưa vào mạng. Báo động sẽ không tới Tri cho tới khi sửa.`, `The test message to Telegram FAILED (${why}): the bot token or the chat ID is wrong, or the computer is offline. Alerts will not reach Tri until this is fixed.`),
-  pingSent: t("Đã báo cho dịch vụ kiểm tra từ xa: đường dẫn đúng.", "The remote check service was pinged: the URL works."),
-  pingFailed: (why: string): T => t(`Không báo được cho dịch vụ kiểm tra từ xa (${why}): đường dẫn có thể sai, hoặc máy chưa vào mạng.`, `The remote check ping FAILED (${why}): the URL may be wrong, or the computer is offline.`),
   notFound: t("Không tìm thấy cài đặt này.", "This setting was not found."),
   notReset: (name: T): T => t(`Mục này Tri đổi: “${name.vi}” chưa được đặt lại.`, `Tri changes this one: “${name.en}” was not reset.`),
   resetNeedsWord: (name: T): T => t(`${name.vi}: chưa gõ đúng chữ xác nhận THAY DOI (hoặc CHANGE) nên chưa đặt lại.`, `${name.en}: the confirmation word CHANGE (or THAY DOI) was not typed, so nothing was reset.`),

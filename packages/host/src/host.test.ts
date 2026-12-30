@@ -18,7 +18,7 @@ describe("createHost", () => {
   it("lists the known secret names", () => {
     expect(KNOWN_SECRET_NAMES).toContain("GITHUB_READ_TOKEN");
     expect(KNOWN_SECRET_NAMES).toContain("BACKUP_PASSPHRASE");
-    expect(KNOWN_SECRET_NAMES).toHaveLength(12);
+    expect(KNOWN_SECRET_NAMES).toHaveLength(11);
   });
 
   it("dev: warns once, plain secrets, no checks", async () => {

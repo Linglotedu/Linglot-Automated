@@ -231,9 +231,9 @@ describe("pages", () => {
   it("puts the essential keys first and folds the optional ones (GitHub token included) under “Khoá khác”", async () => {
     const page = (await get("/cai-dat")).body;
     const other = /<details class="fold"><summary>Khoá khác \(không bắt buộc\)<\/summary>[\s\S]*?<\/details>/.exec(page)?.[0] ?? "";
-    // The rare keys wait in the closed fold; the essential ones (Gemini, Telegram, remote check) are outside it.
+    // The rare keys wait in the closed fold; the essential ones (Gemini, Telegram) are outside it.
     for (const name of ["GITHUB_READ_TOKEN", "AI_CLAUDE_KEY", "SMTP_URL", "GOOGLE_SA_JSON", "BACKUP_PASSPHRASE"]) expect(other).toContain(`value="${name}"`);
-    for (const name of ["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL"]) {
+    for (const name of ["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]) {
       expect(other).not.toContain(`value="${name}"`);
       expect(page).toContain(`value="${name}"`);
     }
@@ -288,17 +288,6 @@ describe("pages", () => {
     tb.bot.services.alerts.sendTest = () => Promise.resolve([{ name: "telegram", result: "sent" as const }]);
     await post("/cai-dat/thu-bao-dong", {});
     expect((await get("/cai-dat")).body).toContain("Đã gửi tin thử tới Telegram.");
-  });
-
-  it("saving the remote check URL pings it once and shows the result, never the URL", async () => {
-    const url = "https://hc-ping.com/0f3a2b1c-1111-2222-3333-444455556666";
-    const pinged: string[] = [];
-    deps.remotePing = (u) => (pinged.push(u), Promise.resolve({ ok: true }));
-    await post("/cai-dat/khoa", { name: "HEALTHCHECK_URL", value: url });
-    expect(pinged).toEqual([url]);
-    const page = (await get("/cai-dat")).body;
-    expect(page).toContain("Đã báo cho dịch vụ kiểm tra từ xa");
-    expect(page).not.toContain(url);
   });
 
   it("the Telegram alert light: missing keys, failing, working", async () => {

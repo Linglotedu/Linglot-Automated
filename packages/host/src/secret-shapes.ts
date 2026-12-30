@@ -9,7 +9,6 @@ const SHAPES: Partial<Record<SecretName, { re: RegExp; vi: string; en: string }>
   // Google issues two forms: the older "AIza…" and the newer "AQ.…" (with dots) from AI Studio.
   AI_GEMINI_KEY: { re: /^(AIza[\w-]{20,}|AQ\.[\w.-]{20,})$/, vi: "khoá AI Gemini", en: "the Gemini AI key" },
   AI_GEMINI_FREE_KEY: { re: /^(AIza[\w-]{20,}|AQ\.[\w.-]{20,})$/, vi: "khoá AI Gemini", en: "the Gemini AI key" },
-  HEALTHCHECK_URL: { re: /^https:\/\/[^\s/?#]+\.[^\s/?#]+(\/\S*)?$/i, vi: "đường dẫn kiểm tra từ xa", en: "the remote check URL" },
 };
 
 /** True when `value` has the shape of `name`, or `name` has no known shape. */

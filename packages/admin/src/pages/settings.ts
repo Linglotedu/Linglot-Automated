@@ -1,5 +1,5 @@
 import { AuditLog, foldVi, SettingsError, type SettingField } from "@linglot/core";
-import { KNOWN_SECRET_NAMES, pingRemoteCheck, secretShapeProblem } from "@linglot/host";
+import { KNOWN_SECRET_NAMES, secretShapeProblem } from "@linglot/host";
 import { randomBytes } from "node:crypto";
 import type { Page, PageCtx } from "../ctx.js";
 import { html, raw, type Safe } from "../html.js";
@@ -31,7 +31,7 @@ async function secretStatus(ctx: PageCtx, name: string): Promise<{ text: T; when
 }
 
 /** The keys most machines need, shown first; every other key waits under “Khoá khác” until Tri asks for it. */
-const ESSENTIAL_KEYS: readonly string[] = ["AI_OPENROUTER_KEY", "AI_GEMINI_KEY", "AI_GEMINI_FREE_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL"];
+const ESSENTIAL_KEYS: readonly string[] = ["AI_OPENROUTER_KEY", "AI_GEMINI_KEY", "AI_GEMINI_FREE_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"];
 
 /** One key: its name and state on the left, the write-only box and the button on the right. */
 async function keyRow(ctx: PageCtx, name: string): Promise<{ row: Safe; level: "ok" | "off" | "bad" }> {
@@ -511,11 +511,6 @@ const saveKey: Page = {
     }
     // An alert key is proven at once with a real send, so a wrong one is caught now and not on the night it is needed.
     if (name === "TELEGRAM_BOT_TOKEN" || name === "TELEGRAM_CHAT_ID") await flashTelegramTest(ctx);
-    if (name === "HEALTHCHECK_URL") {
-      const r = await (ctx.deps.remotePing ?? ((u: string) => pingRemoteCheck(u)))(value);
-      if (r.ok) ctx.flash(S.pingSent);
-      else ctx.flash(S.pingFailed(r.detail), true);
-    }
     return { redirect: "/cai-dat" };
   },
 };
