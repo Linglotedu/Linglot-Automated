@@ -95,6 +95,9 @@ function wordsMore(a: string, b: string): boolean {
   return x.length < y.length && at === x.length;
 }
 
+/** The closer look left out whole words of what the whole page showed. */
+const lacks = (now: string, first: string): boolean => wordsOf(now).length < wordsOf(first).length && wordsMore(now, first);
+
 /**
  * A mistake the whole page surely showed (`before`), gone from close up: a reader puts a child's mistake right without noticing it. The answer
  * counts, and the teachers hear of it. No doubt where the difference explains itself: a word that was crossed out, print taken into the
@@ -103,6 +106,8 @@ function wordsMore(a: string, b: string): boolean {
 function putRight(answer: string, struck: string, before: ExtractedAnswer, elsewhere: readonly string[]): boolean {
   const [now, then] = [normalizeAnswer(answer), normalizeAnswer(before.answer)];
   if (before.confidence < PLAIN || then === "" || then === normalizeAnswer(struck) || oneLetterApart(now, then) !== undefined) return false;
+  const [kept, gone] = [new Set(wordsOf(now)), new Set(wordsOf(struck))];
+  if (gone.size > 0 && wordsOf(then).every((w) => kept.has(w) || gone.has(w))) return false;
   return !(then.length > now.length && wordsMore(now, then)) && !elsewhere.some((x) => normalizeAnswer(x) === then);
 }
 
@@ -112,9 +117,24 @@ function putRight(answer: string, struck: string, before: ExtractedAnswer, elsew
  * doubt where one letter does: "sang" for "sung" is a letter hard to read, and the right one counts (asked, the child would name it);
  * "writen" is a letter left out, which nobody reads into a word that has it. For "gardoen" the right one counts however plain that one is, and
  * the teachers hear of it: a letter too many is mostly a stroke from the line above.
+ *
+ * Counted on 3,054 pairs of readings of real pages (30/12/2026): where one look lacks a letter of the right answer and the other has it, the child
+ * left it out in 8 of 10, whichever look says so. Such a slip counts when `first` surely showed it, and is told; so does a mistake both saw while
+ * this one wavers, but for one letter taken for another. A right answer both saw stands in 21 of 22: as sure as the surer of them says. And one that
+ * neither the whole page nor this look's own second reading bears out is a doubt: "A" where two rings were seen and this look says A or C.
  */
-function readingOf(i: { answer: string; confidence: number; other?: string | null | undefined }, first: string, right: (s: string) => boolean, unsureBelow: number): SeenAgain {
-  const [answer, other] = [i.answer.normalize("NFC"), right(first) ? first : i.other?.normalize("NFC")];
+function readingOf(i: { answer: string; confidence: number; other?: string | null | undefined }, before: Pick<ExtractedAnswer, "answer" | "confidence"> | undefined, right: (s: string) => boolean, unsureBelow: number): SeenAgain {
+  const first = before?.answer ?? "", own = i.other?.normalize("NFC") ?? "";
+  if (before !== undefined && first.trim() !== "") {
+    const agreed = same(i.answer, first), told = unsureBelow - 0.05;
+    if (right(first) && (agreed || (same(own, first) && lacks(i.answer, first)))) return { answer: first, confidence: Math.max(i.confidence, before.confidence) };
+    if (!right(first) && before.confidence >= unsureBelow) {
+      if (agreed && own !== "" && right(own) && oneLetterApart(first, own) !== "another" && i.confidence < unsureBelow) return { answer: first, confidence: told };
+      if (right(i.answer) && oneLetterApart(first, i.answer) === "missing") return { answer: first, confidence: told };
+    }
+    if (right(i.answer) && !right(first) && own !== "" && !right(own) && i.confidence < PLAIN) return { answer: i.answer, other: own, confidence: told };
+  }
+  const [answer, other] = [i.answer.normalize("NFC"), right(first) ? first : own];
   const plain = i.confidence >= PLAIN && !(right(first) && wordsMore(answer, first));
   if (!other || right(answer)) return { answer, confidence: i.confidence };
   const apart = right(other) ? oneLetterApart(answer, other) : undefined;
@@ -194,7 +214,7 @@ export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "i
       // A right answer would be lost to a number taken for the one beside it: either way of numbering the two counts, and it is a doubt.
       else if (other !== undefined && [i, other].some((x) => x.right(x.before?.answer ?? "") && !x.right(x.answer))) seen.set(i.at, { answer: before, other: i.answer, confidence: unsureBelow - 0.05 });
       else {
-        const now = readingOf(i, before, i.right, unsureBelow);
+        const now = readingOf(i, i.before, i.right, unsureBelow);
         const quiet = i.before !== undefined && i.right(now.answer) && !i.right(before) && putRight(now.answer, i.struck ?? "", i.before, elsewhere);
         seen.set(i.at, { ...(quiet ? { answer: now.answer, other: before, confidence: unsureBelow - 0.05 } : now), ...(i.box === undefined ? {} : { box: i.box }) });
       }

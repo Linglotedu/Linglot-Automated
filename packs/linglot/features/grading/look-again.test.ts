@@ -98,6 +98,31 @@ describe("the closer look", () => {
     ]);
   }, 60_000);
 
+  it("believes both looks where they agree, and a letter left out whichever of them saw it; asks where the page showed more than it says", async () => {
+    w = await markingBot({ noKey: true });
+    const [slip, seen, choice, both, crossed, whole] = ["written", "until", "a", "where it is", "she has gone", "will not be able to swim"];
+    addKey(w, 24, KEY_24.map((k, i) => ({ ...k, answers: [[slip], [seen], [choice], [both], [crossed], [whole]][i] ?? k.answers })));
+    w.t.ai
+      .reply(isRead, read24({
+        "1/1": { answer: "writen", confidence: 0.85 }, "1/2": { answer: seen, confidence: 0.95 }, "1/3": { answer: "a, c", confidence: 0.95 },
+        "1/4": { answer: "were it is", confidence: 0.85 }, "1/5": { answer: "she have gone", confidence: 0.95 }, "2/1": { answer: whole, confidence: 0.85 },
+      }))
+      .reply(isAgain, closer(
+        [
+          { item: "1", answer: slip, confidence: 0.95 }, { item: "2", answer: seen, confidence: 0.7 }, { item: "3", answer: choice, other: "c", confidence: 0.85 },
+          { item: "4", answer: "were it is", other: both, confidence: 0.7 }, { item: "5", struck: "have", answer: crossed, confidence: 0.95 },
+        ],
+        [{ item: "1", answer: "swim", other: whole, confidence: 0.75 }, ...[2, 3, 4, 5].map((n) => ({ item: String(n), answer: `b${n}` }))],
+      ));
+    await sendPhoto(w.t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 10);
+    const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
+    expect(items.slice(0, 6).map((i) => [i.answer, i.verdict, i.other, i.doubt === true])).toEqual([
+      ["writen", "wrong", undefined, true], [seen, "right", undefined, false], [choice, "right", "c", true],
+      ["were it is", "wrong", undefined, true], [crossed, "right", undefined, false], [whole, "right", undefined, false],
+    ]);
+  }, 60_000);
+
   it("counts an answer that was surely a mistake on the whole page and names it to the teachers, unless the difference explains itself", async () => {
     w = await markingBot({ noKey: true });
     const [first, second] = ["was running", "fell over"];
