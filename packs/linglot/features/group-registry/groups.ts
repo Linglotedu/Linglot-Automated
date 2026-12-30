@@ -350,8 +350,8 @@ export function familyVoice(ctx: Ctx, o: { classId: string; students?: string[];
 // --- someone nobody knows in a family's group --------------------------------------------------------------------------------------
 
 /**
- * A member of a family's group whom nobody has placed writes there: their name may tell (the student's own name, "Me …"); if
- * not, the next weekly question to the operations group names them. Until then they hear nothing about the student (the access table).
+ * A member of a family's group whom nobody has placed writes there. Whoever is no colleague in a child's own group is that family, and whether
+ * student or parent hardly matters (the owner, 30/12/2026): their name or their photos say it, else they count as a parent. Nobody is asked.
  */
 export function onUnknownWriter(ctx: Ctx, e: IncomingEvent): void {
   const g = ctx.directory.group(e.threadId);
@@ -363,46 +363,9 @@ export function onUnknownWriter(ctx: Ctx, e: IncomingEvent): void {
   if (!student) return;
   const act = ctx.pack.archive.memberActivity(g.zaloId, e.senderId, 30);
   const guess = inferMemberRole({ name: e.senderName, messages: act.texts, homeworkPhotos: act.attachments }, student.name);
-  if (guess.role !== "unknown") {
-    // Vinh recognises people by himself here on purpose (the owner's wish). It is safe because the guess can only say "parent"
-    // or "student" (never a staff role, `MemberRole`), only in a private group confirmed for this very child, where
-    // everyone is that family; and what a person says later wins (the directory never lets a guess replace it).
-    ctx.directory.setMemberRole(g.zaloId, e.senderId, { role: guess.role, subjectId: student.id, confidence: guess.confidence, evidence: { source: "rule", detail: guess.evidence, at: ctx.clock.now() } });
-    return;
-  }
-  const store = storeOf(ctx);
-  // One item per person and group, beside the group's own.
-  const key = `${g.zaloId}|${e.senderId}`;
-  if (store.getState(`person-asked:${key}`) !== undefined) return;
-  store.setState(`person-asked:${key}`, ctx.clock.now().toISOString());
-  const name = e.senderName.trim() === "" ? "(không có tên)" : e.senderName.trim();
-  // Not a question of its own: it goes into the weekly one with whatever else is doubtful.
-  store.propose(
-    { groupId: key, classId: g.classId, candidateName: name, studentId: student.id, score: 0, kind: "person", detail: { groupId: g.zaloId, personId: e.senderId, studentName: student.name } },
-    ctx.clock.now(),
-  );
-}
-
-const PARENT = ["phu huynh", "me", "bo", "ba me", "bo me", "parent", "mother", "father"];
-const STUDENT = ["hoc sinh", "hoc vien", "student"];
-const STAFF = ["giao vien", "gv", "tro giang", "ta", "teacher", "staff"];
-const STRANGER = ["nguoi la", "khong biet", "khong quen", "stranger", "unknown"];
-
-/** The answer to a question about a person (`word`: folded); undefined when it is none of the words asked for. */
-export function placePerson(ctx: Ctx, p: { detail: Record<string, string>; candidateName: string; proposedStudentId: string | null }, word: string, by: string): Bi | undefined {
-  const { groupId = "", personId = "", studentName = "" } = p.detail;
-  const role = PARENT.includes(word) ? "ph" : STUDENT.includes(word) ? "hs" : undefined;
-  if (role !== undefined) {
-    ctx.directory.setMemberRole(groupId, personId, {
-      role, ...(p.proposedStudentId !== null ? { subjectId: p.proposedStudentId } : {}), confidence: 1, evidence: person(by, ctx.clock.now(), "xác nhận người trong nhóm"),
-    });
-    return role === "ph"
-      ? { vi: `Dạ {{me}} nhớ rồi, “${p.candidateName}” là phụ huynh của ${studentName} ạ.`, en: `Noted: “${p.candidateName}” is a parent of ${studentName}.` }
-      : { vi: `Dạ {{me}} nhớ rồi, “${p.candidateName}” là ${studentName} ạ.`, en: `Noted: “${p.candidateName}” is ${studentName}.` };
-  }
-  if (STAFF.includes(word)) {
-    return { vi: `Dạ, “${p.candidateName}” dạy hay trợ giảng lớp nào ạ?`, en: `Which class does “${p.candidateName}” teach or assist?` };
-  }
-  if (STRANGER.includes(word)) return { vi: `Dạ, {{me}} không nói gì về ${studentName} với “${p.candidateName}” ạ.`, en: `Understood: I tell “${p.candidateName}” nothing about ${studentName}.` };
-  return undefined;
+  // It can only say "parent" or "student", never a colleague's role; and what a person says later wins (the directory never lets a guess replace it).
+  ctx.directory.setMemberRole(g.zaloId, e.senderId, {
+    role: guess.role === "unknown" ? "ph" : guess.role, subjectId: student.id, confidence: guess.confidence,
+    evidence: { source: "rule", detail: guess.role === "unknown" ? `trong nhóm riêng của ${student.name}` : guess.evidence, at: ctx.clock.now() },
+  });
 }

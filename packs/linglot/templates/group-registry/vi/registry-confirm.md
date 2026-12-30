@@ -5,6 +5,5 @@ Có {{count}} chỗ {{me}} chưa chắc, {{you}} cho {{me}} biết với ạ:
 {{/if}}{{#if leaver}}- {{studentName}} đã nghỉ lớp {{classId}}, nhóm “{{groupName}}” giữ hay đóng ạ? ({{code}})
 {{/if}}{{#if moved}}- Nhóm “{{groupName}}” vừa đổi tên, trước là {{was}}: đổi thật không ạ? Trong lúc chờ {{me}} không nhắn gì vào đó. ({{code}})
 {{/if}}{{#if learner}}- Nhóm “{{groupName}}” là nhóm giáo viên của một bạn học 1-1 phải không ạ? {{Me}} chưa thấy nhóm 1-1 nào cùng tên. ({{code}})
-{{/if}}{{#if person}}- “{{who}}” trong nhóm “{{groupName}}” là phụ huynh, học sinh hay ai ạ? ({{code}})
 {{/if}}{{/each}}{{#if more}}Còn {{more}} chỗ nữa, tuần sau {{me}} hỏi tiếp.
 {{/if}}{{You}} nhắn một câu là được, ví dụ “nhóm … là của bạn … lớp …” hoặc “#G7 đúng”. Các nhóm khác {{me}} nhận ra hết rồi.

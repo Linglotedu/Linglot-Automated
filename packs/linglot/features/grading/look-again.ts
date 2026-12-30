@@ -123,14 +123,14 @@ function putRight(answer: string, struck: string, before: ExtractedAnswer, elsew
  * this one wavers, but for one letter taken for another. A right answer both saw stands in 21 of 22: as sure as the surer of them says. And one that
  * neither the whole page nor this look's own second reading bears out is a doubt: "A" where two rings were seen and this look says A or C.
  */
-function readingOf(i: { answer: string; confidence: number; other?: string | null | undefined }, before: Pick<ExtractedAnswer, "answer" | "confidence"> | undefined, right: (s: string) => boolean, unsureBelow: number): SeenAgain {
+function readingOf(i: { answer: string; confidence: number; other?: string | null | undefined; struck?: string | null | undefined }, before: Pick<ExtractedAnswer, "answer" | "confidence"> | undefined, right: (s: string) => boolean, unsureBelow: number): SeenAgain {
   const first = before?.answer ?? "", own = i.other?.normalize("NFC") ?? "";
   if (before !== undefined && first.trim() !== "") {
     const agreed = same(i.answer, first), told = unsureBelow - 0.05;
     if (right(first) && (agreed || (same(own, first) && lacks(i.answer, first)))) return { answer: first, confidence: Math.max(i.confidence, before.confidence) };
     if (!right(first) && before.confidence >= unsureBelow) {
       if (agreed && own !== "" && right(own) && oneLetterApart(first, own) !== "another" && i.confidence < unsureBelow) return { answer: first, confidence: told };
-      if (right(i.answer) && oneLetterApart(first, i.answer) === "missing") return { answer: first, confidence: told };
+      if (right(i.answer) && oneLetterApart(first, i.answer) === "missing" && !same(first, i.struck ?? "")) return { answer: first, confidence: told };
     }
     if (right(i.answer) && !right(first) && own !== "" && !right(own) && i.confidence < PLAIN) return { answer: i.answer, other: own, confidence: told };
   }

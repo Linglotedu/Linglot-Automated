@@ -481,7 +481,8 @@ describe("group-registry: roles in private groups", () => {
     t.channel.groups = GROUPS.map((g) => (g.id === "g-hien" ? { ...g, memberCount: 4 } : { ...g }));
     await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(dir().memberRole("g-hien", "u-student")).toMatchObject({ role: "hs", confidence: 0.8, confirmed: false });
-    expect(dir().memberRole("g-hien", "u-parent")).toBeNull();
+    // Nothing of what "Lan" wrote was kept to tell by: whoever is in there and no colleague is the family.
+    expect(dir().memberRole("g-hien", "u-parent")).toMatchObject({ role: "ph", confirmed: false, evidence: { detail: expect.stringContaining("nhóm riêng") as string } });
   });
 
   it("reads what a parent writes only where the text was stored (consent on)", async () => {
@@ -492,6 +493,16 @@ describe("group-registry: roles in private groups", () => {
     t.channel.groups = GROUPS.map((g) => (g.id === "g-hien" ? { ...g, memberCount: 4 } : { ...g }));
     await tell(t, "đồng bộ nhóm", "registry.sync");
     expect(dir().memberRole("g-hien", "u-parent")).toMatchObject({ role: "ph", confidence: 0.75 });
+  });
+
+  it("takes whoever is no colleague in a child's own group for that family, and asks nobody whether parent or student", async () => {
+    const t = await setup(true);
+    dir().setVoice("g-hien", true, "test");
+    for (const [id, name] of [["u-nickname", "Hoa Nắng Mai"], ["u-child", "Minh Hiền"]] as const) t.channel.deliver({ threadId: "g-hien", senderId: id, senderName: name, text: "Vâng ạ" });
+    await t.run(0);
+    expect(dir().memberRole("g-hien", "u-nickname")).toMatchObject({ role: "ph", confirmed: false });
+    expect(dir().memberRole("g-hien", "u-child")).toMatchObject({ role: "hs" });
+    expect(t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM f_group_registry_pending WHERE group_id LIKE 'g-hien%'").get()).toEqual({ n: 0 });
   });
 
   it("never replaces a role a person confirmed", async () => {

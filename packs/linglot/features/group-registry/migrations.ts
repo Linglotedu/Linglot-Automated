@@ -36,4 +36,12 @@ ALTER TABLE f_group_registry_pending ADD COLUMN kind TEXT NOT NULL DEFAULT 'stud
 ALTER TABLE f_group_registry_pending ADD COLUMN detail_json TEXT NOT NULL DEFAULT '{}';
 `,
   },
+  {
+    owner: "group-registry",
+    id: "003_nobody_is_asked_who_somebody_is",
+    sql: `
+-- Whoever is no colleague in the group of one child is that family: nobody is asked whether parent or student any more.
+UPDATE f_group_registry_pending SET state = 'closed' WHERE kind = 'person' AND state = 'open';
+`,
+  },
 ];

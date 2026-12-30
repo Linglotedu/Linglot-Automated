@@ -5,6 +5,5 @@ There are {{count}} thing(s) I am not sure about:
 {{/if}}{{#if leaver}}- {{studentName}} left {{classId}}; keep or close the group “{{groupName}}”? ({{code}})
 {{/if}}{{#if moved}}- The group “{{groupName}}” was renamed and was {{was}} before: is that right? I write nothing there meanwhile. ({{code}})
 {{/if}}{{#if learner}}- Is “{{groupName}}” the teachers' group of a 1-1 learner? I see no 1-1 chat with the same name. ({{code}})
-{{/if}}{{#if person}}- Is “{{who}}” in the group “{{groupName}}” a parent, a student or somebody else? ({{code}})
 {{/if}}{{/each}}{{#if more}}{{more}} more can wait until next week.
 {{/if}}One sentence is enough, for example “the group … is for … in …” or “#G7 correct”. I recognised all the other groups.

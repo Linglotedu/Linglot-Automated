@@ -11,7 +11,6 @@ import { RosterNotConfigured } from "../../src/roster/sheet-source.js";
 import { diffRoster, rosterChanged, type RosterDiff } from "../../src/students.js";
 import type { RegistrySettings } from "./settings.js";
 import { classifyAll, dropAnchor, keepMembers, readMembers, rereadClass, settleTwins } from "./classify.js";
-import { placePerson } from "./groups.js";
 import { readUnplaced } from "./read-names.js";
 import { studentsOnly } from "./read-people.js";
 import { codeOf, RegistryStore, type Pending } from "./store.js";
@@ -251,7 +250,7 @@ export function syncDue(ctx: Ctx): boolean {
 
 type Line = {
   code: string; groupName: string; classId: string; studentName: string; newClassId: string;
-  learner: boolean; twin: string; was: string; proposed: boolean; unmatched: boolean; leaver: boolean; moved: boolean; person: boolean; who: string; guess: Bi;
+  learner: boolean; twin: string; was: string; proposed: boolean; unmatched: boolean; leaver: boolean; moved: boolean; guess: Bi;
 };
 
 function lineOf(ctx: Ctx, p: Pending): Line {
@@ -262,7 +261,7 @@ function lineOf(ctx: Ctx, p: Pending): Line {
     code: codeOf(p.id), groupName: group?.name ?? p.candidateName, classId: p.classId, studentName: name, newClassId: p.detail.newClassId ?? "",
     proposed: p.kind === "student" && student !== null, unmatched: p.kind === "student" && student === null,
     twin: p.detail.twin ?? "", was: p.detail.wasText ?? "",
-    leaver: p.kind === "leaver", moved: p.kind === "moved", learner: p.detail.learner !== undefined, person: p.kind === "person", who: p.kind === "person" ? p.candidateName : "", guess: p.kind === "claim" && isGuess(p) ? guessOf(ctx, p) : { vi: "", en: "" },
+    leaver: p.kind === "leaver", moved: p.kind === "moved", learner: p.detail.learner !== undefined, guess: p.kind === "claim" && isGuess(p) ? guessOf(ctx, p) : { vi: "", en: "" },
   };
 }
 
@@ -489,8 +488,6 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): Bi | undefined {
 
   const store = storeOf(ctx);
   const replies: Reply[] = [];
-  /** Answers already worded (about a person). */
-  const free: Bi[] = [];
 
   marks.forEach((m, i) => {
     const code = `#G${m[1] as string}`;
@@ -500,21 +497,14 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): Bi | undefined {
     if (!p) return void replies.push({ code, kind: "unknown" });
     if (p.state !== "open") return void replies.push({ code, kind: "closed" });
     const info = { code, groupName: ctx.directory.group(p.groupId)?.name ?? p.candidateName, classId: p.classId };
-    if (p.kind === "person") {
-      const said = placePerson(ctx, p, foldVi(rest), e.senderId);
-      if (said === undefined) return void replies.push({ ...info, kind: "unclear" });
-      store.close(p.groupId, "confirmed", ctx.clock.now(), e.senderId);
-      return void free.push(said);
-    }
     replies.push({ ...info, ...answerGroup(ctx, p, rest, e.senderId) });
   });
   const items = replies.map((r) => ({
     code: r.code, groupName: r.groupName ?? "", studentName: r.studentName ?? "", classId: r.classId ?? "", noClass: (r.classId ?? "") === "", name: r.name ?? "",
     ...Object.fromEntries(REPLY_KINDS.map((k) => [k, r.kind === k])),
   }));
-  const rest = items.length > 0 ? ctx.templates.both("registry-answer", { items }) : { vi: "", en: "" };
-  const join = (lang: "vi" | "en"): string => [...free.map((b) => b[lang]), rest[lang].trim()].filter((x) => x !== "").join("\n");
-  return { vi: join("vi"), en: join("en") };
+  const said = items.length > 0 ? ctx.templates.both("registry-answer", { items }) : { vi: "", en: "" };
+  return { vi: said.vi.trim(), en: said.en.trim() };
 }
 
 /** A person's word on what a group is: recorded, its open question answered, and everyone told. */
