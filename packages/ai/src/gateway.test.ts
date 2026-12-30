@@ -257,6 +257,12 @@ describe("fallback and provider selection", () => {
       expect(asked()).toEqual(["free", ...Array.from({ length: 5 }, () => ["free refused", "paid"]).flat(), "free"]);
     });
 
+    it("is passed over for a question it is worse at", async () => {
+      free(50);
+      expect(await gateway().write({ text: "x" }, { ...OPTS, tier: "vision", paidOnly: true })).toBe("paid");
+      expect(asked()).toEqual(["paid"]);
+    });
+
     it("is asked once more where nobody waits: background work, pictures, handwriting", async () => {
       free(50);
       const gw = gateway();

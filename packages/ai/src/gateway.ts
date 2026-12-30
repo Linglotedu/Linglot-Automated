@@ -420,7 +420,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       for (let p = left.shift(); p !== undefined; p = left.shift()) {
         const key = await secret(p.keyName);
         if (p.keyName !== "" && key === undefined) continue;
-        if (p.free !== undefined && !(p.free.prompts.includes(prompt.id) && !breaker.isOpen(p.name) && takeFree(s, p, p.free))) continue;
+        if (p.free !== undefined && !(o.paidOnly !== true && p.free.prompts.includes(prompt.id) && !breaker.isOpen(p.name) && takeFree(s, p, p.free))) continue;
         if (p.free === undefined) usual ??= p;
         if (p !== again && !breaker.tryAcquire(p.name)) {
           errors.push(`${p.name}: skipped, circuit breaker open`);

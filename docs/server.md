@@ -86,7 +86,9 @@ Each call asks the first model of its row, and the next one by itself when that 
   homework a picture belongs to. It refuses one call in six to one in two: it is asked once more, then the paid one of the table answers; somebody who
   waits gets the paid one's answer at once. Its refusals wake no alarm. The account allows its free models together 20 calls a minute and 1,000 a day,
   counted from 07:00; he stays below that. Its host may keep and learn from what it is sent. Not for the talk: 37 of 46 real sentences well answered
-  against 45 of 47, and three times as slow. Not for handwriting: it reads nearly as well, but one place in three is half a line off for the red pen.
+  against 45 of 47, and three times as slow. Handwriting: only the closer look at an exercise, and only where the
+  [book's own page](#adding-a-book) says on which line each question stands (`paidOnly` for the others). There it read 209, 204 and 209 of 223 answers
+  as they were written, Mistral 209 and 211; its own places are half a line off for one mark in three.
 - The hosts behind OpenRouter are asked cheapest first, and only those that keep nothing of what they are sent and learn nothing from it. Where
   others are cheaper or better, the model has a list of hosts by name (`hosts`) and goes to no other. Muse goes to Meta and Azure: Google's
   host wrote its tool calls with names no tool has, in six of six tries on 28/12/2026. Mistral goes to its maker's own two, first the

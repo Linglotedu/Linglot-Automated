@@ -18,7 +18,10 @@ describe("default AI providers", () => {
   });
 
   it("leaves a child's handwriting to the model that marked it right, with one behind it that reads it too, whatever other key is stored", () => {
-    expect(providersForTier(providers, "vision").map((p) => p.name)).toEqual(["mistral", "muse"]);
+    expect(providersForTier(providers, "vision").map((p) => p.name)).toEqual(["particle", "mistral", "muse"]);
+    // The free one only for the closer look, which says itself where it may.
+    expect(providersForTier(providers, "vision").flatMap((p) => p.free?.prompts ?? [])).toContain("answers-again");
+    expect(providersForTier(providers, "vision").flatMap((p) => p.free?.prompts ?? [])).not.toContain("answers-extract");
   });
 
   it("asks the free one first, never without a paid one behind it, and lets it think for nobody", () => {

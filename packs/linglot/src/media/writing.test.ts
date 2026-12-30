@@ -108,6 +108,15 @@ describe("an answer to a question the book knows", () => {
     expect((got[3]?.y ?? 0) + (got[3]?.h ?? 0)).toBeCloseTo(line, 5);
   });
 
+  it("is as wide as what is written there, also when a single digit was read half beside it", () => {
+    const digit = [0.33, top(0) + 0.001, 0.337, top(0) + 0.011] as const;
+    const writing = page(digit);
+    const got = onOwnLines(writing, [{ box: box(0.335, top(0), 0.36, top(0) + 0.011), says: "3", stand: standOn(writing, gapped(0)) }])[0];
+    const want = box(...digit);
+    expect(Math.abs((got?.x ?? 0) - want.x)).toBeLessThan(0.004);
+    expect(Math.abs((got?.w ?? 0) - want.w)).toBeLessThan(0.006);
+  });
+
   it("is the printed words with their ring when those were ringed or underlined", () => {
     const choice = (n: number): Question => ({ lines: [[0.1, top(n), 0.6, top(n) + 0.011]], gaps: [], end: top(n + 1), words: [["painted", 0.1, 0.17, 0], ["not", 0.27, 0.295, 0], ["yellow", 0.3, 0.36, 0], ["/", 0.37, 0.375, 0], ["green", 0.38, 0.43, 0]] });
     // A line under "green" of question 0, a ring around "not yellow" of question 2: its upper and its lower half.

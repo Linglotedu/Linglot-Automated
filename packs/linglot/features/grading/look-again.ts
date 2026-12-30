@@ -16,6 +16,9 @@ const PLAIN = 0.9;
 /** What a look at a page needs. */
 export type Looker = Pick<Ctx, "ai"> & { log: Pick<Ctx["log"], "warn"> };
 
+/** What the book says of an exercise on this page: the part it has, and whether most of its questions have their place there. */
+export type InBook = (exercise: string, questions: number) => { part: Box | undefined; placed: boolean };
+
 /** What the closer look read for one item, and where on the page it saw it. */
 export type SeenAgain = Pick<ExtractedAnswer, "answer" | "confidence" | "other" | "box">;
 
@@ -140,13 +143,15 @@ function done(key: Pick<AnswerKey, "items">, read: readonly ExtractedAnswer[]): 
  * they are read as they are. Each exercise is a call of its own: asked for all at once, the model took one picture for another, or thought until
  * it had no room left for the answer, and the page was paid for twice. One that fails keeps its first reading. Returns what counts instead of the
  * first reading, by `labelKey`; undefined where not one of its answers is found again: they stand somewhere else, and other exercises were cut out.
- * `whole`: the part of the page an exercise has in the book. Cut off there, five of twelve ringed words were missed.
+ * `book`: with it an exercise is cut out whole; cut off half-way, five of twelve ringed words were missed. And where it says on which line each
+ * answer stands, a free model may read it: only the places of that one are worse.
  */
-export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, read: readonly ExtractedAnswer[], unsureBelow: number, whole?: (exercise: string, questions: number) => Box | undefined): Promise<Map<string, SeenAgain> | undefined> {
+export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, read: readonly ExtractedAnswer[], unsureBelow: number, book?: InBook): Promise<Map<string, SeenAgain> | undefined> {
   const parts = done(key, read).flatMap((exercise) => {
     const own = (a: ExtractedAnswer): boolean => normalizeLabel(a.exercise) === normalizeLabel(exercise);
-    const both = [around(read.filter(own), read.filter((a) => !own(a))), whole?.(exercise, key.items.filter((k) => k.exercise === exercise).length)].flatMap((b) => (b === undefined ? [] : [b]));
-    return both[0] === undefined ? [] : [{ exercise, part: both.reduce(joined) }];
+    const { part, placed } = book?.(exercise, key.items.filter((k) => k.exercise === exercise).length) ?? { part: undefined, placed: false };
+    const both = [around(read.filter(own), read.filter((a) => !own(a))), part].flatMap((b) => (b === undefined ? [] : [b]));
+    return both[0] === undefined ? [] : [{ exercise, part: both.reduce(joined), placed }];
   });
   const seen = new Map<string, SeenAgain>();
   if (parts.length === 0) return seen;
@@ -154,10 +159,10 @@ export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "i
   const first = new Map(read.map((a) => [labelKey(a), a]));
   const written = (exercise: string): number => read.filter((a) => normalizeLabel(a.exercise) === normalizeLabel(exercise) && a.answer.trim() !== "").length;
   let found = 0;
-  const looks = await Promise.allSettled(parts.map(async ({ exercise, part }, i) => {
+  const looks = await Promise.allSettled(parts.map(async ({ exercise, part, placed }, i) => {
     const cut = await asSquare(await zoom(page, part, `again${i + 1}`));
     const system = `ảnh / picture 1: bài / exercise ${exercise}, câu / items ${key.items.filter((k) => k.exercise === exercise).map((k) => k.item).join(", ")}`;
-    const got = await ctx.ai.extract(againSchema, { images: [cut.path], system }, { tier: "vision", feature: FEATURE_ID, prompt: AGAIN_PROMPT, effort: "low", ...PAGE_CALL });
+    const got = await ctx.ai.extract(againSchema, { images: [cut.path], system }, { tier: "vision", feature: FEATURE_ID, prompt: AGAIN_PROMPT, effort: "low", paidOnly: !placed, ...PAGE_CALL });
     // An exercise in two columns may come back as two; the first of each number counts.
     const given = got.exercises.flatMap((e) => e.items).filter((i, n, all) => all.findIndex((x) => normalizeLabel(x.item) === normalizeLabel(i.item)) === n);
     return { exercise, part, high: cut.high, given };

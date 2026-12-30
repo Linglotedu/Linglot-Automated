@@ -15,14 +15,14 @@ import { byKeyNumbers, distinctExercises, exercisesBegun, formatScore, keyNames,
 import { isToldOnly, type Submission } from "../../src/domain/submissions.js";
 import { asSquare, isPage, linesOf, offSquare, PAGE_CALL, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import { exerciseBox, placesOf, questionOf } from "../../src/media/places.js";
-import { onOwnLines, onThePen, partOf, standOn, writingOn } from "../../src/media/writing.js";
+import { isPlaced, onOwnLines, onThePen, partOf, standOn, writingOn } from "../../src/media/writing.js";
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
 import { commentFactsOf, writeComment, type CommentFacts } from "./comment.js";
 import { findPages } from "./find-page.js";
 import { pagesLately } from "./flat.js";
-import { lookAgain, looksOf, type Looker, type Looks, type SeenAgain } from "./look-again.js";
+import { lookAgain, looksOf, type InBook, type Looker, type Looks, type SeenAgain } from "./look-again.js";
 import { tellLatePhoto, tellUnread } from "./flow.js";
 import { askedOf, judged, judgeNew, type Asked } from "./judge.js";
 import { printedQuestions, readQuestions } from "./printed-questions.js";
@@ -193,8 +193,8 @@ function withCloser(got: AnswersPage, seen: ReadonlyMap<string, SeenAgain>): Ans
   return { ...got, exercises: got.exercises.map((e) => ({ ...e, items: e.items.map((i) => item(e.exercise, i)) })) };
 }
 
-/** `settle`: a reading with its places put right. `whole`: the part of the page an exercise has in the book, where that is known. */
-type Placing = { settle: (got: AnswersPage) => AnswersPage; whole?: (exercise: string, questions: number) => Box | undefined };
+/** `settle`: a reading with its places put right. `book`: what the book says of an exercise on this page. */
+type Placing = { settle: (got: AnswersPage) => AnswersPage; book?: InBook };
 /**
  * Puts the places of a reading onto what the student wrote on this page, exercise by exercise, and each answer onto its own question's line where
  * the book says which that is (`media/writing.ts`). `printed`: that page in the centre's book.
@@ -209,6 +209,8 @@ async function onWriting(ctx: Looker, page: Page, printed: string | undefined): 
     ctx.log.warn({ err: msgOf(err), file: basename(printed) }, "the file with the places of a book's page cannot be read; its marks go where the reading put the answers");
     return undefined;
   });
+  /** The exercises whose answers do stand at their questions, by the reading before: not a crossword, whose clues the book knows as well. */
+  const atHome = new Set<string>();
   const settle = (got: AnswersPage): AnswersPage => ({
     ...got,
     exercises: got.exercises.map((e) => {
@@ -221,10 +223,13 @@ async function onWriting(ctx: Looker, page: Page, printed: string | undefined): 
       const moved = new Map(placed.flatMap(({ i, box }) => (near.get(i) === box ? [] : [[i, near.get(i)!]])));
       const own = places === undefined ? [] : onOwnLines(writing, e.items.map((i) => ({ box: near.get(i), says: i.answer, stand: standOn(writing, questionOf(places, e.exercise, i.item), exerciseBox(places, e.exercise)) })));
       for (const [n, box] of own.entries()) if (box !== undefined) moved.set(e.items[n]!, box);
+      if (own.some((box) => box !== undefined)) atHome.add(normalizeLabel(e.exercise));
       return { ...e, items: e.items.map((i) => (moved.has(i) ? { ...i, box_2d: box2d(moved.get(i)!) } : i)) };
     }),
   });
-  return { settle, ...(places === undefined ? {} : { whole: (exercise, questions) => partOf(writing, places.get(normalizeLabel(exercise)), questions) }) };
+  if (places === undefined) return { settle };
+  const of = (exercise: string): Parameters<typeof partOf>[1] => places.get(normalizeLabel(exercise));
+  return { settle, book: (exercise, questions) => ({ part: partOf(writing, of(exercise), questions), placed: atHome.has(normalizeLabel(exercise)) && isPlaced(writing, of(exercise), questions) }) };
 }
 
 /**
@@ -233,14 +238,14 @@ async function onWriting(ctx: Looker, page: Page, printed: string | undefined): 
  * places, and its marks go into the list under the page instead of over another exercise. `note` is told what the closer look changed.
  */
 export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, read: AnswersPage, unsureBelow: number, look: () => Promise<AnswersPage>, printed?: string, note?: (looks: Looks) => void): Promise<AnswersPage> {
-  const { settle, whole } = await onWriting(ctx, page, printed);
+  const { settle, book } = await onWriting(ctx, page, printed);
   const named = (p: AnswersPage): AnswersPage => {
     const names = keyNames(key.items, answersOf(p));
     return names.size === 0 ? p : { ...p, exercises: p.exercises.map((e) => ({ ...e, exercise: names.get(e.exercise.trim()) ?? e.exercise })) };
   };
   // First, so that the right part of the page is looked at from close up; and after, as that look can be off as well.
   const got = settle(named(read));
-  const seen = await lookAgain(ctx, page, key, answersOf(got), unsureBelow, whole);
+  const seen = await lookAgain(ctx, page, key, answersOf(got), unsureBelow, book);
   if (seen !== undefined) {
     note?.(looksOf(key, answersOf(got), seen));
     return settle(withCloser(got, seen));
@@ -248,7 +253,7 @@ export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, 
   try {
     ctx.log.warn({}, "the answers of a page are not where its reading put them; it is read once more");
     const more = settle(named(await look()));
-    const again = await lookAgain(ctx, page, key, answersOf(more), unsureBelow, whole);
+    const again = await lookAgain(ctx, page, key, answersOf(more), unsureBelow, book);
     if (again !== undefined && again.size > 0) {
       note?.(looksOf(key, answersOf(more), again));
       return settle(withCloser(more, again));

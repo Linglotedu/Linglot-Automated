@@ -7,6 +7,7 @@ import { bookPage, photoOf } from "../../test/fixtures/book-page.js";
 import { addKey, AN, BOOK, CLASS, GV, isRead, KEY_24, markingBot, MINH, photo, read24, sentTo, TEACHERS, until, type Marking } from "../../test/fixtures/marking-bot.js";
 import type { KeyItem } from "../../src/domain/scoring.js";
 import { imageSize } from "../../src/media/pages.js";
+import { placesFile } from "../../src/media/places.js";
 
 /** Homework photographed from the side: the page is known by its print and pulled flat before anything is read, in the queue as in a chat. */
 
@@ -54,6 +55,22 @@ describe("a photo of a page taken from the side", () => {
     expect(grading?.score).toBe(9);
     const { width, height } = imageSize(readFileSync(grading?.pages[0]?.path ?? "")) as { width: number; height: number };
     expect(width / height).toBeCloseTo((1.12 * 1000) / (1.06 * 1414), 1);
+  }, 60_000);
+
+  it("may be looked at from close up by a free model where the book says on which line each question stands, and is marked on that line", async () => {
+    const m = await start("Workbook trang 24");
+    // Both are known, each question on a line of its own; but nothing is written at those of exercise 2, as in a crossword.
+    const q = (n: number, top = 0.2): unknown => ({ lines: [[0.07, top + 0.03 * n, 0.45, top + 0.011 + 0.03 * n]], gaps: [[0.3, top + 0.011 + 0.03 * n, 0.44]], end: top + 0.015 + 0.03 * n, words: [] });
+    const [page] = m.ctx.pack.library.questionPages(BOOK, [24]);
+    writeFileSync(placesFile(page?.path ?? ""), JSON.stringify({ "1": { box: [0.06, 0.2, 0.48, 0.4], items: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [String(n), q(n)])) }, "2": { box: [0.06, 0.6, 0.48, 0.8], items: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [String(n), q(n, 0.6)])) } }));
+    m.t.ai.reply(isRead, read24({ "1/1": { answer: "x" } }));
+    await send(m, MINH, "known", await photoOf([{ seed: 24, writing: [1, 2, 3, 4, 5].map((n) => ({ text: n === 1 ? "x" : `a${n}`, x: 0.33, y: 0.21 + 0.03 * n })) }], { tilt: [6, -8, 3] }));
+    await until(m, 22, 10, 10);
+    const close = m.t.ai.calls.filter((c) => (c.input.system ?? "").startsWith("ảnh / picture 1: bài / exercise ")).map((c) => [/exercise (\d)/u.exec(c.input.system ?? "")?.[1], c.paidOnly === true]);
+    expect(close.sort()).toEqual([["1", false], ["2", true]]);
+    const items = m.ctx.pack.gradings.ofStudent(CLASS, m.minh)[0]?.pages[0]?.items.filter((i) => i.exercise === "1") ?? [];
+    // The picture is the page and a little of the paper around it (`aroundOf`): 0.03 of its height above and below.
+    for (const [i, item] of items.entries()) expect(Math.abs((item.box?.y ?? 0) + (item.box?.h ?? 0) / 2 - (0.2 + 0.03 * (i + 1) + 0.0055 + 0.03) / 1.06), `question ${i + 1}`).toBeLessThan(0.01);
   }, 60_000);
 
   it("is asked about once when the class has not worked on that page yet; the next student's is known by itself", async () => {

@@ -301,6 +301,13 @@ export function onOwnLines(page: Writing, reads: readonly { box: Box | undefined
   const { covered, atIt, inkIn } = inkSums(page);
   const over = (b: Pick<Box, "x" | "w">, y0: number, y1: number): number => covered(b.x * w, (b.x + b.w) * w, y0 * h, y1 * h);
 
+  /** How far the ink goes on from a column, to the left or the right, between two heights: `most` lines at most, over gaps as small as within a word. */
+  const along = (from: number, step: 1 | -1, y0: number, y1: number, most: number): number => {
+    let last = from;
+    for (let x = from, gap = 0; Math.abs(x - from) < most * line * h && gap < 0.25 * line * h; x += step) [last, gap] = covered(x, x + 1, y0 * h, y1 * h) > 0 ? [x, 0] : [last, gap + 1];
+    return last;
+  };
+
   /** The printed words that were chosen: what was read stands among them, with a ring or a line on it. */
   const chosen = (says: string, s: Stand, near: Box | undefined): Box | undefined => {
     const said = wordsOf(says);
@@ -320,13 +327,8 @@ export function onOwnLines(page: Writing, reads: readonly { box: Box | undefined
     const box = found.sort((a, b) => a.cost - b.cost)[0]?.box;
     if (box === undefined) return undefined;
     // A ring goes a little further than its word on both sides, and what is written beside the answer begins behind it.
-    const pen = (x: number): boolean => covered(x, x + 1, (box.y - 0.45 * line) * h, (box.y + box.h + 0.55 * line) * h) > 0;
-    const out = (from: number, step: 1 | -1): number => {
-      let last = from;
-      for (let x = from, gap = 0; Math.abs(x - from) < 1.6 * line * h && gap < 0.25 * line * h; x += step) [last, gap] = pen(x) ? [x, 0] : [last, gap + 1];
-      return last;
-    };
-    const [a, b] = [out(Math.round(box.x * w), -1), out(Math.round((box.x + box.w) * w), 1)];
+    const [top, low] = [box.y - 0.45 * line, box.y + box.h + 0.55 * line];
+    const [a, b] = [along(Math.round(box.x * w), -1, top, low, 1.6), along(Math.round((box.x + box.w) * w), 1, top, low, 1.6)];
     const [x, end] = [Math.min(box.x, a / w), Math.max(box.x + box.w, (b + 1) / w)];
     return { ...box, x, w: end - x };
   };
@@ -341,7 +343,7 @@ export function onOwnLines(page: Writing, reads: readonly { box: Box | undefined
   };
 
   /** On its own ink, at most a third of a line away: a hand writes a little above the line, or below. */
-  const settled = (b: Box, y: number): Box => {
+  const settled = (b: Box, y: number, few: boolean): Box => {
     const high = Math.min(b.h, 1.5 * line);
     let [sum, all] = [0, 0];
     for (let r = Math.round((y - 0.6 * line) * h); r < (y + 0.6 * line) * h; r++) {
@@ -349,10 +351,13 @@ export function onOwnLines(page: Writing, reads: readonly { box: Box | undefined
       [sum, all] = [sum + ink * (r + 0.5), all + ink];
     }
     const mid = all === 0 ? y : Math.min(y + line / 3, Math.max(y - line / 3, sum / all / h));
-    // As wide as what is written there, when the place was read with air around it.
-    const inked = Array.from({ length: Math.max(0, Math.round((b.x + b.w) * w) - Math.round(b.x * w)) }, (_, i) => Math.round(b.x * w) + i).filter((x) => covered(x, x + 1, (mid - 0.6 * line) * h, (mid + 0.6 * line) * h) > 0);
-    const [from, to] = [(inked[0] ?? 0) / w, ((inked.at(-1) ?? 0) + 1) / w];
-    return { ...(inked.length > 0 && to - from > 0.35 * b.w ? { x: from, w: to - from } : { x: b.x, w: b.w }), y: mid - high / 2, h: high };
+    // As wide as what is written there: a place read with air around it, or beside its digit and half on it.
+    const [y0, y1] = [mid - 0.6 * line, mid + 0.6 * line];
+    const inked = Array.from({ length: Math.max(0, Math.round((b.x + b.w) * w) - Math.round(b.x * w)) }, (_, i) => Math.round(b.x * w) + i).filter((x) => covered(x, x + 1, y0 * h, y1 * h) > 0);
+    const [first, last] = [inked[0], inked.at(-1)];
+    if (first === undefined || last === undefined) return { ...b, y: mid - high / 2, h: high };
+    const [from, to] = [along(first, -1, y0, y1, 1) / w, (along(last, 1, y0, y1, 1) + 1) / w];
+    return { ...(to - from > 0.35 * b.w || few ? { x: from, w: to - from } : { x: b.x, w: b.w }), y: mid - high / 2, h: high };
   };
 
   const written = ({ box, says, stand: s }: (typeof reads)[number]): Box | undefined => {
@@ -373,10 +378,10 @@ export function onOwnLines(page: Writing, reads: readonly { box: Box | undefined
       const b = { x: box.x, w: Math.min(box.w, Math.max(1.5, letters) * 1.3 * line) };
       const own = over(b, r.y - 0.55 * line, r.y + 0.55 * line);
       return { r, own, worth: own * (0.6 + 0.4 * atIt(b.x * w, (b.x + b.w) * w, (r.y - 0.55 * line) * h, (r.y + 0.55 * line) * h)) - (0.02 * Math.abs(r.y - mid!)) / line };
-    }).filter((x) => x.own >= 0.2).sort((a, b) => b.worth - a.worth);
+    }).filter((x) => x.own >= (letters < 4 ? 0.05 : 0.2)).sort((a, b) => b.worth - a.worth);
     // On the line there is to write on; on the printed one only where nothing is written there.
     const there = on.find((x) => x.r.gap) ?? on[0];
-    if (box !== undefined && there !== undefined) return settled(box, there.r.y);
+    if (box !== undefined && there !== undefined) return settled(box, there.r.y, letters < 4);
     // Not where it was said to be: the writing on one of these lines, the longest there is that can be so many letters.
     let best: { x: number; w: number; y: number; ink: number } | undefined;
     for (const r of rows) {
@@ -388,10 +393,10 @@ export function onOwnLines(page: Writing, reads: readonly { box: Box | undefined
         let to = x;
         for (let gap = 0; gap <= 1.2 * line * h && x < b; x++) [to, gap] = pen(x) ? [x, 0] : [to, gap + 1];
         const ink = inkIn(from, to + 1, (r.y - 0.55 * line) * h, (r.y + 0.55 * line) * h) * (r.gap ? 1.5 : 1);
-        if (to - from >= Math.max(0.4, 0.3 * letters) * line * h && (best === undefined || ink > best.ink)) best = { x: from / w, w: (to + 1 - from) / w, y: r.y, ink };
+        if (to + 1 - from >= Math.max(0.4, 0.3 * letters) * line * h && (best === undefined || ink > best.ink)) best = { x: from / w, w: (to + 1 - from) / w, y: r.y, ink };
       }
     }
-    return best === undefined ? undefined : settled({ x: best.x, y: 0, w: best.w, h: line }, best.y);
+    return best === undefined ? undefined : settled({ x: best.x, y: 0, w: best.w, h: line }, best.y, false);
   };
 
   const own = reads.map(written);
@@ -405,12 +410,17 @@ export function onOwnLines(page: Writing, reads: readonly { box: Box | undefined
   });
 }
 
+type InBook = { box: readonly [number, number, number, number]; items: ReadonlyMap<string, Question> } | undefined;
+const placed = (e: NonNullable<InBook>): Question[] => [...e.items.values()].filter((q) => q.lines.length + q.gaps.length > 0);
+/** The book says where most of an exercise's questions stand on this picture: nobody has to say it. */
+export const isPlaced = ({ carry }: Pick<Writing, "carry">, e: InBook, questions: number): boolean => carry !== undefined && e !== undefined && placed(e).length > 0 && placed(e).length >= OWN * questions;
+
 /** The part of the picture an exercise has in the book: its questions where most of them are known, else the exercise with its instruction, unless that is most of a page. */
-export function partOf({ carry }: Pick<Writing, "carry">, e: { box: readonly [number, number, number, number]; items: ReadonlyMap<string, Question> } | undefined, questions: number): Box | undefined {
+export function partOf({ carry }: Pick<Writing, "carry">, e: InBook, questions: number): Box | undefined {
   if (carry === undefined || e === undefined) return undefined;
-  const known = [...e.items.values()].filter((q) => q.lines.length + q.gaps.length > 0);
+  const known = placed(e);
   const tops = known.flatMap((q) => [...q.lines.map((l) => l[1]), ...q.gaps.map((g) => g[1] - 0.012)]);
-  const whole = known.length >= OWN * questions && known.length > 0 ? ([e.box[0], Math.min(...tops), e.box[2], Math.max(...known.map((q) => q.end))] as const) : e.box[3] - e.box[1] < 0.4 ? e.box : undefined;
+  const whole = isPlaced({ carry }, e, questions) ? ([e.box[0], Math.min(...tops), e.box[2], Math.max(...known.map((q) => q.end))] as const) : e.box[3] - e.box[1] < 0.4 ? e.box : undefined;
   if (whole === undefined) return undefined;
   const [[x0, y0], [x1, y1]] = [carry(whole[0], whole[1]), carry(whole[2], whole[3])];
   const [x, y] = [Math.max(0, x0 - 0.01), Math.max(0, y0 - 0.01)];

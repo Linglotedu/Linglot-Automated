@@ -78,8 +78,9 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   // stands last, for the day the first account is empty. The dated names are the versions that were tried: a newer one takes its own trial.
   // What was tried for what, and what it costs: docs/server.md, "Which model does what".
   providers: [
-    // Free, and on real posts and homework pictures (30/12) as good as the paid ones, tried without thinking first: whoever asks, it does not think.
-    openRouter({ name: "particle", model: "particle-ai/particle-1:free", tiers: ["fast", "look"], price: [0, 0], free: { perMinute: 16, perDay: 900, prompts: ["post-kind", "submission-classify"] } }, { reasoning: { enabled: false } }),
+    // Free, and on real posts, homework pictures and handwriting (30/12) as good as the paid ones, tried without thinking first: whoever asks, it
+    // does not think. Handwriting only from close up and where the book says on which line an answer stands: its own places are too rough.
+    openRouter({ name: "particle", model: "particle-ai/particle-1:free", tiers: ["fast", "look", "vision"], price: [0, 0], free: { perMinute: 16, perDay: 900, prompts: ["post-kind", "submission-classify", "answers-again"] } }, { reasoning: { enabled: false } }),
     // It reads a child's handwriting best, on real pages too (30/12). It always thinks first; "low" is the least it knows.
     openRouter({ name: "mistral", model: "mistralai/mistral-5-flash-20261217", tiers: ["vision"], price: [0.084, 0.24], hosts: ["mistral/contributor", "mistral/zdr"] }, { reasoning: { effort: "low" }, temperature: null }),
     // It always thinks first, so it talks and leaves the small checks to the next one. Left out: Google's host, which breaks its tool calls.
