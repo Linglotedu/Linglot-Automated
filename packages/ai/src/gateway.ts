@@ -95,8 +95,9 @@ const SILENT_MS = 60_000;
 /** A model that is only busy (429) is asked again after this long when nobody else does its work, or does it less well: a moment later it mostly answers. */
 const BUSY_PAUSE_MS = 8_000;
 
-/** Where nobody waits, a free model that refused is asked once more after this long. A person gets the paid one's answer at once. */
-const FREE_PAUSE_MS = 4_000;
+/** Where nobody waits, a free model's turn is waited for so long at most. A person gets the paid one's answer at once. */
+const FREE_PATIENCE_MS = 120_000;
+type Free = NonNullable<ProviderConfig["free"]>;
 /** Free, or asked only some questions: it stands before the model that usually does the work. */
 const standsBefore = (p: ProviderConfig): boolean => p.free !== undefined || p.only !== undefined;
 /** When the day of `now` began in a time zone. */
@@ -392,18 +393,23 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     return false;
   }
 
-  /** When free models were asked in the last minute, by account, or by model where each is counted by itself: the records know a call only once it is over, and the exercises of a page are asked together. */
-  const askedFree = new Map<string, number[]>();
-  /** Takes one of the calls an account has for its free models together, or for this one: so many a minute and a day, counted with those it refused. False when none is left. */
-  function takeFree(s: AiSettings, p: ProviderConfig, free: NonNullable<ProviderConfig["free"]>): boolean {
-    const now = deps.clock.now();
-    const counted = free.perModel === true ? p.name : p.keyName;
-    const lately = (askedFree.get(counted) ?? []).filter((at) => at > now.getTime() - 60_000);
-    askedFree.set(counted, lately);
+  /** When the next call may go to an account's free models, or to a model its account counts by itself. */
+  const turns = new Map<string, number>();
+  /** The models an account that counts each by itself has refused: used up for the day that began then. */
+  const usedUp = new Map<string, number>();
+  const dayOf = (free: Free): Date => dayBegan(deps.clock.now(), free.perModel === true ? "America/Los_Angeles" : "UTC");
+  /**
+   * Takes one of the day's calls, counted with those it refused, and says how long to wait for its turn (ms): the exercises of a page come in the same
+   * second, and a free model refuses most of such a burst (7 of 8 on 30/12/2026) but few that come one after another. Undefined when none is left, or
+   * when its turn is further off than `patience`.
+   */
+  function takeFree(s: AiSettings, p: ProviderConfig, free: Free, patience: number): number | undefined {
+    const now = deps.clock.now().getTime(), day = dayOf(free), counted = free.perModel === true ? p.name : p.keyName;
     const names = free.perModel === true ? [p.name] : s.providers.filter((x) => x.free !== undefined && x.keyName === p.keyName).map((x) => x.name);
-    if (lately.length >= free.perMinute || ledger.callsSince(dayBegan(now, free.perModel === true ? "America/Los_Angeles" : "UTC"), names) >= free.perDay) return false;
-    lately.push(now.getTime());
-    return true;
+    const at = Math.max(now, turns.get(counted) ?? 0);
+    if (at - now > patience || usedUp.get(p.name) === day.getTime() || ledger.callsSince(day, names) >= free.perDay) return undefined;
+    turns.set(counted, at + 60_000 / free.perMinute);
+    return at - now;
   }
 
   /** Tries the providers of the tier in order. Returns the first non-empty answer. */
@@ -418,6 +424,8 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     /** The first paid one that has its key: the alarms are about that one. */
     let usual: ProviderConfig | undefined;
     let freeAgain = false;
+    /** Nobody waits for it: a free model is waited for, and asked once more when it refuses. */
+    const patient = o.background === true || o.tier === "vision" || o.tier === "look";
     /** A try of the usual one failed or took long: its calls are looked through at once. */
     let usualBad = false;
     const inChars = system.length + turns.reduce((n, t) => n + t.text.length, 0) + (agent ? JSON.stringify([agent.tools, agent.steps.map((x) => ({ ...x, raw: undefined }))]).length : 0);
@@ -429,7 +437,11 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         const key = await secret(p.keyName);
         if (p.keyName !== "" && key === undefined) continue;
         if (p.only !== undefined && (o.exactPlaces === true || !p.only.includes(prompt.id))) continue;
-        if (p.free !== undefined && !(!breaker.isOpen(p.name) && takeFree(s, p, p.free))) continue;
+        if (p.free !== undefined) {
+          const wait = breaker.isOpen(p.name) ? undefined : takeFree(s, p, p.free, patient ? FREE_PATIENCE_MS : 0);
+          if (wait === undefined) continue;
+          if (wait > 0) await pause(wait);
+        }
         if (!standsBefore(p)) usual ??= p;
         if (p !== again && !breaker.tryAcquire(p.name)) {
           errors.push(`${p.name}: skipped, circuit breaker open`);
@@ -484,6 +496,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         if (e instanceof ProviderError && (e.status === 401 || e.status === 403)) keys.delete(p.keyName);
         const full = e instanceof ProviderError && e.status === 429;
         const busy = again === undefined && p.free === undefined && full && (o.tier === "vision" || !(await anyReady(left)));
+        if (full && p.free?.perModel === true) usedUp.set(p.name, dayOf(p.free).getTime());
         if (full && p.free !== undefined) breaker.releaseTrial(p.name);
         else if (!busy) breaker.recordFailure(p.name);
         ledger.record({ ...row, inputTokens: 0, outputTokens: 0, costUsd: e instanceof ProviderError ? e.costUsd : 0, ms: took(), ok: false, error: msg.slice(0, 200), ...(correlationId ? { correlationId } : {}) });
@@ -492,9 +505,9 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
           again = p;
           await pause(BUSY_PAUSE_MS);
           left.unshift(p);
-        } else if (full && p.free !== undefined && p.free.perModel !== true && !freeAgain && (o.background === true || o.tier === "vision" || o.tier === "look")) {
+        } else if (full && p.free !== undefined && !freeAgain && patient) {
+          // One whose day is used up is passed over there.
           freeAgain = true;
-          await pause(FREE_PAUSE_MS);
           left.unshift(p);
         }
       }

@@ -87,11 +87,13 @@ Each call asks the first model of its row, and the next one by itself when that 
 - **Some models are asked only some questions** (`only`, 30/12/2026), before the model that answers all of its tier: those they did as well at on real
   material. Where an answer's place on the picture counts (`exactPlaces`) they are passed over: their own places are half a line off for one mark in three.
 - **Free ones among them** (`free`): what they refuse wakes no alarm, and the next one answers; somebody who waits gets that answer at once.
-  - Particle-1: what a post in a class group is, which homework a picture belongs to, the closer look. It refuses one call in six to one in two and is
-    asked once more. 20 calls a minute and 1,000 a day for all free models of the account, from 07:00; he stays below. A Monday with 20 classes needs
+  - Particle-1: what a post in a class group is, which homework a picture belongs to, the closer look. It refuses one call in six to one in two, most
+    of a burst, and is asked once more. 20 calls a minute and 1,000 a day for all free models of the account, from 07:00; he stays below. A Monday with 20 classes needs
     some 3,000, so the paid ones do the rest. Not for the talk: 37 of 46 real sentences well answered against 45 of 47, and three times as slow.
   - Helium and Hydrogen at Google, with the key "Gemini free" of a project without billing: 5 a minute and 20 a day each, failed calls too, from 15:00.
-    By day an answer takes one to five minutes, or does not come. The project with money is never asked for nothing.
+    By day an answer takes one to five minutes, or does not come. One that refuses is left alone until its next day. The project with money is never asked
+    for nothing.
+  - They are asked one after another, evenly over the minute, and waited for up to two minutes where nobody waits for the answer.
   - Their hosts may keep and learn from what they are sent.
 - Judge a pair of readers by the marks a child would get, through the program's last step, not by the words read right. Of 231 answers on eight real
   pages, wrong marks (first look, closer look): Helium and Particle-1 4, Mistral and DeepSeek 5, Mistral and Particle-1 6, DeepSeek and Particle-1 7 with

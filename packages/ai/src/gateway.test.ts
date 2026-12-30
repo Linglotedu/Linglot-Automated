@@ -251,7 +251,8 @@ describe("fallback and provider selection", () => {
       const gw = gateway();
       expect(await gw.write({ text: "x" }, OPTS)).toBe("for nothing");
       refusals = 5;
-      for (let i = 0; i < 5; i++) expect(await gw.write({ text: "x" }, { ...OPTS, tier: "writer" })).toBe("paid");
+      await clock.advance(2000);
+      for (let i = 0; i < 5; i++, await clock.advance(2000)) expect(await gw.write({ text: "x" }, { ...OPTS, tier: "writer" })).toBe("paid");
       expect(await gw.write({ text: "x" }, { ...OPTS, tier: "writer" })).toBe("for nothing");
       expect(pauses).toEqual([]);
       expect(asked()).toEqual(["free", ...Array.from({ length: 5 }, () => ["free refused", "paid"]).flat(), "free"]);
@@ -269,8 +270,9 @@ describe("fallback and provider selection", () => {
       for (const o of [{ background: true }, { tier: "look" }, { tier: "vision" }] as const) {
         refusals = 1;
         expect(await gw.write({ text: "x" }, { ...OPTS, ...o })).toBe("for nothing");
+        await clock.advance(60_000);
       }
-      expect(pauses).toEqual([4000, 4000, 4000]);
+      expect(pauses).toEqual([1200, 1200, 1200]);
       refusals = 2;
       expect(await gw.write({ text: "x" }, { ...OPTS, background: true })).toBe("paid");
       expect(asked().slice(-3)).toEqual(["free refused", "free refused", "paid"]);
@@ -287,10 +289,14 @@ describe("fallback and provider selection", () => {
       expect(asked()).toEqual(["free", "other", "paid", "free", "paid"]);
       await clock.advance(24 * 3_600_000);
       expect(await gw.write({ text: "x" }, OPTS)).toBe("for nothing");
-      // Asked together, before any of them is over.
-      await clock.advance(61_000);
-      const together = await Promise.all([1, 2, 3, 4].map(() => gw.write({ text: "x" }, OPTS)));
-      expect(together.filter((x) => x === "for nothing")).toHaveLength(2);
+    });
+
+    it("is asked one after another, evenly over the minute, where nobody waits; whoever waits, or would have to for too long, gets the paid one", async () => {
+      free(4);
+      const gw = gateway(), together = await Promise.all(Array.from({ length: 12 }, () => gw.write({ text: "x" }, { ...OPTS, tier: "vision" })));
+      expect(pauses).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => n * 15_000));
+      expect(together.filter((x) => x === "for nothing")).toHaveLength(9);
+      expect(await gw.write({ text: "x" }, OPTS)).toBe("paid");
     });
 
     it("is counted model by model where its account does, in a day that begins in California, and is not asked twice there", async () => {
@@ -298,9 +304,12 @@ describe("fallback and provider selection", () => {
       useProviders([P("free", { model: "f", ...T }), P("other", { model: "o", ...T }), P("paid", { tiers: ["vision"] })]);
       routes.other = () => chat("for nothing too");
       const gw = gateway(), ask = (): Promise<string> => gw.write({ text: "x" }, { ...OPTS, tier: "vision" });
-      refusals = 1; // One that is refused is one of the two.
-      for (const answer of ["for nothing too", "for nothing", "for nothing too", "paid"]) expect(await ask()).toBe(answer);
-      expect(pauses).toEqual([]);
+      for (const answer of ["for nothing", "for nothing", "for nothing too"]) expect(await ask()).toBe(answer);
+      // Refused before its number is reached: used up elsewhere, and left alone until its next day.
+      const rest = asked().length;
+      routes.other = () => json({}, 429);
+      for (let i = 0; i < 3; i++) expect(await ask()).toBe("paid");
+      expect(asked().slice(rest)).toEqual(["other refused", "paid", "paid", "paid"]);
       await clock.set(new Date("2026-12-18T07:59:00Z")); // 23:59 there
       expect(await ask()).toBe("paid");
       await clock.set(new Date("2026-12-18T08:01:00Z")); // for UTC the same day
@@ -323,6 +332,7 @@ describe("fallback and provider selection", () => {
       refusals = 1;
       routes.free = () => (refusals-- > 0 ? json({}, 429) : chat("for nothing"));
       expect(await gw.write({ text: "x" }, OPTS)).toBe("paid");
+      await clock.advance(2000);
       expect(await gw.write({ text: "x" }, OPTS)).toBe("for nothing");
     });
 
@@ -330,8 +340,9 @@ describe("fallback and provider selection", () => {
       free(50);
       const gw = gateway();
       await gw.write({ text: "x" }, OPTS);
+      await clock.advance(2000);
       routes.free = () => json({}, 500);
-      for (let i = 0; i < 4; i++) expect(await gw.write({ text: "x" }, OPTS)).toBe("paid");
+      for (let i = 0; i < 4; i++, await clock.advance(2000)) expect(await gw.write({ text: "x" }, OPTS)).toBe("paid");
       expect(asked().filter((x) => x === "free refused")).toHaveLength(3);
       routes.free = () => chat("for nothing");
       for (let i = 0; i < 10; i++) {
