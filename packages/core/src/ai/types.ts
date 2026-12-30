@@ -12,8 +12,8 @@ export type AiCallOpts = {
   essential?: boolean;
   /** Work nobody waits for: refused once half of the day cap is spent, so that it never leaves people without an answer. */
   background?: boolean;
-  /** This very question is one a free model is worse at than the paid one, though it may answer others of its kind: it is passed over. */
-  paidOnly?: boolean;
+  /** Where an answer stands on the picture counts here: the models asked only for some questions are worse at that, and are passed over. */
+  exactPlaces?: boolean;
   /** Instead of the settings `ai.maxTokens` and `ai.timeoutMs`: more for whole pages, less for a small check. The time counts for each provider asked. */
   maxTokens?: number;
   timeoutMs?: number;

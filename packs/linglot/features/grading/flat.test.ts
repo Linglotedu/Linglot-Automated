@@ -66,7 +66,7 @@ describe("a photo of a page taken from the side", () => {
     m.t.ai.reply(isRead, read24({ "1/1": { answer: "x" } }));
     await send(m, MINH, "known", await photoOf([{ seed: 24, writing: [1, 2, 3, 4, 5].map((n) => ({ text: n === 1 ? "x" : `a${n}`, x: 0.33, y: 0.21 + 0.03 * n })) }], { tilt: [6, -8, 3] }));
     await until(m, 22, 10, 10);
-    const close = m.t.ai.calls.filter((c) => (c.input.system ?? "").startsWith("ảnh / picture 1: bài / exercise ")).map((c) => [/exercise (\d)/u.exec(c.input.system ?? "")?.[1], c.paidOnly === true]);
+    const close = m.t.ai.calls.filter((c) => (c.input.system ?? "").startsWith("ảnh / picture 1: bài / exercise ")).map((c) => [/exercise (\d)/u.exec(c.input.system ?? "")?.[1], c.exactPlaces === true]);
     expect(close.sort()).toEqual([["1", false], ["2", true]]);
     const items = m.ctx.pack.gradings.ofStudent(CLASS, m.minh)[0]?.pages[0]?.items.filter((i) => i.exercise === "1") ?? [];
     // The picture is the page and a little of the paper around it (`aroundOf`): 0.03 of its height above and below.

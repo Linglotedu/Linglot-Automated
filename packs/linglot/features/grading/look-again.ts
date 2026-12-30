@@ -182,7 +182,7 @@ export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "i
   const looks = await Promise.allSettled(parts.map(async ({ exercise, part, placed }, i) => {
     const cut = await asSquare(await zoom(page, part, `again${i + 1}`));
     const system = `ảnh / picture 1: bài / exercise ${exercise}, câu / items ${key.items.filter((k) => k.exercise === exercise).map((k) => k.item).join(", ")}`;
-    const got = await ctx.ai.extract(againSchema, { images: [cut.path], system }, { tier: "vision", feature: FEATURE_ID, prompt: AGAIN_PROMPT, effort: "low", paidOnly: !placed, ...PAGE_CALL });
+    const got = await ctx.ai.extract(againSchema, { images: [cut.path], system }, { tier: "vision", feature: FEATURE_ID, prompt: AGAIN_PROMPT, effort: "low", exactPlaces: !placed, ...PAGE_CALL });
     // An exercise in two columns may come back as two; the first of each number counts.
     const given = got.exercises.flatMap((e) => e.items).filter((i, n, all) => all.findIndex((x) => normalizeLabel(x.item) === normalizeLabel(i.item)) === n);
     return { exercise, part, high: cut.high, given };

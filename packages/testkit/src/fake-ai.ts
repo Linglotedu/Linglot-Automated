@@ -5,7 +5,7 @@ type Matcher = RegExp | ((input: AiInput) => boolean);
 /** `out` as a function reads the input too (a conversation turn answers differently once its tool has run). */
 type Rule = { match: Matcher; out: unknown };
 
-export type FakeAiCall = { method: "extract" | "write" | "classify"; input: AiInput; tier: Tier; paidOnly?: true };
+export type FakeAiCall = { method: "extract" | "write" | "classify"; input: AiInput; tier: Tier; exactPlaces?: true };
 
 /** Runs `fn` and turns its result or its throw into a promise, so callers see failures the way they would from a real client. */
 function settle<T>(fn: () => T): Promise<T> {
@@ -112,7 +112,7 @@ export class FakeAi implements AiClient {
   }
 
   private answer(method: FakeAiCall["method"], input: AiInput, o: AiCallOpts): unknown {
-    this.calls.push({ method, input, tier: o.tier, ...(o.paidOnly === true ? { paidOnly: true as const } : {}) });
+    this.calls.push({ method, input, tier: o.tier, ...(o.exactPlaces === true ? { exactPlaces: true as const } : {}) });
     if (this.failure) throw this.failure;
     const rule = this.rules.find((r) => (typeof r.match === "function" ? r.match(input) : r.match.test(input.text ?? "")));
     // Talk nobody scripted, that he need not answer, he leaves alone, as the real model does with chatter.

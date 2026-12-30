@@ -65,12 +65,14 @@ grep -h '"said"' /srv/linglot/data/logs/bot-*.log | tail -20
 
 Each call asks the first model of its row, and the next one by itself when that fails (`packages/ai/src/settings.ts`).
 
-| Work | Asked in this order | USD per million tokens, in / out | A month with two classes |
+| Work | Asked in this order | USD per million tokens, in / out | A month with 20 classes, reckoned on 30/12/2026 |
 |---|---|---|---|
-| Talking (`writer`) | Muse Ember 1.1; DeepSeek v4.1 Flash of 14/12/2026; GPT-6 Luna; Gemini 3.5 Flash-Lite at Google | 0.07 / 0.35; 0.035 / 0.22; 0.10 / 0.50; 0.30 / 2.50 | 1 to 2 USD |
-| Small checks, judging open answers (`fast`) | The same without Muse, which always thinks first | | under 0.20 USD |
-| Simple pictures: screens, lists, plans (`look`) | Qwen4 35B; Haiku 5.5; Gemini 3.5 Flash-Lite at Google | 0.02 / 0.15; 0.10 / 0.50; 0.30 / 2.50 | under 0.10 USD |
-| Handwriting: marking, answer keys (`vision`) | Mistral 5 Flash, asked a second time when it is only busy; Muse Ember 1.1 | 0.084 / 0.24; 0.07 / 0.35 | 2 to 3 USD |
+| Talking (`writer`) | Muse Ember 1.1; DeepSeek v4.1 Flash of 14/12/2026; GPT-6 Luna; Gemini 3.5 Flash-Lite at Google | 0.07 / 0.35; 0.035 / 0.22; 0.10 / 0.50; 0.30 / 2.50 | 7 USD |
+| Small checks, judging open answers (`fast`) | The same without Muse, which always thinks first | | 1 to 1.50 USD |
+| Simple pictures: screens, lists, plans (`look`) | Qwen4 35B; Haiku 5.5; Gemini 3.5 Flash-Lite at Google | 0.02 / 0.15; 0.10 / 0.50; 0.30 / 2.50 | about 1 USD |
+| Handwriting (`vision`): the first look at a page | Helium, Hydrogen (Google's free account); Mistral 5 Flash, asked a second time when it is only busy; Muse Ember 1.1 | 0; 0.084 / 0.24; 0.07 / 0.35 | 2 to 3 USD |
+| The closer look at each exercise | Particle-1 (free), DeepSeek of 14/12/2026 without thinking, both only where the [book's own page](#adding-a-book) says on which line each question stands; Mistral; Muse | 0; 0.035 / 0.22; 0.084 / 0.24 | 1 to 2 USD |
+| Answer keys, finding the page | Mistral; Muse | 0.084 / 0.24; 0.07 / 0.35 | about 1 USD |
 
 - They are the cheapest that did the work well in our own trial of 27 and 28/12/2026, on invented people, handwriting and screens. Gemini 3.8
   Flash was a little surer of a blurred photo and costs more than twice as much a page even at half price.
@@ -82,13 +84,18 @@ Each call asks the first model of its row, and the next one by itself when that 
 - A name with a date is the version that was tried. A newer one is another model and takes a trial of its own.
 - For such a trial the newest 60 of each small question (checks, simple pictures) are kept as they were asked, a family's words too, with pictures
   and answer, in `data/media/ai-samples/<prompt>`: 30 days at most, in no backup. The setting `ai.samples` says how many; 0 keeps none.
-- **A free model goes first** where it did as well on real material (`free.prompts`, 30/12/2026): Particle-1 for what a post in a class group is and which
-  homework a picture belongs to. It refuses one call in six to one in two: it is asked once more, then the paid one of the table answers; somebody who
-  waits gets the paid one's answer at once. Its refusals wake no alarm. The account allows its free models together 20 calls a minute and 1,000 a day,
-  counted from 07:00; he stays below that. Its host may keep and learn from what it is sent. Not for the talk: 37 of 46 real sentences well answered
-  against 45 of 47, and three times as slow. Handwriting: only the closer look at an exercise, and only where the
-  [book's own page](#adding-a-book) says on which line each question stands (`paidOnly` for the others). There it read 209, 204 and 209 of 223 answers
-  as they were written, Mistral 209 and 211; its own places are half a line off for one mark in three.
+- **Some models are asked only some questions** (`only`, 30/12/2026), before the model that answers all of its tier: those they did as well at on real
+  material. Where an answer's place on the picture counts (`exactPlaces`) they are passed over: their own places are half a line off for one mark in three.
+- **Free ones among them** (`free`): what they refuse wakes no alarm, and the next one answers; somebody who waits gets that answer at once.
+  - Particle-1: what a post in a class group is, which homework a picture belongs to, the closer look. It refuses one call in six to one in two and is
+    asked once more. 20 calls a minute and 1,000 a day for all free models of the account, from 07:00; he stays below. A Monday with 20 classes needs
+    some 3,000, so the paid ones do the rest. Not for the talk: 37 of 46 real sentences well answered against 45 of 47, and three times as slow.
+  - Helium and Hydrogen at Google, with the key "Gemini free" of a project without billing: 5 a minute and 20 a day each, failed calls too, from 15:00.
+    By day an answer takes one to five minutes, or does not come. The project with money is never asked for nothing.
+  - Their hosts may keep and learn from what they are sent.
+- Judge a pair of readers by the marks a child would get, through the program's last step, not by the words read right. Of 231 answers on eight real
+  pages, wrong marks (first look, closer look): Helium and Particle-1 4, Mistral and DeepSeek 5, Mistral and Particle-1 6, DeepSeek and Particle-1 7 with
+  marks off their line and three times the questions to the teachers. One run each.
 - The hosts behind OpenRouter are asked cheapest first, and only those that keep nothing of what they are sent and learn nothing from it. Where
   others are cheaper or better, the model has a list of hosts by name (`hosts`) and goes to no other. Muse goes to Meta and Azure: Google's
   host wrote its tool calls with names no tool has, in six of six tries on 28/12/2026. Mistral goes to its maker's own two, first the

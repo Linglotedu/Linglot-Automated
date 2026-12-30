@@ -30,9 +30,15 @@ const zProvider = z.object({
   price: z.object({ inputPerM: z.number().min(0), outputPerM: z.number().min(0) }).optional(),
   /**
    * It costs nothing and refuses many calls (429), which is no fault of its own. Standing before the paid one of its tier it is asked first, no oftener than its
-   * account allows, and only for the questions (prompt ids) it did as well on our own trials.
+   * account allows. `perModel`, as Google counts: each model by itself, in
+   * a day that begins at midnight in California, and a call that failed is one of them, so none is asked twice. `timeoutMs`: how long it may take.
    */
-  free: z.object({ perMinute: z.number().int().min(1), perDay: z.number().int().min(1), prompts: z.array(z.string()).min(1) }).optional(),
+  free: z.object({
+    perMinute: z.number().int().min(1), perDay: z.number().int().min(1),
+    perModel: z.boolean().optional(), timeoutMs: z.number().int().min(1000).optional(),
+  }).optional(),
+  /** The only questions (prompt ids) it is asked, before the model that answers all of its tier: those it did as well at on our own trials. */
+  only: z.array(z.string()).min(1).optional(),
 });
 
 export const aiSettingsSchema = z.object({
@@ -55,7 +61,7 @@ export const aiSettingsSchema = z.object({
 export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export type ProviderConfig = AiSettings["providers"][number];
 
-type Model = Pick<ProviderConfig, "name" | "model" | "tiers" | "free"> & {
+type Model = Pick<ProviderConfig, "name" | "model" | "tiers" | "free" | "only"> & {
   price: [inputPerM: number, outputPerM: number];
   /** It goes to these hosts and no others, tried in this order: the cheap or the sound ones, which may keep what they are sent or learn from it. */
   hosts?: string[];
@@ -72,6 +78,12 @@ const openRouter = ({ price: [inputPerM, outputPerM], hosts, first, ...model }: 
   extra: { provider: { ...(hosts ? { order: hosts, allow_fallbacks: false } : model.free ? {} : { zdr: true, data_collection: "deny", sort: "price", ...(first ? { order: first } : {}) }), require_parameters: true }, ...extra }, price: { inputPerM, outputPerM },
 });
 const NO_THINKING = { reasoning: { effort: "none" } };
+const GOOGLE = "https://generativelanguage.googleapis.com/v1beta/openai";
+
+const googleFree = (name: string, model: string, timeoutMs: number): ProviderConfig => ({
+  name, model, enabled: true, type: "openai", baseUrl: GOOGLE, keyName: "AI_GEMINI_FREE_KEY", extra: { reasoning_effort: "low" }, tiers: ["vision"],
+  price: { inputPerM: 0, outputPerM: 0 }, free: { perMinute: 4, perDay: 18, perModel: true, timeoutMs }, only: ["answers-extract"],
+});
 
 export const AI_SETTINGS_DEFAULTS: AiSettings = {
   // Tried from the top, the cheapest model that did a job well on our own trials first; none of the dear ones is needed. Google's own door
@@ -80,8 +92,14 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   providers: [
     // Free, and on real posts, homework pictures and handwriting (30/12) as good as the paid ones, tried without thinking first: whoever asks, it
     // does not think. Handwriting only from close up and where the book says on which line an answer stands: its own places are too rough.
-    openRouter({ name: "particle", model: "particle-ai/particle-1:free", tiers: ["fast", "look", "vision"], price: [0, 0], free: { perMinute: 16, perDay: 900, prompts: ["post-kind", "submission-classify", "answers-again"] } }, { reasoning: { enabled: false } }),
-    // It reads a child's handwriting best, on real pages too (30/12). It always thinks first; "low" is the least it knows.
+    openRouter({ name: "particle", model: "particle-ai/particle-1:free", tiers: ["fast", "look", "vision"], price: [0, 0], free: { perMinute: 16, perDay: 900 }, only: ["post-kind", "submission-classify", "answers-again"] }, { reasoning: { enabled: false } }),
+    // Google's free account, for the first look at a page: with Particle-1 behind them they left fewer of a child's mistakes unseen than Mistral (30/12).
+    // 20 questions a day each, failed ones too, and by day an answer takes one to five minutes. Then Mistral.
+    googleFree("helium", "gemini-helium", 180_000),
+    googleFree("hydrogen", "gemini-4-hydrogen", 290_000),
+    // Where Particle-1 refuses the closer look or its day is used up: as few wrong marks as Mistral, a quarter of the price (30/12). It does not think.
+    openRouter({ name: "deepseek-close", model: "deepseek/deepseek-v4.1-flash-20261214", tiers: ["vision"], price: [0.035, 0.22], first: ["modelrun/fp4"], only: ["answers-again"] }, { reasoning: { enabled: false } }),
+    // Of the paid ones it reads a child's handwriting best, on real pages too (30/12). It always thinks first; "low" is the least it knows.
     openRouter({ name: "mistral", model: "mistralai/mistral-5-flash-20261217", tiers: ["vision"], price: [0.084, 0.24], hosts: ["mistral/contributor", "mistral/zdr"] }, { reasoning: { effort: "low" }, temperature: null }),
     // It always thinks first, so it talks and leaves the small checks to the next one. Left out: Google's host, which breaks its tool calls.
     // With handwriting it only stands in: it reads well and is less sure of where on the page an answer stands.
@@ -93,7 +111,7 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
     openRouter({ name: "haiku", model: "anthropic/claude-haiku-5.5-20261007", tiers: ["look"], price: [0.1, 0.5] }, { ...NO_THINKING, temperature: null }),
     {
       // No thinking tokens unless a caller explicitly requests effort.
-      name: "gemini", enabled: true, type: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      name: "gemini", enabled: true, type: "openai", baseUrl: GOOGLE,
       model: "gemini-3.5-flash-lite", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "none" }, tiers: ["fast", "writer", "look"],
       // The provider's price list, read on 21/12/2026.
       price: { inputPerM: 0.3, outputPerM: 2.5 },

@@ -1,5 +1,5 @@
 {
-  "count": 9,
+  "count": 6,
   "items": [
     {
       "code": "#G7",
@@ -9,13 +9,11 @@
       "newClassId": "",
       "twin": "",
       "was": "",
-      "who": "",
       "proposed": true,
       "unmatched": false,
       "leaver": false,
       "moved": false,
       "learner": false,
-      "person": false,
       "guess": {
         "vi": "",
         "en": ""
@@ -29,13 +27,11 @@
       "newClassId": "",
       "twin": "",
       "was": "",
-      "who": "",
       "proposed": false,
       "unmatched": true,
       "leaver": false,
       "moved": false,
       "learner": false,
-      "person": false,
       "guess": {
         "vi": "",
         "en": ""
@@ -49,13 +45,11 @@
       "newClassId": "",
       "twin": "gv b2.2",
       "was": "",
-      "who": "",
       "proposed": false,
       "unmatched": false,
       "leaver": false,
       "moved": false,
       "learner": false,
-      "person": false,
       "guess": {
         "vi": "",
         "en": ""
@@ -69,13 +63,11 @@
       "newClassId": "",
       "twin": "",
       "was": "",
-      "who": "",
       "proposed": false,
       "unmatched": false,
       "leaver": true,
       "moved": false,
       "learner": false,
-      "person": false,
       "guess": {
         "vi": "",
         "en": ""
@@ -89,13 +81,11 @@
       "newClassId": "",
       "twin": "",
       "was": "nhóm riêng của Lê Bảo An lớp B2.2",
-      "who": "",
       "proposed": false,
       "unmatched": false,
       "leaver": false,
       "moved": true,
       "learner": false,
-      "person": false,
       "guess": {
         "vi": "",
         "en": ""
@@ -109,33 +99,11 @@
       "newClassId": "",
       "twin": "",
       "was": "",
-      "who": "",
       "proposed": false,
       "unmatched": false,
       "leaver": false,
       "moved": false,
       "learner": true,
-      "person": false,
-      "guess": {
-        "vi": "",
-        "en": ""
-      }
-    },
-    {
-      "code": "#G15",
-      "groupName": "B2.2. Mi An",
-      "classId": "B2.2",
-      "studentName": "Lê Bảo An",
-      "newClassId": "",
-      "twin": "",
-      "was": "",
-      "who": "Hoa Nguyễn",
-      "proposed": false,
-      "unmatched": false,
-      "leaver": false,
-      "moved": false,
-      "learner": false,
-      "person": true,
       "guess": {
         "vi": "",
         "en": ""

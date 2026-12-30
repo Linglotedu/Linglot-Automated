@@ -238,7 +238,7 @@ describe("fallback and provider selection", () => {
 
   describe("a free model before the paid one", () => {
     let refusals: number;
-    const free = (perMinute: number, perDay = 1000): void => useProviders([P("free", { model: "f", free: { perMinute, perDay, prompts: ["t"] }, tiers: ["fast", "look", "vision", "writer"] }), P("paid", { tiers: ["fast", "look", "vision", "writer"] })]);
+    const free = (perMinute: number, perDay = 1000): void => useProviders([P("free", { model: "f", only: ["t"], free: { perMinute, perDay }, tiers: ["fast", "look", "vision", "writer"] }), P("paid", { tiers: ["fast", "look", "vision", "writer"] })]);
     const asked = (): string[] => rows().map((r) => `${r.provider}${r.ok ? "" : " refused"}`);
     beforeEach(() => {
       refusals = 0;
@@ -259,7 +259,7 @@ describe("fallback and provider selection", () => {
 
     it("is passed over for a question it is worse at", async () => {
       free(50);
-      expect(await gateway().write({ text: "x" }, { ...OPTS, tier: "vision", paidOnly: true })).toBe("paid");
+      expect(await gateway().write({ text: "x" }, { ...OPTS, tier: "vision", exactPlaces: true })).toBe("paid");
       expect(asked()).toEqual(["paid"]);
     });
 
@@ -277,7 +277,7 @@ describe("fallback and provider selection", () => {
     });
 
     it("is asked no oftener a minute and a day than its account allows, which counts the calls of all its free models", async () => {
-      const T = { tiers: ["fast"] as Tier[], free: { perMinute: 2, perDay: 3, prompts: ["t"] } };
+      const T = { tiers: ["fast"] as Tier[], only: ["t"], free: { perMinute: 2, perDay: 3 } };
       useProviders([P("free", { model: "f", ...T, tiers: ["fast", "writer"] }), P("other", { model: "o", ...T, tiers: ["look"] }), P("paid", { tiers: ["fast", "look", "writer"] })]);
       routes.other = () => chat("for nothing too");
       const gw = gateway();
@@ -291,6 +291,20 @@ describe("fallback and provider selection", () => {
       await clock.advance(61_000);
       const together = await Promise.all([1, 2, 3, 4].map(() => gw.write({ text: "x" }, OPTS)));
       expect(together.filter((x) => x === "for nothing")).toHaveLength(2);
+    });
+
+    it("is counted model by model where its account does, in a day that begins in California, and is not asked twice there", async () => {
+      const T = { tiers: ["vision"] as Tier[], only: ["t"], free: { perMinute: 5, perDay: 2, perModel: true } };
+      useProviders([P("free", { model: "f", ...T }), P("other", { model: "o", ...T }), P("paid", { tiers: ["vision"] })]);
+      routes.other = () => chat("for nothing too");
+      const gw = gateway(), ask = (): Promise<string> => gw.write({ text: "x" }, { ...OPTS, tier: "vision" });
+      refusals = 1; // One that is refused is one of the two.
+      for (const answer of ["for nothing too", "for nothing", "for nothing too", "paid"]) expect(await ask()).toBe(answer);
+      expect(pauses).toEqual([]);
+      await clock.set(new Date("2026-12-18T07:59:00Z")); // 23:59 there
+      expect(await ask()).toBe("paid");
+      await clock.set(new Date("2026-12-18T08:01:00Z")); // for UTC the same day
+      expect(await ask()).toBe("for nothing");
     });
 
     it("is asked only what it was tried on", async () => {
@@ -331,6 +345,26 @@ describe("fallback and provider selection", () => {
       await expect(gw.write({ text: "x" }, OPTS)).rejects.toThrow("Every AI provider failed");
       expect(alerts).toEqual([]);
     });
+  });
+
+  it("tells of no model as down because another one answers other questions of the same kind", async () => {
+    writeFileSync(join(dir, "other.v1.md"), "OTHER");
+    useProviders([P("close", { model: "c", only: ["t"], tiers: ["vision"] }), P("paid", { tiers: ["vision"] })]);
+    routes.close = () => chat("close");
+    routes.paid = () => chat("paid");
+    const gw = gateway(), ask = (prompt: string): Promise<string> => gw.write({ text: "x" }, { ...OPTS, tier: "vision", prompt });
+    const often = async (prompt: string, answer: string): Promise<void> => { for (let i = 0; i < 10; i++, await clock.advance(11 * 60_000)) expect(await ask(prompt)).toBe(answer); };
+    // Two hours of work for one of them, then the other fails at its own.
+    await often("t", "close");
+    await often("other", "paid");
+    routes.close = () => json({}, 500);
+    expect(await ask("t")).toBe("paid");
+    routes.close = () => chat("close");
+    await clock.advance(11 * 60_000);
+    await often("t", "close");
+    routes.paid = () => json({}, 500);
+    await expect(ask("other")).rejects.toThrow("Every AI provider failed");
+    expect(alerts).toEqual([]);
   });
 
   it("gives clear errors: nothing ready, everything failing, server not running", async () => {

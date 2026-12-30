@@ -97,6 +97,13 @@ const BUSY_PAUSE_MS = 8_000;
 
 /** Where nobody waits, a free model that refused is asked once more after this long. A person gets the paid one's answer at once. */
 const FREE_PAUSE_MS = 4_000;
+/** Free, or asked only some questions: it stands before the model that usually does the work. */
+const standsBefore = (p: ProviderConfig): boolean => p.free !== undefined || p.only !== undefined;
+/** When the day of `now` began in a time zone. */
+function dayBegan(now: Date, timeZone: string): Date {
+  const [h, m, s] = new Intl.DateTimeFormat("en-GB", { timeZone, hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(now).split(":").map(Number) as [number, number, number];
+  return new Date(now.getTime() - ((h * 60 + m) * 60 + s) * 1000 - now.getMilliseconds());
+}
 
 /** People wait for what the writer says. Its usual model takes three seconds, 99 of 100 answers are there within seven, and a broken line shows only after fifteen. */
 const SECOND_AFTER_MS = 8_000;
@@ -341,8 +348,8 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       if (!bad && now.getTime() - (lookedAt.get(tier) ?? 0) < 60_000) return;
       lookedAt.set(tier, now.getTime());
       const s = cfg();
-      // What a free one answered in its place says nothing about it.
-      const calls = recentCalls(deps.db, tier, now.getTime()).filter((c) => !s.providers.some((x) => x.free !== undefined && x.name === c.provider));
+      // What one that is asked only some questions answered in its place says nothing about it.
+      const calls = recentCalls(deps.db, tier, now.getTime()).filter((c) => !s.providers.some((x) => standsBefore(x) && x.name === c.provider));
       for (const f of findings(calls, usual.model, now.getTime(), (i, o) => cost(s, usual, i, o))) {
         if (f.kind === "down" && accountTold(usual, tier)) continue;
         const said = await sayOnce(`odd:${f.kind}:${usual.model}`, { level: "warn", key: `ai-odd:${usual.name}`, ...oddText(f, usual.name, tier, now) });
@@ -385,15 +392,16 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     return false;
   }
 
-  /** When free models were asked in the last minute, by account: the records know a call only once it is over, and the exercises of a page are asked together. */
+  /** When free models were asked in the last minute, by account, or by model where each is counted by itself: the records know a call only once it is over, and the exercises of a page are asked together. */
   const askedFree = new Map<string, number[]>();
-  /** Takes one of the account's calls for its free models together: so many a minute and a day (UTC), counted with those it refused. False when none is left. */
+  /** Takes one of the calls an account has for its free models together, or for this one: so many a minute and a day, counted with those it refused. False when none is left. */
   function takeFree(s: AiSettings, p: ProviderConfig, free: NonNullable<ProviderConfig["free"]>): boolean {
     const now = deps.clock.now();
-    const lately = (askedFree.get(p.keyName) ?? []).filter((at) => at > now.getTime() - 60_000);
-    askedFree.set(p.keyName, lately);
-    const names = s.providers.filter((x) => x.free !== undefined && x.keyName === p.keyName).map((x) => x.name);
-    if (lately.length >= free.perMinute || ledger.callsSince(new Date(now.toISOString().slice(0, 10)), names) >= free.perDay) return false;
+    const counted = free.perModel === true ? p.name : p.keyName;
+    const lately = (askedFree.get(counted) ?? []).filter((at) => at > now.getTime() - 60_000);
+    askedFree.set(counted, lately);
+    const names = free.perModel === true ? [p.name] : s.providers.filter((x) => x.free !== undefined && x.keyName === p.keyName).map((x) => x.name);
+    if (lately.length >= free.perMinute || ledger.callsSince(dayBegan(now, free.perModel === true ? "America/Los_Angeles" : "UTC"), names) >= free.perDay) return false;
     lately.push(now.getTime());
     return true;
   }
@@ -420,8 +428,9 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       for (let p = left.shift(); p !== undefined; p = left.shift()) {
         const key = await secret(p.keyName);
         if (p.keyName !== "" && key === undefined) continue;
-        if (p.free !== undefined && !(o.paidOnly !== true && p.free.prompts.includes(prompt.id) && !breaker.isOpen(p.name) && takeFree(s, p, p.free))) continue;
-        if (p.free === undefined) usual ??= p;
+        if (p.only !== undefined && (o.exactPlaces === true || !p.only.includes(prompt.id))) continue;
+        if (p.free !== undefined && !(!breaker.isOpen(p.name) && takeFree(s, p, p.free))) continue;
+        if (!standsBefore(p)) usual ??= p;
         if (p !== again && !breaker.tryAcquire(p.name)) {
           errors.push(`${p.name}: skipped, circuit breaker open`);
           continue;
@@ -438,7 +447,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       const correlationId = currentCorrelationId();
       const note = (error: string, said?: string): void => deps.log.warn({ provider: p.name, model: p.model, feature: o.feature, error, ...(said === undefined ? {} : { said }) }, "AI provider failed, trying the next one");
       try {
-        const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: roomFor(p, o, (o.maxTokens ?? s.maxTokens) * (json?.room ?? 1)), timeoutMs: o.timeoutMs ?? s.timeoutMs }, fetchImpl, notTaken);
+        const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: roomFor(p, o, (o.maxTokens ?? s.maxTokens) * (json?.room ?? 1)), timeoutMs: p.free?.timeoutMs ?? o.timeoutMs ?? s.timeoutMs }, fetchImpl, notTaken);
         const text = WRITTEN_CALL.test(r.text) ? "" : r.text.trim();
         const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4) + imageCount * 1000;
         const outputTokens = r.outputTokens ?? Math.ceil((text.length + JSON.stringify(r.calls ?? "").length) / 4);
@@ -483,7 +492,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
           again = p;
           await pause(BUSY_PAUSE_MS);
           left.unshift(p);
-        } else if (full && p.free !== undefined && !freeAgain && (o.background === true || o.tier === "vision" || o.tier === "look")) {
+        } else if (full && p.free !== undefined && p.free.perModel !== true && !freeAgain && (o.background === true || o.tier === "vision" || o.tier === "look")) {
           freeAgain = true;
           await pause(FREE_PAUSE_MS);
           left.unshift(p);
