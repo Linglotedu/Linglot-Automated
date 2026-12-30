@@ -89,6 +89,13 @@ export function walk(back: View, net: Net | undefined, page: { w: number; h: num
   }
 }
 
+/** Where on the photo a place of the clean page is (`x`, `y`: shares of the page), in shares of the photo. */
+export function placeOn({ page, back, net }: Pick<Laid, "page" | "back" | "net">, photo: { w: number; h: number }, x: number, y: number): readonly [number, number] {
+  let at: readonly [number, number] = [x, y];
+  walk(back, net, page, { x0: x * page.w - 0.5, y0: y * page.h - 0.5, w: 1, h: 1, k: 1 }, (_, u, v) => (at = [u / photo.w, v / photo.h]));
+  return at;
+}
+
 type Found = { x: number; y: number; dx: number; dy: number; like: number; sure: number };
 
 /** A block held against a place of the picture: small, as it runs a hundred thousand times. */

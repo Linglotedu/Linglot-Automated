@@ -118,7 +118,9 @@ installs the version. The 03:00 update takes whatever `latest` is, tried or not.
 ## Adding a book
 
 A Workbook or Student's Book is prepared by hand: a folder with `book.json` and a picture of every page, `0001.jpg`, `0002.jpg`… (what
-goes in it: `packs/linglot/src/domain/prepared-book.ts`). The answers are copied into it, whichever book prints them. Loading replaces
+goes in it: `packs/linglot/src/domain/prepared-book.ts`). The answers are copied into it, whichever book prints them. Beside a picture may lie
+`0001.places.json`: where each exercise and question stands on that page (`packs/linglot/src/media/places.ts`), read once from the picture on a
+laptop, without AI. With it every red mark goes to its question's own line; without it, to where the model saw the answer. Loading replaces
 the copy kept before, uses no AI and keeps what teachers corrected. A mistake in the folder is named and nothing is changed. Vinh may
 keep running:
 

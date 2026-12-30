@@ -8,6 +8,7 @@ const SHAPES: Partial<Record<SecretName, { re: RegExp; vi: string; en: string }>
   TELEGRAM_CHAT_ID: { re: /^-?\d+$/, vi: "mã cuộc trò chuyện Telegram", en: "the Telegram chat ID" },
   // Google issues two forms: the older "AIza…" and the newer "AQ.…" (with dots) from AI Studio.
   AI_GEMINI_KEY: { re: /^(AIza[\w-]{20,}|AQ\.[\w.-]{20,})$/, vi: "khoá AI Gemini", en: "the Gemini AI key" },
+  AI_GEMINI_FREE_KEY: { re: /^(AIza[\w-]{20,}|AQ\.[\w.-]{20,})$/, vi: "khoá AI Gemini", en: "the Gemini AI key" },
   HEALTHCHECK_URL: { re: /^https:\/\/[^\s/?#]+\.[^\s/?#]+(\/\S*)?$/i, vi: "đường dẫn kiểm tra từ xa", en: "the remote check URL" },
 };
 

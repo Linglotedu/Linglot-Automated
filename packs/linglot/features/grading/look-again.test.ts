@@ -78,6 +78,26 @@ describe("the closer look", () => {
     expect(textsTo(w.t, MINH.group)).toEqual([expect.stringMatching(/bài 1 câu 3 em viết “(?:been” hay “gone|gone” hay “been)”.*bài 2 câu 1 em viết “have you been” hay “have you ever been”\?/su)]);
   }, 60_000);
 
+  it("asks the teachers where it missed words of a list, and does not take one letter too many for the child's, but one left out or doubled", async () => {
+    w = await markingBot({ noKey: true });
+    const list = "river, cloud, stone, tree";
+    addKey(w, 24, KEY_24.map((k, i) => ({ ...k, answers: [[list], ["garden"], ["until"], ["written"], ["color", "colour"]][i] ?? k.answers })));
+    w.t.ai
+      .reply(isRead, read24({ "1/1": { answer: list }, "1/2": { answer: "garden", confidence: 0.72 }, "1/3": { answer: "until" }, "1/4": { answer: "written" }, "1/5": { answer: "color" } }))
+      .reply(isAgain, closer(
+        [{ item: "1", answer: "river cloud tree", confidence: 0.98 }, { item: "2", answer: "gardoen" }, { item: "3", answer: "untill" }, { item: "4", answer: "writen" }, { item: "5", answer: "colour" }],
+        [1, 2, 3, 4, 5].map((n) => ({ item: String(n), answer: `b${n}` })),
+      ));
+    await sendPhoto(w.t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 10);
+    const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
+    expect(items.slice(0, 5).map((i) => [i.answer, i.verdict, i.other, i.doubt === true])).toEqual([
+      [list, "right", "river cloud tree", true], ["garden", "right", "gardoen", true], ["untill", "wrong", undefined, false], ["writen", "wrong", undefined, false],
+      // Both spellings are right: nothing to ask.
+      ["colour", "right", undefined, false],
+    ]);
+  }, 60_000);
+
   it("counts an answer that was surely a mistake on the whole page and names it to the teachers, unless the difference explains itself", async () => {
     w = await markingBot({ noKey: true });
     const [first, second] = ["was running", "fell over"];

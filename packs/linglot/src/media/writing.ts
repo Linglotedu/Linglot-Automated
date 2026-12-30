@@ -2,16 +2,20 @@
  * Where on the picture of a page the student wrote, and the places read for the answers put right by it. The model that reads a page tells
  * the words and how far each line of them reaches, but how high it stands is now and then off by a line, for a whole exercise at once: the
  * right sentence is crossed out for the wrong one above it. The program sees the writing itself: on a page of the book everything that is not
- * print on its clean picture (`flatten.ts`), on other paper everything that is no ruled line.
+ * print on its clean picture (`flatten.ts`), on other paper everything that is no ruled line. And where the book's places are kept
+ * (`places.ts`), it knows whose line is whose.
  */
-import type { Box } from "../domain/scoring.js";
-import { breath, lay, shotOf, walk } from "./flatten.js";
+import { wordsOf, type Box } from "../domain/scoring.js";
+import { breath, lay, placeOn, shotOf, walk } from "./flatten.js";
 import { inkOf } from "./level.js";
+import type { Question } from "./places.js";
 import type { Grey } from "./spots.js";
 import { bitmapWork } from "./turn.js";
 
-/** The pen on a picture, in small squares: 1 where there is some. `cell`: the side of a square, as shares of the picture. */
-export type Writing = { w: number; h: number; on: Uint8Array };
+/** From a place of the book's page to the same place on the picture, both in shares. */
+type Carry = (x: number, y: number) => readonly [number, number];
+/** The pen on a picture, in small squares: 1 where there is some. `carry`: only for a page of the book. */
+export type Writing = { w: number; h: number; on: Uint8Array; carry?: Carry };
 
 /** The side of a square, in pixels of the grey copy. */
 const CELL = 3;
@@ -25,7 +29,7 @@ const [PHOTO, TILE] = [150, 24];
 const EDGE = 0.07;
 
 /** Marks what is print in the clean picture, a little fatter than it is there: the two never lie on each other to the pixel. */
-async function printOn(path: string, clean: string): Promise<{ grey: Grey; print: Uint8Array } | undefined> {
+async function printOn(path: string, clean: string): Promise<{ grey: Grey; print: Uint8Array; carry: Carry | undefined } | undefined> {
   const shot = await shotOf(path);
   await breath();
   const laid = await lay(shot, clean);
@@ -47,7 +51,11 @@ async function printOn(path: string, clean: string): Promise<{ grey: Grey; print
     const [u, v] = [Math.floor(x), Math.floor(y)];
     for (let b = Math.max(0, v - 2); b <= Math.min(grey.h - 1, v + 2); b++) for (let a = Math.max(0, u - 2); a <= Math.min(grey.w - 1, u + 2); a++) print[b * grey.w + a] = 1;
   });
-  return { grey, print };
+  const carry: Carry = (x, y) => placeOn(laid, shot, x, y);
+  // Only a page that lies straight: on a photo from the side or upside down a line of the book is no line of the picture.
+  const [[x0, y0], [x1, y1], [x2, y2]] = [carry(0, 0), carry(1, 0), carry(0, 1)];
+  const straight = x1 - x0 > 0.3 && y2 - y0 > 0.3 && Math.abs(y1 - y0) < 0.02 && Math.abs(x2 - x0) < 0.02;
+  return { grey, print, carry: straight ? carry : undefined };
 }
 
 /** The photos printed on a page of the book. */
@@ -88,13 +96,13 @@ function rulesOn({ w, h, px }: Grey): Uint8Array {
 
 /** What the student wrote on this picture. `clean`: the page of the book it is, as it was printed. */
 async function writingOnNow(path: string, clean?: string): Promise<Writing | undefined> {
-  const got = clean === undefined ? await shotOf(path).then(({ grey }) => ({ grey, print: rulesOn(grey) })) : await printOn(path, clean);
+  const got = clean === undefined ? await shotOf(path).then(({ grey }) => ({ grey, print: rulesOn(grey), carry: undefined })) : await printOn(path, clean);
   if (got === undefined) return undefined;
-  const { grey, print } = got;
+  const { grey, print, carry } = got;
   const [w, h] = [Math.ceil(grey.w / CELL), Math.ceil(grey.h / CELL)];
   const n = new Uint8Array(w * h);
   for (let y = 0; y < grey.h; y++) for (let x = 0; x < grey.w; x++) if (print[y * grey.w + x] === 0 && grey.px[y * grey.w + x]! < PEN) n[Math.floor(y / CELL) * w + Math.floor(x / CELL)]!++;
-  return { w, h, on: n.map((v) => (v >= 2 ? 1 : 0)) };
+  return { w, h, on: n.map((v) => (v >= 2 ? 1 : 0)), ...(carry === undefined ? {} : { carry }) };
 }
 export const writingOn = bitmapWork(writingOnNow);
 
@@ -112,12 +120,43 @@ const SENTENCE = 12;
 /** What a place must gain on the whole before those of its exercise are moved: what stands well enough stays where it is. */
 const WORTH = 0.12;
 
+/** How much of the writing is where, asked for quickly and often. Columns and heights in squares. */
+function inkSums({ w, h, on }: Writing): { covered: (x0: number, x1: number, y0: number, y1: number) => number; atIt: (x0: number, x1: number, y0: number, y1: number) => number; inkIn: (x0: number, x1: number, y0: number, y1: number) => number } {
+  // Per column of squares, how much writing there is above each row.
+  const above = new Int32Array(w * (h + 1));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) above[(y + 1) * w + x] = above[y * w + x]! + on[y * w + x]!;
+  const clampY = (y: number): number => Math.min(h, Math.max(0, Math.round(y)));
+  return {
+    /** The share of these columns with writing in them between two heights. */
+    covered: (x0, x1, y0, y1) => {
+      const [a, b] = [Math.max(0, Math.round(x0)), Math.min(w, Math.max(Math.round(x0) + 1, Math.round(x1)))];
+      const [p, q] = [clampY(y0) * w, clampY(y1) * w];
+      let n = 0;
+      for (let x = a; x < b; x++) if (above[q + x]! > above[p + x]!) n++;
+      return b > a ? n / (b - a) : 0;
+    },
+    /** How much of the writing around that height is right at it, not on the line above or below. */
+    atIt: (x0, x1, y0, y1) => {
+      const [a, b, more] = [Math.max(0, Math.round(x0)), Math.min(w, Math.round(x1) + 1), (y1 - y0) / 2];
+      const [p, q, r, s] = [clampY(y0 - more) * w, clampY(y0) * w, clampY(y1) * w, clampY(y1 + more) * w];
+      let [on, all] = [0, 0];
+      for (let x = a; x < b; x++) [on, all] = [on + above[r + x]! - above[q + x]!, all + above[s + x]! - above[p + x]!];
+      return all === 0 ? 0 : on / all;
+    },
+    inkIn: (x0, x1, y0, y1) => {
+      let sum = 0;
+      for (let x = Math.max(0, Math.round(x0)); x < Math.min(w, Math.round(x1)); x++) sum += above[clampY(y1) * w + x]! - above[clampY(y0) * w + x]!;
+      return sum;
+    },
+  };
+}
+
 /**
  * The places of one exercise, in its order, moved onto the writing. Each may be off by its own, but what is off is off together: a place that
  * moves otherwise than the one before it costs something, and so does moving at all.
  */
 export function onThePen(page: Writing, reads: readonly Read[]): Box[] {
-  const { w, h, on } = page;
+  const { w, h } = page;
   const asRead = reads.map((r) => r.box);
   if (reads.every((r) => r.letters === 0)) return asRead;
   const middle = (all: number[]): number => all.sort((a, b) => a - b)[all.length >> 1] ?? Infinity;
@@ -125,31 +164,7 @@ export function onThePen(page: Writing, reads: readonly Read[]): Box[] {
   const steps = reads.slice(1).map((r, i) => (r.box.y + r.box.h / 2 - reads[i]!.box.y - reads[i]!.box.h / 2) * h);
   const between = middle(steps.filter((v) => v > 0.006 * h));
   const line = Math.min(0.03 * h, Math.max(0.007 * h, Math.min(middle(reads.map((r) => r.box.h * h)), between)));
-  // Per column of squares, how much writing there is above each row.
-  const above = new Int32Array(w * (h + 1));
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) above[(y + 1) * w + x] = above[y * w + x]! + on[y * w + x]!;
-  const clampY = (y: number): number => Math.min(h, Math.max(0, Math.round(y)));
-  /** The share of these columns with writing in them between two heights. */
-  const covered = (x0: number, x1: number, y0: number, y1: number): number => {
-    const [a, b] = [Math.max(0, Math.round(x0)), Math.min(w, Math.max(Math.round(x0) + 1, Math.round(x1)))];
-    const [p, q] = [clampY(y0) * w, clampY(y1) * w];
-    let n = 0;
-    for (let x = a; x < b; x++) if (above[q + x]! > above[p + x]!) n++;
-    return b > a ? n / (b - a) : 0;
-  };
-  /** How much of the writing around that height is right at it, not on the line above or below. */
-  const atIt = (x0: number, x1: number, y0: number, y1: number): number => {
-    const [a, b, more] = [Math.max(0, Math.round(x0)), Math.min(w, Math.round(x1) + 1), (y1 - y0) / 2];
-    const [p, q, r, s] = [clampY(y0 - more) * w, clampY(y0) * w, clampY(y1) * w, clampY(y1 + more) * w];
-    let [on, all] = [0, 0];
-    for (let x = a; x < b; x++) [on, all] = [on + above[r + x]! - above[q + x]!, all + above[s + x]! - above[p + x]!];
-    return all === 0 ? 0 : on / all;
-  };
-  const inkIn = (x0: number, x1: number, y0: number, y1: number): number => {
-    let sum = 0;
-    for (let x = Math.max(0, Math.round(x0)); x < Math.min(w, Math.round(x1)); x++) sum += above[clampY(y1) * w + x]! - above[clampY(y0) * w + x]!;
-    return sum;
-  };
+  const { covered, atIt, inkIn } = inkSums(page);
   /** A place that was moved, set on the middle of what stands there: what is crossed out is crossed out through the middle. Two lines of writing stay two. */
   const centred = ({ box, letters }: Read): Box => {
     const [x0, x1, top, high] = [box.x * w, (box.x + box.w) * w, box.y * h, box.h * h];
@@ -242,4 +257,162 @@ export function onThePen(page: Writing, reads: readonly Read[]): Box[] {
     }
     return at === undefined ? box : { ...box, x: at.x0 / w, w: (at.x1 - at.x0) / w };
   });
+}
+
+/** A question of the book on this picture: its printed lines and words (`line`: which of them), the lines to write on, how far down it goes, and the part of the page its exercise has. */
+export type Stand = { lines: Box[]; gaps: { x: number; y: number; w: number }[]; end: number; words: { text: string; line: number; box: Box }[]; within: Box };
+
+/** The question's places on the picture; undefined when the picture is no page of the book. */
+export function standOn({ carry }: Pick<Writing, "carry">, q: Question | undefined, within: readonly [number, number, number, number] = [0, 0, 1, 1]): Stand | undefined {
+  if (carry === undefined || q === undefined) return undefined;
+  const box = (x0: number, y0: number, x1: number, y1: number): Box => {
+    const [[a, b], [c, d]] = [carry(x0, y0), carry(x1, y1)];
+    return { x: a, y: b, w: c - a, h: d - b };
+  };
+  const lines = q.lines.map((l) => box(...l));
+  const at = q.lines[0]?.[0] ?? q.gaps[0]?.[0] ?? 0;
+  return {
+    lines,
+    gaps: q.gaps.map(([x0, y, x1]) => box(x0, y, x1, y)),
+    end: carry(at, q.end)[1],
+    within: box(...within),
+    words: q.words.flatMap(([text, x0, x1, n]) => { const l = q.lines[n]; return l === undefined ? [] : [{ text, line: n, box: box(x0, l[1], x1, l[3]) }]; }),
+  };
+}
+
+/** Most of an exercise's answers stand at their own questions, or its places are left as they were read. */
+const OWN = 0.6;
+/** An answer read this many lines away from its question, elsewhere in its exercise and on writing, was written there. */
+const ELSEWHERE = 3;
+/** From one line of print to the next, in heights of a line. */
+const PITCH = 1.32;
+
+/**
+ * The places of one exercise whose questions the book knows (`stand`): each on its own question's lines, on the one that has the writing. A choice
+ * that is ringed or underlined is the printed word itself with its ring; what was left empty is the line to write on. Undefined where it stays as it was
+ * read: for a question that is not known, one with no writing at it (it went to the margin), and all of them where most answers do not stand at
+ * their questions: a crossword, speech bubbles.
+ */
+export function onOwnLines(page: Writing, reads: readonly { box: Box | undefined; says: string; stand: Stand | undefined }[]): (Box | undefined)[] {
+  const { w, h } = page;
+  const none = reads.map(() => undefined);
+  const heights = reads.flatMap((r) => r.stand?.lines.map((l) => l.h) ?? []).sort((a, b) => a - b);
+  const line = heights[heights.length >> 1] ?? 0.011;
+  const { covered, atIt, inkIn } = inkSums(page);
+  const over = (b: Pick<Box, "x" | "w">, y0: number, y1: number): number => covered(b.x * w, (b.x + b.w) * w, y0 * h, y1 * h);
+
+  /** The printed words that were chosen: what was read stands among them, with a ring or a line on it. */
+  const chosen = (says: string, s: Stand, near: Box | undefined): Box | undefined => {
+    const said = wordsOf(says);
+    const print = s.words.flatMap((p) => wordsOf(p.text).map((text) => ({ ...p, text })));
+    const found = print.flatMap((_, i) => {
+      if (said.length === 0 || !said.every((x, n) => print[i + n]?.text === x)) return [];
+      const all = print.slice(i, i + said.length);
+      // Over the end of a line the longer part counts.
+      const rows = [...new Set(all.map((p) => p.line))].map((n) => all.filter((p) => p.line === n).map((p) => p.box));
+      const row = rows.sort((a, b) => b.length - a.length)[0]!;
+      const [x, end] = [Math.min(...row.map((b) => b.x)), Math.max(...row.map((b) => b.x + b.w))];
+      const box = { x, y: row[0]!.y, w: end - x, h: row[0]!.h };
+      const drawn = over(box, box.y - 0.65 * line, box.y + box.h + 0.7 * line);
+      // Where there is a line to write on, the word may stand there and in the print by chance; elsewhere it can only have been chosen.
+      return drawn < (s.gaps.length > 0 ? 0.5 : 0.15) ? [] : [{ box, cost: Math.abs(x + box.w / 2 - (near === undefined ? x : near.x + near.w / 2)) - drawn }];
+    });
+    const box = found.sort((a, b) => a.cost - b.cost)[0]?.box;
+    if (box === undefined) return undefined;
+    // A ring goes a little further than its word on both sides, and what is written beside the answer begins behind it.
+    const pen = (x: number): boolean => covered(x, x + 1, (box.y - 0.45 * line) * h, (box.y + box.h + 0.55 * line) * h) > 0;
+    const out = (from: number, step: 1 | -1): number => {
+      let last = from;
+      for (let x = from, gap = 0; Math.abs(x - from) < 1.6 * line * h && gap < 0.25 * line * h; x += step) [last, gap] = pen(x) ? [x, 0] : [last, gap + 1];
+      return last;
+    };
+    const [a, b] = [out(Math.round(box.x * w), -1), out(Math.round((box.x + box.w) * w), 1)];
+    const [x, end] = [Math.min(box.x, a / w), Math.max(box.x + box.w, (b + 1) / w)];
+    return { ...box, x, w: end - x };
+  };
+
+  /** The middles of the lines an answer to this question can stand on: those to write on, the printed ones, and the empty ones below. */
+  const rowsOf = (s: Stand): { y: number; gap: boolean; x: number; w: number }[] => {
+    const wide = { x: Math.min(...s.lines.map((l) => l.x), ...s.gaps.map((g) => g.x)), end: Math.max(...s.lines.map((l) => l.x + l.w), ...s.gaps.map((g) => g.x + g.w)) };
+    const all = [...s.gaps.map((g) => ({ y: g.y - 0.45 * line, gap: true, x: g.x, w: g.w })), ...s.lines.map((l) => ({ y: l.y + l.h / 2, gap: false, x: wide.x, w: wide.end - wide.x }))];
+    if (all.length === 0) return all;
+    for (let y = Math.max(...all.map((r) => r.y)) + PITCH * line; y + line / 2 <= s.end; y += PITCH * line) all.push({ y, gap: false, x: wide.x, w: wide.end - wide.x });
+    return all;
+  };
+
+  /** On its own ink, at most a third of a line away: a hand writes a little above the line, or below. */
+  const settled = (b: Box, y: number): Box => {
+    const high = Math.min(b.h, 1.5 * line);
+    let [sum, all] = [0, 0];
+    for (let r = Math.round((y - 0.6 * line) * h); r < (y + 0.6 * line) * h; r++) {
+      const ink = inkIn(b.x * w, (b.x + b.w) * w, r, r + 1);
+      [sum, all] = [sum + ink * (r + 0.5), all + ink];
+    }
+    const mid = all === 0 ? y : Math.min(y + line / 3, Math.max(y - line / 3, sum / all / h));
+    // As wide as what is written there, when the place was read with air around it.
+    const inked = Array.from({ length: Math.max(0, Math.round((b.x + b.w) * w) - Math.round(b.x * w)) }, (_, i) => Math.round(b.x * w) + i).filter((x) => covered(x, x + 1, (mid - 0.6 * line) * h, (mid + 0.6 * line) * h) > 0);
+    const [from, to] = [(inked[0] ?? 0) / w, ((inked.at(-1) ?? 0) + 1) / w];
+    return { ...(inked.length > 0 && to - from > 0.35 * b.w ? { x: from, w: to - from } : { x: b.x, w: b.w }), y: mid - high / 2, h: high };
+  };
+
+  const written = ({ box, says, stand: s }: (typeof reads)[number]): Box | undefined => {
+    if (s === undefined || says.trim() === "") return undefined;
+    const word = chosen(says, s, box);
+    if (word !== undefined) return word;
+    const rows = rowsOf(s);
+    if (rows.length === 0) return undefined;
+    const letters = says.replace(/\s/gu, "").length;
+    const [top, low] = [Math.min(...rows.map((r) => r.y)) - line, Math.max(...rows.map((r) => r.y)) + line];
+    const inside = (b: Box): boolean => b.x + b.w / 2 > s.within.x && b.x + b.w / 2 < s.within.x + s.within.w && b.y + b.h / 2 > s.within.y && b.y + b.h / 2 < s.within.y + s.within.h;
+    if (box !== undefined && inside(box) && Math.max(top - box.y - box.h / 2, box.y + box.h / 2 - low) > ELSEWHERE * PITCH * line && over(box, box.y, box.y + box.h) > 0.5) return undefined;
+    const inkOn = (b: Pick<Box, "x" | "w">, y0: number, y1: number): number => inkIn(b.x * w, (b.x + b.w) * w, y0 * h, y1 * h);
+    // An answer over several lines is right anywhere within its question; one line of writing read as two is not one.
+    if (box !== undefined && box.h > 1.8 * line && low - top > 2.4 * line && over(box, box.y, box.y + box.h) > 0.3 && Math.max(...rows.map((r) => inkOn(box, r.y - 0.65 * line, r.y + 0.65 * line))) < 0.6 * inkOn(box, box.y, box.y + box.h)) return { ...box, y: Math.max(top, Math.min(box.y, low - box.h)) };
+    const mid = box === undefined ? undefined : box.y + box.h / 2;
+    const on = box === undefined ? [] : rows.map((r) => {
+      const b = { x: box.x, w: Math.min(box.w, Math.max(1.5, letters) * 1.3 * line) };
+      const own = over(b, r.y - 0.55 * line, r.y + 0.55 * line);
+      return { r, own, worth: own * (0.6 + 0.4 * atIt(b.x * w, (b.x + b.w) * w, (r.y - 0.55 * line) * h, (r.y + 0.55 * line) * h)) - (0.02 * Math.abs(r.y - mid!)) / line };
+    }).filter((x) => x.own >= 0.2).sort((a, b) => b.worth - a.worth);
+    // On the line there is to write on; on the printed one only where nothing is written there.
+    const there = on.find((x) => x.r.gap) ?? on[0];
+    if (box !== undefined && there !== undefined) return settled(box, there.r.y);
+    // Not where it was said to be: the writing on one of these lines, the longest there is that can be so many letters.
+    let best: { x: number; w: number; y: number; ink: number } | undefined;
+    for (const r of rows) {
+      const [a, b] = [Math.round(Math.max(s.within.x, r.x - 0.02) * w), Math.round(Math.min(s.within.x + s.within.w, r.x + r.w + 0.12) * w)];
+      const pen = (x: number): boolean => covered(x, x + 1, (r.y - 0.55 * line) * h, (r.y + 0.55 * line) * h) > 0;
+      for (let x = a; x < b; x++) {
+        if (!pen(x)) continue;
+        const from = x;
+        let to = x;
+        for (let gap = 0; gap <= 1.2 * line * h && x < b; x++) [to, gap] = pen(x) ? [x, 0] : [to, gap + 1];
+        const ink = inkIn(from, to + 1, (r.y - 0.55 * line) * h, (r.y + 0.55 * line) * h) * (r.gap ? 1.5 : 1);
+        if (to - from >= Math.max(0.4, 0.3 * letters) * line * h && (best === undefined || ink > best.ink)) best = { x: from / w, w: (to + 1 - from) / w, y: r.y, ink };
+      }
+    }
+    return best === undefined ? undefined : settled({ x: best.x, y: 0, w: best.w, h: line }, best.y);
+  };
+
+  const own = reads.map(written);
+  const answered = reads.filter((r) => r.stand !== undefined && r.says.trim() !== "").length;
+  if (answered === 0 || own.filter((b) => b !== undefined).length < OWN * answered) return none;
+  return reads.map((r, i) => {
+    if (r.says.trim() !== "" || r.stand === undefined) return own[i];
+    const at = r.box === undefined ? 0 : r.box.x + r.box.w / 2;
+    const gap = [...r.stand.gaps].sort((a, b) => Math.abs(a.x + a.w / 2 - at) - Math.abs(b.x + b.w / 2 - at))[0];
+    return gap === undefined ? undefined : { x: gap.x, y: gap.y - line, w: gap.w, h: line };
+  });
+}
+
+/** The part of the picture an exercise has in the book: its questions where most of them are known, else the exercise with its instruction, unless that is most of a page. */
+export function partOf({ carry }: Pick<Writing, "carry">, e: { box: readonly [number, number, number, number]; items: ReadonlyMap<string, Question> } | undefined, questions: number): Box | undefined {
+  if (carry === undefined || e === undefined) return undefined;
+  const known = [...e.items.values()].filter((q) => q.lines.length + q.gaps.length > 0);
+  const tops = known.flatMap((q) => [...q.lines.map((l) => l[1]), ...q.gaps.map((g) => g[1] - 0.012)]);
+  const whole = known.length >= OWN * questions && known.length > 0 ? ([e.box[0], Math.min(...tops), e.box[2], Math.max(...known.map((q) => q.end))] as const) : e.box[3] - e.box[1] < 0.4 ? e.box : undefined;
+  if (whole === undefined) return undefined;
+  const [[x0, y0], [x1, y1]] = [carry(whole[0], whole[1]), carry(whole[2], whole[3])];
+  const [x, y] = [Math.max(0, x0 - 0.01), Math.max(0, y0 - 0.01)];
+  return { x, y, w: Math.min(1, x1 + 0.01) - x, h: Math.min(1, y1 + 0.01) - y };
 }

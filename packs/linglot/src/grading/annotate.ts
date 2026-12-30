@@ -143,8 +143,9 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
   /** Handwriting straight on the page: nothing is painted under it, the page stays as it was. */
   const write = (text: string, x: number, y: number, px: number, turn = 0): string => `<text x="${r1(x)}" y="${r1(y)}" font-size="${r1(px)}"${turn === 0 ? "" : ` transform="rotate(${r1(turn)} ${r1(x)} ${r1(y)})"`}>${esc(text)}</text>`;
 
+  const answers: readonly Rect[] = o.items.flatMap((it) => (it.box === undefined ? [] : [rects(it.box)]));
   /** What is written so far; answers count as taken, marked or not. */
-  const taken: Rect[] = o.items.flatMap((it) => (it.box === undefined ? [] : [rects(it.box)]));
+  const taken: Rect[] = [...answers];
 
   // The table beside the sheet is empty too, but a teacher writes on the paper. Corners with the answers outside them are a slip of the reader.
   const seen = (o.sheet ?? []).map((p) => ({ x: p.x * W, y: p.y * H }));
@@ -192,7 +193,11 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
   const place = (own: Rect, w0: number, h0: number, smallest: number, reach: number): Spot | undefined => {
     let best: Spot | undefined;
     let least = Infinity;
-    const near = taken.filter((t) => t.y < own.y + own.h + reach && t.y + t.h > own.y - reach);
+    // As far as the text itself reaches from there: two corrections of two lines each came to lie on each other.
+    const near = taken.filter((t) => t.y < own.y + own.h + reach + h0 && t.y + t.h > own.y - reach - h0);
+    /** On the line of another question it reads as that one's correction. */
+    const others = answers.filter((t) => t.y + t.h / 2 < own.y || t.y + t.h / 2 > own.y + own.h);
+    const strange = (y: number, h: number): boolean => others.some((t) => Math.abs(t.y + t.h / 2 - y - h / 2) < 0.5 * Math.min(t.h, size));
     for (const scale of [1, 0.88, 0.76, 0.66, 0.57].filter((k) => k >= smallest)) {
       const [w, h] = [w0 * scale, h0 * scale];
       // Fine steps close by, where a few pixels decide between two lines of print; coarse ones further off.
@@ -204,7 +209,7 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
           const dy = Math.max(0, own.y - (y + h), y - (own.y + own.h));
           // On the same line it surely belongs to the answer; above it is where a teacher looks next.
           const level = Math.abs(y + h / 2 - (own.y + own.h / 2)) / size;
-          const cost = (dx + dy * 1.7) / size + (dx === 0 && dy === 0 ? 0.3 : 0) + level * 0.9 + (1 - scale) * 5 + (x + w < own.x ? 0.5 : 0) + (y > own.y + own.h ? 0.25 : 0);
+          const cost = (dx + dy * 1.7) / size + (dx === 0 && dy === 0 ? 0.3 : 0) + level * 0.9 + (1 - scale) * 5 + (x + w < own.x ? 0.5 : 0) + (y > own.y + own.h ? 0.25 : 0) + (strange(y, h) ? 1.5 : 0);
           if (cost >= least) continue;
           const pad = size * 0.06;
           if (ink(x, y + h * 0.06, x + w, y + h * 0.94) > 0.006) continue;
@@ -245,9 +250,19 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
     return best ?? { x: clamp(end - s * 0.4, 0, W - s), y: Math.max(0, own.y + own.h * 0.3 - s / 2), w: s, h: s };
   };
 
-  // In one line or in two, whichever finds a better place right beside the answer. In a crowded text there is none, and beside an empty
-  // line it could be the answer to another: then it goes to the nearest empty part of the page with the number of its question, as in a
-  // margin ("3. a few"). False when the page is full.
+  /** Behind the last word of the printed line the answer stands in, where the page is empty for as long as it takes; never past a gap in the line, where the next column begins. */
+  const atLineEnd = (own: Rect, w: number, h: number): Spot | undefined => {
+    const [mid, step] = [own.y + own.h / 2, Math.max(1, size * 0.06)];
+    let end = own.x + own.w;
+    for (let x = end; x < W && x - end < size * 0.9; x += step) if (ink(x, mid - size * 0.3, x + step, mid + size * 0.3) > 0.04) end = x + step;
+    const r = { x: end + size * 0.35, y: mid - h / 2, w, h };
+    const free = r.x + w < W - margin * 0.3 && ink(r.x, r.y + h * 0.1, r.x + w, r.y + h * 0.9) <= 0.006 && !taken.some((t) => shared(r, t) > 0);
+    return free ? { ...r, scale: 1, far: 0 } : undefined;
+  };
+
+  // In one line or in two, whichever finds a better place right beside the answer, as long as it is easily read there. In a crowded text there
+  // is none, and beside an empty line it could be the answer to another: then it goes to the end of its own line, or to the nearest empty part of
+  // the page, with the number of its question, as in a margin ("3. a few"). False when the page is full.
   const put = (text: string, own: Rect, px: number, item: string, blank: boolean, j: () => number): boolean => {
     const tries = (line: string, smallest: number, reach: number) =>
       [[line], wrapText(line, px, Math.max(W * 0.12, measure(line, px) * 0.62), measure)].filter((l, n) => n === 0 || l.length === 2).flatMap((lines) => {
@@ -255,7 +270,10 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
         return r === undefined ? [] : [{ lines, r, cost: r.far / size + (1 - r.scale) * 5 + lines.length * 0.4 }];
       }).sort((a, b) => a.cost - b.cost)[0];
     const numbered = `${item}. ${text}`;
-    const found = (blank ? undefined : tries(text, 0.57, size * 0.4)) ?? tries(numbered, 0.66, size * 6) ?? tries(numbered, 0.57, W * 0.35);
+    // On a phone nothing smaller than the print of the page is read.
+    const least = (scale: number): number => Math.min(0.88, Math.max(scale, (W * 0.0135) / px));
+    const behind = blank ? undefined : atLineEnd(own, measure(numbered, px) * 1.02, px * 0.98);
+    const found = (blank ? undefined : tries(text, 0.76, size * 0.6)) ?? (behind === undefined ? undefined : { lines: [numbered], r: behind }) ?? (blank ? undefined : tries(text, least(0.57), size * 0.4)) ?? tries(numbered, least(0.66), size * 6) ?? tries(numbered, least(0.57), W * 0.35);
     if (found === undefined) return false;
     const { lines, r } = found;
     const small = px * r.scale;

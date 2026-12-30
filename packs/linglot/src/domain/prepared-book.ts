@@ -5,11 +5,13 @@ import { KEPT_MEDIA, type Clock, type Db } from "@linglot/core";
 import { z } from "zod";
 import { AnswerKeyStore, BY_BOOK } from "./keys.js";
 import { isWorkbook, Library } from "./library.js";
+import { parsePlaces, placesFile } from "../media/places.js";
 import { normalizeLabel, type KeyItem } from "./scoring.js";
 
 /**
  * A book prepared by hand: a folder with `book.json` (the schema below) and one picture per page of the file, in order (`0001.jpg`,
- * `0002.jpg`…, about 2000 px on the long side; a book already kept needs only those that change). The page numbers, the instructions
+ * `0002.jpg`…, about 2000 px on the long side; a book already kept needs only those that change), and beside a picture, where it was worked
+ * out, the file that says where each question stands on it (`0001.places.json`, `media/places.ts`). The page numbers, the instructions
  * and the answers of the exercises are filled in and checked by a person: Vinh reads none of it. `bot.mjs load-book <folder>` puts it
  * in the library, in one go and without the AI.
  */
@@ -63,8 +65,16 @@ export async function loadPreparedBook(folder: string, o: { db: Db; clock: Pick<
   const pictures = book.sheets.map((_, i) => ({ to: library.sheetPath(id, i), from: join(folder, basename(library.sheetPath(id, i))) }));
   const missing = pictures.filter((p) => !existsSync(p.from) && !existsSync(p.to)).map((p) => basename(p.from));
   if (missing.length > 0) throw new Error(`no picture for ${missing.length} page(s): ${missing.slice(0, 20).join(", ")}`);
+  const places = pictures.map((p) => ({ from: placesFile(p.from), to: placesFile(p.to) })).filter((p) => existsSync(p.from));
+  for (const p of places) {
+    try {
+      parsePlaces(await readFile(p.from, "utf8"));
+    } catch (err) {
+      throw new Error(`${basename(p.from)}: ${err instanceof z.ZodError ? z.prettifyError(err) : String(err)}`, { cause: err });
+    }
+  }
   await mkdir(library.folderOf(id), { recursive: true });
-  for (const p of pictures) if (existsSync(p.from)) await copyFile(p.from, p.to);
+  for (const p of [...pictures.filter((x) => existsSync(x.from)), ...places]) await copyFile(p.from, p.to);
 
   const sheets = book.sheets.map((s) => ({
     ...s,

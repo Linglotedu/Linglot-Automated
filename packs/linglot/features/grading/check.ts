@@ -11,11 +11,15 @@ const checkSchema = z.object({
   items: z.array(z.object({ exercise: z.string().max(40).optional(), item: z.string().max(20), student: z.string().max(300), right: z.string().max(300), verdict: z.enum(["right", "wrong", "unsure"]) })).max(200),
 });
 type Checked = z.infer<typeof checkSchema>["items"][number];
-/** The part of the page an exercise's answers are in, with the print around them. */
-export function around(items: readonly { box?: Box }[]): Box | undefined {
+/** The usual height of an answer at most: a higher place is a slip of the reader, or an answer that is a whole picture. */
+const HIGH = 0.05;
+/** The part of the page an exercise's answers are in, with the print around them. `others`: the answers of the page's other exercises, which end it. */
+export function around(items: readonly { box?: Box }[], others: readonly { box?: Box }[] = []): Box | undefined {
   const b = items.flatMap((i) => (i.box === undefined ? [] : [i.box]));
   if (b.length === 0) return undefined;
-  const [x0, y0, x1, y1] = [Math.min(...b.map((r) => r.x)), Math.min(...b.map((r) => r.y)), Math.max(...b.map((r) => r.x + r.w)), Math.max(...b.map((r) => r.y + Math.min(r.h, 0.05)))];
+  const next = (r: Box): number => Math.min(...others.flatMap(({ box: o }) => (o !== undefined && o.y > r.y + HIGH && o.x < r.x + r.w && o.x + o.w > r.x ? [o.y - HIGH] : [])), 1);
+  const low = (r: Box): number => r.y + (r.h <= HIGH ? r.h : Math.max(HIGH, Math.min(r.h, next(r) - r.y)));
+  const [x0, y0, x1, y1] = [Math.min(...b.map((r) => r.x)), Math.min(...b.map((r) => r.y)), Math.max(...b.map((r) => r.x + r.w)), Math.max(...b.map(low))];
   // The sentence stands left and right of the answer, the instructions above; below goes on what was placed a line too high.
   const [x, y] = [Math.max(0, x0 - 0.22), Math.max(0, y0 - 0.07)];
   return { x, y, w: Math.min(1, x1 + 0.22) - x, h: Math.min(1, y1 + 0.07) - y };
@@ -38,7 +42,7 @@ export async function checkWrong(ctx: Ctx, page: Page, items: readonly Graded[],
     .map((i) => `- ${single === undefined ? `bài / exercise ${i.exercise} ` : ""}câu / item ${i.item}: đọc được / read “${i.answer}”; tưởng đúng là / thought right “${i.key ?? "?"}”`)
     .join("\n");
   try {
-    const part = single === undefined ? undefined : around(items.filter((i) => i.exercise === single));
+    const part = single === undefined ? undefined : around(items.filter((i) => i.exercise === single), items.filter((i) => i.exercise !== single));
     const lead = part === undefined ? page.path : await zoom(page, part, "check1");
     const extras = piece.filter((p) => p.path !== lead).map((p) => p.path);
     const header = single === undefined

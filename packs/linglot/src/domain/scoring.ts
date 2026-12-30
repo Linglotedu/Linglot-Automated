@@ -162,11 +162,16 @@ export function editDistance(a: string, b: string): number {
   return at(a.length, b.length);
 }
 
-/** Two readings of one piece of writing that differ by a letter: one taken for another ("sang", "sung"), or one left out ("writen"). */
-export function oneLetterApart(a: string, b: string): "another" | "missing" | undefined {
-  const [x, y] = [normalizeAnswer(a), normalizeAnswer(b)];
+/**
+ * What was read of a piece of writing and the word it may be, a letter apart: one taken for another ("sang", "sung"), one left out or written
+ * twice as children do ("writen", "untill"), or one too many that is no such slip ("gardoen", where a stroke from the line above runs through).
+ */
+export function oneLetterApart(read: string, word: string): "another" | "missing" | "extra" | undefined {
+  const [x, y] = [normalizeAnswer(read), normalizeAnswer(word)];
   if (editDistance(x, y) !== 1) return undefined;
-  return x.length === y.length ? "another" : "missing";
+  if (x.length === y.length) return "another";
+  const doubled = (): boolean => [...x].some((c, i) => c === x[i - 1] && x.slice(0, i) + x.slice(i + 1) === y);
+  return x.length < y.length || doubled() ? "missing" : "extra";
 }
 
 /** The answer of a box that is to be ticked, and of one that is not (`exercise-solve.v1.md`, `page-read.v1.md`). */
@@ -196,7 +201,7 @@ const sameLetters = (answer: string, key: string): boolean => {
   return want.length > 1 && (anyOrder ? [...said].sort() : said).join() === want.join();
 };
 
-const wordsOf = (s: string): string[] => normalizeAnswer(s).split(/[^\p{L}\p{N}']+/u).filter((w) => w !== "");
+export const wordsOf = (s: string): string[] => normalizeAnswer(s).split(/[^\p{L}\p{N}']+/u).filter((w) => w !== "");
 /** The words of `part` stand in `whole`, side by side. */
 const holds = (whole: readonly string[], part: readonly string[]): boolean => part.length > 0 && whole.some((_, i) => part.every((w, j) => whole[i + j] === w));
 

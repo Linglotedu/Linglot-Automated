@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
 import { printedKeyOf } from "../grading/printed-key.js";
+import { placesOf, questionOf } from "../media/places.js";
 import { AnswerKeyStore } from "./keys.js";
 import { Library } from "./library.js";
 import { loadPreparedBook } from "./prepared-book.js";
@@ -49,6 +50,22 @@ describe("loadPreparedBook", () => {
     expect(await load()).toMatchObject({ replaced: true, keys: 2 });
     expect(library.ready("Prepare 5")).toHaveLength(1);
     expect([24, 25].map((p) => keys.forPage("Prepare 5", p)?.items)).toEqual([[item(1, "gone")], [item(1, "late")]]);
+  });
+
+  it("takes along where the questions of a page stand, and says which of these files has a mistake", async () => {
+    write([sheet([24], { key: [item(1, "went")] }), sheet([25])], [1, 2]);
+    const places = { "Bài 1": { box: [0.1, 0.2, 0.9, 0.4], items: { "1": { lines: [[0.1, 0.25, 0.6, 0.26]], gaps: [[0.3, 0.26, 0.4]], end: 0.27, words: [["The", 0.12, 0.15, 0]] } } } };
+    writeFileSync(join(dir, "0001.places.json"), JSON.stringify(places));
+    await load();
+    const [q] = library.questionPages("prepare 5", [24]);
+    const kept = await placesOf(q?.path ?? "");
+    expect([questionOf(kept, "1", "1")?.end, questionOf(kept, "1", "1b")?.gaps, questionOf(kept, "2", "1")]).toEqual([0.27, [[0.3, 0.26, 0.4]], undefined]);
+    expect(await placesOf(library.questionPages("prepare 5", [25])[0]?.path ?? "")).toBeUndefined();
+    // A line lower than the page: nothing is loaded.
+    writeFileSync(join(dir, "0001.places.json"), JSON.stringify({ "1": { ...places["Bài 1"], box: [0.1, 0.2, 0.9, 14] } }));
+    writeFileSync(join(dir, "0002.jpg"), "ảnh mới");
+    await expect(load()).rejects.toThrow(/0001\.places\.json/u);
+    expect(readFileSync(library.questionPages("prepare 5", [25])[0]?.path ?? "", "utf8")).toBe("ảnh 2");
   });
 
   it("leaves a teacher's correction alone, and forgets an answer the book no longer gives", async () => {

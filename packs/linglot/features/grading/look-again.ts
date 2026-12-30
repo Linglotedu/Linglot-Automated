@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { aiIsAway } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
-import { matchesKey, normalizeAnswer, normalizeLabel, oneLetterApart, type AnswerKey, type Box, type ExtractedAnswer } from "../../src/domain/scoring.js";
+import { matchesKey, normalizeAnswer, normalizeLabel, oneLetterApart, wordsOf, type AnswerKey, type Box, type ExtractedAnswer } from "../../src/domain/scoring.js";
 import { asSquare, offSquare, PAGE_CALL, zoom, type Page } from "../../src/media/pages.js";
 import { around } from "./check.js";
 import { boxOf, FEATURE_ID, labelKey, type Ctx } from "./engine.js";
@@ -84,9 +84,9 @@ function changedPlaces(a: Twice, b: Twice): boolean {
   return same(a.answer, q.answer) && same(b.answer, p.answer) && !same(a.answer, b.answer) && apart(a.box, q.box) < apart(a.box, p.box) && apart(b.box, p.box) < apart(b.box, q.box);
 }
 
-/** One of the two readings has whole words the other has not ("have you ever bought", "have you bought"). */
+/** One of the two readings has whole words the other has not ("have you ever bought", "have you bought"), with commas between them or without. */
 function wordsMore(a: string, b: string): boolean {
-  const [x, y] = [a, b].map((s) => normalizeAnswer(s).split(" ")).sort((p, q) => p.length - q.length) as [string[], string[]];
+  const [x, y] = [a, b].map(wordsOf).sort((p, q) => p.length - q.length) as [string[], string[]];
   let at = 0;
   for (const w of y) if (w === x[at]) at++;
   return x.length < y.length && at === x.length;
@@ -107,16 +107,25 @@ function putRight(answer: string, struck: string, before: ExtractedAnswer, elsew
  * What the closer look at one item says. Another reading (the right answer read at `first`, or its own second one) is a doubt unless this
  * one is plain; it stays a doubt when whole words tell it from the right answer, since a word crossed out and one put right look alike. No
  * doubt where one letter does: "sang" for "sung" is a letter hard to read, and the right one counts (asked, the child would name it);
- * "writen" is a letter left out, which nobody reads into a word that has it.
+ * "writen" is a letter left out, which nobody reads into a word that has it. For "gardoen" the right one counts however plain that one is, and
+ * the teachers hear of it: a letter too many is mostly a stroke from the line above.
  */
 function readingOf(i: { answer: string; confidence: number; other?: string | null | undefined }, first: string, right: (s: string) => boolean, unsureBelow: number): SeenAgain {
   const [answer, other] = [i.answer.normalize("NFC"), right(first) ? first : i.other?.normalize("NFC")];
   const plain = i.confidence >= PLAIN && !(right(first) && wordsMore(answer, first));
-  if (!other || right(answer) || plain) return { answer, confidence: i.confidence };
+  if (!other || right(answer)) return { answer, confidence: i.confidence };
   const apart = right(other) ? oneLetterApart(answer, other) : undefined;
+  if (apart === "extra") return { answer: other, other: answer, confidence: unsureBelow - 0.05 };
+  if (plain) return { answer, confidence: i.confidence };
   if (apart === "another") return { answer: other, confidence: PLAIN };
   if (apart === "missing" && i.confidence >= unsureBelow) return { answer, confidence: i.confidence };
   return { answer, other, confidence: Math.min(i.confidence, unsureBelow - 0.05) };
+}
+
+/** The part of the page that holds both. */
+function joined(a: Box, b: Box): Box {
+  const [x, y] = [Math.min(a.x, b.x), Math.min(a.y, b.y)];
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 }
 
 /** The exercises the student did something in. */
@@ -131,11 +140,13 @@ function done(key: Pick<AnswerKey, "items">, read: readonly ExtractedAnswer[]): 
  * they are read as they are. Each exercise is a call of its own: asked for all at once, the model took one picture for another, or thought until
  * it had no room left for the answer, and the page was paid for twice. One that fails keeps its first reading. Returns what counts instead of the
  * first reading, by `labelKey`; undefined where not one of its answers is found again: they stand somewhere else, and other exercises were cut out.
+ * `whole`: the part of the page an exercise has in the book. Cut off there, five of twelve ringed words were missed.
  */
-export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, read: readonly ExtractedAnswer[], unsureBelow: number): Promise<Map<string, SeenAgain> | undefined> {
+export async function lookAgain(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, read: readonly ExtractedAnswer[], unsureBelow: number, whole?: (exercise: string, questions: number) => Box | undefined): Promise<Map<string, SeenAgain> | undefined> {
   const parts = done(key, read).flatMap((exercise) => {
-    const part = around(read.filter((a) => normalizeLabel(a.exercise) === normalizeLabel(exercise)));
-    return part === undefined ? [] : [{ exercise, part }];
+    const own = (a: ExtractedAnswer): boolean => normalizeLabel(a.exercise) === normalizeLabel(exercise);
+    const both = [around(read.filter(own), read.filter((a) => !own(a))), whole?.(exercise, key.items.filter((k) => k.exercise === exercise).length)].flatMap((b) => (b === undefined ? [] : [b]));
+    return both[0] === undefined ? [] : [{ exercise, part: both.reduce(joined) }];
   });
   const seen = new Map<string, SeenAgain>();
   if (parts.length === 0) return seen;
