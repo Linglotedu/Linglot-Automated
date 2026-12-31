@@ -1,0 +1,158 @@
+import { isoWeekVn, type Clock, type Db } from "@linglot/core";
+import { z } from "zod";
+import { resolveName } from "../matching.js";
+import type { StudentStore } from "../students.js";
+import type { ScoreStore } from "./scores.js";
+import type { WeekStore } from "./weeks.js";
+
+const MIN = 60_000;
+const DAY = 86_400_000;
+/** Homework due from three weeks ago to a month ahead: what is handed in late still comes in, what was given early is known. */
+const BACK_MS = 21 * DAY;
+const AHEAD_MS = 31 * DAY;
+/** The site is not asked twice within a minute. */
+const AGAIN_MS = MIN;
+/** An answer older than this says nothing any more about who has not handed in. */
+const GOOD_MS = 30 * MIN;
+const TIMEOUT_MS = 15_000;
+const SITE = "homework";
+
+const zAnswer = z.array(
+  z.object({
+    homework: z.string().min(1).max(100),
+    room: z.string().min(1).max(40),
+    title: z.string().min(1).max(200),
+    due: z.string().refine((s) => !Number.isNaN(Date.parse(s)), "not a time"),
+    students: z.array(z.object({ outside: z.string().nullable(), name: z.string(), first: z.number().min(0).max(10).nullable() })),
+  }),
+);
+type Answer = z.infer<typeof zAnswer>;
+
+/**
+ * The site where a class does its Workbook on the screen. It marks the work and decides what counts; here is only
+ * what it said last, put where reminders, tables and answers look anyway: the homework given there is the week's Workbook of the class
+ * (`WeekStore.replaceSite`), and the first try is the child's score, like a list from K12. Nothing is worked out here.
+ */
+export class HomeworkSite {
+  private asking: Promise<void> | undefined;
+  private triedAt = 0;
+  /** Students there who are nobody in the class's list, by class: said in the log when the number changes. */
+  private readonly strangers = new Map<string, number>();
+  private readonly o: {
+    db: Db; clock: Pick<Clock, "now">; weeks: WeekStore; scores: ScoreStore; students: Pick<StudentStore, "list">;
+    fetch: typeof fetch; key: () => Promise<string | undefined>; url: () => string; warn: (what: Record<string, unknown>, message: string) => void;
+  };
+
+  constructor(o: HomeworkSite["o"]) {
+    this.o = o;
+  }
+
+  /** Its address as people write it. */
+  host(): string {
+    return this.o.url().replace(/^https:\/\//u, "").replace(/\/+$/u, "");
+  }
+
+  /** When the site last answered; undefined while it never has. */
+  answeredAt(): Date | undefined {
+    const r = this.o.db.prepare("SELECT at FROM p_linglot_site_answers WHERE site = ?").get(SITE) as { at: string } | undefined;
+    return r ? new Date(r.at) : undefined;
+  }
+
+  /** What he knows of the site is new enough to say that somebody has not handed in. */
+  fresh(): boolean {
+    const at = this.answeredAt();
+    return at !== undefined && this.o.clock.now().getTime() - at.getTime() < GOOD_MS;
+  }
+
+  /** Asks the site, at most once a minute. Never throws: without an answer everything stays as it was last said. */
+  async refresh(): Promise<void> {
+    const now = this.o.clock.now().getTime();
+    if (this.asking === undefined && now - this.triedAt < AGAIN_MS) return;
+    this.triedAt = now;
+    this.asking ??= this.ask().finally(() => {
+      this.asking = undefined;
+    });
+    await this.asking;
+  }
+
+  private async ask(): Promise<void> {
+    const key = await this.o.key().catch(() => undefined);
+    if (key === undefined || key === "") return; // no site is connected
+    const now = this.o.clock.now();
+    const [from, to] = [new Date(now.getTime() - BACK_MS), new Date(now.getTime() + AHEAD_MS)];
+    try {
+      const url = new URL("/api/internal/week", this.o.url());
+      url.searchParams.set("from", from.toISOString());
+      url.searchParams.set("to", to.toISOString());
+      const res = await this.o.fetch(url, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      this.take(zAnswer.parse(await res.json()), from, to, now);
+    } catch (err) {
+      this.o.warn({ err: err instanceof Error ? err.message.slice(0, 300) : String(err) }, "the homework site did not answer");
+    }
+  }
+
+  private take(answer: Answer, from: Date, to: Date, now: Date): void {
+    const { db, weeks, scores } = this.o;
+    const lists = new Map([...new Set(answer.map((h) => h.room))].map((c) => [c, this.o.students.list(c)]));
+    // A class he does not have is none of his business.
+    const given = answer.filter((h) => (lists.get(h.room)?.length ?? 0) > 0).map((h) => ({ ...h, dueAt: new Date(h.due), week: isoWeekVn(new Date(h.due)), who: this.who(h, lists.get(h.room) ?? []) }));
+    const touched = new Map<string, { classId: string; week: string }>();
+    const touch = (classId: string, week: string): void => void touched.set(`${classId} ${week}`, { classId, week });
+    db.transaction(() => {
+      const known = db.prepare("SELECT id, class_id, iso_week FROM p_linglot_site_homework WHERE due_at >= ? AND due_at < ?").all(from.toISOString(), to.toISOString()) as { id: string; class_id: string; iso_week: string }[];
+      for (const k of known) {
+        touch(k.class_id, k.iso_week);
+        if (given.some((h) => h.homework === k.id)) continue;
+        db.prepare("DELETE FROM p_linglot_site_homework WHERE id = ?").run(k.id);
+        db.prepare("DELETE FROM p_linglot_site_students WHERE homework_id = ?").run(k.id);
+      }
+      for (const h of given) {
+        touch(h.room, h.week);
+        db.prepare("INSERT INTO p_linglot_site_homework (id, class_id, iso_week, title, due_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET class_id = excluded.class_id, iso_week = excluded.iso_week, title = excluded.title, due_at = excluded.due_at")
+          .run(h.homework, h.room, h.week, h.title, h.dueAt.toISOString());
+        db.prepare("DELETE FROM p_linglot_site_students WHERE homework_id = ?").run(h.homework);
+        for (const id of h.who.keys()) db.prepare("INSERT INTO p_linglot_site_students (homework_id, student_id) VALUES (?, ?)").run(h.homework, id);
+      }
+      db.prepare("INSERT INTO p_linglot_site_answers (site, at) VALUES (?, ?) ON CONFLICT (site) DO UPDATE SET at = excluded.at").run(SITE, now.toISOString());
+    })();
+    // A Workbook the plan has for a later week already goes too: its plan is not read again as long as nobody changes it.
+    const planned = db.prepare(`SELECT DISTINCT a.class_id, a.iso_week FROM p_linglot_assignments a WHERE a.kind = 'workbook' AND a.subject_key NOT LIKE 'site:%' AND a.subject_key <> '#said'
+      AND a.iso_week >= (SELECT MIN(iso_week) FROM p_linglot_site_homework WHERE class_id = a.class_id)`).all() as { class_id: string; iso_week: string }[];
+    for (const p of planned) touch(p.class_id, p.iso_week);
+    for (const { classId, week } of touched.values()) {
+      const rows = db.prepare("SELECT id, title, due_at FROM p_linglot_site_homework WHERE class_id = ? AND iso_week = ? ORDER BY due_at, id").all(classId, week) as { id: string; title: string; due_at: string }[];
+      weeks.replaceSite(classId, week, rows.map((r) => ({ site: r.id, title: r.title, dueAt: new Date(r.due_at) })));
+    }
+    for (const h of given) {
+      const a = weeks.assignments(h.room, h.week).find((x) => x.site === h.homework);
+      if (a === undefined) continue;
+      const marks = scores.forWeek(h.room, h.week).filter((s) => s.kind === "workbook" && (s.assignmentId === a.id || s.assignmentId === undefined));
+      for (const [studentId, first] of h.who) {
+        const mine = marks.filter((s) => s.studentId === studentId);
+        if (mine.some((s) => s.source === "gv" || s.source === "ta")) continue; // what a colleague said of it stays
+        const had = mine.find((s) => s.assignmentId === a.id)?.source;
+        if (first !== null) scores.record({ classId: h.room, isoWeek: h.week, studentId, kind: "workbook", assignmentId: a.id, value: first, source: "import" });
+        else if (had === "import") scores.dropImported(h.room, h.week, ["workbook"], { studentId, assignmentId: a.id }); // the teacher has it done once more
+      }
+    }
+  }
+
+  /** The students of a homework by their id here, with the score of the first try. One who was added there by hand has only a name. */
+  private who(h: Answer[number], list: ReturnType<StudentStore["list"]>): Map<string, number | null> {
+    const out = new Map<string, number | null>();
+    for (const s of h.students) if (s.outside !== null && list.some((x) => x.id === s.outside)) out.set(s.outside, s.first);
+    const rest = h.students.filter((s) => s.outside === null || !out.has(s.outside));
+    let strangers = 0;
+    for (const s of rest) {
+      const r = resolveName(s.name, list.filter((x) => !out.has(x.id)));
+      if (r.ok) out.set(r.student.id, s.first);
+      else strangers++;
+    }
+    if (this.strangers.get(h.room) !== strangers) {
+      this.strangers.set(h.room, strangers);
+      if (strangers > 0) this.o.warn({ classId: h.room, students: strangers }, "students of the homework site are not in the class's list");
+    }
+    return out;
+  }
+}

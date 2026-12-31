@@ -23,8 +23,9 @@ export const ddmmOf = (date: string): string => `${date.slice(8, 10)}/${date.sli
 export const spanOf = (week: string): { from: string; to: string } => ({ from: ddmmOf(mondayOfIsoWeek(week)), to: ddmmOf(addDays(mondayOfIsoWeek(week), 6)) });
 const depsOf = (ctx: Ctx, classId: string): StatsTabDeps => ({ sheets: ctx.pack.sheets, roster: ctx.pack.students.list(classId), now: ctx.clock.now() });
 
-/** Reads what people wrote about a week in the class's file; from then on their marks, and what they say is handed in, count as theirs. Undefined when it cannot be read now, and the log says so. */
+/** Asks the homework site once more, and reads what people wrote about a week in the class's file; from then on their marks, and what they say is handed in, count as theirs. Undefined when it cannot be read now, and the log says so. */
 export async function readStats(ctx: Ctx, classId: string, week: string): Promise<FileWeek | undefined> {
+  await ctx.pack.site.refresh();
   const planned = ctx.pack.weeks.assignments(classId, week).map((a) => a.kind).filter(isStatKind);
   let file: FileWeek | undefined;
   try {
@@ -42,7 +43,11 @@ export async function readStats(ctx: Ctx, classId: string, week: string): Promis
 /** The week's table of a class, with what people wrote in its file; without it when it cannot be read now. */
 export async function loadTable(ctx: Ctx, classId: string, week: string, o: { final: boolean; kinds: Partial<Record<StatKind, boolean>>; staffOnly?: boolean }): Promise<StatsTable | undefined> {
   const file = await readStats(ctx, classId, week);
-  return buildTable(ctx.pack, classId, week, ctx.clock.now(), { ...o, file });
+  const table = buildTable(ctx.pack, classId, week, ctx.clock.now(), { ...o, file });
+  if (table?.columns.includes("workbook") === true && !ctx.pack.site.fresh() && ctx.pack.weeks.assignments(classId, week).some((a) => a.site !== undefined)) {
+    table.notes.push({ vi: "Trang bài tập đang không trả lời {{me}}, nên cột Workbook có thể thiếu bài mới nộp.", en: "The homework site is not answering me, so the Workbook column may lack what was handed in lately." });
+  }
+  return table;
 }
 
 /** Who a mark read from the file is recorded as. */

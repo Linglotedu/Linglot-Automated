@@ -94,6 +94,11 @@ function nameOf(i: MissingItem, list: MissingItem[]): Bi {
   return ofLastWeek(i) ? { vi: `${vi} tuần trước`, en: `${en} of last week` } : { vi, en };
 }
 const namesOf = (list: MissingItem[]): Bi => listBi(list.map((i) => nameOf(i, list)));
+/** Where the work is handed in: a photo into the child's group, or the Workbook on the homework site. */
+function placeOf(ctx: Ctx, list: readonly MissingItem[]): { here: boolean; site: boolean; both: boolean; host: string } {
+  const [site, here] = [list.some((i) => i.assignment.site !== undefined), list.some((i) => i.assignment.site === undefined)];
+  return { here: here && !site, site: site && !here, both: site && here, host: ctx.pack.site.host() };
+}
 
 /** The same with its due day, for a reminder a teacher asked for. */
 function itemText(i: MissingItem, list: MissingItem[]): Bi {
@@ -122,7 +127,8 @@ export function reachable(ctx: Ctx, studentId: string, shadow: boolean, o: { eve
   return family.threadId;
 }
 
-const chased = (set: NudgesSettings) => (i: MissingItem): boolean => set.kinds[i.assignment.kind];
+/** Work on the homework site is only missing as long as the site answers. */
+const chased = (ctx: Ctx, set: NudgesSettings) => (i: MissingItem): boolean => set.kinds[i.assignment.kind] && (i.assignment.site === undefined || ctx.pack.site.fresh());
 
 /** A photo not looked at yet, or one of today nobody could place, may be the very page asked for: that child is left alone for a day. */
 const hasUnplaced = (ctx: Ctx, classId: string, week: string, studentId: string, now: Date): boolean =>
@@ -154,7 +160,7 @@ export function messagesOf(ctx: Ctx, step: Step, classId: string, now: Date, sha
   const week = isoWeekVn(now);
   const today = vnDay(now);
   const work = ctx.pack.weeks.assignments(classId, week).filter((a) => set.kinds[a.kind]);
-  const missing = new Map(missingFor(ctx.pack, classId, week, now).map((m) => [m.studentId, m.items.filter(chased(set))]));
+  const missing = new Map(missingFor(ctx.pack, classId, week, now).map((m) => [m.studentId, m.items.filter(chased(ctx, set))]));
   const at = ctx.pack.submissions.weekTimes(classId).weekClosesAt;
   const closes: Bi = { vi: at.replace(/:00$/u, "h").replace(":", "h"), en: at };
   const out: Message[] = [];
@@ -173,7 +179,7 @@ export function messagesOf(ctx: Ctx, step: Step, classId: string, now: Date, sha
     }
     if (step === "saturday-class") {
       const due = new Set(work.filter(ofSaturdayClass).map((a) => a.id));
-      const left = missingFor(ctx.pack, classId, week, now, { upcoming: true, studentId: st.id })[0]?.items ?? [];
+      const left = (missingFor(ctx.pack, classId, week, now, { upcoming: true, studentId: st.id })[0]?.items ?? []).filter(chased(ctx, set));
       if (left.some((i) => due.has(i.assignment.id))) say("saturday-class", { closes });
       continue;
     }
@@ -181,13 +187,13 @@ export function messagesOf(ctx: Ctx, step: Step, classId: string, now: Date, sha
     // A class he took on, or a group he came into, in the middle of the week: he does not know what came before, so on Friday and Sunday he only asks.
     const seen = sawWeek(ctx.pack, classId, week, st.id);
     if (!seen && step !== "friday" && step !== "sunday") continue;
-    const items = [...extendedFromLastWeek(ctx, classId, st.id, now).filter(chased(set)), ...(missing.get(st.id) ?? [])];
+    const items = [...extendedFromLastWeek(ctx, classId, st.id, now).filter(chased(ctx, set)), ...(missing.get(st.id) ?? [])];
     const site = items.filter((i) => SITE_KINDS.includes(i.assignment.kind) && vnDay(i.dueAt) === today);
     // All that is missing up to today, once: no questions, nothing else (the management, 23/12).
     const owed = items.filter((i) => vnDay(i.dueAt) <= today);
     if (step === "daily" || step === "excused") {
       if (step === "daily" && ran("friday")) continue;
-      if (owed.length > 0 && (step === "daily" || excused.has(st.id))) say("daily", { missing: namesOf(owed) });
+      if (owed.length > 0 && (step === "daily" || excused.has(st.id))) say("daily", { missing: namesOf(owed), ...placeOf(ctx, owed) });
     } else if (step === "friday" && seen && owed.length > 0 && ran("daily")) {
       // The day's message named it already.
     } else if (step === "again") {
@@ -237,6 +243,7 @@ async function runStep(ctx: Ctx, classId: string, w: Window): Promise<void> {
   }
   try {
     const due = (): Message[] => messagesOf(ctx, w.step, classId, now, modeOf(ctx) === "shadow");
+    await ctx.pack.site.refresh();
     // Nobody is asked for what a teacher wrote in the class's file meanwhile.
     if (due().length > 0) await readStats(ctx, classId, isoWeekVn(now));
     const list = due();
@@ -319,7 +326,7 @@ export function openMissing(ctx: Ctx, classId: string, now: Date, o: { kind?: As
   const set = ctx.settings.get<NudgesSettings>(classId);
   const week = openWeekAt(now, ctx.pack.submissions.weekTimes(classId));
   return missingFor(ctx.pack, classId, week, now, { upcoming: true, ...(o.studentId !== undefined ? { studentId: o.studentId } : {}) }).flatMap((m) => {
-    const items = m.items.filter((i) => chased(set)(i) && (o.kind === undefined || i.assignment.kind === o.kind));
+    const items = m.items.filter((i) => chased(ctx, set)(i) && (o.kind === undefined || i.assignment.kind === o.kind));
     return items.length > 0 && !hasUnplaced(ctx, classId, week, m.studentId, now) ? [{ ...m, items }] : [];
   });
 }
@@ -343,7 +350,7 @@ function enqueueNudge(ctx: Ctx, classId: string, threadId: string, st: { id: str
   const week = openWeekAt(now, times);
   const seen = sawWeek(ctx.pack, classId, week, st.id);
   const out = ctx.send(
-    { threadId, threadKind: "group", ...toChild(ctx, "nudge", { name: givenName(st.name), missing: joinBi(items.map((i) => itemText(i, items))), seen, unseen: !seen }) },
+    { threadId, threadKind: "group", ...toChild(ctx, "nudge", { name: givenName(st.name), missing: joinBi(items.map((i) => itemText(i, items))), seen, unseen: !seen, ...placeOf(ctx, items) }) },
     { idempotencyKey: key, priority: 2, deadline: weekClosesAt(week, times), ...(asked ? { asked } : {}) },
   );
   return { duplicate: out.duplicate, refused: out.refused !== undefined };

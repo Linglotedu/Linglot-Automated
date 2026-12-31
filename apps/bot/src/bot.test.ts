@@ -723,6 +723,14 @@ describe("command line", () => {
     expect(await runCli(["admin", "nope"], env())).toBe(64);
   });
 
+  it("secret set keeps a key from standard input, and nothing of it is shown", async () => {
+    expect(await runCli(["secret", "set", "HOMEWORK_SITE_KEY"], env({ askHidden: () => Promise.resolve("made-by-a-program\n") }))).toBe(0);
+    expect(await createHost(loadMachineConfig(dir), { warn: () => {} }).secrets.get("HOMEWORK_SITE_KEY")).toBe("made-by-a-program");
+    expect([...out, ...err].join("\n")).not.toContain("made-by");
+    expect(await runCli(["secret", "set", "HOMEWORK_SITE_KEY"], env({ askHidden: () => Promise.resolve(" ") }))).toBe(1);
+    expect(await runCli(["secret", "set", "not a name"], env())).toBe(64);
+  });
+
   it("settings reset removes an override Tri set: through the running bot's API, or directly under the lock when none runs", async () => {
     const bot = await makeBot();
     bot.services.settings.setOverride("archive", "familyText", true, "tri", "đã báo phụ huynh");

@@ -1,1 +1,11 @@
-{ "name": "Hiền", "missing": { "vi": "vở ghi, Workbook và TAK12", "en": "the notebook, Workbook and TAK12" } }
+{
+  "name": "Hiền",
+  "missing": {
+    "vi": "vở ghi, Workbook và TAK12",
+    "en": "the notebook, Workbook and TAK12"
+  },
+  "here": true,
+  "site": false,
+  "both": false,
+  "host": "study.linglot.vn"
+}

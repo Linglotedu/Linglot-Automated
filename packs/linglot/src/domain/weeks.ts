@@ -50,10 +50,14 @@ export type Assignment = {
   dueAt: Date;
   sessionId?: string;
   createdAt: Date;
+  /** Given on the homework site: its id there. */
+  site?: string;
 };
 
 /** The `subject_key` of homework only a colleague spoke of: a title is never this. */
 const SAID = "#said";
+/** The `subject_key` of homework given on the homework site; its id there follows. */
+const SITE = "site:";
 
 /** Written work has another name in every class: a summary here, a letter there. It is called as the class's own plan calls it. */
 const NAMED_BY_THE_CLASS: ReadonlySet<AssignmentKind> = new Set(["summary", "notebook", "writing_fix"]);
@@ -79,7 +83,7 @@ type WeekRow = {
   status: string;
 };
 
-type AssignmentRow = { id: string; class_id: string; iso_week: string; kind: string; title: string; due_at: string; session_id: string | null; created_at: string };
+type AssignmentRow = { id: string; class_id: string; iso_week: string; kind: string; title: string; due_at: string; session_id: string | null; subject_key: string; created_at: string };
 
 function toWeek(r: WeekRow): WeekRecord {
   const w: WeekRecord = {
@@ -107,6 +111,7 @@ function toAssignment(r: AssignmentRow): Assignment {
     createdAt: new Date(r.created_at),
   };
   if (r.session_id !== null) a.sessionId = r.session_id;
+  if (r.subject_key.startsWith(SITE)) a.site = r.subject_key.slice(SITE.length);
   return a;
 }
 
@@ -191,7 +196,8 @@ export class WeekStore {
   /**
    * Makes `list` the week's homework (what the class's plan says). An item keeps its id, so work already handed in stays on it:
    * the same kind and title first, then the same kind with a changed title or day. What is no longer in the list is removed, and work
-   * handed in for it is work without a place again, which the teachers are shown.
+   * handed in for it is work without a place again, which the teachers are shown. For a class on the homework site the plan does not speak of its
+   * Workbook (`onSite`).
    * Emits `assignment.created` for a new one only; true when anything changed.
    */
   replaceAssignments(classId: string, isoWeek: string, list: { kind: AssignmentKind; title: string; dueAt: Date; sessionId?: string }[], by: string): boolean {
@@ -200,7 +206,8 @@ export class WeekStore {
       if (!ASSIGNMENT_KINDS.includes(a.kind)) throw new Error(`Unknown assignment kind "${String(a.kind)}"`);
       if (Number.isNaN(a.dueAt.getTime())) throw new Error("Invalid due date");
     }
-    const before = this.assignments(classId, isoWeek);
+    if (this.onSite(classId, isoWeek)) list = list.filter((a) => a.kind !== "workbook");
+    const before = this.assignments(classId, isoWeek).filter((b) => b.site === undefined);
     const free = new Set(before);
     const said = new Set((this.db.prepare("SELECT id FROM p_linglot_assignments WHERE class_id = ? AND iso_week = ? AND subject_key = ?").all(classId, isoWeek, SAID) as { id: string }[]).map((r) => r.id));
     const take = (same: (b: Assignment) => boolean): Assignment | undefined => {
@@ -224,10 +231,7 @@ export class WeekStore {
     const created: { id: string; a: (typeof list)[number] }[] = [];
     let changed = free.size > 0;
     this.db.transaction(() => {
-      for (const b of free) {
-        this.db.prepare("UPDATE p_linglot_submissions SET assignment_id = NULL WHERE assignment_id = ?").run(b.id);
-        this.db.prepare("DELETE FROM p_linglot_assignments WHERE id = ?").run(b.id);
-      }
+      for (const b of free) this.remove(b.id);
       list.forEach((a, i) => {
         const b = kept.get(i);
         if (b) {
@@ -249,6 +253,46 @@ export class WeekStore {
     })();
     for (const { id, a } of created) this.emit("assignment.created", { id, classId, isoWeek, kind: a.kind, dueAt: a.dueAt, ...(a.sessionId === undefined ? {} : { sessionId: a.sessionId }) });
     return changed;
+  }
+
+  /** Takes a piece of homework out; what was handed in for it stays, without a place. */
+  private remove(id: string): void {
+    this.db.prepare("UPDATE p_linglot_submissions SET assignment_id = NULL WHERE assignment_id = ?").run(id);
+    this.db.prepare("DELETE FROM p_linglot_assignments WHERE id = ?").run(id);
+  }
+
+  /** From the week of its first homework on the homework site, a class's Workbook is what is given there. */
+  onSite(classId: string, isoWeek: string): boolean {
+    const { first } = this.db.prepare("SELECT MIN(iso_week) AS first FROM p_linglot_site_homework WHERE class_id = ?").get(classId) as { first: string | null };
+    return first !== null && isoWeek >= first;
+  }
+
+  /**
+   * Makes what was given on the homework site the week's Workbook. A piece keeps its id as long as it is given there; a new one takes the place of
+   * a Workbook of the plan, with what was handed in for that. The site marks it: nobody is asked for a key, so `assignment.created` is not emitted.
+   */
+  replaceSite(classId: string, isoWeek: string, list: { site: string; title: string; dueAt: Date }[]): void {
+    const said = new Set((this.db.prepare("SELECT id FROM p_linglot_assignments WHERE class_id = ? AND iso_week = ? AND subject_key = ?").all(classId, isoWeek, SAID) as { id: string }[]).map((r) => r.id));
+    const rows = this.assignments(classId, isoWeek).filter((a) => a.kind === "workbook" && !said.has(a.id));
+    const planned = rows.filter((a) => a.site === undefined);
+    this.db.transaction(() => {
+      for (const x of list) {
+        const had = rows.find((a) => a.site === x.site) ?? planned.shift();
+        if (had === undefined) {
+          this.db
+            .prepare("INSERT INTO p_linglot_assignments (id, class_id, iso_week, kind, title, due_at, session_id, subject_key, created_at) VALUES (?, ?, ?, 'workbook', ?, ?, NULL, ?, ?)")
+            .run(randomUUID(), classId, isoWeek, x.title, x.dueAt.toISOString(), SITE + x.site, this.clock.now().toISOString());
+        } else if (had.site !== x.site || had.title !== x.title || had.dueAt.getTime() !== x.dueAt.getTime()) {
+          this.db.prepare("UPDATE p_linglot_assignments SET title = ?, due_at = ?, session_id = NULL, subject_key = ? WHERE id = ?").run(x.title, x.dueAt.toISOString(), SITE + x.site, had.id);
+        }
+      }
+      for (const b of [...planned, ...rows.filter((a) => a.site !== undefined && !list.some((x) => x.site === a.site))]) this.remove(b.id);
+    })();
+  }
+
+  /** Whether a piece of homework is for this student: what is given on the homework site is for those who are in the class there. */
+  isFor(a: Assignment, studentId: string): boolean {
+    return a.site === undefined || this.db.prepare("SELECT 1 FROM p_linglot_site_students WHERE homework_id = ? AND student_id = ?").get(a.site, studentId) !== undefined;
   }
 
   /** The week's assignments in the order they were added. */

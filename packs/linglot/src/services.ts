@@ -28,6 +28,7 @@ import { NoticeStore } from "./domain/notices.js";
 import { DEFAULT_HOURS, People, type WorkingHours } from "./domain/people.js";
 import { ScoreStore } from "./domain/scores.js";
 import { DEFAULT_WEEK_TIMES, SubmissionStore, type WeekTimes } from "./domain/submissions.js";
+import { HomeworkSite } from "./domain/homework-site.js";
 import { WeekStore } from "./domain/weeks.js";
 import type { RosterSource } from "./roster/sheet-source.js";
 import { GoogleSheetRoster } from "./roster/sheet-source.js";
@@ -48,6 +49,8 @@ export type LinglotServices = {
   calendar: SessionCalendar;
   /** The weeks of each class (plan, supplementary material) and their homework. */
   weeks: WeekStore;
+  /** The site where classes do their Workbook on the screen: `refresh` asks it, `fresh` says whether its last answer still holds. */
+  site: HomeworkSite;
   /** Who is staff of a class, who hears of what first (routing), working hours, and staff not reachable by DM. */
   people: People;
   /** Facts for BQL about steps done late or not at all (never an amount). */
@@ -274,6 +277,14 @@ function handMarkedOn(platform: Platform): boolean {
 }
 
 /** The book of each level (the setting `answer-keys.books`); none while the answer-keys feature is not loaded. */
+function siteUrl(platform: Platform): string {
+  try {
+    return platform.settings.effective<{ url: string }>("homework-site").url;
+  } catch {
+    return ""; // the feature is not loaded, and then there is no key either
+  }
+}
+
 function levelBooks(platform: Platform): Record<string, string> {
   try {
     return platform.settings.effective<{ books: Record<string, string> }>("answer-keys").books;
@@ -316,6 +327,11 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const families = new Families({ db: platform.db, clock: platform.clock, directory: platform.directory, emit });
   const operations = new Operations({ platform, alert });
   const scores = new ScoreStore({ db: platform.db, clock: platform.clock, emit });
+  const weeks = new WeekStore({ db: platform.db, clock: platform.clock, emit });
+  const site = new HomeworkSite({
+    db: platform.db, clock: platform.clock, weeks, scores, students, fetch: platform.fetch, key: () => platform.secrets.get("HOMEWORK_SITE_KEY"),
+    url: () => siteUrl(platform), warn: (what, message) => platform.log.warn(what, message),
+  });
   const notices = new NoticeStore({ db: platform.db, emit });
   const gradings = new GradingStore({ db: platform.db, clock: platform.clock, emit });
   const people = new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform), titles: () => personaOf(platform.settings).titles, asked: (classId) => askedInstead(platform, classId) });
@@ -345,7 +361,8 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     roster,
     classes,
     calendar,
-    weeks: new WeekStore({ db: platform.db, clock: platform.clock, emit }),
+    weeks,
+    site,
     people,
     notebook,
     lapses: new LapseLog({ db: platform.db, clock: platform.clock, emit }),

@@ -1,0 +1,137 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { vnDate } from "@linglot/core";
+import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { ClassStore, createLinglotPack, ScoreStore, StudentStore, WeekStore, type LinglotEvents } from "../../src/index.js";
+import type { Ctx } from "../../src/common.js";
+import { missingFor } from "../../src/domain/submissions.js";
+import { loadTable } from "../../src/stats.js";
+
+/** The Workbook of a class on the homework site: the site says what was given and who handed in, and everything of his follows it. */
+
+const CLASS = "B2.2";
+const WEEK = "2026-W52";
+const GROUP = { an: "g-an", binh: "g-binh" } as const;
+
+let tb: TestBot | undefined;
+afterEach(async () => {
+  await tb?.close();
+  tb = undefined;
+});
+
+type Student = { outside: string | null; name: string; first: number | null };
+type Given = { homework: string; room: string; title: string; due: string; students: Student[] };
+
+async function start(o: { key?: boolean } = {}) {
+  const site = { given: [] as Given[], down: false, asked: 0, auth: "" };
+  const fetchImpl = ((url: string, init?: RequestInit) => {
+    if (!String(url).startsWith("https://study.linglot.vn/api/internal/week?")) return Promise.resolve(new Response(null, { headers: { date: tb?.clock.now().toUTCString() ?? "" } }));
+    site.asked++;
+    site.auth = new Headers(init?.headers).get("authorization") ?? "";
+    return Promise.resolve(site.down ? new Response("no", { status: 503 }) : Response.json(site.given));
+  }) as unknown as typeof fetch;
+  tb = await createTestBot({
+    pack: createLinglotPack(), start: vnDate(2026, 12, 24, 9, 0), enabled: ["homework-site", "nudges", "control-room", "submissions"], modes: { nudges: "auto", submissions: "auto" },
+    heartbeatMs: 3_600_000, fetchImpl, ...(o.key === false ? {} : { secrets: { HOMEWORK_SITE_KEY: "a-key-made-for-this-test" } }),
+  });
+  const t = tb;
+  const s = { db: t.bot.services.db, clock: t.clock, emit: (): void => {} };
+  const d = t.bot.services.directory;
+  new ClassStore({ ...s, directory: d }).upsert(CLASS, { gvId: "gv", startDate: "2026-09-07" }, "test");
+  const [an, binh, minh] = new StudentStore(s.db, { now: () => vnDate(2026, 9, 7) }).addMany(CLASS, ["Lê An", "Trần Bình", "Đỗ Đức Minh"].map((name, i) => ({ name, row: i + 1 }))).map((x) => x.id) as [string, string, string];
+  for (const [k, id] of [["an", an], ["binh", binh]] as const) {
+    d.upsertGroup({ zaloId: GROUP[k], name: GROUP[k], memberCount: 4 });
+    d.classifyGroup(GROUP[k], { kind: "private", classId: CLASS, subjectId: id, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+  }
+  t.familiesOn();
+  const weeks = new WeekStore(s);
+  // A week that is planned ahead has its paper Workbook too.
+  const plan = (iso: string, day: number) => weeks.replaceAssignments(CLASS, iso, [{ kind: "notebook", title: "Vở ghi", dueAt: vnDate(2026, 12, day - 1, 23, 59) }, { kind: "workbook", title: "Workbook 21", dueAt: vnDate(2026, 12, day, 23, 59) }], "test");
+  plan("2026-W51", 17);
+  plan(WEEK, 24);
+  plan("2026-W53", 31);
+  const ctx = t.bot.services.plugins.ctxOf("homework-site") as unknown as Ctx;
+  const heard: LinglotEvents["score.recorded"][] = [];
+  (t.bot.services.events as unknown as { on(n: "score.recorded", f: (e: LinglotEvents["score.recorded"]) => void): void }).on("score.recorded", (e) => void heard.push(e));
+  /** An has handed in with 8.3, Bình has not, Minh is not in the class there. */
+  const homework = (o: Partial<Given> = {}): Given => ({ homework: "h1", room: CLASS, title: "Unit 14, Lesson 2", due: vnDate(2026, 12, 24, 23, 59).toISOString(), students: [{ outside: an, name: "Lê An", first: 8.3 }, { outside: binh, name: "Trần Bình", first: null }], ...o });
+  const until = async (day: number, h: number, m: number): Promise<void> => {
+    await t.run(vnDate(2026, 12, day, h, m).getTime() - t.clock.now().getTime());
+    await t.flush();
+  };
+  const workbooks = (iso = WEEK) => weeks.assignments(CLASS, iso).filter((a) => a.kind === "workbook");
+  const marks = () => new ScoreStore(s).forWeek(CLASS, WEEK).filter((x) => x.kind === "workbook").map((x) => [x.studentId, x.value, x.source]);
+  const missing = () => Object.fromEntries(missingFor(ctx.pack, CLASS, WEEK, t.clock.now(), { upcoming: true }).map((m) => [m.studentId, m.items.map((i) => i.assignment.title)]));
+  const texts = (thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
+  return { t, s, site, an, binh, minh, weeks, plan, ctx, heard, homework, until, workbooks, marks, missing, texts };
+}
+
+describe("homework-site", () => {
+  it("is the week's Workbook from the first week there; the plan keeps the rest, and the weeks before", async () => {
+    const w = await start();
+    const before = w.workbooks()[0]?.id;
+    w.site.given = [w.homework()];
+    await w.until(24, 9, 11);
+    expect(w.site.auth).toBe("Bearer a-key-made-for-this-test");
+    // It takes the place of the plan's, with whatever was handed in for that.
+    expect(w.workbooks().map((a) => [a.id, a.title, a.site])).toEqual([[before, "Unit 14, Lesson 2", "h1"]]);
+    w.plan(WEEK, 24);
+    w.plan("2026-W51", 17);
+    expect(w.workbooks().map((a) => a.title)).toEqual(["Unit 14, Lesson 2"]);
+    expect(w.workbooks("2026-W51").map((a) => a.title)).toEqual(["Workbook 21"]);
+    // Nothing is given for the week after: nobody is asked for the paper one its plan had already.
+    expect(w.workbooks("2026-W53")).toEqual([]);
+    expect(w.weeks.assignments(CLASS, WEEK).map((a) => a.kind).sort()).toEqual(["notebook", "workbook"]);
+    // A second one of the same week, and the first withdrawn: each keeps its own place.
+    w.site.given = [w.homework(), w.homework({ homework: "h2", title: "Unit 15, Lesson 1" })];
+    await w.until(24, 9, 21);
+    expect(w.workbooks().map((a) => a.site)).toEqual(["h1", "h2"]);
+    w.site.given = [w.homework({ homework: "h2", title: "Unit 15, Lesson 1" })];
+    await w.until(24, 9, 31);
+    expect(w.workbooks().map((a) => a.title)).toEqual(["Unit 15, Lesson 1"]);
+  }, 60_000);
+
+  it("the first try is the child's score; what a colleague said stays; a try taken back is missing again; nothing is said twice", async () => {
+    const w = await start();
+    w.site.given = [w.homework()];
+    await w.until(24, 9, 11);
+    expect(w.marks()).toEqual([[w.an, 8.3, "import"]]);
+    // Minh is not in the class there: nobody waits for his.
+    expect(w.missing()).toEqual({ [w.an]: ["Vở ghi"], [w.binh]: ["Vở ghi", "Unit 14, Lesson 2"], [w.minh]: ["Vở ghi"] });
+    await w.until(24, 9, 41);
+    expect(w.heard).toHaveLength(1);
+    const table = await loadTable(w.ctx, CLASS, WEEK, { final: false, kinds: {} });
+    const at = table?.columns.indexOf("workbook") ?? -1;
+    expect(table?.rows.map((r) => r.cells[at]?.state)).toEqual(["mark", "missing", "none"]);
+    // Typed by a teacher without saying which Workbook.
+    new ScoreStore(w.s).record({ classId: CLASS, isoWeek: WEEK, studentId: w.binh, kind: "workbook", value: 7, source: "gv" });
+    w.site.given = [w.homework({ students: [{ outside: w.an, name: "Lê An", first: null }, { outside: w.binh, name: "Trần Bình", first: 5 }, { outside: null, name: "Đức Minh", first: 9 }, { outside: null, name: "Ai Đó", first: 1 }] })];
+    await w.until(24, 9, 51);
+    // An's try was taken back by the teacher; somebody added there by hand is found by name; a stranger is left out.
+    expect(w.marks().sort()).toEqual([[w.binh, 7, "gv"], [w.minh, 9, "import"]].sort());
+    expect(w.missing()[w.an]).toEqual(["Vở ghi", "Unit 14, Lesson 2"]);
+  }, 60_000);
+
+  it("reminds only who has not handed in there, says where, and says nothing of it once the site has been silent for half an hour", async () => {
+    const w = await start();
+    w.site.given = [w.homework()];
+    await w.until(24, 19, 25);
+    // Bình hands in a minute before the reminder: he looks once more.
+    w.site.given = [w.homework({ students: [{ outside: w.an, name: "Lê An", first: null }, { outside: w.binh, name: "Trần Bình", first: 9 }] })];
+    await w.until(24, 19, 40);
+    expect(w.texts(GROUP.an)).toEqual(["An ơi, em còn thiếu vở ghi và Workbook. Workbook em làm trên study.linglot.vn, còn lại em nộp vào nhóm này giúp thầy nhé."]);
+    expect(w.texts(GROUP.binh)).toEqual(["Bình ơi, em còn thiếu vở ghi. Em nộp vào nhóm này giúp thầy nhé."]);
+    w.site.down = true;
+    await w.until(25, 19, 40);
+    expect(w.texts(GROUP.an).at(-1)).toBe("An ơi, em còn thiếu vở ghi. Em nộp vào nhóm này giúp thầy nhé.");
+    const table = await loadTable(w.ctx, CLASS, WEEK, { final: false, kinds: {} });
+    expect(table?.notes.map((n) => n.vi).join()).toContain("Trang bài tập đang không trả lời");
+  }, 60_000);
+
+  it("without a key asks nobody, and the plan's Workbook stays what it was", async () => {
+    const w = await start({ key: false });
+    w.site.given = [w.homework()];
+    await w.until(24, 10, 0);
+    expect(w.site.asked).toBe(0);
+    expect(w.workbooks().map((a) => a.title)).toEqual(["Workbook 21"]);
+  }, 60_000);
+});

@@ -140,12 +140,12 @@ export class ScoreStore {
 
   /**
    * Takes back what a list from outside gave for these kinds of homework that week (it was of another week, or no list at all). Marks of people
-   * and his own stay. Returns the children who had one; whoever follows the marks looks at the week again.
+   * and his own stay. Returns the children who had one; whoever follows the marks looks at the week again. `of`: only this child's for this homework.
    */
-  dropImported(classId: string, isoWeek: string, kinds: readonly AssignmentKind[]): string[] {
+  dropImported(classId: string, isoWeek: string, kinds: readonly AssignmentKind[], of?: { studentId: string; assignmentId: string }): string[] {
     const gone = this.db
-      .prepare(`DELETE FROM p_linglot_scores WHERE class_id = ? AND iso_week = ? AND source = 'import' AND kind IN (${kinds.map(() => "?").join(", ")}) RETURNING student_id, kind`)
-      .all(classId, isoWeek, ...kinds) as { student_id: string; kind: AssignmentKind }[];
+      .prepare(`DELETE FROM p_linglot_scores WHERE class_id = ? AND iso_week = ? AND source = 'import' AND kind IN (${kinds.map(() => "?").join(", ")})${of === undefined ? "" : " AND student_id = ? AND assignment_id = ?"} RETURNING student_id, kind`)
+      .all(classId, isoWeek, ...kinds, ...(of === undefined ? [] : [of.studentId, of.assignmentId])) as { student_id: string; kind: AssignmentKind }[];
     for (const g of gone) this.emit("score.recorded", { classId, isoWeek, studentId: g.student_id, kind: g.kind, source: "import" });
     return [...new Set(gone.map((g) => g.student_id))];
   }

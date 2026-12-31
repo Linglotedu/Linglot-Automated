@@ -241,6 +241,7 @@ async function remindRun(actx: ActionCtx, a: RemindArgs): Promise<ActionResult> 
   if (done) {
     return notDone({ vi: `{{Me}} nhắc lớp ${a.classId} lúc ${hhmm(done.at)} rồi ạ (mỗi lớp một lần một ngày).`, en: `I reminded ${a.classId} at ${hhmm(done.at)} already (once per class per day).` }, { why: "hôm nay đã nhắc lớp này rồi", keep: false, facts: { at: hhmm(done.at) } });
   }
+  await ctx.pack.site.refresh();
   const { sel, had, unclear } = pick(ctx, a, now, shadow);
   if (unclear !== undefined) return unclear;
   const last = had.map((m) => m.at).sort((x, y) => x.getTime() - y.getTime()).at(-1);
@@ -379,7 +380,10 @@ const remindStudentAction = defineAction({
   addressedOnly: true,
   args: studentArgs,
   idempotencyKey: (a: z.infer<typeof studentArgs>) => a.nonce,
-  run: (actx: ActionCtx) => Promise.resolve(remindStudent(actx)),
+  async run(actx: ActionCtx) {
+    await needCtx(actx).pack.site.refresh();
+    return remindStudent(actx);
+  },
 });
 
 // --- student.pause / student.resume ------------------------------------------------------------------------------------------

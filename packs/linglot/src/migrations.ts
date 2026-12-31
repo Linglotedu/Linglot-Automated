@@ -825,4 +825,32 @@ ALTER TABLE p_linglot_plan_days ADD COLUMN off INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE p_linglot_imports ADD COLUMN none_json TEXT;
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "022_homework_site",
+    sql: `
+-- What the homework site said last: the homework given there, class by class. Written anew each time it answers; nobody edits it here.
+CREATE TABLE p_linglot_site_homework (
+  id       TEXT PRIMARY KEY,
+  class_id TEXT NOT NULL,
+  iso_week TEXT NOT NULL,
+  title    TEXT NOT NULL,
+  due_at   TEXT NOT NULL
+);
+CREATE INDEX p_linglot_site_homework_week ON p_linglot_site_homework (class_id, iso_week);
+
+-- Whom a homework there is for.
+CREATE TABLE p_linglot_site_students (
+  homework_id TEXT NOT NULL,
+  student_id  TEXT NOT NULL,
+  PRIMARY KEY (homework_id, student_id)
+);
+
+-- When the site last answered.
+CREATE TABLE p_linglot_site_answers (
+  site TEXT PRIMARY KEY,
+  at   TEXT NOT NULL
+);
+`,
+  },
 ];

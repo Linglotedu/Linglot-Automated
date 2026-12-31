@@ -1,1 +1,1 @@
-{{name}} ơi, em còn thiếu {{missing}}. Em nộp vào nhóm này giúp {{me}} nhé.
+{{name}} ơi, em còn thiếu {{missing}}. {{#if here}}Em nộp vào nhóm này giúp {{me}} nhé.{{/if}}{{#if site}}Em làm trên {{host}} giúp {{me}} nhé.{{/if}}{{#if both}}Workbook em làm trên {{host}}, còn lại em nộp vào nhóm này giúp {{me}} nhé.{{/if}}

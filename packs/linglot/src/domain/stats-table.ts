@@ -269,7 +269,7 @@ export function buildTable(
 
   const cell = (st: { id: string; name: string }, kind: StatKind): Cell => {
     const since = joined.get(st.id);
-    const asked = set.filter((a) => a.kind === kind && (since === undefined || vnDay(a.dueAt) >= since));
+    const asked = set.filter((a) => a.kind === kind && p.weeks.isFor(a, st.id) && (since === undefined || vnDay(a.dueAt) >= since));
     const lost = (missing.get(st.id) ?? []).filter((i) => asked.some((a) => a.id === i.assignment.id));
     // Work that came after the week closed has no mark in this table, unless a person gave one or the class counts it.
     const counted = scores.filter((s) => s.studentId === st.id && s.kind === kind && !(BY_BOT.has(s.source) && lost.some((i) => i.assignment.id === s.assignmentId)));

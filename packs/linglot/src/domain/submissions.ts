@@ -472,6 +472,7 @@ export function missingFor(p: MissingStores, classId: string, week: string, at: 
     const items: MissingItem[] = [];
     const claimed: MissingItem[] = [];
     for (const a of set) {
+      if (!p.weeks.isFor(a, st.id)) continue;
       const ext = p.submissions.extensionOf(st.id, a.id);
       const item: MissingItem = { assignment: a, dueAt: ext?.dueAt ?? a.dueAt, extended: ext !== undefined };
       if (o.upcoming !== true && (vnDay(item.dueAt) > today || (lessonToCome && a.kind === "notebook" && vnDay(a.dueAt) === today))) continue;
