@@ -21,7 +21,7 @@ afterEach(async () => {
 type Student = { outside: string | null; name: string; first: number | null };
 type Given = { homework: string; room: string; title: string; due: string; students: Student[] };
 
-async function start(o: { key?: boolean } = {}) {
+async function start(o: { key?: boolean; nameSite?: boolean } = {}) {
   const site = { given: [] as Given[], down: false, asked: 0, auth: "" };
   const fetchImpl = ((url: string, init?: RequestInit) => {
     if (!String(url).startsWith("https://study.linglot.vn/api/internal/week?")) return Promise.resolve(new Response(null, { headers: { date: tb?.clock.now().toUTCString() ?? "" } }));
@@ -31,7 +31,7 @@ async function start(o: { key?: boolean } = {}) {
   }) as unknown as typeof fetch;
   tb = await createTestBot({
     pack: createLinglotPack(), start: vnDate(2026, 12, 24, 9, 0), enabled: ["homework-site", "nudges", "control-room", "submissions"], modes: { nudges: "auto", submissions: "auto" },
-    heartbeatMs: 3_600_000, fetchImpl, ...(o.key === false ? {} : { secrets: { HOMEWORK_SITE_KEY: "a-key-made-for-this-test" } }),
+    heartbeatMs: 3_600_000, fetchImpl, ...(o.key === false ? {} : { secrets: { HOMEWORK_SITE_KEY: "a-key-made-for-this-test" } }), ...(o.nameSite === true ? { settings: { "nudges.nameSite": true } } : {}),
   });
   const t = tb;
   const s = { db: t.bot.services.db, clock: t.clock, emit: (): void => {} };
@@ -111,8 +111,15 @@ describe("homework-site", () => {
     expect(w.missing()[w.an]).toEqual(["Vở ghi", "Unit 14, Lesson 2"]);
   }, 60_000);
 
-  it("reminds only who has not handed in there, says where, and says nothing of it once the site has been silent for half an hour", async () => {
+  it("reminds in the words families know as long as the class has not been told about the site", async () => {
     const w = await start();
+    w.site.given = [w.homework({ students: [{ outside: w.an, name: "Lê An", first: null }] })];
+    await w.until(24, 19, 40);
+    expect(w.texts(GROUP.an)).toEqual(["An ơi, em còn thiếu vở ghi và Workbook. Em nộp vào nhóm này giúp thầy nhé."]);
+  }, 60_000);
+
+  it("reminds only who has not handed in there, says where, and says nothing of it once the site has been silent for half an hour", async () => {
+    const w = await start({ nameSite: true });
     w.site.given = [w.homework()];
     await w.until(24, 19, 25);
     // Bình hands in a minute before the reminder: he looks once more.

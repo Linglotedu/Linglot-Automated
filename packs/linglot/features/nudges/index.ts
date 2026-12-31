@@ -51,6 +51,7 @@ export const nudges = defineFeature({
       "sunday.at": AT("Bài còn thiếu sáng chủ nhật", "Sunday's missing list"),
       "sunday.until": UNTIL("Bài còn thiếu sáng chủ nhật", "Sunday's missing list"),
       saturdayClassFrom: { labelVi: "Buổi học thứ 7 bắt đầu từ giờ này thì Workbook nộp trong chủ nhật", labelEn: "A Saturday lesson from this time on has its Workbook due on Sunday", edit: "page" },
+      nameSite: { labelVi: "Nhắc Workbook thì ghi cả địa chỉ trang bài tập (bật khi lớp đã được báo về trang)", labelEn: "A Workbook reminder names the homework site (once the class has been told about it)", edit: "page" },
       "kinds.workbook": KIND_FIELD("Workbook", "Workbook"),
       "kinds.k12": KIND_FIELD("TAK12", "TAK12"),
       "kinds.shadowing": KIND_FIELD("Shadowing", "Shadowing"),

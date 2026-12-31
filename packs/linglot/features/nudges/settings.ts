@@ -21,6 +21,8 @@ export const nudgesSettingsSchema = z.object({
   sunday: z.object(window),
   /** A lesson on Saturday from this time on: its Workbook is due the next day, and the children are told once it is set. */
   saturdayClassFrom: zTime,
+  /** For a Workbook on the homework site the message says where it is done: only once the class has been told about the site. A photo in the group counts as well. */
+  nameSite: z.boolean(),
   /** The kinds of homework asked about. */
   kinds: z.object({
     workbook: z.boolean(),
@@ -44,5 +46,6 @@ export const NUDGES_DEFAULTS: NudgesSettings = {
   saturday: { at: "08:00", until: "11:00" },
   sunday: { at: "09:00", until: "12:00" },
   saturdayClassFrom: "17:00",
+  nameSite: false,
   kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true, supplementary: true, test: false },
 };
