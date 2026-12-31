@@ -1,6 +1,6 @@
 # Workbook làm trên study.linglot.vn / Workbook on study.linglot.vn (homework-site)
 
-Lớp làm Workbook trên trang bài tập (study.linglot.vn) thì Vinh hỏi trang đó: thầy cô đã giao bài nào, bạn nào nộp, điểm lần đầu. Vinh không chấm và không nhắn gì về những bài này trong tính năng này; [nhắc bài](nudges.md), [bảng thống kê](weekly-stats.md) và câu trả lời của Vinh tự lấy theo.
+Lớp làm Workbook trên trang bài tập (study.linglot.vn) thì Vinh hỏi trang đó: thầy cô đã giao bài nào, bạn nào nộp, điểm lần đầu. Vinh không chấm những bài này, và chỉ nhắn khi thầy cô bảo gửi link; [nhắc bài](nudges.md), [bảng thống kê](weekly-stats.md) và câu trả lời của Vinh tự lấy theo.
 
 Quy định: BS-2.
 
@@ -15,8 +15,12 @@ Thầy cô hỏi "B2.11 làm bài tới đâu rồi" (how far is B2.11): Vinh n�
 
 "Kiểm tra giữa kỳ lớp B2.11 thế nào" (how did the test go): Vinh nói điểm từng bạn, trung bình, và bạn nào không nộp.
 
+"Vinh gửi link bài tập cho các nhà lớp B2.11 giúp cô" (send the families their links): Vinh đọc lại danh sách và câu sẽ gửi, chờ "đúng", rồi gửi vào nhóm riêng của từng bạn link vào thẳng bài của bạn đó. Thầy cô của lớp và ban quản lý bảo được.
+
 ## Lưu ý
 
+- Gửi link: nhà nào đã có đúng link này trong nhóm (Vinh hay thầy cô gửi) thì Vinh không gửi lại, trừ khi được bảo "gửi lại". Bạn chưa có nhóm riêng hoặc chưa có trên trang thì Vinh nói tên. Link có mã PIN bên trong: đổi PIN thì link cũ hết dùng, nên lớp còn dùng chung một PIN thì Vinh khuyên bỏ PIN chung trước. Vinh không lưu link ở đâu ngoài tin đã gửi.
+- Nhà nào đã nhận link thì tin [nhắc bài](nudges.md) nói rõ Workbook làm trên trang.
 - Từ tuần có bài đầu tiên trên trang, Workbook của lớp là bài giao trên trang; kế hoạch trong file lớp vẫn là nơi lấy các bài khác. Tuần nào không giao gì trên trang thì không ai bị nhắc Workbook.
 - Điểm là điểm lần làm đầu. Thầy cô cho làm lại từ đầu thì điểm cũ mất, bạn đó lại là chưa nộp. Điểm thầy cô nói với Vinh thì được giữ.
 - Bài kiểm tra trên trang: Vinh chỉ biết bài đã mở điểm, và chỉ nói với thầy cô, ban quản lý khi được hỏi. Không nhắc, không đưa vào bảng tuần, không nói với gia đình.

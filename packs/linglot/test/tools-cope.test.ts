@@ -57,6 +57,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "homework.missing": { classId: "IE8" },
   "homework.remindClass": { classId: "IE8" },
   "homework.remindStudent": {},
+  "homework.sendLinks": { classId: "IE8" },
   "howto.staff": { classId: "IE8" },
   "key.add": { page: 24, book: "Mindset", items: "1 went, 2 saw", exercise: "1" },
   "key.book": { classId: "IE8", book: "Mindset" },
@@ -242,7 +243,7 @@ describe("what the management says about a class nobody has set up", () => {
       const i = t.bot.services.commands.info(id) as ActionInfo;
       return i.readOnly !== true && (i.bookkeeping !== true || i.asksFirst === true);
     });
-    expect(asks).toEqual(["control.broadcast", "control.cancelHeld", "control.resumeSending", "family.relay", "handoff.answer", "homework.remindClass", "homework.remindStudent", "makeup.order", "staff.remind", "staff.request", "submission.extend", "vinh.start"]);
+    expect(asks).toEqual(["control.broadcast", "control.cancelHeld", "control.resumeSending", "family.relay", "handoff.answer", "homework.remindClass", "homework.remindStudent", "homework.sendLinks", "makeup.order", "staff.remind", "staff.request", "submission.extend", "vinh.start"]);
     // A teacher may not decide the link of the lesson alone: that still goes to the management.
     const link = await say(t, "class.request", { op: "zoom", classId: "IE8", text: "IE8 link phòng học https://zoom.us/j/123456" }, teacher);
     expect(link.messageVi).toContain("chờ ban quản lý duyệt");

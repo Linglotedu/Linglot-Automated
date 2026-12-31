@@ -22,10 +22,11 @@ afterEach(async () => {
 type Student = { outside: string | null; name: string; first: number | null; last?: number; state?: "new" | "doing" | "handed"; done?: number; minutes?: number };
 type Given = { homework: string; room: string; title: string; due: string; questions?: number; students: Student[] };
 
-async function start(o: { key?: boolean; nameSite?: boolean; /** With what a class's record is made of. */ records?: boolean } = {}) {
-  const site = { given: [] as Given[], tests: [] as Given[], down: false, /** Only the tests are not to be had. */ noTests: false, asked: 0, auth: "" };
+async function start(o: { key?: boolean; nameSite?: boolean; /** What families write is kept. */ familyText?: boolean; /** With what a class's record is made of. */ records?: boolean } = {}) {
+  const site = { given: [] as Given[], tests: [] as Given[], links: undefined as { shared: boolean; students: { outside: string | null; name: string; link: string }[] } | undefined, down: false, /** Only the tests are not to be had. */ noTests: false, asked: 0, auth: "" };
   const fetchImpl = ((url: string, init?: RequestInit) => {
     if (String(url).startsWith("https://study.linglot.vn/api/internal/tests?")) return Promise.resolve(site.down || site.noTests ? new Response("no", { status: 500 }) : Response.json(site.tests));
+    if (String(url) === "https://study.linglot.vn/api/internal/links?room=B2.2") return Promise.resolve(site.down ? new Response("no", { status: 503 }) : site.links ? Response.json(site.links) : new Response("no", { status: 404 }));
     if (!String(url).startsWith("https://study.linglot.vn/api/internal/week?")) return Promise.resolve(new Response(null, { headers: { date: tb?.clock.now().toUTCString() ?? "" } }));
     site.asked++;
     site.auth = new Headers(init?.headers).get("authorization") ?? "";
@@ -33,7 +34,7 @@ async function start(o: { key?: boolean; nameSite?: boolean; /** With what a cla
   }) as unknown as typeof fetch;
   tb = await createTestBot({
     pack: createLinglotPack(), start: vnDate(2026, 12, 24, 9, 0), enabled: ["homework-site", "nudges", "control-room", "submissions", ...(o.records === true ? ["late-students", "family-qa", "weekly-stats", "grading"] : [])], modes: { nudges: "auto", submissions: "auto" },
-    heartbeatMs: 3_600_000, fetchImpl, /* not from the disk: the test's clock does not wait for one */ ...(o.key === false ? {} : { readSecret: (name: string) => Promise.resolve(name === "HOMEWORK_SITE_KEY" ? "a-key-made-for-this-test" : undefined) }), ...(o.nameSite === true ? { settings: { "nudges.nameSite": true } } : {}),
+    heartbeatMs: 3_600_000, fetchImpl, /* not from the disk: the test's clock does not wait for one */ ...(o.key === false ? {} : { readSecret: (name: string) => Promise.resolve(name === "HOMEWORK_SITE_KEY" ? "a-key-made-for-this-test" : undefined) }), settings: { ...(o.nameSite === true ? { "nudges.nameSite": true } : {}), ...(o.familyText === true ? { "archive.familyText": true } : {}) },
   });
   const t = tb;
   const s = { db: t.bot.services.db, clock: t.clock, emit: (): void => {} };
@@ -196,6 +197,56 @@ describe("homework-site", () => {
     const table = await loadTable(w.ctx, CLASS, WEEK, { final: false, kinds: {} });
     expect(table?.notes.map((n) => n.vi).join()).toContain("Trang bài tập đang không trả lời");
   }, 60_000);
+
+  it("sends each family its child's own link after the teacher saw the list, the same link once; from then on the reminder says where", async () => {
+    const w = await start({ familyText: true });
+    w.t.bot.services.directory.grantRole("gv", "gv", { classId: CLASS });
+    const { commands } = w.t.bot.services;
+    const own = (id: string, pin = "1111"): string => `https://study.linglot.vn/?c=B2.2#${id}.${pin}`;
+    const said = (name: string, link: string): string => `Link bài tập riêng của ${name}, lớp B2.2. Bấm là vào thẳng bài, gia đình giữ riêng link này nhé:\n${link}`;
+    const args = (o: Record<string, unknown> = {}) => ({ classId: CLASS, students: [] as string[], again: false, nonce: `n${String(++asks)}`, ...o });
+    let asks = 0;
+    const question = async (a = args()): Promise<string | undefined> => {
+      const info = commands.info("homework.sendLinks");
+      await info?.prepare?.(a);
+      return info?.readBack?.(a)?.vi;
+    };
+    const run = async (a = args(), agreed = true) => {
+      const out = await commands.run({ action: "homework.sendLinks", args: a, requester: { kind: "person", zaloId: "gv", threadId: "gv" }, reason: "test", ...(agreed ? { agreed } : {}) });
+      await w.t.run(120_000);
+      await w.t.flush();
+      return out.messageVi ?? "";
+    };
+    // The class is not there yet, or the site is silent: nothing to say yes to, and he says why.
+    expect(await question()).toBeUndefined();
+    expect(await run()).toContain("chưa có trên trang bài tập");
+    w.site.down = true;
+    expect(await run()).toContain("Trang bài tập chưa trả lời");
+    w.site.down = false;
+    w.site.links = { shared: true, students: [{ outside: w.an, name: "Lê An", link: own(w.an) }, { outside: null, name: "Trần Bình", link: own("x7") }] };
+    const asked = await question();
+    expect(asked).toContain("2 bạn: Lê An, Trần Bình");
+    expect(asked).toContain("chung một PIN");
+    expect(asked).toContain("Đỗ Đức Minh chưa có trên trang bài tập");
+    expect(asked).not.toContain("1111");
+    // Without a yes nobody gets anything.
+    expect(await run(args(), false)).toContain("chưa gửi gì");
+    expect([w.texts(GROUP.an), w.texts(GROUP.binh)]).toEqual([[], []]);
+    expect(await run()).toContain("2 bạn lớp B2.2 rồi ạ: Lê An, Trần Bình");
+    expect([w.texts(GROUP.an), w.texts(GROUP.binh)]).toEqual([[said("Lê An", own(w.an))], [said("Trần Bình", own("x7"))]]);
+    expect(await question()).toBeUndefined();
+    expect(await run()).toContain("Lê An, Trần Bình có link này rồi");
+    // New PINs are new links; what a colleague sent by hand counts too.
+    w.site.links = { shared: false, students: [{ outside: w.an, name: "Lê An", link: own(w.an, "2222") }, { outside: w.binh, name: "Trần Bình", link: own("x7", "2222") }] };
+    await w.t.say(GROUP.binh, "gv", `Link mới của Bình nhé ${own("x7", "2222")}`, { threadKind: "group" });
+    expect(await question()).toContain("1 bạn: Lê An.");
+    expect(await question(args({ students: ["Bình"], again: true }))).toContain("1 bạn: Trần Bình.");
+    expect(await run(args({ students: ["Bình"], again: true }))).toContain("Trần Bình");
+    expect(w.texts(GROUP.binh).at(-1)).toBe(said("Trần Bình", own("x7", "2222")));
+    w.site.given = [w.homework({ students: [{ outside: w.an, name: "Lê An", first: null }] })];
+    await w.until(24, 19, 40);
+    expect(w.texts(GROUP.an).at(-1)).toBe("An ơi, em còn thiếu vở ghi và Workbook. Workbook em làm trên study.linglot.vn, còn lại em nộp vào nhóm này giúp thầy nhé.");
+  }, 90_000);
 
   it("without a key asks nobody, and the plan's Workbook stays what it was", async () => {
     const w = await start({ key: false });

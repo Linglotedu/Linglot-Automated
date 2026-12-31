@@ -94,9 +94,10 @@ function nameOf(i: MissingItem, list: MissingItem[]): Bi {
   return ofLastWeek(i) ? { vi: `${vi} tuần trước`, en: `${en} of last week` } : { vi, en };
 }
 const namesOf = (list: MissingItem[]): Bi => listBi(list.map((i) => nameOf(i, list)));
-/** Where the work is handed in: a photo into the child's group, or the Workbook on the homework site where the class knows of it. */
-function placeOf(ctx: Ctx, set: NudgesSettings, list: readonly MissingItem[]): { here: boolean; site: boolean; both: boolean; host: string } {
-  const there = (i: MissingItem): boolean => set.nameSite && i.assignment.site !== undefined;
+/** Where the work is handed in: a photo into the child's group, or the Workbook on the homework site where the family knows of it: their link was sent, or the class was told. */
+function placeOf(ctx: Ctx, set: NudgesSettings, threadId: string, list: readonly MissingItem[]): { here: boolean; site: boolean; both: boolean; host: string } {
+  const told = list.some((i) => i.assignment.site !== undefined) && (set.nameSite || ctx.pack.site.sentTo(threadId));
+  const there = (i: MissingItem): boolean => told && i.assignment.site !== undefined;
   const [site, here] = [list.some(there), list.some((i) => !there(i))];
   return { here: here && !site, site: site && !here, both: site && here, host: ctx.pack.site.host() };
 }
@@ -194,7 +195,7 @@ export function messagesOf(ctx: Ctx, step: Step, classId: string, now: Date, sha
     const owed = items.filter((i) => vnDay(i.dueAt) <= today);
     if (step === "daily" || step === "excused") {
       if (step === "daily" && ran("friday")) continue;
-      if (owed.length > 0 && (step === "daily" || excused.has(st.id))) say("daily", { missing: namesOf(owed), ...placeOf(ctx, set, owed) });
+      if (owed.length > 0 && (step === "daily" || excused.has(st.id))) say("daily", { missing: namesOf(owed), ...placeOf(ctx, set, threadId, owed) });
     } else if (step === "friday" && seen && owed.length > 0 && ran("daily")) {
       // The day's message named it already.
     } else if (step === "again") {
@@ -351,7 +352,7 @@ function enqueueNudge(ctx: Ctx, classId: string, threadId: string, st: { id: str
   const week = openWeekAt(now, times);
   const seen = sawWeek(ctx.pack, classId, week, st.id);
   const out = ctx.send(
-    { threadId, threadKind: "group", ...toChild(ctx, "nudge", { name: givenName(st.name), missing: joinBi(items.map((i) => itemText(i, items))), seen, unseen: !seen, ...placeOf(ctx, ctx.settings.get<NudgesSettings>(classId), items) }) },
+    { threadId, threadKind: "group", ...toChild(ctx, "nudge", { name: givenName(st.name), missing: joinBi(items.map((i) => itemText(i, items))), seen, unseen: !seen, ...placeOf(ctx, ctx.settings.get<NudgesSettings>(classId), threadId, items) }) },
     { idempotencyKey: key, priority: 2, deadline: weekClosesAt(week, times), ...(asked ? { asked } : {}) },
   );
   return { duplicate: out.duplicate, refused: out.refused !== undefined };

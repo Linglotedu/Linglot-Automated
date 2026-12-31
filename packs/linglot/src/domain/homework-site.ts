@@ -35,10 +35,16 @@ const zAnswer = z.array(
   }),
 );
 type Answer = z.infer<typeof zAnswer>;
+const zLinks = z.object({ shared: z.boolean(), students: z.array(z.object({ outside: z.string().nullable(), name: z.string().min(1).max(100), link: z.url().startsWith("https://").max(300) })) });
 type Told = Answer[number]["students"][number];
 /** How a student stands with a homework there. `first` counts; `done` of all questions are answered in a try that is still open. */
 export interface SiteStanding { studentId: string; state: "new" | "doing" | "handed"; done: number; first?: number; last?: number; late: boolean; minutes: number }
 /** A test there whose results the students can see already; without a score nothing was handed in. */
+/**
+ * What the site says of a class's links, by student: each opens that child's own pages at once. `shared`: the class signs in with one PIN for all. `strangers`: names there that
+ * nobody in the class's list has. `none`: the class is not on the site; `silent`: the site did not answer.
+ */
+export type SiteLinks = { state: "ok"; shared: boolean; links: Map<string, string>; strangers: string[] } | { state: "none" } | { state: "silent" };
 export interface SiteTest { title: string; closes: Date; students: { studentId: string; score?: number }[] }
 
 /**
@@ -51,6 +57,8 @@ export class HomeworkSite {
   private triedAt = 0;
   /** The tests by class, the newest first; undefined until the site has told of them. In memory alone: whoever asks among the staff hears of a test, no week, no table and no reminder knows it. */
   private tested: Map<string, SiteTest[]> | undefined;
+  /** The links of a class, asked for when somebody wants them sent. In memory alone: each holds a PIN. */
+  private readonly linked = new Map<string, SiteLinks>();
   /** Students there who are nobody in the class's list, by homework: said in the log when the number changes. */
   private readonly strangers = new Map<string, number>();
   private readonly o: {
@@ -111,6 +119,46 @@ export class HomeworkSite {
     return this.tested?.get(classId) ?? [];
   }
 
+  /** Asks for the links of a class, for a question about them or right before they go. Never throws. */
+  async readLinks(classId: string): Promise<SiteLinks> {
+    const said = await this.askLinks(classId);
+    this.linked.set(classId, said);
+    return said;
+  }
+
+  /** The links as they were said last. */
+  linksOf(classId: string): SiteLinks | undefined {
+    return this.linked.get(classId);
+  }
+
+  /** Whether a family's group has this address already: with a child's own link that very link, without one any page of the site. He may have sent it, or a colleague. */
+  sentTo(threadId: string, link = `${this.o.url()}/`): boolean {
+    const his = this.o.db.prepare("SELECT 1 FROM outbox WHERE thread_id = ? AND state IN ('queued', 'sending', 'sent') AND instr(message_json, ?) > 0 LIMIT 1").get(threadId, link);
+    return his !== undefined || this.o.db.prepare("SELECT 1 FROM messages WHERE thread_id = ? AND instr(text, ?) > 0 LIMIT 1").get(threadId, link) !== undefined;
+  }
+
+  private async askLinks(classId: string): Promise<SiteLinks> {
+    const key = await this.o.key().catch(() => undefined);
+    if (key === undefined || key === "") return { state: "none" }; // no site is connected
+    try {
+      const res = await this.call(key, "links", { room: classId });
+      if (res.status === 404) return { state: "none" };
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const { shared, students } = zLinks.parse(await res.json());
+      const { known, strangers } = matched(students, this.o.students.list(classId));
+      return { state: "ok", shared, links: new Map([...known].map(([id, s]) => [id, s.link])), strangers: strangers.map((s) => s.name) };
+    } catch (err) {
+      this.o.warn({ asked: "links", err: err instanceof Error ? err.message.slice(0, 300) : String(err) }, "the homework site did not answer");
+      return { state: "silent" };
+    }
+  }
+
+  private call(key: string, what: string, params: Record<string, string>): Promise<Response> {
+    const url = new URL(`/api/internal/${what}`, this.o.url());
+    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+    return this.o.fetch(url, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  }
+
   private async ask(): Promise<void> {
     const key = await this.o.key().catch(() => undefined);
     if (key === undefined || key === "") return; // no site is connected
@@ -118,10 +166,7 @@ export class HomeworkSite {
     const read = async (what: "week" | "tests", back: number, ahead: number, take: (answer: Answer, from: Date, to: Date) => void): Promise<void> => {
       const [from, to] = [new Date(now.getTime() - back), new Date(now.getTime() + ahead)];
       try {
-        const url = new URL(`/api/internal/${what}`, this.o.url());
-        url.searchParams.set("from", from.toISOString());
-        url.searchParams.set("to", to.toISOString());
-        const res = await this.o.fetch(url, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+        const res = await this.call(key, what, { from: from.toISOString(), to: to.toISOString() });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         take(zAnswer.parse(await res.json()), from, to);
       } catch (err) {
@@ -192,21 +237,26 @@ export class HomeworkSite {
     }
   }
 
-  /** The students of a homework by their id here. One who was added there by hand has only a name. */
+  /** The students of a homework by their id here. */
   private who(h: Answer[number], list: ReturnType<StudentStore["list"]>): Map<string, Told> {
-    const out = new Map<string, Told>();
-    for (const s of h.students) if (s.outside !== null && list.some((x) => x.id === s.outside)) out.set(s.outside, s);
-    const rest = h.students.filter((s) => s.outside === null || !out.has(s.outside));
-    let strangers = 0;
-    for (const s of rest) {
-      const r = resolveName(s.name, list.filter((x) => !out.has(x.id)));
-      if (r.ok) out.set(r.student.id, s);
-      else strangers++;
+    const { known, strangers } = matched(h.students, list);
+    if ((this.strangers.get(h.homework) ?? 0) !== strangers.length) {
+      this.strangers.set(h.homework, strangers.length);
+      if (strangers.length > 0) this.o.warn({ classId: h.room, homework: h.title, students: strangers.length }, "students of the homework site are not in the class's list");
     }
-    if ((this.strangers.get(h.homework) ?? 0) !== strangers) {
-      this.strangers.set(h.homework, strangers);
-      if (strangers > 0) this.o.warn({ classId: h.room, homework: h.title, students: strangers }, "students of the homework site are not in the class's list");
-    }
-    return out;
+    return known;
   }
+}
+
+/** Students of the site by their id here. One who was added there by hand has only a name; whom it fits nobody is a stranger. */
+function matched<T extends { outside: string | null; name: string }>(there: readonly T[], list: ReturnType<StudentStore["list"]>): { known: Map<string, T>; strangers: T[] } {
+  const known = new Map<string, T>();
+  for (const s of there) if (s.outside !== null && list.some((x) => x.id === s.outside)) known.set(s.outside, s);
+  const strangers: T[] = [];
+  for (const s of there.filter((x) => x.outside === null || !known.has(x.outside))) {
+    const r = resolveName(s.name, list.filter((x) => !known.has(x.id)));
+    if (r.ok) known.set(r.student.id, s);
+    else strangers.push(s);
+  }
+  return { known, strangers };
 }
