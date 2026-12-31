@@ -290,7 +290,8 @@ export const lay = bitmapWork(layNow);
 // --- pictures ------------------------------------------------------------------------------------------------------------------------
 
 /** The grey copy of a picture whose long side is `side`. */
-export function greyOf(lib: CanvasLib, src: Image | Canvas, side: number): Grey {
+/** `darkest`: each pixel as dark as its darkest colour, where yellow ink is as black as black. */
+export function greyOf(lib: CanvasLib, src: Image | Canvas, side: number, darkest = false): Grey {
   const k = side / Math.max(src.width, src.height);
   const [w, h] = [Math.max(1, Math.round(src.width * k)), Math.max(1, Math.round(src.height * k))];
   const c = lib.createCanvas(w, h);
@@ -301,14 +302,17 @@ export function greyOf(lib: CanvasLib, src: Image | Canvas, side: number): Grey 
   g.drawImage(src, 0, 0, w, h);
   const rgba = g.getImageData(0, 0, w, h).data;
   const px = new Uint8Array(w * h);
-  for (let i = 0; i < px.length; i++) px[i] = (rgba[i * 4]! * 299 + rgba[i * 4 + 1]! * 587 + rgba[i * 4 + 2]! * 114) / 1000;
+  if (darkest) for (let i = 0; i < px.length; i++) px[i] = Math.min(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!);
+  else for (let i = 0; i < px.length; i++) px[i] = (rgba[i * 4]! * 299 + rgba[i * 4 + 1]! * 587 + rgba[i * 4 + 2]! * 114) / 1000;
   return { w, h, px };
 }
 
-const greyAt = async (path: string): Promise<Grey> => {
+const greyAt = async (path: string, darkest = false): Promise<Grey> => {
   const lib = await loadCanvas();
-  return greyOf(lib, await lib.loadImage(await readFile(path)), SIDE);
+  return greyOf(lib, await lib.loadImage(await readFile(path)), SIDE, darkest);
 };
+/** The evened copy of a picture by its darkest colours, as large as that of `shotOf`. */
+export const coloursOf = async (path: string): Promise<Grey> => evened(await greyAt(path, true));
 
 /** The clean pages looked for lately: a class's photos of a week all show the same few. */
 const cleans = new Map<string, Clean>();

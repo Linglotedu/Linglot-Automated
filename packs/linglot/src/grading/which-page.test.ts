@@ -39,4 +39,11 @@ describe("whichPage", () => {
     expect(whichPage({ printed: 10, tasks: ["Khoanh tròn đáp án đúng"] }, BOOK).sure).toBeUndefined();
     expect(whichPage({ printed: 10, tasks: [] }, [])).toEqual({ maybe: [] });
   });
+
+  it("tells a page of another book, of whose instructions no page has half, from one that is only hard to tell", () => {
+    const book = [{ page: 34, tasks: "Cross out the word in the wrong place.\nChoose the correct options to complete the sentences.\nWrite about your own plans for the summer." }, { page: 35, tasks: "Look at the map and find the river." }];
+    expect(whichPage({ tasks: ["Read the examples, then finish the rules.", "Put the words in brackets in their right place.", "Match the phrases to their meanings."] }, book).foreign).toBe(true);
+    expect(whichPage({ tasks: ["Choose the correct options to complete the sentences.", "Write about your own plans for the summer.", "Talk to your partner."] }, book).foreign).toBeUndefined();
+    expect(whichPage({ tasks: ["Read the examples, then finish the rules."] }, book).foreign).toBeUndefined();
+  });
 });

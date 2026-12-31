@@ -11,11 +11,11 @@ import { annotate, type Corners } from "../../src/grading/annotate.js";
 import { placeAnswers } from "../../src/grading/answers-alone.js";
 import { countsOn } from "../../src/grading/one-page.js";
 import { placeTyped } from "../../src/grading/typed.js";
-import { byKeyNumbers, distinctExercises, exercisesBegun, formatScore, keyNames, labelKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
+import { byKeyNumbers, distinctExercises, exercisesBegun, formatScore, keyNames, labelKey, matchesKey, needsJudge, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import { isToldOnly, type Submission } from "../../src/domain/submissions.js";
 import { asSquare, isPage, linesOf, offSquare, PAGE_CALL, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import { exerciseBox, placesOf, questionOf } from "../../src/media/places.js";
-import { isPlaced, onOwnLines, onThePen, partOf, standOn, writingOn } from "../../src/media/writing.js";
+import { inkAt, isPlaced, onOwnLines, onThePen, partOf, standIn, standOn, writingOn } from "../../src/media/writing.js";
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { STAFF_TYPE_ROLES } from "../../src/staff-person.js";
@@ -194,7 +194,12 @@ function withCloser(got: AnswersPage, seen: ReadonlyMap<string, SeenAgain>): Ans
 }
 
 /** `settle`: a reading with its places put right. `book`: what the book says of an exercise on this page. */
-type Placing = { settle: (got: AnswersPage) => AnswersPage; book?: InBook };
+type Placing = {
+  settle: (got: AnswersPage) => AnswersPage;
+  /** A choice that was read as one with no pen on it, while the right one (`right`) has: that one was chosen, and the teachers hear of it (`told`: how sure it is). */
+  byPen?: (got: AnswersPage, right: (exercise: string, item: string) => readonly string[], told: number) => AnswersPage;
+  book?: InBook;
+};
 /**
  * Puts the places of a reading onto what the student wrote on this page, exercise by exercise, and each answer onto its own question's line where
  * the book says which that is (`media/writing.ts`). `printed`: that page in the centre's book.
@@ -211,6 +216,8 @@ async function onWriting(ctx: Looker, page: Page, printed: string | undefined): 
   });
   /** The exercises whose answers do stand at their questions, by the reading before: not a crossword, whose clues the book knows as well. */
   const atHome = new Set<string>();
+  const standOf = (e: AnswersPage["exercises"][number], item: string): ReturnType<typeof standOn> =>
+    standOn(writing, questionOf(places, e.exercise, item), exerciseBox(places, e.exercise)) ?? (e.items.length === 1 ? standIn(writing, exerciseBox(places, e.exercise)) : undefined);
   const settle = (got: AnswersPage): AnswersPage => ({
     ...got,
     exercises: got.exercises.map((e) => {
@@ -221,15 +228,27 @@ async function onWriting(ctx: Looker, page: Page, printed: string | undefined): 
       const pen = onThePen(writing, placed);
       const near = new Map(placed.map(({ i }, n) => [i, pen[n]!]));
       const moved = new Map(placed.flatMap(({ i, box }) => (near.get(i) === box ? [] : [[i, near.get(i)!]])));
-      const own = places === undefined ? [] : onOwnLines(writing, e.items.map((i) => ({ box: near.get(i), says: i.answer, stand: standOn(writing, questionOf(places, e.exercise, i.item), exerciseBox(places, e.exercise)) })));
+      const own = places === undefined ? [] : onOwnLines(writing, e.items.map((i) => ({ box: near.get(i), says: i.answer, stand: standOf(e, i.item) })));
       for (const [n, box] of own.entries()) if (box !== undefined) moved.set(e.items[n]!, box);
       if (own.some((box) => box !== undefined)) atHome.add(normalizeLabel(e.exercise));
       return { ...e, items: e.items.map((i) => (moved.has(i) ? { ...i, box_2d: box2d(moved.get(i)!) } : i)) };
     }),
   });
   if (places === undefined) return { settle };
+  const byPen: Placing["byPen"] = (got, right, told) => ({
+    ...got,
+    exercises: got.exercises.map((e) => ({
+      ...e,
+      items: e.items.map((i) => {
+        const s = standOf(e, i.item), answers = right(e.exercise, i.item);
+        if (s === undefined || s.gaps.length > 0 || i.answer.trim() === "" || answers.some((a) => matchesKey(i.answer, [a], { strictSpelling: true })) || (inkAt(writing, s, i.answer) ?? 1) > 0.05) return i;
+        const picked = answers.find((a) => (inkAt(writing, s, a) ?? 0) >= 0.5);
+        return picked === undefined ? i : { ...i, answer: picked, other: i.answer, confidence: told };
+      }),
+    })),
+  });
   const of = (exercise: string): Parameters<typeof partOf>[1] => places.get(normalizeLabel(exercise));
-  return { settle, book: (exercise, questions) => ({ part: partOf(writing, of(exercise), questions), placed: atHome.has(normalizeLabel(exercise)) && isPlaced(writing, of(exercise), questions) }) };
+  return { settle, byPen, book: (exercise, questions) => ({ part: partOf(writing, of(exercise), questions), placed: atHome.has(normalizeLabel(exercise)) && isPlaced(writing, of(exercise), questions) }) };
 }
 
 /**
@@ -238,7 +257,9 @@ async function onWriting(ctx: Looker, page: Page, printed: string | undefined): 
  * places, and its marks go into the list under the page instead of over another exercise. `note` is told what the closer look changed.
  */
 export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, "items">, read: AnswersPage, unsureBelow: number, look: () => Promise<AnswersPage>, printed?: string, note?: (looks: Looks) => void): Promise<AnswersPage> {
-  const { settle, book } = await onWriting(ctx, page, printed);
+  const { settle, book, byPen } = await onWriting(ctx, page, printed);
+  const answers = new Map(key.items.map((k) => [labelKey(k), k.answers]));
+  const last = (p: AnswersPage): AnswersPage => settle(byPen?.(p, (exercise, item) => answers.get(labelKey({ exercise, item })) ?? [], unsureBelow - 0.05) ?? p);
   const named = (p: AnswersPage): AnswersPage => {
     const names = keyNames(key.items, answersOf(p));
     return names.size === 0 ? p : { ...p, exercises: p.exercises.map((e) => ({ ...e, exercise: names.get(e.exercise.trim()) ?? e.exercise })) };
@@ -248,7 +269,7 @@ export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, 
   const seen = await lookAgain(ctx, page, key, answersOf(got), unsureBelow, book);
   if (seen !== undefined) {
     note?.(looksOf(key, answersOf(got), seen));
-    return settle(withCloser(got, seen));
+    return last(withCloser(got, seen));
   }
   try {
     ctx.log.warn({}, "the answers of a page are not where its reading put them; it is read once more");
@@ -256,7 +277,7 @@ export async function readClosely(ctx: Looker, page: Page, key: Pick<AnswerKey, 
     const again = await lookAgain(ctx, page, key, answersOf(more), unsureBelow, book);
     if (again !== undefined && again.size > 0) {
       note?.(looksOf(key, answersOf(more), again));
-      return settle(withCloser(more, again));
+      return last(withCloser(more, again));
     }
   } catch (err) {
     if (aiIsAway(err)) throw err;
@@ -489,15 +510,19 @@ const asPage = (r: PageRow): Page => ({ path: r.path ?? "", width: r.width ?? 0,
 const isGood = (r: PageRow): boolean => r.error_json === null && r.path !== null && r.hash !== null;
 /** A page of this work to mark: it gave a picture and is not a photo sent twice. */
 const isOwn = (r: PageRow): boolean => isGood(r) && r.duplicate_of === null;
-/** The page is read again at the next pass. */
+/** The page is read again at the next pass, and looked for again where it was found to be none of the book's. */
 function forgetReading(ctx: Ctx, r: PageRow): void {
-  ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL WHERE submission_id = ? AND idx = ?").run(r.submission_id, r.idx);
+  ctx.db
+    .prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL, found_json = CASE WHEN json_extract(found_json, '$.page') IS NULL THEN NULL ELSE found_json END WHERE submission_id = ? AND idx = ?")
+    .run(r.submission_id, r.idx);
 }
+type Found = { book: string; page: number | null; foreign?: true };
+const foundIn = (r: PageRow, bookId: string): Found | undefined => {
+  const f = r.found_json === null ? undefined : (JSON.parse(r.found_json) as Found);
+  return f?.book === bookId ? f : undefined;
+};
 /** The page of this book the picture was found to show, null for none of them; undefined when it was not looked for. */
-function foundOn(r: PageRow, bookId: string): number | null | undefined {
-  const f = r.found_json === null ? undefined : (JSON.parse(r.found_json) as { book: string; page: number | null });
-  return f?.book === bookId ? f.page : undefined;
-}
+const foundOn = (r: PageRow, bookId: string): number | null | undefined => foundIn(r, bookId)?.page;
 /**
  * The homework these very files were handed in as, when it is marked. The same file (it is named after what is in it), not a picture
  * like it: two children's scans of one page look nearly the same.
@@ -644,8 +669,8 @@ async function findAll(ctx: Ctx, { id: submissionId, classId }: Submission, book
     if (found === undefined) return "ok";
     const set = found.filter((f) => f.page !== undefined && likely.includes(f.page));
     ctx.db.transaction(() => {
-      for (const [i, { picture, page }] of (set.length > 0 ? set : found).entries()) {
-        const at = [picture.path, picture.width, picture.height, JSON.stringify({ book: bookId, page: page ?? null })];
+      for (const [i, { picture, page, foreign }] of (set.length > 0 ? set : found).entries()) {
+        const at = [picture.path, picture.width, picture.height, JSON.stringify({ book: bookId, page: page ?? null, ...(foreign ? { foreign } : {}) } satisfies Found)];
         if (i === 0) ctx.db.prepare("UPDATE f_grading_pages SET path = ?, width = ?, height = ?, found_json = ? WHERE submission_id = ? AND idx = ?").run(...at, r.submission_id, r.idx);
         else {
           ctx.db
@@ -768,9 +793,12 @@ function readPages(ctx: Ctx, rows: PageRow[], bookId: string, said: readonly Sai
     if (key === undefined) out.unknown.push({ row: r, answers });
     else out.keyed.push(keyed(r, key, answers));
   }
-  if (out.unknown.some((u) => u.answers.length > 0)) {
-    const found = placeAnswers(out.unknown.map((u) => u.answers), approvedKeys(ctx, bookId), named);
-    out.unknown = out.unknown.flatMap(({ row }, i) => {
+  // Only a sheet of the student's own is looked for in the keys: a page of another book has a "Grammar 2" as well.
+  const own = out.unknown.map((u) => (foundIn(u.row, bookId)?.foreign === true ? [] : u.answers));
+  if (own.some((answers) => answers.length > 0)) {
+    const found = placeAnswers(own, approvedKeys(ctx, bookId), named);
+    out.unknown = out.unknown.flatMap(({ row, answers }, i) => {
+      if (own[i]?.length === 0) return [{ row, answers }];
       const { placed, rest } = found[i] ?? { placed: [], rest: [] };
       out.keyed.push(...placed.map((p) => keyed(row, p.key, p.answers)));
       return placed.length > 0 && rest.length === 0 ? [] : [{ row, answers: rest }];
@@ -808,7 +836,7 @@ export function asker(ctx: Ctx, bookId: string, key: Pick<AnswerKey, "page" | "i
 
 /** The answers on these pages that are not the key's go to the judge, all of a piece at once. */
 async function judgeAll(ctx: Ctx, bookId: string, pages: readonly ReadPage[]): Promise<void> {
-  const open = pages.map((p) => ({ p, answers: p.key.items.flatMap((k) => p.answers.filter((a) => labelKey(a) === labelKey(k) && needsJudge(k, a.answer))) })).filter((x) => x.answers.length > 0);
+  const open = pages.map((p) => ({ p, answers: p.key.items.flatMap((k) => p.answers.filter((a) => labelKey(a) === labelKey(k)).flatMap((a) => [a, ...(a.other === undefined ? [] : [{ ...a, answer: a.other }])]).filter((a) => needsJudge(k, a.answer))) })).filter((x) => x.answers.length > 0);
   for (const { p } of open) await readQuestions(ctx, bookId, p.key);
   await judgeNew(ctx, open.flatMap(({ p, answers }) => { const ask = asker(ctx, bookId, p.key); return answers.flatMap((a) => ask(a) ?? []); }));
 }

@@ -19,9 +19,10 @@ function sameLine(a: string, b: string): boolean {
  * The page of a workbook a photo shows, by the instructions printed on it and its number. `sure` is undefined when two pages are worded
  * alike, too little can be seen, or the number says something else; `maybe` then has the likeliest ones, to be looked at. Without a number a
  * page is sure when it alone has every instruction seen (the photo may show only a part of it), or is far more alike than any other. A
- * word counts for more the fewer pages have it: "complete the sentences" is on most of them.
+ * word counts for more the fewer pages have it: "complete the sentences" is on most of them. `foreign`: of three instructions or more no page has
+ * half, so it is a page of another book, like the Student's Book, whose "Grammar 2" is not this one's.
  */
-export function whichPage(seen: SeenPage, book: readonly BookPage[], most = 5): { sure?: number; maybe: number[] } {
+export function whichPage(seen: SeenPage, book: readonly BookPage[], most = 5): { sure?: number; maybe: number[]; foreign?: true } {
   const pages = book.map((b) => ({ page: b.page, words: tellingOf(b.tasks), lines: b.tasks.split("\n") })).filter((b) => b.words.size > 0);
   const on = new Map<string, number>();
   for (const p of pages) for (const w of p.words) on.set(w, (on.get(w) ?? 0) + 1);
@@ -50,6 +51,7 @@ export function whichPage(seen: SeenPage, book: readonly BookPage[], most = 5): 
     if (one !== undefined && other === undefined) return only(one.page);
     if (first.like >= 0.5 && first.like - (second?.like ?? 0) >= 0.2) return only(first.page);
   }
+  const foreign = seen.tasks.length >= 3 && ranked.every((r) => 2 * r.has < seen.tasks.length);
   const near = ranked.filter((r) => r.like > 0 && r !== numbered).sort((a, b) => b.has - a.has).map((r) => r.page);
-  return { maybe: [...(numbered === undefined ? [] : [numbered.page]), ...near].slice(0, most) };
+  return { maybe: [...(numbered === undefined ? [] : [numbered.page]), ...near].slice(0, most), ...(foreign ? { foreign } : {}) };
 }

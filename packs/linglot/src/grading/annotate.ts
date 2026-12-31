@@ -186,6 +186,13 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
   }
 
   type Spot = Rect & { scale: number; far: number };
+  /** The answers of other lines than this one's. */
+  const othersOf = (own: Rect): Rect[] => answers.filter((t) => t.y + t.h / 2 < own.y || t.y + t.h / 2 > own.y + own.h);
+  /** Nearer to the line of another answer, or a line further off than right above or below, a correction reads as another one's. */
+  const readsAsOther = (own: Rect, r: Rect): boolean => {
+    const off = (t: Rect): number => Math.abs(t.y + t.h / 2 - r.y - r.h / 2);
+    return off(own) > own.h / 2 + r.h / 2 + 0.7 * size || othersOf(own).some((t) => off(t) < off(own) - 0.2 * size && t.x - 6 * size < r.x + r.w && t.x + t.w + 6 * size > r.x);
+  };
   /**
    * The best empty place for something `w` × `h` near an answer: never on print, writing or another mark. Where there is no room it is
    * written smaller, down to `smallest`, or further off. Undefined when the whole neighbourhood is full.
@@ -196,7 +203,7 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
     // As far as the text itself reaches from there: two corrections of two lines each came to lie on each other.
     const near = taken.filter((t) => t.y < own.y + own.h + reach + h0 && t.y + t.h > own.y - reach - h0);
     /** On the line of another question it reads as that one's correction. */
-    const others = answers.filter((t) => t.y + t.h / 2 < own.y || t.y + t.h / 2 > own.y + own.h);
+    const others = othersOf(own);
     const strange = (y: number, h: number): boolean => others.some((t) => Math.abs(t.y + t.h / 2 - y - h / 2) < 0.5 * Math.min(t.h, size));
     for (const scale of [1, 0.88, 0.76, 0.66, 0.57].filter((k) => k >= smallest)) {
       const [w, h] = [w0 * scale, h0 * scale];
@@ -267,7 +274,7 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
     const tries = (line: string, smallest: number, reach: number) =>
       [[line], wrapText(line, px, Math.max(W * 0.12, measure(line, px) * 0.62), measure)].filter((l, n) => n === 0 || l.length === 2).flatMap((lines) => {
         const r = place(own, Math.max(...lines.map((x) => measure(x, px))) * 1.02, px * 0.98 * lines.length, smallest, reach);
-        return r === undefined ? [] : [{ lines, r, cost: r.far / size + (1 - r.scale) * 5 + lines.length * 0.4 }];
+        return r === undefined || (line === text && readsAsOther(own, r)) ? [] : [{ lines, r, cost: r.far / size + (1 - r.scale) * 5 + lines.length * 0.4 }];
       }).sort((a, b) => a.cost - b.cost)[0];
     const numbered = `${item}. ${text}`;
     // On a phone nothing smaller than the print of the page is read.

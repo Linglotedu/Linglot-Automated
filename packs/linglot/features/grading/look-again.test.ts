@@ -118,7 +118,7 @@ describe("the closer look", () => {
     await until(w, 22, 10, 10);
     const items = w.ctx.pack.gradings.ofStudent(CLASS, w.minh)[0]?.pages[0]?.items ?? [];
     expect(items.slice(0, 6).map((i) => [i.answer, i.verdict, i.other, i.doubt === true])).toEqual([
-      ["writen", "wrong", undefined, true], [seen, "right", undefined, false], [choice, "right", "c", true],
+      [slip, "right", "writen", true], [seen, "right", undefined, false], [choice, "right", "c", true],
       ["were it is", "wrong", undefined, true], [crossed, "right", undefined, false], [whole, "right", undefined, false],
     ]);
   }, 60_000);

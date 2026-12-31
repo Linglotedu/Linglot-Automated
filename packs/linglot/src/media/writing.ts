@@ -6,7 +6,7 @@
  * (`places.ts`), it knows whose line is whose.
  */
 import { wordsOf, type Box } from "../domain/scoring.js";
-import { breath, lay, placeOn, shotOf, walk } from "./flatten.js";
+import { breath, coloursOf, lay, placeOn, shotOf, walk } from "./flatten.js";
 import { inkOf } from "./level.js";
 import type { Question } from "./places.js";
 import type { Grey } from "./spots.js";
@@ -101,7 +101,10 @@ async function writingOnNow(path: string, clean?: string): Promise<Writing | und
   const { grey, print, carry } = got;
   const [w, h] = [Math.ceil(grey.w / CELL), Math.ceil(grey.h / CELL)];
   const n = new Uint8Array(w * h);
-  for (let y = 0; y < grey.h; y++) for (let x = 0; x < grey.w; x++) if (print[y * grey.w + x] === 0 && grey.px[y * grey.w + x]! < PEN) n[Math.floor(y / CELL) * w + Math.floor(x / CELL)]!++;
+  await breath();
+  // A yellow pen is hardly darker than paper in grey.
+  const colour = (await coloursOf(path)).px;
+  for (let y = 0; y < grey.h; y++) for (let x = 0; x < grey.w; x++) if (print[y * grey.w + x] === 0 && Math.min(grey.px[y * grey.w + x]!, colour[y * grey.w + x]!) < PEN) n[Math.floor(y / CELL) * w + Math.floor(x / CELL)]!++;
   return { w, h, on: n.map((v) => (v >= 2 ? 1 : 0)), ...(carry === undefined ? {} : { carry }) };
 }
 export const writingOn = bitmapWork(writingOnNow);
@@ -280,6 +283,25 @@ export function standOn({ carry }: Pick<Writing, "carry">, q: Question | undefin
   };
 }
 
+/** The place of a question that is alone in its exercise, where the book's places say no more than which part of the page that is. */
+export const standIn = ({ carry }: Pick<Writing, "carry">, part: readonly [number, number, number, number] | undefined): Stand | undefined => {
+  if (carry === undefined || part === undefined) return undefined;
+  const [[a, b], [c, d]] = [carry(part[0], part[1]), carry(part[2], part[3])];
+  return { lines: [], gaps: [], words: [], end: d, within: { x: a, y: b, w: c - a, h: d - b } };
+};
+
+/**
+ * How much of these words, printed one after the other in a question, has a ring, a line or colour on it (0 to 1); undefined where they are not
+ * printed there. The pen itself says what was chosen: a line under one row of print was read as the choice of the row below it.
+ */
+export function inkAt(page: Writing, s: Stand, says: string): number | undefined {
+  const said = wordsOf(says), print = s.words.flatMap((p) => wordsOf(p.text).map((text) => ({ text, box: p.box })));
+  const { covered } = inkSums(page);
+  const found = print.flatMap((_, i) => (said.length > 0 && said.every((x, n) => print[i + n]?.text === x) ? [print.slice(i, i + said.length)] : []));
+  const each = found.map((all) => all.reduce((n, { box: b }) => n + covered(b.x * page.w, (b.x + b.w) * page.w, (b.y - 0.65 * b.h) * page.h, (b.y + 1.7 * b.h) * page.h), 0) / all.length);
+  return each.length === 0 ? undefined : Math.max(...each);
+}
+
 /** Most of an exercise's answers stand at their own questions, or its places are left as they were read. */
 const OWN = 0.6;
 /** An answer read this many lines away from its question, elsewhere in its exercise and on writing, was written there. */
@@ -311,6 +333,16 @@ export function onOwnLines(page: Writing, reads: readonly { box: Box | undefined
   /** The printed words that were chosen: what was read stands among them, with a ring or a line on it. */
   const chosen = (says: string, s: Stand, near: Box | undefined): Box | undefined => {
     const said = wordsOf(says);
+    if (/[,;]/u.test(says)) {
+      // Two of them ringed: from the first to the last, where they stand on one line.
+      const each = says.split(/[,;]/u).flatMap((part) => chosen(part, s, undefined) ?? []);
+      const [one, ...more] = each;
+      if (one !== undefined && more.length > 0) {
+        const row = [one, ...more.filter((b) => Math.abs(b.y - one.y) < line / 2)];
+        const x = Math.min(...row.map((b) => b.x));
+        return { ...one, x, w: Math.max(...row.map((b) => b.x + b.w)) - x };
+      }
+    }
     const print = s.words.flatMap((p) => wordsOf(p.text).map((text) => ({ ...p, text })));
     const found = print.flatMap((_, i) => {
       if (said.length === 0 || !said.every((x, n) => print[i + n]?.text === x)) return [];
@@ -321,8 +353,10 @@ export function onOwnLines(page: Writing, reads: readonly { box: Box | undefined
       const [x, end] = [Math.min(...row.map((b) => b.x)), Math.max(...row.map((b) => b.x + b.w))];
       const box = { x, y: row[0]!.y, w: end - x, h: row[0]!.h };
       const drawn = over(box, box.y - 0.65 * line, box.y + box.h + 0.7 * line);
-      // Where there is a line to write on, the word may stand there and in the print by chance; elsewhere it can only have been chosen.
-      return drawn < (s.gaps.length > 0 ? 0.5 : 0.15) ? [] : [{ box, cost: Math.abs(x + box.w / 2 - (near === undefined ? x : near.x + near.w / 2)) - drawn }];
+      // Where there is a line to write on, the word may stand there and in the print by chance; elsewhere it can only have been chosen. Of a
+      // highlighter little is seen beside the letters, but nowhere else on the line is any.
+      const alone = drawn > 0.04 && s.words.every((p) => all.some((x) => x.box === p.box) || over(p.box, p.box.y - 0.65 * line, p.box.y + p.box.h + 0.7 * line) < 0.02);
+      return drawn < (s.gaps.length > 0 ? 0.5 : alone ? 0.04 : 0.15) ? [] : [{ box, cost: Math.abs(x + box.w / 2 - (near === undefined ? x : near.x + near.w / 2)) - drawn }];
     });
     const box = found.sort((a, b) => a.cost - b.cost)[0]?.box;
     if (box === undefined) return undefined;
@@ -337,7 +371,11 @@ export function onOwnLines(page: Writing, reads: readonly { box: Box | undefined
   const rowsOf = (s: Stand): { y: number; gap: boolean; x: number; w: number }[] => {
     const wide = { x: Math.min(...s.lines.map((l) => l.x), ...s.gaps.map((g) => g.x)), end: Math.max(...s.lines.map((l) => l.x + l.w), ...s.gaps.map((g) => g.x + g.w)) };
     const all = [...s.gaps.map((g) => ({ y: g.y - 0.45 * line, gap: true, x: g.x, w: g.w })), ...s.lines.map((l) => ({ y: l.y + l.h / 2, gap: false, x: wide.x, w: wide.end - wide.x }))];
-    if (all.length === 0) return all;
+    if (all.length === 0) {
+      // Only its part of the page is known: any line of it.
+      for (let y = s.within.y + line / 2; y < s.within.y + s.within.h; y += line / 2) all.push({ y, gap: false, x: s.within.x, w: s.within.w });
+      return all;
+    }
     for (let y = Math.max(...all.map((r) => r.y)) + PITCH * line; y + line / 2 <= s.end; y += PITCH * line) all.push({ y, gap: false, x: wide.x, w: wide.end - wide.x });
     return all;
   };
@@ -360,16 +398,23 @@ export function onOwnLines(page: Writing, reads: readonly { box: Box | undefined
     return { ...(to - from > 0.35 * b.w || few ? { x: from, w: to - from } : { x: b.x, w: b.w }), y: mid - high / 2, h: high };
   };
 
+  /** The line to write on has writing on it: the answer is not somewhere else. */
+  const filled = (s: Stand): boolean => s.gaps.some((g) => over(g, g.y - line, g.y) >= 0.6);
+  /** Another question's own line, with its answer on it: what was read there was not written there. */
+  const taken = (b: Box, by: Stand): boolean => reads.some((r) => r.stand !== undefined && r.stand !== by && r.says.trim() !== "" && rowsOf(r.stand).some((q) => Math.abs(q.y - b.y - b.h / 2) < 0.6 * line && b.x + b.w > q.x && b.x < q.x + q.w));
+
   const written = ({ box, says, stand: s }: (typeof reads)[number]): Box | undefined => {
     if (s === undefined || says.trim() === "") return undefined;
     const word = chosen(says, s, box);
     if (word !== undefined) return word;
+    // Nothing better is known of a question that is alone in its exercise than the place on writing where it was read.
+    if (s.lines.length + s.gaps.length === 0 && box !== undefined && over(box, box.y, box.y + box.h) > 0.3) return undefined;
     const rows = rowsOf(s);
     if (rows.length === 0) return undefined;
     const letters = says.replace(/\s/gu, "").length;
     const [top, low] = [Math.min(...rows.map((r) => r.y)) - line, Math.max(...rows.map((r) => r.y)) + line];
     const inside = (b: Box): boolean => b.x + b.w / 2 > s.within.x && b.x + b.w / 2 < s.within.x + s.within.w && b.y + b.h / 2 > s.within.y && b.y + b.h / 2 < s.within.y + s.within.h;
-    if (box !== undefined && inside(box) && Math.max(top - box.y - box.h / 2, box.y + box.h / 2 - low) > ELSEWHERE * PITCH * line && over(box, box.y, box.y + box.h) > 0.5) return undefined;
+    if (box !== undefined && inside(box) && Math.max(top - box.y - box.h / 2, box.y + box.h / 2 - low) > ELSEWHERE * PITCH * line && over(box, box.y, box.y + box.h) > 0.5 && !taken(box, s) && !filled(s)) return undefined;
     const inkOn = (b: Pick<Box, "x" | "w">, y0: number, y1: number): number => inkIn(b.x * w, (b.x + b.w) * w, y0 * h, y1 * h);
     // An answer over several lines is right anywhere within its question; one line of writing read as two is not one.
     if (box !== undefined && box.h > 1.8 * line && low - top > 2.4 * line && over(box, box.y, box.y + box.h) > 0.3 && Math.max(...rows.map((r) => inkOn(box, r.y - 0.65 * line, r.y + 0.65 * line))) < 0.6 * inkOn(box, box.y, box.y + box.h)) return { ...box, y: Math.max(top, Math.min(box.y, low - box.h)) };

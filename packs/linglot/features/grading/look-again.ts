@@ -119,8 +119,9 @@ function putRight(answer: string, struck: string, before: ExtractedAnswer, elsew
  * the teachers hear of it: a letter too many is mostly a stroke from the line above.
  *
  * Counted on 3,054 pairs of readings of real pages (30/12/2026): where one look lacks a letter of the right answer and the other has it, the child
- * left it out in 8 of 10, whichever look says so. Such a slip counts when `first` surely showed it, and is told; so does a mistake both saw while
- * this one wavers, but for one letter taken for another. A right answer both saw stands in 21 of 22: as sure as the surer of them says. And one that
+ * left it out in 8 of 10, and on the first real homework in one or two of three. So where only `first` surely showed such a slip the right one counts
+ * and the teachers hear of it: a right answer marked wrong is the worse mistake. A mistake both saw while this one wavers counts and is told, but
+ * for one letter taken for another. A right answer both saw stands in 21 of 22: as sure as the surer of them says. And one that
  * neither the whole page nor this look's own second reading bears out is a doubt: "A" where two rings were seen and this look says A or C.
  */
 function readingOf(i: { answer: string; confidence: number; other?: string | null | undefined; struck?: string | null | undefined }, before: Pick<ExtractedAnswer, "answer" | "confidence"> | undefined, right: (s: string) => boolean, unsureBelow: number): SeenAgain {
@@ -130,7 +131,7 @@ function readingOf(i: { answer: string; confidence: number; other?: string | nul
     if (right(first) && (agreed || (same(own, first) && lacks(i.answer, first)))) return { answer: first, confidence: Math.max(i.confidence, before.confidence) };
     if (!right(first) && before.confidence >= unsureBelow) {
       if (agreed && own !== "" && right(own) && oneLetterApart(first, own) !== "another" && i.confidence < unsureBelow) return { answer: first, confidence: told };
-      if (right(i.answer) && oneLetterApart(first, i.answer) === "missing" && !same(first, i.struck ?? "")) return { answer: first, confidence: told };
+      if (right(i.answer) && oneLetterApart(first, i.answer) === "missing" && !same(first, i.struck ?? "")) return { answer: i.answer, other: first, confidence: told };
     }
     if (right(i.answer) && !right(first) && own !== "" && !right(own) && i.confidence < PLAIN) return { answer: i.answer, other: own, confidence: told };
   }

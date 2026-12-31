@@ -23,8 +23,8 @@ const findSchema = z.object({
   pages: z.array(z.object({ box_2d: z.array(z.number()).nullish(), printed: z.number().nullish(), tasks: z.array(z.string()).default([]) })).default([]),
 });
 
-/** `picture`: the page alone. `page`: which page of the workbook it is; undefined when it is none of them. */
-type FoundPage = { picture: Page; page?: number };
+/** `picture`: the page alone. `page`: which page of the workbook it is; undefined when it is none of them. `foreign`: it is printed, in another book. */
+type FoundPage = { picture: Page; page?: number; foreign?: true };
 
 /** Where a page lies on its photo; undefined when that is not said, or cannot be a page. */
 function boxOf(box: readonly number[] | null | undefined): Box | undefined {
@@ -78,10 +78,10 @@ export async function findPages(ctx: Ctx, photo: Page, bookId: string, likely: r
     const part = parts[i];
     // A page that fills its photo stays as it is, and so does one he drew himself.
     const picture = part === undefined || part.w * part.h > 0.85 || isTyped(sheet) ? sheet : await cutOut(sheet, part, seen.length === 1 ? "page" : `page${i + 1}`);
-    const { sure, maybe } = whichPage(s, book);
+    const { sure, maybe, foreign } = whichPage(s, book);
     const near = [...new Set([...likely.slice(0, COMPARED - 5), ...maybe, ...likely])].slice(0, COMPARED);
     const page = sure ?? (await sameAs(ctx, picture, book.filter((b) => near.includes(b.page))));
-    out.push({ picture, ...(page === undefined ? {} : { page }) });
+    out.push({ picture, ...(page !== undefined ? { page } : foreign ? { foreign } : {}) });
   }
   return out;
 }

@@ -378,11 +378,12 @@ export function scoreItems(
     let doubt = ki.unsure === true && answered;
     if (a.confidence < unsureBelow) {
       const other = a.other !== undefined && normalizeAnswer(a.other) !== normalizeAnswer(a.answer) ? a.other : undefined;
-      const turned = other !== undefined && !right(a.answer) && right(other);
+      const fits = (s: string): boolean => right(s) || (needsJudge(ki, s) && o.judge?.({ exercise: ki.exercise, item: ki.item, answer: s })?.verdict === "right");
+      const turned = other !== undefined && !fits(a.answer) && fits(other);
       if (turned) g.answer = other;
       if (other !== undefined) g.other = turned ? a.answer : other;
       // Of two mistakes it does not matter which one it is, nor could the student settle anything by saying so.
-      const matters = other === undefined || right(g.answer);
+      const matters = other === undefined || fits(g.answer);
       if (matters) g.unclear = true;
       doubt ||= matters || (ki.open === true && needsJudge(ki, g.answer));
     }
