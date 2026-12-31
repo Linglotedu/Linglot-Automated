@@ -10,6 +10,8 @@ const DAY = 86_400_000;
 /** Homework due from three weeks ago to a month ahead: what is handed in late still comes in, what was given early is known. */
 const BACK_MS = 21 * DAY;
 const AHEAD_MS = 31 * DAY;
+/** A test is spoken of for a term. */
+const TESTS_BACK_MS = 90 * DAY;
 /** The site is not asked twice within a minute. */
 const AGAIN_MS = MIN;
 /** An answer older than this says nothing any more about who has not handed in. */
@@ -36,6 +38,8 @@ type Answer = z.infer<typeof zAnswer>;
 type Told = Answer[number]["students"][number];
 /** How a student stands with a homework there. `first` counts; `done` of all questions are answered in a try that is still open. */
 export interface SiteStanding { studentId: string; state: "new" | "doing" | "handed"; done: number; first?: number; last?: number; late: boolean; minutes: number }
+/** A test there whose results the students can see already; without a score nothing was handed in. */
+export interface SiteTest { title: string; closes: Date; students: { studentId: string; score?: number }[] }
 
 /**
  * The site where a class does its Workbook on the screen. It marks the work and decides what counts; here is only
@@ -45,7 +49,9 @@ export interface SiteStanding { studentId: string; state: "new" | "doing" | "han
 export class HomeworkSite {
   private asking: Promise<void> | undefined;
   private triedAt = 0;
-  /** Students there who are nobody in the class's list, by class: said in the log when the number changes. */
+  /** The tests by class, the newest first; undefined until the site has told of them. In memory alone: whoever asks among the staff hears of a test, no week, no table and no reminder knows it. */
+  private tested: Map<string, SiteTest[]> | undefined;
+  /** Students there who are nobody in the class's list, by homework: said in the log when the number changes. */
   private readonly strangers = new Map<string, number>();
   private readonly o: {
     db: Db; clock: Pick<Clock, "now">; weeks: WeekStore; scores: ScoreStore; students: Pick<StudentStore, "list">;
@@ -86,7 +92,8 @@ export class HomeworkSite {
 
   /** A fresh look for an answer in a chat about one of the classes there. */
   async glance(classId: string): Promise<void> {
-    if (this.o.db.prepare("SELECT 1 FROM p_linglot_site_homework WHERE class_id = ? LIMIT 1").get(classId) === undefined) return;
+    const works = this.tested === undefined || this.tested.has(classId) || this.o.db.prepare("SELECT 1 FROM p_linglot_site_homework WHERE class_id = ? LIMIT 1").get(classId) !== undefined;
+    if (!works) return;
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([this.refresh(), new Promise<void>((r) => { timer = setTimeout(r, CHAT_MS); })]);
     clearTimeout(timer);
@@ -99,21 +106,41 @@ export class HomeworkSite {
     return { questions: h?.questions ?? 0, students: rows.map((r) => ({ studentId: r.student_id, state: r.state, done: r.done, late: r.late === 1, minutes: r.minutes, ...(r.first === null ? {} : { first: r.first }), ...(r.last === null ? {} : { last: r.last }) })) };
   }
 
+  /** The tests of a class whose results are open, the newest first. */
+  tests(classId: string): SiteTest[] {
+    return this.tested?.get(classId) ?? [];
+  }
+
   private async ask(): Promise<void> {
     const key = await this.o.key().catch(() => undefined);
     if (key === undefined || key === "") return; // no site is connected
     const now = this.o.clock.now();
-    const [from, to] = [new Date(now.getTime() - BACK_MS), new Date(now.getTime() + AHEAD_MS)];
-    try {
-      const url = new URL("/api/internal/week", this.o.url());
-      url.searchParams.set("from", from.toISOString());
-      url.searchParams.set("to", to.toISOString());
-      const res = await this.o.fetch(url, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      this.take(zAnswer.parse(await res.json()), from, to, now);
-    } catch (err) {
-      this.o.warn({ err: err instanceof Error ? err.message.slice(0, 300) : String(err) }, "the homework site did not answer");
+    const read = async (what: "week" | "tests", back: number, ahead: number, take: (answer: Answer, from: Date, to: Date) => void): Promise<void> => {
+      const [from, to] = [new Date(now.getTime() - back), new Date(now.getTime() + ahead)];
+      try {
+        const url = new URL(`/api/internal/${what}`, this.o.url());
+        url.searchParams.set("from", from.toISOString());
+        url.searchParams.set("to", to.toISOString());
+        const res = await this.o.fetch(url, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        take(zAnswer.parse(await res.json()), from, to);
+      } catch (err) {
+        this.o.warn({ asked: what, err: err instanceof Error ? err.message.slice(0, 300) : String(err) }, "the homework site did not answer");
+      }
+    };
+    // Each by itself: without the tests the homework still counts.
+    await Promise.all([read("week", BACK_MS, AHEAD_MS, (answer, from, to) => this.take(answer, from, to, now)), read("tests", TESTS_BACK_MS, AHEAD_MS, (answer) => this.takeTests(answer))]);
+  }
+
+  private takeTests(answer: Answer): void {
+    const tested = new Map<string, SiteTest[]>();
+    for (const h of [...answer].sort((a, b) => Date.parse(b.due) - Date.parse(a.due))) {
+      const list = this.o.students.list(h.room);
+      if (list.length === 0) continue;
+      const students = [...this.who(h, list)].map(([studentId, s]) => ({ studentId, ...(s.first === null ? {} : { score: s.first }) }));
+      tested.set(h.room, [...(tested.get(h.room) ?? []), { title: h.title, closes: new Date(h.due), students }]);
     }
+    this.tested = tested;
   }
 
   private take(answer: Answer, from: Date, to: Date, now: Date): void {
@@ -176,9 +203,9 @@ export class HomeworkSite {
       if (r.ok) out.set(r.student.id, s);
       else strangers++;
     }
-    if (this.strangers.get(h.room) !== strangers) {
-      this.strangers.set(h.room, strangers);
-      if (strangers > 0) this.o.warn({ classId: h.room, students: strangers }, "students of the homework site are not in the class's list");
+    if ((this.strangers.get(h.homework) ?? 0) !== strangers) {
+      this.strangers.set(h.homework, strangers);
+      if (strangers > 0) this.o.warn({ classId: h.room, homework: h.title, students: strangers }, "students of the homework site are not in the class's list");
     }
     return out;
   }

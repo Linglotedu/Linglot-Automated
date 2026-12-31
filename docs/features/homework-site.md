@@ -13,10 +13,13 @@ Quy định: BS-2.
 
 Thầy cô hỏi "B2.11 làm bài tới đâu rồi" (how far is B2.11): Vinh nói ai nộp rồi và được mấy điểm, ai đang làm dở và được bao nhiêu câu, ai chưa mở bài. Hỏi một bạn thì thêm bạn đó làm khoảng bao nhiêu phút. Hỏi các lớp nói chung thì mỗi lớp một dòng.
 
+"Kiểm tra giữa kỳ lớp B2.11 thế nào" (how did the test go): Vinh nói điểm từng bạn, trung bình, và bạn nào không nộp.
+
 ## Lưu ý
 
 - Từ tuần có bài đầu tiên trên trang, Workbook của lớp là bài giao trên trang; kế hoạch trong file lớp vẫn là nơi lấy các bài khác. Tuần nào không giao gì trên trang thì không ai bị nhắc Workbook.
 - Điểm là điểm lần làm đầu. Thầy cô cho làm lại từ đầu thì điểm cũ mất, bạn đó lại là chưa nộp. Điểm thầy cô nói với Vinh thì được giữ.
+- Bài kiểm tra trên trang: Vinh chỉ biết bài đã mở điểm, và chỉ nói với thầy cô, ban quản lý khi được hỏi. Không nhắc, không đưa vào bảng tuần, không nói với gia đình.
 - Trang không trả lời quá 30 phút: Vinh không nhắc Workbook của các lớp đó, bảng ghi chú là cột Workbook có thể thiếu.
 - Bạn có trong danh sách lớp mà không có trên trang thì không bị nhắc Workbook. Bạn thầy cô tự thêm trên trang được nhận ra theo tên; tên không khớp ai thì bỏ qua và ghi vào nhật ký.
 - Ảnh Workbook gửi vào nhóm riêng vẫn được [nhận và chấm](grading.md) như trước, nhưng không thay điểm trên trang.

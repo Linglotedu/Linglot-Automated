@@ -573,7 +573,7 @@ function mayAnswer(ctx: HandoffCtx, r: CaseRow, by: string): boolean {
 }
 
 /**
- * The answer of a person asked about case `n`: their words go to the family's thread unchanged, in Vinh's frame. Only the
+ * The answer of a person asked about case `n`: their words go to the family's thread unchanged, with nothing around them. Only the
  * people asked or those it was passed on to, while they are still the class's staff, and the centre's management may
  * answer; a case is answered once. A case someone from the centre already answered by typing in the family's thread is
  * closed there and nothing is relayed (`answered-there`): the family never gets a second, perhaps different answer. Without

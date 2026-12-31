@@ -197,6 +197,7 @@ export function studentRecord(ctx: Ctx, classId: string, studentId: string, o: {
     classId,
     weeks: weeks.length > 0 ? weeks : "chưa có bài nào được giao hay nộp trong máy",
     answersInNewestMarkedWork: o.forFamily || newest === undefined || newest.state === "superseded" ? undefined : answersIn(newest),
+    testsOnHomeworkSite: o.forFamily ? undefined : ctx.pack.site.tests(classId).flatMap((x) => x.students.filter((s) => s.studentId === studentId).map((s) => `${x.title} (${day(vnDay(x.closes))}): ${s.score === undefined ? (x.closes > now ? "chưa nộp" : "không nộp") : `${formatScore(s.score, "vi")} điểm`}`)),
     absences: ctx.pack.attendance.absences(studentId, 8).map((a) => `${day(a.date)}${a.excused ? " (có báo)" : ""}`),
     familyTold: ctx.pack.notices.since(from, { studentId }).filter((n) => n.kind !== "lead").map((n) => `${moment(n.at)}: ${n.kind}${n.text !== undefined && n.text !== "" ? `, "${cut(n.text, 160)}"` : ""}`),
     noRemindersUntil: paused && moment(paused),
@@ -311,6 +312,21 @@ function onSite(ctx: Ctx, a: Assignment, open: ReadonlySet<string>): Record<stri
 }
 const siteScore = (s: SiteStanding): string => `${formatScore(s.first ?? 0, "vi")} điểm lần đầu${s.last !== undefined && s.last !== s.first ? `, sau khi sửa ${formatScore(s.last, "vi")}` : ""}${s.late ? ", nộp muộn" : ""}`;
 
+/** So many tests on the homework site stand in the record of a class. */
+const TESTS = 3;
+/** The tests there whose results are open, for the staff: the family hears of a test from the teacher. */
+function siteTests(ctx: Ctx, classId: string, nameOf: (id: string) => string): Record<string, unknown>[] {
+  return ctx.pack.site.tests(classId).slice(0, TESTS).map(({ title, closes, students }) => {
+    const took = students.flatMap((s) => (s.score === undefined ? [] : [{ who: nameOf(s.studentId), score: s.score }]));
+    return known({
+      test: `${title}, ${closes > ctx.clock.now() ? "đóng" : "đã đóng"} ${moment(closes)}`,
+      average: took.length > 1 ? formatScore(took.reduce((n, s) => n + s.score, 0) / took.length, "vi") : undefined,
+      scores: took.map((s) => `${s.who}: ${formatScore(s.score, "vi")}`),
+      notHandedIn: students.filter((s) => s.score === undefined).map((s) => nameOf(s.studentId)),
+    });
+  });
+}
+
 /** The homework of a class on the site that is due next, or was due last, in one line for the list of classes. */
 export function siteLine(ctx: Ctx, classId: string): string | undefined {
   const now = ctx.clock.now();
@@ -374,6 +390,7 @@ export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> 
       }),
       cameIn: cameIn(ctx, classId),
       whoHandedIn: homework,
+      testsOnHomeworkSite: siteTests(ctx, classId, (id) => roster.find((s) => s.id === id)?.name ?? ""),
       // What he did himself: without it he guesses whether a piece was sent, and to whom, and his answers are checked against it.
       iDid: known({
         workIMarkedThisWeek: roster.flatMap((s) => markedOf(ctx, classId, s.id).filter((g) => now.getTime() - g.createdAt.getTime() < 7 * DAY).map((g) => `${s.name}, ${markedLine(ctx, g, false)}`)),
