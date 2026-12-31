@@ -144,6 +144,11 @@ describe("before a lesson (BS-11)", () => {
     expect(about(t, /Kiều Vân/u)).toEqual([]);
     await until(t, 22, 10, 36);
     expect(about(t, /Kiều Vân/u)).toEqual([welcome("Kiều Vân", "thứ 3 (22/12)")]);
+    // On a day off as well: somebody is at it right now. The lesson named is the first after the break.
+    classes(t).addBreak(CLASS, "2026-12-22", "2026-12-23", "Nghỉ", "test");
+    join(t, "Hà My");
+    await until(t, 22, 10, 41);
+    expect(about(t, /Hà My/u)).toEqual([welcome("Hà My", "thứ 6 (25/12)")]);
   }, 120_000);
 
   it("joined a few minutes before the lesson: one message with both; a lesson the student is off for does not count; a new list of the class is nobody new", async () => {

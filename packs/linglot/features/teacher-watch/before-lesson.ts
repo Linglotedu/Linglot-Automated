@@ -19,7 +19,7 @@ const OPEN_MIN = 10;
 const NEW_DAYS = 60;
 /** The welcome, and the question who stays, are not sent later than this after their time. */
 const OPEN_MS = 2 * DAY_MS;
-/** Somebody was added in a chat with him: he speaks of what comes next once it has been quiet for so long. */
+/** Somebody was added in a chat with him: he speaks of what comes next once it has been quiet for so long, on a day off too. */
 const CHAT_OVER_MIN = 3;
 /** The morning after the third lesson. */
 const ASKED_AT_H = 9;
@@ -111,7 +111,7 @@ function welcome(ctx: Ctx, classId: string, fresh: readonly Newcomer[]): void {
   const [one] = due;
   if (one === undefined) return;
   const names = namesOf(due);
-  const next = ctx.pack.calendar.list(classId, now, new Date(now.getTime() + NEW_DAYS * DAY_MS), { status: ["planned"] })[0];
+  const next = ctx.pack.calendar.list(classId, now, new Date(now.getTime() + NEW_DAYS * DAY_MS), { status: ["planned"] }).find((x) => !ctx.pack.classes.offOn(classId, x.date));
   tell(ctx, {
     key: ownKey("newcomer", classId, one.id), classId, text: ctx.templates.both("watch-newcomer", { ...addressOf(ctx, ctx.pack.people.askedOf(classId)), classId, names, first: next === undefined ? "" : dayName(next.date).vi.toLocaleLowerCase("vi") }),
     task: { text: { vi: `chào bạn mới ${names} lớp ${classId} và gửi tài liệu, file sách`, en: `welcome ${names} to ${classId} and send the books` } },

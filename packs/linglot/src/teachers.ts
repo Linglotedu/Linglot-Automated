@@ -104,29 +104,30 @@ function manners(ctx: Ctx, classId: string): { from: number; until: number; apar
   return { from: minutes(set.quietFrom), until: minutes(set.quietUntil), apart: set.seenAfterMin };
 }
 
-/** Inside those hours now, or a day the class is off: its teachers are reminded of nothing. */
-export function teachersQuiet(ctx: Ctx, classId: string): boolean {
-  if (ctx.pack.classes.offOn(classId)) return true;
+/** Inside those hours now. */
+function resting(ctx: Ctx, classId: string): boolean {
   const { from, until } = manners(ctx, classId);
   const p = vnParts(ctx.clock.now());
   const at = p.hh * 60 + p.mm;
   return from <= until ? at >= from && at < until : at >= from || at < until;
 }
+/** Inside those hours now, or a day the class is off: its teachers are reminded of nothing. */
+export const teachersQuiet = (ctx: Ctx, classId: string): boolean => ctx.pack.classes.offOn(classId) || resting(ctx, classId);
 
 /**
  * BS-8: whether he may bring up something himself with a class's teachers now. Not while they are left alone, nor soon after the
  * last message to the place where they are written to (an answer counts too, and one still waiting to go out). With nobody to
- * write to it is the management that hears of it, so only the hours hold. `apart`: the minutes since that message, fewer than the usual
- * hour for what has just happened there.
+ * write to it is the management that hears of it, so only the hours hold. `fresh`: it is about what somebody has just done, so it is said
+ * that many minutes after the last message, on a day off too.
  */
-export function calmNow(ctx: Ctx, classId: string, apart = manners(ctx, classId).apart): boolean {
-  if (teachersQuiet(ctx, classId)) return false;
+export function calmNow(ctx: Ctx, classId: string, fresh?: number): boolean {
+  if (fresh === undefined ? teachersQuiet(ctx, classId) : resting(ctx, classId)) return false;
   const to = ctx.pack.classes.teacherGroupOf(classId);
   if (!to.ok) return true;
   const last = ctx.db
     .prepare("SELECT MAX(sent_at) AS at, SUM(state IN ('queued', 'sending')) AS waiting FROM outbox WHERE thread_id = ? AND purpose = 'message'")
     .get(to.groupId) as { at: string | null; waiting: number | null };
-  return !last.waiting && (last.at === null || ctx.clock.now().getTime() - new Date(last.at).getTime() >= apart * 60_000);
+  return !last.waiting && (last.at === null || ctx.clock.now().getTime() - new Date(last.at).getTime() >= (fresh ?? manners(ctx, classId).apart) * 60_000);
 }
 
 /** When those hours last ended: what came to the teachers before is theirs to look at only since then. */
