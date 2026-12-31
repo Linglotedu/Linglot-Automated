@@ -114,9 +114,8 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await answerCase(t, GV, 1, words);
     await t.flush();
     const relayed = textsTo(t, PG);
-    expect(relayed).toHaveLength(1);
-    expect(relayed[0]).toContain(`“${words}”`);
-    expect(relayed[0]).toMatch(/^Thầy cô lớp B2\.2 nhắn /u);
+    // The teacher's words alone: no "the teachers of B2.2 write", no quotation marks.
+    expect(relayed).toEqual([words]);
     expect(textsTo(t, GV).at(-1)).toContain("đã gửi lời");
 
     // Answered once: a second answer is not relayed. (The offer to keep the first answer is declined first: it waits for its own yes.)
@@ -163,7 +162,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     }
     await run(t, "handoff.answer", GV, GV, { student: "Minh Hiền", text: "Được em nhé" });
     await t.flush();
-    expect(textsTo(t, PG).filter((x) => x.includes("“Được em nhé”"))).toHaveLength(1);
+    expect(textsTo(t, PG).filter((x) => x === "Được em nhé")).toHaveLength(1);
   });
 
   it("offers only the person who answered, once, to keep the answer for the class; their 'ok' stores a family note for 90 days", async () => {
@@ -313,7 +312,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await t.run(20 * MIN);
     await t.flush();
     expect(textsTo(t, PG)).toHaveLength(1);
-    expect(textsTo(t, PG)[0]).toContain("“Có, thứ 6 20h.”");
+    expect(textsTo(t, PG)[0]).toBe("Có, thứ 6 20h.");
   });
 
   it("asks the management once when nobody answered within 2 working hours of the reminder", async () => {
@@ -334,7 +333,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     // The management may answer it too.
     await answerCase(t, BQL, 1, "Dạ có ạ, thứ 6 lúc 20h.");
     await t.flush();
-    expect(textsTo(t, PG).at(-1)).toMatch(/^Cô phụ trách nhắn .*“Dạ có ạ, thứ 6 lúc 20h\.”$/u);
+    expect(textsTo(t, PG).at(-1)).toBe("Dạ có ạ, thứ 6 lúc 20h.");
   });
 
   it("reminds the class's main teacher once, by tag, when nobody answered within 3 working hours; the answer to the reminder goes to the family", async () => {
@@ -362,7 +361,7 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(textsTo(t, CONTROL)).toHaveLength(1);
     await run(t, "handoff.answer", GV, TEACHERS, { student: "Minh Hiền", text: "Có nhé, thứ 6 lúc 20h" });
     await t.flush();
-    expect(textsTo(t, PG).at(-1)).toContain("“Có nhé, thứ 6 lúc 20h”");
+    expect(textsTo(t, PG).at(-1)).toBe("Có nhé, thứ 6 lúc 20h");
   });
 
   it("a question that is settled is closed: nothing goes to the family, and nobody is reminded of it", async () => {
@@ -766,7 +765,7 @@ describe("the parent-response watch (§4.7)", () => {
     await answerCase(t, GV, 1, "Có nhé, thứ 6 lớp học bù lúc 20h.");
     await t.flush();
     expect(textsTo(t, PG)).toHaveLength(1);
-    expect(textsTo(t, PG)[0]).toContain("“Có nhé, thứ 6 lớp học bù lúc 20h.”");
+    expect(textsTo(t, PG)[0]).toBe("Có nhé, thứ 6 lớp học bù lúc 20h.");
   });
 
   it("while the AI is away, a request for time off reaches the GV after the usual few minutes, once, and thanks reach nobody", async () => {

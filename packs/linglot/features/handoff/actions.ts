@@ -386,7 +386,7 @@ function familyRelay(actx: ActionCtx, a: RelayArgs): ActionResult {
     );
   }
   const where = whereOf(ctx, family.threadId, a.classId, student.id);
-  const sent = relay(ctx, { threadId: family.threadId, classId: a.classId, by: r.zaloId, text: a.text, whole: true, key: `${FEATURE_ID}:relay:${a.classId}:${isoWeekVn(ctx.clock.now())}:${student.id}:${a.nonce}` });
+  const sent = relay(ctx, { threadId: family.threadId, by: r.zaloId, text: a.text, key: `${FEATURE_ID}:relay:${a.classId}:${isoWeekVn(ctx.clock.now())}:${student.id}:${a.nonce}` });
   if (!sent.ok) return notDone(ctx.templates.both("relay-voiceless", { where }), { why: "chưa được nhắn vào nhóm của gia đình này", need: "ban quản lý cho phép nhắn nhóm này", facts: { student: student.name } });
   return relayedReply(ctx, { where, at: sent.at });
 }
