@@ -7,7 +7,11 @@ Quy định: BS-2.
 ## Khi nào chạy
 
 - Mười phút một lần, cho mọi lớp trong một lần hỏi (bài có hạn từ ba tuần trước đến một tháng sau).
-- Hỏi thêm ngay trước khi nhắc bài và trước khi làm bảng.
+- Hỏi thêm ngay trước khi nhắc bài, trước khi làm bảng và khi có người hỏi về lớp hay học viên.
+
+## Hỏi Vinh
+
+Thầy cô hỏi "B2.11 làm bài tới đâu rồi" (how far is B2.11): Vinh nói ai nộp rồi và được mấy điểm, ai đang làm dở và được bao nhiêu câu, ai chưa mở bài. Hỏi một bạn thì thêm bạn đó làm khoảng bao nhiêu phút. Hỏi các lớp nói chung thì mỗi lớp một dòng.
 
 ## Lưu ý
 

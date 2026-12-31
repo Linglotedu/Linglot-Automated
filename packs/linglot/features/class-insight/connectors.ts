@@ -8,7 +8,7 @@ import { readClock } from "../../src/domain/when.js";
 import { givenIn, namedIn } from "../../src/matching.js";
 import { columnLetters } from "../../src/sheets/client.js";
 import { troubleOf } from "../../src/sheets/errors.js";
-import { classRecord, studentRecord } from "../../src/records.js";
+import { classRecord, siteLine, studentRecord } from "../../src/records.js";
 import { studentAmong, whichStudent } from "../../src/student-person.js";
 import type { StudentRecord } from "../../src/students.js";
 import { maySeeClass, seesAllClasses, visibleClasses } from "../../src/visible-classes.js";
@@ -78,14 +78,17 @@ const classOpen = defineAction({
   args: z.object({ classId: zSaidClass.optional(), nonce }),
   idempotencyKey: (a) => a.nonce,
   opens: (seen, feature) => spokenOf(seen, feature).classes.map((classId) => ({ classId })),
-  run(actx, a): Promise<ActionResult> {
+  async run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
     if (a.classId === undefined) {
       const mine = visibleClasses(ctx, actx.requester);
-      if (mine.length === 0) return Promise.resolve(noClasses(ctx, actx.requester));
-      return Promise.resolve({ data: { classes: mine.map((id) => ({ classId: id, students: ctx.pack.students.list(id).length })) } });
+      if (mine.length === 0) return noClasses(ctx, actx.requester);
+      return { data: { classes: mine.map((id) => ({ classId: id, students: ctx.pack.students.list(id).length, workbookOnSite: siteLine(ctx, id) })) } };
     }
-    return Promise.resolve(readable(actx, ctx, a.classId) ?? { data: classRecord(ctx, a.classId) });
+    const no = readable(actx, ctx, a.classId);
+    if (no) return no;
+    await ctx.pack.site.glance(a.classId);
+    return { data: classRecord(ctx, a.classId) };
   },
 });
 
@@ -101,14 +104,15 @@ const studentOpen = defineAction({
   args: z.object({ student: z.string().min(1).max(100), classId: zSaidClass.optional(), nonce }),
   idempotencyKey: (a) => a.nonce,
   opens: (seen, feature) => spokenOf(seen, feature).students.map((s) => ({ student: s.name, classId: s.classId })),
-  run(actx, a): Promise<ActionResult> {
+  async run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const no = a.classId === undefined ? undefined : readable(actx, ctx, a.classId);
-    if (no) return Promise.resolve(no);
+    if (no) return no;
     const roster = (a.classId !== undefined ? [a.classId] : visibleClasses(ctx, actx.requester)).flatMap((c) => ctx.pack.students.list(c));
     const found = studentAmong(ctx, roster, a.student);
-    if (!found.ok) return Promise.resolve(whichStudent(a.student, found.options, a.classId !== undefined ? `lớp ${a.classId}` : "các lớp", a.classId ?? "the classes", a.classId === undefined));
-    return Promise.resolve({ data: studentRecord(ctx, found.student.classId, found.student.id, { forFamily: false }) });
+    if (!found.ok) return whichStudent(a.student, found.options, a.classId !== undefined ? `lớp ${a.classId}` : "các lớp", a.classId ?? "the classes", a.classId === undefined);
+    await ctx.pack.site.glance(found.student.classId);
+    return { data: studentRecord(ctx, found.student.classId, found.student.id, { forFamily: false }) };
   },
 });
 

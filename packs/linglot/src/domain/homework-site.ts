@@ -15,6 +15,8 @@ const AGAIN_MS = MIN;
 /** An answer older than this says nothing any more about who has not handed in. */
 const GOOD_MS = 30 * MIN;
 const TIMEOUT_MS = 15_000;
+/** Somebody who asks in a chat waits no longer than this for a fresh look; then what was said last has to do. */
+const CHAT_MS = 3_000;
 const SITE = "homework";
 
 const zAnswer = z.array(
@@ -23,10 +25,17 @@ const zAnswer = z.array(
     room: z.string().min(1).max(40),
     title: z.string().min(1).max(200),
     due: z.string().refine((s) => !Number.isNaN(Date.parse(s)), "not a time"),
-    students: z.array(z.object({ outside: z.string().nullable(), name: z.string(), first: z.number().min(0).max(10).nullable() })),
+    questions: z.number().int().min(0).default(0),
+    students: z.array(z.object({
+      outside: z.string().nullable(), name: z.string(), first: z.number().min(0).max(10).nullable(), last: z.number().min(0).max(10).nullable().default(null),
+      state: z.enum(["new", "doing", "handed"]).optional(), done: z.number().int().min(0).default(0), late: z.boolean().default(false), minutes: z.number().min(0).default(0),
+    })),
   }),
 );
 type Answer = z.infer<typeof zAnswer>;
+type Told = Answer[number]["students"][number];
+/** How a student stands with a homework there. `first` counts; `done` of all questions are answered in a try that is still open. */
+export interface SiteStanding { studentId: string; state: "new" | "doing" | "handed"; done: number; first?: number; last?: number; late: boolean; minutes: number }
 
 /**
  * The site where a class does its Workbook on the screen. It marks the work and decides what counts; here is only
@@ -75,6 +84,21 @@ export class HomeworkSite {
     await this.asking;
   }
 
+  /** A fresh look for an answer in a chat about one of the classes there. */
+  async glance(classId: string): Promise<void> {
+    if (this.o.db.prepare("SELECT 1 FROM p_linglot_site_homework WHERE class_id = ? LIMIT 1").get(classId) === undefined) return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([this.refresh(), new Promise<void>((r) => { timer = setTimeout(r, CHAT_MS); })]);
+    clearTimeout(timer);
+  }
+
+  /** How everybody stands with a homework there, as the site said last, and how many questions it has. */
+  standing(homework: string): { questions: number; students: SiteStanding[] } {
+    const h = this.o.db.prepare("SELECT questions FROM p_linglot_site_homework WHERE id = ?").get(homework) as { questions: number } | undefined;
+    const rows = this.o.db.prepare("SELECT * FROM p_linglot_site_students WHERE homework_id = ? ORDER BY rowid").all(homework) as { student_id: string; state: SiteStanding["state"]; done: number; first: number | null; last: number | null; late: number; minutes: number }[];
+    return { questions: h?.questions ?? 0, students: rows.map((r) => ({ studentId: r.student_id, state: r.state, done: r.done, late: r.late === 1, minutes: r.minutes, ...(r.first === null ? {} : { first: r.first }), ...(r.last === null ? {} : { last: r.last }) })) };
+  }
+
   private async ask(): Promise<void> {
     const key = await this.o.key().catch(() => undefined);
     if (key === undefined || key === "") return; // no site is connected
@@ -109,10 +133,13 @@ export class HomeworkSite {
       }
       for (const h of given) {
         touch(h.room, h.week);
-        db.prepare("INSERT INTO p_linglot_site_homework (id, class_id, iso_week, title, due_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET class_id = excluded.class_id, iso_week = excluded.iso_week, title = excluded.title, due_at = excluded.due_at")
-          .run(h.homework, h.room, h.week, h.title, h.dueAt.toISOString());
+        db.prepare("INSERT INTO p_linglot_site_homework (id, class_id, iso_week, title, due_at, questions) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET class_id = excluded.class_id, iso_week = excluded.iso_week, title = excluded.title, due_at = excluded.due_at, questions = excluded.questions")
+          .run(h.homework, h.room, h.week, h.title, h.dueAt.toISOString(), h.questions);
         db.prepare("DELETE FROM p_linglot_site_students WHERE homework_id = ?").run(h.homework);
-        for (const id of h.who.keys()) db.prepare("INSERT INTO p_linglot_site_students (homework_id, student_id) VALUES (?, ?)").run(h.homework, id);
+        for (const [id, s] of h.who) {
+          db.prepare("INSERT INTO p_linglot_site_students (homework_id, student_id, state, done, first, last, late, minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            .run(h.homework, id, s.first !== null ? "handed" : (s.state ?? "new"), s.done, s.first, s.last, s.late ? 1 : 0, Math.round(s.minutes));
+        }
       }
       db.prepare("INSERT INTO p_linglot_site_answers (site, at) VALUES (?, ?) ON CONFLICT (site) DO UPDATE SET at = excluded.at").run(SITE, now.toISOString());
     })();
@@ -128,7 +155,7 @@ export class HomeworkSite {
       const a = weeks.assignments(h.room, h.week).find((x) => x.site === h.homework);
       if (a === undefined) continue;
       const marks = scores.forWeek(h.room, h.week).filter((s) => s.kind === "workbook" && (s.assignmentId === a.id || s.assignmentId === undefined));
-      for (const [studentId, first] of h.who) {
+      for (const [studentId, { first }] of h.who) {
         const mine = marks.filter((s) => s.studentId === studentId);
         if (mine.some((s) => s.source === "gv" || s.source === "ta")) continue; // what a colleague said of it stays
         const had = mine.find((s) => s.assignmentId === a.id)?.source;
@@ -138,15 +165,15 @@ export class HomeworkSite {
     }
   }
 
-  /** The students of a homework by their id here, with the score of the first try. One who was added there by hand has only a name. */
-  private who(h: Answer[number], list: ReturnType<StudentStore["list"]>): Map<string, number | null> {
-    const out = new Map<string, number | null>();
-    for (const s of h.students) if (s.outside !== null && list.some((x) => x.id === s.outside)) out.set(s.outside, s.first);
+  /** The students of a homework by their id here. One who was added there by hand has only a name. */
+  private who(h: Answer[number], list: ReturnType<StudentStore["list"]>): Map<string, Told> {
+    const out = new Map<string, Told>();
+    for (const s of h.students) if (s.outside !== null && list.some((x) => x.id === s.outside)) out.set(s.outside, s);
     const rest = h.students.filter((s) => s.outside === null || !out.has(s.outside));
     let strangers = 0;
     for (const s of rest) {
       const r = resolveName(s.name, list.filter((x) => !out.has(x.id)));
-      if (r.ok) out.set(r.student.id, s.first);
+      if (r.ok) out.set(r.student.id, s);
       else strangers++;
     }
     if (this.strangers.get(h.room) !== strangers) {

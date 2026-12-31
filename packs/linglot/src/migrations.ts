@@ -853,4 +853,18 @@ CREATE TABLE p_linglot_site_answers (
 );
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "023_homework_site_standing",
+    sql: `
+-- How far everybody is with it, as the site said last: "new", "doing" or "handed", the answers given so far, the scores of the first and the last try, late, minutes at it.
+ALTER TABLE p_linglot_site_homework ADD COLUMN questions INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE p_linglot_site_students ADD COLUMN state TEXT NOT NULL DEFAULT 'new';
+ALTER TABLE p_linglot_site_students ADD COLUMN done INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE p_linglot_site_students ADD COLUMN first REAL;
+ALTER TABLE p_linglot_site_students ADD COLUMN last REAL;
+ALTER TABLE p_linglot_site_students ADD COLUMN late INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE p_linglot_site_students ADD COLUMN minutes INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];

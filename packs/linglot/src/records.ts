@@ -6,7 +6,8 @@ import type { Grading } from "./domain/gradings.js";
 import type { Score } from "./domain/scores.js";
 import { formatScore, scoreOf, type Graded } from "./domain/scoring.js";
 import { isToldOnly, missingFor, nextIsoWeek, sawWork } from "./domain/submissions.js";
-import { mondayOfIsoWeek, workName } from "./domain/weeks.js";
+import type { SiteStanding } from "./domain/homework-site.js";
+import { mondayOfIsoWeek, workName, type Assignment } from "./domain/weeks.js";
 import type { LinglotServices } from "./services.js";
 
 /*
@@ -109,7 +110,8 @@ export function classFactsForAll(ctx: Ctx, classId: string, o: { drafts?: boolea
     classBeganOn: c.startDate,
     weeks: [weekBefore(week), week, nextIsoWeek(week)].flatMap((w) => {
       const r = ctx.pack.weeks.get(classId, w);
-      const homework = ctx.pack.weeks.assignments(classId, w).map((a) => `${KINDS[a.kind]}${a.title !== "" && a.title !== KINDS[a.kind] ? ` (${a.title})` : ""}: hạn ${moment(a.dueAt)}`);
+      // For the staff what is given on the homework site stands in `whoHandedIn` too, as soon as it is given.
+      const homework = ctx.pack.weeks.assignments(classId, w).filter((a) => o.drafts !== true || a.site === undefined).map((a) => `${KINDS[a.kind]}${a.title !== "" && a.title !== KINDS[a.kind] ? ` (${a.title})` : ""}: hạn ${moment(a.dueAt)}`);
       const posted = r?.planPostedAt !== undefined || r?.postedByPerson !== undefined;
       const plan = posted || o.drafts === true ? (r?.planText ?? "") : "";
       if (homework.length === 0 && plan === "") return [];
@@ -159,28 +161,32 @@ export function studentRecord(ctx: Ctx, classId: string, studentId: string, o: {
   const shown = shownWeeks(ctx, classId);
   const gradings = markedOf(ctx, classId, studentId);
   let lacking = false;
-  const weeks = [week, weekBefore(week), weekBefore(weekBefore(week)), weekBefore(weekBefore(weekBefore(week)))].flatMap((w) => {
+  const weeks = [nextIsoWeek(week), week, weekBefore(week), weekBefore(weekBefore(week)), weekBefore(weekBefore(weekBefore(week)))].flatMap((w) => {
     const subs = ctx.pack.submissions.forWeek(classId, w).filter((s) => s.studentId === studentId);
     const left = missingFor(ctx.pack, classId, w, now, { upcoming: true, studentId })[0];
-    const homework = ctx.pack.weeks.assignments(classId, w).map((a) => {
+    const homework = ctx.pack.weeks.assignments(classId, w).filter((a) => (w <= week || a.site !== undefined) && ctx.pack.weeks.isFor(a, studentId)).map((a) => {
+      const site = a.site === undefined ? undefined : { ...ctx.pack.site.standing(a.site), here: ctx.pack.site.host() };
+      const his = site?.students.find((s) => s.studentId === studentId);
       const seen = sawWork(ctx.pack, classId, w, studentId, a.kind);
       const mine = subs.filter((s) => s.assignmentId === a.id);
       const item = left?.items.find((i) => i.assignment.id === a.id);
       lacking ||= seen && item !== undefined && mine.length === 0;
       const due = moment(item?.dueAt ?? a.dueAt);
       const came = mine.find((s) => !isToldOnly(s));
-      const state = came !== undefined
+      const state = his?.state === "handed" ? `đã nộp trên ${site?.here}${o.forFamily ? "" : `, ${siteScore(his)}, làm khoảng ${his.minutes} phút`}`
+        : his?.state === "doing" && item !== undefined ? `đang làm trên ${site?.here}, ${his.done}/${site?.questions} câu, chưa nộp, hạn ${due}`
+        : came !== undefined
         ? `đã nộp lúc ${moment(came.receivedAt)}${mine.every((s) => s.late) ? " (muộn)" : ""}`
         : mine.length > 0 ? "đã nộp, theo lời thầy cô"
         : left?.claimed.some((i) => i.assignment.id === a.id) ? "gia đình báo đã làm, chưa kiểm tra"
-          : item === undefined ? "đã có kết quả" : `${seen ? "chưa thấy nộp" : NOT_SEEN}, hạn ${due}${item.extended ? " (đã được gia hạn)" : ""}${item.dueAt > now ? ", còn trong hạn" : ""}`;
+          : item === undefined ? "đã có kết quả" : `${seen ? "chưa thấy nộp" : NOT_SEEN}, hạn ${due}${item.extended ? " (đã được gia hạn)" : ""}${item.dueAt > now ? ", còn trong hạn" : ""}${site === undefined ? "" : ` (làm trên ${site.here}, chưa mở)`}`;
       return `${workName(a, KINDS[a.kind])}: ${state}`;
     });
     const marks = !o.forFamily || shown.has(w) ? ctx.pack.scores.forWeek(classId, w).filter((s) => s.studentId === studentId).map(scoreText) : [];
     const pages = gradings.filter((g) => g.isoWeek === w).map((g) => markedLine(ctx, g, o.forFamily));
     const unplaced = subs.filter((s) => s.assignmentId === undefined).map((s) => moment(s.receivedAt));
     if (homework.length + marks.length + pages.length + unplaced.length === 0) return [];
-    return [known({ which: w === week ? "tuần này" : undefined, dates: span(w), homework, marks, markedWork: pages, receivedButNotSortedYet: unplaced })];
+    return [known({ which: w === week ? "tuần này" : w > week ? "tuần sau" : undefined, dates: span(w), homework, marks, markedWork: pages, receivedButNotSortedYet: unplaced })];
   });
   const [newest] = gradings;
   const from = new Date(now.getTime() - 28 * DAY);
@@ -288,6 +294,35 @@ const STATS_STATE = {
   posted: "em đã đăng lên nhóm chính", "by-person": "thầy cô đã đăng lên nhóm chính", waiting: "em đã cho thầy cô xem, chưa đăng", draft: "mới là bản nháp", skipped: "không đăng", none: undefined,
 } as const;
 
+/** A Workbook on the homework site, for the staff: who handed in and with what score, who is at it and how far, who has not begun. `open`: those of whom it is still missing. */
+function onSite(ctx: Ctx, a: Assignment, open: ReadonlySet<string>): Record<string, unknown> {
+  const { questions, students } = ctx.pack.site.standing(a.site ?? "");
+  const nameOf = (id: string): string => ctx.pack.students.get(id)?.name ?? "";
+  const of = (state: SiteStanding["state"]): SiteStanding[] => students.filter((s) => s.state === state && (state === "handed" || open.has(s.studentId)));
+  const at = ctx.pack.site.answeredAt();
+  return {
+    title: a.title,
+    where: `làm trên ${ctx.pack.site.host()}${ctx.pack.site.fresh() || at === undefined ? "" : `, trang không trả lời từ ${moment(at)} nên có thể đã khác`}`,
+    handedIn: of("handed").map((s) => `${nameOf(s.studentId)}: ${siteScore(s)}`),
+    begunNotHandedIn: of("doing").map((s) => `${nameOf(s.studentId)}: làm ${s.done}/${questions} câu`),
+    notBegun: of("new").map((s) => nameOf(s.studentId)),
+    handedInOtherwise: students.filter((s) => s.state !== "handed" && !open.has(s.studentId)).map((s) => nameOf(s.studentId)),
+  };
+}
+const siteScore = (s: SiteStanding): string => `${formatScore(s.first ?? 0, "vi")} điểm lần đầu${s.last !== undefined && s.last !== s.first ? `, sau khi sửa ${formatScore(s.last, "vi")}` : ""}${s.late ? ", nộp muộn" : ""}`;
+
+/** The homework of a class on the site that is due next, or was due last, in one line for the list of classes. */
+export function siteLine(ctx: Ctx, classId: string): string | undefined {
+  const now = ctx.clock.now();
+  const week = isoWeekVn(now);
+  const all = [weekBefore(week), week, nextIsoWeek(week)].flatMap((w) => ctx.pack.weeks.assignments(classId, w)).filter((a) => a.site !== undefined).sort((x, y) => x.dueAt.getTime() - y.dueAt.getTime());
+  const a = all.find((x) => x.dueAt > now) ?? all.at(-1);
+  if (a === undefined) return undefined;
+  const { students } = ctx.pack.site.standing(a.site ?? "");
+  const n = (state: SiteStanding["state"]): number => students.filter((s) => s.state === state).length;
+  return `${a.title}: ${n("handed")}/${students.length} đã nộp, ${n("doing")} đang làm, ${n("new")} chưa mở, hạn ${moment(a.dueAt)}`;
+}
+
 /** Everything about a class, for its staff and the management. */
 export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> {
   const now = ctx.clock.now();
@@ -298,8 +333,9 @@ export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> 
   const of = (kind: string): string[] => groups.filter((g) => g.kind === kind).map((g) => `${g.name}${g.confirmed ? "" : " (chưa chắc)"}`);
   const roster = ctx.pack.students.list(classId);
   const waiting = ctx.pack.familiesWaiting().find((f) => f.classId === classId);
-  const homework = [week, weekBefore(week)].flatMap((w) => {
-    const list = ctx.pack.weeks.assignments(classId, w);
+  // What is given on the homework site is there days ahead, and people ask how it goes.
+  const homework = [nextIsoWeek(week), week, weekBefore(week)].flatMap((w) => {
+    const list = ctx.pack.weeks.assignments(classId, w).filter((a) => w <= week || a.site !== undefined);
     if (list.length === 0) return [];
     const missing = missingFor(ctx.pack, classId, w, now, { upcoming: true });
     const lacks = (a: (typeof list)[number], seen: boolean): string[] =>
@@ -308,13 +344,12 @@ export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> 
     const subs = ctx.pack.submissions.forWeek(classId, w);
     const nameOf = (id: string): string => roster.find((s) => s.id === id)?.name ?? "";
     return [{
-      which: w === week ? "tuần này" : "tuần trước",
+      which: w === week ? "tuần này" : w > week ? "tuần sau" : "tuần trước",
       ...(partly ? { receivedNothingYet: NOT_SEEN } : {}),
       work: list.map((a) => known({
         kind: workName(a, KINDS[a.kind]),
         due: moment(a.dueAt),
-        notHandedIn: lacks(a, true),
-        receivedNothingYet: lacks(a, false),
+        ...(a.site !== undefined ? onSite(ctx, a, new Set(missing.filter((m) => m.items.some((i) => i.assignment.id === a.id)).map((m) => m.studentId))) : { notHandedIn: lacks(a, true), receivedNothingYet: lacks(a, false) }),
         saidDoneNotChecked: missing.filter((m) => m.claimed.some((i) => i.assignment.id === a.id)).map((m) => m.name),
         late: [...new Set(subs.filter((s) => s.assignmentId === a.id && s.late).map((s) => nameOf(s.studentId)))],
       })),

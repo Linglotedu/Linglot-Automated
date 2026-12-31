@@ -4,6 +4,7 @@ import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, ScoreStore, StudentStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import type { Ctx } from "../../src/common.js";
 import { missingFor } from "../../src/domain/submissions.js";
+import { classRecord, siteLine, studentRecord } from "../../src/records.js";
 import { loadTable } from "../../src/stats.js";
 
 /** The Workbook of a class on the homework site: the site says what was given and who handed in, and everything of his follows it. */
@@ -18,10 +19,10 @@ afterEach(async () => {
   tb = undefined;
 });
 
-type Student = { outside: string | null; name: string; first: number | null };
-type Given = { homework: string; room: string; title: string; due: string; students: Student[] };
+type Student = { outside: string | null; name: string; first: number | null; last?: number; state?: "new" | "doing" | "handed"; done?: number; minutes?: number };
+type Given = { homework: string; room: string; title: string; due: string; questions?: number; students: Student[] };
 
-async function start(o: { key?: boolean; nameSite?: boolean } = {}) {
+async function start(o: { key?: boolean; nameSite?: boolean; /** With what a class's record is made of. */ records?: boolean } = {}) {
   const site = { given: [] as Given[], down: false, asked: 0, auth: "" };
   const fetchImpl = ((url: string, init?: RequestInit) => {
     if (!String(url).startsWith("https://study.linglot.vn/api/internal/week?")) return Promise.resolve(new Response(null, { headers: { date: tb?.clock.now().toUTCString() ?? "" } }));
@@ -30,7 +31,7 @@ async function start(o: { key?: boolean; nameSite?: boolean } = {}) {
     return Promise.resolve(site.down ? new Response("no", { status: 503 }) : Response.json(site.given));
   }) as unknown as typeof fetch;
   tb = await createTestBot({
-    pack: createLinglotPack(), start: vnDate(2026, 12, 24, 9, 0), enabled: ["homework-site", "nudges", "control-room", "submissions"], modes: { nudges: "auto", submissions: "auto" },
+    pack: createLinglotPack(), start: vnDate(2026, 12, 24, 9, 0), enabled: ["homework-site", "nudges", "control-room", "submissions", ...(o.records === true ? ["late-students", "family-qa", "weekly-stats", "grading"] : [])], modes: { nudges: "auto", submissions: "auto" },
     heartbeatMs: 3_600_000, fetchImpl, ...(o.key === false ? {} : { secrets: { HOMEWORK_SITE_KEY: "a-key-made-for-this-test" } }), ...(o.nameSite === true ? { settings: { "nudges.nameSite": true } } : {}),
   });
   const t = tb;
@@ -109,6 +110,39 @@ describe("homework-site", () => {
     // An's try was taken back by the teacher; somebody added there by hand is found by name; a stranger is left out.
     expect(w.marks().sort()).toEqual([[w.binh, 7, "gv"], [w.minh, 9, "import"]].sort());
     expect(w.missing()[w.an]).toEqual(["Vở ghi", "Unit 14, Lesson 2"]);
+  }, 60_000);
+
+  it("whoever asks finds who handed in and with what, who is at it and how far, and who has not begun; he looks once more before he says it", async () => {
+    const w = await start({ records: true });
+    const doing = (done: number): Given => w.homework({ questions: 40, students: [{ outside: w.an, name: "Lê An", first: 8.3, last: 9.5, state: "handed", minutes: 25 }, { outside: w.binh, name: "Trần Bình", first: null, state: "doing", done }, { outside: w.minh, name: "Đỗ Đức Minh", first: null, state: "new" }] });
+    w.site.given = [doing(12)];
+    await w.until(24, 9, 11);
+    w.site.given = [doing(23)];
+    const asked = w.site.asked;
+    await w.until(24, 9, 13);
+    await w.ctx.pack.site.glance("B1.9"); // nothing of that class is there
+    expect(w.site.asked).toBe(asked);
+    await w.ctx.pack.site.glance(CLASS);
+    expect(w.site.asked).toBe(asked + 1);
+    const work = (): unknown => (classRecord(w.ctx, CLASS)["whoHandedIn"] as { which: string; work: { kind: string }[] }[]).filter((x) => x.which !== "tuần trước").flatMap((x) => x.work.filter((a) => a.kind === "Workbook").map((a) => ({ which: x.which, ...a })));
+    const told = { which: "tuần này", kind: "Workbook", title: "Unit 14, Lesson 2", due: "23:59 thứ 5 24/12", where: "làm trên study.linglot.vn", handedIn: ["Lê An: 8,3 điểm lần đầu, sau khi sửa 9,5"], begunNotHandedIn: ["Trần Bình: làm 23/40 câu"] };
+    expect(work()).toEqual([{ ...told, notBegun: ["Đỗ Đức Minh"] }]);
+    expect(siteLine(w.ctx, CLASS)).toBe("Unit 14, Lesson 2: 1/3 đã nộp, 1 đang làm, 1 chưa mở, hạn 23:59 thứ 5 24/12");
+    const one = (id: string, forFamily = false): string => JSON.stringify(studentRecord(w.ctx, CLASS, id, { forFamily }));
+    expect(one(w.an)).toContain("đã nộp trên study.linglot.vn, 8,3 điểm lần đầu, sau khi sửa 9,5, làm khoảng 25 phút");
+    expect(one(w.an, true)).not.toContain("8,3"); // a family hears a mark once it was shown
+    expect(one(w.binh)).toContain("đang làm trên study.linglot.vn, 23/40 câu, chưa nộp, hạn 23:59 thứ 5 24/12");
+    expect(one(w.minh)).toContain("(làm trên study.linglot.vn, chưa mở)");
+    // Minh did it on paper, says his teacher.
+    new ScoreStore(w.s).record({ classId: CLASS, isoWeek: WEEK, studentId: w.minh, kind: "workbook", value: 7, source: "gv" });
+    expect(work()).toEqual([{ ...told, handedInOtherwise: ["Đỗ Đức Minh"] }]);
+    // What is given for next week is there at once.
+    w.site.given = [doing(23), w.homework({ homework: "h2", title: "Unit 15, Lesson 1", due: vnDate(2026, 12, 31, 23, 59).toISOString(), students: [{ outside: w.an, name: "Lê An", first: null }] })];
+    await w.until(24, 9, 31);
+    expect(work()).toContainEqual({ which: "tuần sau", kind: "Workbook", title: "Unit 15, Lesson 1", due: "23:59 thứ 5 31/12", where: "làm trên study.linglot.vn", notBegun: ["Lê An"] });
+    w.site.down = true;
+    await w.until(24, 10, 15);
+    expect(JSON.stringify(work())).toContain("trang không trả lời từ 09:3");
   }, 60_000);
 
   it("reminds in the words families know as long as the class has not been told about the site", async () => {
