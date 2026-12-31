@@ -65,8 +65,9 @@ describe("what people write in the statistics tab", () => {
     for (const raw of ["delay", "lười, nợ phí", "11"]) expect(readWritten("workbook", raw), raw).toMatchObject({ state: "text", text: "–", hidden: true, raw });
   });
 
-  it("the codes of the newer template: “Chưa làm” is the teacher's own blank there", () => {
-    expect(readWritten("workbook", "Chưa làm", { codes: true })).toMatchObject({ state: "handed", text: "", owner: "teacher" });
+  it("the codes of the newer template: “Chưa làm” is the teacher's own blank there, which says nothing of a Workbook", () => {
+    expect(readWritten("summary", "Chưa làm", { codes: true })).toMatchObject({ state: "handed", text: "", owner: "teacher" });
+    expect(readWritten("workbook", "Chưa làm", { codes: true })).toBeUndefined();
     expect(read("workbook", "Chưa làm")).toEqual(["missing", "Chưa nộp"]);
     expect(read("workbook", "Miễn")).toEqual(["excused", "Miễn"]);
     expect(read("summary", "Chưa đủ", true)).toEqual(["partial", "Thiếu"]);
@@ -94,7 +95,10 @@ function world() {
   const p = {
     weeks: new WeekStore(o), students: new StudentStore(d.db, d.clock, d.emit), submissions: new SubmissionStore(o), scores: new ScoreStore(o), claims: new ClaimStore(o),
     imports: new ImportStore(o), families: new Families({ db: d.db, clock: d.clock, directory: d.directory }), calendar: new SessionCalendar({ ...o, classes }),
+    handMarked: { holds: (_class: string, _week: string, studentId: string) => byHand.has(studentId) },
   };
+  /** The students whose Workbook the teacher marks by hand this week. */
+  const byHand = new Set<string>();
   const [an, ha, minh] = p.students.addMany(CLASS, [{ name: "Lê An", row: 1 }, { name: "Trần Thu Hà", row: 2 }, { name: "Đỗ Đức Minh", row: 3 }]).map((s) => s.id) as [string, string, string];
   const set = (kind: AssignmentKind, day: number): string => p.weeks.addAssignment({ classId: CLASS, isoWeek: WEEK, kind, title: `${kind} ${day}`, dueAt: vnDate(2026, 12, day, 23, 59) });
   const mark = (studentId: string, kind: AssignmentKind, s: Partial<Score>): void => p.scores.record({ classId: CLASS, isoWeek: WEEK, studentId, kind, source: "bot", returnedAt: vnDate(2026, 12, 17, 21, 0), ...s });
@@ -102,7 +106,7 @@ function world() {
     void p.submissions.record({ studentId, classId: CLASS, isoWeek: WEEK, assignmentId, mediaIds: ["m"], receivedAt: at, sourceMsgId: `${studentId}-${assignmentId}-${at.getTime()}`, classifiedBy: "rule", confidence: 0.9 });
   const table = (o2: { final?: boolean; now?: Date; file?: FileWeek } = {}): StatsTable => buildTable(p, CLASS, WEEK, o2.now ?? MONDAY, { final: o2.final ?? true, kinds: ALL, file: o2.file }) as StatsTable;
   const row = (t: StatsTable, id: string): string[] => t.rows.find((r) => r.studentId === id)?.cells.map((c) => c.text) ?? [];
-  return { p, an, ha, minh, set, mark, hand, table, row };
+  return { p, an, ha, minh, byHand, set, mark, hand, table, row };
 }
 
 describe("the week's table", () => {
@@ -130,7 +134,7 @@ describe("the week's table", () => {
     expect(w.row(t, w.an)).toEqual(["8,6", "", "Khá"]);
     expect(w.row(t, w.ha)).toEqual(["Đã nộp", "", ""]);
     expect(w.row(t, w.minh)).toEqual(["Chưa nộp", "", ""]);
-    expect(blanksOf(t)).toEqual({ teacher: ["workbook"], k12: true, web: true });
+    expect(blanksOf(t)).toEqual({ teacher: [], k12: true, web: true });
     // On the picture and in the Word file an empty cell says why it is empty.
     const drawn = modelOf(t, { title: "B1.9" }).rows.map((r) => r.map((c) => (typeof c === "string" ? c : c.text)));
     expect(drawn.map((r) => r.slice(1))).toEqual(expect.arrayContaining([["8,6", "Chưa có điểm", "Khá"], ["Đã nộp", "Chưa có điểm", "Chưa có điểm"], ["Chưa nộp", "Chưa có điểm", "Chưa có điểm"]]));
@@ -182,6 +186,8 @@ describe("the week's table", () => {
     w.hand(w.ha, wb);
     const names = Object.fromEntries(w.table().rows.map((r) => [r.studentId, r.name]));
     expect(stillFrom(w.table(), "k12").vi).toBe(`TAK12 trên K12 của ${names[w.ha]} và ${names[w.minh]}`);
+    expect(stillFrom(w.table(), "teacher").vi).toBe("");
+    w.byHand.add(w.ha);
     expect(stillFrom(w.table(), "teacher")).toEqual({ vi: `bài Workbook của ${names[w.ha]}`, en: `Workbook of ${names[w.ha]}` });
     const cell = (owner: "teacher" | undefined) => ({ text: "", state: "waiting" as const, ...(owner ? { owner } : {}) });
     const of = (n: number, all: number): string => stillFrom({ columns: ["writing_fix", "notebook"], rows: Array.from({ length: all }, (_, i) => ({ studentId: `${i}`, name: `Bạn ${i}`, cells: [cell(i < n ? "teacher" : undefined), cell(undefined)] })) } as never, "teacher").vi;
@@ -237,19 +243,34 @@ describe("the week's table", () => {
     expect([blanksOf(w.table()), missing()]).toEqual([{ teacher: [], k12: false, web: false }, []]);
   });
 
-  it("a mark Vinh gave counts for families only once a teacher passed the page on; the teachers see it in a note", () => {
+  it("a Workbook that was handed in is complete without a mark, and nobody is asked for one but the teacher who marks it by hand", () => {
     const w = world();
     const wb = w.set("workbook", 17);
-    w.p.scores.record({ classId: CLASS, isoWeek: WEEK, studentId: w.an, kind: "workbook", assignmentId: wb, value: 8.5, source: "bot" });
+    for (const id of [w.an, w.ha]) w.hand(id, wb);
+    const cells = (o: Parameters<typeof w.table>[0] = {}): unknown[] => w.table(o).rows.map((r) => r.cells[0]);
+    const [DONE, MISSING] = [{ state: "done", text: "Đã nộp" }, { state: "missing", text: "Chưa nộp" }];
+    expect(cells()).toEqual([DONE, DONE, MISSING]);
+    expect([blanksOf(w.table()).teacher, w.table().notes, completeCount(w.table())]).toEqual([[], [], 2]);
+    // "Chưa chấm" of a teacher in the file says no more than that it is there.
+    expect(cells({ file: { cells: new Map([[w.minh, { workbook: readWritten("workbook", "chưa chấm") as NonNullable<ReturnType<typeof readWritten>> }]]), columns: ["workbook"], before: [] } })).toEqual([DONE, DONE, DONE]);
+    w.byHand.add(w.ha);
+    expect(cells()).toEqual([DONE, { state: "handed", text: "Đã nộp", owner: "teacher" }, MISSING]);
+    w.mark(w.ha, "workbook", { assignmentId: wb, value: 7, source: "gv" });
+    // The homework site gives its own.
+    w.mark(w.an, "workbook", { assignmentId: wb, value: 9.5, source: "import" });
+    expect([w.table().rows.map((r) => r.cells[0]?.text), blanksOf(w.table()).teacher]).toEqual([["9,5", "7", "Chưa nộp"], []]);
+  });
+
+  it("a mark of his own shows only where a teacher passed the work on to the child; else it is handed in, with no word about it", () => {
+    const w = world();
+    const wb = w.set("workbook", 17);
+    const his = { classId: CLASS, isoWeek: WEEK, kind: "workbook" as const, assignmentId: wb, source: "bot" as const };
+    w.p.scores.record({ ...his, studentId: w.an, value: 8.5 });
+    w.p.scores.record({ ...his, studentId: w.ha, value: 7, returnedAt: vnDate(2026, 12, 20, 9, 0) });
     w.hand(w.an, wb);
     const t = w.table();
-    expect(w.row(t, w.an)).toEqual(["Đã nộp"]);
-    expect(blanksOf(t).teacher).toEqual([]);
-    expect(t.notes.map((n) => n.vi)).toEqual([expect.stringContaining("chấm 8,5 nhưng thầy cô chưa chuyển bài")]);
-    // The class's file is the teachers': there the mark stands at once.
-    expect(w.row(buildTable(w.p, CLASS, WEEK, MONDAY, { final: true, kinds: ALL, staffOnly: true }) as StatsTable, w.an)).toEqual(["8,5"]);
-    w.p.scores.record({ classId: CLASS, isoWeek: WEEK, studentId: w.an, kind: "workbook", assignmentId: wb, value: 8.5, source: "bot", returnedAt: vnDate(2026, 12, 20, 9, 0) });
-    expect(w.row(w.table(), w.an)).toEqual(["8,5"]);
+    expect([w.row(t, w.an), w.row(t, w.ha)]).toEqual([["Đã nộp"], ["7"]]);
+    expect([blanksOf(t).teacher, t.notes]).toEqual([[], []]);
   });
 
   it("on Friday only what was due by then is missing; Saturday's work is blank", () => {
@@ -313,13 +334,13 @@ describe("the week's table", () => {
     expect(t.notes.map((n) => n.vi)).toEqual([expect.stringContaining("“Not”"), expect.stringContaining("(AI)")]);
   });
 
-  it("a week with lessons and no readable plan takes last week's columns, all of them blank", () => {
+  it("a week with lessons and no readable plan takes last week's columns for the teachers to fill, but the Workbook, which nobody marks", () => {
     const w = world();
     const file: FileWeek = { cells: new Map(), columns: [], before: ["workbook", "notebook"] };
     expect(buildTable(w.p, CLASS, WEEK, MONDAY, { final: true, kinds: ALL, file })).toBeUndefined();
     d.db.prepare("INSERT INTO p_linglot_sessions (id, class_id, date, start_at, end_at, n, status, created_at) VALUES (?, ?, '2026-12-15', ?, ?, 1, 'held', ?)").run(`${CLASS}-2026-12-15-2000`, CLASS, vnDate(2026, 12, 15, 20).toISOString(), vnDate(2026, 12, 15, 21, 45).toISOString(), "x");
     const t = w.table({ file });
-    expect([t.columns, blanksOf(t).teacher]).toEqual([["workbook", "notebook"], ["workbook", "notebook"]]);
+    expect([t.columns, blanksOf(t).teacher]).toEqual([["notebook"], ["notebook"]]);
   });
 });
 
@@ -339,6 +360,8 @@ describe("praise and what is missing", () => {
     expect(bestOf(x, ["a"]).map((b) => b.studentId)).toEqual(["e", "b", "d"]);
     expect(completeCount(x)).toBe(4);
     expect(bestOf(t([["a", "4", "Đạt"], ["b", "", "Rất tốt"]]))).toEqual([]);
+    // One Workbook with a mark among those without: it does not make its child the best.
+    expect(bestOf(t([["a", "10", "Tốt"], ["b", "Đã nộp", "Rất tốt"], ["c", "Đã nộp", "Tốt"]])).map((b) => `${b.studentId}: ${b.what}`)[0]).toBe("b: TAK12 Rất tốt");
   });
 
   it("a child's own list: what is missing, and the best result where there is one", () => {

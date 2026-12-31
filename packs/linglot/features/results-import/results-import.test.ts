@@ -403,7 +403,7 @@ describe("results-import: files and pictures", () => {
     expect([reports(t).length, imports(t).of(CLASS, WEEK, "web")]).toEqual([1, undefined]);
   });
 
-  it("reads a picture with the vision tier; a line marked unsure is not stored", async () => {
+  it("reads a picture with the look tier; a line marked unsure is not stored", async () => {
     const { t, ids } = await start({ at: vnDate(2026, 12, 27, 19, 50) });
     t.ai.reply(seesPicture, {
       source: "k12", classId: CLASS,

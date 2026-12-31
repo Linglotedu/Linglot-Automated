@@ -116,12 +116,14 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       if (typeof init?.body === "string") env.out(`  (file, chưa ghi) ${init.body}`);
       return Promise.resolve(new Response("{}"));
     }
+    // The homework site is asked as he asks it for real: these doors only read.
+    if (at.pathname.startsWith("/api/internal/") && (init?.method ?? "GET") === "GET") return env.fetchImpl(url, init);
     // A refusal is shown: read as often as here, Google turns him down now and then.
     if (reads) return env.fetchImpl(url, init).then((r) => (r.ok || env.out(`  (Google từ chối: ${r.status})`), r));
     return at.hostname.endsWith("googleapis.com") ? Promise.reject(new Error("talk: a class file is only read")) : Promise.resolve(new Response(null, { headers: { date: tb.clock.now().toUTCString() } }));
   }) as typeof fetch;
   const tb = await createTestBot({
-    ...(kept !== undefined ? { readSecret: (name: string) => (name === "GOOGLE_SA_JSON" ? kept.get(name) : Promise.resolve(undefined)), fetchImpl: readOnly } : {}),
+    ...(kept !== undefined ? { readSecret: (name: string) => (name === "GOOGLE_SA_JSON" || name === "HOMEWORK_SITE_KEY" ? kept.get(name) : Promise.resolve(undefined)), fetchImpl: readOnly } : {}),
     pack: env.pack, assetsRoot: env.assetsRoot, start: script.at ? new Date(script.at) : env.clock.now(), heartbeatMs: 3_600_000,
     machine: { controlGroupId: control, testGroupId: test },
     prepare: async (dir) => {

@@ -11,7 +11,7 @@ export { SCORES_CAPTURE_DEFAULTS, scoresCaptureSettingsSchema, type ScoresCaptur
 
 /**
  * Scores of the week (feature design §4.2): TAK12 and shadowing result screenshots handed over by `submissions` are read
- * by the vision tier; what cannot be read is never a guess: the result list of the site, or the teacher, gives it. The class's
+ * by the look tier; what cannot be read is never a guess: the result list of the site, or the teacher, gives it. The class's
  * GV or TA types other scores ("Shadowing B2.2: Minh 95, An 80"), read back with the full names found on the class list before
  * they are saved.
  */

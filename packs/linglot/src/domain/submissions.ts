@@ -19,7 +19,7 @@ export type Submission = {
   isoWeek: string;
   /** The same week, under the name older readers use. */
   forWeek: string;
-  /** Received after its week closed: it is kept, and not marked any more unless somebody says so. */
+  /** Received after its week closed. */
   closed: boolean;
   /** It counts as handed in: it came before the week closed, or the class counts what comes later too. */
   counts: boolean;
@@ -196,7 +196,7 @@ export class SubmissionStore {
   }
 
   /**
-   * Sets which assignment a recorded submission is for, once it is known better (the vision tier read the pages). The
+   * Sets which assignment a recorded submission is for, once it is known better (the look tier read the pages). The
    * late flag is worked out again from the time it was received, as `record` does; work a GV or TA counted on time stays
    * on time. Emits `submission.moved` when it is for other homework now.
    */

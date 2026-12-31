@@ -33,7 +33,7 @@ const classesOf = (ctx: Ctx, a: StartArgs): string[] => [...new Set((a.classes ?
 const WORK: { features: string[]; vi: string; en: string; one?: Bi }[] = [
   { features: ["reminders", "late-students", "teacher-watch", "weekly-plan"], vi: "nhắc lịch học, link Zoom và báo cáo", en: "lesson, Zoom link and report reminders" },
   { features: ["submissions", "nudges", "scores-capture", "results-import"], vi: "nhận và nhắc bài tập", en: "taking in and chasing homework" },
-  { features: ["grading", "answer-keys", "hand-marked"], vi: "chấm bài (thầy cô xem trước khi trả)", en: "marking (teachers look before it goes back)" },
+  { features: ["hand-marked"], vi: "báo tuần này thầy cô chấm tay bài bạn nào", en: "telling the teachers whose Workbook they mark by hand" },
   { features: ["friday-progress", "weekly-stats"], vi: "bảng thống kê thứ 6 và thứ 2", en: "the Friday and Monday tables", one: { vi: "bảng thống kê thứ 2", en: "the Monday table" } },
   { features: ["risk-flags", "make-up", "test-cycles"], vi: "theo dõi bạn vắng, kèm bù, lịch thi và học phí", en: "absences, make-up lessons, exams and fees" },
   { features: ["family-qa", "handoff"], vi: "chuyển lời gia đình cho thầy cô", en: "passing on what families write to the teachers" },
@@ -98,8 +98,8 @@ export const startAction = staffTool(defineAction<StartArgs>({
   feature: FEATURE_ID,
   reach: "system",
   description: {
-    vi: "Cho {{me}} bắt đầu làm thật: mọi việc tự nhắn (nhắc lịch, nhắc bài, bảng thống kê, chấm bài) chuyển từ soạn nháp sang tự gửi, cùng một lúc. Đây là lần duyệt duy nhất, không cần bật từng tính năng hay báo từng nhà. classes: chỉ điền khi người ta nói bắt đầu với lớp nào trước, ví dụ [\"B1.9\"]; bỏ trống = mọi lớp.",
-    en: "Lets me start for real: everything I send by myself (lesson and homework reminders, tables, marking) goes from drafts to sending, all at once. This is the only approval; no feature or family has to be switched on one by one. classes: only when they name the classes to start with, e.g. [\"B1.9\"]; empty = every class.",
+    vi: "Cho {{me}} bắt đầu làm thật: mọi việc tự nhắn (nhắc lịch, nhắc bài, bảng thống kê) chuyển từ soạn nháp sang tự gửi, cùng một lúc. Đây là lần duyệt duy nhất, không cần bật từng tính năng hay báo từng nhà. classes: chỉ điền khi người ta nói bắt đầu với lớp nào trước, ví dụ [\"B1.9\"]; bỏ trống = mọi lớp.",
+    en: "Lets me start for real: everything I send by myself (lesson and homework reminders, tables) goes from drafts to sending, all at once. This is the only approval; no feature or family has to be switched on one by one. classes: only when they name the classes to start with, e.g. [\"B1.9\"]; empty = every class.",
   },
   examples: [{ vi: "Vinh bắt đầu đi", en: "Vinh, start" }, { vi: "em bắt đầu với lớp B1.9 trước nhé", en: "start with class B1.9 first" }],
   args: startArgs,

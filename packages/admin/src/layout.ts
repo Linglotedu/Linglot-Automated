@@ -6,7 +6,6 @@ export const NAV: { path: string; label: T }[] = [
   { path: "/", label: LAYOUT.nav.status },
   { path: "/zalo", label: LAYOUT.nav.zalo },
   { path: "/tinh-nang", label: LAYOUT.nav.features },
-  { path: "/sach", label: LAYOUT.nav.books },
   { path: "/so-tay", label: LAYOUT.nav.notebook },
   { path: "/cai-dat", label: LAYOUT.nav.settings },
   { path: "/bao-tri", label: LAYOUT.nav.maintenance },

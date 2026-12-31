@@ -178,13 +178,13 @@ describe("control-room: what was sent today", () => {
 describe("control-room: AI spending", () => {
   it("answers 'chi phí AI tháng này?' with the month against the cap, today and each feature, largest first", async () => {
     const t = await start();
-    t.ai.setSpend({ monthUsd: 7.4, capUsd: 30, dayUsd: 0.62, byFeature: { "core-chat": 2.3, grading: 5.1 } });
+    t.ai.setSpend({ monthUsd: 7.4, capUsd: 30, dayUsd: 0.62, byFeature: { "core-chat": 2.3, submissions: 5.1 } });
     await ask(t, "chi phí AI tháng này?", "ai.spend");
     await ask(t, "AI spending this month", "ai.spend", {}, { dm: true });
     await t.flush();
     const reply = textsTo(t, CONTROL).at(-1) ?? "";
     expect(reply).toContain("Chi phí AI tháng 12/2026: 7.40 trong 30.00 USD (25%). Hôm nay: 0.62 USD.");
-    expect(reply.indexOf("chấm bài: 5.10 USD")).toBeLessThan(reply.indexOf("core-chat: 2.30 USD"));
+    expect(reply.indexOf("submissions: 5.10 USD")).toBeLessThan(reply.indexOf("core-chat: 2.30 USD"));
     expect((await run(t, BQL, "ai.spend")).messageEn).toContain("AI spending in 12/2026: 7.40 of 30.00 USD (25%).");
     expect(textsTo(t, BQL).at(-1)).toContain("Chi phí AI tháng 12/2026");
   });
@@ -194,7 +194,7 @@ describe("control-room: AI spending", () => {
     // As the gateway raises them: an account named in the key means that somebody else still answers.
     const alert = (key: string) => t.bot.services.events.emit("alert.raised", { level: key.includes(":") ? "warn" : "critical", key, titleVi: "Tài khoản AI “gemini” cần thanh toán", detailVi: "x", titleEn: "The AI account “gemini” needs a payment", detailEn: "x" });
     const told = () => t.channel.sent.filter((m) => m.threadKind === "user").map((m) => [m.threadId, m.text]);
-    const reserve = [ADMIN, expect.stringMatching(/^Tài khoản AI “gemini” cần thanh toán ạ\. Em vẫn trả lời tin bằng tài khoản dự phòng, nhưng có việc phải chờ, nhất là chấm bài\./u)];
+    const reserve = [ADMIN, expect.stringMatching(/^Tài khoản AI “gemini” cần thanh toán ạ\. Em vẫn làm việc bằng tài khoản dự phòng, đắt hơn\./u)];
     const stopped = [ADMIN, expect.stringMatching(/^Tài khoản AI “gemini” cần thanh toán ạ, nên em đang chưa trả lời tin/u)];
     // In the morning the first account is empty, in the evening the second one too.
     for (const key of ["ai-refused:gemini", "ai-gone:gemini", "ai-unpaid:gemini", "ai-unpaid:other"]) await alert(key);
@@ -216,14 +216,12 @@ describe("control-room: AI spending", () => {
     const down = "AI “OpenRouter” không trả lời (HTTP 503), Vinh đang chạy bằng “Google AI Studio”";
     for (let n = 0; n < 2; n++) await alert("ai-away:OpenRouter", down);
     await alert("ai-back:OpenRouter", "AI “OpenRouter” chạy lại rồi");
-    await alert("ai-away:marking", "AI chấm bài “mistral” không trả lời (HTTP 503)");
     await alert("ai-away", "Không AI nào trả lời (HTTP 503)");
     await alert("ai-odd:muse", "AI “muse” (nói chuyện) đang trục trặc");
     await t.run(5 * 60_000);
     expect(told()).toEqual([
       [ADMIN, expect.stringMatching(/^AI “OpenRouter” không trả lời \(HTTP 503\), em đang chạy bằng “Google AI Studio” ạ\. Tài khoản này đắt hơn/u)],
       [ADMIN, expect.stringMatching(/^AI “OpenRouter” chạy lại rồi ạ\. Em quay về dùng nó\./u)],
-      [ADMIN, expect.stringMatching(/^AI chấm bài “mistral” không trả lời \(HTTP 503\) ạ\. Bài các em gửi phải chờ/u)],
       [ADMIN, expect.stringMatching(/^Không AI nào trả lời \(HTTP 503\) ạ\. Em đang chưa trả lời tin/u)],
       [ADMIN, expect.stringMatching(/^AI “muse” \(nói chuyện\) đang trục trặc ạ\. x/u)],
     ]);

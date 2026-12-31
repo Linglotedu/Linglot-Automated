@@ -1,1 +1,0 @@
-Dạ bài {{kind}}{{#if hasWhen}} {{when}}{{/if}} của {{name}} không có {{label}} ạ.

@@ -42,18 +42,10 @@ export type ActionResult = {
   messageEn?: string;
   /** Facts for the conversation. In a record `iDid` holds what he did himself: his answers are checked against it. */
   data?: unknown;
-  /** Local pictures that go out with the answer of a conversation with staff (marked pages). */
+  /** Local pictures that go out with the answer of a conversation with staff (a table). */
   images?: string[];
   /** Local files that go out with the answer of a conversation with staff (a table as a Word file). */
   files?: string[];
-  /**
-   * The same result as a family may read it: asked for by a colleague in a family's group, `text` and these pictures go there, and
-   * `note` to the colleague alone. `delivered` is called once the group gets it: what follows from that is recorded only then.
-   */
-  forFamily?: { text: Bi; note: Bi; delivered?: () => void };
-  /** The piece of work its pictures show. A later result of the same turn that does this piece `anew` puts them out of date: they do not go out. */
-  piece?: string;
-  anew?: string;
   /** A deed that was asked for and could not be done: these words are the answer as they are, so that nothing is promised around them. */
   final?: true;
   /**
@@ -113,6 +105,4 @@ export type ActionInfo = {
   prepare?: (args: unknown) => Promise<void>;
   /** What he is about to say he cannot do (ActionDef.cannot). */
   cannot?: (args: unknown) => string | undefined;
-  /** It may take minutes (ActionDef.takesLong). */
-  takesLong?: boolean;
 };

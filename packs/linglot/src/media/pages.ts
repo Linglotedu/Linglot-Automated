@@ -1,23 +1,21 @@
 /**
- * Pages from what a student sent (feature design §5.1 step 1): every photo upright (EXIF), straightened when that is
- * cheap, at most 2000 px on its long side, as JPEG; every PDF page rendered to PNG, at most `maxPdfPages` of them. Each
- * page carries a perceptual hash, so the same photo sent twice is graded once (`samePage`).
+ * Pages from what people send: every photo upright (EXIF), straightened when that is cheap, at most 2000 px on its long
+ * side, as JPEG; every PDF page rendered to PNG, at most `maxPdfPages` of them.
  *
  * Libraries: `@napi-rs/canvas` (Skia, prebuilt for Windows x64 and Linux x64 glibc, no install script) decodes, turns,
  * scales and encodes; `pdfjs-dist` (pure JS) draws PDF pages onto it. Both stay outside the single-file bundle
  * (scripts/build-release.mjs EXTERNALS) and are loaded only when a page is made, so a broken native piece stops
- * grading, never the bot. `pagesSelfTest` proves both in `self-test`.
+ * the reading of files, never the bot. `pagesSelfTest` proves both in `self-test`.
  *
- * What a student sends is untrusted. A file over `maxBytes` is refused before it is read; a photo's width and height are
+ * What people send is untrusted. A file over `maxBytes` is refused before it is read; a photo's width and height are
  * read from its header and one over `maxPixels` is refused before it is decoded (a decompression bomb never reaches
  * Skia); a format whose header is not known is never decoded. A PDF is drawn in a worker thread with pdfjs's eval and
  * font loading off, a heap limit (`pdfMemoryMb`) and a time limit (`pdfTimeoutMs`): past either the worker is stopped,
  * and the pages it had drawn by then are what is read. A file of more than `bookFrom` pages is a book: it is counted, and no page of it is opened,
- * whoever asks (chat, marking, homework, answer keys). Books are prepared by hand (`src/domain/prepared-book.ts`).
+ * whoever asks (chat, homework).
  */
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
@@ -26,13 +24,12 @@ import { Worker } from "node:worker_threads";
 import { MAX_FILE_BYTES } from "@linglot/core";
 import type { Canvas, Image } from "@napi-rs/canvas";
 import { openDocumentFile, type Refused } from "./documents.js";
-import { drawDocument, type DrawnLine } from "./draw-document.js";
+import { drawDocument } from "./draw-document.js";
 import { openPhoto, photoKind, tiffPages } from "./photos.js";
-import { bitmapWork } from "./turn.js";
 
 type MediaIn = { path: string; mime: string };
 type PageFrom = { mediaPath: string; pdfPage?: number };
-export type Page = { path: string; width: number; height: number; hash: string; from: PageFrom };
+export type Page = { path: string; width: number; height: number; from: PageFrom };
 
 /** Why a piece of media gave no page. `index` is the media's place in the input, from 1 ("Ảnh 2"). */
 type PageErrorCode = "unreadable" | "unsupported" | "too-small" | "too-large" | "too-heavy" | "pdf-too-long" | "book" | Exclude<Refused, "unknown" | "too-large">;
@@ -40,7 +37,7 @@ export type PageError = {
   error: {
     code: PageErrorCode;
     index: number;
-    /** A fragment the grading feature puts in its one line to the student, e.g. "Ảnh 2: <vi>, em chụp lại giúp anh nhé". */
+    /** Words for an answer: "tệp có mật khẩu, bỏ mật khẩu rồi gửi lại". */
     vi: string;
     en: string;
     /** For "pdf-too-long" and "book": how many pages the file has; `limit`: how many of them were read ("pdf-too-long"). */
@@ -51,19 +48,16 @@ export type PageError = {
 };
 export type PageResult = Page | PageError;
 
-/** The room and the time for an AI call that reads or solves a whole page. A model that thinks first does so in the same room. */
-export const PAGE_CALL = { maxTokens: 12_000, timeoutMs: 180_000 };
-
 type PagesOptions = {
   /** Where the page files go. Default: a `pages` folder beside each source file. */
   outDir?: string;
-  /** Setting `grading.maxPdfPages`. */
+  /** So many pages of one file are made, the first ones. */
   maxPdfPages?: number;
   /** A file with more pages than this is a book: none of its pages is opened. */
   bookFrom?: number;
   /** Longest side of a page, in pixels. */
   maxSide?: number;
-  /** A photo is enlarged until its short side has this many pixels: small writing is read better, and red marks on it stay sharp and small. */
+  /** A photo is enlarged until its short side has this many pixels: small writing is read better. */
   smallSide?: number;
   /** A photo whose long side is below this holds no line anybody could read. */
   minSide?: number;
@@ -71,8 +65,6 @@ type PagesOptions = {
   maxBytes?: number;
   /** A photo with more pixels than this (read from its header) is refused before it is decoded. */
   maxPixels?: number;
-  /** Keep beside each page drawn from an office or text file what its lines say and where they are (`linesOf`). */
-  keepLines?: boolean;
   /** How long one PDF may take to draw, all its pages together; past it only the pages drawn by then are read. */
   pdfTimeoutMs?: number;
   /** The heap limit of the worker that draws a PDF; past it the file is abandoned. */
@@ -87,7 +79,6 @@ const PAGE_DEFAULTS = {
   minSide: 150,
   maxBytes: MAX_FILE_BYTES,
   maxPixels: 40_000_000,
-  keepLines: false,
   pdfTimeoutMs: 180_000,
   pdfMemoryMb: 512,
 } as const;
@@ -95,12 +86,6 @@ const PAGE_DEFAULTS = {
 type Settled = Required<Omit<PagesOptions, "outDir">>;
 
 export const isPage = (r: PageResult): r is Page => !("error" in r);
-
-const linesFile = (path: string): string => `${path}.lines.json`;
-/** A page drawn from an office or text file whose lines were kept (`keepLines`): it stands upright, and nobody has to look for what is where. */
-export const isTyped = (page: Pick<Page, "path">): boolean => existsSync(linesFile(page.path));
-/** The lines of such a page; undefined for every other. */
-export const linesOf = async (page: Pick<Page, "path">): Promise<DrawnLine[] | undefined> => (isTyped(page) ? (JSON.parse(await readFile(linesFile(page.path), "utf8")) as DrawnLine[]) : undefined);
 
 type CanvasLib = typeof import("@napi-rs/canvas");
 
@@ -135,8 +120,8 @@ function tooLong(index: number, mediaPath: string, pages: number, limit: number)
   return {
     error: {
       code: "pdf-too-long", index, pages, limit,
-      vi: `tệp có ${pages} trang, chỉ ${limit} trang đầu được chấm`,
-      en: `the file has ${pages} pages; only the first ${limit} are graded`,
+      vi: `tệp có ${pages} trang, chỉ ${limit} trang đầu được xem`,
+      en: `the file has ${pages} pages; only the first ${limit} are read`,
     },
     from: { mediaPath },
   };
@@ -150,8 +135,18 @@ const wholeBook = (index: number, mediaPath: string, pages: number): PageError =
 
 const isPdf = (m: MediaIn, head: Buffer): boolean => m.mime === "application/pdf" || head.subarray(0, 5).toString("latin1") === "%PDF-";
 
-/** Pages of every piece of media, in order: a photo gives one page, a PDF one per page (up to the limit). */
-async function pagesOfNow(media: MediaIn[], o: PagesOptions = {}): Promise<PageResult[]> {
+let last: Promise<unknown> = Promise.resolve();
+/**
+ * Pages of every piece of media, in order: a photo gives one page, a PDF one per page (up to the limit). One call after the other, whoever
+ * asks: a page is held as a bitmap, and the server has little memory.
+ */
+export function pagesOf(media: MediaIn[], o: PagesOptions = {}): Promise<PageResult[]> {
+  const mine = last.then(() => pagesOfNow(media, o));
+  last = mine.catch(() => undefined);
+  return mine;
+}
+
+async function pagesOfNow(media: MediaIn[], o: PagesOptions): Promise<PageResult[]> {
   const opts = { ...PAGE_DEFAULTS, ...o };
   const out: PageResult[] = [];
   for (const [i, m] of media.entries()) {
@@ -174,7 +169,6 @@ async function pagesOfNow(media: MediaIn[], o: PagesOptions = {}): Promise<PageR
   }
   return out;
 }
-export const pagesOf = bitmapWork(pagesOfNow);
 
 /** The pages of one file, whatever it is: a photo in any format, a PDF, a scan of many pages, an office file, a zip of these. */
 async function pagesOfFile(bytes: Buffer, m: MediaIn, index: number, dir: string, stem: string, o: Settled, depth: number): Promise<PageResult[]> {
@@ -228,13 +222,11 @@ async function pagesOfFile(bytes: Buffer, m: MediaIn, index: number, dir: string
   }
   const drawn = await drawDocument(doc.blocks, o.maxPdfPages, openPhoto);
   if (drawn.total > o.bookFrom) return [wholeBook(index, m.path, drawn.total)];
-  const lib = await loadCanvas();
   const out: PageResult[] = [];
   for (const [i, p] of drawn.pages.entries()) {
     const path = join(dir, `${stem}-p${i + 1}.png`);
     await writeFile(path, p.png);
-    if (o.keepLines) await writeFile(linesFile(path), JSON.stringify(p.lines));
-    out.push({ path, width: p.width, height: p.height, hash: inkHash(lib, await lib.loadImage(Buffer.from(p.png))), from: { mediaPath: m.path, pdfPage: i + 1 } });
+    out.push({ path, width: p.width, height: p.height, from: { mediaPath: m.path, pdfPage: i + 1 } });
   }
   if (drawn.total > o.maxPdfPages) out.push(tooLong(index, m.path, drawn.total, o.maxPdfPages));
   return out;
@@ -259,7 +251,7 @@ async function photoPage(bytes: Buffer, mediaPath: string, index: number, dir: s
   const scale = Math.min(Math.max(1, o.smallSide / Math.min(img.width, img.height)), o.maxSide / Math.max(img.width, img.height));
   const width = Math.round(img.width * scale);
   const height = Math.round(img.height * scale);
-  // The lean of the lines is measured on lines that run across; a page on its side is straightened once it is turned (`turnPage`).
+  // The lean of the lines is measured on lines that run across: a page on its side stays as it is.
   const { across, down } = lies(lib, img);
   const angle = down > across ? 0 : skewAngle(lib, img);
   const canvas = lib.createCanvas(width, height);
@@ -273,7 +265,7 @@ async function photoPage(bytes: Buffer, mediaPath: string, index: number, dir: s
   const path = join(dir, `${stem}.jpg`);
   await mkdir(dir, { recursive: true });
   await writeFile(path, await canvas.encode("jpeg", 88));
-  return { path, width, height, hash: inkHash(lib, canvas), from: { mediaPath } };
+  return { path, width, height, from: { mediaPath } };
 }
 
 /**
@@ -393,20 +385,10 @@ async function pdfPages(bytes: Buffer, mediaPath: string, index: number, dir: st
   const drawn = await drawPdf(bytes, dir, stem, o);
   if (!drawn.ok) return [failure(drawn.code, index, mediaPath)];
   if (drawn.numPages > o.bookFrom) return [wholeBook(index, mediaPath, drawn.numPages)];
-  const lib = await loadCanvas();
   const out: PageResult[] = [];
   for (const note of drawn.pages) {
-    if (note.type === "page") {
-      try {
-        // The page the worker wrote is at most maxSide on its long side, so it is safe to decode here for its hash.
-        const img = await lib.loadImage(note.path);
-        out.push({ path: note.path, width: note.width, height: note.height, hash: inkHash(lib, img), from: { mediaPath, pdfPage: note.n } });
-        continue;
-      } catch {
-        // fall through: the page is named as unreadable
-      }
-    }
-    if (note.type === "page" || note.type === "page-error") out.push({ ...failure("unreadable", index, mediaPath), from: { mediaPath, pdfPage: note.n } });
+    if (note.type === "page") out.push({ path: note.path, width: note.width, height: note.height, from: { mediaPath, pdfPage: note.n } });
+    else if (note.type === "page-error") out.push({ ...failure("unreadable", index, mediaPath), from: { mediaPath, pdfPage: note.n } });
   }
   if (drawn.numPages > drawn.pages.length) out.push(tooLong(index, mediaPath, drawn.numPages, drawn.pages.length));
   return out;
@@ -471,123 +453,18 @@ export function imageSize(b: Buffer): { width: number; height: number } | undefi
   return undefined;
 }
 
-/** A part of a page (fractions of it), drawn larger into a file of its own: small print and thin underlining are lost in a whole page. */
-async function zoomNow(page: Pick<Page, "path">, part: { x: number; y: number; w: number; h: number }, name: string): Promise<string> {
-  const lib = await loadCanvas();
-  const img = await lib.loadImage(await readFile(page.path));
-  const [x, y] = [Math.max(0, part.x) * img.width, Math.max(0, part.y) * img.height];
-  const [w, h] = [Math.min(img.width - x, part.w * img.width), Math.min(img.height - y, part.h * img.height)];
-  const k = Math.min(3, 1600 / Math.max(w, h));
-  const c = lib.createCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
-  const g = c.getContext("2d");
-  g.imageSmoothingQuality = "high";
-  g.drawImage(img, x, y, w, h, 0, 0, c.width, c.height);
-  const path = page.path.replace(/\.\w+$/u, `-${name}.jpg`);
-  await writeFile(path, await c.encode("jpeg", 90));
-  return path;
-}
-export const zoom = bitmapWork(zoomNow);
-
 /**
- * A picture for a model that is to say where something stands on it. On a wide one it now and then measures the height by the width, and every
- * place comes out too high; on a square both are the same. So a picture wider than high gets white paper below it. `high`: how much of the
- * square's height is the picture.
+ * How much of the writing on a picture runs across it, and how much up and down: the lines of text make bands, dark and light by turns, and
+ * each small square with writing in it votes as strongly as its bands stand out.
  */
-async function asSquareNow(path: string): Promise<{ path: string; high: number }> {
-  const lib = await loadCanvas();
-  const img = await lib.loadImage(await readFile(path));
-  if (img.height >= img.width) return { path, high: 1 };
-  const c = lib.createCanvas(img.width, img.width);
-  const g = c.getContext("2d");
-  g.fillStyle = "#ffffff";
-  g.fillRect(0, 0, c.width, c.height);
-  g.drawImage(img, 0, 0);
-  const to = path.replace(/\.\w+$/u, "-square.jpg");
-  await writeFile(to, await c.encode("jpeg", 90));
-  return { path: to, high: img.height / img.width };
-}
-export const asSquare = bitmapWork(asSquareNow);
-
-/** A place read on such a square, `[top, left, bottom, right]` or a corner `[y, x]` in thousandths, as the place on the picture itself. */
-export const offSquare = (at: readonly number[], high: number): number[] => at.map((v, i) => (i % 2 === 0 ? Math.min(1000, v / high) : v));
-
-/**
- * The page alone, cut out of a photo that also shows the table or the page beside it, and enlarged: the same handwriting is read much
- * better. `part`: where it lies (fractions of the photo); a little more is kept around it. The hash stays the sent picture's.
- */
-async function cutOutNow(page: Page, part: { x: number; y: number; w: number; h: number }, name: string): Promise<Page> {
-  const lib = await loadCanvas();
-  const img = await lib.loadImage(await readFile(page.path));
-  const [x0, y0] = [Math.max(0, part.x - 0.025) * img.width, Math.max(0, part.y - 0.025) * img.height];
-  const [x1, y1] = [Math.min(1, part.x + part.w + 0.025) * img.width, Math.min(1, part.y + part.h + 0.025) * img.height];
-  const k = Math.min(2, PAGE_DEFAULTS.maxSide / Math.max(x1 - x0, y1 - y0));
-  const c = lib.createCanvas(Math.max(1, Math.round((x1 - x0) * k)), Math.max(1, Math.round((y1 - y0) * k)));
-  const g = c.getContext("2d");
-  g.imageSmoothingQuality = "high";
-  g.drawImage(img, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
-  const path = page.path.replace(/\.\w+$/u, `-${name}.jpg`);
-  await writeFile(path, await c.encode("jpeg", 90));
-  return { ...page, path, width: c.width, height: c.height };
-}
-export const cutOut = bitmapWork(cutOutNow);
-
-/** Which side of a picture the top of its text is on, as the reader of the page says. */
-export type TopSide = "top" | "right" | "bottom" | "left";
-
-/** The page the right way up, in a new file beside it, when its text's top is on another side. The hash stays the sent picture's. */
-async function turnPageNow(page: Page, top: TopSide): Promise<Page> {
-  if (top === "top") return page;
-  const lib = await loadCanvas();
-  const img = await lib.loadImage(await readFile(page.path));
-  const side = top !== "bottom";
-  const [width, height] = side ? [img.height, img.width] : [img.width, img.height];
-  const draw = (lean: number): Canvas => {
-    const c = lib.createCanvas(width, height);
-    const g = c.getContext("2d");
-    g.fillStyle = "#ffffff";
-    g.fillRect(0, 0, width, height);
-    g.translate(width / 2, height / 2);
-    g.rotate((({ left: 90, right: -90, bottom: 180 }[top] - lean) * Math.PI) / 180);
-    g.drawImage(img, -img.width / 2, -img.height / 2);
-    return c;
-  };
-  const straight = draw(0);
-  const lean = skewAngle(lib, straight);
-  const path = page.path.replace(/(\.\w+)$/u, `-${top}$1`);
-  await writeFile(path, await (lean === 0 ? straight : draw(lean)).encode("jpeg", 90));
-  return { ...page, path, width, height };
-}
-export const turnPage = bitmapWork(turnPageNow);
-
-/**
- * Does the page lie on its side? Told from the picture itself, since a model asked which way a page lies is often wrong: the lines of
- * text make bands, dark and light by turns, across the page or up and down it, and each small square with writing in it votes as
- * strongly as its bands stand out. Which of the two sides is up it cannot tell. "unsure": a drawing, a crossword or a photo weighs as
- * much as the text.
- */
-async function lieOfNow(page: Pick<Page, "path">): Promise<"upright" | "side" | "unsure"> {
-  const lib = await loadCanvas();
-  const { across, down } = lies(lib, await lib.loadImage(await readFile(page.path)));
-  return across >= 1.6 * down ? "upright" : down >= 1.6 * across ? "side" : "unsure";
-}
-export const lieOf = bitmapWork(lieOfNow);
-
-/** How much of the writing on a picture runs across it, and how much up and down. */
 function lies(lib: CanvasLib, img: Image): { across: number; down: number } {
   const all = squaresOf(lib, img);
-  const sum = (side: 1 | -1): number => all.reduce((n, s) => n + Math.max(0, side * s.lie), 0);
+  const sum = (side: 1 | -1): number => all.reduce((n, lie) => n + Math.max(0, side * lie), 0);
   return { across: sum(1), down: sum(-1) };
 }
 
-/** Where lines of text run across a page that is the right way up: small squares (fractions of the picture), each half over the next. */
-async function textOnNow(page: Pick<Page, "path">): Promise<{ x: number; y: number; w: number; h: number }[]> {
-  const lib = await loadCanvas();
-  return squaresOf(lib, await lib.loadImage(await readFile(page.path))).filter((s) => s.lie >= 0.3);
-}
-export const textOn = bitmapWork(textOnNow);
-
-/** The small squares of a picture with ink in them (fractions of it), and how their lines lie: 1 all across, -1 all up and down. */
-function squaresOf(lib: CanvasLib, img: Image): { x: number; y: number; w: number; h: number; lie: number }[] {
+/** How the lines lie in each small square of a picture with ink in it, the squares half over each other: 1 all across, -1 all up and down. */
+function squaresOf(lib: CanvasLib, img: Image): number[] {
   const k = 900 / Math.max(img.width, img.height);
   const [w, h] = [Math.max(1, Math.round(img.width * k)), Math.max(1, Math.round(img.height * k))];
   const px = grey(lib, img, w, h);
@@ -604,7 +481,7 @@ function squaresOf(lib: CanvasLib, img: Image): { x: number; y: number; w: numbe
     }
   }
   const T = 90;
-  const out: { x: number; y: number; w: number; h: number; lie: number }[] = [];
+  const out: number[] = [];
   for (let y = 0; y + T <= h; y += T / 2) {
     for (let x = 0; x + T <= w; x += T / 2) {
       const rows = new Float64Array(T);
@@ -613,7 +490,7 @@ function squaresOf(lib: CanvasLib, img: Image): { x: number; y: number; w: numbe
       for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) if (ink[(y + j) * w + x + i] === 1) [rows[j], cols[i], all] = [rows[j]! + 1, cols[i]! + 1, all + 1];
       if (all < 0.03 * T * T || all > 0.45 * T * T) continue;
       const [r, c] = [bandsIn(rows), bandsIn(cols)];
-      if (r + c > 0) out.push({ x: x / w, y: y / h, w: T / w, h: T / h, lie: (r - c) / (r + c) });
+      if (r + c > 0) out.push((r - c) / (r + c));
     }
   }
   return out;
@@ -687,43 +564,6 @@ export function skewAngle(lib: CanvasLib, src: Image | Canvas): number {
     }
   }
   return bestScore > flat * 1.15 ? best : 0;
-}
-
-const HASH_GRID = 32;
-
-/**
- * A perceptual hash: the page cut into 32 × 32 blocks, one bit per block that holds ink (clearly darker than the
- * paper). Re-encoding or resizing the same photo changes only a few borderline blocks; another page moves many.
- * 1024 bits as 256 hex digits.
- */
-function inkHash(lib: CanvasLib, src: Image | Canvas): string {
-  const px = grey(lib, src, HASH_GRID, HASH_GRID);
-  const paper = [...px].sort((a, b) => a - b)[Math.floor(px.length * 0.9)]!;
-  const bits = new Uint8Array(px.length / 8);
-  for (let i = 0; i < px.length; i++) if (px[i]! < paper * 0.95) bits[i >> 3]! |= 1 << (7 - (i & 7));
-  return Buffer.from(bits).toString("hex");
-}
-
-const SAME_MAX_BITS = 40; // of 1024
-const SAME_MAX_ASPECT = 0.03;
-
-/** True when two pages are the same picture (a re-sent photo, the same PDF page): close hashes and the same shape. */
-export function samePage(a: Page, b: Page): boolean {
-  if (a.hash.length !== b.hash.length) return false;
-  const ra = a.width / a.height;
-  const rb = b.width / b.height;
-  if (Math.abs(ra - rb) / Math.max(ra, rb) > SAME_MAX_ASPECT) return false;
-  const x = Buffer.from(a.hash, "hex");
-  const y = Buffer.from(b.hash, "hex");
-  let diff = 0;
-  for (let i = 0; i < x.length; i++) {
-    let v = x[i]! ^ y[i]!;
-    while (v) {
-      diff += v & 1;
-      v >>= 1;
-    }
-  }
-  return diff <= SAME_MAX_BITS;
 }
 
 /**

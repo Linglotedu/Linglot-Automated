@@ -75,7 +75,6 @@ function announce(ctx: Ctx, cls: ClassRecord, week: string, turns: HandMarkedTur
     classId,
     week: ddmmOfDate(mondayOfIsoWeek(week)),
     names: who,
-    them: many ? { vi: "các bạn ấy", en: "them" } : { vi: "bạn ấy", en: "them" },
     each: many ? { vi: "từng bạn", en: "each of them" } : { vi: "bạn ấy", en: "them" },
   };
   const told = tellTeachers(ctx, { key, classId, text: ctx.templates.both(o.first ? "announce" : "changed", data) });
@@ -91,8 +90,8 @@ function announce(ctx: Ctx, cls: ClassRecord, week: string, turns: HandMarkedTur
 
 /**
  * Monday (setting `weekday`, `at` to `until`): the class's teachers are told who they mark by hand this week, in rotation, new
- * students first. The choice is stored (and the student's Workbook left to the teacher) only outside trial mode. After that, a
- * choice somebody changed is told again, once, at the next minute.
+ * students first. The choice is stored only outside trial mode. After that, a choice somebody changed is told again, once, at the
+ * next minute.
  */
 function classStep(ctx: Ctx, cls: ClassRecord, set: HandMarkedSettings, now: Date, mode: Mode): void {
   const week = isoWeekVn(now);

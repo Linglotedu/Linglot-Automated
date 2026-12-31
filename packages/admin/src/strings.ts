@@ -24,7 +24,6 @@ export const LAYOUT = {
     status: t("Trạng thái", "Status"),
     zalo: t("Zalo", "Zalo"),
     features: t("Tính năng", "Features"),
-    books: t("Sách", "Books"),
     notebook: t("Sổ tay", "Notebook"),
     settings: t("Cài đặt", "Settings"),
     maintenance: t("Bảo trì", "Maintenance"),
@@ -339,7 +338,6 @@ export const ZALO = {
 
 export const SECRET_LABEL: Record<string, T> = {
   AI_GEMINI_KEY: t("Khoá AI Gemini", "Gemini AI key"),
-  AI_GEMINI_FREE_KEY: t("Khoá AI Gemini miễn phí (dự án không gắn thanh toán)", "Free Gemini AI key (a project without billing)"),
   AI_OPENROUTER_KEY: t("Khoá AI OpenRouter", "OpenRouter AI key"),
   AI_CLAUDE_KEY: t("Khoá AI Claude", "Claude AI key"),
   TELEGRAM_BOT_TOKEN: t("Telegram: mã bot (nhận báo động)", "Telegram: bot token (receives alerts)"),
@@ -852,39 +850,6 @@ export const UPDATES = {
     "To update right away, Tri (or whoever runs the server) runs the command below on the server. The data is kept.",
   ),
   rollback: t("Bản mới không chạy được thì máy chủ tự quay lại bản trước.", "When a new version does not run, the server goes back to the one before by itself."),
-} as const;
-
-/** "Sách" (pages/books.ts). */
-export const BOOKS = {
-  heading: t("Sách của trung tâm", "The centre's books"),
-  intro: t("Những quyển Vinh đang có để chấm bài. Sách mới và cả quyển đáp án thì gửi cho Tri: Tri chuẩn bị xong là sách có ở đây.", "The books Vinh has for marking. A new book or a whole answer book goes to Tri; it is here once Tri has prepared it."),
-  notLoaded: t("Tính năng đáp án và sách chưa được nạp.", "The feature for answer keys and books is not loaded."),
-  title: t("Tên sách", "Name of the book"),
-  noClasses: t("Chưa có lớp nào.", "There is no class yet."),
-  kept: t("Đang có", "Kept"),
-  none: t("Chưa có sách nào.", "No book yet."),
-  pages: (n: number, from: number, to: number): T => t(`${n} trang (${from}–${to})`, `${n} pages (${from}–${to})`),
-  look: t("Xem sách", "Look inside"),
-  keys: (n: number): T => t(`Có đáp án: ${n} trang`, `Answers: ${n} page(s)`),
-  byClass: t("Lớp nào dùng sách nào", "Which class uses which book"),
-  byClassNote: t("Vinh chấm bài của lớp theo sách này; lớp không chọn riêng thì theo sách của trình độ. Sách bài tập và sách học sinh cùng tên bộ thì tính là một.", "Vinh marks a class's work with this book; a class without its own choice is on the book of its level. A workbook and a student's book of the same series count as one."),
-  colClass: t("Lớp", "Class"),
-  colBook: t("Sách", "Book"),
-  noBook: t("Chưa chọn", "None"),
-  byLevel: (book: string): T => t(`Theo trình độ: ${book}`, `By level: ${book}`),
-  keysOnly: t("Sách mới có đáp án, chưa có tệp", "Books with answer keys but no file"),
-  page: (n: number): T => t(`Trang ${n}`, `Page ${n}`),
-  pageNumber: t("Trang số", "Page number"),
-  noPage: t("Sách không có trang này.", "The book does not have this page."),
-  before: t("← Trang trước", "← Previous page"),
-  after: t("Trang sau →", "Next page →"),
-  back: t("Về danh sách sách", "Back to the books"),
-  change: t("Sửa hoặc xóa", "Change or delete"),
-  save: t("Lưu", "Save"),
-  remove: t("Xóa sách", "Delete the book"),
-  sure: t("Xóa hẳn sách này, muốn dùng lại thì Tri phải nạp lại", "Delete this book for good; Tri would have to load it again"),
-  saved: t("Đã lưu.", "Saved."),
-  removed: t("Đã xóa sách.", "The book is deleted."),
 } as const;
 
 /** "Sổ tay của Vinh" (pages/notebook.ts). */

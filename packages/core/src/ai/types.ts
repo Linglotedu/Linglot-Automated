@@ -1,7 +1,7 @@
 import type { z } from "zod";
 
-/** `fast`: small questions in words; `writer`: the conversation, also about a picture; `look`: a picture anybody reads at a glance; `vision`: handwriting, and whatever is marked by it. */
-export type Tier = "fast" | "writer" | "look" | "vision";
+/** `fast`: small questions in words; `writer`: the conversation, also about a picture; `look`: a picture anybody reads at a glance. */
+export type Tier = "fast" | "writer" | "look";
 
 export type AiInput = { text?: string; images?: string[]; system?: string };
 
@@ -12,12 +12,10 @@ export type AiCallOpts = {
   essential?: boolean;
   /** Work nobody waits for: refused once half of the day cap is spent, so that it never leaves people without an answer. */
   background?: boolean;
-  /** Where an answer stands on the picture counts here: the models asked only for some questions are worse at that, and are passed over. */
-  exactPlaces?: boolean;
   /** Instead of the settings `ai.maxTokens` and `ai.timeoutMs`: more for whole pages, less for a small check. The time counts for each provider asked. */
   maxTokens?: number;
   timeoutMs?: number;
-  /** How hard the model thinks before it answers ("none" skips reasoning; "medium" for hard tasks like solving exercises). */
+  /** How hard the model thinks before it answers ("none" skips reasoning). */
   effort?: "none" | "low" | "medium" | "high";
 };
 

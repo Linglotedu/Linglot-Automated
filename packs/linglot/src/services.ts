@@ -1,6 +1,5 @@
 import { dirname, join } from "node:path";
-import { classesAfter, classOpen, isAsked, KEPT_MEDIA, pauseClasses, runningAfter, startAll, startReach, startState, type AlertEvent, type Broadcasts, type CommandBus, type Mode, type OutboxSettings, type Platform, type Requester, type StartReach, type StartState, personaOf } from "@linglot/core";
-import { GradingAccuracy } from "./domain/accuracy.js";
+import { classesAfter, classOpen, isAsked, pauseClasses, runningAfter, startAll, startReach, startState, type AlertEvent, type Broadcasts, type CommandBus, type Mode, type OutboxSettings, type Platform, type Requester, type StartReach, type StartState, personaOf } from "@linglot/core";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
 import { FeatureReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/feature-reads.js";
@@ -14,15 +13,11 @@ import { SheetProblems } from "./domain/sheet-problems.js";
 import { TeacherTasks } from "./domain/teacher-tasks.js";
 import { Attendance } from "./domain/attendance.js";
 import { FlagStore } from "./domain/flags.js";
-import { GradingStore } from "./domain/gradings.js";
-import { Library } from "./domain/library.js";
-import { AnswerKeyStore, ClassBooks } from "./domain/keys.js";
 import { LapseDecisions } from "./domain/lapse-decisions.js";
 import { LapseLog } from "./domain/lapses.js";
 import { NoteStore } from "./domain/notes.js";
 import { HandMarked } from "../features/hand-marked/store.js";
 import { Notebook } from "../features/notebook/engine.js";
-import { SolvedKeys } from "./domain/solved-keys.js";
 import { TestCycles } from "./domain/tests.js";
 import { NoticeStore } from "./domain/notices.js";
 import { DEFAULT_HOURS, People, type WorkingHours } from "./domain/people.js";
@@ -63,16 +58,6 @@ export type LinglotServices = {
   scores: ScoreStore;
   /** What families told Vinh (absence, excuse, extension, dispute, question) and leads. */
   notices: NoticeStore;
-  /** Answer keys by book and page: drafted, approved once by a GV, fixed as new versions (Phase 3). */
-  keys: AnswerKeyStore;
-  /** Pages the teachers said have no key, and the provisional keys Vinh solved for them. */
-  solved: SolvedKeys;
-  /** The book each class works from (setting `answer-keys.books`, or the GV's answer). */
-  books: ClassBooks;
-  /** The books themselves, page by page, as they were sent once. */
-  library: Library;
-  /** The bot's gradings (sent to the teachers, returned by them) and where a teacher disagreed with the bot. */
-  gradings: GradingStore;
   /** Risk flags about students (Phase 4): facts with dated evidence and an article, never a label. */
   flags: FlagStore;
   /** Who missed which session: report absentees matched to the class list, a person's corrections, family notices (excused). */
@@ -85,11 +70,9 @@ export type LinglotServices = {
   notebook: Notebook;
   /** Midterm and final tests of each class's cycle, and what was entered for them. */
   tests: TestCycles;
-  /** How well the bot grades: per level, the GV's agreement over four weeks (shown, never a condition). */
-  accuracy: GradingAccuracy;
   /** What teachers were asked to do and how far the follow-up has come. Open one with `tellTeachers`; teacher-watch follows up. */
   teacherTasks: TeacherTasks;
-  /** The students each class's teacher marks by hand in a week (hand-marked); grading leaves their Workbook to the teacher. */
+  /** The students each class's teacher marks by hand in a week (hand-marked): the only Workbooks a mark is waited for. */
   handMarked: HandMarked;
   /** "Em nộp rồi" about work done on a site: stops the questions, never a mark. */
   claims: ClaimStore;
@@ -267,7 +250,7 @@ function sheetPolicyOf(platform: Platform, classId: string): SheetPolicy {
   }
 }
 
-/** False while the hand-marked feature is off (or not loaded): grading then marks every student's work. */
+/** False while the hand-marked feature is off (or not loaded): then no Workbook is left to a teacher's hand. */
 function handMarkedOn(platform: Platform): boolean {
   try {
     return platform.modes.get("hand-marked") !== "off";
@@ -276,20 +259,12 @@ function handMarkedOn(platform: Platform): boolean {
   }
 }
 
-/** The book of each level (the setting `answer-keys.books`); none while the answer-keys feature is not loaded. */
+/** The address of the homework site (the setting `homework-site.url`). */
 function siteUrl(platform: Platform): string {
   try {
     return platform.settings.effective<{ url: string }>("homework-site").url;
   } catch {
     return ""; // the feature is not loaded, and then there is no key either
-  }
-}
-
-function levelBooks(platform: Platform): Record<string, string> {
-  try {
-    return platform.settings.effective<{ books: Record<string, string> }>("answer-keys").books;
-  } catch {
-    return {};
   }
 }
 
@@ -333,7 +308,6 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     url: () => siteUrl(platform), warn: (what, message) => platform.log.warn(what, message),
   });
   const notices = new NoticeStore({ db: platform.db, emit });
-  const gradings = new GradingStore({ db: platform.db, clock: platform.clock, emit });
   const people = new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform), titles: () => personaOf(platform.settings).titles, asked: (classId) => askedInstead(platform, classId) });
   platform.directory.implyRoles((id, granted) => people.impliedRoles(id, granted));
   const google = new GoogleKey({ auth: sheetsAuth, now: () => platform.clock.now().getTime() });
@@ -375,11 +349,6 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     lapseDecisions: new LapseDecisions({ db: platform.db, clock: platform.clock, emit }),
     notes,
     tests: new TestCycles({ db: platform.db, clock: platform.clock, classes, calendar, scores, students }),
-    keys: new AnswerKeyStore({ db: platform.db, clock: platform.clock, emit }),
-    solved: new SolvedKeys({ db: platform.db, clock: platform.clock, emit }),
-    books: new ClassBooks({ db: platform.db, clock: platform.clock, configured: () => levelBooks(platform) }),
-    gradings,
-    accuracy: new GradingAccuracy({ db: platform.db, clock: platform.clock, gradings }),
     teacherTasks: new TeacherTasks({ db: platform.db, clock: platform.clock }),
     handMarked: new HandMarked({ db: platform.db, clock: platform.clock, students, families, active: () => handMarkedOn(platform) }),
     claims: new ClaimStore({ db: platform.db, clock: platform.clock }),
@@ -395,7 +364,6 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     familiesWaiting: () => reads.familiesWaiting(),
     unansweredBetween: (from, to) => reads.unansweredBetween(from, to),
     unreadScreenshots: (classId, isoWeek) => reads.unreadScreenshots(classId, isoWeek),
-    library: new Library({ db: platform.db, clock: platform.clock, dir: join(dirname(dirname(platform.db.name)), "media", KEPT_MEDIA, "books") }),
     drawnDir: join(dirname(platform.db.name), "media", "drawn"),
     emit,
     channel: platform.channel,

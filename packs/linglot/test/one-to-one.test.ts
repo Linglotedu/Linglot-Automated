@@ -2,9 +2,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { vnDate, type MemberInfo } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import type { Ctx } from "../src/common.js";
-import { ClassBooks } from "../src/domain/keys.js";
 import { ClassStore, createLinglotPack, StudentStore } from "../src/index.js";
-import { addKey, BOOK, isRead, KEY_24, read24, sendPhoto, sentTo, textsTo, until, type Marking } from "./fixtures/marking-bot.js";
+import { texts as textsTo, until } from "./fixtures/weekly-stats-bot.js";
 
 /**
  * A class of one learner, "Minh Anh 1-1": there as soon as somebody speaks of it, with the learner as its only student and the two
@@ -90,16 +89,12 @@ describe("a class of one learner", () => {
     p.classes.setSlots(CLASS, [{ weekday: 2, start: "20:00", durationMin: 90 }], "2026-12-14", "test");
     p.calendar.generate(CLASS, "2026-12-21", 14);
     p.weeks.addAssignment({ classId: CLASS, isoWeek: "2026-W52", kind: "workbook", title: "Workbook trang 24", dueAt: vnDate(2026, 12, 22, 23, 59) });
-    new ClassBooks({ db: t.bot.services.db, clock: t.clock, configured: () => ({}) }).set(CLASS, BOOK, "gv-lan");
-    const w: Marking = { t, ctx: t.bot.services.plugins.ctxOf("grading") as unknown as Marking["ctx"], minh: "", an: "" };
-    addKey(w, 24, KEY_24);
-    t.ai.reply(isRead, read24());
 
     t.ai.reply(hears(/bat dau voi lop kem/u), calls("vinh.start", { classes: ["lớp kèm 1-1 minh anh"] }));
     await t.say(CONTROL, BOSS, "Vinh bắt đầu với lớp kèm Minh Anh nhé");
     await t.flush();
     await t.say(CONTROL, BOSS, "ok em");
-    await until(w, 21, 10, 15);
+    await until(t, 21, 10, 15);
     const [question, started] = textsTo(t, CONTROL).slice(-2);
     expect(question).toContain("bắt đầu làm thật cho riêng lớp Minh Anh 1-1");
     expect(started).toContain("bắt đầu rồi ạ, cho riêng lớp Minh Anh 1-1: 1 nhóm giáo viên, 1 nhóm riêng.");
@@ -111,33 +106,31 @@ describe("a class of one learner", () => {
     // The learner's question goes to the 1-1 teachers' group.
     await leap(22, 15, 0);
     await t.bot.services.commands.run({ action: "family.notice", args: { kind: "question", text: "Bài 3 làm trang nào ạ?", topic: "homework", nonce: "q" }, requester: { kind: "person", zaloId: "hs-minh-anh", threadId: CHAT }, reason: "test" });
-    await until(w, 22, 15, 10);
+    await until(t, 22, 15, 10);
     expect(textsTo(t, TEACHERS)).toEqual([expect.stringContaining("Bài 3 làm trang nào ạ?")]);
 
     // The evening of the lesson: the lesson, and what is missing.
     await leap(22, 19, 25);
-    await until(w, 22, 20, 0);
+    await until(t, 22, 20, 0);
     expect(textsTo(t, CHAT)).toEqual(["Em nhớ lịch học hôm nay nhé!", expect.stringContaining("em còn thiếu Workbook")]);
 
-    // The Workbook is marked and goes to the teachers, who pass it on.
-    await sendPhoto(t, CHAT, "hs-minh-anh", 1);
-    await until(w, 22, 21, 0);
-    expect(sentTo(t, TEACHERS).filter((m) => (m.images?.length ?? 0) > 0).map((m) => m.text)).toEqual([expect.stringContaining("Bài Workbook của Minh Anh em chấm xong rồi ạ, 10 điểm.")]);
-    await leap(23, 9, 0);
-    await sendPhoto(t, CHAT, "gv-lan", 50, "Cô gửi bài nhé");
-    await until(w, 23, 9, 10);
-    expect(p.gradings.waiting(CLASS)).toEqual([]);
+    // The photo of it is liked and counts as handed in; nobody marks it.
+    await t.say(CHAT, "hs-minh-anh", "Workbook ạ", { msgId: "m-wb", attachments: [{ kind: "photo", refId: "wb", url: "https://photo.example.test/wb.jpg" }] });
+    await until(t, 22, 21, 0);
+    expect(t.channel.reactions.map((r) => r.ref.msgId)).toContain("m-wb");
+    expect(p.submissions.forWeek(CLASS, "2026-W52").map((s) => s.sourceMsgId)).toEqual(["m-wb"]);
+    expect(textsTo(t, TEACHERS).filter((x) => x.includes("chấm"))).toEqual([]);
 
     // Friday brings no table, Monday one of one row, in the same chat, with no private note after it and no turn of marking by hand.
     const before = textsTo(t, CHAT).length;
     await leap(25, 20, 25);
-    await until(w, 25, 21, 10);
+    await until(t, 25, 21, 10);
     await leap(28, 7, 58);
-    await until(w, 28, 8, 58);
+    await until(t, 28, 8, 58);
     expect(textsTo(t, CHAT).slice(before).filter((x) => /tạm tính|Thống kê/u.test(x))).toEqual([]);
     expect(textsTo(t, TEACHERS).filter((x) => x.includes("chấm tay"))).toEqual([]);
     const sunday = textsTo(t, CHAT).length;
-    await until(w, 28, 11, 10);
+    await until(t, 28, 11, 10);
     expect(textsTo(t, CHAT).slice(sunday)).toEqual([expect.stringMatching(/^Thống kê bài tập lớp Minh Anh 1-1, tuần 21\/12 - 27\/12\.\s+Tuần mới em tiếp tục cố gắng nhé\.\s*$/u)]);
   }, 120_000);
 });

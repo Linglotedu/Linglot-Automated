@@ -129,10 +129,8 @@ export type TurnInput = {
   fill: (text: string) => string;
 };
 
-/** What a tool made for the family whose group it was asked in, with its own pictures: one piece never goes out with another's. */
-export type ForFamily = NonNullable<ActionResult["forFamily"]> & { images: string[] };
-/** What the tools made for a colleague: every picture, and the pieces among them that a family's group gets. */
-export type Made = { images?: string[]; files?: string[]; forFamily?: ForFamily[] };
+/** What the tools made for a colleague. */
+type Made = Pick<ActionResult, "images" | "files">;
 
 export type TurnOutcome =
   /** `template`: the plain text of the tools, used because his own words did not pass the family check. */
@@ -225,7 +223,7 @@ function sameCall(a: { action: string; args?: unknown }, b: { action: string; ar
 const NOTHING_KNOWN = "Không có dữ liệu nào về việc này: em chưa biết.";
 
 /** `open`: a record he had in front of him, not something he looked up. `as` (what `status` leaves open), `given` and `ms` are for the record of the turn. */
-type Result = { id?: string; action: string; status: string; as?: string; given?: string[]; ms?: number; text: string; data?: unknown; open?: true; images?: string[]; files?: string[]; forFamily?: ActionResult["forFamily"]; piece?: string; anew?: string; final?: true; quiet?: true; unlessPhotoWithin?: number };
+type Result = { id?: string; action: string; status: string; as?: string; given?: string[]; ms?: number; text: string; data?: unknown; open?: true; images?: string[]; files?: string[]; final?: true; quiet?: true; unlessPhotoWithin?: number };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 const DAYS = ["", "thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"];
@@ -292,21 +290,16 @@ const errorKind = (err: unknown): Extract<TurnOutcome, { kind: "failed" }>["why"
   return name === "AiUnavailableError" ? ((err as { called?: boolean }).called === true ? "failed" : "unavailable") : name === "AiBudgetError" ? "budget" : "failed";
 };
 
-/** Without what was made of a piece of work before it was begun anew. */
-const upToDate = (results: readonly Result[]): Result[] => results.filter((r, n) => r.piece === undefined || !results.slice(n + 1).some((x) => x.anew === r.piece));
-
 /** His answer with what the tools made on the way to it. */
-function withMade(i: TurnInput, said: TurnOutcome, all: readonly Result[]): TurnOutcome {
+function withMade(i: TurnInput, said: TurnOutcome, results: readonly Result[]): TurnOutcome {
   if (said.kind !== "reply" && said.kind !== "confirm") return said;
-  const results = upToDate(all);
   const wait = results.findLast((r) => r.unlessPhotoWithin !== undefined)?.unlessPhotoWithin;
   const images = i.audience === "staff" ? [...new Set(results.flatMap((r) => r.images ?? []))] : [];
   const files = i.audience === "staff" ? [...new Set(results.flatMap((r) => r.files ?? []))] : [];
-  const forFamily = results.flatMap((r) => (r.forFamily === undefined ? [] : [{ ...r.forFamily, images: r.images ?? [] }]));
   return {
     ...said,
     ...(said.kind === "reply" && wait !== undefined ? { unlessPhotoWithin: wait } : {}),
-    ...(images.length > 0 ? { images, ...(forFamily.length > 0 ? { forFamily } : {}) } : {}),
+    ...(images.length > 0 ? { images } : {}),
     ...(files.length > 0 ? { files } : {}),
   };
 }
@@ -477,7 +470,7 @@ export class Conversation {
         // To a colleague a 👍 says that it is done: never where something was not, or was asked for and nobody did it.
         const own = results.filter((r) => r.open !== true);
         // A picture or file goes out with the words of the tool that made it.
-        if (i.audience === "staff" && upToDate(own).some((r) => r.images !== undefined || r.files !== undefined)) return this.plain(i, results, used);
+        if (i.audience === "staff" && own.some((r) => r.images !== undefined || r.files !== undefined)) return this.plain(i, results, used);
         // The small check may be wrong: when he likes it once more, that stands.
         const short = i.audience === "staff" && (leftUndone(own) || goesOn(own.at(-1)?.data) || (!refused && (await this.claimOf(ONLY_LIKED, i, results)) !== "fine"));
         if (!short) return { kind: "like", tools: [...used] };
@@ -575,13 +568,13 @@ export class Conversation {
   }
 
   /**
-   * The calls that may run. A step nobody can take back is left out, with the reason, when the person did not tell him to take it: he heard “em trả
-   * bài cho bạn ấy chưa” as an order, and a family got it. Unread, it is not taken: asking them is no harm.
+   * The calls that may run. A step nobody can take back is left out, with the reason, when the person did not tell him to take it: “em gỡ tin đó
+   * chưa” is a question. Unread, it is not taken: asking them is no harm.
    */
   private async onlyTold(i: TurnInput, asked: Asked[], results: Result[]): Promise<Asked[]> {
     const steps = asked.flatMap((a) => { const tool = i.tools.find((t) => t.info.id === a.action); return tool?.info.onlyWhenTold === true ? [{ a, line: commandOf(tool, a.args).vi }] : []; });
     if (steps.length === 0) return asked;
-    // What they reply to stands apart: “thầy cô chuyển cho bạn ấy giúp em nhé” in a post of his own is no order of theirs.
+    // What they reply to stands apart: “thầy cô nhắn bạn ấy giúp em nhé” in a post of his own is no order of theirs.
     const to = i.quoted === undefined ? "" : `\n\nREPLIES TO:\n${cut(i.quoted, 700)}`;
     const heard = `CHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(saidBy(i), 1000)}${to}\n\nSTEPS:\n${steps.map((s, n) => `${n + 1}. ${s.line}`).join("\n")}`;
     let told: number[] = [];
@@ -608,8 +601,8 @@ export class Conversation {
     const did = own.map((r) => `${r.action} (${undone(r) ? "not done" : onlyWritten(r.data) ? "only written down" : r.status}): ${r.text === "" ? "(only looked up)" : cut(r.text, 400)}`);
     const deeds = (d: unknown): string => cut(JSON.stringify((d as { iDid?: unknown } | null | undefined)?.iDid ?? d), 1_500);
     const known = [...i.situation, ...results.filter((r) => r.open === true).map((r) => deeds(r.data))];
-    const pictures = upToDate(results).flatMap((r) => r.images ?? []).length;
-    const files = upToDate(results).flatMap((r) => r.files ?? []).length;
+    const pictures = results.flatMap((r) => r.images ?? []).length;
+    const files = results.flatMap((r) => r.files ?? []).length;
     const heard = `KNOWN:\n${known.join("\n") || "(nothing)"}\n\nCHAT:\n${this.chatOf(i)}\n\nMESSAGE:\n${cut(saidBy(i), 1000)}\n\nRESULTS:\n${did.join("\n") || "(no tool was used)"}\n(${pictures === 0 ? "no picture goes" : `${pictures} pictures go`} with the answer${files === 0 ? "" : `, and ${files} file(s)`})\n\nANSWER:\n${text}`;
     try {
       const { choice } = await this.d.ai.classify(["fine", "noted", "not_done"], { text: heard }, { tier: "fast", feature: CONVERSATION_FEATURE, prompt: CLAIM_PROMPT, effort: "none", maxTokens: 128, timeoutMs: 12_000 });
@@ -657,7 +650,7 @@ export class Conversation {
         results.push({ id: a.id, action: a.action, status: NOT_RUN, as: "invalid", given: namesOf(a.args), text: args });
         continue;
       }
-      // The same thing asked for twice in one turn is one thing: a page marked three times came back with three answers.
+      // The same thing asked for twice in one turn is one thing.
       const once = onceKey(a.action, args);
       if (!changes && ran.has(once)) {
         results.push({ id: a.id, action: a.action, status: "đã làm", as: "again", text: DONE_ALREADY });
@@ -668,7 +661,7 @@ export class Conversation {
         ran.add(once);
         const [o, ms] = await this.timed(() => i.run(a.action, args));
         used.push(a.action);
-        results.push({ id: a.id, action: a.action, status: o.status, given: namesOf(args), ms, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.files?.length ? { files: o.result.files } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}), ...(o.result?.piece !== undefined ? { piece: o.result.piece } : {}), ...(o.result?.anew !== undefined ? { anew: o.result.anew } : {}), ...(o.result?.final === true ? { final: true as const } : {}), ...(o.result?.quiet === true ? { quiet: true as const } : {}), ...(o.result?.unlessPhotoWithin !== undefined ? { unlessPhotoWithin: o.result.unlessPhotoWithin } : {}) });
+        results.push({ id: a.id, action: a.action, status: o.status, given: namesOf(args), ms, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.files?.length ? { files: o.result.files } : {}), ...(o.result?.final === true ? { final: true as const } : {}), ...(o.result?.quiet === true ? { quiet: true as const } : {}), ...(o.result?.unlessPhotoWithin !== undefined ? { unlessPhotoWithin: o.result.unlessPhotoWithin } : {}) });
         continue;
       }
       // A staff request that touches only its own class's thread runs there at once, with no read-back in front of families.
@@ -750,7 +743,7 @@ export class Conversation {
 
   /** One step of the model, tried twice; a missing key or a spent budget is not tried again. What it asked for is kept in `steps`. */
   private async ask(turn: TurnInput, shown: readonly Tool[], results: readonly Result[], first: readonly string[], steps: AiStep[], did: TurnStep[], mustCall = false): Promise<Step> {
-    // A tool looked at the pages and says what is on them: they are not sent (and paid for) again.
+    // A tool made the pictures of this answer: the photos he was sent are not looked at (and paid for) again.
     const i = results.some((r) => r.images !== undefined) ? { ...turn, images: [] } : turn;
     const sent = i.images.length > 0;
     const input = {

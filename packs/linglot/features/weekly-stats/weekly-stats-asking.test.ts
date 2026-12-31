@@ -2,10 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { vnDate, type AiInput } from "@linglot/core";
 import { calls, hears, resultsOf, silent, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, ImportStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
-import type { Ctx } from "./engine.js";
 import { FEATURE, CLASS, WEEK, GV, BQL, CONTROL, TEACHERS, MG, PG_HA, SHEET, OWN, type World, statsBot, until, sent, texts, round, table, store } from "../../test/fixtures/weekly-stats-bot.js";
 
-/** The weekly stats before the table is complete: marks still missing, the asking from Sunday evening on, and how the week closes. */
+/** The weekly stats before the table is complete: marks still missing (the Workbook the teacher marks by hand), the asking from Sunday evening on, and how the week closes. */
 
 let tb: TestBot | undefined;
 afterEach(async () => {
@@ -22,37 +21,14 @@ const start = async (...args: Parameters<typeof statsBot>): Promise<World> => {
 describe("weekly-stats: marks are missing", () => {
   const asks = (t: TestBot): string[] => texts(t, TEACHERS).filter((x) => x.includes("chưa có thống kê tuần vì còn bài Workbook của Đỗ Đức Minh chưa chấm"));
 
-  it("a Workbook he has the photos of is his to mark: the teachers hear of it only when it is still unmarked at 10:00", async () => {
-    const { t } = await start({ marked: false, grading: "auto" });
-    // The class has its book and a key; the photo does not open, so he cannot mark it after all.
-    const { pack } = t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx;
-    pack.books.set(CLASS, "Prepare 5", GV);
-    pack.keys.approve(pack.keys.draft({ bookId: "Prepare 5", page: 24, items: [{ exercise: "1", item: "1", answers: ["went"] }], by: GV }).id, GV);
-    const his: LinglotEvents["work.unmarked"][] = [];
-    (t.bot.services.events as unknown as { on(n: "work.unmarked", f: (e: LinglotEvents["work.unmarked"]) => void): void }).on("work.unmarked", (e) => void his.push(e));
-    await until(t, 28, 9, 50);
-    expect(his).toEqual([{ classId: CLASS, submissionIds: [expect.any(String)] }]);
-    expect(texts(t, TEACHERS)).toEqual([]);
-    await until(t, 28, 10, 6);
-    expect(texts(t, TEACHERS)).toEqual([expect.stringContaining("còn bài Workbook của Đỗ Đức Minh chưa chấm")]);
-    expect(his).toHaveLength(1);
-  }, 60_000);
-
-  it("what he is still marking at 10:00 is asked of nobody", async () => {
-    const { t } = await start({ marked: false, grading: "auto" });
-    const { pack } = t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx;
-    pack.books.set(CLASS, "Prepare 5", GV);
-    pack.busy.add("grading:tick"); // the pieces before this one take him that long
-    await until(t, 28, 10, 20);
-    expect(texts(t, TEACHERS)).toEqual([]);
-    // Two tries met a busy model: he has it again in a moment.
-    t.bot.services.db.prepare("UPDATE f_grading_queue SET attempts = 2").run();
-    await until(t, 28, 10, 30);
-    expect(texts(t, TEACHERS)).toEqual([]);
-    pack.busy.delete("grading:tick");
-    await until(t, 28, 10, 45);
-    expect(texts(t, TEACHERS)).toEqual([expect.stringContaining("còn bài Workbook của Đỗ Đức Minh chưa chấm")]);
-  }, 60_000);
+  it("a Workbook without a mark keeps nobody waiting: the table goes out at 11:00 with “Đã nộp”, and nobody hears of a mark", async () => {
+    const { t } = await start({ marked: false, byHand: false });
+    await until(t, 28, 12, 10);
+    expect(table(t)[2]).toEqual(["Đỗ Đức Minh", "Đã nộp", "Không đạt", "Đã nộp"]);
+    expect(sent(t, MG)).toHaveLength(1);
+    expect([...texts(t, TEACHERS), ...texts(t, CONTROL)].filter((x) => /chưa chấm|chưa đăng được|trừ lương/u.test(x))).toEqual([]);
+    expect(t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM p_linglot_lapses").get()).toEqual({ n: 0 });
+  }, 240_000);
 
   it("09:00 what is unmarked with the note about pay; from 11:00 every hour until a teacher's picture of the table", async () => {
     const { t, posted } = await start({ marked: false });
@@ -285,7 +261,7 @@ describe("weekly-stats: the week closes on Sunday at 20:00, and marks enter the 
     const own = (): string[][] | undefined => fake.sheets[SHEET]?.[OWN]?.slice(1);
     await until(t, 27, 19, 52);
     expect(own()).toEqual([["", "Workbook", "K12", "Vở ghi"], ["Lê An", "9.5", "Rất tốt", "Đã nộp"], ["Trần Thu Hà", "8", "Rất tốt"], ["Đỗ Đức Minh", "Đã nộp", "Không đạt", "Đã nộp"]]);
-    store(t).record({ classId: CLASS, isoWeek: WEEK, studentId: minh, kind: "workbook", assignmentId: wb, value: 8.6, source: "bot" });
+    store(t).record({ classId: CLASS, isoWeek: WEEK, studentId: minh, kind: "workbook", assignmentId: wb, value: 8.6, source: "gv" });
     await until(t, 27, 19, 55);
     expect(own()?.[3]).toEqual(["Đỗ Đức Minh", "8.6", "Không đạt", "Đã nộp"]);
     expect(own()?.[2]).toEqual(["Trần Thu Hà", "8", "Rất tốt"]);

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type IncomingEvent, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import type { Ctx } from "../../src/common.js";
-import { ClassStore, createLinglotPack, SessionCalendar, StudentStore, WeekStore, type Slot } from "../../src/index.js";
+import { ClassStore, createLinglotPack, SessionCalendar, StudentStore, SubmissionStore, WeekStore, type Slot } from "../../src/index.js";
 import { NoticeStore } from "../../src/domain/notices.js";
 import { ScoreStore } from "../../src/domain/scores.js";
 import { TeacherTasks, type TeacherTask } from "../../src/domain/teacher-tasks.js";
@@ -706,8 +706,8 @@ describe("Saturday 21:30 and the class file", () => {
     expect(sentTo(t, CONTROL).filter((x) => x.includes("hai lần"))).toEqual([]);
   });
 
-  it("he marks the Workbooks himself: only the one left to the teacher's own hand is named, to the main teacher, and not once it has its mark", async () => {
-    const t = await start({ ...SATURDAY, modes: { grading: "auto", "hand-marked": "auto" } });
+  it("of the Workbooks only the one the teacher marks by hand is asked for, by the student's name, of the main teacher", async () => {
+    const t = await start({ ...SATURDAY, modes: { "hand-marked": "auto" } });
     const db = t.bot.services.db;
     const o = { db, clock: t.clock, emit: () => {} };
     const [an, minh] = new StudentStore(db, t.clock).addMany(CLASS, [{ name: "Lê An", row: 1 }, { name: "Phạm Minh Khôi", row: 2 }]).map((s) => s.id) as [string, string];
@@ -730,7 +730,11 @@ describe("Saturday 21:30 and the class file", () => {
     const students = new StudentStore(t2.bot.services.db, t2.clock);
     students.addMany(CLASS, [{ name: "Phạm Minh Khôi", row: 2 }]);
     const id = students.list(CLASS)[0]?.id ?? "";
-    new ScoreStore({ db: t2.bot.services.db, clock: t2.clock, emit: () => {} }).record({ classId: CLASS, isoWeek: WEEK, studentId: id, kind: "summary", value: 8, source: "gv" });
+    const o = { db: t2.bot.services.db, clock: t2.clock, emit: () => {} };
+    new ScoreStore(o).record({ classId: CLASS, isoWeek: WEEK, studentId: id, kind: "summary", value: 8, source: "gv" });
+    // A Workbook that was handed in waits for no mark.
+    const assignmentId = new WeekStore(o).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: "Workbook", dueAt: vnDate(2026, 12, 25, 23, 59) });
+    new SubmissionStore(o).record({ studentId: id, classId: CLASS, isoWeek: WEEK, assignmentId, mediaIds: ["m"], receivedAt: vnDate(2026, 12, 25, 20, 0), sourceMsgId: "wb", classifiedBy: "rule", confidence: 1 });
     await until(t2, 26, 22, 0);
     expect(toTeachers(t2)).toEqual([]);
   });

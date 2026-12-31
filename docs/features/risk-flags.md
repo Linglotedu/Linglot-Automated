@@ -6,7 +6,7 @@ Quy định: BS-1 §12; Điều 3.2, 7.1, 11.5, 12.2.
 
 ## Khi nào chạy
 
-Khi có báo cáo buổi học, khi chốt tuần (chủ nhật 20:00), khi có điểm hoặc bài được chấm.
+Khi có báo cáo buổi học, khi chốt tuần (chủ nhật 20:00), khi có điểm.
 
 | Dấu hiệu | Điều kiện |
 |---|---|
@@ -14,7 +14,7 @@ Khi có báo cáo buổi học, khi chốt tuần (chủ nhật 20:00), khi có 
 | Thiếu bài | ít nhất 2 trong 4 tuần đã chốt gần nhất còn thiếu |
 | Điểm giảm | Workbook giảm 3 tuần liền, tổng từ 1 điểm, hoặc TAK12 tụt từ 1 mức |
 | Không làm bài | một tuần đã chốt không nộp gì; tuần sau vẫn vậy thì báo quản lý lần nữa |
-| Cần giáo viên tự kiểm tra | bài ở nhà cao hơn hẳn trên lớp, hoặc giống bạn khác cả câu sai |
+| Cần giáo viên tự kiểm tra | bài ở nhà cao hơn hẳn trên lớp |
 
 ## Lệnh
 
@@ -42,5 +42,5 @@ Giáo viên, trợ giảng (lớp mình), chuyên môn, ban quản lý.
 | `absent.lastSessions` / `min` / `countExcused` | 4 / 3 / true | Vắng |
 | `missingWork.min` / `excuseNotices` | 2 / true | Thiếu bài |
 | `falling.weeks` / `minDrop` / `minLevels` | 3 / 1 / 1 | Điểm giảm |
-| `checkOwnWork.gapSteps` / `sameMinItems` / `sameMinWrong` | 2 / 8 / 2 | Cần kiểm tra |
+| `checkOwnWork.gapSteps` | 2 | Cần kiểm tra |
 | `autoCloseWeeks` | 3 | Số tuần ổn thì tự đóng |

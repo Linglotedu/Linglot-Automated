@@ -45,8 +45,8 @@ const whoAction = staffTool(defineAction({
   id: "handmarked.who",
   feature: FEATURE_ID,
   description: {
-    vi: "Tuần này giáo viên chấm tay Workbook của học viên nào (mỗi tuần một hai bạn theo lượt, Điều 7.4, {{me}} không chấm bài của bạn đó) và đã chấm xong chưa. Chỉ đọc. Giáo viên, trợ giảng chỉ xem lớp mình. classId: mã lớp nếu người hỏi nói.",
-    en: "Which students the teacher marks by hand this week (one or two a week in turn, Điều 7.4; I do not mark their Workbook) and whether it is done. Read-only. A teacher or assistant sees their own classes. classId: the class code when given.",
+    vi: "Tuần này giáo viên chấm tay Workbook của học viên nào (mỗi tuần một hai bạn theo lượt, Điều 7.4) và đã chấm xong chưa. Chỉ đọc. Giáo viên, trợ giảng chỉ xem lớp mình. classId: mã lớp nếu người hỏi nói.",
+    en: "Which students the teacher marks by hand this week (one or two a week in turn, Điều 7.4) and whether it is done. Read-only. A teacher or assistant sees their own classes. classId: the class code when given.",
   },
   examples: [
     { vi: "Tuần này chị chấm tay bài bạn nào?", en: "whose work do I mark by hand this week?" },
@@ -100,8 +100,8 @@ const setAction = staffTool(defineAction({
   id: "handmarked.set",
   feature: FEATURE_ID,
   description: {
-    vi: "Đổi học viên mà giáo viên tự chấm tay Workbook tuần này (một hoặc hai bạn): người nói là giáo viên của lớp hoặc ban quản lý. {{Me}} ghi lại ngay và báo lại trong nhóm giáo viên của lớp; bài của bạn được chọn {{me}} không chấm. students: tên học viên nguyên văn; classId: mã lớp nếu có.",
-    en: "Changes the students the teacher marks by hand this week (one or two): said by the class's teacher or the management. I note it at once and tell the class's teacher group; I do not mark the Workbook of the chosen students. students: the names word for word; classId: the class code when given.",
+    vi: "Đổi học viên mà giáo viên tự chấm tay Workbook tuần này (một hoặc hai bạn): người nói là giáo viên của lớp hoặc ban quản lý. {{Me}} ghi lại ngay và báo lại trong nhóm giáo viên của lớp. students: tên học viên nguyên văn; classId: mã lớp nếu có.",
+    en: "Changes the students the teacher marks by hand this week (one or two): said by the class's teacher or the management. I note it at once and tell the class's teacher group. students: the names word for word; classId: the class code when given.",
   },
   examples: [
     { vi: "Tuần này chị chấm tay bài bạn Minh nhé", en: "this week I will mark Minh's work by hand" },
@@ -135,8 +135,8 @@ const setAction = staffTool(defineAction({
     }
     return Promise.resolve({
       ...biMessage({
-        vi: `Dạ, tuần này lớp ${c.classId} giáo viên tự chấm tay Workbook của ${names.vi} ạ. {{Me}} không chấm bài của ${chosen.length > 1 ? "các bạn" : "bạn"} ấy và sẽ báo lại trong nhóm giáo viên.`,
-        en: `Noted: this week the teacher of ${c.classId} marks ${names.en}'s Workbook by hand. I will not mark ${chosen.length > 1 ? "theirs" : "it"} and will tell the teacher group.`,
+        vi: `Dạ, tuần này lớp ${c.classId} giáo viên tự chấm tay Workbook của ${names.vi} ạ. {{Me}} sẽ báo lại trong nhóm giáo viên.`,
+        en: `Noted: this week the teacher of ${c.classId} marks ${names.en}'s Workbook by hand. I will tell the teacher group.`,
       }),
       data,
     });
@@ -153,8 +153,8 @@ export const doneAction = staffTool(defineAction({
   feature: FEATURE_ID,
   answersUs: true,
   description: {
-    vi: "Giáo viên nói đã tự chấm tay xong bài Workbook của bạn được chọn tuần này (“chị chấm Minh rồi”): {{me}} ghi là xong. Gửi ảnh bài đã chấm vào nhóm riêng của bạn đó hoặc nhập điểm cũng tự tính là xong. Đã chuyển bài {{me}} chấm thì là grading.hold. student: tên học viên nguyên văn nếu có; classId: mã lớp nếu có.",
-    en: "The teacher says they finished marking this week's chosen student's Workbook by hand (“I marked Minh's”): I note it. Sending the marked pages to that student's private group or entering the score counts by itself. That they passed on work I marked is grading.hold. student: the name word for word when given; classId: the class code when given.",
+    vi: "Giáo viên nói đã tự chấm tay xong bài Workbook của bạn được chọn tuần này (“chị chấm Minh rồi”): {{me}} ghi là xong. Gửi ảnh bài đã chấm vào nhóm riêng của bạn đó hoặc nhập điểm cũng tự tính là xong. student: tên học viên nguyên văn nếu có; classId: mã lớp nếu có.",
+    en: "The teacher says they finished marking this week's chosen student's Workbook by hand (“I marked Minh's”): I note it. Sending the marked pages to that student's private group or entering the score counts by itself. student: the name word for word when given; classId: the class code when given.",
   },
   examples: [
     { vi: "Chị chấm tay bài Minh xong rồi", en: "I finished marking Minh's work by hand" },

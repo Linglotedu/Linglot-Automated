@@ -96,11 +96,11 @@ const studentOpen = defineAction({
   ...READ,
   id: "student.open",
   description: {
-    vi: "Mở hồ sơ một học viên: bốn tuần gần nhất nộp gì, lúc nào, thiếu gì, điểm, bài đã chấm và đã trả chưa, buổi vắng, gia đình đã báo gì, nhóm Zalo riêng. Bạn được nhắc tên thường đã mở sẵn ở HỒ SƠ ĐANG MỞ.",
-    en: "Opens a student's record: the last four weeks of homework with times, what is missing, marks, marked work and whether it was given back, absences, what the family told us, the Zalo group.",
+    vi: "Mở hồ sơ một học viên: bốn tuần gần nhất nộp gì, lúc nào, thiếu gì, điểm, buổi vắng, gia đình đã báo gì, nhóm Zalo riêng. Bạn được nhắc tên thường đã mở sẵn ở HỒ SƠ ĐANG MỞ.",
+    en: "Opens a student's record: the last four weeks of homework with times, what is missing, marks, absences, what the family told us, the Zalo group.",
   },
   examples: [{ vi: "Minh dạo này thế nào, tuần trước thiếu gì", en: "how is Minh doing, what was missing last week" },
-    { vi: "Khôi nộp bài lúc mấy giờ, chấm chưa", en: "when did Khôi hand in, is it marked" }],
+    { vi: "Khôi nộp bài lúc mấy giờ, được mấy điểm", en: "when did Khôi hand in, what is the mark" }],
   args: z.object({ student: z.string().min(1).max(100), classId: zSaidClass.optional(), nonce }),
   idempotencyKey: (a) => a.nonce,
   opens: (seen, feature) => spokenOf(seen, feature).students.map((s) => ({ student: s.name, classId: s.classId })),
@@ -375,7 +375,7 @@ const zaloUnsend = defineAction({
     vi: "Thu hồi tin của chính {{me}} trong nhóm Zalo, khi nhân viên bảo thu hồi, gỡ, xoá. Nhiều tin, nhiều nhóm hay phải chọn tin thì xem zalo.sent trước rồi ghi ids. Một tin: group: tên nhóm (gần đúng cũng được), bỏ trống là nhóm đang nói; text: vài chữ trong tin, hoặc time: giờ gửi (“06:50”); bỏ trống cả hai là lần gửi gần nhất trong nhóm, cả chữ lẫn ảnh. Kết quả liệt kê nhiều lần gửi thì chọn đúng lần họ nói rồi gọi lại với time. Kết quả ghi alreadyTakenBack: tin đó đã thu hồi từ trước, nói vậy, đừng thu hồi tin khác thay vào.",
     en: "Takes back messages I sent in a Zalo group when a colleague says so. Several messages or groups: look at zalo.sent first and give ids. One message: the group, and a few of its words (text) or its time; without both, what I sent there last.",
   },
-  examples: [{ vi: "thu hồi tin em vừa gửi trong nhóm B1.7 Minh đi", en: "unsend what you just sent in the B1.7 Minh group" }, { vi: "gỡ mấy ảnh chấm sai đó xuống giúp cô", en: "take those wrongly marked pictures down" }],
+  examples: [{ vi: "thu hồi tin em vừa gửi trong nhóm B1.7 Minh đi", en: "unsend what you just sent in the B1.7 Minh group" }, { vi: "gỡ mấy tin nhắc nhầm đó xuống giúp cô", en: "take those wrong reminders down" }],
   args: z.object({ ids: z.array(z.number().int()).max(MAX_UNSENT).optional(), group: z.string().max(150).optional(), classId: zSaidClass.optional(), text: z.string().max(200).optional(), time: z.string().max(40).optional(), nonce }),
   // Teachers and assistants too: in the groups of their own class (`groupsFor`).
   reach: "class",

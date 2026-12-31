@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { biText, isoWeekVn, UNSEEN, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
 import { z } from "zod";
 import { givenName, listBi, msgOf } from "../../src/common.js";
@@ -246,15 +247,16 @@ export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promi
   const times = statsTimes(set, a.isoWeek);
   const postAt = hhmm(postFrom(now, times.postAt));
   const version = open && before ? { code: before.askCode ?? "", changes: list(changes), comment: commentOf(ctx, a), postAt, ...span } : undefined;
-  const key = `${FEATURE_ID}:picture:${a.classId}:${a.isoWeek}:${round}`;
+  const keyOf = (which: string): string => `${FEATURE_ID}:picture:${a.classId}:${a.isoWeek}:${which}`;
+  const key = keyOf(String(round));
   /** The table on its own: a new version of one that is asked about already, and drafts. */
-  const show = (): void => {
+  const show = (key: string): void => {
     const caption = version ? ctx.templates.both("version", version) : ctx.templates.both("picture", span);
     if (teachers.ok) tellTeachers(ctx, { key, classId: a.classId, text: caption, tag: false, images, files });
     if (control !== undefined) ctx.send({ threadId: control, threadKind: "group", ...biText(caption), images, files }, { idempotencyKey: `${key}:operations`, priority: 1 });
   };
   // A class he has not started with: the picture is only drafted, and nobody is asked.
-  if (open || (mode === "shadow" && modeOf(ctx) !== "shadow")) return show();
+  if (open || (mode === "shadow" && modeOf(ctx) !== "shadow")) return show(key);
 
   const text = ctx.templates.both("approval", { ...span, comment: commentOf(ctx, a), hasNotes: a.table.notes.length > 0, notes: lines(a.table.notes), postAt, until: set.until });
   const out = await ctx.pack.run({
@@ -270,7 +272,8 @@ export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promi
     reason: `weekly stats ${a.classId} ${a.isoWeek}, version ${round}`,
   });
   if (out.status !== "awaiting_confirmation") {
-    show();
+    // Asked again at every look from now on: the same table is not shown again each time.
+    show(mode === "shadow" ? key : keyOf(createHash("sha256").update(shownOf(a.table)).digest("hex").slice(0, 16)));
     if (mode !== "shadow") ctx.log.warn({ classId: a.classId, week: a.isoWeek, status: out.status, message: out.messageEn }, "weekly stats: the approval did not start");
     return;
   }
@@ -436,9 +439,8 @@ function mayBeThere(ctx: Ctx, classId: string, week: string): boolean {
 /**
  * BS-12: from the close of the week on the teachers are asked to mark the writing and to post the week's stats in the main group, and again
  * `askEveryMinutes` after the last word about them until they are there: the marks still missing on Monday, or a table given to them to
- * post, was such a word, so no two reminders run side by side. Not while it waits for him (Workbooks he is marking, a table he is about to
- * post), nor in the hour before Monday's own step, which says more, nor in a class of one learner, which has no main group. With the manners
- * of BS-8.
+ * post, was such a word, so no two reminders run side by side. Not while he is about to post the table himself, nor in the hour before
+ * Monday's own step, which says more, nor in a class of one learner, which has no main group. With the manners of BS-8.
  */
 function askForPost(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, now: Date): void {
   const [from, { draftAt, end }] = [closesAt(set, week), statsTimes(set, week)];
@@ -448,7 +450,7 @@ function askForPost(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSe
   if (!to.ok) return;
   const round = roundOf(ctx, cls.id, week);
   const his = round?.status === "drafting" && round.askedAt !== undefined && !askIs(ctx, round.askId, "rejected");
-  if (his || memoryOf(ctx, cls.id, week).marking === true || round?.status === "approved" || round?.status === "posted" || !calmNow(ctx, cls.id) || !hadWork(ctx, cls.id, week) || mayBeThere(ctx, cls.id, week)) return;
+  if (his || round?.status === "approved" || round?.status === "posted" || !calmNow(ctx, cls.id) || !hadWork(ctx, cls.id, week) || mayBeThere(ctx, cls.id, week)) return;
   const [step, key] = [`ask-post:${cls.id}:${week}`, `${FEATURE_ID}:ask-post:${cls.id}:${week}`];
   const first = ledgerOf(ctx).claim(step, { dueAt: from, until: end, now }) === "run";
   const last = Math.max((lastWord(ctx, to.groupId, from) ?? from).getTime(), round?.askedAt?.getTime() ?? 0);
@@ -490,7 +492,7 @@ function closeStep(ctx: Ctx, cls: ClassRecord, set: WeeklyStatsSettings, now: Da
 }
 
 /** What this run of the bot remembers of a class's Monday between two looks. Lost at a restart, which only means one more look. */
-type Memory = { lookedAt: number; changed?: string; /** The table waits for Workbooks he is marking himself. */ marking?: boolean };
+type Memory = { lookedAt: number; changed?: string };
 const memories = new WeakMap<FeatureDb, Map<string, Memory>>();
 function memoryOf(ctx: Ctx, classId: string, week: string): Memory {
   const all = memories.get(ctx.db) ?? new Map<string, Memory>();
@@ -547,7 +549,6 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
   if (now.getTime() >= t.until.getTime() && teachersQuiet(ctx, cls.id)) return undefined;
   if (now.getTime() - memory.lookedAt >= (now.getTime() < t.until.getTime() ? LOOK_MS : 6 * LOOK_MS) || onTime) {
     memory.lookedAt = now.getTime();
-    memory.marking = false;
     const table = await loadTable(ctx, cls.id, week, { final: true, kinds: set.kinds });
     if (!table) return undefined;
     const blanks = blanksOf(table);
@@ -569,6 +570,7 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
     }
   }
   if (mode === "shadow" || now.getTime() < t.postAt.getTime()) return undefined;
+  if (round?.status === "drafting" && round.askedAt === undefined) return { classId: cls.id, why: { vi: "{{me}} chưa mở được câu hỏi duyệt bảng", en: "I could not open the question about the table" }, made: true };
   if (round?.status !== "drafting" || round.askedAt === undefined || now.getTime() < postFrom(round.at, t.postAt).getTime()) return undefined;
   if (askIs(ctx, round.askId, "rejected")) return { classId: cls.id, why: { vi: "có người bảo chưa đăng bảng này", en: "somebody said not to post this table yet" } };
   // The start covers the table: whoever saw a mistake had time to say so. The question it was shown with is closed.
@@ -601,35 +603,10 @@ async function followChanges(ctx: Ctx, round: Round, table: StatsTable, memory: 
   await propose(ctx, { ...round.args, table: next }, changesOf(round.args.table, next));
 }
 
-/**
- * The students whose Workbook is his to mark (BS-2), not the teachers': nobody marked it although he has its photos (handed in before he
- * was in their group, for one), or his marking is on its way. He is told once; after an hour what he is not at is the teachers' again.
- */
-function mineToMark(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, now: Date, table: StatsTable): string[] {
-  if (ctx.pack.modeOf("grading", cls.id) !== "auto") return [];
-  const t = statsTimes(set, week);
-  const col = table.columns.indexOf("workbook");
-  const asked = new Set(table.rows.filter((r) => r.cells[col]?.owner === "teacher" && !ctx.pack.handMarked.holds(cls.id, week, r.studentId)).map((r) => r.studentId));
-  const came = ctx.pack.submissions.forWeek(cls.id, week).filter((s) => asked.has(s.studentId));
-  const unmarked = new Set(ctx.pack.gradings.unmarked(cls.id, { isoWeek: week }));
-  const left = came.filter((s) => unmarked.has(s.id));
-  const key = `mine-to-mark:${cls.id}:${week}`;
-  if (left.length > 0 && ledgerOf(ctx).claim(key, { dueAt: t.draftAt, until: t.until, now }) === "run") {
-    ctx.pack.emit("work.unmarked", { classId: cls.id, submissionIds: left.map((s) => s.id) });
-    ledgerOf(ctx).finish(key, "done");
-  }
-  const inHand = ctx.pack.gradings.inHand(cls.id, week);
-  const his = now.getTime() >= t.draftAt.getTime() + HOUR ? left.filter((s) => inHand.includes(s.id)) : [...left, ...came.filter((s) => ctx.pack.gradings.forSubmission(s.id)?.state === "draft")];
-  return his.map((s) => s.studentId);
-}
-
 /** Blanks are left: the teachers are asked for the marks that are theirs to give. Says what the operations group should know at 11:00. */
 function waiting(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, now: Date, table: StatsTable): Late {
   const t = statsTimes(set, week);
-  const mine = mineToMark(ctx, cls, week, set, now, table);
-  memoryOf(ctx, cls.id, week).marking = mine.length > 0;
-  const theirs = { ...table, rows: table.rows.map((r) => (mine.includes(r.studentId) ? { ...r, cells: r.cells.map((c, i) => (table.columns[i] === "workbook" ? { ...c, owner: undefined } : c)) } : r)) };
-  const work = stillFrom(theirs, "teacher");
+  const work = stillFrom(table, "teacher");
   const due = now.getTime() >= t.postAt.getTime();
   const data = { ...addressOf(ctx, ctx.pack.people.askedOf(cls.id)), classId: cls.id, work, postAt: set.postAt };
   if (work.vi === "") closeTasks(ctx, cls.id, week, ["unmarked", "hourly"]);
@@ -740,9 +717,9 @@ function newWeekStep(ctx: Ctx, cls: ClassRecord, set: WeeklyStatsSettings, now: 
 
 const weekClosed = (ctx: Ctx, classId: string, week: string): boolean => ctx.clock.now().getTime() >= closesAt(settingsOf(ctx, classId), week).getTime();
 
-/** A class's week for its teachers as it stands now: marks not passed on yet count, and "not handed in" is said only once the week is closed. */
+/** A class's week as it stands now: "not handed in" is said only once the week is closed. */
 export const figuresFor = (ctx: Ctx, classId: string, week: string): Promise<StatsTable | undefined> =>
-  loadTable(ctx, classId, week, { final: weekClosed(ctx, classId, week), kinds: settingsOf(ctx, classId).kinds, staffOnly: true });
+  loadTable(ctx, classId, week, { final: weekClosed(ctx, classId, week), kinds: settingsOf(ctx, classId).kinds });
 
 /**
  * Writes a class's week into Vinh's tab of its file as it stands now. "Not handed in" is written only once the week is closed, and

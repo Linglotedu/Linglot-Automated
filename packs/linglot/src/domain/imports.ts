@@ -53,7 +53,7 @@ export class ImportStore {
 
 // --- reading what was sent (pure: no AI, no clock) ----------------------------------------------------------------------------
 
-/** The kinds of mark the LINGLOT web page holds (the two kinds Vinh never marks himself, §8.15). */
+/** The kinds of mark the LINGLOT web page holds (§8.15). */
 export type WebKind = "shadowing" | "summary";
 
 /**

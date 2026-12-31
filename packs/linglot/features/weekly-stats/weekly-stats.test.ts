@@ -69,6 +69,18 @@ describe("weekly-stats: a complete table", () => {
     expect([sent(t, MG).length, sent(t, PG_HA).length, texts(t, TEACHERS).filter((x) => x.includes("ơi,")).length]).toEqual([1, 1, 0]);
   }, 240_000);
 
+  it("a question that does not open is tried again, but the same table is shown once, and the operations group hears why it is not posted", async () => {
+    const { t } = await start();
+    const { pack } = t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx;
+    const run = pack.run.bind(pack);
+    pack.run = (c) => (c.action === "stats.post" ? Promise.resolve({ status: "failed", messageVi: "", messageEn: "" } as never) : run(c));
+    await until(t, 28, 9, 40);
+    expect([TEACHERS, CONTROL].map((g) => sent(t, g).filter((m) => (m.images?.length ?? 0) > 0).length)).toEqual([1, 1]);
+    // The table is drawn anew at every look, which takes a slow machine a moment: some more looks, and it is still said once.
+    for (const [h, m] of [[11, 2], [11, 12], [11, 22], [11, 32]] as const) await until(t, 28, h, m);
+    expect([sent(t, MG), texts(t, CONTROL).filter((x) => x.includes("chưa mở được câu hỏi duyệt bảng")).length]).toEqual([[], 1]);
+  }, 240_000);
+
   it("a class that is off on Monday hears nothing of it, neither teachers nor families; the next day its teachers are asked for what is left", async () => {
     const { t } = await start({ marked: false });
     const { db, directory } = t.bot.services;

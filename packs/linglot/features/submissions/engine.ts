@@ -63,7 +63,7 @@ const weekAfter = (at: Date): string => isoWeekVn(new Date(at.getTime() + 7 * 24
 const isStaff = (ctx: Ctx, zaloId: string, classId: string): boolean =>
   ctx.directory.rolesOf(zaloId).some((r) => STAFF_TYPE_ROLES.includes(r.role)) || ctx.pack.people.isStaffOf(zaloId, classId);
 
-/** How sure the rules are, by what they saw. Below `minConfidence` (0.7) the vision tier decides when there is a choice. */
+/** How sure the rules are, by what they saw. Below `minConfidence` (0.7) the look tier decides when there is a choice. */
 const SURE = { named: 0.9, onlyOne: 0.8, unsure: 0.6, screenshot: 0.5, nothing: 0.5 } as const;
 
 // --- who handed the work in ------------------------------------------------------------------------------------------------
@@ -102,6 +102,16 @@ export function sourceOf(ctx: Ctx, e: IncomingEvent): Source | undefined {
     });
   const unique = [...new Set(children)];
   return unique.length === 1 ? { studentId: unique[0] as string, classId, react: true, mayWrite: false } : undefined;
+}
+
+/**
+ * The management may be the parent: a photo or file that one of them who does not teach the class puts into a student's own group is that
+ * student's work, as if the family had sent it. What the class's teachers put there never is.
+ */
+function givenBy(ctx: Ctx, e: IncomingEvent): Child | undefined {
+  if (e.fromSelf === true || !e.attachments.some((a) => a.kind === "photo" || a.kind === "file")) return undefined;
+  const child = ctx.pack.families.childOf(e.threadId);
+  return child !== undefined && ctx.pack.people.onlyManages(e.senderId, child.classId) ? child : undefined;
 }
 
 /** Where families keep a file they hand in as a link, scanner apps included. The centre's own spreadsheets and forms are not work handed in. */
@@ -162,7 +172,7 @@ function looksLikeScreenshot(atts: AttachmentRef[]): boolean {
 
 type Child = Pick<Source, "studentId" | "classId">;
 
-/** What a page may be: homework of the plan, or a Workbook page in a week whose plan asks for none (`UNPLANNED`), which is marked all the same. */
+/** What a page may be: homework of the plan, or a Workbook page in a week whose plan asks for none (`UNPLANNED`), which is kept as one until it does. */
 type Work = Pick<Assignment, "id" | "isoWeek" | "kind" | "title"> & { dueAt?: Date };
 const UNPLANNED = "unplanned";
 /** So long after a lesson in the evening nobody has its Workbook done yet. */
@@ -176,7 +186,7 @@ const placeOf = (a: Work): { isoWeek: string; assignmentId?: string } => ({ isoW
  * guesswork, but where the calendar knows the lesson the Workbook or the notes come from, that lesson decides: before it begins they are the
  * last lesson's, so last week's, late; once it has ended (on a Sunday evening), what comes from who has handed this week's in is next week's,
  * and so is what is due the day after.
- * `earlier`: also the rest of last week's, for the vision tier alone, which may see that the pages are plainly that week's; such work counts
+ * `earlier`: also the rest of last week's, for the look tier alone, which may see that the pages are plainly that week's; such work counts
  * as late and never makes that week done. `except`: the submissions being looked at.
  */
 function openWork(ctx: Ctx, child: Child, at: Date, o: { earlier?: boolean; except?: readonly string[] } = {}): Work[] {
@@ -227,17 +237,17 @@ function nearest(ctx: Ctx, child: Child, list: Work[], at: Date): Work[] {
 
 /**
  * `mayBeScreen`: no caption and no screenshot-style file name, while a TAK12 or shadowing result is still open for the
- * student. The photo could be that screenshot as easily as a page, so the vision tier decides whatever the confidence.
+ * student. The photo could be that screenshot as easily as a page, so the look tier decides whatever the confidence.
  */
 type Guess = { kind?: AssignmentKind; kindNamed: boolean; assignment?: Work; confidence: number; options: Work[]; mayBeScreen?: boolean };
 
 /**
- * The rules' reading, kept when the vision tier is not needed or cannot answer. Cheapest first: a caption naming the kind (a TAK12 or shadowing result, "vở",
- * "workbook") picks the nearest assignment of that kind; a screenshot without a caption is left to the vision tier; pages
+ * The rules' reading, kept when the look tier is not needed or cannot answer. Cheapest first: a caption naming the kind (a TAK12 or shadowing result, "vở",
+ * "workbook") picks the nearest assignment of that kind; a screenshot without a caption is left to the look tier; pages
  * go to the nearest page assignment by due date and kind order, but while a TAK12 or shadowing result is still open the
- * page reading stays below `minConfidence` and the vision tier decides (an uncaptioned screenshot is not a workbook page).
+ * page reading stays below `minConfidence` and the look tier decides (an uncaptioned screenshot is not a workbook page).
  * Assignments the student already handed something in for are passed over while another is open. `options` are what the
- * vision tier may choose from. `except`: the submission the photo is added to.
+ * look tier may choose from. `except`: the submission the photo is added to.
  */
 export function guess(ctx: Ctx, src: Child, text: string | undefined, atts: AttachmentRef[], at: Date, except: readonly string[] = []): Guess {
   const all = openWork(ctx, src, at, { except });
@@ -255,7 +265,7 @@ export function guess(ctx: Ctx, src: Child, text: string | undefined, atts: Atta
     const books = open(all.filter((a) => a.kind === "workbook_fix" || a.kind === "writing_fix"));
     const kinds = new Set(books.map((a) => a.kind));
     const pick = nearest(ctx, src, books, at)[0];
-    // One corrections book set this week: it is that one. Two: the vision tier looks, and the child is asked when it cannot tell.
+    // One corrections book set this week: it is that one. Two: the look tier looks, and the child is asked when it cannot tell.
     if (pick) return { kind: pick.kind, kindNamed: kinds.size === 1, assignment: pick, confidence: kinds.size === 1 ? SURE.onlyOne : SURE.unsure, options: all };
   }
   // An address says nothing about the work.
@@ -339,13 +349,15 @@ function openBurst(ctx: Ctx, r: Omit<BurstRow, "state" | "outcome" | "looked_at"
  * Photos, files or links to a file from a student's side during an active class. They are recorded at once with the rules'
  * reading (photos within `burstMinutes` of the last one are one submission, unless a caption names another kind), with 👍 on the
  * first message where the family may see it. Once the burst has been quiet the tick looks at all of it together and files each
- * page under its own assignment. Every mode but off records; in shadow the reaction is a draft. `later`: read again days after (`readBack`), so not liked.
- * `given`: the student whose work the management put into their group (`work.given`); what it is gets looked at unless its words say so.
+ * page under its own assignment. Every mode but off records; in shadow the reaction is a draft. What the management put there (`givenBy`)
+ * gets looked at unless its words say what it is. `later`: read again days after (`readBack`), so not liked, and the management's pictures are
+ * left out: among old ones there may be marked work that was passed on.
  */
-export function onMedia(ctx: Ctx, e: IncomingEvent, o: { later?: boolean; given?: Child } = {}): void {
+export function onMedia(ctx: Ctx, e: IncomingEvent, o: { later?: boolean } = {}): void {
   if (modeOf(ctx) === "off") return;
-  remember(ctx, e, o.given !== undefined);
-  const src = o.given === undefined ? sourceOf(ctx, e) : { ...o.given, react: true, mayWrite: true };
+  const given = o.later === true ? undefined : givenBy(ctx, e);
+  remember(ctx, e, given !== undefined);
+  const src = given === undefined ? sourceOf(ctx, e) : { ...given, react: true, mayWrite: true };
   if (!src) return;
   const cls = ctx.pack.classes.get(src.classId);
   if (cls?.status !== "active") return;
@@ -382,7 +394,7 @@ export function onMedia(ctx: Ctx, e: IncomingEvent, o: { later?: boolean; given?
     classifiedBy: "rule",
     confidence: g.confidence,
   });
-  const settled = g.kindNamed ? namesOne && g.assignment !== undefined : words === "" && o.given === undefined && (atts.every(isLink) || (g.confidence >= set.minConfidence && g.mayBeScreen !== true));
+  const settled = g.kindNamed ? namesOne && g.assignment !== undefined : words === "" && given === undefined && (atts.every(isLink) || (g.confidence >= set.minConfidence && g.mayBeScreen !== true));
   openBurst(ctx, {
     submission_id: sub.id, student_id: src.studentId, class_id: src.classId, thread_id: e.threadId, first_msg_id: e.msgId,
     kind: g.kind ?? null, kind_named: g.kindNamed ? 1 : 0, needs_vision: settled ? 0 : 1, may_write: src.mayWrite ? 1 : 0, last_at: e.at.toISOString(),
@@ -456,7 +468,7 @@ export function objects(ctx: Ctx, o: Child & { at: Date; words: string; picture:
   return true;
 }
 
-/** What the vision tier says of one page: its assignment, or why it has none; `unsure` when it is not sure enough. */
+/** What the look tier says of one page: its assignment, or why it has none; `unsure` when it is not sure enough. */
 type Reading = { is: Work | "which-book" | "unreadable" | "stats" | "none" | "unsure"; confidence: number; neat: boolean };
 type Look = { outcome: string; read: Map<Piece, Reading[]> };
 
@@ -510,7 +522,7 @@ function lessonLine(ctx: Ctx, classId: string, a: Work): string {
 }
 
 /**
- * The vision tier looks at a whole burst once: every page, what the family wrote around it, and the assignments that are open
+ * The look tier looks at a whole burst once: every page, what the family wrote around it, and the assignments that are open
  * for this student as the only choices (plus "which-book", "unreadable" and "none"). It says for each page which one it is, and
  * whether a book is neat. Anything short of an answer leaves the rules' reading. Never throws.
  */
@@ -570,7 +582,7 @@ async function look(ctx: Ctx, rows: BurstRow[], pieces: Piece[], words: Said[]):
       reply = await ctx.ai.extract(zLook([...labels, ...(books ? ["which-book"] : []), "stats", "unreadable", "none"]), { ...(seen.length > 0 ? { images: seen.map((s) => s.path) } : {}), system }, { tier: "look", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT, effort: "none", maxTokens: 1024 });
     } catch (err) {
       const away = aiIsAway(err);
-      if (!away || row.outcome !== AWAY) ctx.log.warn({ err: msgOf(err), submission: row.submission_id }, away ? "the AI is away: the photos wait for it" : "burst not read by the vision tier; the rules' reading stays");
+      if (!away || row.outcome !== AWAY) ctx.log.warn({ err: msgOf(err), submission: row.submission_id }, away ? "the AI is away: the photos wait for it" : "burst not read by the look tier; the rules' reading stays");
       return { outcome: away ? AWAY : "ai-failed", read };
     }
     for (const g of reply.groups) {
@@ -589,7 +601,7 @@ async function look(ctx: Ctx, rows: BurstRow[], pieces: Piece[], words: Said[]):
 type Filed = { row: BurstRow; kind: AssignmentKind | null; outcome: string; neat: boolean };
 
 /**
- * Files each page where the vision tier saw it: one submission per assignment, those the rules made first. A page that is none
+ * Files each page where the look tier saw it: one submission per assignment, those the rules made first. A page that is none
  * of the open work is kept unplaced. One it could not tell stays where its caption put it, or where the rules did when no page was placed; else it is kept unplaced, for a person.
  * A page that had its place before moves to a better one, and never loses it: the words of that day are gone by now.
  */
@@ -729,7 +741,7 @@ function praiseNeat(ctx: Ctx, row: BurstRow, kind: AssignmentKind, week: string)
 
 /**
  * Finishes the quiet photos of one student in one thread, together. They are marked as being read first, so a crash in the
- * middle never repeats the vision call, the line to the family or the hand-off (prefer loss over a duplicate). The vision tier
+ * middle never repeats the call, the line to the family or the hand-off (prefer loss over a duplicate). The look tier
  * looks once (again at the next tick when it did not answer), unless each photo's caption, or the week's list, settles it and
  * nobody wrote anything else. While the AI is `away` the photos wait; the result is whether it still is. A TAK12 or shadowing result goes to
  * scores-capture through `screenshot.received`.
@@ -821,7 +833,7 @@ async function sortAgain(ctx: Ctx, rows: BurstRow[]): Promise<boolean> {
 
 /**
  * Words in answer to a photo of theirs that is sorted already ("trang này là vở chữa ạ", days later too) say what it is: it is looked at once
- * more, with them. What a person filed or he has marked stays where it is. While the AI is away the photo waits for it like a new one.
+ * more, with them. What a person filed stays where it is. While the AI is away the photo waits for it like a new one.
  */
 async function hearAnswers(ctx: Ctx): Promise<void> {
   const since = new Date(ctx.clock.now().getTime() - ONCE_MORE_DAYS * 24 * 60 * MIN).toISOString();
@@ -831,8 +843,7 @@ async function hearAnswers(ctx: Ctx): Promise<void> {
       const rows = ctx.db
         .prepare(
           `SELECT DISTINCT b.* FROM f_submissions_bursts b JOIN f_submissions_media m ON m.submission_id = b.submission_id JOIN p_linglot_submissions s ON s.id = b.submission_id
-           WHERE b.thread_id = ? AND (m.msg_id = ? OR m.msg_id LIKE ? || '#%') AND b.state = 'done' AND s.classified_by <> 'person' AND b.last_at > ?
-             AND NOT EXISTS (SELECT 1 FROM p_linglot_scores c WHERE c.student_id = s.student_id AND c.assignment_id = s.assignment_id AND c.source = 'bot')`,
+           WHERE b.thread_id = ? AND (m.msg_id = ? OR m.msg_id LIKE ? || '#%') AND b.state = 'done' AND s.classified_by <> 'person' AND b.last_at > ?`,
         )
         .all(threadId, s.about, s.about, since) as BurstRow[];
       if (rows.length > 0 && wordsAround(ctx, piecesOf(ctx, rows)).includes(s)) await sortAgain(ctx, rows);

@@ -628,7 +628,7 @@ describe("writing down", () => {
     await decide(a, true);
     await decide(b, false);
     // A failed request holds the last person's words: nobody else is sent them, even when ticked.
-    const failed = book.keepSaid({ kind: "person", zaloId: GV, threadId: TEACHERS }, { action: "grading.regrade", words: "chấm lại bài làm được rồi mà", why: "chưa có bài" });
+    const failed = book.keepSaid({ kind: "person", zaloId: GV, threadId: TEACHERS }, { action: "homework.remindClass", words: "nhắc riêng bạn ấy làm được rồi mà", why: "chưa có nhóm riêng" });
     await decide(failed?.id ?? 0, true);
     await t.run(2 * HOUR);
     const told = sentTo(t, TEACHERS).filter((x) => x.includes("làm được rồi"));

@@ -41,7 +41,7 @@ export async function readStats(ctx: Ctx, classId: string, week: string): Promis
 }
 
 /** The week's table of a class, with what people wrote in its file; without it when it cannot be read now. */
-export async function loadTable(ctx: Ctx, classId: string, week: string, o: { final: boolean; kinds: Partial<Record<StatKind, boolean>>; staffOnly?: boolean }): Promise<StatsTable | undefined> {
+export async function loadTable(ctx: Ctx, classId: string, week: string, o: { final: boolean; kinds: Partial<Record<StatKind, boolean>> }): Promise<StatsTable | undefined> {
   const file = await readStats(ctx, classId, week);
   const table = buildTable(ctx.pack, classId, week, ctx.clock.now(), { ...o, file });
   if (table?.columns.includes("workbook") === true && !ctx.pack.site.fresh() && ctx.pack.weeks.assignments(classId, week).some((a) => a.site !== undefined)) {
@@ -152,7 +152,7 @@ export async function drawTable(ctx: Ctx, t: Pick<StatsTable, "columns" | "rows"
 export function redIn(ctx: Ctx, classId: string, week: string): Map<string, StatKind[]> {
   const now = ctx.clock.now();
   const final = now.getTime() >= weekClosesAt(week, ctx.pack.submissions.weekTimes(classId)).getTime();
-  const t = buildTable(ctx.pack, classId, week, now, { final, kinds: {}, staffOnly: true });
+  const t = buildTable(ctx.pack, classId, week, now, { final, kinds: {} });
   return new Map((t?.rows ?? []).map((r) => [r.studentId, (t?.columns ?? []).filter((_, i) => r.cells[i]?.state === "missing")]));
 }
 
@@ -191,7 +191,7 @@ const MAX_IMAGES = 4;
 const pictureSchema = z.object({ isResults: z.boolean(), names: z.array(z.string().max(100)).max(40).nullish() });
 
 /**
- * Whether the pictures show the class's table of homework results: the vision tier says it is one, and the names it reads are
+ * Whether the pictures show the class's table of homework results: the look tier says it is one, and the names it reads are
  * students of this class. Undefined when nothing could be read (no download, no AI).
  */
 export async function showsResults(ctx: Ctx, classId: string, refs: AttachmentRef[]): Promise<boolean | undefined> {

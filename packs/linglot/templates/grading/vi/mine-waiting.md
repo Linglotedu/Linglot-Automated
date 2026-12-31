@@ -1,1 +1,0 @@
-Dạ bài {{kind}}{{#if hasWhen}} {{when}}{{/if}} của {{name}} {{title}} đang xem ạ, xong {{title}} gửi vào nhóm mình nhé.

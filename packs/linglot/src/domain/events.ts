@@ -1,4 +1,4 @@
-import type { AttachmentRef, IncomingEvent } from "@linglot/core";
+import type { AttachmentRef } from "@linglot/core";
 
 /** Events the Linglot pack emits on the platform's bus; its features' observers may subscribe to them. */
 export const LINGLOT_EVENTS = [
@@ -13,21 +13,12 @@ export const LINGLOT_EVENTS = [
   "lapse.observed",
   "submission.recorded",
   "submission.moved",
-  "work.given",
   "screenshot.received",
   "score.recorded",
   "notice.added",
   "week.closed",
-  "work.unmarked",
   "stats.posted",
   "results.seen",
-  "key.approved",
-  "key.missing",
-  "solved.changed",
-  "grading.drafted",
-  "grading.sent",
-  "grading.returned",
-  "grading.corrected",
   "student.joined",
   "student.left",
   "flag.raised",
@@ -86,29 +77,10 @@ export type LinglotEvents = {
   "notice.added": { id: string; kind: NoticeKind; threadId: string; studentId?: string; classId?: string };
   /** The week of a class closed (Sunday 20:00): later work counts in a later week. */
   "week.closed": { classId: string; isoWeek: string; at: Date };
-  /** Monday's table waits for these Workbooks: nobody marked them, and Vinh has their photos. */
-  "work.unmarked": { classId: string; submissionIds: string[] };
   /** The week's stats reached the main group; `by` approved them. */
   "stats.posted": { classId: string; isoWeek: string; by: string; at: Date };
   /** A person put the week's stats into the class's main group, as whoever looks at every post there recognised. */
   "results.seen": { classId: string; isoWeek: string; by: string; at: Date };
-  /** A book page's key was approved, or an approved key was fixed (a new version): drafts made with an older one may be re-scored. */
-  "key.approved": { keyId: string; bookId: string; page: number; version: number; by: string };
-  /** A teacher corrected an answer in a key Vinh solved himself: work marked with it is marked again. */
-  "solved.changed": { keyId: string; bookId: string; page: number };
-  /**
-   * Grading met a page with no approved key (`bookId` set), or a class whose book nobody named (`bookId` absent): the
-   * answer-keys feature asks in the class's teacher group at once, once per book and page (or once per class for the book).
-   */
-  "key.missing": { classId: string; page?: number; bookId?: string };
-  /** The bot marked a submission; the marked pages go to the class's teachers 30 minutes after its last photo, answer or key. */
-  "grading.drafted": { gradingId: string; submissionId: string; studentId: string; classId: string; isoWeek: string };
-  /** The marked pages are in the class's teacher group and the mark is recorded (again after a correction). The family knows nothing yet. */
-  "grading.sent": { gradingId: string; submissionId: string; classId: string; isoWeek: string; studentId: string; at: Date };
-  /** A teacher passed the marked pages on to the student: from now on the family may hear the mark. */
-  "grading.returned": { gradingId: string; classId: string; isoWeek: string; studentId: string; at: Date };
-  /** A GV changed an item's verdict, gave a score of their own, or rewrote the comment. */
-  "grading.corrected": { gradingId: string; classId: string; isoWeek: string; studentId: string; kind: "item" | "score" | "comment"; by: string };
   /** A student was added to a class after its first roster import (the first import is the class itself, not new students). */
   "student.joined": { studentId: string; classId: string; at: Date };
   /** A student left the class's roster (kept, inactive). */
@@ -123,8 +95,6 @@ export type LinglotEvents = {
   "stats.friday": { classId: string; isoWeek: string; at: Date };
   /** A teacher said a sick student is back in class: their homework is asked for again. */
   "child.back": { studentId: string; classId: string; by: string; at: Date };
-  /** One of the management put the student's own work into their group, as a parent does: it counts as the family's. */
-  "work.given": { event: IncomingEvent; studentId: string; classId: string };
   /** A knowledge note was stored. */
   "note.saved": { noteId: number; audience: "family" | "staff"; classId?: string; level?: string; by: string };
   /** Someone answered a question a feature asked through `pack.notebook.ask` (`key` is the asker's). */

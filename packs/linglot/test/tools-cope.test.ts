@@ -20,7 +20,6 @@ const teacher: Requester = { kind: "person", zaloId: TEACHER, threadId: TEACHER 
 /** One plain call of each tool the management is offered, about a class nobody has set up. */
 const CALLS: Record<string, Record<string, unknown>> = {
   "ai.spend": {},
-  "book.list": {},
   "class.read": { classId: "IE8" },
   "class.request": { op: "slots", classId: "IE8", text: "IE8 học tối thứ 3 với thứ 5 lúc 8 rưỡi nhé", days: ["thứ 3 8 rưỡi tối", "thứ 5 8 rưỡi tối"] },
   "class.open": { classId: "ie 8" },
@@ -40,15 +39,6 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "flag.close": { classId: "IE8", student: "An" },
   "flag.reminded": { classId: "IE8", student: "An" },
   "flags.list": { classId: "IE8" },
-  "grading.accuracy": {},
-  "grading.comment": { classId: "IE8", student: "An", text: "Chữ đẹp hơn rồi" },
-  "grading.correct": { classId: "IE8", changes: [{ student: "An", items: ["3"], is: "right" }] },
-  "grading.here": {},
-  "grading.sendMarked": { student: "An" },
-  "grading.hold": { classId: "IE8", student: "An", why: "by-hand" },
-  "grading.regrade": { classId: "IE8", student: "An" },
-  "grading.show": { classId: "IE8", student: "An" },
-  "grading.status": { classId: "IE8" },
   "handmarked.done": { classId: "IE8", student: "An" },
   "handmarked.set": { classId: "IE8", students: ["An"] },
   "handmarked.who": { classId: "IE8" },
@@ -59,11 +49,6 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "homework.remindStudent": {},
   "homework.sendLinks": { classId: "IE8" },
   "howto.staff": { classId: "IE8" },
-  "key.add": { page: 24, book: "Mindset", items: "1 went, 2 saw", exercise: "1" },
-  "key.book": { classId: "IE8", book: "Mindset" },
-  "key.fix": { page: 24, book: "Mindset", exercise: "1", item: "2", change: "answers", answer: "seen" },
-  "key.none": { page: 24, classId: "IE8" },
-  "key.show": { page: 24, book: "IE8" },
   "lapse.confirm": { person: "cô Lan", date: "hôm qua" },
   "lapse.dismiss": { numbers: [2], reason: "mất điện" },
   "lapses.list": { person: "cô Lan" },
@@ -461,9 +446,9 @@ it("takes back messages picked by their id in several groups; asked again, says 
   await send("g-an", "An ơi, thầy chưa thấy vở ghi của em.");
   await send("g-an", "Dạ em thấy rồi ạ, em cảm ơn chị nhé!");
   await send("g-binh", "Em nhận được vở ghi rồi nhé ạ!");
-  outbox.update(outbox.enqueue({ threadId: "g-an", threadKind: "group", text: "Bài của em đây nhé." }, { priority: 1, idempotencyKey: "lost", feature: "grading", correlationId: "t" }).id, { state: "failed", reason: "uncertain delivery" });
+  outbox.update(outbox.enqueue({ threadId: "g-an", threadKind: "group", text: "Bài mẫu của em đây nhé." }, { priority: 1, idempotencyKey: "lost", feature: "handoff", correlationId: "t" }).id, { state: "failed", reason: "uncertain delivery" });
   const [lost, ...list] = dataOf(await run(t, "zalo.sent", {})).messages as string[];
-  expect(lost).toMatch(/^\[[^\]]+\] IE8 An: Bài của em đây nhé\. \(không chắc đã tới\)$/u);
+  expect(lost).toMatch(/^\[[^\]]+\] IE8 An: Bài mẫu của em đây nhé\. \(không chắc đã tới\)$/u);
   const id = (words: string): number => Number(/^id (\d+)/u.exec(list.find((l) => l.includes(words)) ?? "")?.[1]);
   expect(list).toHaveLength(3);
   const ids = [id("cảm ơn chị"), id("nhận được vở ghi")];

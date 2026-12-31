@@ -28,7 +28,7 @@ const lapseWeek = (texts: string[]): string[] => texts.filter((x) => x.includes(
 
 /**
  * T9, exams, fees, make-up lessons, absent students, hand marking and the lapse message. Monday 08:00 the teachers are told whose Workbook
- * they mark by hand (the management named the student at 07:45; it stays unmarked by Vinh) and on Monday 08:30 the control group gets last week's lapses per
+ * they mark by hand (the management named the student at 07:45) and on Monday 08:30 the control group gets last week's lapses per
  * teacher. The week holds lesson 12, so the midterm: the paper is asked for on Monday and
  * again the day before. A student who missed both lessons of last week is put to the operations group, and their order reaches the
  * teachers. The fees, set to begin at lesson 11 so that the week shows them, come twice, five days apart.
@@ -56,7 +56,7 @@ export const t9: PilotPart = {
     {
       at: "Mon 07:45",
       async do({ t }) {
-        // The management says whose Workbook the teacher marks by hand this week (the others are marked by Vinh, as the marking checks need).
+        // The management says whose Workbook the teacher marks by hand this week.
         await t.bot.services.commands.run({ action: "handmarked.set", args: { classId: CLASS, students: [given(HAND)] }, requester: { kind: "person", zaloId: OWNER, threadId: CONTROL }, reason: "conversation, message pilot-0" });
         // What the teacher did late the week before, as the other features recorded it.
         const add = t.bot.services.db.prepare("INSERT INTO p_linglot_lapses (id, person_id, class_id, rule, subject_key, evidence, covered_by_bot, shadow, observed_at, kind) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, NULL)");

@@ -12,7 +12,7 @@ const MAX_PHOTOS = 4;
 const KEEP_PHOTOS = 30;
 /** Photos sent one after the other with no longer pause than this are one piece of work. */
 const BURST_MS = 2 * 60_000;
-/** "Chấm bài này nhé" of a colleague is about the last piece somebody showed there, when it is no older than this. */
+/** "Nhập điểm trong ảnh này nhé" of a colleague is about the last piece somebody showed there, when it is no older than this. */
 const LAST_PIECE_MS = 12 * 3_600_000;
 /** What else a colleague asks is about it only this long: a picture costs many times what a message does. */
 const LAST_SHOWN_MS = 3_600_000;
@@ -139,8 +139,7 @@ export class ThreadMemory {
   /**
    * The one piece of work this message asks to have done: the photo it quotes with those sent in a row with it, else the last ones
    * this person sent in a row or replied to (a piece sent earlier is not mixed in), else the last piece anybody showed. At most `max`, oldest first.
-   * `his`: it replies to something he sent. A picture there is no piece of work, or what he drew on it is read as the student's: only photos
-   * this person sent after it are.
+   * `his`: it replies to something he sent. A picture he drew is no piece of work: only photos this person sent after it are.
    */
   pieceFor(e: IncomingEvent, max: number, his = false): AttachmentRef[] {
     const all = this.photos.get(e.threadId) ?? [];

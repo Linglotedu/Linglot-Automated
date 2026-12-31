@@ -14,7 +14,7 @@ import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
 import { inOne } from "../conversation/one-line.js";
 import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
 import type { Tool } from "../conversation/tools.js";
-import type { Conversation, Made, TurnInput, TurnOutcome } from "../conversation/turn.js";
+import type { Conversation, TurnInput, TurnOutcome } from "../conversation/turn.js";
 import { hasContent, isSmallTalk, isYesAnswer, looksEnglish } from "../conversation/words.js";
 import { isYesReaction } from "../workflows/ask.js";
 import { humanTopic, type HumanTopic } from "./conduct.js";
@@ -428,7 +428,7 @@ export class Pipeline {
     for (const [k, p] of this.pending) if (k !== own && k.startsWith(`${e.threadId}\u0000`)) Object.assign(p, { interrupted: true, interruptedBy: p.interruptedBy ?? e.msgId });
     // Only where the account speaks: nothing of other threads is kept, not even in memory.
     if (mayAnswerIn(cls, e.threadId, this.d.settings.effective<PipelineSettings>("pipeline"), this.d.directory)) this.memory.hear(e, this.d.meId());
-    else if (isFamilyPlace(cls)) this.memory.see(e, this.d.meId()); // a colleague may ask him to mark it
+    else if (isFamilyPlace(cls)) this.memory.see(e, this.d.meId()); // a colleague may ask him about it
   }
 
   /** When he asked the newest question here that still waits for its yes, whoever it was put to. */
@@ -729,10 +729,8 @@ export class Pipeline {
         return this.withoutAi(o, out.why === "unchecked" ? "failed" : out.why);
       case "reply": {
         if (!isFamily) {
-          const { notes, images } = this.intoGroup(o, out, privately);
-          if (notes.length > 0 && images.length === 0 && out.files === undefined) return this.answerTo(o, to, notes.join("\n"), "shown-note");
           if (privately && o.voiced && out.tools.length > 0) this.speak(o, this.core("access-private", {}));
-          this.answerTo(o, to, out.text, o.rest === undefined ? "reply" : "rest", undefined, images, out.files);
+          this.answerTo(o, to, out.text, o.rest === undefined ? "reply" : "rest", undefined, out.images, out.files);
           return;
         }
         this.familyReply(o, this.featureOf(o, out.tools), out.text, out.unlessPhotoWithin);
@@ -741,35 +739,15 @@ export class Pipeline {
       case "confirm": {
         // In front of a family or a stranger nothing is ever read back.
         if (isFamily || o.stranger === "outsider") return;
-        const { images } = this.intoGroup(o, out, privately);
         if (privately && o.voiced) this.speak(o, this.core("access-private", {}));
         const plain = privately ? this.core("access-private-confirm", { group: o.group?.name ?? e.threadId, command: out.command }) : this.core("suggest-confirm", { command: out.command });
         const text = out.text ?? this.oneLanguage(plain, o);
-        this.answerTo(o, to, text, "confirm", true, images, out.files);
+        this.answerTo(o, to, text, "confirm", true, out.images, out.files);
         const at = this.lastAnswer.get(to.id)?.at ?? this.d.clock.now().getTime();
         this.pending.set(keyOf(to.id, e.senderId), { asked: text, action: out.tool.info.id, args: out.args, ...(out.also !== undefined ? { also: out.also } : {}), at, until: at + (this.d.waitMinutes?.() ?? WAIT_MINUTES) * 60_000 });
         return;
       }
     }
-  }
-
-  /**
-   * What a colleague asked for in a family's group goes into that group, each piece with its own pictures, spoken to the student whose it
-   * is ("thầy … em"), the parents reading along. For the colleague alone: a word about each (`notes`), and the pictures that did not go there.
-   */
-  private intoGroup(o: Asked, made: Made, privately: boolean): { notes: string[]; images: string[] } {
-    const { threadId, msgId } = o.e;
-    const main = this.d.directory.group(threadId)?.kind === "main";
-    const may = privately && (!main || o.rank === "admin" || o.rank === "bql");
-    const gone = (may ? (made.forFamily ?? []) : []).filter((f, n) => {
-      const sent = this.d.outbox.enqueue(
-        { threadId, threadKind: "group", text: f.text.vi, textEn: f.text.en, images: f.images },
-        { priority: 1, idempotencyKey: `shown:${msgId}${n > 0 ? `:${n}` : ""}`, feature: "core-pipeline", correlationId: `msg:${msgId}`, reader: { audience: "student" }, ...(main ? { cleared: `ask:${msgId}` as const } : {}) },
-      );
-      if (!sent.dropped) f.delivered?.();
-      return !sent.dropped;
-    });
-    return { notes: gone.map((f) => this.oneLanguage(f.note, o)), images: (made.images ?? []).filter((p) => !gone.some((f) => f.images.includes(p))) };
   }
 
   /** In a class's teachers' group: what he posted in the class's main group in the last hours, which is not in his history here. */
@@ -819,7 +797,7 @@ export class Pipeline {
     const goesOn = mode === "followup" && o.called && !family && !othersSince && o.taken === undefined && o.rest === undefined && o.overheard !== true;
     // A family's photos are looked at only when they ask about them; otherwise they are homework on its way.
     const { photos, before } = !family || mode === "direct" || ASKS.test(foldVi(e.text ?? "")) ? this.memory.photosFor(e, !family && o.called) : { photos: [], before: [] };
-    const { images, fileNotes, seen: opened } = await this.openFiles(photos, family);
+    const { images, fileNotes, seen: opened } = await this.openFiles(photos);
     const rankOfLine = (id: string | undefined): Rank => {
       if (id === undefined) return "unknown";
       const m = e.threadKind === "group" ? this.d.directory.memberRole?.(e.threadId, id)?.role : undefined;
@@ -884,7 +862,7 @@ export class Pipeline {
     const quoted = this.quotedLine(e, history, (id, name) => label(name, rankOfLine(id)));
     const attached = attachmentNote(e);
     return {
-      photos, ...(before.length > 0 ? { lookAgain: () => this.openFiles(before, family).then((f) => ({ images: f.images, files: f.fileNotes })) } : {}),
+      photos, ...(before.length > 0 ? { lookAgain: () => this.openFiles(before).then((f) => ({ images: f.images, files: f.fileNotes })) } : {}),
       text: (e.text ?? "").normalize("NFC"), msgId: e.msgId, ...(attached !== "" ? { attached } : {}), images, ...(photos.length > opened ? { lostPhotos: photos.length - opened } : {}), ...(fileNotes.length > 0 ? { files: fileNotes } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, ...(atHand.length > 0 ? { atHand } : {}), open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : onlyReminds ? "" : family ? familySheet(persona.studentSelf) : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
@@ -896,12 +874,10 @@ export class Pipeline {
       ...(onlyReminds ? { onlyReminds } : family && FAMILY_THREADS.includes(cls) && o.taken === undefined ? { familyAsks: true } : {}), ...(goesOn ? { goesOn } : {}),
       run: async (action, args, agreed) => {
         const t = tools.find((x) => x.info.id === action);
-        // Long work is delivered too, whatever the person writes meanwhile.
-        if (t?.info.readOnly !== true || t.info.takesLong === true) recorded();
-        if (!family && t?.info.takesLong === true) this.like(o, [action]);
-        const repliesTo = family || e.quote === undefined ? undefined : this.d.archive.sendingOf?.(e.quote.msgId);
-        const attachments = family ? [] : this.memory.pieceFor(e, MAX_PIECE, repliesTo !== undefined);
-        return this.d.commands.run({ action, args, requester: askerOf(t?.where), reason: `conversation, message ${e.msgId}`, ...(agreed === true ? { agreed } : {}), ...(attachments.length > 0 ? { attachments } : {}), ...(family ? {} : { words: [...carried, o.rest ?? e.text ?? ""].join("\n").trim() }), ...(repliesTo === undefined ? {} : { repliesTo }) });
+        if (t?.info.readOnly !== true) recorded();
+        const his = !family && e.quote !== undefined && this.d.archive.sendingOf?.(e.quote.msgId) !== undefined;
+        const attachments = family ? [] : this.memory.pieceFor(e, MAX_PIECE, his);
+        return this.d.commands.run({ action, args, requester: askerOf(t?.where), reason: `conversation, message ${e.msgId}`, ...(agreed === true ? { agreed } : {}), ...(attachments.length > 0 ? { attachments } : {}), ...(family ? {} : { words: [...carried, o.rest ?? e.text ?? ""].join("\n").trim() }) });
       },
       fill: (text) => fillPersona(text, persona, "vi", audience, e.senderId),
     };
@@ -909,15 +885,15 @@ export class Pipeline {
 
   /**
    * The message's photos and files as pictures the model can look at, with what to say about the files. `seen`: how many of
-   * them are accounted for, either way. A book is not opened, and staff hear whom it goes to.
+   * them are accounted for, either way. A book is not opened.
    */
-  private async openFiles(refs: readonly AttachmentRef[], family: boolean): Promise<{ images: string[]; fileNotes: string[]; seen: number }> {
+  private async openFiles(refs: readonly AttachmentRef[]): Promise<{ images: string[]; fileNotes: string[]; seen: number }> {
     const images: string[] = [];
     let seen = 0;
     const fileNotes: string[] = [];
     // A file's name is the sender's text: one short quoted line, never an instruction.
     const named = (ref: { name?: string }): string => `“${(ref.name ?? "tệp").replace(/[\p{Cc}\p{Cf}“”"\s]+/gu, " ").trim().slice(0, 60)}”`;
-    const instead = family ? "cần xem trang nào thì nhờ chụp trang đó" : "sách hay cả quyển đáp án thì em không nhận: nói họ gửi cho Trí, Trí chuẩn bị xong là em có để chấm (em không chuyển hộ được, đừng ghi lại); việc khác thì nhờ chụp trang cần xem";
+    const instead = "cần xem trang nào thì nhờ chụp trang đó";
     for (const ref of refs) {
       try {
         // Whoever sent it: homework comes from students he has no role for. Files are opened within limits (`media/pages.ts`).

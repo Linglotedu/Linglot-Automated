@@ -69,7 +69,6 @@ const FEATURE_NAMES: Record<string, Bi> = {
   "core-ask": { vi: "xin duyệt", en: "approval requests" },
   "control-room": { vi: "phòng điều khiển", en: "control room" },
   "group-registry": { vi: "sổ nhóm Zalo", en: "group registry" },
-  grading: { vi: "chấm bài", en: "grading" },
 };
 const featureName = (id: string): Bi => FEATURE_NAMES[id] ?? same(id);
 /** "sổ nhóm Zalo: 30 tin" / "group registry: 30 messages". */

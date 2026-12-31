@@ -5,7 +5,7 @@
 - [Vinh's week](#vinhs-week): what he does, and when
 - [Talking with Vinh](#talking-with-vinh): ask Vinh, or tell him what to do
 - [The operations group](#the-operations-group): approve messages, answer #A and #G codes
-- [The teacher group](#the-teacher-group): weekly plan, marking, tables
+- [The teacher group](#the-teacher-group): weekly plan, Workbook, tables
 - [Each student's private group](#each-students-private-group): what parents and students see
 - [The dashboard](#the-dashboard): check on things, change settings
 - [Stopping and switching off](#stopping-and-switching-off): one message, one family or everything
@@ -85,13 +85,7 @@ Teachers just answer in the "GV <class>" group, no codes. A heart or a reply tel
 
 **Timetable and weekly plan.** Vinh reads the KẾ HOẠCH tab every ten minutes; work not written there is not asked for. To move or call off a lesson, tell Vinh and he also corrects the file. The new week's plan: teachers check it, change it and post it in the main group themselves before 13:30 on Sunday. He never writes over a cell a teacher typed.
 
-**Workbook.** Thirty minutes after a student's last photo, Vinh sends the marked work to the teacher group. The teacher checks it and passes it on, or tells Vinh: “send the marked work to Minh's and An's own groups”. He asks back once and sends it on a yes or a heart. He does not send it by himself; asked whether it was given back, he only answers. After 2 hours he reminds once of what was not passed on; if you gave it back another way, just say “passed it on already”. He writes no comment under the work: the teacher does, or tells him “nhận xét của Minh: …”. Asked about work he has marked, he shows the same marking again; say “chấm lại” to have it read afresh, also when it was given back already. He decides and counts every answer; the ones he is not sure of are named in his message to the teachers.
-
-- **Wrong mark**: reply to the picture and say which items are right or wrong. Vinh sends a new picture.
-- **Not that week's work**: say “Minh did not do this one, that is old work”. Vinh drops the mark and stops asking you to pass it on.
-- **New book**: send it to Tri, not to Vinh. Vinh can mark with it once Tri has prepared it.
-- **No key yet**: send a photo of the key page and confirm the list Vinh read. If there is no key, tell Vinh to solve it himself; he says which answers he is not sure of.
-- **Marking one piece right away**: send a photo, a PDF or a link to the file (up to 20 pages) and ask Vinh. He returns it in the same chat and records no score. For work written in an exercise book add the page numbers. To have it marked again, reply to the picture he returned: “mark it again”.
+**Workbook.** The classes do it on study.linglot.vn, which marks it at once; Vinh takes the marks from there. A photo of a page on paper counts as handed in, and Vinh does not mark it. A mark you gave yourself you tell him (“Workbook this week: An 8.5, Minh 9”), and he writes it down. One student's Workbook a week is marked by the teacher by hand: Vinh says on Monday whose, and that is the only Workbook whose mark he waits for.
 
 **The Monday table.** Ask for it at any time (“the B2.2 table of last week, please”): he sends the picture and a Word file with the figures of that moment. If a cell is wrong, tell Vinh before 11:00, or tell him to hold the table. When you correct a cell of a table you have just been shown (“Hiền nộp vở chữa bài viết rồi”: she handed in her corrected writing), he sends the new table at once. When a family says that the table is wrong, he passes it on to the teacher group. It needs no approval. When the marks are complete only after 11:00, Vinh posts it half an hour later, 22:00 at the latest.
 
@@ -113,7 +107,6 @@ Open the web address Tri gives you, sign in with your e-mail, then type the dash
 - **Status**: what needs someone, what waits for approval, the **Stop sending** button.
 - **Zalo**: the connection and signing in again; a box to send one message as Vinh to the management, GV LINGLOT ONLINE or the test group.
 - **Features**: each has four levels: **off**, **drafts** (only written for you to look at), **needs approval**, **automatic**. The bot never changes a level by itself.
-- **Books**: a class is on the usual book of its level; choose another one for it here. See the books and answers there are. A new book goes to Tri.
 - **Notebook**: problems and wishes (press “Let Vinh follow it” to approve one), Vinh's open questions, what he remembers.
 - **Settings**: keys, groups, people and roles, message languages. To change a time or a number: **Advanced**, **Change settings**, edit the box, then press **Save** on that row. Sending limits also need the word `CHANGE`. Rows marked "View only" are Tri's.
 - **Maintenance**: the running version, backups, reporting a problem to Tri, paused jobs. **Restore** replaces all data with an older copy: only when Tri says so.

@@ -3,7 +3,7 @@ import { tick, type Ctx } from "./engine.js";
 
 export const scoresCaptureJobs: JobDef[] = [
   {
-    // Every minute: screenshots waiting are read (vision tier).
+    // Every minute: screenshots waiting are read (look tier).
     id: "tick",
     schedule: () => ({ cron: "* * * * *" }),
     catchUpMinutes: 2,

@@ -32,8 +32,9 @@ Cô giáo: tối ni răng rồi em
 (hồ sơ đang mở, lớp C1.4: hôm nay 20:00, chưa có link Zoom)
 Em: Tối nay vẫn học 20h cô ạ, mà em chưa thấy link Zoom, cô gửi sớm giúp các em nhé.
 
-Cô giáo: chị trả bài cho Khôi với An rồi nha
-→ gọi grading.hold {"student": "Khôi, An", "why": "passed-on"} và just_like
+Cô giáo: Khôi với An nộp WB riêng cho chị rồi nha
+(hồ sơ đang mở, lớp C1.4)
+→ gọi submission.mark {"classId": "C1.4", "student": "Khôi, An", "kind": "workbook"} và just_like
 
 Cô quản lý: C1.4 tuần ni con Khôi nộp chưa, mà nhóm nớ em vô chưa
 (hồ sơ đang mở, lớp C1.4: Gia Khôi chưa thấy nộp Workbook)

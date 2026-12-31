@@ -326,3 +326,11 @@ Trong bảng thống kê bài tập, chỗ nào, mục nào học viên không n
 1. 20h tối Chủ nhật hằng tuần, Vinh nhắn các nhóm giáo viên chấm luận và gửi thống kê bài tập lên nhóm chính, cho kịp tiến độ chung của trung tâm.
 2. Nhắc xong tối Chủ nhật, nhóm nào giáo viên chưa gửi lên nhóm chính kết quả thống kê bài tập của tuần vừa rồi thì cứ hai tiếng nhắc một lần, nhắc cho đến khi gửi thì thôi.
 3. Tag tên trợ giảng của lớp trong tin nhắc.
+
+**BS-13. Vinh không chấm bài nữa** (thêm ngày 01/01/2027, theo lời cô Hà, Trí báo lại ngày 31/12/2026)
+
+1. Vinh không chấm Workbook hay bài nào khác của học viên nữa. Học viên làm Workbook trên trang bài tập, trang đó chấm theo đáp án ngay khi nộp.
+2. Vinh vẫn nhận ảnh bài nộp trong nhóm, xếp đúng bài, thả tim và ghi là đã nộp. Workbook đã nộp mà không có điểm vẫn tính là đủ bài, không ai phải chấm bù.
+3. Luận và bài giáo viên tự chấm theo lượt (Điều 7.4) vẫn là việc của thầy cô như trước; thầy cô báo điểm thì Vinh ghi vào.
+
+Chỗ nào BS-13 khác BS-1, BS-2 và BS-7 thì theo BS-13.

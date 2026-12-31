@@ -11,8 +11,7 @@ import { handMarkedMigrations } from "./migrations.js";
  * Hand marking (Điều 7.4): on Monday 08:00 the class's teacher group is told, tagging the main teacher, which student they mark by
  * hand this week, once even across a restart; the students go round (new ones first, paused ones skipped); the teacher or the
  * management changes the choice by saying so and the group is told again; the teacher's score or marked picture makes it done and
- * ends the reminders; a week that closes with it undone is one fact for the management; grading leaves that Workbook alone; trial
- * mode stores nothing. Invented names and ids.
+ * ends the reminders; a week that closes with it undone is one fact for the management; trial mode stores nothing. Invented names and ids.
  */
 
 const FEATURE = "hand-marked";
@@ -47,13 +46,12 @@ const lapses = (t: TestBot) => db(t).prepare("SELECT person_id, rule, kind, subj
 
 type World = { t: TestBot; ids: string[] };
 
-/** B1.9 (cô Lan) meets on Tuesdays at 20:00 and has a confirmed teacher group; five students. `enabled`: only these features. */
-async function start(at: Date, o: { mode?: Mode; enabled?: string[]; grading?: boolean } = {}): Promise<World> {
+/** B1.9 (cô Lan) meets on Tuesdays at 20:00 and has a confirmed teacher group; five students. */
+async function start(at: Date, o: { mode?: Mode } = {}): Promise<World> {
   tb = await createTestBot({
     pack: createLinglotPack(),
     start: at,
-    ...(o.enabled ? { enabled: o.enabled } : {}),
-    modes: { [FEATURE]: o.mode ?? "auto", ...(o.grading ? { grading: "auto" } : {}) },
+    modes: { [FEATURE]: o.mode ?? "auto" },
     heartbeatMs: 3_600_000,
   });
   const t = tb;
@@ -239,32 +237,6 @@ describe("hand-marked: the week closes", () => {
     for (let i = 0; i < 2; i++) await close();
     await t.flush();
     expect(lapses(t)).toEqual([{ person_id: GV, rule: "Điều 7.4: Chưa chấm tay bài của học viên theo lượt", kind: "rotation-missed", subject_key: `hand-marked:${CLASS}:${WEEK}:${ids[1]}` }]);
-  }, 120_000);
-});
-
-describe("hand-marked: grading", () => {
-  it("leaves the Workbook of the student the teacher marks by hand, and marks everyone else's", async () => {
-    const { t, ids } = await start(vnDate(2026, 12, 22, 10, 0), { enabled: ["submissions", "grading", FEATURE], grading: true });
-    const workbook = new WeekStore({ db: db(t), clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: "Workbook trang 24", dueAt: vnDate(2026, 12, 25, 23, 59) });
-    handMarked(t).replace(CLASS, WEEK, [ids[0] as string], "bot");
-    const subs = new SubmissionStore({ db: db(t), clock: t.clock, emit: () => {} });
-    const at = t.clock.now();
-    for (const [i, studentId] of [ids[0], ids[1]].entries()) {
-      const s = subs.record({ studentId: studentId as string, classId: CLASS, isoWeek: WEEK, assignmentId: workbook, mediaIds: [`p${i}`], receivedAt: at, sourceMsgId: `msg-${i}`, classifiedBy: "person", confidence: 1 });
-      await bus(t).emit("submission.recorded", { id: s.id, studentId: studentId as string, classId: CLASS, isoWeek: WEEK, assignmentId: workbook, late: false, classifiedBy: "person" });
-    }
-    await t.run(10 * 60_000);
-    await t.flush();
-    const state = (id: string): string | undefined => (db(t).prepare("SELECT state FROM f_grading_queue WHERE student_id = ?").get(id) as { state: string } | undefined)?.state;
-    expect(state(ids[0] as string)).toBe("pending");
-    expect(state(ids[1] as string)).toBe("waiting");
-    // Changed to the other student: the first one's work is marked at the next tick.
-    handMarked(t).replace(CLASS, WEEK, [ids[1] as string], "bot");
-    await t.run(5 * 60_000);
-    await t.flush();
-    expect(state(ids[0] as string)).toBe("waiting");
-    // The second student, now held, is no longer looked at: it stays as it was.
-    expect(state(ids[1] as string)).toBe("waiting");
   }, 120_000);
 });
 

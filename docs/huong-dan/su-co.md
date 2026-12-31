@@ -31,7 +31,7 @@ Bản mới không chạy được thì máy chủ tự quay lại bản trướ
 
 ## AI
 
-Khi AI hỏng, tin theo lịch vẫn chạy, nhưng Vinh không trò chuyện, đọc ảnh hay chấm bài được. Ảnh và kết quả gửi trong lúc đó chờ tối đa ba ngày, Workbook chờ tới khi AI có lại; bạn nào còn ảnh đang chờ thì không bị nhắc bài. Việc đã nhờ Vinh thì phải nhắn lại.
+Khi AI hỏng, tin theo lịch vẫn chạy, nhưng Vinh không trò chuyện hay đọc ảnh được. Ảnh và kết quả gửi trong lúc đó chờ tối đa ba ngày; bạn nào còn ảnh đang chờ thì không bị nhắc bài. Việc đã nhờ Vinh thì phải nhắn lại.
 
 | Cô thấy | Cô làm |
 |---|---|

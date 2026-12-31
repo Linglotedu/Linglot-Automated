@@ -32,10 +32,6 @@ export const riskFlagsSettingsSchema = z.object({
   checkOwnWork: z.object({
     /** Homework this many steps (of four) above the student's in-class stars and test results. */
     gapSteps: z.number().int().min(1).max(3),
-    /** Items two students' answers must have in common on the same page … */
-    sameMinItems: z.number().int().min(3).max(60),
-    /** … and wrong answers they must share. */
-    sameMinWrong: z.number().int().min(1).max(20),
   }),
   /** A flag closes by itself after this many clean closed weeks. */
   autoCloseWeeks: z.number().int().min(1).max(12),
@@ -48,6 +44,6 @@ export const RISK_FLAGS_DEFAULTS: RiskFlagsSettings = {
   absent: { lastSessions: 4, min: 3, countExcused: true },
   missingWork: { min: 2, excuseNotices: true },
   falling: { weeks: 3, minDrop: 1, minLevels: 1 },
-  checkOwnWork: { gapSteps: 2, sameMinItems: 8, sameMinWrong: 2 },
+  checkOwnWork: { gapSteps: 2 },
   autoCloseWeeks: 3,
 };

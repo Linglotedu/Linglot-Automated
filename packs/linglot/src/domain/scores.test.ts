@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
-import { K12_DONE, k12Level, ScoreStore, type Score } from "./scores.js";
+import { formatScore, K12_DONE, k12Level, ScoreStore, type Score } from "./scores.js";
 import { WeekStore } from "./weeks.js";
 
 describe("k12Level (BS-1 §10)", () => {
@@ -27,6 +27,13 @@ describe("k12Level (BS-1 §10)", () => {
     expect(() => k12Level(5, 0)).toThrow(RangeError);
     expect(() => k12Level(-1, 20)).toThrow(RangeError);
     expect(() => k12Level(1.5, 20)).toThrow(RangeError);
+  });
+});
+
+describe("formatScore", () => {
+  it("to a tenth, halves up, with a comma in Vietnamese and a point in English", () => {
+    expect([8.64, 8.25, 8.05, 7.8, 9].map((x) => formatScore(x, "vi"))).toEqual(["8,6", "8,3", "8,1", "7,8", "9"]);
+    expect([8.5, 10].map((x) => formatScore(x, "en"))).toEqual(["8.5", "10"]);
   });
 });
 

@@ -5,7 +5,7 @@
 - [Một tuần của Vinh](#một-tuần-của-vinh): lúc nào làm gì
 - [Nói chuyện với Vinh](#nói-chuyện-với-vinh): hỏi, nhờ, dặn Vinh
 - [Nhóm vận hành](#nhóm-vận-hành): duyệt tin, trả lời mã #A, #G
-- [Nhóm giáo viên](#nhóm-giáo-viên): kế hoạch tuần, chấm bài, bảng thống kê
+- [Nhóm giáo viên](#nhóm-giáo-viên): kế hoạch tuần, bài Workbook, bảng thống kê
 - [Nhóm riêng của từng bạn](#nhóm-riêng-của-từng-bạn): phụ huynh, học sinh thấy gì
 - [Bảng điều khiển](#bảng-điều-khiển): xem tình hình, đổi cài đặt
 - [Dừng và tắt](#dừng-và-tắt): một tin, một nhà hay tất cả
@@ -85,13 +85,7 @@ Thầy cô cứ trả lời ngay trong nhóm "GV <lớp>", không cần mã. Th�
 
 **Lịch và kế hoạch tuần.** Vinh đọc tab KẾ HOẠCH mười phút một lần; bài không ghi ở đó thì không đòi. Đổi hay hủy buổi thì nói với Vinh, Vinh sửa luôn trong file. Kế hoạch tuần mới: thầy cô xem, sửa và tự đăng lên nhóm chính trước 13h30 Chủ nhật. Vinh không ghi đè ô thầy cô đã gõ.
 
-**Bài Workbook.** 30 phút sau ảnh cuối của một bạn, Vinh gửi bài đã chấm vào nhóm giáo viên. Thầy cô xem rồi chuyển cho bạn đó, hoặc bảo Vinh: “gửi bài đã chấm vào nhóm riêng của Minh và An nhé”. Vinh hỏi lại một câu, thầy cô ừ hay thả tim thì gửi. Vinh không tự gửi; hỏi “trả bài chưa” thì Vinh chỉ trả lời. Sau 2 giờ bài chưa được chuyển thì Vinh nhắc một lần; chuyển bằng đường khác rồi thì nhắn “chuyển rồi nhé”. Dưới bài không có lời nhận xét, thầy cô tự viết; muốn Vinh ghi vào thì nhắn “nhận xét của Minh: …”. Hỏi về bài đã chấm thì Vinh đưa lại đúng bản đó; muốn đọc lại từ đầu thì nhắn “chấm lại”, bài đã trả cũng được. Câu nào Vinh cũng tự chấm và tính điểm; câu chưa chắc Vinh ghi trong tin gửi thầy cô.
-
-- **Chấm sai**: trả lời vào ảnh, nói câu nào đúng, câu nào sai. Vinh gửi ảnh mới.
-- **Không phải bài tuần đó**: nhắn “Minh không làm bài này, bài cũ đấy”. Vinh bỏ điểm, không nhắc chuyển nữa.
-- **Sách mới**: gửi cho Tri, không gửi cho Vinh. Tri chuẩn bị xong thì Vinh có sách để chấm.
-- **Chưa có đáp án**: gửi ảnh trang đáp án rồi xác nhận danh sách Vinh đọc được. Không có đáp án thì bảo Vinh tự giải; Vinh nói rõ câu nào chưa chắc.
-- **Chấm ngay một bài**: gửi ảnh, PDF hoặc link tới tệp (tối đa 20 trang) và nhờ Vinh. Vinh trả bài tại chỗ, không ghi điểm. Bài chép vào vở thì ghi thêm số trang. Muốn chấm lại: trả lời vào ảnh Vinh trả, nhắn “chấm lại”.
+**Bài Workbook.** Các lớp làm trên study.linglot.vn, trang đó chấm ngay, Vinh lấy điểm từ đó. Ảnh bài làm trên giấy vẫn được ghi là đã nộp; Vinh không chấm. Điểm thầy cô tự chấm thì nhắn Vinh (“Workbook tuần này: An 8,5, Minh 9”), Vinh ghi vào. Mỗi tuần thầy cô chấm tay Workbook của một bạn: sáng thứ 2 Vinh báo là bạn nào, và Vinh chỉ chờ điểm Workbook của bạn đó.
 
 **Bảng thứ 2.** Cần xem lúc nào thì bảo (“cho cô xin thống kê B2.2 tuần trước”): Vinh gửi ảnh và tệp Word theo số liệu lúc đó. Sai ô nào thì nói với Vinh trước 11h, hoặc bảo Vinh chưa đăng. Sửa một ô của bảng vừa xem (“Hiền nộp vở chữa bài viết rồi”) thì Vinh gửi luôn bảng mới. Gia đình báo bảng ghi sai thì Vinh chuyển lời vào nhóm giáo viên. Bảng không cần duyệt. Đủ điểm sau 11h thì Vinh đăng nửa giờ sau, muộn nhất 22h.
 
@@ -113,7 +107,6 @@ Mở địa chỉ web Tri gửi, đăng nhập bằng e-mail, rồi nhập mật
 - **Trạng thái**: việc cần xử lý, việc đang chờ duyệt, nút **Dừng gửi**.
 - **Zalo**: kết nối và đăng nhập lại; ô gửi một tin với tên Vinh cho ban quản lý, GV LINGLOT ONLINE hoặc nhóm thử nghiệm.
 - **Tính năng**: mỗi việc có bốn mức: **tắt**, **nháp** (chỉ soạn để xem), **cần duyệt**, **tự động**. Bot không tự đổi mức.
-- **Sách**: lớp dùng sách thường của trình độ; lớp dùng sách khác thì chọn ở đây. Xem sách và đáp án đã có. Sách mới thì gửi cho Tri.
 - **Sổ tay**: vấn đề và đề nghị (bấm “Cho Vinh làm theo” để duyệt), câu Vinh đang chờ trả lời, điều Vinh nhớ.
 - **Cài đặt**: khoá, nhóm, người và vai trò, ngôn ngữ tin nhắn. Đổi giờ hay con số: **Nâng cao**, **Sửa cài đặt**, sửa ô rồi bấm **Lưu** ở dòng đó. Giới hạn gửi tin cần gõ thêm `THAY DOI`. Dòng "Chỉ xem" thì nhờ Tri.
 - **Bảo trì**: bản đang chạy, sao lưu, báo lỗi cho Tri, công việc bị tạm dừng. **Khôi phục** thay toàn bộ dữ liệu bằng bản cũ: chỉ làm khi Tri bảo.

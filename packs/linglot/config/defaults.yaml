@@ -231,34 +231,6 @@ results-import:
     maxRows: "Giới hạn an toàn: tối đa 300 dòng một bảng"
     maxPasteChars: "Giới hạn an toàn: tối đa 30000 ký tự bảng dán"
 
-answer-keys:
-  books: { A2: Prepare 2, B1: Prepare 4, B2: Prepare 6, C1: Prepare 8 }
-  photoMinutes: 10
-  maxFilePages: 10
-  _source:
-    books: "Tri, 25/12/2026: B1 thường dùng Prepare 4, B2 Prepare 6, C1 Prepare 8; A2 theo bộ sách của trung tâm. IELTS không có sách chung"
-    photoMinutes: "Kế hoạch Giai đoạn 3, Task 4: ảnh trong tin hoặc tin ngay trước câu “đáp án trang …”"
-    maxFilePages: "tệp đáp án dài hơn thì không đọc: sách và cả quyển đáp án do Tri chuẩn bị"
-
-grading:
-  unsureBelow: 0.8
-  maxPdfPages: 20
-  strictSpelling: true
-  commentVoice: none
-  sendAfterMin: 30
-  returnReminderAfterMin: 120
-  childAnswerHours: 12
-  testPages: 500
-  _source:
-    unsureBelow: "BS-7: chữ đọc dưới 0,8 vẫn chấm đúng hoặc sai, và câu đó nêu cho giáo viên"
-    maxPdfPages: "Yêu cầu 29/12/2026: tệp PDF nào cũng mở, trừ tệp dài như cả quyển sách; giáo viên được báo phần còn lại"
-    strictSpelling: "Thiết kế §5.1: chấm đúng chính tả trừ khi đáp án cho phép cách viết khác (Q-17)"
-    commentVoice: "Cô Hà, 25/12/2026: không viết nhận xét trên bài học sinh, giáo viên tự viết (trước đó, mô tả vận hành 15/12: Vinh viết, xưng thầy)"
-    sendAfterMin: "BS-1: bài đã chấm vào nhóm giáo viên 30 phút sau ảnh cuối, câu trả lời của em hoặc đáp án"
-    returnReminderAfterMin: "BS-1: sau 2 giờ chưa thấy ảnh trong nhóm riêng của em thì nhắc nhóm giáo viên, nêu tên"
-    childAnswerHours: "BS-1 §8: chỗ chữ không rõ thì hỏi em (lớp Vinh trả lời gia đình); 12 giờ chưa trả lời thì gửi thầy cô như đã chấm"
-    testPages: "Tri, 29/12/2026: giữ trang đã chấm, không kèm tên, để thử mô hình khác; khoảng 1 MB mỗi trang"
-
 handoff:
   watchAfterMinutes: 120
   escalateAfterMinutes: 120
@@ -303,7 +275,7 @@ risk-flags:
   absent: { lastSessions: 4, min: 3, countExcused: true }
   missingWork: { min: 2, excuseNotices: true }
   falling: { weeks: 3, minDrop: 1, minLevels: 1 }
-  checkOwnWork: { gapSteps: 2, sameMinItems: 8, sameMinWrong: 2 }
+  checkOwnWork: { gapSteps: 2 }
   autoCloseWeeks: 3
   _source:
     window: "Điều 3.2: không để đến cuối khóa mới phát hiện HS yếu, chậm tiến bộ; Thiết kế §6.1: xét 4 tuần gần nhất"

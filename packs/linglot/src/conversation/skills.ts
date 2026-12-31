@@ -8,19 +8,14 @@ import type { SkillSet } from "@linglot/core";
 export const SKILLS: SkillSet = {
   always: [
     "class.open", "student.open", "sheet.open", "zalo.open",
-    "homework.missing", "submission.mark", "student.absent", "grading.here", "grading.correct", "grading.regrade", "grading.sendMarked", "grading.hold", "scores.enter", "zalo.unsend",
+    "homework.missing", "submission.mark", "student.absent", "scores.enter", "zalo.unsend",
     "memory.update", "notebook.note", "notebook.remind", "class.request", "stats.file",
   ],
   skills: [
     {
-      id: "homework", what: "bài tập: gia hạn, nhắc nộp, tạm nghỉ nhắc, gửi link trang bài tập cho các nhà, bảng thống kê tuần đã đăng chưa, sửa một ô của bảng, tiến độ",
-      tools: ["submission.extend", "homework.remindClass", "homework.remindStudent", "homework.sendLinks", "student.pause", "student.resume", "stats.status", "stats.seen", "stats.correct", "week.summary", "progress.overview"],
+      id: "homework", what: "bài tập: gia hạn, nhắc nộp, tạm nghỉ nhắc, gửi link trang bài tập cho các nhà, bảng thống kê tuần đã đăng chưa, sửa một ô của bảng, tiến độ, bài thầy cô chấm tay theo lượt (bạn nào, đổi bạn, đã chấm xong)",
+      tools: ["submission.extend", "homework.remindClass", "homework.remindStudent", "homework.sendLinks", "student.pause", "student.resume", "stats.status", "stats.seen", "stats.correct", "week.summary", "progress.overview", "handmarked.who", "handmarked.set", "handmarked.done"],
     },
-    {
-      id: "marking", what: "chấm bài: xem lại bài đã chấm, nhận xét, bài thầy cô chấm tay theo lượt (bạn nào, đổi bạn, đã chấm xong)",
-      tools: ["grading.show", "grading.comment", "grading.status", "grading.accuracy", "handmarked.who", "handmarked.set", "handmarked.done"],
-    },
-    { id: "books", what: "sách và đáp án: em có sách nào, sách mới gửi ai, xem, thêm, sửa đáp án", tools: ["key.show", "key.add", "key.fix", "key.none", "key.book", "book.list"] },
     { id: "scores", what: "lịch thi (thêm, dời, bỏ ngày thi) và kết quả thi của các lớp, bỏ kết quả K12 và web đã ghi sai, báo cáo tháng", tools: ["exam.schedule", "tests.status", "results.drop", "report.monthly"] },
     {
       id: "follow-up", what: "theo dõi học viên và giáo viên: học bù, bạn cần chú ý, lỗi của giáo viên, lớp nào chưa đưa kế hoạch, thống kê, báo cáo lên nhóm chính",

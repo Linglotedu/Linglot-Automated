@@ -20,7 +20,7 @@ itself every night, and its dashboard opens at a web address behind Cloudflare's
 | An entry of his notebook that a release has settled | `docker exec linglot node /app/bot.mjs notes done 25 26 --why "<why>"` closes them in the list below; `notes forget 51` drops something he remembers, `notes forget F4 R2` a fact about the centre or a class and a reminder. The same as the buttons on the Notebook page; nobody is written to |
 | A key made by a program, such as the one of the [homework site](features/homework-site.md) | `docker exec -i linglot node /app/bot.mjs secret set HOMEWORK_SITE_KEY`, with the key on standard input; it is never shown. Vinh keeps running. Keys that people hold go in on the dashboard |
 | New dashboard password | `cd /srv/linglot && docker compose exec -it linglot node /app/bot.mjs admin set-password` |
-| The AI's money | Paid in advance at [OpenRouter](https://openrouter.ai/settings/credits), with a small reserve at [Google AI Studio](https://aistudio.google.com/billing). When the first is empty (HTTP 402) or does not answer, Vinh goes on talking and reading simple pictures on Google's, which is dearer, and marking waits. When both are, he answers nobody and keeps the homework for later. Each of the two gives the admin one private message that day, and so does the return to the first. One first-choice model that stops answering, keeps failing or answering far too slowly, or costs double is told too, also while its backup covers. A trial (below) spends from it too |
+| The AI's money | Paid in advance at [OpenRouter](https://openrouter.ai/settings/credits), with a small reserve at [Google AI Studio](https://aistudio.google.com/billing). When the first is empty (HTTP 402) or does not answer, Vinh goes on with Google's, which is dearer. When both are, he answers nobody and keeps the homework for later. Each of the two gives the admin one private message that day, and so does the return to the first. One first-choice model that stops answering, keeps failing or answering far too slowly, or costs double is told too, also while its backup covers. A trial (below) spends from it too |
 
 ## Before changing Vinh: read his problem list
 
@@ -69,41 +69,23 @@ Each call asks the first model of its row, and the next one by itself when that 
 | Work | Asked in this order | USD per million tokens, in / out | A month with 20 classes, reckoned on 30/12/2026 |
 |---|---|---|---|
 | Talking (`writer`) | Muse Ember 1.1; DeepSeek v4.1 Flash of 14/12/2026; GPT-6 Luna; Gemini 3.5 Flash-Lite at Google | 0.07 / 0.35; 0.035 / 0.22; 0.10 / 0.50; 0.30 / 2.50 | 7 USD |
-| Small checks, judging open answers (`fast`) | The same without Muse, which always thinks first | | 1 to 1.50 USD |
+| Small checks (`fast`) | The same without Muse, which always thinks first | | 1 to 1.50 USD |
 | Simple pictures: screens, lists, plans (`look`) | Qwen4 35B; Haiku 5.5; Gemini 3.5 Flash-Lite at Google | 0.02 / 0.15; 0.10 / 0.50; 0.30 / 2.50 | about 1 USD |
-| Handwriting (`vision`): the first look at a page | Helium, Hydrogen (Google's free account); Mistral 5 Flash, asked a second time when it is only busy; Muse Ember 1.1 | 0; 0.084 / 0.24; 0.07 / 0.35 | 2 to 3 USD |
-| The closer look at each exercise | Particle-1 (free), DeepSeek of 14/12/2026 without thinking, both only where the [book's own page](#adding-a-book) says on which line each question stands; Mistral; Muse | 0; 0.035 / 0.22; 0.084 / 0.24 | 1 to 2 USD |
-| Answer keys, finding the page | Mistral; Muse | 0.084 / 0.24; 0.07 / 0.35 | about 1 USD |
 
-- They are the cheapest that did the work well in our own trial of 27 and 28/12/2026, on invented people, handwriting and screens. Gemini 3.8
-  Flash was a little surer of a blurred photo and costs more than twice as much a page even at half price.
-- All read tidy handwriting. The cheap ones go wrong in which gap a word belongs to, in where on the page it stands, in exercises nobody
-  began, which they solve themselves, and in putting a child's mistake right without a word. So handwriting has a model of its own, and the
-  code compares its two looks at each page (`packs/linglot/features/grading/look-again.ts`, [what comes of it](features/grading.md)).
-- Handwriting is judged on real pages only. On eight of them (30/12/2026) Mistral read 95 % of the answers as they were written, GLM 5.3 Flash 91 %
-  and Gemma 4 31B 79 %, which on invented pages had been as good. Muse only stands in: its marks may land a line off.
+- They are the cheapest that did the work well in our own trial of 27 and 28/12/2026, on invented people and screens.
 - A name with a date is the version that was tried. A newer one is another model and takes a trial of its own.
 - For such a trial the newest 60 of each small question (checks, simple pictures) are kept as they were asked, a family's words too, with pictures
   and answer, in `data/media/ai-samples/<prompt>`: 30 days at most, in no backup. The setting `ai.samples` says how many; 0 keeps none.
 - **Some models are asked only some questions** (`only`, 30/12/2026), before the model that answers all of its tier: those they did as well at on real
-  material. Where an answer's place on the picture counts (`exactPlaces`) they are passed over: their own places are half a line off for one mark in three.
-- **Free ones among them** (`free`): what they refuse wakes no alarm, and the next one answers; somebody who waits gets that answer at once.
-  - Particle-1: what a post in a class group is, which homework a picture belongs to, the closer look. It refuses one call in six to one in two, most
-    of a burst, and is asked once more. 20 calls a minute and 1,000 a day for all free models of the account, from 07:00; he stays below. A Monday with 20 classes needs
-    some 3,000, so the paid ones do the rest. Not for the talk: 37 of 46 real sentences well answered against 45 of 47, and three times as slow.
-  - Helium and Hydrogen at Google, with the key "Gemini free" of a project without billing: 5 a minute and 20 a day each, failed calls too, from 15:00.
-    By day an answer takes one to five minutes, or does not come. One that refuses is left alone until its next day. The project with money is never asked
-    for nothing.
-  - They are asked one after another, evenly over the minute, and waited for up to two minutes where nobody waits for the answer.
-  - Their hosts may keep and learn from what they are sent.
-- Judge a pair of readers by the marks a child would get, through the program's last step, not by the words read right. Of 231 answers on eight real
-  pages, wrong marks (first look, closer look): Helium and Particle-1 4, Mistral and DeepSeek 5, Mistral and Particle-1 6, DeepSeek and Particle-1 7 with
-  marks off their line and three times the questions to the teachers. One run each.
+  material.
+- **A free one among them** (`free`): what it refuses wakes no alarm, and the next one answers; somebody who waits gets that answer at once.
+  - Particle-1: what a post in a class group is, which homework a picture belongs to. It refuses one call in six to one in two, most
+    of a burst, and is asked once more. 20 calls a minute and 1,000 a day for all free models of the account, from 07:00; he stays below. Not for the talk: 37 of 46 real sentences well answered against 45 of 47, and three times as slow.
+  - Its calls go one after another, evenly over the minute, and are waited for up to two minutes where nobody waits for the answer.
+  - Its hosts may keep and learn from what they are sent.
 - The hosts behind OpenRouter are asked cheapest first, and only those that keep nothing of what they are sent and learn nothing from it. Where
   others are cheaper or better, the model has a list of hosts by name (`hosts`) and goes to no other. Muse goes to Meta and Azure: Google's
-  host wrote its tool calls with names no tool has, in six of six tries on 28/12/2026. Mistral goes to its maker's own two, first the
-  cheaper one, which answers only while the OpenRouter account's privacy settings allow paid hosts that learn (on since 28/12/2026); without
-  it the other one marks, at 0.105 / 0.30. DeepSeek is asked at ModelRun `first`, then at any other that keeps nothing: there none of 165 calls
+  host wrote its tool calls with names no tool has, in six of six tries on 28/12/2026. DeepSeek is asked at ModelRun `first`, then at any other that keeps nothing: there none of 165 calls
   hung (28/12), while Baidu, the cheapest of all, was silent for a minute in three of 130 (30/12) and keeps what it is sent.
 
 ## Trying a version before installing it
@@ -126,21 +108,6 @@ It works on a copy of the data, prints each tool he calls, his answer and the co
 `"from": "vinh"` is one he posted himself; without a text it only lets time pass (`"after": 43200`), and what he would write by
 himself in those hours is printed: the way to rehearse his first days in a class. Then delete `/tmp/talk`, and `linglot-update`
 installs the version. The 03:00 update takes whatever `latest` is, tried or not.
-
-## Adding a book
-
-A Workbook or Student's Book is prepared by hand: a folder with `book.json` and a picture of every page, `0001.jpg`, `0002.jpg`… (what
-goes in it: `packs/linglot/src/domain/prepared-book.ts`). The answers are copied into it, whichever book prints them. Beside a picture may lie
-`0001.places.json`: where each exercise and question stands on that page (`packs/linglot/src/media/places.ts`), read once from the picture on a
-laptop, without AI. With it every red mark goes to its question's own line; without it, to where the model saw the answer. Loading replaces
-the copy kept before, uses no AI and keeps what teachers corrected. A mistake in the folder is named and nothing is changed. Vinh may
-keep running:
-
-```bash
-scp -r prepare-5-workbook root@SERVER:/srv/linglot/data/
-ssh root@SERVER "docker exec linglot node /app/bot.mjs backup && docker exec linglot node /app/bot.mjs load-book /data/prepare-5-workbook"
-ssh root@SERVER "rm -r /srv/linglot/data/prepare-5-workbook"
-```
 
 ## Setting it up
 

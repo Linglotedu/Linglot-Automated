@@ -34,8 +34,6 @@ export type ActionCtx = {
    * In a reply to a picture of his: only what they sent since.
    */
   attachments?: AttachmentRef[];
-  /** The sending of his own the message replies to (its id in the outbox); only in a conversation with staff. */
-  repliesTo?: string;
   /** What the person wrote, word for word; only in a conversation with staff. */
   words?: string;
 };
@@ -132,16 +130,15 @@ export type ActionDef<A> = {
    */
   verbatim?: string[];
   /**
-   * It runs at once and nobody can take it back: a family reads what he sends, a message he takes away is gone. A small call first reads whether he
-   * was told to do it: “em trả bài cho bạn ấy chưa” is a question, not an order.
+   * It runs at once and nobody can take it back: a message he takes away is gone. A small call first reads whether he was told to do it: “em gỡ
+   * tin đó chưa” is a question, not an order.
    */
   onlyWhenTold?: boolean;
   /**
    * It stays inside and is undone by saying so: Vinh's own notes and questions, and what a colleague tells him to record (a
    * timetable, a mark, who teaches). In a conversation it runs at once, with no read-back, and the answer says what was done.
-   * Never for what sends something to a class's main group, a family or another person (but for marked work on its way to its
-   * family, `grading.sendMarked`, which has a question of its own, `readBack`), or destroys what cannot be brought back. Must be
-   * `noConfirm` and open no approval of its own.
+   * Never for what sends something to a class's main group, a family or another person, or destroys what cannot be brought back.
+   * Must be `noConfirm` and open no approval of its own.
    */
   bookkeeping?: boolean;
   /** What goes out with the question that asks for its approval, from its arguments. */
@@ -158,8 +155,6 @@ export type ActionDef<A> = {
    * searched for it first, so that nobody hears “I cannot” about something he can do.
    */
   cannot?: (a: A) => string | undefined;
-  /** It may take minutes: a 👍 on the message that asked for it says at once that he is at it. */
-  takesLong?: boolean;
   /** For someone with no role who writes by direct message (passing their words on): offered and run only there. */
   outsider?: boolean;
   /**

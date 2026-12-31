@@ -19,7 +19,7 @@ function toTurn(r: Row): HandMarkedTurn {
 
 /**
  * The students a teacher marks by hand each week (Điều 7.4: at least one student a week, in turn; table `f_hand_marked_turns`).
- * Grading reads `holds` and leaves that student's Workbook unmarked. `pick` chooses in rotation: nobody has a second turn before
+ * Theirs are the only Workbooks a mark is waited for (`holds`). `pick` chooses in rotation: nobody has a second turn before
  * everybody had one, new students first, paused students skipped.
  */
 export class HandMarked {

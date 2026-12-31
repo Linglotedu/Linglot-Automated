@@ -1,6 +1,6 @@
 # Workbook làm trên study.linglot.vn / Workbook on study.linglot.vn (homework-site)
 
-Lớp làm Workbook trên trang bài tập (study.linglot.vn) thì Vinh hỏi trang đó: thầy cô đã giao bài nào, bạn nào nộp, điểm lần đầu. Vinh không chấm những bài này, và chỉ nhắn khi thầy cô bảo gửi link; [nhắc bài](nudges.md), [bảng thống kê](weekly-stats.md) và câu trả lời của Vinh tự lấy theo.
+Lớp làm Workbook trên trang bài tập (study.linglot.vn) thì Vinh hỏi trang đó: thầy cô đã giao bài nào, bạn nào nộp, điểm lần đầu. Trang đó tự chấm. Vinh chỉ nhắn khi thầy cô bảo gửi link; [nhắc bài](nudges.md), [bảng thống kê](weekly-stats.md) và câu trả lời của Vinh tự lấy theo.
 
 Quy định: BS-2.
 
@@ -26,7 +26,7 @@ Thầy cô hỏi "B2.11 làm bài tới đâu rồi" (how far is B2.11): Vinh n�
 - Bài kiểm tra trên trang: Vinh chỉ biết bài đã mở điểm, và chỉ nói với thầy cô, ban quản lý khi được hỏi. Không nhắc, không đưa vào bảng tuần, không nói với gia đình.
 - Trang không trả lời quá 30 phút: Vinh không nhắc Workbook của các lớp đó, bảng ghi chú là cột Workbook có thể thiếu.
 - Bạn có trong danh sách lớp mà không có trên trang thì không bị nhắc Workbook. Bạn thầy cô tự thêm trên trang được nhận ra theo tên; tên không khớp ai thì bỏ qua và ghi vào nhật ký.
-- Ảnh Workbook gửi vào nhóm riêng vẫn được [nhận và chấm](grading.md) như trước, nhưng không thay điểm trên trang.
+- Ảnh Workbook gửi vào nhóm riêng vẫn được [nhận](submissions.md), nhưng không thay điểm trên trang.
 - Chưa có khóa thì Vinh không hỏi trang nào. Khóa `HOMEWORK_SITE_KEY` do chương trình tạo, lưu bằng `secret set` ([server](../server.md#day-to-day)).
 
 ## Cài đặt

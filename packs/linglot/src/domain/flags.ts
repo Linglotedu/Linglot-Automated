@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { foldVi, type Bi, type Clock, type Db } from "@linglot/core";
+import type { Bi, Clock, Db } from "@linglot/core";
 import { levelIn } from "./classes.js";
 import type { LinglotEmit } from "./events.js";
-import type { Graded } from "./scoring.js";
 
 /** What a risk flag is about (feature architecture §6.1). Facts, never a label ("kém", "lười" are never written). */
 export const FLAG_TYPES = ["absent", "missing-work", "falling", "no-homework", "check-own-work"] as const;
@@ -226,8 +225,8 @@ export const stepOfMark = (x: number): number => (x >= 9 ? 3 : x >= 7 ? 2 : x >=
 export const stepOfStars = (stars: number): number => (stars >= 5 ? 3 : stars >= 4 ? 2 : stars >= 3 ? 1 : 0);
 
 /**
- * `check-own-work` (Điều 3.2), first form: homework results `gap` (2) or more steps above the student's in-class stars and
- * test results. Needs both sides; a question for the GV only, never a judgement.
+ * `check-own-work` (Điều 3.2): homework results `gap` (2) or more steps above the student's in-class stars and test results.
+ * Needs both sides; a question for the GV only, never a judgement.
  */
 export function aboveClassRule(o: { homework: { step: number; shown: Bi; date: string } | undefined; inClass: { step: number; shown: Bi; date: string } | undefined; gap: number }): Evidence[] | undefined {
   if (!o.homework || !o.inClass) return undefined;
@@ -236,24 +235,4 @@ export function aboveClassRule(o: { homework: { step: number; shown: Bi; date: s
     { date: o.homework.date, vi: `bài về nhà ${o.homework.shown.vi}`, en: `homework ${o.homework.shown.en}` },
     { date: o.inClass.date, vi: `trên lớp ${o.inClass.shown.vi}`, en: `in class ${o.inClass.shown.en}` },
   ];
-}
-
-const norm = (s: string): string => foldVi(s).replace(/\s+/gu, " ").trim();
-
-/**
- * `check-own-work`, second form: two students' answers on the same book page are the same, wrong ones included: at least
- * `minItems` answered items in common, all written the same, and at least `minSameWrong` of them wrong in both.
- */
-export function sameAnswers(a: Graded[], b: Graded[], o: { minItems: number; minSameWrong: number }): boolean {
-  const byLabel = new Map(b.map((x) => [`${norm(x.exercise)}|${norm(x.item)}`, x]));
-  let common = 0;
-  let wrong = 0;
-  for (const x of a) {
-    const y = byLabel.get(`${norm(x.exercise)}|${norm(x.item)}`);
-    if (!y || norm(x.answer) === "" || norm(y.answer) === "") continue;
-    common++;
-    if (norm(x.answer) !== norm(y.answer)) return false;
-    if (x.verdict === "wrong" && y.verdict === "wrong") wrong++;
-  }
-  return common >= o.minItems && wrong >= o.minSameWrong;
 }

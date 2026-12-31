@@ -29,7 +29,7 @@ export function rebasePath(text: string, from: string, to: string): string {
 
 /**
  * The files of a data folder are kept in the database by their full path. When the data comes from another folder (another
- * computer, or Windows to Linux) those paths are rewritten, so the photos and marked pages of before are still found.
+ * computer, or Windows to Linux) those paths are rewritten, so the photos of before are still found.
  */
 export function rebaseStoredPaths(db: Db, from: string, to: string): number {
   if (trimmed(from) === trimmed(to)) return 0;

@@ -209,7 +209,7 @@ describe("nudges: the week", () => {
     await until(t, 25, 20, 59);
     expect(textsTo(t, PG.hien)).toEqual([]);
     await until(t, 25, 21, 10);
-    expect(textsTo(t, PG.hien)).toEqual(["Hiền ơi, bài tuần này có vở ghi, Shadowing, letter, Workbook và TAK12. Em còn bài nào chưa nộp thì làm xong trong tối thứ 7 giúp thầy nhé, để thầy chấm và thống kê cho kịp."]);
+    expect(textsTo(t, PG.hien)).toEqual(["Hiền ơi, bài tuần này có vở ghi, Shadowing, letter, Workbook và TAK12. Em còn bài nào chưa nộp thì làm xong trong tối thứ 7 giúp thầy nhé, để thầy thống kê cho kịp."]);
     expect(textsTo(t, PG.an).at(-1)).not.toContain("Workbook");
     // A colleague who asks hears it too, and so does the one who has him remind the class.
     expect((await run(t, "homework.missing", GV, SG, { classId: CLASS })).result?.messageVi).toContain("không thấy bài cả lớp nộp trước đó");
@@ -331,7 +331,7 @@ describe("nudges: a teacher's requests", () => {
   }, 240_000);
 
   it("asked for the whole class after the evening's own reminder, he says when that was and sends nothing twice; a child named is reminded", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 23, 19, 25), extra: ["class-insight", "family-qa", "late-students", "grading"] });
+    const { t } = await start({ at: vnDate(2026, 12, 23, 19, 25), extra: ["class-insight", "family-qa", "late-students"] });
     const onRecord = async (): Promise<unknown> => ((await run(t, "class.open", GV, SG, { classId: CLASS })).result?.data as { iDid?: Record<string, unknown> }).iDid?.homeworkReminders;
     expect(await onRecord()).toBe("hôm nay chưa nhắc bạn nào");
     await until(t, 23, 19, 45);

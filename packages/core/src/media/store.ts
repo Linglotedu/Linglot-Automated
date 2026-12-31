@@ -13,7 +13,7 @@ export const MAX_FILE_BYTES = 40 * 1024 * 1024;
 
 /** How long a downloaded photo or file stays in `data/media`. */
 export const MEDIA_KEEP_DAYS = 30;
-/** The folder of `data/media` whose files are kept for good (the centre's books). */
+/** The folder of `data/media` whose files are kept for good (pages of the centre's books and of marked work). */
 export const KEPT_MEDIA = "kept";
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;

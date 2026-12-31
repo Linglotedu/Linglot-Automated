@@ -6,7 +6,7 @@ import { Attendance } from "./attendance.js";
 import { SessionCalendar } from "./calendar.js";
 import { ClassStore } from "./classes.js";
 import { Families } from "./families.js";
-import { absentRule, fallingRule, FlagStore, missingWorkRule, sameAnswers } from "./flags.js";
+import { absentRule, fallingRule, FlagStore, missingWorkRule } from "./flags.js";
 import { LapseDecisions } from "./lapse-decisions.js";
 import { LapseLog, lapseKindOf } from "./lapses.js";
 import { NoteStore, audienceFor } from "./notes.js";
@@ -89,14 +89,6 @@ describe("FlagStore", () => {
     expect(fallingRule(series([9, 8.7, 8.5]), { weeks: 3, minDrop: 1, what })).toBeUndefined();
     expect(fallingRule(series([9, 8]), { weeks: 3, minDrop: 1, what })).toBeUndefined();
   });
-
-  it("same answers: every common answer the same and wrong ones shared", () => {
-    const page = (answers: string[], wrong: number[]) => answers.map((answer, i) => ({ exercise: "1", item: String(i + 1), answer, verdict: wrong.includes(i) ? ("wrong" as const) : ("right" as const) }));
-    const a = page(["went", "saw", "goed", "eated", "ran", "flew", "swam", "sang"], [2, 3]);
-    expect(sameAnswers(a, page(["went", "saw", "goed", "eated", "ran", "flew", "swam", "sang"], [2, 3]), { minItems: 8, minSameWrong: 2 })).toBe(true);
-    expect(sameAnswers(a, page(["went", "saw", "went", "eated", "ran", "flew", "swam", "sang"], [3]), { minItems: 8, minSameWrong: 2 })).toBe(false);
-    expect(sameAnswers(page(["went", "saw"], []), page(["went", "saw"], []), { minItems: 8, minSameWrong: 2 })).toBe(false);
-  });
 });
 
 describe("Attendance", () => {
@@ -133,7 +125,6 @@ describe("Lapse kinds and decisions", () => {
     expect(lapseKindOf("Điều 22: Gửi link Zoom muộn; Quy trình giáo viên 1")).toBe("zoom-link-late");
     expect(lapseKindOf("Điều 22: Vắng họp")).toBe("meeting");
     expect(lapseKindOf("Điều 19 b", "stats:B2.2:2026-W51")).toBe("stats-late");
-    expect(lapseKindOf("Điều 19 b", "grading-review:B2.2:2026-W51")).toBe("grading-late");
     expect(lapseKindOf("Điều 19 b", "B2.2:2026-W52")).toBe("plan-late");
     expect(lapseKindOf("Điều 7.4: Chưa chấm bài theo lượt")).toBe("rotation-missed");
     expect(lapseKindOf("Điều 99")).toBe("other");

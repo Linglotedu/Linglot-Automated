@@ -133,7 +133,7 @@ export class HomeworkSite {
 
   /** Whether a family's group has this address already: with a child's own link that very link, without one any page of the site. He may have sent it, or a colleague. */
   sentTo(threadId: string, link = `${this.o.url()}/`): boolean {
-    const his = this.o.db.prepare("SELECT 1 FROM outbox WHERE thread_id = ? AND state IN ('queued', 'sending', 'sent') AND instr(message_json, ?) > 0 LIMIT 1").get(threadId, link);
+    const his = this.o.db.prepare("SELECT 1 FROM outbox WHERE thread_id = ? AND state IN ('queued', 'sending', 'sent', 'sent_unrecorded') AND instr(message_json, ?) > 0 LIMIT 1").get(threadId, link);
     return his !== undefined || this.o.db.prepare("SELECT 1 FROM messages WHERE thread_id = ? AND instr(text, ?) > 0 LIMIT 1").get(threadId, link) !== undefined;
   }
 
@@ -145,7 +145,7 @@ export class HomeworkSite {
       if (res.status === 404) return { state: "none" };
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const { shared, students } = zLinks.parse(await res.json());
-      const { known, strangers } = matched(students, this.o.students.list(classId));
+      const { known, strangers } = matched(students, this.o.students.list(classId), true);
       return { state: "ok", shared, links: new Map([...known].map(([id, s]) => [id, s.link])), strangers: strangers.map((s) => s.name) };
     } catch (err) {
       this.o.warn({ asked: "links", err: err instanceof Error ? err.message.slice(0, 300) : String(err) }, "the homework site did not answer");
@@ -248,15 +248,29 @@ export class HomeworkSite {
   }
 }
 
-/** Students of the site by their id here. One who was added there by hand has only a name; whom it fits nobody is a stranger. */
-function matched<T extends { outside: string | null; name: string }>(there: readonly T[], list: ReturnType<StudentStore["list"]>): { known: Map<string, T>; strangers: T[] } {
+/**
+ * Students of the site by their id here. One who was added there by hand has only a name; whom it fits nobody is a stranger. `exact`: for what
+ * goes to a family, a link that opens a child's own work: there a name counts only when it is the very same, and one child's alone.
+ */
+function matched<T extends { outside: string | null; name: string }>(there: readonly T[], list: ReturnType<StudentStore["list"]>, exact = false): { known: Map<string, T>; strangers: T[] } {
   const known = new Map<string, T>();
   for (const s of there) if (s.outside !== null && list.some((x) => x.id === s.outside)) known.set(s.outside, s);
   const strangers: T[] = [];
   for (const s of there.filter((x) => x.outside === null || !known.has(x.outside))) {
-    const r = resolveName(s.name, list.filter((x) => !known.has(x.id)));
-    if (r.ok) known.set(r.student.id, s);
+    const id = exact ? sameName(s, there, list) : resolved(s.name, list.filter((x) => !known.has(x.id)));
+    if (id !== undefined && !known.has(id)) known.set(id, s);
     else strangers.push(s);
   }
   return { known, strangers };
+}
+
+const resolved = (name: string, list: ReturnType<StudentStore["list"]>): string | undefined => {
+  const r = resolveName(name, list);
+  return r.ok ? r.student.id : undefined;
+};
+/** Whom a student without an id there is for certain. */
+function sameName(s: { outside: string | null; name: string }, there: readonly { name: string }[], list: ReturnType<StudentStore["list"]>): string | undefined {
+  const flat = (x: string): string => x.normalize("NFC").replace(/\s+/gu, " ").trim().toLocaleLowerCase("vi");
+  const same = list.filter((x) => flat(x.name) === flat(s.name));
+  return s.outside === null && same.length === 1 && there.filter((x) => flat(x.name) === flat(s.name)).length === 1 ? same[0]!.id : undefined;
 }

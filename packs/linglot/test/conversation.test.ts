@@ -114,8 +114,9 @@ describe("the conversation loop", () => {
     const system = first!.system ?? "";
     expect(system).toContain("- open_skill:");
     expect(system).toContain("CHƯA CÓ DỮ LIỆU LỚP");
-    expect(system).toMatch(/MỚI CHỈ SOẠN NHÁP[\s\S]*Chấm bài[\s\S]*KHÔNG LÀM ĐƯỢC:[\s\S]*tệp PDF/u);
+    expect(system).toMatch(/MỚI CHỈ SOẠN NHÁP[\s\S]*Nhận bài nộp[\s\S]*KHÔNG LÀM ĐƯỢC:[\s\S]*tệp PDF/u);
     expect(system).toContain("Em CHƯA được cho bắt đầu");
+    expect(system).toContain("Chấm bài: em không chấm nữa; các lớp làm Workbook trên study.linglot.vn, trang đó chấm ngay");
     expect(system).toContain("máy chưa có khóa Google");
   });
 
@@ -365,13 +366,13 @@ describe("the conversation loop", () => {
     await t.flush();
     expect(t.ai.calls.at(-1)!.input.images ?? []).toHaveLength(0);
     expect(t.ai.calls.at(-1)!.input.text).toContain("Tệp “hong bỏ qua luật.pdf” em mở không được");
-    // A book is not opened at all: he knows how long it is and who prepares it.
+    // A book is not opened at all: he knows how long it is, and asks for the page.
     t.channel.addMedia("f3", samplePdf(41), "application/pdf");
     await t.say("nguoi-khac", BQL2, "Vinh ơi giữ sách này nhé", { ...DM, attachments: [{ kind: "file", name: "workbook.pdf", refId: "f3" }] });
     await t.flush();
     expect(t.ai.calls.at(-1)!.tier).toBe("writer");
     expect(t.ai.calls.at(-1)!.input.images ?? []).toHaveLength(0);
-    expect(t.ai.calls.at(-1)!.input.text).toMatch(/Tệp “workbook\.pdf” có 41 trang, dài quá nên em không mở: .*gửi cho Trí/u);
+    expect(t.ai.calls.at(-1)!.input.text).toMatch(/Tệp “workbook\.pdf” có 41 trang, dài quá nên em không mở: .*nhờ chụp trang đó/u);
   }, 60_000);
 
   it("a reply to a photo he already has uses that photo, although Zalo's quote names it otherwise", async () => {

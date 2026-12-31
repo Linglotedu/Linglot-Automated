@@ -867,4 +867,18 @@ ALTER TABLE p_linglot_site_students ADD COLUMN late INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE p_linglot_site_students ADD COLUMN minutes INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "024_no_marking",
+    sql: `
+-- He marks no work. What he had asked for it is over: the teachers' tasks (a key to send, marked work to pass on), a key that waits for a yes,
+-- and the messages about it that have not gone out.
+UPDATE p_linglot_teacher_tasks SET done_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  WHERE done_at IS NULL AND (key LIKE 'grading:%' OR key LIKE 'answer-keys:%');
+UPDATE asks SET state = 'rejected', answer_text = 'withdrawn', notified = 1, resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  WHERE state = 'open' AND (json_extract(on_resolved_json, '$.action') LIKE 'key.%' OR json_extract(on_resolved_json, '$.action') LIKE 'grading.%');
+UPDATE outbox SET state = 'cancelled', reason = 'no marking', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  WHERE state = 'queued' AND feature IN ('grading', 'answer-keys');
+`,
+  },
 ];

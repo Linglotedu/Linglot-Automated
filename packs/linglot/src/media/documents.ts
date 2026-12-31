@@ -1,8 +1,8 @@
 /**
  * Office files as pages. A Word, PowerPoint, Excel, OpenDocument, RTF or plain text file somebody sends is read into blocks (text
  * with its bold, underlined, coloured and struck-out parts, since that is how a pupil marks a choice in Word; numbered lists with
- * their numbers; tables; pictures) and drawn on A4 pages, so that everything that works on a photo of a page works on it too:
- * reading, marking in red, answer keys. It is a plain picture of what the file says, not of its exact layout.
+ * their numbers; tables; pictures) and drawn on A4 pages, so that whatever reads a photo of a page reads it too. It is a plain
+ * picture of what the file says, not of its exact layout.
  *
  * What people send is untrusted. The kind is told by the content, never by the name; an archive is opened within limits on how
  * many files and how much it unpacks to; XML is only scanned for text (no entities beyond the five of XML and characters by

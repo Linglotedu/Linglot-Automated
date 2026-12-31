@@ -131,7 +131,7 @@ export function calmNow(ctx: Ctx, classId: string, fresh?: number): boolean {
 }
 
 /** When those hours last ended: what came to the teachers before is theirs to look at only since then. */
-export function awakeSince(ctx: Ctx, classId: string): Date {
+function awakeSince(ctx: Ctx, classId: string): Date {
   const { from, until } = manners(ctx, classId);
   if (from === until) return new Date(0);
   const p = vnParts(ctx.clock.now());

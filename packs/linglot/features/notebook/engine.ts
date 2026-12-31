@@ -634,7 +634,7 @@ export class Notebook {
   }
 
   /**
-   * What a colleague asked for that a tool could not do ("chấm lại bài của An" with nothing marked): one entry of the problem
+   * What a colleague asked for that a tool could not do ("nhắc riêng An" with no group of An's known): one entry of the problem
    * list per tool, class and reason, with the last words said. Said again it counts; done within the hour it no longer does.
    */
   keepSaid(r: Requester, a: { action: string; words: string; classId?: string | undefined; why?: string | undefined }): { id: number; text: string } | undefined {

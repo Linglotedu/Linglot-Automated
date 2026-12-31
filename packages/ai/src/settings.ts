@@ -11,7 +11,7 @@ function isSafeBaseUrl(v: string): boolean {
   }
 }
 
-const zTier = z.enum(["fast", "writer", "look", "vision"]);
+const zTier = z.enum(["fast", "writer", "look"]);
 
 const zProvider = z.object({
   name: z.string().min(1),
@@ -30,13 +30,9 @@ const zProvider = z.object({
   price: z.object({ inputPerM: z.number().min(0), outputPerM: z.number().min(0) }).optional(),
   /**
    * It costs nothing and refuses many calls (429), which is no fault of its own. Standing before the paid one of its tier it is asked first, no oftener than its
-   * account allows. `perModel`, as Google counts: each model by itself, in
-   * a day that begins at midnight in California, and a call that failed is one of them, so none is asked twice. `timeoutMs`: how long it may take.
+   * account allows.
    */
-  free: z.object({
-    perMinute: z.number().int().min(1), perDay: z.number().int().min(1),
-    perModel: z.boolean().optional(), timeoutMs: z.number().int().min(1000).optional(),
-  }).optional(),
+  free: z.object({ perMinute: z.number().int().min(1), perDay: z.number().int().min(1) }).optional(),
   /** The only questions (prompt ids) it is asked, before the model that answers all of its tier: those it did as well at on our own trials. */
   only: z.array(z.string()).min(1).optional(),
 });
@@ -80,30 +76,15 @@ const openRouter = ({ price: [inputPerM, outputPerM], hosts, first, ...model }: 
 const NO_THINKING = { reasoning: { effort: "none" } };
 const GOOGLE = "https://generativelanguage.googleapis.com/v1beta/openai";
 
-const googleFree = (name: string, model: string, timeoutMs: number): ProviderConfig => ({
-  name, model, enabled: true, type: "openai", baseUrl: GOOGLE, keyName: "AI_GEMINI_FREE_KEY", extra: { reasoning_effort: "low" }, tiers: ["vision"],
-  price: { inputPerM: 0, outputPerM: 0 }, free: { perMinute: 4, perDay: 18, perModel: true, timeoutMs }, only: ["answers-extract"],
-});
-
 export const AI_SETTINGS_DEFAULTS: AiSettings = {
   // Tried from the top, the cheapest model that did a job well on our own trials first; none of the dear ones is needed. Google's own door
   // stands last, for the day the first account is empty. The dated names are the versions that were tried: a newer one takes its own trial.
   // What was tried for what, and what it costs: docs/server.md, "Which model does what".
   providers: [
-    // Free, and on real posts, homework pictures and handwriting (30/12) as good as the paid ones, tried without thinking first: whoever asks, it
-    // does not think. Handwriting only from close up and where the book says on which line an answer stands: its own places are too rough.
-    openRouter({ name: "particle", model: "particle-ai/particle-1:free", tiers: ["fast", "look", "vision"], price: [0, 0], free: { perMinute: 16, perDay: 900 }, only: ["post-kind", "submission-classify", "answers-again"] }, { reasoning: { enabled: false } }),
-    // Google's free account, for the first look at a page: with Particle-1 behind them they left fewer of a child's mistakes unseen than Mistral (30/12).
-    // 20 questions a day each, failed ones too, and by day an answer takes one to five minutes. Then Mistral.
-    googleFree("helium", "gemini-helium", 180_000),
-    googleFree("hydrogen", "gemini-4-hydrogen", 290_000),
-    // Where Particle-1 refuses the closer look or its day is used up: as few wrong marks as Mistral, a quarter of the price (30/12). It does not think.
-    openRouter({ name: "deepseek-close", model: "deepseek/deepseek-v4.1-flash-20261214", tiers: ["vision"], price: [0.035, 0.22], first: ["modelrun/fp4"], only: ["answers-again"] }, { reasoning: { enabled: false } }),
-    // Of the paid ones it reads a child's handwriting best, on real pages too (30/12). It always thinks first; "low" is the least it knows.
-    openRouter({ name: "mistral", model: "mistralai/mistral-5-flash-20261217", tiers: ["vision"], price: [0.084, 0.24], hosts: ["mistral/contributor", "mistral/zdr"] }, { reasoning: { effort: "low" }, temperature: null }),
+    // Free, and on real posts and homework pictures (30/12) as good as the paid ones, tried without thinking first: whoever asks, it does not think.
+    openRouter({ name: "particle", model: "particle-ai/particle-1:free", tiers: ["fast", "look"], price: [0, 0], free: { perMinute: 16, perDay: 900 }, only: ["post-kind", "submission-classify"] }, { reasoning: { enabled: false } }),
     // It always thinks first, so it talks and leaves the small checks to the next one. Left out: Google's host, which breaks its tool calls.
-    // With handwriting it only stands in: it reads well and is less sure of where on the page an answer stands.
-    openRouter({ name: "muse", model: "meta/muse-ember-1.1-20261208", tiers: ["writer", "vision"], price: [0.07, 0.35], hosts: ["meta", "azure"] }, { reasoning: { effort: "low" } }),
+    openRouter({ name: "muse", model: "meta/muse-ember-1.1-20261208", tiers: ["writer"], price: [0.07, 0.35], hosts: ["meta", "azure"] }, { reasoning: { effort: "low" } }),
     // On 47 real sentences of the staff (30/12) as good behind Muse as the version of September, at a quarter of its price.
     openRouter({ name: "deepseek", model: "deepseek/deepseek-v4.1-flash-20261214", tiers: ["fast", "writer"], price: [0.035, 0.22], first: ["modelrun/fp4"] }, NO_THINKING),
     openRouter({ name: "luna", model: "openai/gpt-6-luna-20260922", tiers: ["fast", "writer"], price: [0.1, 0.5] }, { ...NO_THINKING, temperature: null }),
@@ -131,10 +112,9 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   samples: 60,
   dailyUsd: 5,
   monthlyUsd: 30,
-  // Grading reads photos with the vision tier; its share keeps US$10 a month for everything else (F-9).
-  featureMonthlyUsd: { grading: 20 },
+  featureMonthlyUsd: {},
   timeoutMs: 30000,
-  // Sensible default for replies and small extractions; long vision jobs pass their own maxTokens.
+  // Sensible default for replies and small extractions; long jobs pass their own maxTokens.
   maxTokens: 2048,
   temperature: 0.7,
 };

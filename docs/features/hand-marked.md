@@ -1,6 +1,6 @@
 # Giáo viên chấm tay mỗi tuần / Weekly hand marking (hand-marked)
 
-Mỗi tuần giáo viên tự chấm Workbook của một bạn (có thể hai), lần lượt. Vinh chọn bạn, báo giáo viên, không chấm bài đó.
+Mỗi tuần giáo viên tự chấm Workbook của một bạn (có thể hai), lần lượt. Vinh chọn bạn và báo giáo viên.
 
 Quy định: Điều 7.4, 7.5.
 
@@ -19,8 +19,7 @@ Quy định: Điều 7.4, 7.5.
 
 - Chọn bạn ít lượt nhất, ưu tiên bạn mới; bỏ qua bạn tạm dừng.
 - Đổi người thì ghi ngay và báo lại một lần.
-- Bài nộp trước giờ báo có thể đã được Vinh chấm: nói "bài Minh để chị chấm tay" ([grading](grading.md)).
-- Ở nháp: lượt Vinh chọn không được lưu, nên Vinh vẫn chấm mọi bài; lượt thầy cô nói thì vẫn lưu.
+- Ở nháp: lượt Vinh chọn không được lưu; lượt thầy cô nói thì vẫn lưu.
 
 ## Cài đặt
 

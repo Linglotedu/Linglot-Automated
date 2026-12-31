@@ -55,8 +55,8 @@ async function start(o: { at: Date; mode?: Mode; modes?: Record<string, Mode>; e
   tb = await createTestBot({
     pack: createLinglotPack(),
     start: o.at,
-    // A class's record also reads what marking, hand-ins, the answers to families and the lesson links have on file.
-    enabled: [FEATURE, "control-room", "family-qa", "late-students", "grading", "submissions", ...(o.extra ?? []), ...Object.keys(o.modes ?? {})],
+    // A class's record also reads what hand-ins, the answers to families and the lesson links have on file.
+    enabled: [FEATURE, "control-room", "family-qa", "late-students", "submissions", ...(o.extra ?? []), ...Object.keys(o.modes ?? {})],
     modes: { ...o.modes, [FEATURE]: o.mode ?? "auto" },
     heartbeatMs: 3_600_000,
   });
@@ -161,10 +161,22 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
     expect(await wrote("1")).toBeUndefined();
     const put = (threadId: string, text: string, feature: string, more: object = {}): string =>
       outbox.enqueue({ threadId, threadKind: "group", text, ...more }, { priority: 1, idempotencyKey: `${threadId}:${text}`, feature, correlationId: "t" }).id;
-    const ids = [put(PG, "Thầy chấm xong bài của em rồi nhé: 8 điểm.", "grading", { images: ["a.png", "b.png"] }), put(PG, "Tối nay lớp mình học lúc 20h nhé.", "core-admin"), put(PG, "Em còn thiếu Workbook nhé.", "nudges"), put(CONTROL, "Dạ em gửi rồi ạ.", "core-pipeline")];
+    const ids = [put(PG, "Bài mẫu của tuần này đây em nhé.", "control-room", { images: ["a.png", "b.png"] }), put(PG, "Tối nay lớp mình học lúc 20h nhé.", "core-admin"), put(PG, "Em còn thiếu Workbook nhé.", "nudges"), put(CONTROL, "Dạ em gửi rồi ạ.", "core-pipeline")];
     ids.forEach((id, n) => outbox.update(id, n === 0 ? { state: "failed", reason: "uncertain delivery" } : { state: "sent" }));
     const name = t.bot.services.directory.group(PG)?.name;
-    expect(await wrote("2")).toEqual([`10:00 “${name}”: «Thầy chấm xong bài của em rồi nhé: 8 điểm.» kèm 2 ảnh (không chắc đã tới)`, `10:00 “${name}”: «Tối nay lớp mình học lúc 20h nhé.»`]);
+    expect(await wrote("2")).toEqual([`10:00 “${name}”: «Bài mẫu của tuần này đây em nhé.» kèm 2 ảnh (không chắc đã tới)`, `10:00 “${name}”: «Tối nay lớp mình học lúc 20h nhé.»`]);
+  }, 120_000);
+
+  it("a student's record tells a mark of his own only where a teacher passed the work on; else it is handed in", async () => {
+    const { t, b17 } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    const his = { classId: "B1.7", isoWeek: WEEK, kind: "workbook" as const, value: 6.5, source: "bot" as const };
+    stores(t).scores.record({ ...his, studentId: b17[0] ?? "" });
+    stores(t).scores.record({ ...his, studentId: b17[1] ?? "", returnedAt: vnDate(2026, 12, 22, 21, 0) });
+    const record = async (student: string): Promise<string> =>
+      JSON.stringify((await t.bot.services.commands.run({ action: "student.open", args: { classId: "B1.7", student }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" })).result?.data);
+    expect(await record("Ngô Thảo")).toContain("đã nộp lúc");
+    expect(await record("Ngô Thảo")).not.toContain("6.5");
+    expect(await record("Bùi Khánh")).toContain("6.5");
   }, 120_000);
 
   it("the groups he is in are counted, kind by kind; one of no class stands apart", async () => {

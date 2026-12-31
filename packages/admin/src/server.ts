@@ -16,7 +16,6 @@ import { forgotBody, FORGOT_PATH, LOGIN_PATH, loginBody, LOGOUT_PATH, onlyHereBo
 import { LoginLimit, makeSession, passwordProblem, PasswordStore, SESSION_COOKIE, SESSION_MS, sessionKey, sessionValid } from "./password.js";
 import { featuresRoutes } from "./pages/features.js";
 import { maintenanceRoutes, movedPage, movedRoutes } from "./pages/maintenance.js";
-import { booksRoutes } from "./pages/books.js";
 import { notebookRoutes } from "./pages/notebook.js";
 import { settingsRoutes } from "./pages/settings.js";
 import { needsSetup, SETUP_PATH, setupRoutes } from "./pages/setup.js";
@@ -80,7 +79,7 @@ export type AdminServer = {
   close(): Promise<void>;
 };
 
-const ROUTES: Record<string, Page> = { ...statusRoutes, ...zaloRoutes, ...sendAsVinhRoutes, ...featuresRoutes, ...booksRoutes, ...notebookRoutes, ...settingsRoutes, ...maintenanceRoutes, ...setupRoutes };
+const ROUTES: Record<string, Page> = { ...statusRoutes, ...zaloRoutes, ...sendAsVinhRoutes, ...featuresRoutes, ...notebookRoutes, ...settingsRoutes, ...maintenanceRoutes, ...setupRoutes };
 const MAX_BODY = 64 * 1024;
 /** The machine-move file upload: the raw file as the body, the CSRF value in a header (admin.js sends it). */
 const UPLOAD_PATH = "/bao-tri/tai-len";

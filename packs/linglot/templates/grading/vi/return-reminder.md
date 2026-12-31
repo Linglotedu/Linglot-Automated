@@ -1,1 +1,0 @@
-{{teacher}} ơi, lớp {{classId}} còn bài đã chấm mà {{me}} chưa thấy chuyển cho {{names}}. {{Addr}} xem rồi chuyển vào nhóm riêng giúp {{me}} nhé.

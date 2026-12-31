@@ -19,7 +19,7 @@ const chat = (text: string, usage?: { prompt_tokens: number; completion_tokens: 
   json({ choices: [{ message: { role: "assistant", content: text } }], ...(usage ? { usage } : {}) });
 
 const P = (name: string, extra: Partial<ProviderConfig> = {}): ProviderConfig => ({
-  name, enabled: true, type: "openai", baseUrl: `https://${name}.test/v1`, model: "m", keyName: "K", extra: {}, tiers: ["fast", "vision", "writer"], ...extra,
+  name, enabled: true, type: "openai", baseUrl: `https://${name}.test/v1`, model: "m", keyName: "K", extra: {}, tiers: ["fast", "look", "writer"], ...extra,
 });
 
 const OPTS = { tier: "fast", feature: "test-feature", prompt: "t" } as const;
@@ -128,18 +128,18 @@ describe("fallback and provider selection", () => {
   it("uses only providers that list the requested tier, with an image too", async () => {
     routes.fastonly = () => chat("fast");
     routes.seer = () => chat("saw it");
-    useProviders([P("fastonly", { tiers: ["fast"] }), P("seer", { tiers: ["vision"] })]);
+    useProviders([P("fastonly", { tiers: ["fast"] }), P("seer", { tiers: ["look"] })]);
     const gw = gateway();
     expect(await gw.write({ text: "x" }, OPTS)).toBe("fast");
     const img = join(dir, "ảnh thử.png");
     writeFileSync(img, Buffer.from([1, 2, 3]));
-    expect(await gw.write({ text: "what is this", images: [img] }, { ...OPTS, tier: "vision" })).toBe("saw it");
+    expect(await gw.write({ text: "what is this", images: [img] }, { ...OPTS, tier: "look" })).toBe("saw it");
     const body = callsOf("seer")[0]!.json;
     expect(body.messages[1]!.content).toEqual([
       { type: "text", text: "what is this" },
       { type: "image_url", image_url: { url: `data:image/png;base64,${Buffer.from([1, 2, 3]).toString("base64")}` } },
     ]);
-    expect(rows().at(-1)!.tier).toBe("vision");
+    expect(rows().at(-1)!.tier).toBe("look");
     await expect(gw.write({ text: "x" }, { ...OPTS, tier: "writer" })).rejects.toThrow(AiUnavailableError);
     // The level is the one the caller names: a talk about a picture stays with the model that talks.
     expect(await gw.write({ images: [img] }, OPTS)).toBe("fast");
@@ -198,7 +198,7 @@ describe("fallback and provider selection", () => {
     expect(seen.map((r) => new URL(r.url).hostname)).toEqual(["slow.test", "slow.test"]);
   });
 
-  it("asks a busy model once more after a pause when nobody else does its work, and always with handwriting", async () => {
+  it("asks a busy model once more after a pause when nobody else does its work", async () => {
     let n = 0;
     routes.busy = () => (n++ === 0 ? json({}, 429) : chat("at last"));
     routes.other = () => chat("other");
@@ -208,15 +208,10 @@ describe("fallback and provider selection", () => {
     n = 0;
     useProviders([P("busy"), P("other")]);
     await expect(gateway().write({ text: "x" }, OPTS)).resolves.toBe("other");
-    // A child's handwriting is worth the wait: whoever stands in reads it less well.
-    n = 0;
-    useProviders([P("busy"), P("other")]);
-    await expect(gateway().write({ text: "x" }, { ...OPTS, tier: "vision" })).resolves.toBe("at last");
     routes.busy = () => json({}, 429);
-    await expect(gateway().write({ text: "x" }, { ...OPTS, tier: "vision" })).resolves.toBe("other");
     useProviders([P("busy")]);
     await expect(gateway().write({ text: "x" }, OPTS)).rejects.toThrow(/429[\s\S]*429/);
-    expect(pauses).toEqual([8000, 8000, 8000, 8000]);
+    expect(pauses).toEqual([8000, 8000]);
   });
 
   it("gives a busy model its second try also after two failures, and as the one trial after the breaker's rest", async () => {
@@ -238,7 +233,7 @@ describe("fallback and provider selection", () => {
 
   describe("a free model before the paid one", () => {
     let refusals: number;
-    const free = (perMinute: number, perDay = 1000): void => useProviders([P("free", { model: "f", only: ["t"], free: { perMinute, perDay }, tiers: ["fast", "look", "vision", "writer"] }), P("paid", { tiers: ["fast", "look", "vision", "writer"] })]);
+    const free = (perMinute: number, perDay = 1000): void => useProviders([P("free", { model: "f", only: ["t"], free: { perMinute, perDay } }), P("paid")]);
     const asked = (): string[] => rows().map((r) => `${r.provider}${r.ok ? "" : " refused"}`);
     beforeEach(() => {
       refusals = 0;
@@ -258,21 +253,15 @@ describe("fallback and provider selection", () => {
       expect(asked()).toEqual(["free", ...Array.from({ length: 5 }, () => ["free refused", "paid"]).flat(), "free"]);
     });
 
-    it("is passed over for a question it is worse at", async () => {
-      free(50);
-      expect(await gateway().write({ text: "x" }, { ...OPTS, tier: "vision", exactPlaces: true })).toBe("paid");
-      expect(asked()).toEqual(["paid"]);
-    });
-
-    it("is asked once more where nobody waits: background work, pictures, handwriting", async () => {
+    it("is asked once more where nobody waits: background work, pictures", async () => {
       free(50);
       const gw = gateway();
-      for (const o of [{ background: true }, { tier: "look" }, { tier: "vision" }] as const) {
+      for (const o of [{ background: true }, { tier: "look" }] as const) {
         refusals = 1;
         expect(await gw.write({ text: "x" }, { ...OPTS, ...o })).toBe("for nothing");
         await clock.advance(60_000);
       }
-      expect(pauses).toEqual([1200, 1200, 1200]);
+      expect(pauses).toEqual([1200, 1200]);
       refusals = 2;
       expect(await gw.write({ text: "x" }, { ...OPTS, background: true })).toBe("paid");
       expect(asked().slice(-3)).toEqual(["free refused", "free refused", "paid"]);
@@ -293,27 +282,10 @@ describe("fallback and provider selection", () => {
 
     it("is asked one after another, evenly over the minute, where nobody waits; whoever waits, or would have to for too long, gets the paid one", async () => {
       free(4);
-      const gw = gateway(), together = await Promise.all(Array.from({ length: 12 }, () => gw.write({ text: "x" }, { ...OPTS, tier: "vision" })));
+      const gw = gateway(), together = await Promise.all(Array.from({ length: 12 }, () => gw.write({ text: "x" }, { ...OPTS, tier: "look" })));
       expect(pauses).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => n * 15_000));
       expect(together.filter((x) => x === "for nothing")).toHaveLength(9);
       expect(await gw.write({ text: "x" }, OPTS)).toBe("paid");
-    });
-
-    it("is counted model by model where its account does, in a day that begins in California, and is not asked twice there", async () => {
-      const T = { tiers: ["vision"] as Tier[], only: ["t"], free: { perMinute: 5, perDay: 2, perModel: true } };
-      useProviders([P("free", { model: "f", ...T }), P("other", { model: "o", ...T }), P("paid", { tiers: ["vision"] })]);
-      routes.other = () => chat("for nothing too");
-      const gw = gateway(), ask = (): Promise<string> => gw.write({ text: "x" }, { ...OPTS, tier: "vision" });
-      for (const answer of ["for nothing", "for nothing", "for nothing too"]) expect(await ask()).toBe(answer);
-      // Refused before its number is reached: used up elsewhere, and left alone until its next day.
-      const rest = asked().length;
-      routes.other = () => json({}, 429);
-      for (let i = 0; i < 3; i++) expect(await ask()).toBe("paid");
-      expect(asked().slice(rest)).toEqual(["other refused", "paid", "paid", "paid"]);
-      await clock.set(new Date("2026-12-18T07:59:00Z")); // 23:59 there
-      expect(await ask()).toBe("paid");
-      await clock.set(new Date("2026-12-18T08:01:00Z")); // for UTC the same day
-      expect(await ask()).toBe("for nothing");
     });
 
     it("is asked only what it was tried on", async () => {
@@ -360,10 +332,10 @@ describe("fallback and provider selection", () => {
 
   it("tells of no model as down because another one answers other questions of the same kind", async () => {
     writeFileSync(join(dir, "other.v1.md"), "OTHER");
-    useProviders([P("close", { model: "c", only: ["t"], tiers: ["vision"] }), P("paid", { tiers: ["vision"] })]);
+    useProviders([P("close", { model: "c", only: ["t"] }), P("paid")]);
     routes.close = () => chat("close");
     routes.paid = () => chat("paid");
-    const gw = gateway(), ask = (prompt: string): Promise<string> => gw.write({ text: "x" }, { ...OPTS, tier: "vision", prompt });
+    const gw = gateway(), ask = (prompt: string): Promise<string> => gw.write({ text: "x" }, { ...OPTS, tier: "look", prompt });
     const often = async (prompt: string, answer: string): Promise<void> => { for (let i = 0; i < 10; i++, await clock.advance(11 * 60_000)) expect(await ask(prompt)).toBe(answer); };
     // Two hours of work for one of them, then the other fails at its own.
     await often("t", "close");
@@ -415,26 +387,26 @@ describe("fallback and provider selection", () => {
 
   it("tells once about an account several models share, and by name about each model that is gone", async () => {
     const R = (name: string, tier: Tier) => P(name, { baseUrl: "https://openrouter.ai/api/v1", model: `maker/${name}`, tiers: [tier] });
-    useProviders([R("words", "fast"), R("words-2", "fast"), R("eyes", "vision"), P("good")]);
+    useProviders([R("words", "fast"), R("words-2", "fast"), R("eyes", "look"), P("good")]);
     routes.good = () => chat("ok");
     routes.openrouter = () => json({}, 402);
-    for (const tier of ["fast", "vision"] as const) expect(await gateway().write({ text: "x" }, { ...OPTS, tier })).toBe("ok");
+    for (const tier of ["fast", "look"] as const) expect(await gateway().write({ text: "x" }, { ...OPTS, tier })).toBe("ok");
     expect(alerts).toMatchObject([{ level: "warn", key: "ai-unpaid:OpenRouter", titleVi: "Tài khoản AI “OpenRouter” cần thanh toán" }]);
     alerts.length = 0;
     routes.openrouter = (r) => (r.json.model === "maker/words-2" ? chat("second") : json({}, 404));
-    for (const tier of ["fast", "vision", "fast"] as const) await gateway().write({ text: "x" }, { ...OPTS, tier });
+    for (const tier of ["fast", "look", "fast"] as const) await gateway().write({ text: "x" }, { ...OPTS, tier });
     expect(alerts.map((a) => [a.level, a.key, a.detailVi])).toEqual([
       ["warn", "ai-gone:words", expect.stringMatching(/chạy bằng “words-2”.*thay cho maker\/words\.$/u)],
       ["warn", "ai-gone:eyes", expect.stringMatching(/chạy bằng “good”.*thay cho maker\/eyes\.$/u)],
     ]);
   });
 
-  it("says what waits when only one kind of work has nobody left, and that all of it stands still once nobody is", async () => {
-    useProviders([P("unpaid", { tiers: ["vision"] }), P("good", { tiers: ["writer"] })]);
+  it("warns while others can still be asked, and says that he stands still once nobody can", async () => {
+    useProviders([P("unpaid", { tiers: ["look"] }), P("good", { tiers: ["writer"] })]);
     routes.unpaid = () => json({}, 402);
     const fails = (tier: Tier) => expect(gateway().write({ text: "x" }, { ...OPTS, tier })).rejects.toThrow(/402/);
-    await fails("vision");
-    expect(alerts).toMatchObject([{ level: "warn", key: "ai-unpaid:unpaid", detailVi: expect.stringContaining("nên Vinh chưa chấm bài được") as string }]);
+    await fails("look");
+    expect(alerts).toMatchObject([{ level: "warn", key: "ai-unpaid:unpaid" }]);
     routes.good = () => json({}, 402);
     useProviders([P("unpaid"), P("good")]);
     await fails("fast");
@@ -490,36 +462,15 @@ describe("fallback and provider selection", () => {
     expect(ofAccounts()).toHaveLength(4);
   });
 
-  it("nobody left who marks has its own words, said with the account when that is away; an unpaid account has only its own", async () => {
-    useProviders([P("eyes", { tiers: ["vision"] }), P("words", { tiers: ["writer"] }), P("good", { tiers: ["writer"] })]);
-    const ai = gateway();
-    const ask = (tier: Tier) => ai.write({ text: "x" }, { ...OPTS, tier });
-    const twice = async (tier: Tier) => {
-      for (let n = 0; n < 2; n++) {
-        await ask(tier).catch(() => {});
-        await clock.leap(60_000);
-      }
-    };
-    routes.eyes = () => json({}, 502);
-    routes.words = routes.good = () => chat("ok");
-    await twice("vision");
-    await twice("writer");
-    routes.eyes = () => chat("ok");
-    await twice("vision");
-    expect(alerts.map((a) => [a.level, a.key, a.titleVi])).toEqual([["warn", "ai-away:marking", "AI chấm bài “eyes” không trả lời (HTTP 502)"], ["info", "ai-back:marking", "AI chấm bài “eyes” chạy lại rồi"]]);
-    // The next day the whole account is away: that marking waits stands in its message.
-    alerts.length = 0;
-    await clock.leap(24 * 3_600_000);
-    const R = (name: string, tier: Tier) => P(name, { baseUrl: "https://openrouter.ai/api/v1", tiers: [tier] });
-    useProviders([R("eyes", "vision"), R("words", "writer"), P("good", { tiers: ["writer"] })]);
-    routes.openrouter = () => json({}, 503);
-    await twice("writer");
-    await twice("vision");
-    expect(alerts.map((a) => a.key)).toEqual(["ai-away:OpenRouter"]);
-    alerts.length = 0;
-    useProviders([P("unpaid", { tiers: ["writer"] }), P("good", { tiers: ["writer"] })]);
+  it("an account that must be paid has only its own message, not that it does not answer as well", async () => {
+    useProviders([P("unpaid"), P("good")]);
     routes.unpaid = () => json({}, 402);
-    for (let n = 0; n < 3; n++) await twice("writer");
+    routes.good = () => chat("ok");
+    const ai = gateway();
+    for (let n = 0; n < 6; n++) {
+      await ai.write({ text: "x" }, OPTS);
+      await clock.leap(60_000);
+    }
     expect(alerts.map((a) => a.key)).toEqual(["ai-unpaid:unpaid"]);
   });
 
@@ -875,18 +826,19 @@ describe("ledger and budget", () => {
     expect(callsOf("good")).toHaveLength(2);
   });
 
-  it("refuses grading at its share while another feature still runs, even an essential grading call", async () => {
+  it("refuses a feature at its share while another one still runs, even an essential call of it", async () => {
     settings.setOverride("ai", "dailyUsd", 100, "test", "test");
-    // Grading has US$20 of the US$30 month by default; each call costs 10.
+    // US$20 of the US$30 month; each call costs 10.
+    settings.setOverride("ai", "featureMonthlyUsd", { submissions: 20 }, "test", "test");
     routes.good = () => chat("ok", { prompt_tokens: 10_000_000, completion_tokens: 0 });
     useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
     const gw = gateway();
-    const GRADING = { tier: "vision", feature: "grading", prompt: "t" } as const;
-    await gw.write({ text: "x" }, GRADING);
-    await gw.write({ text: "x" }, GRADING);
-    const refused = gw.write({ text: "x" }, GRADING);
+    const SHARED = { tier: "look", feature: "submissions", prompt: "t" } as const;
+    await gw.write({ text: "x" }, SHARED);
+    await gw.write({ text: "x" }, SHARED);
+    const refused = gw.write({ text: "x" }, SHARED);
     await expect(refused).rejects.toBeInstanceOf(AiBudgetError);
-    await expect(gw.write({ text: "x" }, { ...GRADING, essential: true })).rejects.toMatchObject({ period: "feature", feature: "grading", spentUsd: 20, capUsd: 20 });
+    await expect(gw.write({ text: "x" }, { ...SHARED, essential: true })).rejects.toMatchObject({ period: "feature", feature: "submissions", spentUsd: 20, capUsd: 20 });
     expect(await gw.write({ text: "x" }, OPTS)).toBe("ok"); // another feature: 30 of 30
     expect(callsOf("good")).toHaveLength(3);
   });
@@ -894,26 +846,26 @@ describe("ledger and budget", () => {
   it("raises the 80 % alert of a feature's share once per feature and month", async () => {
     settings.setOverride("ai", "dailyUsd", 100, "test", "test");
     settings.setOverride("ai", "monthlyUsd", 100, "test", "test");
-    settings.setOverride("ai", "featureMonthlyUsd", { grading: 10, "answer-keys": 10 }, "test", "test");
+    settings.setOverride("ai", "featureMonthlyUsd", { submissions: 10, "results-import": 10 }, "test", "test");
     routes.good = () => chat("ok", { prompt_tokens: 4_000_000, completion_tokens: 0 });
     useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
     const gw = gateway();
     const as = (feature: string) => ({ tier: "fast", feature, prompt: "t" }) as const;
-    await gw.write({ text: "x" }, as("grading")); // 4 of 10
+    await gw.write({ text: "x" }, as("submissions")); // 4 of 10
     await gw.write({ text: "x" }, OPTS); // no share: never a feature alert
     await gw.write({ text: "x" }, OPTS);
     expect(alerts).toHaveLength(0);
-    await gw.write({ text: "x" }, as("grading")); // 8 of 10
-    await gw.write({ text: "x" }, as("grading")); // 12: over, still one alert
-    await gw.write({ text: "x" }, as("answer-keys")); // 4 of 10
-    await gw.write({ text: "x" }, as("answer-keys")); // 8 of 10
-    expect(alerts.map((a) => a.key)).toEqual(["ai-budget-80:grading", "ai-budget-80:answer-keys"]);
-    expect(alerts[0]!.detailVi).toContain("“grading”");
+    await gw.write({ text: "x" }, as("submissions")); // 8 of 10
+    await gw.write({ text: "x" }, as("submissions")); // 12: over, still one alert
+    await gw.write({ text: "x" }, as("results-import")); // 4 of 10
+    await gw.write({ text: "x" }, as("results-import")); // 8 of 10
+    expect(alerts.map((a) => a.key)).toEqual(["ai-budget-80:submissions", "ai-budget-80:results-import"]);
+    expect(alerts[0]!.detailVi).toContain("“submissions”");
     expect(alerts[0]!.detailEn).toContain("8.00 of 10.00 USD");
     await clock.set(new Date("2027-01-01T03:00:00Z")); // a new Vietnam month
-    await gw.write({ text: "x" }, as("grading"));
-    await gw.write({ text: "x" }, as("grading"));
-    expect(alerts.map((a) => a.key)).toEqual(["ai-budget-80:grading", "ai-budget-80:answer-keys", "ai-budget-80:grading"]);
+    await gw.write({ text: "x" }, as("submissions"));
+    await gw.write({ text: "x" }, as("submissions"));
+    expect(alerts.map((a) => a.key)).toEqual(["ai-budget-80:submissions", "ai-budget-80:results-import", "ai-budget-80:submissions"]);
   });
 
   it("reads the spending from the ledger: the month, today and each feature", async () => {
@@ -922,11 +874,11 @@ describe("ledger and budget", () => {
     useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
     const gw = gateway();
     expect(gw.spend()).toEqual({ monthUsd: 0, capUsd: 30, byFeature: {}, dayUsd: 0 });
-    await gw.write({ text: "x" }, { ...OPTS, feature: "grading" });
+    await gw.write({ text: "x" }, { ...OPTS, feature: "submissions" });
     await clock.set(new Date("2026-12-19T03:00:00Z")); // the next Vietnam day
-    await gw.write({ text: "x" }, { ...OPTS, feature: "grading" });
+    await gw.write({ text: "x" }, { ...OPTS, feature: "submissions" });
     await gw.write({ text: "x" }, OPTS);
-    expect(gw.spend()).toEqual({ monthUsd: 3, capUsd: 30, byFeature: { grading: 2, "test-feature": 1 }, dayUsd: 2 });
+    expect(gw.spend()).toEqual({ monthUsd: 3, capUsd: 30, byFeature: { submissions: 2, "test-feature": 1 }, dayUsd: 2 });
     expect(alerts).toHaveLength(0);
   });
 
@@ -964,19 +916,18 @@ describe("images", () => {
     expect(seen).toHaveLength(0);
   });
 
-  it("keeps the newest questions as they were asked, with picture and answer, but no handwriting; one it cannot keep costs no answer", async () => {
+  it("keeps the newest questions as they were asked, with picture and answer; one it cannot keep costs no answer", async () => {
     routes.good = (r) => chat(JSON.stringify({ kind: `k${seen.length}`, model: r.json.model }));
-    useProviders([P("good", { tiers: ["look", "vision"] })]);
+    useProviders([P("good")]);
     settings.setOverride("ai", "samples", 2, "test", "test");
     writeFileSync(join(dir, "a.png"), png);
     const kept = join(dir, "ai-samples", "t");
     const gw = gateway();
-    const ask = async (text: string, tier: "look" | "vision" = "look"): Promise<unknown> => {
+    const ask = async (text: string): Promise<unknown> => {
       await clock.advance(1000);
-      return gw.extract(z.object({ kind: z.string() }), { text, system: "s", images: [join(dir, "a.png")] }, { ...OPTS, tier });
+      return gw.extract(z.object({ kind: z.string() }), { text, system: "s", images: [join(dir, "a.png")] }, { ...OPTS, tier: "look" });
     };
     for (const text of ["one", "two", "three"]) await ask(text);
-    await ask("a child's page", "vision");
     const files = readdirSync(kept).sort();
     const notes = files.filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(kept, f), "utf8")) as { text: string; images: string[]; answer: unknown });
     expect(notes).toMatchObject([{ tier: "look", prompt: "t", system: "s", text: "two", answer: { kind: "k2" } }, { text: "three", answer: { kind: "k3" } }]);
@@ -988,7 +939,7 @@ describe("images", () => {
     settings.setOverride("ai", "samples", 2, "test", "test");
     rmSync(join(dir, "ai-samples"), { recursive: true });
     writeFileSync(join(dir, "ai-samples"), "in the way");
-    await expect(ask("five")).resolves.toEqual({ kind: "k6" });
+    await expect(ask("five")).resolves.toEqual({ kind: "k5" });
     expect(warnings).toHaveLength(1);
   });
 
@@ -1109,11 +1060,11 @@ describe("converse: the model calls tools by itself", () => {
   });
 
   it("gives another model at the same address the first one's message unchanged, signature and all", async () => {
-    useProviders([P("seer", { baseUrl: "https://one.test/v1/", model: "big", tiers: ["vision"] }), P("quick", { baseUrl: "https://one.test/v1", model: "small", tiers: ["writer"] })]);
+    useProviders([P("seer", { baseUrl: "https://one.test/v1/", model: "big", tiers: ["look"] }), P("quick", { baseUrl: "https://one.test/v1", model: "small", tiers: ["writer"] })]);
     routes.one = (r) => (r.json.model === "big" ? json({ choices: [{ message: asked }] }) : chat("xong"));
     writeFileSync(join(dir, "a.png"), "PNG");
     const ai = gateway();
-    const first = await ai.converse({ text: "trong ảnh có gì", images: [join(dir, "a.png")], tools, steps: [] }, { ...OPTS, tier: "vision" });
+    const first = await ai.converse({ text: "trong ảnh có gì", images: [join(dir, "a.png")], tools, steps: [] }, { ...OPTS, tier: "look" });
     const steps = [{ kind: "asked" as const, ...first }, { kind: "results" as const, results: [{ id: "a1", name: "class.open", text: "20h" }] }];
     expect((await ai.converse({ text: "trong ảnh có gì", tools, steps }, { ...OPTS, tier: "writer" })).text).toBe("xong");
     expect(callsOf("one").map((c) => c.json.model)).toEqual(["big", "small"]);

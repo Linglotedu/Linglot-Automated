@@ -269,7 +269,7 @@ export class WeekStore {
 
   /**
    * Makes what was given on the homework site the week's Workbook. A piece keeps its id as long as it is given there; a new one takes the place of
-   * a Workbook of the plan, with what was handed in for that. The site marks it: nobody is asked for a key, so `assignment.created` is not emitted.
+   * a Workbook of the plan, with what was handed in for that. No `assignment.created` comes with it.
    */
   replaceSite(classId: string, isoWeek: string, list: { site: string; title: string; dueAt: Date }[]): void {
     const said = new Set((this.db.prepare("SELECT id FROM p_linglot_assignments WHERE class_id = ? AND iso_week = ? AND subject_key = ?").all(classId, isoWeek, SAID) as { id: string }[]).map((r) => r.id));

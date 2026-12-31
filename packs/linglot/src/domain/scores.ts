@@ -1,4 +1,4 @@
-import type { Clock, Db } from "@linglot/core";
+import type { Clock, Db, Lang } from "@linglot/core";
 import type { AssignmentKind, LinglotEmit } from "./events.js";
 
 /** The TAK12 levels, best first (BS-1 §10). "Chưa làm" is no level: it says that nothing was done. */
@@ -25,7 +25,17 @@ export function k12Level(correct: number, assigned: number): K12Level {
 /** What a TAK12 result is called when the site says that every exercise was done and not how well. */
 export const K12_DONE = "Hoàn thành";
 
-/** Where a score came from. A person's (gv, ta, import) is never replaced by the bot's (bot, screenshot), except a count of K12 (`COUNT`). */
+/** A mark as people write it: "8,5" in Vietnamese, "8.5" in English; one decimal at most, halves up (8.25 is "8,3"). */
+export function formatScore(x: number, lang: Lang): string {
+  // toFixed removes binary noise first, so a value meant to be exactly half a tenth rounds up.
+  const s = String(Math.round(Number((x * 10).toFixed(9))) / 10);
+  return lang === "vi" ? s.replace(".", ",") : s;
+}
+
+/**
+ * Where a score came from. A person's (gv, ta, import) is never replaced by the bot's (bot, screenshot), except a count of K12 (`COUNT`).
+ * `bot`: a mark he gave a Workbook page himself; the table holds some, and none is added.
+ */
 export type ScoreSource = "bot" | "screenshot" | "gv" | "ta" | "import";
 const BY_BOT: ReadonlySet<ScoreSource> = new Set(["bot", "screenshot"]);
 /** The rows that K12's list of exercises left ("Hoàn thành", "thiếu 1 bài"): they say nothing of how well, so any result takes their place. */
@@ -49,6 +59,9 @@ export type Score = {
   reviewedBy?: string;
   returnedAt?: Date;
 };
+
+/** A mark people are told: any but one of his own that no teacher passed on to the child. */
+export const isTold = (s: Pick<Score, "source" | "returnedAt">): boolean => s.source !== "bot" || s.returnedAt !== undefined;
 
 /** A TAK12 line that only says what is missing ("thiếu 1 bài"), with no result: the work is not done yet. */
 export const onlyLacks = (s: Score): boolean => s.kind === "k12" && s.level === undefined && s.correct === undefined;
@@ -148,14 +161,6 @@ export class ScoreStore {
       .all(classId, isoWeek, ...kinds, ...(of === undefined ? [] : [of.studentId, of.assignmentId])) as { student_id: string; kind: AssignmentKind }[];
     for (const g of gone) this.emit("score.recorded", { classId, isoWeek, studentId: g.student_id, kind: g.kind, source: "import" });
     return [...new Set(gone.map((g) => g.student_id))];
-  }
-
-  /** Takes back the mark he gave a piece of work that was not this homework. A person's mark stays. */
-  dropOwn(w: Pick<Score, "classId" | "isoWeek" | "studentId" | "kind" | "assignmentId">): void {
-    const gone = this.db
-      .prepare("DELETE FROM p_linglot_scores WHERE class_id = ? AND iso_week = ? AND student_id = ? AND kind = ? AND assignment_id = ? AND source = 'bot'")
-      .run(w.classId, w.isoWeek, w.studentId, w.kind, w.assignmentId ?? "");
-    if (gone.changes > 0) this.emit("score.recorded", { classId: w.classId, isoWeek: w.isoWeek, studentId: w.studentId, kind: w.kind, source: "bot" });
   }
 
   /** The scores of a class's week, by student then kind. One of homework that is no longer on the plan counts only while there is none of homework of that kind that is. */

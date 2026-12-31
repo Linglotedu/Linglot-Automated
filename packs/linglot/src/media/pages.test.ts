@@ -1,9 +1,9 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { asSquare, imageSize, isPage, offSquare, pagesOf, pdfOpenOptions, photoFormat, pagesSelfTest, samePage, samplePdf, skewAngle, lieOf, turnPage, type Page, type PageError } from "./pages.js";
+import { imageSize, isPage, pagesOf, pdfOpenOptions, photoFormat, pagesSelfTest, samplePdf, skewAngle, type Page, type PageError } from "./pages.js";
 import * as canvasLib from "@napi-rs/canvas";
 
 let dir: string;
@@ -109,18 +109,12 @@ describe("pagesOf: photos", () => {
     expect(await sizeOf("phone", 1080, 1440)).toEqual([1080, 1440]);
   });
 
-  it("recognises the same photo sent twice, even re-encoded smaller, and tells two pages apart", async () => {
-    const a = await save("a.jpg", await workbookPage(3).encode("jpeg", 92));
-    const smaller = createCanvas(900, 1200);
-    smaller.getContext("2d").drawImage(workbookPage(3), 0, 0, 900, 1200);
-    const again = await save("a-again.jpg", await smaller.encode("jpeg", 60));
-    const b = await save("b.jpg", await workbookPage(4).encode("jpeg", 92));
-    const pages = (await pagesOf([a, again, b].map((path) => ({ path, mime: "image/jpeg" })), { outDir: join(dir, "out") })).filter(isPage);
-    expect(pages).toHaveLength(3);
-    const [pa, pa2, pb] = pages as [Page, Page, Page];
-    expect(samePage(pa, pa2)).toBe(true);
-    expect(samePage(pa, pb)).toBe(false);
-    expect(samePage(pa2, pb)).toBe(false);
+  it("opens what one asks for after what another asked for before, for the server has little memory", async () => {
+    const pdf = await save("first.pdf", samplePdf(2));
+    const photo = await save("second.jpg", await workbookPage(8, 300, 400).encode("jpeg", 80));
+    const done: string[] = [];
+    await Promise.all([pagesOf([{ path: pdf, mime: "application/pdf" }]).then(() => done.push("pdf")), pagesOf([{ path: photo, mime: "image/jpeg" }]).then(() => done.push("photo"))]);
+    expect(done).toEqual(["pdf", "photo"]);
   });
 
   it("straightens a page photographed at a slant", () => {
@@ -234,7 +228,7 @@ describe("pagesOf: PDFs", () => {
       expect(p.path.endsWith(".png")).toBe(true);
       expect(Math.max(p.width, p.height)).toBe(2000);
     }
-    expect(samePage(pages[0]!, pages[1]!)).toBe(false);
+    expect((await readFile(pages[0]!.path)).equals(await readFile(pages[1]!.path))).toBe(false);
   });
 
   it("stops an 11-page PDF at 10 pages and says so", async () => {
@@ -264,70 +258,9 @@ it("self-test draws a sample photo and PDF and reads them", async () => {
   await expect(pagesSelfTest()).resolves.toBeUndefined();
 });
 
-it("the Linglot pack's self-test covers the pages and the JPEG XL decoder, so `self-test` (release and Docker) loads every library", async () => {
+it("the Linglot pack's self-test covers the pages, the fonts and the JPEG XL decoder, so `self-test` (release and Docker) loads every library", async () => {
   const { createLinglotPack } = await import("../index.js");
   const pack = createLinglotPack();
   await expect(pack.selfTest?.()).resolves.toBeUndefined();
   expect(pack.convertMedia).toBeDefined();
 }, 90_000);
-
-describe("asSquare", () => {
-  it("puts white paper below a picture that is wider than high, and says what a place there is on the picture; any other stays as it is", async () => {
-    const save = async (name: string, w: number, h: number): Promise<string> => {
-      const c = createCanvas(w, h);
-      const g = c.getContext("2d");
-      g.fillStyle = "#3060a0";
-      g.fillRect(0, 0, w, h);
-      await writeFile(join(dir, name), await c.encode("jpeg", 90));
-      return join(dir, name);
-    };
-    const { path, high } = await asSquare(await save("wide.jpg", 400, 100));
-    const img = await loadImage(path);
-    expect([img.width, img.height, high]).toEqual([400, 400, 0.25]);
-    const c = createCanvas(400, 400);
-    c.getContext("2d").drawImage(img, 0, 0);
-    const red = (y: number): number => c.getContext("2d").getImageData(200, y, 1, 1).data[0] ?? 0;
-    expect([red(90) < 80, red(110) > 240, red(390) > 240]).toEqual([true, true, true]);
-    // Half way down the picture; a corner; a place that reaches into the white.
-    expect(offSquare([100, 300, 125, 600], high)).toEqual([400, 300, 500, 600]);
-    expect(offSquare([250, 1000], high)).toEqual([1000, 1000]);
-    expect(offSquare([200, 0, 300, 500], high)).toEqual([800, 0, 1000, 500]);
-    const tall = await save("tall.jpg", 300, 400);
-    expect(await asSquare(tall)).toEqual({ path: tall, high: 1 });
-  });
-});
-
-describe("turnPage", () => {
-  /** The corner a page's black square sits in. */
-  const corner = async (path: string): Promise<string> => {
-    const img = await loadImage(path);
-    const g = createCanvas(img.width, img.height).getContext("2d");
-    g.drawImage(img, 0, 0);
-    const dark = (x: number, y: number): boolean => (g.getImageData(x, y, 1, 1).data[0] ?? 255) < 100;
-    return `${dark(100, 100) ? "top-left" : ""}${dark(img.width - 100, 100) ? "top-right" : ""}${dark(100, img.height - 100) ? "bottom-left" : ""}${dark(img.width - 100, img.height - 100) ? "bottom-right" : ""}`;
-  };
-
-  it("puts a page lying on its side, or upside down, the right way up", async () => {
-    const up = workbookPage(5);
-    const path = join(dir, "lying.png");
-    // Turned clockwise, the text's top is on the right; three times, on the left.
-    let c = up;
-    for (const [top, size] of [["right", [1200, 1600]], ["bottom", [1200, 1600]], ["left", [1200, 1600]]] as const) {
-      c = turnedClockwise(c);
-      await writeFile(path, await c.encode("png"));
-      const [page] = await pagesOf([{ path, mime: "image/png" }], { outDir: join(dir, `lying-${top}`) });
-      const turned = await turnPage(page as Page, top);
-      expect([turned.width, turned.height], top).toEqual(size);
-      expect(await corner(turned.path), top).toBe("top-left");
-    }
-    // Told from the picture: only the two quarter turns lie on their side.
-    c = up;
-    for (const side of [false, true, false, true]) {
-      await writeFile(path, await c.encode("png"));
-      expect(await lieOf({ path })).toBe(side ? "side" : "upright");
-      c = turnedClockwise(c);
-    }
-    const same: Page = { path, width: 1, height: 1, hash: "", from: { mediaPath: path } };
-    expect(await turnPage(same, "top")).toBe(same);
-  });
-});

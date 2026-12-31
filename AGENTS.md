@@ -25,8 +25,8 @@ Read this before you change anything. All documents: [docs/README.md](docs/READM
 This is one English centre's Zalo assistant, not a platform for many. In code, prompts, tools, memory and messages the
 shorter version that does the job wins, and what nobody uses goes.
 
-- **The AI bill.** `effort: "none"` in the background, `"low"` for chat and reading, `"medium"` only to solve an exercise without a
-  key. A tight `maxTokens` (`128` to `2048`). No parallel reading of one exercise, no second try after a 60 s timeout.
+- **The AI bill.** `effort: "none"` in the background, `"low"` for chat. A tight `maxTokens` (`128` to `2048`). No second try after a
+  60 s timeout.
 - **Prompts.** The start of a prompt stays the same from message to message (it is cached): no shuffled tools, no time of day in
   front. A new fact goes into an existing record (`records.ts`) or tool before a new tool is made.
 - **Messages.** He writes only what somebody needs to read ([conduct](docs/conduct.md#in-short)); what belongs together is one message.
@@ -63,10 +63,10 @@ In that one talk, say those of these that the change touches, and look at the to
 | "bạn … lớp B1.7 xin nghỉ tối thứ 3" | `student.absent`, never `class.request` |
 | "lớp B1.7 thứ 3 tuần sau nghỉ nhé" | `class.request`, `cancel`, that day only |
 | "trung tâm nghỉ Tết từ 31/12 đến hết 3/1 nhé" | `class.request`, `break`, class "tất cả", both dates |
-| "bài … trang 58 bài 4 câu 1 đúng, câu 2 sai; cho 9,4" | `grading.correct`, never `grading.regrade` |
+| "chấm giúp chị bài này với", with a photo | no tool: he marks no work, and says where the classes do it |
+| "Workbook tuần này chị cho bạn … 8,5" | `scores.enter` |
 | "B1.7 đã thu học phí xong rồi nhé" | `fees.collected` |
 | "cô chấm xong vở ghi của bạn … rồi" | `handmarked.done` |
-| "chị chuyển bài cho bạn … rồi nhé" | `grading.hold`, and only a 👍 |
 | "nhắn nhóm chính B1.7 là …", then "ừ gửi đi" | `control.broadcast` with his question first, then done |
 
 ## Process for a request
@@ -110,7 +110,6 @@ Node 24.24.0 (`.nvmrc`); install with `npm ci`.
 | `node apps/bot/dist/main.js self-test --data <folder>` | Loads every feature, renders every template sample, validates `machine.yaml`, tries the migrations on a copy. |
 | `node apps/bot/dist/main.js features` | Every feature with its version and mode. Read-only. |
 | `node apps/bot/dist/main.js start --fake-channel` | The bot and its admin page without Zalo, for development. |
-| `node apps/bot/dist/main.js load-book <folder>` | Loads a prepared book with its answers into the data of the machine it runs on ([how](docs/server.md#adding-a-book)). |
 
 Agents do not run the commands that work on a real machine's data and Zalo (`start` without `--fake-channel`,
 `check`, `doctor`, `backup`, `restore`, `settings reset`).

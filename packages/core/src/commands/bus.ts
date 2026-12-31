@@ -63,8 +63,6 @@ export type CommandInput = {
   ownQuestion?: boolean;
   /** The photos and files the person's message is about (`ActionCtx.attachments`). */
   attachments?: AttachmentRef[];
-  /** What of his it replies to (`ActionCtx.repliesTo`). */
-  repliesTo?: string;
   /** What they wrote (`ActionCtx.words`). */
   words?: string;
 };
@@ -166,7 +164,7 @@ export class CommandBus {
     if (!a || a.internal === true) return undefined;
     return {
       id: a.id, args: a.args, ...(a.description ? { description: a.description } : {}), ...(a.readOnly ? { readOnly: true } : {}),
-      ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.takesLong ? { takesLong: true } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
+      ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
       ...(a.opens ? { opens: a.opens } : {}), ...(a.onlyWhenTold ? { onlyWhenTold: true } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
       ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}), ...(a.asksFirst ? { asksFirst: true } : {}), ...(a.answersUs ? { answersUs: true } : {}), ...(a.bookkeeping ? { bookkeeping: true } : {}),
       ...(a.prepare ? { prepare: (args: unknown): Promise<void> => (a.prepare as (x: unknown) => Promise<void>)(args) } : {}),
@@ -451,7 +449,6 @@ export class CommandBus {
     const ctx: ActionCtx = {
       mode, requester: cmd.requester, correlationId, reason: cmd.reason, log: this.deps.log,
       ...(cmd.attachments ? { attachments: cmd.attachments } : {}),
-      ...(cmd.repliesTo !== undefined ? { repliesTo: cmd.repliesTo } : {}),
       ...(cmd.words !== undefined ? { words: cmd.words } : {}),
       ...(approvedBy !== undefined ? { approvedBy } : {}),
       send: (m, o) => {

@@ -16,16 +16,10 @@ const atVn = (day: string, hm: string): Date => {
   return new Date(Date.parse(`${day}T00:00:00+07:00`) + (h * 60 + m) * MIN);
 };
 
-/** Vinh marks this class's Workbooks: the marking runs for real. */
-function vinhMarks(ctx: Ctx, classId: string): boolean {
-  const mode = ctx.pack.modeOf("grading", classId);
-  return mode === "auto" || mode === "confirm";
-}
-
 /**
  * What of this week still waits for a mark, as far as Vinh can tell. `some`: the written summary is marked on the web page, so a child
- * without a mark for it counts, except in the week he took the class on; a Workbook counts once it was handed in and has no mark, unless
- * Vinh marks them himself. `byHand`: then the students whose Workbook is left to the main teacher's own hand (Điều 7.4).
+ * without a mark for it counts, except in the week he took the class on. `byHand`: the students whose Workbook the main teacher marks by
+ * hand this week (Điều 7.4), once it was handed in and has no mark; nobody marks the others'.
  */
 function unmarkedWork(ctx: Ctx, classId: string, isoWeek: string): { some: boolean; byHand: string[] } {
   const scores = ctx.pack.scores.forWeek(classId, isoWeek);
@@ -38,7 +32,6 @@ function unmarkedWork(ctx: Ctx, classId: string, isoWeek: string): { some: boole
   }
   const workbooks = new Set(set.filter((a) => a.kind === "workbook").map((a) => a.id));
   const left = ctx.pack.submissions.forWeek(classId, isoWeek).filter((s) => s.assignmentId !== undefined && workbooks.has(s.assignmentId) && !marked(s.studentId, "workbook")).map((s) => s.studentId);
-  if (!vinhMarks(ctx, classId)) return { some: some || left.length > 0, byHand: [] };
   return { some, byHand: [...new Set(left)].filter((id) => ctx.pack.handMarked.holds(classId, isoWeek, id)).map((id) => ctx.pack.students.get(id)?.name ?? id) };
 }
 

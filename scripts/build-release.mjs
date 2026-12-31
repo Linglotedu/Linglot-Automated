@@ -19,7 +19,7 @@ export const NODE_VERSION = "24.24.0";
  * - zca-js: the Zalo client; kept separate so the Zalo library can be patched or inspected without touching our code
  *   and so a Zalo-only break is visible in `npm ls`.
  * - nodemailer: loads its own optional modules by path at run time.
- * - @napi-rs/canvas: the image library for grading pages (Skia, a native addon; npm picks the prebuilt package for the
+ * - @napi-rs/canvas: the image library for photos, pages and tables (Skia, a native addon; npm picks the prebuilt package for the
  *   platform, win32-x64-msvc or linux-x64-gnu, from the lock's optional dependencies).
  * - pdfjs-dist: renders PDF pages onto that canvas; it loads its worker, fonts and decoders by path at run time.
  * - @jsquash/jxl: opens the JPEG XL photos Zalo gives for a quoted message; it loads its WebAssembly file by path.
@@ -170,7 +170,7 @@ function copyAssets(stage) {
   for (const p of existsSync(join(repo, "packs")) ? readdirSync(join(repo, "packs")) : []) {
     copyNoOverwrite(join(repo, "packs", p, "templates"), join(assets, "templates"));
     copyIf(join(repo, "packs", p, "prompts"), join(assets, "prompts"));
-    // Fonts a pack draws with (the grading marks): `assets/fonts`, where the pack looks for them in a bundle.
+    // Fonts a pack draws with (tables and documents): `assets/fonts`, where the pack looks for them in a bundle.
     copyIf(join(repo, "packs", p, "assets", "fonts"), join(assets, "fonts"));
     // The pack's defaults file: the host reads `assets/config/<pack id>.yaml` when the pack names no path.
     copyIf(join(repo, "packs", p, "config", "defaults.yaml"), join(assets, "config", `${p}.yaml`));

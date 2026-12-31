@@ -33,7 +33,7 @@ async function start(o: { key?: boolean; nameSite?: boolean; /** What families w
     return Promise.resolve(site.down ? new Response("no", { status: 503 }) : Response.json(site.given));
   }) as unknown as typeof fetch;
   tb = await createTestBot({
-    pack: createLinglotPack(), start: vnDate(2026, 12, 24, 9, 0), enabled: ["homework-site", "nudges", "control-room", "submissions", ...(o.records === true ? ["late-students", "family-qa", "weekly-stats", "grading"] : [])], modes: { nudges: "auto", submissions: "auto" },
+    pack: createLinglotPack(), start: vnDate(2026, 12, 24, 9, 0), enabled: ["homework-site", "nudges", "control-room", "submissions", ...(o.records === true ? ["late-students", "family-qa", "weekly-stats"] : [])], modes: { nudges: "auto", submissions: "auto" },
     heartbeatMs: 3_600_000, fetchImpl, /* not from the disk: the test's clock does not wait for one */ ...(o.key === false ? {} : { readSecret: (name: string) => Promise.resolve(name === "HOMEWORK_SITE_KEY" ? "a-key-made-for-this-test" : undefined) }), settings: { ...(o.nameSite === true ? { "nudges.nameSite": true } : {}), ...(o.familyText === true ? { "archive.familyText": true } : {}) },
   });
   const t = tb;
@@ -223,7 +223,8 @@ describe("homework-site", () => {
     w.site.down = true;
     expect(await run()).toContain("Trang bài tập chưa trả lời");
     w.site.down = false;
-    w.site.links = { shared: true, students: [{ outside: w.an, name: "Lê An", link: own(w.an) }, { outside: null, name: "Trần Bình", link: own("x7") }] };
+    // A link opens a child's own work: somebody whose name only resembles, or whose number is another's, is nobody of this class.
+    w.site.links = { shared: true, students: [{ outside: w.an, name: "Lê An", link: own(w.an) }, { outside: null, name: "Trần Bình", link: own("x7") }, { outside: null, name: "Đức Minh", link: own("x8") }, { outside: "of-another-class", name: "Đỗ Đức Minh", link: own("x9") }] };
     const asked = await question();
     expect(asked).toContain("2 bạn: Lê An, Trần Bình");
     expect(asked).toContain("chung một PIN");

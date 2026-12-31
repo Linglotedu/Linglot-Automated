@@ -29,8 +29,7 @@ tests, so it waits until Tri agrees to the price.
 ## Fewer features
 
 No new feature before the real conversations work. The log so far shows 56 of his 143 actions in use. After a month of
-[turns on record](server.md#why-an-answer-was-wrong-or-slow) (from the end of January 2027), what nobody used is removed. What is switched off on purpose stays: answering families, and his own
-comments under marked work.
+[turns on record](server.md#why-an-answer-was-wrong-or-slow) (from the end of January 2027), what nobody used is removed. What is switched off on purpose stays: answering families.
 
 ## Looked at and dropped
 

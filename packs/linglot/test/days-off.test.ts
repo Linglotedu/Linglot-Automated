@@ -13,7 +13,7 @@ import { FakeSheets } from "./fixtures/fake-sheets.js";
 const [ON, OFF] = ["B1.8", "B1.9"];
 const BOSS = "bql-ha";
 const MODES: Record<string, Mode> = Object.fromEntries(
-  ["nudges", "weekly-plan", "classes-timetable", "teacher-watch", "hand-marked", "test-cycles", "make-up", "answer-keys", "friday-progress", "weekly-stats", "reminders", "submissions", "grading", "handoff"].map((f) => [f, "auto"]),
+  ["nudges", "weekly-plan", "classes-timetable", "teacher-watch", "hand-marked", "test-cycles", "make-up", "friday-progress", "weekly-stats", "reminders", "submissions", "handoff"].map((f) => [f, "auto"]),
 );
 
 const week = (header: string, first: number): string[][] => [

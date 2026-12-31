@@ -13,7 +13,7 @@ export const EXTRACT_PROMPT = "score-extract";
 
 export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 /**
- * What the vision tier reads from a result screenshot: a TAK12 result as `{correct, assigned}` ("18/20"), a shadowing
+ * What the look tier reads from a result screenshot: a TAK12 result as `{correct, assigned}` ("18/20"), a shadowing
  * app's score as `{score}`, or `unreadable`. A field the screen does not show is left out, never guessed.
  */
 const screenScoreSchema = z.object({
@@ -72,7 +72,7 @@ export function scoreOf(kind: "k12" | "shadowing", r: ScreenScore): Pick<Score, 
 }
 
 /**
- * Reads one screenshot with the vision tier and records the score (`source: "screenshot"`; a person's score is never
+ * Reads one screenshot with the look tier and records the score (`source: "screenshot"`; a person's score is never
  * replaced). Anything short of a clear reading (the photos cannot be downloaded, the AI fails or is unsure, the numbers
  * are missing) records nothing: the outcome makes a line for the GV in the Monday draft. Never throws for those.
  */
@@ -101,7 +101,7 @@ async function read(ctx: Ctx, row: ReadRow): Promise<Outcome> {
     reply = await ctx.ai.extract(screenScoreSchema, { images, system }, { tier: "look", feature: FEATURE_ID, prompt: EXTRACT_PROMPT, effort: "none", maxTokens: 512 });
   } catch (err) {
     if (aiIsAway(err)) return { outcome: AWAY };
-    ctx.log.warn({ err: msgOf(err), submission: row.submission_id }, "score screenshot not read by the vision tier; left for the GV");
+    ctx.log.warn({ err: msgOf(err), submission: row.submission_id }, "score screenshot not read by the look tier; left for the GV");
     return { outcome: "ai-failed" };
   }
   const got = scoreOf(row.kind, reply);

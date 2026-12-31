@@ -5,7 +5,7 @@ import { scoreFromSheetCell } from "../sheets/score-cell.js";
 import type { LinglotServices } from "../services.js";
 import { addDays, vnDay } from "./calendar.js";
 import type { ImportSource } from "./imports.js";
-import { K12_DONE, k12Level, type Score } from "./scores.js";
+import { isTold, K12_DONE, k12Level, type Score } from "./scores.js";
 import { BOOK_KINDS, isToldOnly, missingFor, sawWork, SITE_KINDS, siteOf, toldBySite } from "./submissions.js";
 import { mondayOfIsoWeek } from "./weeks.js";
 
@@ -39,7 +39,7 @@ export type Owner = "teacher" | ImportSource;
 const zCell = z.object({
   /**
    * `mark`: a result; `done`: handed in, and nothing to mark; `partial`: a person wrote that some of it is missing; `missing`:
-   * not done; `handed`: received and not marked; `waiting`: nothing known yet; `excused`: not asked of this student; `text`: a
+   * not done; `handed`: received, its mark still to come; `waiting`: nothing known yet; `excused`: not asked of this student; `text`: a
    * person's words nobody can read as one of these; `none`: no such work for this student.
    */
   state: z.enum(["mark", "done", "partial", "missing", "handed", "waiting", "excused", "text", "none"]),
@@ -101,7 +101,7 @@ const UNMARKED = /^(?:chua cham|cho cham|dang cham)$/u;
 /** Any word about AI in a child's cell is the teachers' own question (BS-1 §12): families never read it. */
 const AI = /(?<![\p{L}\p{N}])(?:ai|chat\s*gpt|gpt)(?![\p{L}\p{N}])/u;
 
-/** The codes only the newer sheet template has: there "Chưa làm" says that the teacher has not marked the work. */
+/** The codes only the newer sheet template has: there "Chưa làm" is what stands in a cell the teacher has not filled. */
 export const isTemplateCode = (raw: string): boolean => /^\s*(?:nợ|miễn|chưa đủ)\s*$/iu.test(raw.normalize("NFC"));
 
 const missingText = (kind: StatKind): string => (kind === "k12" ? "Chưa làm" : "Chưa nộp");
@@ -171,6 +171,8 @@ export function readWritten(kind: StatKind, written: string, o: { codes?: boolea
   }
 
   if (f === "mien" || f === "exempt") return { raw, state: "excused", text: "Miễn" };
+  // A Workbook waits for no mark, so a cell nobody filled says nothing of it.
+  if (kind === "workbook" && UNDONE.test(f) && o.codes === true) return undefined;
   if (UNMARKED.test(f) || (UNDONE.test(f) && o.codes === true && kind !== "k12")) return { raw, state: "handed", text: "", owner: "teacher" };
   if (MISSING.test(f) || UNDONE.test(f)) return { raw, state: "missing", text: missingText(kind) };
   if (isBook(kind)) {
@@ -190,7 +192,7 @@ export function readWritten(kind: StatKind, written: string, o: { codes?: boolea
 /** What the class's file says about a week: the cells people wrote, the columns they filled, and the columns of the week before. */
 export type FileWeek = { cells: Map<string, Partial<Record<StatKind, Written>>>; columns: StatKind[]; before: StatKind[] };
 
-type Stores = Pick<LinglotServices, "weeks" | "students" | "submissions" | "scores" | "claims" | "imports" | "families" | "calendar">;
+type Stores = Pick<LinglotServices, "weeks" | "students" | "submissions" | "scores" | "claims" | "imports" | "families" | "calendar"> & { handMarked: Pick<LinglotServices["handMarked"], "holds"> };
 
 const BY_BOT = new Set(["bot", "screenshot"]);
 const avg = (list: number[]): number => list.reduce((a, b) => a + b, 0) / list.length;
@@ -230,16 +232,18 @@ function markOf(kind: StatKind, scores: Score[], lost: number | undefined): Cell
 
 /**
  * The week's table at `now`. Columns: the work the plan set, and any other kind with a result or a person's cell this week; a
- * week with lessons but no readable plan takes the columns of the week before. A person's cell in the file wins, except that a
- * "not done yet" gives way to a result that came since. `final` (Monday): the whole week counts; otherwise (Friday) only what
- * was due by now. A student who joined later has no cell for what was due before. Undefined when there is nothing to show.
+ * week with lessons but no readable plan takes the columns of the week before, for its teachers to fill (not the Workbook: nobody marks it).
+ * A Workbook that was handed in is complete, with a mark where a teacher or the homework site gave one; a mark is waited for only where the
+ * teacher marks that student's by hand this week. A person's cell in the file wins, except that a "not done yet" gives way to a result that
+ * came since. `final` (Monday): the whole week counts; otherwise (Friday) only what was due by now. A student who joined later has no cell for
+ * what was due before. Undefined when there is nothing to show.
  */
 export function buildTable(
   p: Stores,
   classId: string,
   week: string,
   now: Date,
-  o: { final: boolean; kinds: Partial<Record<StatKind, boolean>>; file?: FileWeek | undefined; /** Only for the teachers (the file): marks not passed on yet count. */ staffOnly?: boolean },
+  o: { final: boolean; kinds: Partial<Record<StatKind, boolean>>; file?: FileWeek | undefined },
 ): StatsTable | undefined {
   const shown = (k: StatKind): boolean => o.kinds[k] !== false;
   const set = p.weeks.assignments(classId, week).filter((a) => isStatKind(a.kind) && shown(a.kind));
@@ -253,7 +257,7 @@ export function buildTable(
   if (guessed) {
     const from = new Date(`${monday}T00:00:00+07:00`);
     const taught = p.calendar.list(classId, from, new Date(from.getTime() + 7 * 86_400_000)).some((s) => s.status === "held" || s.status === "planned");
-    columns = STAT_KINDS.filter((k) => taught && shown(k) && o.file?.before.includes(k) === true);
+    columns = STAT_KINDS.filter((k) => taught && k !== "workbook" && shown(k) && o.file?.before.includes(k) === true);
   }
   if (columns.length === 0) return undefined;
 
@@ -273,9 +277,10 @@ export function buildTable(
     const lost = (missing.get(st.id) ?? []).filter((i) => asked.some((a) => a.id === i.assignment.id));
     // Work that came after the week closed has no mark in this table, unless a person gave one or the class counts it.
     const counted = scores.filter((s) => s.studentId === st.id && s.kind === kind && !(BY_BOT.has(s.source) && lost.some((i) => i.assignment.id === s.assignmentId)));
-    // A page Vinh marked counts for families only once a teacher passed it on to the child.
-    const unseen = o.staffOnly === true ? [] : counted.filter((s) => s.source === "bot" && s.returnedAt === undefined);
-    const mine = counted.filter((s) => !unseen.includes(s));
+    // Work with a mark nobody is told is handed in, no more.
+    const mine = counted.filter(isTold);
+    /** Nobody marks it: that it is there is all that is waited for. */
+    const unmarked = kind === "workbook" && !p.handMarked.holds(classId, week, st.id);
     const onSite = sites.get(kind)?.(st.id) !== undefined;
     /** K12 of a class that is not among the lists sent that week: the children's own pictures are all there is. On Friday its list may still come. */
     const byPictures = o.final && kind === "k12" && p.imports.elsewhere(classId, week, "k12");
@@ -291,6 +296,7 @@ export function buildTable(
     const found: Cell | undefined = told ? { state: "done", text: kind === "k12" ? K12_DONE : "Đã nộp" } : read;
     const name = STAT_NAMES[kind];
     if (file && !(found && ["missing", "handed", "partial"].includes(file.state))) {
+      if (unmarked && file.state === "handed") return { state: "done", text: "Đã nộp" };
       if (file.hidden === true) notes.push({ vi: `${name.vi} của ${st.name} trong file ghi “${file.raw}”; {{me}} chưa hiểu nên bảng gửi lớp để “–”.`, en: `${st.name}'s ${name.en} in the file says “${file.raw}”, which I did not understand; the table for the class shows “–”.` });
       return cellOf({ state: file.state, text: file.text, value: file.value, share: file.share, lacks: file.lacks, owner: file.owner });
     }
@@ -298,17 +304,13 @@ export function buildTable(
       if (file && file.state !== "handed") notes.push({ vi: `${name.vi} của ${st.name}: trong file ghi “${file.raw}”, {{me}} thì có kết quả ${found.text}.`, en: `${st.name}'s ${name.en}: the file says “${file.raw}”, I have the result ${found.text}.` });
       return found;
     }
-    if (unseen.length > 0) {
-      const marks = unseen.map((s) => (s.value === undefined ? "" : markText(s.value))).filter((x) => x !== "").join(", ");
-      notes.push({ vi: `${name.vi} của ${st.name}: {{me}} chấm ${marks} nhưng thầy cô chưa chuyển bài cho em nên bảng ghi “Đã nộp”.`, en: `${st.name}'s ${name.en}: I marked it ${marks}, but the page has not been passed on to the child yet, so the table says “Đã nộp”.` });
-      return { state: "handed", text: "Đã nộp" };
-    }
+    if (unmarked && mine.length < counted.length) return { state: "done", text: "Đã nộp" };
     if (since !== undefined && since > sunday) return { state: "none", text: "" };
     if (guessed) return { state: "waiting", text: "", owner: "teacher" };
     if (asked.length === 0) return { state: "none", text: "" };
     if (came.length > 0) {
-      // What came after the week closed is handed in, and nobody marks it any more: no result is waited for.
-      if (isBook(kind) || came.every((s) => s.closed)) return { state: "done", text: kind === "k12" ? K12_DONE : "Đã nộp" };
+      // Nobody marks these, nor what came after the week closed: no result is waited for.
+      if (unmarked || isBook(kind) || came.every((s) => s.closed)) return { state: "done", text: kind === "k12" ? K12_DONE : "Đã nộp" };
       if (kind === "workbook" || kind === "summary") return { state: "handed", text: "Đã nộp", owner: known ? "teacher" : siteOf(kind) };
       // A picture of K12 shows that the work was done, if not always a mark. Of other pictures nobody could read the site's own list says what it was.
       if (kind === "k12" && !onSite) return { state: "done", text: K12_DONE };
@@ -401,12 +403,14 @@ const NOT_ALL_WELL = new Set<Cell["state"]>(["missing", "partial", "text", "wait
  * results. Nobody is named when nobody did it all well: praise follows the figures.
  */
 export function bestOf(t: Pick<StatsTable, "columns" | "rows">, mute: readonly string[] = []): { studentId: string; name: string; what: string }[] {
+  // Where few of those who handed in have a mark, a mark does not say who was best (the one Workbook a teacher marks by hand).
+  const says = t.columns.map((_, i) => { const n = (state: Cell["state"]): number => t.rows.filter((r) => r.cells[i]?.state === state).length; return n("mark") > n("done"); });
   return t.rows
     .flatMap((r) => {
       if (mute.includes(r.studentId) || r.cells.some((c) => NOT_ALL_WELL.has(c.state) || c.lacks !== undefined)) return [];
-      const shares = r.cells.flatMap((c) => (c.state === "mark" && c.share !== undefined ? [c.share] : []));
+      const shares = r.cells.flatMap((c, i) => (says[i] === true && c.state === "mark" && c.share !== undefined ? [c.share] : []));
       if (shares.length === 0 || avg(shares) < BEST) return [];
-      const what = t.columns.flatMap((k, i) => (r.cells[i]?.state === "mark" ? [`${STAT_NAMES[k].vi} ${r.cells[i]?.text ?? ""}`] : [])).join("; ");
+      const what = t.columns.flatMap((k, i) => (says[i] === true && r.cells[i]?.state === "mark" ? [`${STAT_NAMES[k].vi} ${r.cells[i]?.text ?? ""}`] : [])).join("; ");
       return [{ studentId: r.studentId, name: r.name, what, share: avg(shares) }];
     })
     .sort((a, b) => b.share - a.share)

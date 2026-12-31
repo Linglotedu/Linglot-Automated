@@ -4,7 +4,6 @@ import type { MachineConfig } from "@linglot/core";
 export const KNOWN_SECRET_NAMES = [
   "AI_OPENROUTER_KEY",
   "AI_GEMINI_KEY",
-  "AI_GEMINI_FREE_KEY",
   "AI_CLAUDE_KEY",
   "TELEGRAM_BOT_TOKEN",
   "TELEGRAM_CHAT_ID",

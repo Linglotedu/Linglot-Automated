@@ -77,7 +77,7 @@ export function scoreFor(kind: EnterKind, e: Entry): { ok: true; value?: number;
 
 const foldTokens = (s: string): string[] => foldVi(s).split(/[^\p{L}\p{N}]+/u).filter((t) => t !== "");
 
-/** Kept here for the feature's callers; the matching itself is shared with grading (`src/matching.ts`). */
+/** Kept here for the feature's callers; the matching itself is shared (`src/matching.ts`). */
 export { resolveName };
 
 /** True when every word of `part` appears in `text` (folded): a value the fast tier returns must be the person's own. */

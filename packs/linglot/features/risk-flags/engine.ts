@@ -9,7 +9,6 @@ import {
   fallingRule,
   LEVEL_STEPS,
   missingWorkRule,
-  sameAnswers,
   stepOfMark,
   stepOfStars,
   type Evidence,
@@ -17,9 +16,7 @@ import {
   type FlagType,
   type WeekWork,
 } from "../../src/domain/flags.js";
-import type { GradedPage } from "../../src/domain/gradings.js";
-import { k12Level, onlyLacks } from "../../src/domain/scores.js";
-import { formatScore } from "../../src/domain/scoring.js";
+import { formatScore, isTold, k12Level, onlyLacks } from "../../src/domain/scores.js";
 import { nextIsoWeek, sawWeek, weekClosesAt } from "../../src/domain/submissions.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
@@ -160,7 +157,7 @@ function studentWeek(ctx: Ctx, classId: string, studentId: string, week: string,
   }
   const from = atTime(monday, "00:00");
   const excusedByNotice = set.missingWork.excuseNotices && ctx.pack.notices.since(from, { studentId }).some((n) => (n.kind === "excuse" || n.kind === "extension") && n.at.getTime() < closesAt.getTime());
-  const wb = scores.filter((s) => s.kind === "workbook" && s.value !== undefined).map((s) => s.value as number);
+  const wb = scores.filter((s) => s.kind === "workbook" && s.value !== undefined && isTold(s)).map((s) => s.value as number);
   const k12 = scores.find((s) => s.kind === "k12" && (s.level !== undefined || (s.correct !== undefined && s.assigned !== undefined)));
   let k12Text: string | undefined;
   if (k12) {
@@ -364,7 +361,7 @@ function inClassOf(ctx: Ctx, classId: string, studentId: string, weeks: string[]
   return found.sort((a, b) => b.step - a.step)[0];
 }
 
-/** `check-own-work` (Điều 3.2): the last closed week's homework far above the class work, or answers the same as another student's. */
+/** `check-own-work` (Điều 3.2): the last closed week's homework far above the class work. */
 function checkOwnWork(ctx: Ctx, classId: string, studentId: string, now: Date, shadow: boolean): void {
   const set = ctx.settings.get<RiskFlagsSettings>(classId);
   const weeks = closedWeeks(ctx, classId, now, set.window);
@@ -379,36 +376,8 @@ function checkOwnWork(ctx: Ctx, classId: string, studentId: string, now: Date, s
       : w.k12 !== undefined && LEVEL_STEPS[w.k12] !== undefined
         ? { step: LEVEL_STEPS[w.k12] as number, shown: { vi: `K12 ${w.k12} (${ddmmOfDate(w.monday)})`, en: `K12 ${LEVEL_EN[w.k12] ?? w.k12} (${ddmmOfDate(w.monday)})` }, date: w.monday }
         : undefined;
-  const ev = aboveClassRule({ homework, inClass: inClassOf(ctx, classId, studentId, weeks), gap: set.checkOwnWork.gapSteps }) ?? sameAnswersEvidence(ctx, classId, studentId, last, set);
+  const ev = aboveClassRule({ homework, inClass: inClassOf(ctx, classId, studentId, weeks), gap: set.checkOwnWork.gapSteps });
   tryRaise(ctx, { classId, studentId, type: "check-own-work", evidence: ev, shadow });
-}
-
-/** Pages of the week whose answers are the same as another student's of the class (gradings), wrong ones included. */
-function sameAnswersEvidence(ctx: Ctx, classId: string, studentId: string, week: string, set: RiskFlagsSettings): Evidence[] | undefined {
-  const rows = ctx.db.prepare("SELECT id FROM p_linglot_gradings WHERE class_id = ? AND iso_week = ? AND state <> 'superseded'").all(classId, week) as { id: string }[];
-  const all = rows.map((r) => ctx.pack.gradings.get(r.id)).filter((g): g is NonNullable<typeof g> => g !== undefined);
-  const mine = all.filter((g) => g.studentId === studentId);
-  const others = all.filter((g) => g.studentId !== studentId);
-  const monday = mondayOfIsoWeek(week);
-  for (const g of mine) {
-    for (const p of g.pages) {
-      if (p.page === undefined) continue;
-      for (const o of others) {
-        const q = o.pages.find((x: GradedPage) => x.page === p.page);
-        if (q && sameAnswers(p.items, q.items, { minItems: set.checkOwnWork.sameMinItems, minSameWrong: set.checkOwnWork.sameMinWrong })) {
-          const other = nameOf(ctx, o.studentId);
-          return [
-            {
-              date: monday,
-              vi: `trang ${p.page} tuần ${ddmmOfDate(monday)}: câu trả lời giống hệt bài của ${other}, kể cả các câu sai`,
-              en: `page ${p.page}, week of ${ddmmOfDate(monday)}: the answers are the same as ${other}'s, wrong ones included`,
-            },
-          ];
-        }
-      }
-    }
-  }
-  return undefined;
 }
 
 // --- Điều 11.5: nothing handed in ------------------------------------------------------------------------------------------
@@ -525,14 +494,6 @@ export function onScore(ctx: Ctx, e: { classId: string; isoWeek: string; student
   } catch (err) {
     ctx.log.error({ classId: e.classId, studentId: e.studentId, err: msgOf(err) }, "risk flag check failed: score");
   }
-}
-
-/** Marked work went to the teachers: answers the same as another student's are looked for. */
-export function onWorkMarked(ctx: Ctx, e: { classId: string }): void {
-  const w = watching(ctx, e.classId);
-  if (!w) return;
-  const now = ctx.clock.now();
-  each(ctx, e.classId, "own work", (id) => checkOwnWork(ctx, e.classId, id, now, w.shadow));
 }
 
 // --- what staff ask --------------------------------------------------------------------------------------------------------

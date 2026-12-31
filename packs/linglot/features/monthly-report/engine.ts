@@ -88,9 +88,6 @@ type PersonRow = {
   statsP: number;
   otherC: number;
   otherP: number;
-  batches: number;
-  /** Mean hours from a batch opening to its approval, one decimal; "-" when there was none. */
-  avgHours: string;
   cycles: number;
   raised: number;
   closed: number;
@@ -104,11 +101,9 @@ export type Report = {
   aiPercent?: number;
 };
 
-type Acc = PersonRow & { hours: number };
-
-const blank = (name: string, classes: string): Acc => ({
+const blank = (name: string, classes: string): PersonRow => ({
   name, classes, held: 0, cancelled: 0, linkC: 0, linkP: 0, reportC: 0, reportP: 0, planC: 0, planP: 0, statsC: 0, statsP: 0, otherC: 0, otherP: 0,
-  batches: 0, avgHours: "-", cycles: 0, raised: 0, closed: 0, waiting: 0, hours: 0,
+  cycles: 0, raised: 0, closed: 0, waiting: 0,
 });
 
 const inRange = (d: Date | undefined, p: Period): boolean => d !== undefined && d.getTime() >= p.from.getTime() && d.getTime() < p.to.getTime();
@@ -152,8 +147,8 @@ export function buildReport(ctx: Ctx, period: Period, names: Map<string, string>
     classToGv.set(c.id, c.gvId);
     classesOf.set(c.gvId, [...(classesOf.get(c.gvId) ?? []), c.id]);
   }
-  const rows = new Map<string, Acc>();
-  const rowOf = (id: string): Acc => {
+  const rows = new Map<string, PersonRow>();
+  const rowOf = (id: string): PersonRow => {
     let r = rows.get(id);
     if (!r) {
       r = blank(names.get(id) ?? "", (classesOf.get(id) ?? []).join(", "));
@@ -176,19 +171,6 @@ export function buildReport(ctx: Ctx, period: Period, names: Map<string, string>
     r[e.state === "confirmed" ? (`${field}C` as const) : (`${field}P` as const)]++;
   }
 
-  const batches = ctx.db.prepare("SELECT class_id, created_at, approved_at FROM p_linglot_grading_batches WHERE state = 'approved' AND approved_at >= ? AND approved_at < ?").all(period.from.toISOString(), period.to.toISOString()) as {
-    class_id: string;
-    created_at: string;
-    approved_at: string;
-  }[];
-  for (const b of batches) {
-    const gv = classToGv.get(b.class_id);
-    if (gv === undefined) continue;
-    const r = rowOf(gv);
-    r.batches++;
-    r.hours += Math.max(0, new Date(b.approved_at).getTime() - new Date(b.created_at).getTime()) / 3_600_000;
-  }
-
   for (const c of ctx.pack.tests.closedBetween(period.from, period.to)) {
     const gv = classToGv.get(c.classId);
     if (gv !== undefined) rowOf(gv).cycles++;
@@ -207,9 +189,8 @@ export function buildReport(ctx: Ctx, period: Period, names: Map<string, string>
     if (gv !== undefined) rowOf(gv).waiting += w.count;
   }
 
-  const people = [...rows.values()].map(({ hours, ...r }) => ({ ...r, avgHours: r.batches > 0 ? String(Math.round((10 * hours) / r.batches) / 10) : "-" }));
   const ai = period.partial ? livePercent(ctx) : snapshotPercent(ctx, monthKey(period.year, period.month));
-  return { period, people, ...(ai !== undefined ? { aiPercent: ai } : {}) };
+  return { period, people: [...rows.values()], ...(ai !== undefined ? { aiPercent: ai } : {}) };
 }
 
 const ddmm = (d: string): string => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
@@ -232,7 +213,6 @@ export function renderReport(ctx: Ctx, r: Report): Bi {
     totalCancelled: sum((p) => p.cancelled),
     totalLateC: sum((p) => p.linkC + p.reportC + p.planC + p.statsC + p.otherC),
     totalLateP: sum((p) => p.linkP + p.reportP + p.planP + p.statsP + p.otherP),
-    totalBatches: sum((p) => p.batches),
     totalCycles: sum((p) => p.cycles),
     totalRaised: sum((p) => p.raised),
     totalClosed: sum((p) => p.closed),

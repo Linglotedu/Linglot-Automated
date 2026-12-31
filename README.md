@@ -4,8 +4,8 @@ A Zalo assistant for the Linglot online English centre. It speaks as "Vinh" on t
 
 - **Students**: reminds them of lessons and of homework still missing, and notes what they hand in. In families' groups he
   only sends and likes; the teachers do the talking.
-- **Teachers**: marks Workbooks for them to check and pass on, brings them families' questions and absences, reminds them of
-  lesson links, reports and marking.
+- **Teachers**: brings them families' questions and absences, and reminds them of lesson links, reports and the marking that is
+  theirs.
 - **The management**: takes orders in ordinary words, keeps each class's homework statistics, prepares the weekly tables, and
   asks whenever a person has to decide.
 

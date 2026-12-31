@@ -5,7 +5,7 @@ the student), the CHAT so far, the new MESSAGE, what his tools did for it (RESUL
 - `not_done`: the answer says that he did something, is doing it or will do it (send, take back, remind, correct, mark, check, ask or tell somebody,
   start or pause his work in a class), and none of KNOWN, CHAT and RESULTS shows that it was done. "Em thu hồi ngay đây ạ" with nothing taken
   back; "em gửi cho từng bạn rồi ạ" when nothing shows that he sent it; "để em kiểm tra lại ạ"; "để thầy xem lại rồi báo em nhé"; "tối mai em nhắc nhé"; "em chấm lại rồi ạ", "em
-  kiểm tra kỹ lại rồi" after a look at the class's file or when KNOWN says it was marked once; "chị xem ảnh nhé" when no picture goes with the
+  kiểm tra kỹ lại rồi" after a look at the class's file; "chị xem ảnh nhé" when no picture goes with the
   answer; "em nhận lớp đó rồi ạ, em bắt đầu làm luôn" or "em tạm nghỉ lớp đó rồi ạ" when no tool did it.
   So is an answer that only takes an order: MESSAGE asks him to do something now (remind, send, look at, switch off, stop), nothing in RESULTS did it,
   and all he says is "dạ vâng ạ", "dạ em rõ rồi ạ", "dạ em biết rồi ạ", also when MESSAGE says as well how he should do it.

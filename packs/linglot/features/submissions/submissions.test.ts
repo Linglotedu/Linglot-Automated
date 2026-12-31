@@ -81,7 +81,7 @@ const screenshots = (t: TestBot): LinglotEvents["screenshot.received"][] => {
   bus.on("screenshot.received", (e) => void got.push(e));
   return got;
 };
-/** How the vision tier sorts a burst: its choice, the pages, how sure, neat. */
+/** How the look tier sorts a burst: its choice, the pages, how sure, neat. */
 const sorted = (...groups: [string, number[], number?, boolean?][]) => ({ groups: groups.map(([choice, pages, confidence = 0.95, neat]) => ({ choice, pages, confidence, ...(neat ? { neat } : {}) })) });
 const isVision = (input: AiInput): boolean => (input.images?.length ?? 0) > 0;
 /** The looks at what was handed in; the conversation sees the same pictures. */
@@ -144,11 +144,34 @@ describe("submissions: the week he takes a class on", () => {
   });
 });
 
+describe("submissions: the management may be the parent", () => {
+  it("what one of them puts into a child's own group is that child's work, and is looked at; what the class's teachers put there never is", async () => {
+    const { t, hien, workbook } = await start();
+    const MOTHER = "bql-me-hien";
+    t.bot.services.directory.grantRole(MOTHER, "bql");
+    t.ai.reply(isVision, () => sorted(["none", [1]]));
+    await send(t, PG, GV, 1, "Workbook trang 24");
+    await send(t, PG, MOTHER, 2, "Workbook trang 24 ạ");
+    expect(subs(t).forWeek(CLASS, WEEK)).toMatchObject([{ studentId: hien, assignmentId: workbook, sourceMsgId: "m2" }]);
+    await minutes(t, 20);
+    expect(t.channel.reactions.map((r) => r.ref.msgId)).toEqual(["m2"]);
+    // Without a word it may be anything, a notice for one: what it shows decides.
+    t.channel.addMedia("p3", "lịch nghỉ Tết", "image/jpeg");
+    await send(t, PG, MOTHER, 3);
+    await minutes(t, 4);
+    await vi.waitFor(() => expect(looks(t)).toHaveLength(1));
+    await vi.waitFor(() => expect(subs(t).forWeek(CLASS, WEEK).filter((s) => s.assignmentId !== undefined).map((s) => s.sourceMsgId)).toEqual(["m2"]));
+    // In the main group the management speaks for the centre.
+    await send(t, MG, MOTHER, 4, "Workbook trang 24 ạ");
+    expect(subs(t).bySource("m4")).toBeUndefined();
+  });
+});
+
 describe("submissions: photos become one submission per burst", () => {
   it("records five photos sent within two minutes as one submission with one 👍, placed by the rules", async () => {
     const { t, hien, workbook } = await start();
     for (let i = 1; i <= 5; i++) {
-      // The caption on the first photo says pages: with the K12 still open, an uncaptioned burst would go to the vision tier.
+      // The caption on the first photo says pages: with the K12 still open, an uncaptioned burst would go to the look tier.
       await send(t, PG, STUDENT, i, i === 1 ? "workbook ạ" : "");
       await t.run(25_000);
     }
@@ -279,7 +302,7 @@ describe("submissions: what the work is", () => {
     expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: workbook, isoWeek: WEEK });
   });
 
-  it("lets the vision tier file a page of last week's book under last week: late, not done, and this week stays open", async () => {
+  it("lets the look tier file a page of last week's book under last week: late, not done, and this week stays open", async () => {
     const { t } = await start();
     const w = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
     const last = w.addAssignment({ classId: CLASS, isoWeek: "2026-W51", kind: "workbook", title: "Workbook buổi 11 (14/12)", dueAt: vnDate(2026, 12, 19, 23, 59) });
@@ -303,7 +326,7 @@ describe("submissions: what the work is", () => {
     expect(got[0]).toMatchObject({ studentId: hien, classId: CLASS, kind: "k12", assignmentId: k12, threadId: PG, attachments: [photo(1)] });
   });
 
-  it("asks the vision tier when unsure, with the open assignments as the only options", async () => {
+  it("asks the look tier when unsure, with the open assignments as the only options", async () => {
     const { t, k12 } = await start();
     const got = screenshots(t);
     t.channel.addMedia("p1", "ảnh màn hình", "image/png");
@@ -319,7 +342,7 @@ describe("submissions: what the work is", () => {
     expect(got.map((e) => e.kind)).toEqual(["k12"]);
   });
 
-  it("sends an uncaptioned photo to the vision tier while a K12 is open, so a K12 screenshot is not filed as a page", async () => {
+  it("sends an uncaptioned photo to the look tier while a K12 is open, so a K12 screenshot is not filed as a page", async () => {
     const { t, k12 } = await start();
     const got = screenshots(t);
     t.channel.addMedia("p1", "ảnh kết quả", "image/jpeg");
@@ -355,7 +378,7 @@ describe("submissions: what the work is", () => {
     expect(textsTo(t, GV)).toEqual([expect.stringMatching(/ảnh bài Phạm Minh Hiền \(lớp B2\.2\) gửi lúc 10:00 22\/12 em không đọc được ạ\. .* nhờ em ấy chụp lại rõ hơn giúp em nhé\./u)]);
   });
 
-  it("asks once for clearer pages when the vision tier cannot read them", async () => {
+  it("asks once for clearer pages when the look tier cannot read them", async () => {
     const { t } = await start();
     answering(t);
     t.channel.addMedia("p1", "ảnh mờ", "image/jpeg");
@@ -369,7 +392,7 @@ describe("submissions: what the work is", () => {
     expect(textsTo(t, PG)).toEqual(["Ảnh bài vừa gửi thầy chưa xem rõ được. Gia đình chụp lại rõ hơn (đủ sáng, thẳng trang) rồi gửi vào đây giúp thầy nhé."]);
   });
 
-  it("looks once more when the vision tier fails, then keeps the rules' reading, never crashing", async () => {
+  it("looks once more when the look tier fails, then keeps the rules' reading, never crashing", async () => {
     const { t } = await start();
     t.channel.addMedia("p1", "ảnh", "image/png");
     t.ai.failWith(new Error("AI off"));

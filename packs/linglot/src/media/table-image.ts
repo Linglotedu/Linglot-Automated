@@ -1,9 +1,8 @@
 /**
  * A table drawn as a PNG that reads well on a phone: a title, a head row, one row per student or class. A colour only warns of what
- * is missing or late, never of a low mark. The font is the one embedded for marked pages, so diacritics draw the same on every
- * machine; `@napi-rs/canvas` is loaded only when a table is drawn.
+ * is missing or late, never of a low mark.
  */
-import { fontMeasure, MARK_FONT, wrapText, type Measure } from "../grading/annotate.js";
+import { BOLD_FONT, fontMeasure, wrapText, type Measure } from "./fonts.js";
 
 /** What a cell says, on a light or a strong yellow, or in red or orange letters. */
 export type Cell = string | { text: string; fill?: "light" | "strong"; ink?: "red" | "orange" | "soft" };
@@ -67,7 +66,7 @@ export async function renderTable(m: TableModel): Promise<Buffer> {
   const g = c.getContext("2d");
   const text = (s: string, x: number, y: number, px: number, color: string): void => {
     g.fillStyle = color;
-    g.font = `${px}px ${MARK_FONT}`;
+    g.font = `${px}px ${BOLD_FONT}`;
     g.fillText(s, x, y);
   };
   g.fillStyle = COLOR.page;

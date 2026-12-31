@@ -80,7 +80,7 @@ describe("scores-capture: result screenshots", () => {
     expect(textsTo(t, PG)).toEqual([]);
   });
 
-  it("records no score when the vision call fails, and leaves a line for the GV instead of a guess", async () => {
+  it("records no score when the call fails, and leaves a line for the GV instead of a guess", async () => {
     const { t, hien } = await start();
     t.channel.addMedia("p1", "kết quả", "image/png");
     t.ai.failWith(new Error("AI off"));

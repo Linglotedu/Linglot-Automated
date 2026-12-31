@@ -5,7 +5,7 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { strToU8, zipSync } from "fflate";
 import { afterAll, describe, expect, it } from "vitest";
 import { openDocumentFile, spreadsheet, type Block } from "./documents.js";
-import { isPage, isTyped, linesOf, pagesOf, samplePdf, type Page, type PageError } from "./pages.js";
+import { isPage, pagesOf, samplePdf, type PageError } from "./pages.js";
 import { openable, SAMPLE_JXL } from "./photos.js";
 
 /** Whatever people send becomes pages, told by what it is and never by its name; what cannot be opened says why. */
@@ -61,29 +61,6 @@ describe("documents", () => {
     const [page, ...rest] = await open(fixture("homework.docx"));
     expect(rest).toEqual([]);
     expect(page && isPage(page) && [page.width, page.height]).toEqual([1240, 1754]);
-  });
-
-  it("keeps beside a page he drew what its lines say, and where; a photo has none", async () => {
-    const pagesWith = async (bytes: Uint8Array, keepLines: boolean): Promise<Page[]> => {
-      const path = join(dir, `lines${++n}.bin`);
-      writeFileSync(path, bytes);
-      return (await pagesOf([{ path, mime: "application/octet-stream" }], { outDir: join(dir, "lines"), keepLines })).filter(isPage);
-    };
-    const [page] = await pagesWith(docx(p(r("1. She ")) + p(r("goes", "<w:b/>") + r(" to school"))), true);
-    const lines = await linesOf(page as Page);
-    expect(lines?.map((l) => l.parts.map(([s]) => s).join(""))).toEqual(["1. She ", "goes to school"]);
-    // The letters are where it says, and nothing is above them.
-    const img = await loadImage(readFileSync((page as Page).path));
-    const g = createCanvas(img.width, img.height).getContext("2d");
-    g.drawImage(img, 0, 0);
-    const dark = (y0: number, y1: number): number => g.getImageData(0, y0, img.width, y1 - y0).data.filter((v, i) => i % 4 === 0 && v < 128).length;
-    for (const l of lines ?? []) {
-      expect(dark(l.y, l.y + l.h)).toBeGreaterThan(100);
-      expect(dark(l.y - 6, l.y)).toBe(0);
-    }
-    const [plain] = await pagesWith(docx(p(r("1. She"))), false);
-    const [photo] = await pagesWith(fixture("photo.heic"), true);
-    expect([plain, photo].map((x) => isTyped(x as Page))).toEqual([false, false]);
   });
 
   it("keeps how a choice is marked, a, b, c lists that start again, and leaves out deleted text", async () => {

@@ -1,6 +1,6 @@
 /** Draws the blocks of a document (`documents.ts`) on A4 pages, in a font with every Vietnamese letter and phonetic sign. */
-import { loadMarks, MARK_FONT, TEXT_FONT } from "../grading/annotate.js";
 import type { Block, Run } from "./documents.js";
+import { BOLD_FONT, loadFonts, TEXT_FONT } from "./fonts.js";
 
 const W = 1240;
 const H = 1754;
@@ -8,34 +8,27 @@ const MARGIN = 90;
 const SIZE = 25;
 const LINE = 1.42;
 
-/** The size of every page drawn here. */
-export const DRAWN = { width: W, height: H };
-
 type Piece = Run & { width: number; px: number };
-/** A line as it stands on its page: its words and the white between them with their widths, from `x` on. `y` and `h`: its letters, in pixels. */
-export type DrawnLine = { x: number; y: number; h: number; parts: (readonly [text: string, width: number])[] };
-type DrawnPage = { png: Uint8Array; width: number; height: number; lines: DrawnLine[] };
+type DrawnPage = { png: Uint8Array; width: number; height: number };
 
 /**
  * The pages, at most `limit` of them, and how many there would be. `openPicture`: a picture of the document as something the canvas
  * opens, or undefined when it cannot be.
  */
 export async function drawDocument(blocks: readonly Block[], limit: number, openPicture: (bytes: Uint8Array) => Promise<Uint8Array | undefined>): Promise<{ pages: DrawnPage[]; total: number }> {
-  const lib = await loadMarks();
+  const lib = await loadFonts();
   const canvas = lib.createCanvas(W, H);
   const g = canvas.getContext("2d");
   const pages: DrawnPage[] = [];
   let total = 1;
   let pictures = 0;
   let y = MARGIN;
-  let lines: DrawnLine[] = [];
   const clear = (): void => {
     g.fillStyle = "#ffffff";
     g.fillRect(0, 0, W, H);
-    lines = [];
   };
   const finish = async (): Promise<void> => {
-    if (pages.length < limit) pages.push({ png: await canvas.encode("png"), ...DRAWN, lines });
+    if (pages.length < limit) pages.push({ png: await canvas.encode("png"), width: W, height: H });
   };
   const next = async (): Promise<void> => {
     await finish();
@@ -43,7 +36,7 @@ export async function drawDocument(blocks: readonly Block[], limit: number, open
     clear();
     y = MARGIN;
   };
-  const font = (r: Run, px: number): string => `${px}px ${r.bold === true ? `${MARK_FONT}, ` : ""}${TEXT_FONT}`;
+  const font = (r: Run, px: number): string => `${px}px ${r.bold === true ? `${BOLD_FONT}, ` : ""}${TEXT_FONT}`;
   /** The lines of some runs in a width; a word wider than the line is cut. */
   const wrap = (runs: readonly Run[], width: number, px: number): Piece[][] => {
     const out: Piece[][] = [[]];
@@ -79,8 +72,6 @@ export async function drawDocument(blocks: readonly Block[], limit: number, open
   };
   const write = (line: readonly Piece[], x0: number, top: number): void => {
     let x = x0;
-    const px = line[0]?.px ?? SIZE;
-    if (line.some((p) => p.text.trim() !== "")) lines.push({ x: x0, y: Math.round(top + px * 0.27), h: Math.round(px * 1.02), parts: line.map((p) => [p.text, Math.round(p.width * 10) / 10] as const) });
     for (const p of line) {
       const base = top + p.px * 1.05;
       if (p.mark !== undefined) {

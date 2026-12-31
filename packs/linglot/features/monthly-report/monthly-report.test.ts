@@ -68,7 +68,6 @@ function seedNovember(t: TestBot): void {
   const c = ctxOf(t);
   c.pack.lapseDecisions.decide(confirmed, "confirmed", BQL);
   c.pack.lapseDecisions.decide(dismissed, "dismissed", BQL, "mất điện");
-  db(t).prepare("INSERT INTO p_linglot_grading_batches (id, class_id, iso_week, state, approved_by, approved_at, created_at) VALUES ('b-1', ?, '2026-W46', 'approved', ?, ?, ?)").run(CLASS, GV, at("2026-11-10T05:00:00Z"), at("2026-11-09T05:00:00Z"));
   const turn = db(t).prepare("INSERT INTO p_linglot_rotation (class_id, iso_week, student_id, set_by, set_at, done_by, done_at) VALUES (?, ?, 'st-1', 'bot', ?, ?, ?)");
   turn.run(CLASS, "2026-W45", at("2026-11-02T01:00:00Z"), GV, at("2026-11-05T10:00:00Z"));
   db(t).prepare("INSERT INTO p_linglot_rotation (class_id, iso_week, student_id, set_by, set_at) VALUES (?, '2026-W46', 'st-2', 'bot', ?)").run(CLASS, at("2026-11-09T01:00:00Z"));
@@ -96,9 +95,9 @@ describe("monthly-report: the numbers", () => {
     const lan = people.find((p) => p.name === "Cô Lan");
     expect(lan).toMatchObject({
       classes: CLASS, held: 3, cancelled: 1, reportC: 1, reportP: 1, linkC: 0, linkP: 1, planC: 0, planP: 0, otherC: 0, otherP: 0,
-      batches: 1, avgHours: "24", cycles: 1, raised: 2, closed: 1,
+      cycles: 1, raised: 2, closed: 1,
     });
-    expect(people.find((p) => p.classes === CLASS2)).toMatchObject({ held: 0, planP: 1, planC: 0, reportP: 0, batches: 0, avgHours: "-" });
+    expect(people.find((p) => p.classes === CLASS2)).toMatchObject({ held: 0, planP: 1, planC: 0, reportP: 0 });
   }, 120_000);
 
   it("shows the AI share as a percentage of the limit (a past month as last seen), 'not counted' for Đạt đầu ra, and no amount of money", async () => {

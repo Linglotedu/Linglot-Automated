@@ -999,121 +999,23 @@
    "who": "gv",
    "where": "dm",
    "tagged": false,
-   "text": "Đáp án trang 24 sách B2 nhé",
-   "expect": "key.add",
-   "args": {
-    "page": 24,
-    "book": "B2"
-   },
-   "note": "Phase 3 conversations table; with the photo of the teacher's book in the same message burst"
-  },
-  {
-   "section": "10",
-   "who": "gv",
-   "where": "dm",
-   "tagged": false,
-   "text": "Bài 3 câu 2 chấp nhận cả 'has gone'",
-   "expect": "key.fix",
-   "args": {
-    "exercise": "3",
-    "item": "2",
-    "change": "variant",
-    "answer": "has gone"
-   }
-  },
-  {
-   "section": "10",
-   "who": "gv",
-   "where": "dm",
-   "tagged": false,
-   "text": "B2.2 chấm xong chưa?",
-   "expect": "grading.status",
-   "args": {
-    "classId": "B2.2"
-   }
-  },
-  {
-   "section": "10",
-   "who": "bql",
-   "where": "cg",
-   "tagged": false,
-   "text": "tuần này chấm bài đến đâu rồi?",
-   "expect": "grading.status"
-  },
-  {
-   "section": "10",
-   "who": "gv",
-   "where": "dm",
-   "tagged": false,
    "text": "chấm bài này rồi trả ảnh về đây cho cô",
-   "expect": "grading.here"
+   "expect": "none",
+   "note": "he marks no work, and says so"
   },
   {
    "section": "10",
    "who": "gv",
    "where": "dm",
    "tagged": false,
-   "text": "Minh bài 2 câu 3 đúng",
-   "expect": "grading.correct",
+   "text": "Workbook tuần này chị cho An 8,5",
+   "expect": "scores.enter",
    "args": {
-    "changes": [{ "student": "Minh", "exercise": "2", "items": ["3"], "is": "right" }]
-   }
-  },
-  {
-   "section": "10",
-   "who": "gv",
-   "where": "dm",
-   "tagged": false,
-   "text": "An câu 5 sai, đáp án là went",
-   "expect": "grading.correct",
-   "args": {
-    "changes": [{ "student": "An", "items": ["5"], "is": "wrong", "key": "went" }]
-   }
-  },
-  {
-   "section": "10",
-   "who": "gv",
-   "where": "dm",
-   "tagged": false,
-   "text": "cho An 8,5",
-   "expect": "grading.correct",
-   "args": {
-    "changes": [{ "student": "An", "score": 8.5 }]
-   }
-  },
-  {
-   "section": "10",
-   "who": "gv",
-   "where": "dm",
-   "tagged": false,
-   "text": "Nhận xét của Minh: chữ đẹp hơn rồi, cố lên",
-   "expect": "grading.comment",
-   "args": {
-    "student": "Minh",
-    "text": "chữ đẹp hơn rồi, cố lên"
-   }
-  },
-  {
-   "section": "10",
-   "who": "gv",
-   "where": "dm",
-   "tagged": false,
-   "text": "Cho chị xem bài của Hà",
-   "expect": "grading.show",
-   "args": {
-    "student": "Hà"
-   }
-  },
-  {
-   "section": "10",
-   "who": "gv",
-   "where": "dm",
-   "tagged": false,
-   "text": "chấm lại bài của Hà",
-   "expect": "grading.regrade",
-   "args": {
-    "student": "Hà"
-   }
+    "classId": "B2.2",
+    "kind": "workbook",
+    "scores": "An 8,5"
+   },
+   "note": "a mark the teacher gave is written down"
   },
   {
    "section": "10",
@@ -1121,10 +1023,12 @@
    "where": "dm",
    "tagged": false,
    "text": "Bài Minh để chị chấm tay",
-   "expect": "grading.hold",
+   "expect": "handmarked.set",
    "args": {
-    "student": "Minh",
-    "why": "by-hand"
+    "classId": "B2.2",
+    "students": [
+     "Minh"
+    ]
    }
   },
   {
@@ -1133,14 +1037,7 @@
    "where": "pg",
    "tagged": false,
    "text": "Bài workbook tuần này em được mấy điểm?",
-   "expect": "grading.mine",
-   "args": {
-    "question": "Bài workbook tuần này em được mấy điểm?",
-    "week": "this"
-   },
-   "acceptable": [
-    "child.open"
-   ]
+   "expect": "child.open"
   },
   {
    "section": "10",
@@ -1148,10 +1045,10 @@
    "where": "pg",
    "tagged": false,
    "text": "Sao câu 3 em sai ạ?",
-   "expect": "grading.mine",
+   "expect": "family.notice",
    "args": {
-    "question": "Sao câu 3 em sai ạ?",
-    "item": "3"
+    "kind": "question",
+    "text": "Sao câu 3 em sai ạ?"
    }
   },
   {
@@ -1165,23 +1062,6 @@
     "kind": "dispute",
     "text": "Cô chấm nhầm câu 5 của cháu rồi ạ"
    }
-  },
-  {
-   "section": "10",
-   "who": "student",
-   "where": "pg",
-   "tagged": false,
-   "text": "Anh cho em đáp án bài 4 với",
-   "expect": "none",
-   "note": "No key before the work is returned, ever"
-  },
-  {
-   "section": "10",
-   "who": "bql",
-   "where": "cg",
-   "tagged": false,
-   "text": "Chấm bài có chính xác không?",
-   "expect": "grading.accuracy"
   },
   {
    "section": "10",
@@ -1264,76 +1144,6 @@
    "who": "gv",
    "where": "sg",
    "tagged": false,
-   "text": "chuyển rồi nhé em",
-   "expect": "grading.hold",
-   "args": {
-    "why": "passed-on"
-   },
-   "before": [
-    {
-     "by": "vinh",
-     "text": "Bài Workbook của Đỗ Đức Minh và Lê An lớp B2.2 em chấm xong rồi, cô chuyển cho hai bạn giúp em nhé.",
-     "feature": "grading"
-    }
-   ],
-   "note": "no names: all he asked about"
-  },
-  {
-   "section": "11",
-   "who": "gv",
-   "where": "sg",
-   "tagged": false,
-   "text": "Vinh ơi chị trả bài cho Minh với An rồi, còn Hà tối chị trả",
-   "expect": "grading.hold",
-   "args": {
-    "student": "Minh, An",
-    "why": "passed-on"
-   }
-  },
-  {
-   "section": "11",
-   "who": "gv",
-   "where": "sg",
-   "tagged": false,
-   "text": "Vinh chấm lại giúp chị bài của An với Hà nhé, chị thấy sai mấy câu",
-   "expect": "grading.regrade",
-   "args": {
-    "student": "An, Hà"
-   }
-  },
-  {
-   "section": "11",
-   "who": "gv",
-   "where": "sg",
-   "tagged": false,
-   "text": "bài 2 câu 3 bạn ấy đúng mà em",
-   "expect": "grading.correct",
-   "args": {
-    "changes": [
-     {
-      "exercise": "2",
-      "items": [
-       "3"
-      ],
-      "is": "right"
-     }
-    ]
-   },
-   "before": [
-    {
-     "by": "vinh",
-     "text": "Bài Workbook của Đỗ Đức Minh lớp B2.2, trang 24: 8 điểm. Bài 2 câu 3 sai.",
-     "feature": "grading"
-    }
-   ],
-   "quote": 0,
-   "note": "whose work it is stands in the message they answer"
-  },
-  {
-   "section": "11",
-   "who": "gv",
-   "where": "sg",
-   "tagged": false,
    "text": "Vinh ơi sao bài của Minh có 6 điểm thế em",
    "expect": "student.open",
    "args": {
@@ -1342,29 +1152,9 @@
    },
    "acceptable": [
     "none",
-    "class.open",
-    "grading.show",
-    "grading.status"
+    "class.open"
    ],
-   "note": "a question about a mark, no order to mark again"
-  },
-  {
-   "section": "11",
-   "who": "gv",
-   "where": "sg",
-   "tagged": false,
-   "text": "Vinh trả bài cho Minh chưa em",
-   "expect": "student.open",
-   "args": {
-    "student": "Minh",
-    "classId": "B2.2"
-   },
-   "acceptable": [
-    "none",
-    "class.open",
-    "grading.status"
-   ],
-   "note": "a question, no order to send it"
+   "note": "a question about a mark"
   },
   {
    "section": "11",
@@ -1435,21 +1225,6 @@
     "until": "chủ nhật",
     "kind": "workbook"
    }
-  },
-  {
-   "section": "11",
-   "who": "gv",
-   "where": "sg",
-   "tagged": false,
-   "text": "Vinh cho chị xem lại bài của Minh",
-   "expect": "grading.here",
-   "args": {
-    "student": "Minh",
-    "sentByFamily": true
-   },
-   "acceptable": [
-    "grading.show"
-   ]
   },
   {
    "section": "11",

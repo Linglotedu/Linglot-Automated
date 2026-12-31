@@ -18,7 +18,7 @@ const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here
 
 /**
  * Homework arriving in the family groups: photos and files from a student's side become
- * submissions (one per assignment in a burst), recognised by the vision tier, with the rules as the first reading and the fallback, acknowledged with 👍. The class's
+ * submissions (one per assignment in a burst), recognised by the look tier, with the rules as the first reading and the fallback, acknowledged with 👍. The class's
  * GV or TA records work the bot did not see, counts late work on time or gives more time; staff ask who is missing work.
  */
 export const submissions = defineFeature({

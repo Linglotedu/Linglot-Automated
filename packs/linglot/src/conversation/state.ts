@@ -19,7 +19,6 @@ export function conversationState(s: LinglotServices): string[] {
   const timed = classes.filter((c) => s.calendar.usual(c.id).length > 0);
   const taught = classes.filter((c) => c.gvId !== undefined);
   const students = s.students.classes();
-  const keys = s.keys.count();
   const address = s.google.email();
   const noFile = classes.filter((c) => (c.sheetId ?? "") === "");
   const names = (ids: string[]): string => (ids.length <= 8 ? ids.join(", ") : `${ids.slice(0, 8).join(", ")} và ${ids.length - 8} lớp nữa`);
@@ -35,7 +34,7 @@ export function conversationState(s: LinglotServices): string[] {
       ? "File Google Sheets: máy chưa có khóa Google nên em chưa mở được file nào; Tri dán khóa ở Bảng điều khiển, mục Cài đặt, phần Khóa."
       : `File Google Sheets: muốn em đọc, ghi file lớp nào thì chia sẻ file đó cho ${address}, quyền chỉnh sửa, rồi gửi em link.${noFile.length > 0 && classes.length > 0 ? ` Chưa có link file: ${names(noFile.map((c) => c.id))}.` : ""}`,
     ...(students.length === 0 ? ["Chưa có danh sách học viên của lớp nào."] : []),
-    `Chấm bài: ${keys === 0 ? "chưa có đáp án nào" : `có đáp án của ${keys} trang sách`}; bài học sinh nộp mà thiếu đáp án thì hỏi giáo viên, không ai có thì em tự giải. Ảnh, PDF đồng nghiệp gửi vào chat nhờ chấm thì chấm ngay, gửi lại ảnh có bút đỏ, không ghi điểm.`,
+    `Chấm bài: em không chấm nữa; các lớp làm Workbook trên ${s.site.host() || "trang bài tập"}, trang đó chấm ngay, còn điểm thầy cô tự chấm thì cứ nhắn, em ghi vào (scores.enter).`,
     ...(testOnly(s) ? ["Giai đoạn thử: thông báo chỉ gửi được vào nhóm thử nghiệm, chưa gửi vào nhóm lớp."] : []),
   ];
 }

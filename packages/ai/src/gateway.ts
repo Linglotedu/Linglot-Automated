@@ -92,25 +92,21 @@ type Form = { properties?: Record<string, Form>; required?: string[]; items?: Fo
 /** An account has to stay silent this long before a person hears of it: one bad minute is not worth a message. */
 const SILENT_MS = 60_000;
 
-/** A model that is only busy (429) is asked again after this long when nobody else does its work, or does it less well: a moment later it mostly answers. */
+/** A model that is only busy (429) is asked again after this long when nobody else does its work: a moment later it mostly answers. */
 const BUSY_PAUSE_MS = 8_000;
 
 /** Where nobody waits, a free model's turn is waited for so long at most. A person gets the paid one's answer at once. */
 const FREE_PATIENCE_MS = 120_000;
-type Free = NonNullable<ProviderConfig["free"]>;
 /** Free, or asked only some questions: it stands before the model that usually does the work. */
 const standsBefore = (p: ProviderConfig): boolean => p.free !== undefined || p.only !== undefined;
-/** When the day of `now` began in a time zone. */
-function dayBegan(now: Date, timeZone: string): Date {
-  const [h, m, s] = new Intl.DateTimeFormat("en-GB", { timeZone, hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(now).split(":").map(Number) as [number, number, number];
-  return new Date(now.getTime() - ((h * 60 + m) * 60 + s) * 1000 - now.getMilliseconds());
-}
+/** A free account counts its calls by the day in UTC. */
+const DAY_MS = 86_400_000;
 
 /** People wait for what the writer says. Its usual model takes three seconds, 99 of 100 answers are there within seven, and a broken line shows only after fifteen. */
 const SECOND_AFTER_MS = 8_000;
 
 /** What each kind of work is to a person who reads an alert. */
-const WORK: Record<Tier, { vi: string; en: string }> = { fast: { vi: "kiểm tra nhanh", en: "quick checks" }, writer: { vi: "nói chuyện", en: "talk" }, look: { vi: "xem ảnh", en: "looking at pictures" }, vision: { vi: "chấm bài", en: "marking" } };
+const WORK: Record<Tier, { vi: string; en: string }> = { fast: { vi: "kiểm tra nhanh", en: "quick checks" }, writer: { vi: "nói chuyện", en: "talk" }, look: { vi: "xem ảnh", en: "looking at pictures" } };
 
 /** The words about one finding; `now` to say the day of a time that is not today's. */
 function oddText(f: Finding, name: string, tier: Tier, now: Date): Pick<AlertEvent, "titleVi" | "detailVi" | "titleEn" | "detailEn"> {
@@ -234,7 +230,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
    * An account is refused (not paid, or a bad key) or a model is gone: nothing gets better by itself, so a person hears it at once, once a
    * day. `by`: the one that answered instead. As long as anybody is left to ask, he goes on with that and it can wait for the morning.
    */
-  async function warnRefused(refused: readonly { p: ProviderConfig; status: number }[], tier: Tier, by?: ProviderConfig): Promise<void> {
+  async function warnRefused(refused: readonly { p: ProviderConfig; status: number }[], by?: ProviderConfig): Promise<void> {
     const [first] = refused;
     if (first === undefined) return;
     const { p, status } = first;
@@ -249,7 +245,6 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       : status === 404 ? ["ai-gone", `AI “${who}” không còn dùng được`, `The AI “${who}” is no longer there`, `Cần chọn mô hình khác thay cho ${p.model}.`, `Another model has to take the place of ${p.model}.`]
       : ["ai-refused", `Khoá AI “${who}” bị từ chối`, `The AI key “${who}” is refused`, "Kiểm tra khoá AI trong mục Cài đặt.", "Check the AI key under Settings."];
     const now = by !== undefined ? { vi: `Vinh đang chạy bằng “${nameOf(by, status)}”`, en: `and Vinh runs on “${nameOf(by, status)}”` }
-      : goesOn && tier === "vision" ? { vi: "nên Vinh chưa chấm bài được", en: "so Vinh cannot mark work" }
       : { vi: "nên Vinh chưa trả lời hay đọc ảnh được", en: "so Vinh cannot answer or read pictures" };
     try {
       await deps.events.emit("alert.raised", {
@@ -277,7 +272,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     }
   }
 
-  /** What gives no answer: an account by its name, every one of them (`all`), or the one that marks (`marking`): since when, and whether that was said. */
+  /** What gives no answer: an account by its name, or every one of them (`all`): since when, and whether that was said. */
   const silent = new Map<string, { since: number; told: boolean }>();
 
   /**
@@ -285,7 +280,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
    * a day when it is still so a minute later, and once that it is over. Any answer of the account shows that it is there; one of its models
    * that is down is told by `noteOdd`. An account that must be paid has its own message (`warnRefused`).
    */
-  async function noteSilence(usual: ProviderConfig, errors: readonly string[], tier: Tier, by?: ProviderConfig): Promise<void> {
+  async function noteSilence(usual: ProviderConfig, errors: readonly string[], by?: ProviderConfig): Promise<void> {
     const who = accountOf(usual);
     const day = ledger.periods().day.key;
     /** It answers: forgotten. True when its silence was told. */
@@ -298,17 +293,13 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       const answers = accountOf(by);
       if ([...(answers === who ? [who] : []), "all"].filter(over).length > 0)
         await sayOnce(`back:${answers}`, { level: "info", key: `ai-back:${answers}`, titleVi: `AI “${answers}” chạy lại rồi`, detailVi: "Vinh chạy tiếp bằng tài khoản đó.", titleEn: `The AI account “${answers}” answers again`, detailEn: "Vinh goes on with it." });
-      if (tier === "vision" && over("marking"))
-        await sayOnce("back:marking", { level: "info", key: "ai-back:marking", titleVi: `AI chấm bài “${by.name}” chạy lại rồi`, detailVi: "Vinh chấm tiếp các bài đang chờ.", titleEn: `The AI that marks, “${by.name}”, answers again`, detailEn: "Vinh goes on with the work that waited." });
       if (answers === who) return;
     }
     if (!errors.every((e) => AWAY.test(e))) return;
-    const what = by !== undefined ? who : tier === "vision" ? "marking" : "all";
+    const what = by !== undefined ? who : "all";
     const was = silent.get(what) ?? { since: deps.clock.now().getTime(), told: false };
     silent.set(what, was);
     if (was.told || deps.clock.now().getTime() - was.since < SILENT_MS || [`${who}:`, ""].some((x) => ledger.alertRaised(`refused:${x}402:${day}`))) return;
-    // That marking waits was said with the account.
-    if (what === "marking" && silent.get(who)?.told === true) return;
     was.told = true;
     const status = /HTTP \d{3}/u.exec(errors.join("\n"))?.[0];
     const [vi, en] = [`không trả lời (${status ?? "không kết nối được"})`, `does not answer (${status ?? "no connection"})`];
@@ -316,11 +307,6 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       await sayOnce(`silent:${who}`, {
         level: "warn", key: `ai-away:${who}`, titleVi: `AI “${who}” ${vi}, Vinh đang chạy bằng “${accountOf(by)}”`, detailVi: "Tài khoản dự phòng đắt hơn. Bên kia chạy lại là Vinh tự quay về.",
         titleEn: `The AI account “${who}” ${en}, Vinh runs on “${accountOf(by)}”`, detailEn: "The reserve is dearer. Vinh goes back by itself once the other answers.",
-      });
-    else if (what === "marking")
-      await sayOnce("silent:marking", {
-        level: "warn", key: "ai-away:marking", titleVi: `AI chấm bài “${usual.name}” ${vi}`, detailVi: "Bài gửi lên phải chờ, có lại là Vinh tự chấm tiếp.",
-        titleEn: `The AI that marks, “${usual.name}”, ${en}`, detailEn: "Work sent in waits; Vinh goes on marking once it answers.",
       });
     else
       await sayOnce("silent:all", {
@@ -352,7 +338,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       // What one that is asked only some questions answered in its place says nothing about it.
       const calls = recentCalls(deps.db, tier, now.getTime()).filter((c) => !s.providers.some((x) => standsBefore(x) && x.name === c.provider));
       for (const f of findings(calls, usual.model, now.getTime(), (i, o) => cost(s, usual, i, o))) {
-        if (f.kind === "down" && accountTold(usual, tier)) continue;
+        if (f.kind === "down" && accountTold(usual)) continue;
         const said = await sayOnce(`odd:${f.kind}:${usual.model}`, { level: "warn", key: `ai-odd:${usual.name}`, ...oddText(f, usual.name, tier, now) });
         if (said && f.kind === "down") gone.set(usual.model, usual.name);
       }
@@ -362,10 +348,10 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   }
 
   /** The account's silence or its refusal was told: that one of its models is down would say the same again. */
-  function accountTold(p: ProviderConfig, tier: Tier): boolean {
+  function accountTold(p: ProviderConfig): boolean {
     const who = accountOf(p);
     const day = ledger.periods().day.key;
-    if ([who, "all", ...(tier === "vision" ? ["marking"] : [])].some((w) => silent.get(w)?.told === true)) return true;
+    if ([who, "all"].some((w) => silent.get(w)?.told === true)) return true;
     return [`${who}:`, `${p.name}:`, ""].some((x) => NEEDS_A_PERSON.some((status) => ledger.alertRaised(`refused:${x}${status}:${day}`)));
   }
 
@@ -393,22 +379,19 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     return false;
   }
 
-  /** When the next call may go to an account's free models, or to a model its account counts by itself. */
+  /** When the next call may go to an account's free models. */
   const turns = new Map<string, number>();
-  /** The models an account that counts each by itself has refused: used up for the day that began then. */
-  const usedUp = new Map<string, number>();
-  const dayOf = (free: Free): Date => dayBegan(deps.clock.now(), free.perModel === true ? "America/Los_Angeles" : "UTC");
   /**
    * Takes one of the day's calls, counted with those it refused, and says how long to wait for its turn (ms): the exercises of a page come in the same
    * second, and a free model refuses most of such a burst (7 of 8 on 30/12/2026) but few that come one after another. Undefined when none is left, or
    * when its turn is further off than `patience`.
    */
-  function takeFree(s: AiSettings, p: ProviderConfig, free: Free, patience: number): number | undefined {
-    const now = deps.clock.now().getTime(), day = dayOf(free), counted = free.perModel === true ? p.name : p.keyName;
-    const names = free.perModel === true ? [p.name] : s.providers.filter((x) => x.free !== undefined && x.keyName === p.keyName).map((x) => x.name);
-    const at = Math.max(now, turns.get(counted) ?? 0);
-    if (at - now > patience || usedUp.get(p.name) === day.getTime() || ledger.callsSince(day, names) >= free.perDay) return undefined;
-    turns.set(counted, at + 60_000 / free.perMinute);
+  function takeFree(s: AiSettings, p: ProviderConfig, free: NonNullable<ProviderConfig["free"]>, patience: number): number | undefined {
+    const now = deps.clock.now().getTime();
+    const names = s.providers.filter((x) => x.free !== undefined && x.keyName === p.keyName).map((x) => x.name);
+    const at = Math.max(now, turns.get(p.keyName) ?? 0);
+    if (at - now > patience || ledger.callsSince(new Date(now - (now % DAY_MS)), names) >= free.perDay) return undefined;
+    turns.set(p.keyName, at + 60_000 / free.perMinute);
     return at - now;
   }
 
@@ -425,7 +408,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     let usual: ProviderConfig | undefined;
     let freeAgain = false;
     /** Nobody waits for it: a free model is waited for, and asked once more when it refuses. */
-    const patient = o.background === true || o.tier === "vision" || o.tier === "look";
+    const patient = o.background === true || o.tier === "look";
     /** A try of the usual one failed or took long: its calls are looked through at once. */
     let usualBad = false;
     const inChars = system.length + turns.reduce((n, t) => n + t.text.length, 0) + (agent ? JSON.stringify([agent.tools, agent.steps.map((x) => ({ ...x, raw: undefined }))]).length : 0);
@@ -436,7 +419,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       for (let p = left.shift(); p !== undefined; p = left.shift()) {
         const key = await secret(p.keyName);
         if (p.keyName !== "" && key === undefined) continue;
-        if (p.only !== undefined && (o.exactPlaces === true || !p.only.includes(prompt.id))) continue;
+        if (p.only !== undefined && !p.only.includes(prompt.id)) continue;
         if (p.free !== undefined) {
           const wait = breaker.isOpen(p.name) ? undefined : takeFree(s, p, p.free, patient ? FREE_PATIENCE_MS : 0);
           if (wait === undefined) continue;
@@ -459,7 +442,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       const correlationId = currentCorrelationId();
       const note = (error: string, said?: string): void => deps.log.warn({ provider: p.name, model: p.model, feature: o.feature, error, ...(said === undefined ? {} : { said }) }, "AI provider failed, trying the next one");
       try {
-        const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: roomFor(p, o, (o.maxTokens ?? s.maxTokens) * (json?.room ?? 1)), timeoutMs: p.free?.timeoutMs ?? o.timeoutMs ?? s.timeoutMs }, fetchImpl, notTaken);
+        const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...agent, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: roomFor(p, o, (o.maxTokens ?? s.maxTokens) * (json?.room ?? 1)), timeoutMs: o.timeoutMs ?? s.timeoutMs }, fetchImpl, notTaken);
         const text = WRITTEN_CALL.test(r.text) ? "" : r.text.trim();
         const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4) + imageCount * 1000;
         const outputTokens = r.outputTokens ?? Math.ceil((text.length + JSON.stringify(r.calls ?? "").length) / 4);
@@ -483,8 +466,8 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         breaker.recordSuccess(p.name);
         ledger.record({ ...row, ...counted, ok: true, ...(correlationId ? { correlationId } : {}) });
         await warnSafely(s, o.feature);
-        await warnRefused(refused, o.tier, p);
-        if (p === usual || errors.length > 0) await noteSilence(usual ?? p, errors, o.tier, p);
+        await warnRefused(refused, p);
+        if (p === usual || errors.length > 0) await noteSilence(usual ?? p, errors, p);
         if (usual !== undefined) await noteOdd(usual, o.tier, usualBad || (p === usual && counted.ms >= SLOW_MS), p);
         return { ...r, text, api: apiOf(p) };
       } catch (e) {
@@ -495,8 +478,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         // Refused: the key may have been changed since it was read.
         if (e instanceof ProviderError && (e.status === 401 || e.status === 403)) keys.delete(p.keyName);
         const full = e instanceof ProviderError && e.status === 429;
-        const busy = again === undefined && p.free === undefined && full && (o.tier === "vision" || !(await anyReady(left)));
-        if (full && p.free?.perModel === true) usedUp.set(p.name, dayOf(p.free).getTime());
+        const busy = again === undefined && p.free === undefined && full && !(await anyReady(left));
         if (full && p.free !== undefined) breaker.releaseTrial(p.name);
         else if (!busy) breaker.recordFailure(p.name);
         ledger.record({ ...row, inputTokens: 0, outputTokens: 0, costUsd: e instanceof ProviderError ? e.costUsd : 0, ms: took(), ok: false, error: msg.slice(0, 200), ...(correlationId ? { correlationId } : {}) });
@@ -532,9 +514,9 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       if (got !== undefined) return got;
     }
     if (tried === 0 && errors.length === 0) throw new AiUnavailableError(`No AI provider is ready for tier "${o.tier}". Check the keys and models in the AI settings.`);
-    await warnRefused(refused, o.tier);
+    await warnRefused(refused);
     if (usual !== undefined) {
-      await noteSilence(usual, errors, o.tier);
+      await noteSilence(usual, errors);
       await noteOdd(usual, o.tier, usualBad);
     }
     throw Object.assign(new AiUnavailableError(`Every AI provider failed:\n  ${errors.join("\n  ")}`), { called: true, away: errors.every((e) => AWAY.test(e)) });
@@ -552,11 +534,11 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   /**
    * Keeps what was asked and what was said, the pictures too: another model is tried on real questions, not on invented ones, which hide what it
    * gets wrong. What families wrote is kept with it (Tri, 30/12). Under the media it goes with them, after 30 days at most, and is in no backup.
-   * Marked pages are kept by the marking itself (`test-pages.ts`). One that cannot be written is one less: the answer is what counts.
+   * One that cannot be written is one less: the answer is what counts.
    */
   async function keepSample(input: AiInput, o: AiCallOpts, answer: unknown): Promise<void> {
     const most = cfg().samples;
-    if (most === 0 || o.tier === "vision") return;
+    if (most === 0) return;
     try {
       const dir = join(deps.mediaRoot, "ai-samples", o.prompt);
       await mkdir(dir, { recursive: true });

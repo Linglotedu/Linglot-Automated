@@ -237,7 +237,7 @@ export function onMessage(ctx: Ctx, e: IncomingEvent): void {
 
 // --- reading ---------------------------------------------------------------------------------------------------------------------
 
-/** What the vision tier reads from one picture of a result list (`results-extract.v1.md`). */
+/** What the look tier reads from one picture of a result list (`results-extract.v1.md`). */
 /**
  * Every field is asked for (null: the page does not say). A form is filled in its own order, and what may be left out gets passed over: of a
  * page with "assigned" to the left of "done" every line came without the number done, of another the class code was missing.
@@ -367,7 +367,7 @@ async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: Impo
       else if (page.rows.length > set.maxRows) out.notes.push(note(`${label}: dài quá ${set.maxRows} dòng nên {{me}} chưa đọc; chia nhỏ giúp {{me}} nhé.`, `${labelEn}: longer than ${set.maxRows} rows, so {{me}} did not read it. Please split it.`));
       else out.blocks.push({ kind: "page", page, label });
     } catch (err) {
-      ctx.log.warn({ err: msgOf(err) }, "result picture not read by the vision tier");
+      ctx.log.warn({ err: msgOf(err) }, "result picture not read by the look tier");
       out.notes.push(note(`${label}: {{me}} chưa đọc được lúc này, gửi lại giúp {{me}} sau ít phút nhé.`, `${labelEn}: {{me}} cannot read it right now. Please send it again in a few minutes.`));
     }
   }

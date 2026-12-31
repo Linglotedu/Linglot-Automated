@@ -2,9 +2,7 @@ import { classOpen, foldVi, isoWeekVn, vnParts, type FeatureCtx } from "@linglot
 import { givenName } from "./common.js";
 import { addDays, vnDay, weekdayOf } from "./domain/calendar.js";
 import type { AssignmentKind } from "./domain/events.js";
-import type { Grading } from "./domain/gradings.js";
-import type { Score } from "./domain/scores.js";
-import { formatScore, scoreOf, type Graded } from "./domain/scoring.js";
+import { formatScore, isTold, type Score } from "./domain/scores.js";
 import { isToldOnly, missingFor, nextIsoWeek, sawWork } from "./domain/submissions.js";
 import type { SiteStanding } from "./domain/homework-site.js";
 import { mondayOfIsoWeek, workName, type Assignment } from "./domain/weeks.js";
@@ -126,31 +124,6 @@ export function classFactsForAll(ctx: Ctx, classId: string, o: { drafts?: boolea
 const shownWeeks = (ctx: Ctx, classId: string): Set<string> =>
   new Set((ctx.db.prepare("SELECT iso_week FROM f_family_qa_stats_posted WHERE class_id = ?").all(classId) as { iso_week: string }[]).map((r) => r.iso_week));
 
-/** What he marked of one student, newest first; before it the piece he is marking again. */
-const markedOf = (ctx: Ctx, classId: string, studentId: string): Grading[] => [ctx.pack.gradings.markedAgain({ classId, studentId }) ?? [], ctx.pack.gradings.ofStudent(classId, studentId)].flat();
-
-/** One piece he marked: when it came, the mark, and where it is now. */
-function markedLine(ctx: Ctx, g: Grading, forFamily: boolean): string {
-  const at = `bài gửi ${moment(ctx.pack.submissions.get(g.submissionId)?.receivedAt ?? g.createdAt)}: `;
-  const score = g.score === undefined ? "" : `, ${formatScore(g.score, "vi")} điểm`;
-  if (g.state === "returned") return `${at}đã trả${score}${!forFamily && g.returnedAt !== undefined ? `, lúc ${moment(g.returnedAt)}` : ""}`;
-  if (forFamily) return `${at}${g.score === undefined ? "thầy cô đang chấm" : "chấm rồi, đang chờ thầy cô xem"}`;
-  if (g.state === "superseded") return `${at}em ĐANG đọc và chấm lại, chưa xong, xong em gửi vào nhóm giáo viên (lần trước${score.slice(1)})`;
-  const where = g.sentAt === undefined ? "chưa gửi vào nhóm giáo viên" : `em đã gửi vào nhóm giáo viên lúc ${moment(g.sentAt)}`;
-  const { n } = ctx.db.prepare("SELECT COUNT(*) AS n FROM p_linglot_gradings WHERE submission_id = ?").get(g.submissionId) as { n: number };
-  if (g.score === undefined) return `${at}em CHƯA chấm được, ${g.state === "held" ? "thầy cô tự chấm" : `nhờ thầy cô chấm, ${where}`}`;
-  return `${at}chấm rồi${score}, ${n > 1 ? `đã chấm lại lúc ${moment(g.createdAt)}` : "mới chấm một lần, chưa chấm lại hay kiểm tra lại"}, ${where}, ${g.state === "held" ? "thầy cô bảo giữ lại" : "chưa trả cho bạn ấy"}`;
-}
-
-/** What was right and wrong in a piece, for whoever asks why the mark is low: not knowing it, he makes it up. */
-function answersIn(g: Grading): string[] {
-  const { right, graded } = scoreOf(g.pages.flatMap((p) => p.items));
-  const told = (as: string, fits: (i: Graded) => boolean): string[] => g.pages.flatMap((p) => p.items.filter(fits).map((i) => `${as}: ${p.page === undefined ? "" : `trang ${p.page} `}bài ${i.exercise} câu ${i.item} “${cut(i.answer, 60)}”${i.key === undefined ? "" : `, đúng là “${cut(i.key, 60)}”`}`));
-  const wrong = told("sai", (i) => i.verdict === "wrong" && i.doubt !== true);
-  const doubts = [...told("chưa chắc, tạm tính đúng", (i) => i.verdict === "right" && i.doubt === true), ...told("chưa chắc, tạm tính sai", (i) => i.verdict === "wrong" && i.doubt === true)];
-  return [`đúng ${right}/${graded} câu`, ...doubts.slice(0, 10), ...wrong.slice(0, 15), ...(wrong.length > 15 ? [`và ${wrong.length - 15} câu sai nữa`] : [])];
-}
-
 /**
  * One student. `forFamily`: only what their own family may hear (marks that were given back or posted, never flags or the
  * teachers' notes about the child).
@@ -159,7 +132,6 @@ export function studentRecord(ctx: Ctx, classId: string, studentId: string, o: {
   const now = ctx.clock.now();
   const week = isoWeekVn(now);
   const shown = shownWeeks(ctx, classId);
-  const gradings = markedOf(ctx, classId, studentId);
   let lacking = false;
   const weeks = [nextIsoWeek(week), week, weekBefore(week), weekBefore(weekBefore(week)), weekBefore(weekBefore(weekBefore(week)))].flatMap((w) => {
     const subs = ctx.pack.submissions.forWeek(classId, w).filter((s) => s.studentId === studentId);
@@ -182,13 +154,11 @@ export function studentRecord(ctx: Ctx, classId: string, studentId: string, o: {
           : item === undefined ? "đã có kết quả" : `${seen ? "chưa thấy nộp" : NOT_SEEN}, hạn ${due}${item.extended ? " (đã được gia hạn)" : ""}${item.dueAt > now ? ", còn trong hạn" : ""}${site === undefined ? "" : ` (làm trên ${site.here}, chưa mở)`}`;
       return `${workName(a, KINDS[a.kind])}: ${state}`;
     });
-    const marks = !o.forFamily || shown.has(w) ? ctx.pack.scores.forWeek(classId, w).filter((s) => s.studentId === studentId).map(scoreText) : [];
-    const pages = gradings.filter((g) => g.isoWeek === w).map((g) => markedLine(ctx, g, o.forFamily));
+    const marks = !o.forFamily || shown.has(w) ? ctx.pack.scores.forWeek(classId, w).filter((s) => s.studentId === studentId && isTold(s)).map(scoreText) : [];
     const unplaced = subs.filter((s) => s.assignmentId === undefined).map((s) => moment(s.receivedAt));
-    if (homework.length + marks.length + pages.length + unplaced.length === 0) return [];
-    return [known({ which: w === week ? "tuần này" : w > week ? "tuần sau" : undefined, dates: span(w), homework, marks, markedWork: pages, receivedButNotSortedYet: unplaced })];
+    if (homework.length + marks.length + unplaced.length === 0) return [];
+    return [known({ which: w === week ? "tuần này" : w > week ? "tuần sau" : undefined, dates: span(w), homework, marks, receivedButNotSortedYet: unplaced })];
   });
-  const [newest] = gradings;
   const from = new Date(now.getTime() - 28 * DAY);
   const paused = ctx.pack.families.pausedUntil(studentId);
   const groups = ctx.directory.groupsOfSubject(studentId).filter((g) => g.kind === "private" || g.kind === "one_to_one");
@@ -196,7 +166,6 @@ export function studentRecord(ctx: Ctx, classId: string, studentId: string, o: {
     student: ctx.pack.students.get(studentId)?.name,
     classId,
     weeks: weeks.length > 0 ? weeks : "chưa có bài nào được giao hay nộp trong máy",
-    answersInNewestMarkedWork: o.forFamily || newest === undefined || newest.state === "superseded" ? undefined : answersIn(newest),
     testsOnHomeworkSite: o.forFamily ? undefined : ctx.pack.site.tests(classId).flatMap((x) => x.students.filter((s) => s.studentId === studentId).map((s) => `${x.title} (${day(vnDay(x.closes))}): ${s.score === undefined ? (x.closes > now ? "chưa nộp" : "không nộp") : `${formatScore(s.score, "vi")} điểm`}`)),
     absences: ctx.pack.attendance.absences(studentId, 8).map((a) => `${day(a.date)}${a.excused ? " (có báo)" : ""}`),
     familyTold: ctx.pack.notices.since(from, { studentId }).filter((n) => n.kind !== "lead").map((n) => `${moment(n.at)}: ${n.kind}${n.text !== undefined && n.text !== "" ? `, "${cut(n.text, 160)}"` : ""}`),
@@ -393,7 +362,6 @@ export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> 
       testsOnHomeworkSite: siteTests(ctx, classId, (id) => roster.find((s) => s.id === id)?.name ?? ""),
       // What he did himself: without it he guesses whether a piece was sent, and to whom, and his answers are checked against it.
       iDid: known({
-        workIMarkedThisWeek: roster.flatMap((s) => markedOf(ctx, classId, s.id).filter((g) => now.getTime() - g.createdAt.getTime() < 7 * DAY).map((g) => `${s.name}, ${markedLine(ctx, g, false)}`)),
         homeworkReminders: remindedToday(ctx, classId),
         wroteToFamiliesToday: wroteToday(ctx, classId),
         statsOfLastWeek: STATS_STATE[ctx.pack.statsState(classId, weekBefore(week)) ?? "none"],

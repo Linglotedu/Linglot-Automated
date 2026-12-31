@@ -13,7 +13,7 @@ anything: [AGENTS.md](../AGENTS.md).
 Linglot is an online English centre on Zoom and Zalo. Each class has a main group, a teacher group ("GV B1.9") and one
 private group per student; the centre has one operations (control) group for the management and one group for all staff.
 The assistant drives the shared Zalo account "Linglot" and speaks as **Vinh** (setting `persona`). He follows each class's
-plan in its Google Sheets file: reminders, homework, marking, tables, results, exams and make-up lessons.
+plan in its Google Sheets file: reminders, homework, tables, results, exams and make-up lessons.
 
 | Who | Role in the code | How they reach Vinh |
 |---|---|---|
@@ -33,7 +33,7 @@ Import boundaries are enforced by `test/repo/boundaries.test.ts`.
 |---|---|---|
 | `packages/core` | Pipeline, command bus, access table, outbox, approvals, scheduler, settings, directory, archive, alerts, backups | Imports no pack; time only through `Clock`; only the outbox calls `channel.send` |
 | `packages/channel-zalo` | Zalo through `zca-js`: session, sign-in, events; in `bridge/` the same channel over a socket | The only place that imports `zca-js` |
-| `packages/ai` | AI gateway: four tiers, `fast` (small questions in words), `writer` (the conversation), `look` (a picture anybody reads at a glance) and `vision` (handwriting, marking); which model does which stands in `settings.ts`, tried from the top. Circuit breaker, cost ledger, prompts | The core uses it by interface |
+| `packages/ai` | AI gateway: three tiers, `fast` (small questions in words), `writer` (the conversation, also about a picture) and `look` (a picture anybody reads at a glance); which model does which stands in `settings.ts`, tried from the top. Circuit breaker, cost ledger, prompts | The core uses it by interface |
 | `packages/host` | The machine: secrets store, disk check (server or development) | No Zalo, no features |
 | `packages/runtime` | `compose`: wires everything into a running bot; the bot lock | Wiring only |
 | `packages/admin` | The dashboard; its texts in `strings.ts` | Through core services only |
@@ -113,9 +113,9 @@ that thread.
 - **Photos** are those sent with the message or replied to, the writer's own from the last 10 minutes, or the last ones a colleague
   showed within the hour. One he has answered no longer goes along with what they write next (every later message then costs as
   much as the first look): he opens it again himself (`look_again`) when they still speak of it. A file over 40 pages is not opened.
-- **Only `vision` sees a photo, and it stays with the talk to the answer.** Given its notes in words, the cheap model answered
-  wrongly: "crossed out, looks like «saw»" became "the student wrote «saw»", and a notice "matched" a timetable it was not in. When
-  `vision` does not answer, marking tries again later, sorting homework once more, and in chat he says that he could not open the photo.
+- **The model that talks sees the photo itself, to the answer.** Given notes of it in words, a model answered wrongly: "crossed out,
+  looks like «saw»" became "the student wrote «saw»", and a notice "matched" a timetable it was not in. A photo that does not open: he
+  says so.
 - With families every link, class, date, hour, weekday, mark and amount must come from a tool's result
   (`packs/linglot/src/conversation/grounding.ts`); what he may promise stands in his instructions and in the tools. A reply that fails
   is written again once; then the tool's plain answer goes, or nothing and an alert.
@@ -124,8 +124,8 @@ that thread.
   another that was not. "Em làm ngay ạ", "từ giờ em sẽ…" and "em ghi lại rồi ạ" with nothing done go back to him once, with up to three tools that fit what was asked: do it, or say that it is not done. So does "dạ em rõ rồi ạ" to an order, and "em chưa nhắc ạ" when his
   record says when he did. If he then promises it to a
   colleague again, the next step has to call a tool (`mustCall`); if he still says that he wrote it down, it is made true: their message goes on his problem list.
-- A step nobody can take back (`onlyWhenTold`: marked work to a family, a message taken away, work marked again) first passes another
-  small call (`told-to`): "em trả bài cho bạn ấy chưa" is a question, not an order.
+- A step nobody can take back (`onlyWhenTold`: a message taken away) first passes another small call (`told-to`): "em gỡ tin đó chưa"
+  is a question, not an order.
 - A newer message from the same person replaces the turn being prepared and is told what is still unanswered; a waiting
   answer is replaced by the next, so several messages get one answer.
 - What he did in a turn, step by step, is [on record](server.md#why-an-answer-was-wrong-or-slow), without a word of what was said.
@@ -191,9 +191,9 @@ Under `/srv/linglot/data` on the server:
 - **Message text** is stored for the control, test and staff groups and staff direct messages, and for the groups of families and classes while
   `archive.familyText` is on (off by default; on for the centre since 30/12/2026). Archive 365 days, logs 90 days without text, names or tokens.
 - **Drafts** (what he would have sent while on trial) go after a day.
-- **Pictures and files** people sent, and the pages made from them, go after 30 days, copies with marks after 7; the books stay, and of marked Workbook pages a copy without name, class or date
-  (`grading.testPages`), to try other models on. So are the newest small questions to the AI, with what families wrote in them (`ai.samples`), 30 days at most.
-  Less than 3 GB free on the disk raises an alert.
+- **Pictures and files** people sent, and the pages made from them, go after 30 days; only `data/media/kept` stays. The newest small questions to
+  the AI, with what families wrote in them (`ai.samples`), are kept to try other models on, 30 days at most. Less than 3 GB free on the disk
+  raises an alert.
 - **Backups** nightly, integrity-checked; the newest 30 are kept, also of those made by hand. An encrypted copy goes to
   `backupCopyDir` when set.
 - **Alerts** by Telegram and e-mail, the machine's and the AI's also privately to the admin on Zalo, while he runs; `health.json` carries the heartbeat.
@@ -223,7 +223,7 @@ Reachable by an exact command and, in the conversation, as one of the person's t
 | `idempotencyKey` | From a nonce with a schema default, so a retry never runs twice |
 | `description: { vi, en }` | What the model reads to pick the tool |
 | `readOnly`, `noConfirm`, `bookkeeping` | What may run without a read-back; leave unset when in doubt |
-| `answersUs`, `takesLong` | It takes the answer to a message of its feature, so it is offered where that one went; it may take minutes, so the person gets a 👍 at once |
+| `answersUs` | It takes the answer to a message of its feature, so it is offered where that one went |
 | `reach` | Where it may be asked for ([conduct](conduct.md#who-may-do-what-where)); unset derives it on the safe side |
 | `readBack` | The tool's own question, asked before it runs; nothing returned: nothing to ask, it runs and says why |
 | `verbatim` | Words the read-back must show letter for letter |
