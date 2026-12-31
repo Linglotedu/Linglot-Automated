@@ -1,6 +1,7 @@
 import { isoWeekVn } from "@linglot/core";
 import { msgOf } from "../../src/common.js";
 import { addDays, vnDay, type SessionRecord } from "../../src/domain/calendar.js";
+import { dayName } from "../../src/sheets/plan-tab.js";
 import { addressOf, awayOn, calmNow } from "../../src/teachers.js";
 import { DAY_MS, ledgerOf, MIN, modeOf, ownKey, tell, type Ctx } from "./engine.js";
 import type { WatchSettings } from "./settings.js";
@@ -18,6 +19,8 @@ const OPEN_MIN = 10;
 const NEW_DAYS = 60;
 /** The welcome, and the question who stays, are not sent later than this after their time. */
 const OPEN_MS = 2 * DAY_MS;
+/** Somebody was added in a chat with him: he speaks of what comes next once it has been quiet for so long. */
+const CHAT_OVER_MIN = 3;
 /** The morning after the third lesson. */
 const ASKED_AT_H = 9;
 
@@ -99,17 +102,18 @@ function remind(ctx: Ctx, s: SessionRecord, fresh: readonly Newcomer[], set: Wat
   ledger.finish(key, "done");
 }
 
-/** Somebody joined: the teacher welcomes them and sends the books. Asked once the chat about it is over. */
+/** Somebody joined: all there is to do for a new student, from the welcome and the books to the third lesson. Said once the chat about it is over. */
 function welcome(ctx: Ctx, classId: string, fresh: readonly Newcomer[]): void {
   const now = ctx.clock.now();
   const waiting = fresh.filter((s) => now.getTime() - s.joinedAt.getTime() < OPEN_MS && ledgerOf(ctx).state(welcomeKey(s)) === undefined);
-  if (waiting.length === 0 || !calmNow(ctx, classId)) return;
+  if (waiting.length === 0 || !calmNow(ctx, classId, CHAT_OVER_MIN)) return;
   const due = waiting.filter((s) => ledgerOf(ctx).claim(welcomeKey(s), { dueAt: s.joinedAt, until: new Date(s.joinedAt.getTime() + OPEN_MS), now }) === "run");
   const [one] = due;
   if (one === undefined) return;
   const names = namesOf(due);
+  const next = ctx.pack.calendar.list(classId, now, new Date(now.getTime() + NEW_DAYS * DAY_MS), { status: ["planned"] })[0];
   tell(ctx, {
-    key: ownKey("newcomer", classId, one.id), classId, text: ctx.templates.both("watch-newcomer", { ...addressOf(ctx, ctx.pack.people.askedOf(classId)), classId, names }),
+    key: ownKey("newcomer", classId, one.id), classId, text: ctx.templates.both("watch-newcomer", { ...addressOf(ctx, ctx.pack.people.askedOf(classId)), classId, names, first: next === undefined ? "" : dayName(next.date).vi.toLocaleLowerCase("vi") }),
     task: { text: { vi: `chào bạn mới ${names} lớp ${classId} và gửi tài liệu, file sách`, en: `welcome ${names} to ${classId} and send the books` } },
   });
   for (const s of due) ledgerOf(ctx).finish(welcomeKey(s), "done");

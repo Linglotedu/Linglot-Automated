@@ -6,7 +6,7 @@ Quy định: BS-1 §6, §11–§14; BS-8; BS-11; Điều 19 b, 22; Quy trình gi
 
 ## Khi nào chạy
 
-- Có học viên mới vào lớp đang học: nhắc giáo viên chào bạn, gửi tài liệu và file sách; thả tim hay trả lời là xong.
+- Có học viên mới vào lớp đang học: ba phút sau khi câu chuyện trong nhóm xong, nhắc giáo viên đủ các bước nhận bạn mới (chào, gửi tài liệu và file sách, buổi đầu, hai buổi sau); thả tim hay trả lời là xong.
 - 15 phút trước giờ học: buổi đầu của học viên mới thì nhắc cho bạn ở lại 5 phút để hướng dẫn nộp bài; buổi thứ 2, thứ 3 thì nhắc để ý bạn học và hòa nhập ra sao; lớp mới khai giảng thì nhắc theo dõi cả lớp trong 3 buổi đầu. Bật `beforeLesson.every` thì buổi nào cũng nhắc.
 - 9:00 sáng sau buổi thứ 3: hỏi giáo viên bạn nào học chính thức, để chốt sĩ số; giáo viên trả lời là xong, thả tim thì chưa.
 - 5 phút trước giờ học, chưa có link Zoom/Meet ở nhóm chính (lớp 1-1: nhóm 1-1): tag giáo viên, mỗi buổi một tin. Link gửi sau đó chỉ được ghi lại.

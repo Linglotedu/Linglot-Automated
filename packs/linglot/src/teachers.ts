@@ -116,16 +116,17 @@ export function teachersQuiet(ctx: Ctx, classId: string): boolean {
 /**
  * BS-8: whether he may bring up something himself with a class's teachers now. Not while they are left alone, nor soon after the
  * last message to the place where they are written to (an answer counts too, and one still waiting to go out). With nobody to
- * write to it is the management that hears of it, so only the hours hold.
+ * write to it is the management that hears of it, so only the hours hold. `apart`: the minutes since that message, fewer than the usual
+ * hour for what has just happened there.
  */
-export function calmNow(ctx: Ctx, classId: string): boolean {
+export function calmNow(ctx: Ctx, classId: string, apart = manners(ctx, classId).apart): boolean {
   if (teachersQuiet(ctx, classId)) return false;
   const to = ctx.pack.classes.teacherGroupOf(classId);
   if (!to.ok) return true;
   const last = ctx.db
     .prepare("SELECT MAX(sent_at) AS at, SUM(state IN ('queued', 'sending')) AS waiting FROM outbox WHERE thread_id = ? AND purpose = 'message'")
     .get(to.groupId) as { at: string | null; waiting: number | null };
-  return !last.waiting && (last.at === null || ctx.clock.now().getTime() - new Date(last.at).getTime() >= manners(ctx, classId).apart * 60_000);
+  return !last.waiting && (last.at === null || ctx.clock.now().getTime() - new Date(last.at).getTime() >= apart * 60_000);
 }
 
 /** When those hours last ended: what came to the teachers before is theirs to look at only since then. */

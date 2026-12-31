@@ -104,7 +104,9 @@ describe("before a lesson (BS-11)", () => {
     return t;
   };
   const about = (t: TestBot, re: RegExp): string[] => toTeachers(t).filter((x) => re.test(x));
-  const WELCOME = "Cô Lan ơi, lớp B1.9 có bạn mới: Gia Hưng. Cô chào bạn và gửi tài liệu, file sách cho bạn giúp em nhé.";
+  const welcome = (name: string, first: string): string =>
+    `Cô Lan ơi, lớp B1.9 có bạn mới: ${name}. Các bước khi nhận bạn mới, cô làm giúp em nhé:\n1. Chào phụ huynh và bạn trong nhóm riêng.\n2. Gửi tài liệu, file sách, hướng dẫn làm bài và nộp bài.\n3. Buổi đầu, ${first}, giữ bạn ở lại 5 phút để hướng dẫn cách nộp bài tập của trung tâm.\n4. Hai buổi sau, để ý xem bạn học có tốt không, có hòa nhập được với lớp không.`;
+  const WELCOME = welcome("Gia Hưng", "thứ 3 (22/12)");
 
   it("a new student: the welcome, the first lesson, the two after it, then who stays, which a heart does not answer", async () => {
     const t = await running();
@@ -131,6 +133,17 @@ describe("before a lesson (BS-11)", () => {
     await t.say(TEACHERS, GV, "Hưng theo được, học chính thức em nhé");
     expect(open()).toBe(0);
     expect(about(t, /bạn mới|buổi đầu/u)).toHaveLength(2);
+  }, 120_000);
+
+  it("one more joins minutes after his last word to the teachers: he does not wait the usual hour", async () => {
+    const t = await running();
+    join(t, "Gia Hưng");
+    await until(t, 22, 10, 32);
+    join(t, "Kiều Vân");
+    await until(t, 22, 10, 33);
+    expect(about(t, /Kiều Vân/u)).toEqual([]);
+    await until(t, 22, 10, 36);
+    expect(about(t, /Kiều Vân/u)).toEqual([welcome("Kiều Vân", "thứ 3 (22/12)")]);
   }, 120_000);
 
   it("joined a few minutes before the lesson: one message with both; a lesson the student is off for does not count; a new list of the class is nobody new", async () => {
