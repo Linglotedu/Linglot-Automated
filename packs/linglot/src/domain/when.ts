@@ -35,6 +35,28 @@ export const TOMORROW = /(?<!\b(?:co|thay|chi|anh|em|ban|ba|gv|ms|miss) )\b(?:ng
 
 const mondayOf = (date: string): string => addDays(date, 1 - weekdayOf(date));
 
+/** The day of the week a text names, 1 for Monday. */
+export function weekdayIn(text: string): number | undefined {
+  const typed = text.normalize("NFC");
+  const short = SHORT_DAY.map((re) => re.exec(typed)?.[1]).find((x) => x !== undefined);
+  return WEEKDAYS.find(([re]) => re.test(foldVi(typed).replace(/\s+/gu, " ")))?.[1] ?? (short === undefined ? undefined : SHORT.indexOf(short.toLowerCase()) + 1);
+}
+
+/** What stands before a date that is only what the day is counted from: "3 ngày trước 26/1", "thứ 7 tuần trước ngày thi 26/1", "hôm trước ngày 26/1". */
+const COUNTED = /(?:(?<!\bthu )\b(\d{1,2}|mot|hai|ba) (ngay|hom|tuan|days?|weeks?) |\b(tuan|week) |\b(ngay|hom|toi|day|evening) )?(?:truoc|before)(?: (?:ngay|hom|buoi|ky|thi|kiem tra|the|exam|test))*\s*$/u;
+/** The day so counted back from `date`; `date` itself where nothing is counted ("nộp trước ngày 26/1"), or where the day named is that very date. */
+function countedFrom(date: string, lead: string): string {
+  const m = COUNTED.exec(lead);
+  if (!m) return date;
+  if (m[1] !== undefined) return addDays(date, -(Number(m[1]) || ["", "mot", "hai", "ba"].indexOf(m[1])) * (/^(?:tuan|week)/u.test(m[2] as string) ? 7 : 1));
+  // Only the day named right before it: "buổi thứ 5 này, nộp trước ngày 26/1" means the 26th.
+  const head = lead.slice(0, m.index);
+  const wd = WEEKDAYS.find(([re]) => new RegExp(`${re.source}(?: cua)?\\s*$`, "u").test(head))?.[1] ?? (/\bcuoi\s*$/u.test(head) && m[3] !== undefined ? 6 : undefined);
+  if (wd === undefined) return m[4] !== undefined ? addDays(date, -1) : date;
+  if (wd === weekdayOf(date) && m[3] !== undefined) return date;
+  return m[3] !== undefined ? addDays(mondayOf(date), wd - 8) : addDays(date, -((weekdayOf(date) - wd + 7) % 7 || 7));
+}
+
 function real(y: number, m: number, d: number): string | undefined {
   const date = `${y}-${pad(m)}-${pad(d)}`;
   try {
@@ -47,7 +69,7 @@ function real(y: number, m: number, d: number): string | undefined {
 
 /**
  * The day (yyyy-mm-dd) a person means: "27/12", "27-12-2026", "2026-12-27", "27 tháng 12", "ngày 27", "mai", "ngày kia", "hôm
- * nay", "thứ 3" (the next one, today included), "thứ 3 tuần sau", "cuối tuần", "tuần sau", "3 ngày nữa", "cuối tháng". A whole
+ * nay", "thứ 3" (the next one, today included), "thứ 3 tuần sau", "cuối tuần", "tuần sau", "3 ngày nữa", "cuối tháng", "3 ngày trước 26/1", "thứ 7 tuần trước ngày 26/1". A whole
  * week or a month's end is its first day, or its last with `end` (the last day of a pause). A day and month without a year is
  * the next one, or a past one no more than `past` days ago (default 60).
  */
@@ -59,18 +81,17 @@ export function readDate(text: string, today: string, o: { end?: boolean; past?:
   const dm = /(?<![\p{L}\d./-])(\d{1,2})\s*[/.-]\s*(\d{1,2})(?:\s*[/.-]\s*(\d{4}|\d{2}))?(?![\d/-])/u.exec(t) ?? /\b(\d{1,2}) thang (\d{1,2})(?: (?:nam )?(\d{4}))?\b/u.exec(t);
   if (dm) {
     const [d, m] = [Number(dm[1]), Number(dm[2])];
-    if (dm[3] !== undefined) return real(Number(dm[3].length === 2 ? `20${dm[3]}` : dm[3]), m, d);
     const y = Number(today.slice(0, 4));
-    const date = real(y, m, d);
-    return date !== undefined && date < addDays(today, -(o.past ?? 60)) ? real(y + 1, m, d) : (date ?? real(y + 1, m, d));
+    const near = real(y, m, d);
+    const date = dm[3] !== undefined ? real(Number(dm[3].length === 2 ? `20${dm[3]}` : dm[3]), m, d) : near !== undefined && near >= addDays(today, -(o.past ?? 60)) ? near : real(y + 1, m, d);
+    return date === undefined ? undefined : countedFrom(date, t.slice(0, dm.index));
   }
   const ahead = /\b(\d{1,2}|mot|hai|ba) (ngay|hom|tuan|days?|weeks?) (?:nua|toi|from now)\b/u.exec(t);
   if (ahead) {
     const n = Number(ahead[1]) || ["", "mot", "hai", "ba"].indexOf(ahead[1] as string);
     return addDays(today, /^(?:tuan|week)/u.test(ahead[2] as string) ? n * 7 : n);
   }
-  const short = SHORT_DAY.map((re) => re.exec(typed)?.[1]).find((x) => x !== undefined);
-  const wd = WEEKDAYS.find(([re]) => re.test(t))?.[1] ?? (short === undefined ? undefined : SHORT.indexOf(short.toLowerCase()) + 1);
+  const wd = weekdayIn(typed);
   if (wd !== undefined) {
     if (NEXT_WEEK.test(t)) return addDays(mondayOf(today), 7 + wd - 1);
     if (THIS_WEEK.test(t)) return addDays(mondayOf(today), wd - 1);

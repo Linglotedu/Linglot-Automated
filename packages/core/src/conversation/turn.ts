@@ -121,6 +121,8 @@ export type TurnInput = {
   overheard?: boolean;
   /** Overheard, but the first line after one of his own: it may well answer him. */
   afterHim?: boolean;
+  /** He had just asked them something, and the message calls somebody else: the one he asked about, or the one it is meant for. */
+  callsOther?: boolean;
   /** What is left of a message whose yes is already done: he answers only that. */
   rest?: string;
   /** Another part of the system takes this message and answers it; the lines it has already sent. */
@@ -134,7 +136,7 @@ type Made = Pick<ActionResult, "images" | "files">;
 
 export type TurnOutcome =
   /** `template`: the plain text of the tools, used because his own words did not pass the family check. */
-  | ({ kind: "reply"; text: string; tools: string[]; template?: boolean; /** Minutes to wait for a photo that makes the answer needless (`ActionResult`). */ unlessPhotoWithin?: number } & Made)
+  | ({ kind: "reply"; text: string; tools: string[]; template?: boolean; /** Minutes to wait for a photo that makes the answer needless (`ActionResult`). */ unlessPhotoWithin?: number; /** Something they want done waits for a fact only they have (`data.need`): what they write next may be it. */ lacks?: true } & Made)
   /** Waits for the person's yes. `text`: his own sentence, with the exact command after it when the sentence leaves something open. `also`: what the same yes covers, for others the question names. */
   | ({ kind: "confirm"; tool: Tool; args: Record<string, unknown>; also?: Record<string, unknown>[]; command: Bi; text?: string } & Made)
   /** A staff member's quiet request in their own class's thread: it ran, and its message goes to the thread. */
@@ -175,6 +177,8 @@ const refused = (d: unknown): boolean => d !== null && typeof d === "object" && 
 const onlyWritten = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { noted?: unknown }).noted === true;
 /** A tool that did what it can and says what of their words it cannot (`data.missing`): he must not promise that part. */
 const partly = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { missing?: unknown }).missing !== undefined;
+/** A tool that did nothing for want of something they have to say. */
+const lacking = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { ok?: unknown }).ok === false && typeof (d as { need?: unknown }).need === "string";
 /** A tool he asked for that never ran: nobody had told him to, or something it needs was missing. */
 const NOT_RUN = "chưa chạy";
 /** Asked for and not done. */
@@ -258,6 +262,7 @@ function forHim(i: TurnInput): string {
   if (i.onlyReminds === true) return "Ghi lại điều họ báo, chuyển điều họ hỏi, rồi just_like; không viết câu nào cho họ.";
   if (i.rest !== undefined) return `Trong tin này họ đồng ý việc em vừa hỏi: việc đó em ĐÃ làm và đã báo ở tin cuối của em ở trên. Tin còn phần này nói với em, em phải trả lời hay làm nốt: «${i.rest}». Đừng làm lại hay nói lại việc đã xong.`;
   if (i.mustAnswer) return `Tin này nói với em: ${i.note === undefined ? "trả lời, hay just_like khi không có gì mới để nói" : "phải trả lời"}.`;
+  if (i.callsOther === true) return "Em vừa hỏi người này, và tin này gọi tên người khác. Người được gọi chính là điều em hỏi (nhắc ai, giao cho ai) thì đây là câu trả lời cho em: làm nốt việc còn dở. Còn họ nói với người được gọi thì im lặng (stay_silent).";
   if (i.goesOn === true) return "Người này đang nói chuyện với em, nên tin này nói tiếp với em: trả lời, hay làm luôn việc họ giao. Chỉ im lặng (stay_silent) khi họ gọi rõ một người khác (“chị Lan ơi”), hoặc tin không cần đáp.";
   if (i.overheard === true && i.afterHim === true) return "Tin này đến ngay sau tin của em ở trên, nên thường là trả lời em, hỏi em hay giao việc cho em: làm luôn (về ai, việc gì thì xem tin của em). Nhưng họ gọi người khác (“chị Lan ơi”, “… chị Lan ạ”) thì là chuyện giữa họ, còn báo đã làm xong việc em nhờ thì gọi công cụ ghi lại việc đó, nếu có, rồi just_like cho họ biết em đã thấy.";
   if (i.overheard === true) return "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng (stay_silent); chỉ lên tiếng khi rõ là có việc cho em.";
@@ -298,8 +303,11 @@ function withMade(i: TurnInput, said: TurnOutcome, results: readonly Result[]): 
   const wait = results.findLast((r) => r.unlessPhotoWithin !== undefined)?.unlessPhotoWithin;
   const images = i.audience === "staff" ? [...new Set(results.flatMap((r) => r.images ?? []))] : [];
   const files = i.audience === "staff" ? [...new Set(results.flatMap((r) => r.files ?? []))] : [];
+  // Of a tool asked twice the last answer counts: what it lacked at first it may have been given.
+  const last = [...new Map(results.filter((r) => r.open !== true).map((r) => [r.action, r.data])).values()];
   return {
     ...said,
+    ...(said.kind === "reply" && last.some(lacking) ? { lacks: true as const } : {}),
     ...(said.kind === "reply" && wait !== undefined ? { unlessPhotoWithin: wait } : {}),
     ...(images.length > 0 ? { images } : {}),
     ...(files.length > 0 ? { files } : {}),

@@ -880,6 +880,25 @@ describe("whom a message is for", () => {
     expect(textsTo(t, CONTROL)).toHaveLength(2);
   }, 90_000);
 
+  it("asks whom to remind, and takes the two she tags for the answer; a tag under any other line of his stays theirs", async () => {
+    const t = await start();
+    const read = (text: string): boolean => t.ai.calls.some((c) => isTurn(c.input) && messageOf(c.input) === text);
+    t.ai.reply(hears(/nguoi day ban minh/), calls("notebook.remind", { text: "lên kế hoạch hỗ trợ", at: "mai 8h", whom: "GV dạy bạn Minh" }, "Dạ, cô cho em biết tên giáo viên đó nhé cô."))
+      .reply(hears(/hai ban do em/), calls("notebook.remind", { text: "lên kế hoạch hỗ trợ", at: "mai 8h", group: true }, "Dạ, 8h sáng mai em nhắc hai người nhé."))
+      .reply(hears(/nhom day/), says("Dạ em nghe."));
+    await t.say(CONTROL, BQL, "@Linglot mai 8h nhắc người dạy bạn Minh lên kế hoạch nhé", TAG);
+    await t.flush();
+    await t.say(CONTROL, BQL, "@Khoa @Mỹ Anh, hai bạn đó em", { mentions: [BQL2, "my-anh"] });
+    await t.flush();
+    expect(t.ai.calls.find((c) => isTurn(c.input) && messageOf(c.input).includes("hai bạn đó em"))?.input.text).toContain("Em vừa hỏi người này, và tin này gọi tên người khác");
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ, cô cho em biết tên giáo viên đó nhé cô.", "Dạ, 8h sáng mai em nhắc hai người nhé."]);
+    await t.say(CONTROL, BQL, "@Linglot nhóm đây", TAG);
+    await t.flush();
+    await t.say(CONTROL, BQL, "@Khoa xem giúp cô", at(BQL2));
+    await t.flush();
+    expect(read("@Khoa xem giúp cô")).toBe(false);
+  });
+
   it("a person with his name in the group: a tag or a word for them is not for him", async () => {
     const t = await start();
     t.ai.reply(() => true, says("Dạ em nghe."));

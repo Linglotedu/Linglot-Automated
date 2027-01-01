@@ -18,7 +18,7 @@ Nói tự nhiên. Trả lời câu Vinh hỏi không cần mã; trích câu hỏ
 - "lớp B1.9 nhắc bài lúc 20h thôi" (remind B1.9 at 20:00): đổi [cài đặt](#cài-đặt-đổi-được-bằng-lời).
 - "gọi chị là chị Hoa nhé", "Nam dạy B2.2 là thầy nhé" (how to call me, or a colleague): dùng cả trong tin gửi gia đình. Chưa ai nói là cô hay thầy thì tin tự động gọi "Cô (Thầy) ơi", không kèm tên.
 - "hỏi cô Lan giúp chị tuần sau B1.9 có thi không" (ask Ms Lan …); "nhắn nhóm giáo viên B1.9 mai họp 19h, tag cô Lan" (tell the teachers …): không chờ trả lời; tag được ai có trong nhóm đó, theo tên hoặc "trợ giảng", "giáo viên chính".
-- "mai 8h nhắc cô gọi phụ huynh bạn Minh" (remind me at 8 …); "em đang hẹn nhắc gì?", "bỏ lời nhắc đó".
+- "mai 8h nhắc cô gọi phụ huynh bạn Minh" (remind me at 8 …); "thứ 7 tuần trước ngày thi 26/1 nhắc cô Lan, thầy Nam ở nhóm này …", "… nhắc các thầy cô ở nhóm này …": một tin cho tất cả; "em đang hẹn nhắc gì?", "bỏ lời nhắc đó".
 - Ban quản lý: "em đang vướng những gì?" (what is pending).
 
 ## Điều Vinh nhớ

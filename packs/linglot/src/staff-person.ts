@@ -108,10 +108,16 @@ export function pickStaff(candidates: Map<string, StaffCandidate>, typed: string
 /** "cô", "chị", "me", or nobody named: the one who speaks. */
 export const namesSpeaker = (typed: string): boolean => /^(?:toi|minh|co|thay|chi|anh|em|me|myself|nguoi noi)?$/u.test(foldVi(typed).trim());
 
-/** The colleague a request names, where the one who speaks is meant when two have the name and they are one of them: that is how people speak of themselves. */
-export async function staffMeant(ctx: Ctx, speakerId: string, typed: string): Promise<StaffFound> {
+/**
+ * The colleague a request names, where the one who speaks is meant when two have the name and they are one of them: that is how people speak of
+ * themselves. `room`: the colleagues' group it is asked in, whose people are meant before anybody of that name elsewhere.
+ */
+export async function staffMeant(ctx: Ctx, speakerId: string, typed: string, room?: string): Promise<StaffFound> {
+  const where = { vi: "các nhóm nhân viên", en: "the staff groups" };
+  const here = room === undefined ? undefined : pickStaff(await peopleOfGroup(ctx, room), typed, where);
+  if (here?.ok === true) return here;
   const everyone = await staffCandidates(ctx);
-  const found = pickStaff(everyone, typed, { vi: "các nhóm nhân viên", en: "the staff groups" });
+  const found = pickStaff(everyone, typed, where);
   const speaker = found.ok ? undefined : found.options.find((o) => o.id === speakerId && compactVi(bareName(o.name)).endsWith(compactVi(bareName(typed))));
   return speaker === undefined ? found : { ok: true, ...speaker };
 }

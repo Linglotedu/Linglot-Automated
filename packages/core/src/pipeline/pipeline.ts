@@ -223,6 +223,8 @@ type Asked = {
   overheard?: boolean;
   /** Overheard, and the first line after one of his own in a teachers' group. */
   afterHim?: boolean;
+  /** It calls somebody else, right under a question of his to this person (`TurnInput.callsOther`). */
+  callsOther?: boolean;
   /** The last line here is his answer to this person, and fresh. */
   answered?: boolean;
   /** A feature answers this message itself; what it already said. */
@@ -483,7 +485,9 @@ export class Pipeline {
       : [];
     const answered = last !== undefined && talking && before.at(-1)?.mine === true && now - last.at < JUST_ANSWERED_MS;
     const whom = e.threadKind === "group" && internal ? this.addressees.of(e, { id: meId, called: tagged || named }, before) : "me";
-    if (whom === "others") return;
+    // "Nhắc ai ạ?", he asks, and they write "@Khoa @My nhé": whom they call is the answer. He reads it and judges. Not under a question that waits for a yes.
+    const callsOther = whom === "others" && talking && last?.asked === true && before.at(-1)?.mine === true && !this.pending.has(key);
+    if (whom === "others" && !callsOther) return;
     const answersPage = this.d.outbox.pageQuestionOpen?.(e.threadId, new Date(now - HISTORY_MS)) === true;
     // Teachers talk among themselves in their group. What comes right after a line of his own there (a question he passes on, a reminder) may
     // be the answer to it, untagged and hours later: he reads that one line and judges.
@@ -559,7 +563,7 @@ export class Pipeline {
       const wordless = internal && e.threadKind === "group" && mode === "followup" && e.attachments.length > 0 && !hasContent(e.text ?? "", me.names);
       if (wordless && !this.turns.has(key) && !waiting && !answersPage && !(talking && (last?.asked === true || last?.wants === true))) return;
       const overheard = mode === undefined || (mode === "followup" && !continues && !waiting && !answersPage);
-      if (said !== undefined) await this.converse({ ...asked, mode: said, ...(taken !== undefined ? { taken: taken.said } : {}), ...(overheard ? { overheard, afterHim } : {}), ...(open !== undefined ? { offered: open } : {}) }, (talking && last?.asked === true) || waiting);
+      if (said !== undefined) await this.converse({ ...asked, mode: said, ...(taken !== undefined ? { taken: taken.said } : {}), ...(overheard ? { overheard, afterHim } : {}), ...(callsOther ? { callsOther } : {}), ...(open !== undefined ? { offered: open } : {}) }, (talking && last?.asked === true) || waiting);
     } finally {
       stopTyping?.();
     }
@@ -706,6 +710,7 @@ export class Pipeline {
       delete left.offered;
       delete left.overheard;
       delete left.afterHim;
+      delete left.callsOther;
       await this.converse(left, false);
     }
   }
@@ -730,7 +735,7 @@ export class Pipeline {
       case "reply": {
         if (!isFamily) {
           if (privately && o.voiced && out.tools.length > 0) this.speak(o, this.core("access-private", {}));
-          this.answerTo(o, to, out.text, o.rest === undefined ? "reply" : "rest", undefined, out.images, out.files);
+          this.answerTo(o, to, out.text, o.rest === undefined ? "reply" : "rest", out.lacks, out.images, out.files);
           return;
         }
         this.familyReply(o, this.featureOf(o, out.tools), out.text, out.unlessPhotoWithin);
@@ -870,7 +875,7 @@ export class Pipeline {
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(family || o.stranger !== undefined ? {} : { noteDown: () => this.d.notebook?.noteDown?.({ text: e.text ?? "", personId: e.senderId, threadId: e.threadId, ...(about !== undefined ? { classId: about } : {}) }) }),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && (o.facts.ownClass === true || rank === "admin" || rank === "bql"),
-      ...(o.taken !== undefined ? { taken: o.taken } : {}), ...(o.rest !== undefined ? { rest: o.rest } : {}), ...(o.overheard === true ? { overheard: true, afterHim: o.afterHim === true } : {}),
+      ...(o.taken !== undefined ? { taken: o.taken } : {}), ...(o.rest !== undefined ? { rest: o.rest } : {}), ...(o.overheard === true ? { overheard: true, afterHim: o.afterHim === true } : {}), ...(o.callsOther === true ? { callsOther: true } : {}),
       ...(onlyReminds ? { onlyReminds } : family && FAMILY_THREADS.includes(cls) && o.taken === undefined ? { familyAsks: true } : {}), ...(goesOn ? { goesOn } : {}),
       run: async (action, args, agreed) => {
         const t = tools.find((x) => x.info.id === action);
@@ -1240,7 +1245,7 @@ export class Pipeline {
     return renderCore(name, data, this.d.templatesDir);
   }
 
-  /** An answer to this person, in the thread or by direct message. `asks`: it waits for their yes. */
+  /** An answer to this person, in the thread or by direct message. `asks`: it waits for their yes, or for something they have to say. */
   private answerTo(o: Asked, to: Target, text: string, kind: string, asks?: boolean, images?: string[], files?: string[]): void {
     this.sendTo(to.id, to.kind, text, `${kind}:${o.e.msgId}`, { audience: "staff", zaloId: o.e.senderId }, images, files);
     this.cap.note(to.id, this.d.clock.now());

@@ -326,6 +326,45 @@ describe("reminders colleagues ask for", () => {
     expect(said.some((x) => x.includes("cô Lan nhờ em nhắc: nộp bảng điểm."))).toBe(true);
   });
 
+  it("several people of a group, or all of it, hear it in one message; a description is no name, and he is told who is here", async () => {
+    const t = await emptyCentre(["notebook"]);
+    t.channel.members.set("control", [{ id: BOSS, displayName: "Nguyễn Lan", isSelf: false }, { id: TEACHER, displayName: "Gv - Phạm Hoa", isSelf: false }, { id: "nam", displayName: "Lê Nam", isSelf: false }]);
+    // Nobody gave Nam a role: whoever is in a group of the centre's own people is one of them.
+    const d = t.bot.services.directory;
+    if (!d.group("control")) d.upsertGroup({ zaloId: "control", name: "Phòng điều khiển", memberCount: 3 });
+    d.classifyGroup("control", { kind: "staff", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    t.bot.services.db.exec("INSERT OR REPLACE INTO p_linglot_group_members (group_id, person_id, name) VALUES ('control', 'nam', '')");
+    const here: Requester = { kind: "person", zaloId: BOSS, threadId: "control" };
+    const unclear = await say(t, "notebook.remind", { text: "lên kế hoạch hỗ trợ", at: "thứ 7 tuần trước ngày 26/1", whom: "GV dạy bạn Minh" }, here);
+    expect(dataOf(unclear)).toMatchObject({ ok: false, need: expect.stringContaining("group: true") as string, candidates: ["Gv - Phạm Hoa", "Lê Nam"] });
+    const two = await say(t, "notebook.remind", { text: "lên kế hoạch hỗ trợ", at: "thứ 4 tuần trước ngày 31/12", whom: "Phạm Hoa và Lê Nam" }, here);
+    expect(two.messageVi).toMatch(/08:00 thứ 4 23\/12 \{\{me\}\} nhắc .*Hoa, .*Nam: lên kế hoạch hỗ trợ/u);
+    expect((await say(t, "notebook.remind", { text: "Nhắc các thầy cô ở nhóm này là gửi thống kê tuần", at: "thứ 4 9h", group: true }, here)).messageVi).toContain("nhắc cả nhóm: gửi thống kê tuần");
+    expect(dataOf(await say(t, "notebook.remind", { text: "gửi thống kê", at: "mai 9h", group: true }))).toMatchObject({ ok: false });
+    expect(dataOf(await say(t, "notebook.remind", { text: "gửi thống kê", at: "thứ 7 23/12", group: true }, here))).toMatchObject({ ok: false, why: "23/12 là thứ 4, không phải thứ 7" });
+    await t.run(48 * 3_600_000);
+    const said = t.channel.sent.filter((m) => m.threadId === "control" && (m.text ?? "").includes("nhắc:"));
+    expect(said.map((m) => m.mentionIds ?? [])).toEqual([[TEACHER, "nam"], []]);
+    expect(said[0]?.text).toMatch(/^Thầy cô ơi, .*nhắc: lên kế hoạch hỗ trợ\./u);
+    expect(said[1]?.text).toMatch(/^Thầy cô ơi, .*nhắc: gửi thống kê tuần\./u);
+  }, 60_000);
+
+  it("one set for two people is dropped as one", async () => {
+    const t = await emptyCentre(["notebook"]);
+    t.channel.members.set("control", [{ id: BOSS, displayName: "Nguyễn Lan", isSelf: false }, { id: TEACHER, displayName: "Gv - Phạm Hoa", isSelf: false }]);
+    const here: Requester = { kind: "person", zaloId: BOSS, threadId: "control" };
+    await say(t, "notebook.remind", { text: "in đề thi", at: "mai 8h", whom: "cô Hoa, cô Lan" }, here);
+    expect(rows(t, "SELECT person_id FROM f_notebook_reminders WHERE ended_at IS NULL")).toHaveLength(2);
+    await say(t, "notebook.unremind", { about: "thôi khỏi nhắc vụ in đề" }, here);
+    expect(rows(t, "SELECT id FROM f_notebook_reminders WHERE ended_at IS NULL")).toEqual([]);
+    // Known by name, they are called by it; who asked is one of them, so nobody is named for it.
+    t.bot.services.db.exec(`INSERT OR REPLACE INTO p_linglot_group_members (group_id, person_id, name) VALUES ('control', '${BOSS}', 'Nguyễn Lan'), ('control', '${TEACHER}', 'Phạm Hoa')`);
+    t.bot.services.settings.setOverride("persona", `titles.${BOSS}`, "cô Lan", "test", "test");
+    await say(t, "notebook.remind", { text: "chấm bài nói", at: "mai 8h", whom: "cô Hoa, cô Lan" }, here);
+    await t.run(24 * 3_600_000);
+    expect(t.channel.sent.filter((m) => (m.text ?? "").includes("chấm bài nói")).map((m) => [m.text, m.mentionIds])).toEqual([["Phạm Hoa, cô Lan ơi, em nhắc: chấm bài nói.", [TEACHER, BOSS]]]);
+  });
+
   it("a lesson's number is no day: nothing is set, and he is told where the fees belong", async () => {
     const t = await emptyCentre(["notebook"]);
     expect((await say(t, "notebook.remind", { text: "thu tiền", at: "đến buổi thứ 24" })).result?.data).toMatchObject({ ok: false, need: expect.stringContaining("memory.update") as string });
@@ -361,6 +400,9 @@ describe("days, times and codes as people write them", () => {
     ["B2.2", undefined], ["31/2", undefined], ["một lúc nào đó", undefined],
     // The short English names only where English puts them: without the accents these are days.
     ["buổi thứ 24", undefined], ["thu tiền", undefined], ["thu tien hoc phi", undefined], ["sát giờ", undefined], ["bạn Tuệ nghỉ", undefined], ["môn Nói", undefined], ["mùa thu", undefined], ["cô Thu 20:00 dạy", undefined],
+    // Counted back from a day they name, which is not the day they mean.
+    ["thứ 7 tuần trước ngày 26/1", "2027-01-23"], ["thứ 7 trước ngày thi 31/1", "2027-01-30"], ["thứ 7 tuần trước ngày 31/1", "2027-01-23"], ["3 ngày trước 26/1", "2027-01-23"], ["hôm trước ngày 26/1", "2027-01-25"], ["cuối tuần trước ngày 26/1", "2027-01-23"],
+    ["nộp trước ngày 26/1", "2027-01-26"], ["học thứ 5 này, nộp trước ngày 26/1", "2027-01-26"], ["thứ 7 tuần trước 19/12", "2026-12-19"],
     ["next Tue", "2026-12-29"], ["on Sat", "2026-12-26"], ["Thu 8pm", "2026-12-24"], ["Sun morning", "2026-12-27"], ["until Wed", "2026-12-23"], ["Monday", "2026-12-21"], ["Thurs", "2026-12-24"],
   ])("reads the day “%s”", (typed, day) => expect(readDate(typed, today)).toBe(day));
   it("reads the end of a week as its last day", () => {

@@ -62,7 +62,7 @@ export const askAction = staffTool(defineAction({
     } else {
       const found = pickStaff(await staffCandidates(ctx, named), a.who, { vi: "các nhóm nhân viên", en: "the staff groups" });
       if (!found.ok) return notDone(found.reply, { why: found.options.length > 0 ? "chưa chắc là ai" : "không thấy ai tên này trong các nhóm nhân viên", need: "đúng tên người cần hỏi", facts: { candidates: found.options.map((o) => o.name) } });
-      if (!book.isStaff(found.id)) return notDone({ vi: `{{Me}} chỉ nhắn hỏi người của trung tâm, mà “${found.name}” chưa có vai trò nào ạ. Người này làm gì ở trung tâm ạ?`, en: `I only write to the centre's staff, and “${found.name}” has no role yet. What is their job here?` }, { why: "người này chưa có vai trò ở trung tâm", need: "vai trò của người đó" });
+      if (!ctx.pack.people.isStaff(found.id)) return notDone({ vi: `{{Me}} chỉ nhắn hỏi người của trung tâm, mà “${found.name}” chưa có vai trò nào ạ. Người này làm gì ở trung tâm ạ?`, en: `I only write to the centre's staff, and “${found.name}” has no role yet. What is their job here?` }, { why: "người này chưa có vai trò ở trung tâm", need: "vai trò của người đó" });
       to = { person: found.id, ...(named !== undefined ? { classId: named } : {}) };
     }
     const asked = book.ask({
