@@ -544,7 +544,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
           return machine.backupCopyDir;
         }
       },
-      getSecret, hasAiKey,
+      getSecret, hasAiKey, kept: () => o.pack.keeps?.(plugins.packServices()) ?? [],
       ...(aiProbe ? { aiProbe } : {}),
       fetchImpl: o.fetchImpl ?? fetch,
       holdFamily: (reason, reasonEn) => dispatcher.holdFamily(reason, reasonEn),

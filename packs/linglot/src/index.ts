@@ -125,6 +125,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     },
     convertMedia: openable,
     fileAccess: (s) => s.google.status(),
+    keeps: (s) => [{ name: "homework", ending: "ndjson.gz", titleVi: "dữ liệu trang bài tập", titleEn: "the homework site's data", write: (file) => s.site.copyTo(file) }],
     conversation: { familyFeature: "family-qa", skills: SKILLS, state: conversationState, checkFamilyReply, pages: chatPages, notebook: (s) => s.notebook.port() },
     recognizeGroupKind: (name, settings) => {
       let names = REGISTRY_DEFAULTS.names;

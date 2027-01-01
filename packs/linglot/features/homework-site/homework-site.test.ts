@@ -1,8 +1,13 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import { vnDate } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, ScoreStore, StudentStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import type { Ctx } from "../../src/common.js";
+import { HomeworkSite } from "../../src/domain/homework-site.js";
 import { missingFor } from "../../src/domain/submissions.js";
 import { classRecord, siteLine, studentRecord } from "../../src/records.js";
 import { loadTable } from "../../src/stats.js";
@@ -248,6 +253,39 @@ describe("homework-site", () => {
     await w.until(24, 19, 40);
     expect(w.texts(GROUP.an).at(-1)).toBe("An ơi, em còn thiếu vở ghi và Workbook. Workbook em làm trên study.linglot.vn, còn lại em nộp vào nhóm này giúp thầy nhé.");
   }, 90_000);
+
+  it("fetches all the site keeps for the backup of the night, page by page; a page that fails is asked for again, and without an answer there is no copy", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "site-copy-"));
+    try {
+      const pages: Record<string, unknown> = { "": { tables: ["rooms", "people"] }, "rooms|": { rows: [{ id: "B2.2", pin: null }], next: null }, "people|": { rows: [{ id: "1", name: "Lê An" }, { id: "2", name: "Trần Bình" }], next: '["2"]' }, 'people|["2"]': { rows: [{ id: "3", name: "Đỗ Đức Minh" }], next: null } };
+      const asked: string[] = [], slept: number[] = [];
+      let down = 1;
+      const site = (key: string | undefined) => new HomeworkSite({
+        db: undefined as never, weeks: undefined as never, scores: undefined as never, students: undefined as never, url: () => "https://study.linglot.vn", warn: () => undefined, key: () => Promise.resolve(key),
+        clock: { now: () => vnDate(2027, 1, 2, 2, 30), sleep: (ms) => { slept.push(ms); return Promise.resolve(); } },
+        fetch: ((url: URL, init?: RequestInit) => {
+          const q = url.searchParams, table = q.get("table"), what = table === null ? "" : `${table}|${q.get("after") ?? ""}`;
+          asked.push(`${url.pathname} ${what} ${new Headers(init?.headers).get("authorization") ?? ""}`);
+          if (what === "people|" && down-- > 0) return Promise.resolve(new Response("no", { status: 503 }));
+          return Promise.resolve(Response.json(pages[what]));
+        }) as unknown as typeof fetch,
+      });
+      const file = join(dir, "copy.gz");
+      expect(await site(undefined).copyTo(file)).toBe(false);
+      expect(existsSync(file)).toBe(false);
+      expect(await site("a-key").copyTo(file)).toBe(true);
+      expect(gunzipSync(readFileSync(file)).toString("utf8").trimEnd().split("\n").map((l) => JSON.parse(l) as unknown)).toEqual([
+        { copy: "study.linglot.vn", at: "2027-01-01T19:30:00.000Z", tables: ["rooms", "people"] },
+        ["rooms", { id: "B2.2", pin: null }], ["people", { id: "1", name: "Lê An" }], ["people", { id: "2", name: "Trần Bình" }], ["people", { id: "3", name: "Đỗ Đức Minh" }], { rows: 4 },
+      ]);
+      expect(slept).toEqual([10_000]);
+      expect(asked[0]).toBe("/api/internal/copy  Bearer a-key");
+      down = 99;
+      await expect(site("a-key").copyTo(file)).rejects.toThrow("study.linglot.vn: HTTP 503");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   it("without a key asks nobody, and the plan's Workbook stays what it was", async () => {
     const w = await start({ key: false });

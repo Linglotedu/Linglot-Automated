@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as tar from "tar";
 import type { AlertInput } from "../alerts/alerts.js";
 import { openDatabase, type Db } from "../db/database.js";
+import type { Kept } from "../features/feature.js";
 import { ADMIN_PASSWORD_FILE, ADMIN_RESET_CODE_FILE, createBackup, EXCLUDED_CONFIG, prepareMove, restoreBackup, sweepStaging, type MoveHost } from "./backup.js";
 import { isMoved } from "./moved.js";
 import { decryptFile, encryptFile, WrongPassphraseError } from "./crypto.js";
@@ -257,6 +258,27 @@ describe("nightly backup", () => {
     for (const name of [...made("manual", 1), ...made("truoc-khoi-phuc", 1), "move.lglbk"]) writeFileSync(join(dir, name), "x");
     await createNightlyBackup({ dataDir: src, db, clock, log, alerts: { raise: (a) => alerts.push(a) }, backupCopyDir: () => undefined, getSecret: async () => undefined }).run();
     expect(readdirSync(dir).filter((n) => !/^linglot-\d/u.test(n)).sort()).toEqual([...made("manual", 4), ...made("truoc-khoi-phuc", 4), "move.lglbk"]);
+  });
+
+  it("puts what lives elsewhere beside them, encrypted, thirty of each; one that fails is said once a night and holds up nothing", async () => {
+    const copy = join(root, "ngoài máy");
+    let n = 0;
+    const kept: Kept[] = [
+      { name: "gone", ending: "gz", titleVi: "trang kia", titleEn: "that site", write: () => Promise.reject(new Error("HTTP 503")) },
+      { name: "homework", ending: "ndjson.gz", titleVi: "trang bài tập", titleEn: "the homework site", write: (file) => { writeFileSync(file, `rows ${++n}`); return Promise.resolve(true); } },
+      { name: "none", ending: "gz", titleVi: "", titleEn: "", write: () => Promise.resolve(false) },
+    ];
+    const nightly = createNightlyBackup({ dataDir: src, db, clock, log, alerts: { raise: (a) => alerts.push(a) }, backupCopyDir: () => copy, getSecret: async () => "off-site-pass", kept: () => kept, keep: 3 });
+    for (let i = 0; i < 4; i++) { now = new Date(now.getTime() + 86_400_000); await nightly.run(); }
+    const there = readdirSync(copy).sort(), homework = there.filter((f) => f.startsWith("homework-"));
+    expect(homework).toEqual(["homework-20260104-030000.ndjson.gz.lglbk", "homework-20260105-030000.ndjson.gz.lglbk", "homework-20260106-030000.ndjson.gz.lglbk"]);
+    expect(there.filter((f) => f.startsWith("linglot-"))).toHaveLength(3);
+    expect(there).toHaveLength(6);
+    await decryptFile(join(copy, homework.at(-1)!), join(root, "h.gz"), "off-site-pass");
+    expect(readFileSync(join(root, "h.gz"), "utf8")).toBe("rows 4");
+    expect(alerts.map((a) => a.key)).toEqual(Array.from({ length: 4 }, () => "backup.kept.gone"));
+    expect(alerts[0]!.detailVi).toContain("HTTP 503");
+    expect(leftovers(src)).toEqual([]); // nothing of it stays behind in the clear
   });
 
   it("skips the off-site copy and warns once when the passphrase is missing", async () => {

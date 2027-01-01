@@ -10,7 +10,7 @@ import { registerCommandSettings } from "../commands/settings.js";
 import { integrityCheck, type Db } from "../db/database.js";
 import { registerLanguageSettings } from "../i18n/lang.js";
 import { registerPersonaSettings } from "../i18n/persona.js";
-import type { FeatureDef, JobDef, PackDef, PlatformLog } from "../features/feature.js";
+import type { FeatureDef, JobDef, Kept, PackDef, PlatformLog } from "../features/feature.js";
 import { purgeDrafts } from "../outbox/drafts.js";
 import { registerOutboxSettings } from "../outbox/settings.js";
 import { registerPipelineSettings } from "../pipeline/settings.js";
@@ -65,6 +65,8 @@ type MaintenanceDeps = {
   /** Read for every backup run. */
   backupCopyDir: () => string | undefined;
   getSecret: (name: string) => Promise<string | undefined>;
+  /** What the pack keeps elsewhere (`PackDef.keeps`). */
+  kept?: () => readonly Kept[];
   /** True when at least one AI key is stored. */
   hasAiKey: () => Promise<boolean>;
   /** The AI gateway's health check; absent when the bot runs with an injected client. */
@@ -142,7 +144,7 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
     let aiDown = false;
     jobs.push(
       createNightlyBackup({
-        dataDir: d.dataDir, db: d.db, clock: d.clock, log: d.log, alerts: d.alerts, backupCopyDir: d.backupCopyDir, getSecret: d.getSecret,
+        dataDir: d.dataDir, db: d.db, clock: d.clock, log: d.log, alerts: d.alerts, backupCopyDir: d.backupCopyDir, getSecret: d.getSecret, ...(d.kept && { kept: d.kept }),
         ...(d.version !== undefined && { version: d.version }), ...(d.hostName !== undefined && { host: d.hostName }),
       }).job,
       {

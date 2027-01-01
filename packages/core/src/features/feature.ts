@@ -233,6 +233,17 @@ export function defineFeature(f: FeatureDef): FeatureDef {
   return f;
 }
 
+/** Something that lives elsewhere and is kept beside the bot's own backups (backup/nightly.ts). */
+export type Kept = {
+  /** What its files are called: `<name>-<day>-<time>.<ending>`. */
+  name: string;
+  ending: string;
+  titleVi: string;
+  titleEn: string;
+  /** Writes all of it into `file`; false when there is nothing to keep. */
+  write: (file: string) => Promise<boolean>;
+};
+
 export type PackDef<S = unknown> = {
   id: string;
   migrations: Migration[];
@@ -256,6 +267,8 @@ export type PackDef<S = unknown> = {
   convertMedia?: (file: DownloadedMedia) => Promise<DownloadedMedia | undefined>;
   /** Whether the pack can open the centre's files (Google Sheets), and the address to share a file with, for the dashboard. Never the key. */
   fileAccess?(services: S): Promise<{ state: "missing" | "unreadable" | "failing" | "ok"; email?: string; detail?: string }>;
+  /** What lives elsewhere and goes into the off-site folder every night, encrypted like the bot's own backup. */
+  keeps?(services: S): Kept[];
   /** What the conversation needs to know of the pack (conversation/turn.ts). */
   conversation?: {
     /** Lines in plain Vietnamese about the live state, for the truthful sheet of what works now (which class data is entered…). */

@@ -145,7 +145,7 @@ last 2 hours is still answered.
   timetable is read on every tick, so a moved lesson is followed.
 - **Deadlines**: a message still queued at its `deadline` is dropped. After a gap, replies older than 2 hours and nudges of
   an earlier day are dropped.
-- **Core**: backup 02:30, retention purge 03:15, integrity check, daily AI probe, hourly clock check.
+- **Core**: backup 02:30 (with what the pack keeps elsewhere, `PackDef.keeps`), retention purge 03:15, integrity check, daily AI probe, hourly clock check.
 
 ## 6. Where Vinh writes
 

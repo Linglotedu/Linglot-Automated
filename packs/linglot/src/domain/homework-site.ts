@@ -1,3 +1,7 @@
+import { createWriteStream } from "node:fs";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { createGzip } from "node:zlib";
 import { isoWeekVn, type Clock, type Db } from "@linglot/core";
 import { z } from "zod";
 import { resolveName } from "../matching.js";
@@ -36,6 +40,10 @@ const zAnswer = z.array(
 );
 type Answer = z.infer<typeof zAnswer>;
 const zLinks = z.object({ shared: z.boolean(), students: z.array(z.object({ outside: z.string().nullable(), name: z.string().min(1).max(100), link: z.url().startsWith("https://").max(300) })) });
+const zTables = z.object({ tables: z.array(z.string().regex(/^[a-z_]+$/u)).min(1) });
+const zPage = z.object({ rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))), next: z.string().nullable() });
+/** A page of the copy that did not come is asked for again after so long, and then once more. */
+const PAGE_AGAIN_MS = [10_000, 60_000] as const;
 type Told = Answer[number]["students"][number];
 /** How a student stands with a homework there. `first` counts; `done` of all questions are answered in a try that is still open. */
 export interface SiteStanding { studentId: string; state: "new" | "doing" | "handed"; done: number; first?: number; last?: number; late: boolean; minutes: number }
@@ -62,7 +70,7 @@ export class HomeworkSite {
   /** Students there who are nobody in the class's list, by homework: said in the log when the number changes. */
   private readonly strangers = new Map<string, number>();
   private readonly o: {
-    db: Db; clock: Pick<Clock, "now">; weeks: WeekStore; scores: ScoreStore; students: Pick<StudentStore, "list">;
+    db: Db; clock: Pick<Clock, "now" | "sleep">; weeks: WeekStore; scores: ScoreStore; students: Pick<StudentStore, "list">;
     fetch: typeof fetch; key: () => Promise<string | undefined>; url: () => string; warn: (what: Record<string, unknown>, message: string) => void;
   };
 
@@ -151,6 +159,45 @@ export class HomeworkSite {
       this.o.warn({ asked: "links", err: err instanceof Error ? err.message.slice(0, 300) : String(err) }, "the homework site did not answer");
       return { state: "silent" };
     }
+  }
+
+  /**
+   * Everything the site keeps, packed, for the backup of the night; false when no site is connected. One thing a line: what it is and which tables it has, then
+   * a table's name and a row of it, and at the end how many rows there are: without that line the copy is not whole. `tools/restore.mjs` over there makes the database again.
+   */
+  async copyTo(file: string): Promise<boolean> {
+    const key = await this.o.key();
+    if (key === undefined || key === "") return false;
+    const read = async (params: Record<string, string>): Promise<unknown> => {
+      for (let n = 0; ; n++) {
+        try {
+          const res = await this.call(key, "copy", params);
+          if (!res.ok) throw new Error(`${this.host()}: HTTP ${res.status}`);
+          return await res.json();
+        } catch (err) {
+          const wait = PAGE_AGAIN_MS[n];
+          if (wait === undefined) throw err;
+          await this.o.clock.sleep(wait);
+        }
+      }
+    };
+    const { tables } = zTables.parse(await read({}));
+    const line = (x: unknown): string => `${JSON.stringify(x)}\n`;
+    const lines = async function* (at: string, copy: string): AsyncGenerator<string> {
+      let rows = 0;
+      yield line({ copy, at, tables });
+      for (const table of tables) {
+        for (let after: string | null = ""; after !== null; ) {
+          const page: z.infer<typeof zPage> = zPage.parse(await read({ table, after }));
+          rows += page.rows.length;
+          yield page.rows.map((r) => line([table, r])).join("");
+          after = page.next;
+        }
+      }
+      yield line({ rows });
+    };
+    await pipeline(Readable.from(lines(this.o.clock.now().toISOString(), this.host())), createGzip(), createWriteStream(file));
+    return true;
   }
 
   private call(key: string, what: string, params: Record<string, string>): Promise<Response> {

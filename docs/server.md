@@ -175,6 +175,10 @@ and give the dashboard a "Password for off-site backups" (Settings → Keys and 
 02:30, and whenever someone presses "Back up now", an encrypted copy lands in that folder. Another computer then fetches
 the folder over SSH on a schedule; it only reads, and it never starts the bot.
 
+At 02:30 everything the homework site keeps goes there too, as `homework-<day>-<time>.ndjson.gz.lglbk` under the same password,
+the last 30 nights. When the site does not give it, an alert says so and the earlier copies stay. The site's own repository has
+the tool that makes its database again out of such a file (`tools/restore.mjs`).
+
 ## An alarm from outside
 
 The bot sends its own alerts only while it runs. When he or the server stops, two services outside write an e-mail:
