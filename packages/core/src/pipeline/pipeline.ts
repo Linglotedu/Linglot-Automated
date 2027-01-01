@@ -536,7 +536,8 @@ export class Pipeline {
       const offered = waits && { ...waits }; // as it stood when this message came
       const confirmed = this.takePending(e, text, me.names);
       if (confirmed === "keep") return;
-      const seconded = confirmed ? undefined : this.takeSeconded(e, text, me.names, cls, allowed);
+      // A word to somebody else may answer what he asked its writer; it is never a yes to what waits here, hers or a colleague's.
+      const seconded = confirmed || callsOther ? undefined : this.takeSeconded(e, text, me.names, cls, allowed);
       if (seconded) {
         await this.runCommand({ ...asked, requester: { kind: "person", zaloId: seconded.by, threadId: e.threadId } }, seconded, `confirmed by ${e.senderId} in message ${e.msgId}`);
         return;
@@ -553,7 +554,7 @@ export class Pipeline {
       const works = colleague && (cls === "control" || cls === "test") && senderIsStaff && e.attachments.every((a) => a.kind === "link") && hasContent(e.text ?? "", me.names);
       const toHim = e.threadKind === "user" || tagged || named;
       // Said to somebody else, an "ok" is theirs: it never answers a question of his.
-      const open = isFamilyPlace(cls) || (whom === "talk" && !waiting && !answersPage) ? undefined : offered !== undefined && offered.until > now ? offered : this.offeredHere(e, cls, allowed, toHim) ?? this.approvalHere(e, toHim);
+      const open = isFamilyPlace(cls) || callsOther || (whom === "talk" && !waiting && !answersPage) ? undefined : offered !== undefined && offered.until > now ? offered : this.offeredHere(e, cls, allowed, toHim) ?? this.approvalHere(e, toHim);
       const said = mode ?? (works || open?.approval !== undefined ? "followup" : undefined);
       // Two people are talking: it may still be for him ("dừng gửi" in the middle of it), so he reads it as overheard and judges.
       // One message, one answer: what a feature took is answered; called by name he may add what is still open.

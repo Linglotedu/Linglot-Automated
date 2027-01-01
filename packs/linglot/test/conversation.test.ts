@@ -683,6 +683,19 @@ describe("commands that change something", () => {
     expect(given).toEqual(["Khoa", "An"]);
   });
 
+  it("a yes to somebody else, right under his question to her, settles nothing that waits for a yes here", async () => {
+    const t = await start();
+    const sentence = `Em gửi nhóm B1.1 và B1.2 câu này nhé cô: “${BODY}”?`;
+    t.ai.reply(hears(/nhan lop/), ask(sentence)).reply(hears(/thong ke lop/), says("Dạ lớp nào vậy cô?"));
+    await t.say(CONTROL, BQL2, REQUEST);
+    await t.flush();
+    await t.say(CONTROL, BQL, "@Linglot thống kê lớp giúp cô", TAG);
+    await t.flush();
+    await t.say(CONTROL, BQL, "đồng ý nhé", { quote: { msgId: "cua-khoa", senderId: "khoa", text: "Chiều nay em nghỉ nhé cô" } });
+    await t.run(10 * 60_000);
+    expect(textsTo(t, MAIN)).toEqual([]);
+  });
+
   it("run on a yes in whatever words, as he judges it, exactly as they were asked", async () => {
     const t = await start();
     const sentence = `Em gửi nhóm B1.1 và B1.2 câu này nhé cô: “${BODY}”?`;
