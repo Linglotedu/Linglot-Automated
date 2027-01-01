@@ -286,11 +286,11 @@ export class PluginHost {
     if (seenIds.has(def.id)) return reject(`Mã tính năng "${def.id}" bị trùng.`, `The feature id "${def.id}" is used twice.`);
     const longer = allIds.find((o) => o.startsWith(`${def.id}-`));
     if (longer) return reject(`Mã tính năng "${def.id}" là phần đầu của mã "${longer}", nên hai tính năng có thể dùng chung tên bảng.`, `The feature id "${def.id}" is the start of "${longer}", so the two features could share table names.`);
-    const startsAuto = def.defaultMode === "auto" && def.managementOnly === true;
+    const startsAuto = def.defaultMode === "auto" && (def.managementOnly === true || def.onRequest === true);
     if (def.defaultMode !== "shadow" && !startsAuto) {
       return reject(
-        `Tính năng phải khởi động ở chế độ shadow (hoặc auto nếu chỉ gửi cho ban quản lý), không phải "${def.defaultMode}".`,
-        `A feature must start in shadow mode (or auto when it writes only to the management), not "${def.defaultMode}".`,
+        `Tính năng phải khởi động ở chế độ shadow (hoặc auto nếu chỉ gửi cho ban quản lý, hay chỉ gửi khi có người nhờ), không phải "${def.defaultMode}".`,
+        `A feature must start in shadow mode (or auto when it writes only to the management, or only when asked), not "${def.defaultMode}".`,
       );
     }
     if (def.maxMode !== undefined && rank(def.maxMode) < rank(def.defaultMode)) return reject(`Chế độ tối đa "${def.maxMode}" thấp hơn chế độ mặc định.`, `The highest mode "${def.maxMode}" is below the default mode.`);
@@ -380,7 +380,7 @@ export class PluginHost {
       }
       // Settings and modes have no undo, so they go last: nothing after them can fail.
       p.settings.register(def.id, def.settings.schema, x.defaults, def.settings.fields ? { fields: def.settings.fields } : {});
-      p.modes.declare(def.id, { defaultMode: def.defaultMode, title: def.title, ...(def.maxMode ? { maxMode: def.maxMode } : {}), ...(def.managementOnly ? { managementOnly: true } : {}), ...(def.ownSwitch ? { ownSwitch: true } : {}) });
+      p.modes.declare(def.id, { defaultMode: def.defaultMode, title: def.title, ...(def.maxMode ? { maxMode: def.maxMode } : {}), ...(def.managementOnly ? { managementOnly: true } : {}), ...(def.onRequest ? { onRequest: true } : {}), ...(def.ownSwitch ? { ownSwitch: true } : {}) });
       this.templates.set(def.id, x.templates);
       this.ctxs.set(def.id, ctx);
       for (const job of def.jobs ?? []) this.jobs.push({ feature: def.id, job });
@@ -439,18 +439,20 @@ export class PluginHost {
         : { rank: "admin", place: "control" };
     return {
       feature: id,
-      send: (m, o) =>
-        p.outbox.enqueue(m, {
+      send: (m, o) => {
+        const asked = o.asked === true || isAsked(id);
+        return p.outbox.enqueue(m, {
           priority: o.priority ?? 1,
           idempotencyKey: o.idempotencyKey,
           ...(o.notBefore ? { notBefore: o.notBefore } : {}),
           ...(o.deadline ? { deadline: o.deadline } : {}),
           ...(o.cleared ? { cleared: o.cleared } : {}),
           ...(o.reader ? { reader: o.reader } : {}),
-          ...(o.draft ? { forceDraft: true } : o.asked === true || isAsked(id) ? { asked: true } : {}),
+          ...(o.draft || (def.onRequest === true && !asked) ? { forceDraft: true } : asked ? { asked: true } : {}),
           feature: id,
           correlationId: currentCorrelationId() ?? newCorrelationId(),
-        }),
+        });
+      },
       react: (ref, emoji, o) =>
         p.outbox.enqueue(
           { threadId: ref.threadId, threadKind: ref.threadKind },

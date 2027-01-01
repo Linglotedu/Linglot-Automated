@@ -235,8 +235,9 @@ describe("homework-site", () => {
     expect(asked).toContain("chung một PIN");
     expect(asked).toContain("Đỗ Đức Minh chưa có trên trang bài tập");
     expect(asked).not.toContain("1111");
-    // Without a yes nobody gets anything.
-    expect(await run(args(), false)).toContain("chưa gửi gì");
+    // Without a yes no family gets anything: whoever asked has the list in a chat alone with him, and it waits there for theirs.
+    expect(await run(args(), false)).toContain("trả lời “đúng” ở đó thì {{me}} gửi");
+    expect(w.texts("gv").at(-1)).toContain("2 bạn: Lê An, Trần Bình");
     expect([w.texts(GROUP.an), w.texts(GROUP.binh)]).toEqual([[], []]);
     expect(await run()).toContain("2 bạn lớp B2.2 rồi ạ: Lê An, Trần Bình");
     expect([w.texts(GROUP.an), w.texts(GROUP.binh)]).toEqual([[said("Lê An", own(w.an))], [said("Trần Bình", own("x7"))]]);

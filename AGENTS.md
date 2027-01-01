@@ -141,8 +141,9 @@ folder with `index.ts` (`defineFeature`), `settings.ts`, `actions.ts`, `intents.
 and `docs/features/<id>.md`. Register it in `packs/linglot/src/index.ts`. What each `ActionDef` field
 means: [architecture](docs/architecture.md#10-actions). What the code enforces:
 
-- **Mode.** `defaultMode: "shadow"`. Only a feature that writes to the management alone sets `managementOnly: true` and
-  `defaultMode: "auto"`; the host refuses `auto` on any other.
+- **Mode.** `defaultMode: "shadow"`. Only a feature that writes to the management alone (`managementOnly: true`), or to
+  others only what somebody asks him to send (`onRequest: true`; unasked it drafts), sets `defaultMode: "auto"`; the host
+  refuses `auto` on any other.
 - **Reach.** `secrets: [...]` and `hosts: [...]` list what its services may read and fetch; its database handle writes
   only its own `f_<id>_*` tables.
 - **Sends** go through `ctx.send` only (a lint rule refuses any other). Audience is derived by the outbox, never passed.

@@ -206,8 +206,8 @@ export type FeatureDef = {
   /** Hosts the pack's services may call with `fetch`. Any other host is refused. */
   hosts?: string[];
   /**
-   * "shadow" (a feature starts by only drafting), or "auto" for a feature marked `managementOnly`: drafts of messages
-   * that only the management reads would hide its replies without protecting anyone.
+   * "shadow" (a feature starts by only drafting), or "auto" for a feature marked `managementOnly` or `onRequest`: drafts of messages
+   * that only the management reads, or that somebody asked for, would hide its replies without protecting anyone.
    */
   defaultMode: Mode;
   /**
@@ -216,6 +216,11 @@ export type FeatureDef = {
    * families or staff groups by itself waits for an approval first. Only such a feature may start in "auto".
    */
   managementOnly?: boolean;
+  /**
+   * The feature writes to families and staff groups only what somebody asks him to send, never by itself: what it would send unasked stays a draft
+   * whatever its mode. So there is nothing for "Vinh bắt đầu đi" to turn on, and it may start in "auto".
+   */
+  onRequest?: boolean;
   /** Has a switch of its own on the dashboard: "Vinh bắt đầu đi" does not turn it on. */
   ownSwitch?: boolean;
   /** The highest mode this feature may ever run in. */

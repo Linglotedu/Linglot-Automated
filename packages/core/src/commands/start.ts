@@ -38,7 +38,7 @@ const live = (m: Mode): boolean => m === "auto" || m === "confirm";
 function governed(modes: ModeRegistry, pause = false): { feature: string; title: Bi; mode: Mode }[] {
   return modes
     .list()
-    .filter((f) => f.managementOnly !== true && f.maxMode === "auto" && (pause || f.ownSwitch !== true))
+    .filter((f) => f.managementOnly !== true && f.onRequest !== true && f.maxMode === "auto" && (pause || f.ownSwitch !== true))
     .map((f) => ({ feature: f.feature, title: f.title ?? { vi: f.feature, en: f.feature }, mode: f.mode }));
 }
 

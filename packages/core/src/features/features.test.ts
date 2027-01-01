@@ -249,16 +249,17 @@ describe("PluginHost", () => {
     expect(report.failed.map((f) => f.id)).toEqual(["Bad_ID", "loud", "capped"]);
   });
 
-  it("lets only a management-only feature start in auto", () => {
+  it("lets only a feature for the management, or one that writes when asked, start in auto", () => {
     const report = new PluginHost(platform).load(
       pack([
         feat("inside", { defaultMode: "auto", managementOnly: true }),
+        feat("asked", { defaultMode: "auto", onRequest: true }),
         feat("unmarked", { defaultMode: "auto", managementOnly: false }),
         feat("half", { defaultMode: "confirm", managementOnly: true }),
       ]),
-      ["inside", "unmarked", "half"],
+      ["inside", "asked", "unmarked", "half"],
     );
-    expect(report.loaded).toEqual(["inside"]);
+    expect(report.loaded).toEqual(["inside", "asked"]);
     expect(report.failed.map((f) => f.id)).toEqual(["unmarked", "half"]);
     expect(platform.modes.get("inside")).toBe("auto");
   });
@@ -511,6 +512,19 @@ describe("PluginHost", () => {
       ctx.log.info({ a: 1 }, "hi");
       expect(logs.at(-1)!.obj).toEqual({ feature: "my-feat", a: 1 });
     });
+  });
+
+  it("keeps as a draft what a feature that writes only when asked would send by itself", () => {
+    const sent: { text: string | undefined; draft: boolean }[] = [];
+    platform.outbox = { enqueue: (m: { text?: string }, o: { forceDraft?: boolean }) => (sent.push({ text: m.text, draft: o.forceDraft === true }), { id: "d1", duplicate: false, dropped: false }) } as never;
+    const host = new PluginHost(platform);
+    host.load(pack([feat("asked", { defaultMode: "auto", onRequest: true }), feat("other")]), ["asked", "other"]);
+    platform.modes.set("other", "auto", { kind: "admin-page" }, "t");
+    const say = (id: string, text: string, asked?: true): void => void host.ctxOf(id)!.send({ threadId: "g", threadKind: "group", text }, { idempotencyKey: text, ...(asked ? { asked } : {}) });
+    say("asked", "by itself"); say("asked", "on request", true); say("other", "started");
+    expect(sent).toEqual([{ text: "by itself", draft: true }, { text: "on request", draft: false }, { text: "started", draft: false }]);
+    // a start has nothing to switch on there, and a pause nothing to take back
+    expect(platform.modes.list().find((f) => f.feature === "asked")).toMatchObject({ mode: "auto", onRequest: true });
   });
 
   describe("ctx.ask follows the feature's mode", () => {
