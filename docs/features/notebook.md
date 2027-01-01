@@ -29,7 +29,7 @@ Nói tự nhiên. Trả lời câu Vinh hỏi không cần mã; trích câu hỏ
 - Hết hạn theo lời dặn ("hôm nay", "đến 5/2"); không nói thì nhớ đến khi được bảo bỏ. Ngày đã qua thì Vinh hỏi lại năm.
 - Mỗi tin chỉ mang theo vài điều liên quan nhất (tối đa 1.500 ký tự); còn lại Vinh tự tra khi cần.
 - Thầy cô trả lời gia đình qua Vinh ở lớp được bật trả lời: Vinh hỏi người đó một lần có lưu không; "ok" thì dùng cho lớp ấy 90 ngày.
-- Xem, sửa câu chữ và bỏ được ở trang **Sổ tay**.
+- Xem, sửa câu chữ và bỏ được ở trang **Sổ tay**. Bỏ một điều, hay đóng một đề nghị kèm ghi chú, thì Vinh biết ngay, dù đoạn chat trước đó còn ghi điều cũ.
 
 ## Cài đặt đổi được bằng lời
 

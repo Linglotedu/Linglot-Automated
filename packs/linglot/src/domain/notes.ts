@@ -106,6 +106,11 @@ export class NoteStore {
     return rows.map(toNote);
   }
 
+  /** Notes dropped since `since`, oldest first. */
+  forgotten(since: Date): Note[] {
+    return (this.db.prepare("SELECT * FROM p_linglot_notes WHERE forgotten_at >= ? ORDER BY forgotten_at, id").all(since.toISOString()) as NoteRow[]).map(toNote);
+  }
+
   /**
    * The notes that may answer about `classId` for `audience` at `at`: every-class notes, the class's level's and the
    * class's own; a family is answered only from `family` notes, staff from both. Expired and forgotten notes never.

@@ -17,6 +17,8 @@ export * from "./model.js";
 
 /** The most characters `memoryFor` gives: what matters most to a message goes with it, the rest he looks up. */
 const MEMORY_BUDGET = 1500;
+/** The most lines about what was dropped or decided meanwhile, and the characters of each thing named. */
+const OVERTAKEN = { lines: 5, chars: 160 };
 /** The most lines and characters of what is kept that the small call reads (told.ts). */
 const KEPT_LINES = 40;
 const KEPT_CHARS = 4000;
@@ -563,10 +565,8 @@ export class Notebook {
 
   // --- facts ----------------------------------------------------------------------------------------------------------------------
 
-  /** The facts this person may hear: the management and chuyên môn every one, a teacher those of their classes, of their levels and of the whole centre. */
-  factsFor(r: Requester): Fact[] {
-    if (!this.live) return [];
-    const all = this.d.notes.active(this.now());
+  /** The facts this person may hear (of `all`: those in force): the management and chuyên môn every one, a teacher those of their classes, of their levels and of the whole centre. */
+  factsFor(r: Requester, all: Fact[] = this.live ? this.d.notes.active(this.now()) : []): Fact[] {
     if (r.kind !== "person" || this.d.directory.rolesOf(r.zaloId).some((x) => ["admin", "bql", "chuyen_mon"].includes(x.role))) return all;
     const mine = this.classesOf(r.zaloId);
     return all.filter((n) => (n.scope.classId !== undefined ? mine.includes(n.scope.classId) : n.scope.level === undefined || mine.some((c) => this.d.classes.view(c).level === n.scope.level)));
@@ -576,8 +576,8 @@ export class Notebook {
    * Those of them that may be said where this person asks. A group is read by others too: in one that is not the management's, what only colleagues
    * may hear of another class or level stays out, and where a family reads along everything internal.
    */
-  factsHere(r: Requester): Fact[] {
-    const facts = this.factsFor(r);
+  factsHere(r: Requester, all?: Fact[]): Fact[] {
+    const facts = this.factsFor(r, all);
     const group = r.kind === "person" ? this.d.directory.group(r.threadId) : null;
     if (!group) return facts;
     const pin = this.d.pinned();
@@ -811,12 +811,32 @@ export class Notebook {
         this.openQuestionsFor(threadId, personId).map((q) => `Câu số ${q.id}, hỏi ${dayMonth(q.askedAt)}: ${q.question}${q.why !== undefined ? ` (${q.why})` : ""}${q.options ? ` Chọn: ${q.options.join(" / ")}.` : ""}${q.meanwhile !== undefined ? ` Trong lúc chờ: ${q.meanwhile}` : ""}`),
       standingNotesFor: (who) => {
         const { entries, more } = this.memoryFor({ ...who, facts: true });
-        return [...entries.map((e) => e.text), ...(more > 0 ? [`(Em còn nhớ ${more} điều nữa: mở phần memory để xem.)`] : [])];
+        return [...entries.map((e) => e.text), ...(more > 0 ? [`(Em còn nhớ ${more} điều nữa: mở phần memory để xem.)`] : []), ...this.overtaken(who)];
       },
       familyNotesFor: (who) => this.memoryFor(who).entries.filter((e) => e.kind === "person").map((e) => e.text),
       familyRulesFor: (classId) => this.rulesForFamilyText(classId),
       noteDown: ({ text, personId, ...where }) => void (text.trim() !== "" && this.note({ kind: "idea", what: text, by: personId, ...where })),
     };
+  }
+
+  /**
+   * What the chat he reads (from `since` on) may still say and no longer holds: a fact or a memory dropped, a wish decided, on the dashboard or in
+   * another chat. A fact where it may be heard; the others where they were said.
+   */
+  private overtaken(who: { threadId: string; personId?: string; since?: Date }): string[] {
+    if (!this.live || who.since === undefined) return [];
+    const since = who.since.toISOString();
+    const named = (t: string): string => `“${t.length <= OVERTAKEN.chars ? t : `${t.slice(0, OVERTAKEN.chars)}…`}”`;
+    const dropped = [
+      ...this.factsHere({ kind: "person", zaloId: who.personId ?? "", threadId: who.threadId }, this.d.notes.forgotten(who.since)).map((n) => n.text),
+      ...this.all<MemoryRow>("SELECT * FROM f_notebook_memories WHERE ended_at >= ? AND ended_by NOT IN ('replaced', 'expired') AND source_thread = ? ORDER BY ended_at, id", since, who.threadId).map((m) => this.line(toMemory(m))),
+    ];
+    const decided = this.all<NoteRow>(
+      "SELECT * FROM f_notebook_notes WHERE kind = 'rule' AND status = 'done' AND comment <> '' AND last_at >= ? AND id IN (SELECT note_id FROM f_notebook_note_people WHERE thread_id = ?) ORDER BY id", since, who.threadId);
+    return [
+      ...dropped.map((t) => `ĐÃ BỎ, đừng dùng nữa dù đoạn chat còn ghi: ${named(t)}`),
+      ...decided.map((n) => `ĐÃ CÓ TRẢ LỜI, không còn chờ Trí duyệt, việc ${named(n.what)}: ${n.comment}`),
+    ].slice(-OVERTAKEN.lines);
   }
 
   /** The staff's rules for a text a family will read: nobody's name, link or number goes with them, so none can be repeated. */

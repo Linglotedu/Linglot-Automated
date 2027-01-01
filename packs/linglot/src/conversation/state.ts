@@ -38,7 +38,11 @@ export function conversationState(s: LinglotServices): string[] {
   ];
 }
 
-/** What he does not do at this centre. Who asks him to mark, or whether he has marked, hears it at once: in the chat before he may still be marking. */
+/**
+ * What he does not do at this centre. Who asks him to mark, or whether he has marked, hears it at once: in the chat before he may still be marking.
+ * The same for the entrance test: without this line he asks for a link to send, and is given an old one.
+ */
 export const conversationCannot = (s: LinglotServices): string[] => [
   `chấm hay chấm lại bài, gửi bài đã chấm cho học viên: ai nhờ, hay hỏi em chấm xong chưa, thì nói thẳng là em không chấm nữa, không cần ghi lại. Các lớp làm Workbook trên ${s.site.host() || "trang bài tập"}, trang đó chấm ngay; điểm thầy cô tự chấm thì nhắn, em ghi vào (scores.enter)`,
+  ...(s.site.host() === "" ? [] : ["gửi link kiểm tra đầu vào cho học sinh mới: mỗi em một link riêng, ban quản lý vào teach.linglot.vn, mục Đầu vào, tạo rồi gửi gia đình, kết quả cũng xem ở đó. Em không có link nào, đừng hỏi xin. (Học sinh mở link thì làm bài trên trang placement.linglot.vn)"]),
 ];

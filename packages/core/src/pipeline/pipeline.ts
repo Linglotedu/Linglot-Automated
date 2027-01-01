@@ -955,7 +955,7 @@ export class Pipeline {
   /** His notebook for this colleague here: never read by a turn with a family or with someone who has no role. */
   private remembered(threadId: string, personId: string, classId: string | undefined, text: string): Pick<TurnInput, "openQuestions" | "standingNotes"> {
     const n = this.d.notebook ?? NO_NOTEBOOK;
-    return { openQuestions: n.openQuestionsFor(threadId, personId), standingNotes: n.standingNotesFor({ threadId, personId, text, ...(classId !== undefined ? { classId } : {}) }) };
+    return { openQuestions: n.openQuestionsFor(threadId, personId), standingNotes: n.standingNotesFor({ threadId, personId, text, since: new Date(this.d.clock.now().getTime() - HISTORY_MS), ...(classId !== undefined ? { classId } : {}) }) };
   }
 
   /** The AI is off, out of budget or failing: nothing is said in the chat; a warning goes out instead (alerts merge repeats by key). */

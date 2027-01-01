@@ -116,7 +116,7 @@ describe("the conversation loop", () => {
     expect(system).toContain("CHƯA CÓ DỮ LIỆU LỚP");
     expect(system).toMatch(/MỚI CHỈ SOẠN NHÁP[\s\S]*Nhận bài nộp[\s\S]*KHÔNG LÀM ĐƯỢC:[\s\S]*tệp PDF/u);
     expect(system).toContain("Em CHƯA được cho bắt đầu");
-    expect(system).toMatch(/KHÔNG LÀM ĐƯỢC:\n- chấm hay chấm lại bài[^\n]*em không chấm nữa[^\n]*study\.linglot\.vn, trang đó chấm ngay/u);
+    expect(system).toMatch(/KHÔNG LÀM ĐƯỢC:\n- chấm hay chấm lại bài[^\n]*em không chấm nữa[^\n]*study\.linglot\.vn, trang đó chấm ngay[^\n]*\n- gửi link kiểm tra đầu vào[^\n]*teach\.linglot\.vn, mục Đầu vào[^\n]*đừng hỏi xin/u);
     expect(system).toContain("máy chưa có khóa Google");
   });
 

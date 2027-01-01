@@ -904,7 +904,7 @@ export const NOTEBOOK = {
   editSetting: t("Chỉ sửa lời ghi; giá trị cài đặt giữ nguyên. Muốn đổi giá trị thì trả về như trước rồi dặn lại, hoặc sửa ở trang Cài đặt.", "Only the words change; the setting keeps its value. To change the value, undo it and tell Vinh again, or use the Settings page."),
   save: t("Lưu", "Save"),
   status: t("Tình trạng", "Status"),
-  comment: t("Ghi chú", "Note"),
+  comment: t("Ghi chú (khi xong: Vinh đọc để trả lời)", "Note (when done: Vinh answers from it)"),
   tell: t("Khi xong, để Vinh báo một lần cho người đã nhờ", "When done, let Vinh tell the people who asked, once"),
   dropped: t("Đã bỏ.", "Dropped."),
   saved: t("Đã lưu.", "Saved."),

@@ -620,6 +620,32 @@ describe("facts", () => {
     expect(JSON.stringify(none.result?.data)).toContain("open_skill homework");
   });
 
+  it("knows what was dropped or decided elsewhere as long as the chat he reads may still say it", async () => {
+    const t = await start();
+    const onThePage = (action: string, args: Record<string, unknown>): Promise<CommandOutcome> =>
+      t.bot.services.commands.run({ action, args: { nonce: `n${n++}`, ...args }, requester: { kind: "admin-page" }, reason: "test" });
+    const at = (threadId: string, personId: string): string => book.port().standingNotesFor({ threadId, personId, text: "chiều nay mình học ở đâu", since: new Date(t.clock.now().getTime() - 12 * HOUR) }).join("\n");
+    const ROOM = "học bù ở phòng 302 tầng 3";
+    const SWAP = "cô Vy thay thầy Nam dạy B2.2 tháng 1";
+    await tell(t, BQL, ROOM, { kind: "fact" }, CONTROL);
+    await tell(t, BQL, SWAP, { kind: "fact", scope: OTHER, internal: true }, CONTROL);
+    await tell(t, BQL, "lớp B1.9 nhắc bài lúc 20h", EIGHT, CONTROL);
+    const map = ((await tell(t, BQL, "ai hỏi đường thì em gửi sơ đồ giấy", { kind: "change" }, CONTROL)).result?.data as { reportId: number }).reportId;
+    expect(at(CONTROL, BQL)).not.toMatch(/ĐÃ BỎ|ĐÃ CÓ TRẢ LỜI/u);
+    for (const words of [ROOM, SWAP]) await onThePage("notebook.drop", { id: Number(numberOf(BQL, words).slice(1)), fact: true });
+    await onThePage("notebook.drop", { id: Number(numberOf(BQL, "20h").slice(1)) });
+    await onThePage("notebook.decide", { id: map, status: "done", comment: "Sơ đồ mới nằm ở trang chủ.", tell: false });
+    const there = at(CONTROL, BQL);
+    for (const words of [ROOM, SWAP]) expect(there).toContain(`ĐÃ BỎ, đừng dùng nữa dù đoạn chat còn ghi: “${words}”`);
+    expect(there).toMatch(/ĐÃ BỎ[^\n]*20h/u);
+    expect(there).toMatch(/ĐÃ CÓ TRẢ LỜI[^\n]*sơ đồ giấy[^\n]*: Sơ đồ mới nằm ở trang chủ\./u);
+    // In a class's group only what may be said there, and only what was said there.
+    expect(at(TEACHERS, GV)).toContain(ROOM);
+    expect(at(TEACHERS, GV)).not.toMatch(/thầy Nam|20h|sơ đồ/u);
+    await t.run(12.1 * HOUR);
+    expect(at(CONTROL, BQL)).not.toMatch(/ĐÃ BỎ|ĐÃ CÓ TRẢ LỜI/u);
+  });
+
   it("loses nothing when what he was told cannot be read: the words wait on the list, and he does not say he remembers", async () => {
     const t = await start({ features: ["notebook"] });
     const out = await tell(t, BQL, "thứ 7 này trung tâm nghỉ", undefined);
