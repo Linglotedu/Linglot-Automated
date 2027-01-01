@@ -35,7 +35,7 @@ export const SKILLS: SkillSet = {
       tools: ["memory.list", "notebook.list", "notebook.ask", "notebook.tell", "notebook.answer", "notebook.reminders", "notebook.unremind"],
     },
     {
-      id: "running", what: "chính em: vào làm, bắt đầu ở một lớp, tạm nghỉ, dừng gửi, cách dùng, tình trạng, chi phí AI, vai trò của nhân viên",
+      id: "running", what: "chính em: hằng ngày, hằng tuần em tự làm những gì, vào làm, bắt đầu ở một lớp, tạm nghỉ, dừng gửi, cách dùng, tình trạng, chi phí AI, vai trò của nhân viên",
       tools: ["control.help", "howto.staff", "control.status", "ai.spend", "vinh.start", "vinh.pause", "control.stopSending", "control.resumeSending", "control.dropRequest", "staff.request", "staff.list"],
     },
   ],

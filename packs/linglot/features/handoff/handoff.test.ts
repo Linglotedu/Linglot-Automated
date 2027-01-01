@@ -844,6 +844,11 @@ describe("family.relay", () => {
     const other = await run(t, "family.relay", "gv-other", "g-sg", { classId: CLASS, student: "Hiền", text: "Chào chị" });
     expect(other.status).toBe("denied");
   });
+
+  it("is words only: a message without any is refused before anybody is asked to agree to it", async () => {
+    const { t } = await start();
+    for (const text of ["", "  "]) expect((await run(t, "family.relay", GV, "g-sg", { classId: CLASS, student: "Hiền", text })).status).toBe("invalid");
+  });
 });
 
 describe("helpers", () => {

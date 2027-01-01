@@ -9,7 +9,7 @@ import { contentWords } from "../../src/words.js";
 import { audienceText, classesIn, endAfterDays, endInWords, factLine, untilText } from "./facts.js";
 import { ctxOf, dayMonth, endOf, FEATURE_ID, nonce, STAFF, type Ctx, type Facet, type Outcome } from "./model.js";
 import { ADJUSTABLE } from "./adjustable.js";
-import { readTold, saidOnly, wordsOf, type Told } from "./told.js";
+import { metBy, readTold, saidOnly, settingMeant, wordsOf, type Told } from "./told.js";
 
 /**
  * What he is told, in one tool: something to know, to change, to drop, or how to work. He passes on one sentence; a small call sorts it (told.ts), and
@@ -82,12 +82,22 @@ async function update(actx: ActionCtx, a: { text: string; nonce: string }): Prom
   switch (told.kind) {
     case "forget":
       return result(book.drop(r, told.ids));
-    case "setting":
-      return changeSettings(ctx, r, a, told, words, classId, level, sort);
+    case "setting": {
+      const meant = await settingMeant(ctx.ai, { message: messageOf(ctx, actx) ?? a.text, text: a.text, told }).catch(() => undefined);
+      if (meant === undefined) {
+        // Nobody could weigh it: then they do.
+        const what = ADJUSTABLE[told.setting]?.label;
+        return notDone(
+          { vi: `{{Me}} chưa đổi gì ạ. {{You}} muốn đổi “${what?.vi ?? `nhắc bài cho ${told.who}`}” thành “${told.value}”, đúng không ạ?`, en: `Nothing is changed yet. Do you want “${what?.en ?? `homework reminders for ${told.who}`}” to become “${told.value}”?` },
+          { why: "chưa kiểm được đây có đúng điều họ muốn không nên CHƯA đổi gì", need: "hỏi lại đúng câu này; họ đồng ý thì gọi lại", keep: false },
+        );
+      }
+      return meant ? changeSettings(ctx, r, a, told, words, classId, level, sort) : wished(ctx, actx, r, words, classId);
+    }
     case "mistake":
       return result(book.corrected(r, { text: words, classId }));
     case "change":
-      return result(book.wish(r, { text: words, classId }));
+      return wished(ctx, actx, r, words, classId);
     case "elsewhere":
       // Only the management starts or stops him; from anybody else it is a wish.
       if (told.tool.startsWith("vinh.") && book.authority(r, classId) !== "management") return result(book.wish(r, { text: words, classId }));
@@ -117,6 +127,21 @@ async function update(actx: ActionCtx, a: { text: string; nonce: string }): Prom
       return result(kept);
     }
   }
+}
+
+/** How he is to work from now on. What he does so already he says; only the rest is a wish, written down for Tri. */
+async function wished(ctx: Ctx, actx: ActionCtx, r: Requester, words: string, classId: string | undefined): Promise<ActionResult> {
+  const book = ctx.pack.notebook;
+  const met = await metBy(ctx.ai, { wish: words, message: messageOf(ctx, actx), does: ctx.duties(r) }).catch(() => undefined);
+  if (met === undefined) return result(book.wish(r, { text: words, classId }));
+  const more = met.left === "" ? undefined : book.wish(r, { text: `${met.duty.title.vi}: ${met.left}`, classId });
+  return {
+    data: {
+      ok: true, nothingChanged: true, iDoThisByMyself: met.duty.description.vi,
+      ...(more === undefined ? {} : { missing: `“${met.left}”: CHƯA có, ${more.noted === true ? "đã ghi cho Trí xem" : "chưa ghi được"}; nói rõ với họ, đừng hứa` }),
+      next: "Việc này em tự làm sẵn rồi: nói với họ vậy trong một câu, chỉ đúng phần họ vừa nói tới và lúc nào em làm, không kể các phần khác ghi ở đây. Họ muốn khác chỗ nào thì gọi lại, nói rõ khác gì.",
+    },
+  };
 }
 
 /**
@@ -224,8 +249,8 @@ const listAction = staffTool(defineAction({
   id: "memory.list",
   feature: FEATURE_ID,
   description: {
-    vi: "Xem những điều {{me}} đang nhớ mà người hỏi được xem: thông tin của trung tâm và các lớp, chuyện về người, cách làm việc đã đổi, lời dặn còn chờ Trí duyệt. Xem trước khi nói là chưa ai dặn. Chỉ xem. about: điều cần tìm, bằng vài chữ (tên lớp, chuyện gì); bỏ trống là tất cả.",
-    en: "Reads what I remember that this person may see: what is so at the centre and in the classes, about people, how I was told to work, and wishes still waiting for Tri. Look here before saying nobody told me. Read-only. about: what to look for in a few words (a class, a matter); empty for everything.",
+    vi: "Xem những điều {{me}} đang nhớ mà người hỏi được xem: thông tin của trung tâm và các lớp, chuyện về người, cách làm việc đã đổi, lời dặn còn chờ Trí duyệt. Xem trước khi nói là chưa ai dặn. Việc {{me}} tự làm không nằm ở đây: control.help. Chỉ xem. about: điều cần tìm, bằng vài chữ (tên lớp, chuyện gì); bỏ trống là tất cả.",
+    en: "Reads what I remember that this person may see: what is so at the centre and in the classes, about people, how I was told to work, and wishes still waiting for Tri. Look here before saying nobody told me. What I do by myself is not in here: control.help. Read-only. about: what to look for in a few words (a class, a matter); empty for everything.",
   },
   examples: [
     { vi: "Vinh đang nhớ những gì?", en: "what do you remember?" },
@@ -267,7 +292,11 @@ const listAction = staffTool(defineAction({
         vi: ["{{Me}} đang nhớ:", ...lines("(chờ Trí duyệt, {{me}} CHƯA làm theo)"), ...(more > 0 ? [`… và ${more} điều nữa ở trang Sổ tay.`] : [])].join("\n"),
         en: ["I remember:", ...lines("(waits for Tri, NOT followed yet)"), ...(more > 0 ? [`… and ${more} more on the Notebook page.`] : [])].join("\n"),
       }),
-      ...(words.length > 0 && all[0]?.near === 0 ? { data: { note: `không điều nào có chữ “${a.about ?? ""}”; đọc các dòng trên xem có điều nào cùng ý không, không có thì là chưa ai dặn` } } : {}),
+      // Somebody's link to an outside test stood here, and he told a colleague that he sends it to the parents.
+      data: {
+        ...(words.length > 0 && all[0]?.near === 0 ? { note: `không điều nào có chữ “${a.about ?? ""}”; đọc các dòng trên xem có điều nào cùng ý không, không có thì là chưa ai dặn` } : {}),
+        whatThisIs: "điều người ta dặn hay kể, KHÔNG phải việc em tự làm. Họ hỏi em làm gì, nhắc gì thì xem control.help rồi mới trả lời.",
+      },
     });
   },
 }));

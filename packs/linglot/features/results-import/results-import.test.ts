@@ -262,7 +262,7 @@ describe("results-import: reading a table", () => {
     expect(kept()).toEqual({ "Phạm Minh Khôi": done, "Lê Văn Minh": done, "Nguyễn Bảo An": [undefined, "thiếu 2 bài", true] });
 
     let [who, value] = ["", ""];
-    t.ai.reply(/\nTOLD:\n/u, () => ({ missed: "", told: "", wrong: false, kind: "nickname", tool: "", setting: "", value, left: "", who, scope: "", until: "", internal: false, ids: [] }));
+    t.ai.reply(/\nTOLD:\n/u, () => ({ gist: "", missed: "", told: "", wrong: false, kind: "nickname", tool: "", setting: "", value, left: "", who, scope: "", until: "", internal: false, ids: [] }));
     const tell = async (child: string, called: string): Promise<void> => {
       [who, value] = [child, called];
       await t.bot.services.commands.run({ action: "memory.update", args: { text: `${child} là ${called}` }, requester: { kind: "person", zaloId: COORDINATOR, threadId: CONTROL }, reason: "test" });

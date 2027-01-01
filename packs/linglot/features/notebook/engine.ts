@@ -720,7 +720,7 @@ export class Notebook {
       }
       if (wish && this.decide(wish.id, { status: "done", comment: "Người dặn bảo thôi.", tell: false })) gone.push(wish.what);
     }
-    if (gone.length === 0) return refused ?? no("{{Me}} không nhớ điều nào như vậy ạ.", "I remember nothing like that.", { why: "không có điều nào khớp trong những gì em đang nhớ", need: "điều cần bỏ", keep: false });
+    if (gone.length === 0) return refused ?? no("Điều này không nằm trong những gì {{me}} ghi nhớ nên {{me}} chưa bỏ được ạ.", "This is not among what I keep, so I could not drop it.", { why: "không có điều nào khớp trong những gì em đang nhớ", need: "họ bảo thôi nhắc một việc thì gọi công cụ ghi việc đó đã xong hay cho nghỉ nhắc (open_skill homework hay messages nếu chưa thấy); không có thì nói thật là chưa dừng được", keep: false });
     const list = gone.map((x) => `“${x}”`).join(", ");
     return { ok: true, reply: { vi: `{{Me}} bỏ rồi: ${list}.${back ? " Cài đặt về như trước." : ""}`, en: `Dropped: ${list}.${back ? " The setting is as before." : ""}` } };
   }

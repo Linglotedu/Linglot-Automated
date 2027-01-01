@@ -26,8 +26,8 @@ export const groupRegistry = defineFeature({
   version: "1.0.0",
   title: { vi: "Sổ nhóm Zalo", en: "Group registry" },
   description: {
-    vi: "Nhận ra các nhóm Zalo theo tên (nhóm lớp, nhóm riêng, nhóm giáo viên), không cần ai xác nhận. Nhóm nào thật sự chưa rõ thì hỏi gộp trong một tin ở nhóm điều hành, nhiều nhất mỗi tuần một lần.",
-    en: "Recognises the Zalo groups by their names (class groups, private groups, teacher groups) without anybody confirming. What is really unclear is asked in one message in the control group, at most once a week.",
+    vi: "Nhận ra các nhóm Zalo theo tên (nhóm lớp, nhóm riêng, nhóm giáo viên), tên rõ thì không cần ai xác nhận. Nhóm Vinh đoán được mà chưa chắc thì ban ngày hỏi một câu ngắn ở nhóm điều hành, không tự hỏi lại; những gì thật sự chưa rõ thì hỏi gộp trong một tin lúc 18:00, nhiều nhất mỗi tuần một lần. 06:00 mỗi sáng đọc lại danh sách học viên trong file của từng lớp.",
+    en: "Recognises the Zalo groups by their names (class, private and teachers' groups); a plain name needs nobody's confirmation. A group he can guess but is not sure of is asked about by day in one short question to the control group, which he never repeats by himself; what is really unclear goes into one message at 18:00, at most once a week. Every morning at 06:00 he reads the student list in each class's file again.",
   },
   source: [],
   defaultMode: "auto",

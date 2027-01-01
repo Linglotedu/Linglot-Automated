@@ -1080,6 +1080,15 @@ describe("submissions: the staff tools", () => {
     // Nobody names a week, and this week's is due today: it is last week's, for all three.
     expect(await mark({ student: "Hiền, An và Hà", kind: "notebook" })).toContain("Phạm Minh Hiền, Lê An, Trần Hà đã nộp Vở ghi (Vở ghi) (tuần 21/12–27/12)");
     expect(have(notes[0])).toEqual([hien, an, ha].sort());
+    // This week has the same work: he hears which one it went to, and a day of the other one takes it there.
+    const taken = (await t.bot.services.commands.run({ action: "submission.mark", args: { classId: CLASS, student: "An", kind: "notebook", week: "this" }, requester: asGv, words: "xong rồi em", reason: "test" })).result?.data;
+    expect(taken).toMatchObject({ nothingChanged: true, weekTaken: expect.stringContaining("week “28/12”") as string });
+    expect(await mark({ student: "An", kind: "notebook", week: "28/12" })).toMatch(/\(tuần 28\/12–03\/01\).*Lời ghi lúc nãy ở tuần 21\/12–27\/12 .*gỡ rồi/su);
+    expect([have(notes[0]), have(notes[1])]).toEqual([[hien, ha].sort(), [an]]);
+    // Back again by words that name the week; those leave the other one alone.
+    expect(await mark({ student: "An", kind: "notebook" }, "vở ghi tuần trước An nộp rồi")).not.toContain("gỡ rồi");
+    expect(have(notes[1])).toEqual([an]);
+    expect(await mark({ student: "An", kind: "notebook", week: "28/12", notYet: true })).toContain("Đã gỡ: Lê An chưa nộp");
     // They are talking about this week now; then somebody names the other one.
     t.bot.services.outbox.enqueue({ threadId: GV, threadKind: "user", text: "Đây là bài tập tuần 28/12 - 3/1 ạ." }, { priority: 1, idempotencyKey: "w", feature: "core-admin", correlationId: "w", cleared: "core-admin", reader: { audience: "staff" } });
     await t.flush();

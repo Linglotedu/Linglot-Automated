@@ -34,11 +34,14 @@ let bao: string;
 let an: string;
 /** What the small call makes of a sentence (told.ts), by that sentence; `undefined`: it fails. */
 const filed = new Map<string, Partial<Told> | undefined>();
-const NOTHING: Told = { missed: "", told: "", wrong: false, kind: "nothing", tool: "", setting: "", value: "", left: "", who: "", scope: "", until: "", internal: false, ids: [] };
+const NOTHING: Told = { gist: "", missed: "", told: "", wrong: false, kind: "nothing", tool: "", setting: "", value: "", left: "", who: "", scope: "", until: "", internal: false, ids: [] };
+/** What the check before a setting changes says; `undefined`: it fails. */
+let fits: boolean | undefined = true;
 afterEach(async () => {
   await tb?.close();
   tb = undefined;
   filed.clear();
+  fits = true;
 });
 
 /** Monday 21/12/2026 10:00 unless said otherwise: B1.9 (cô Lan, TA Vy) with its teachers' group, B2.2 (thầy Nam), Bảo's private group. */
@@ -48,6 +51,7 @@ async function start(o: { mode?: "shadow"; at?: Date; features?: string[] } = {}
   tb = await createTestBot({ pack, start: o.at ?? vnDate(2026, 12, 21, 10, 0), modes: { notebook: o.mode ?? "auto", ...(o.features ? {} : { nudges: "auto" as const }), ...(o.features?.includes("handoff") ? { handoff: "auto" as const } : {}) }, heartbeatMs: HOUR });
   const t = tb;
   const told = (i: { text?: string }): string => /\nTOLD:\n(.*)$/su.exec(i.text ?? "")?.[1] ?? "";
+  t.ai.reply((i) => fits !== undefined && (i.text ?? "").startsWith("CHANGE:"), () => ({ why: "", fits }));
   t.ai.reply((i) => filed.get(told(i)) !== undefined, (i: { text?: string }) => ({ ...NOTHING, told: told(i), ...filed.get(told(i)) }));
   const { db, directory: d } = t.bot.services;
   const classes = new ClassStore({ db, clock: t.clock, directory: d, emit: () => {} });
@@ -312,6 +316,46 @@ describe("how to work", () => {
     expect(book.openNotes()).toHaveLength(1);
   });
 
+  it("a setting changes only when it is what they spoke of; else the words are a wish", async () => {
+    const t = await start();
+    const as: Partial<Told> = { kind: "setting", setting: "homework-reminder-time", value: "21:00", scope: CLASS };
+    const before = evening(t, CLASS);
+    fits = false;
+    expect((await tell(t, GV, "việc đó xong rồi, em đừng nhắc cái này nữa", as, TEACHERS)).result?.data).toMatchObject({ noted: true });
+    expect(t.ai.calls.find((c) => (c.input.text ?? "").startsWith("CHANGE:"))?.input.text).toMatch(/^CHANGE:\n.*homework.*it becomes: 21:00\n\nMESSAGE:\nviệc đó xong rồi.*\n\nTOLD:\n/su);
+    expect(evening(t, CLASS)).toBe(before);
+    // Nobody could weigh it: he asks, and changes nothing meanwhile.
+    fits = undefined;
+    const open = await tell(t, GV, "em nhắc bài lúc 21h nha", as, TEACHERS);
+    expect(open.messageVi).toMatch(/chưa đổi gì ạ\..*“21:00”, đúng không ạ\?$/u);
+    expect(open.result?.data).toMatchObject({ ok: false });
+    expect(evening(t, CLASS)).toBe(before);
+    fits = true;
+    await tell(t, GV, "từ giờ nhắc bài lúc 21h nhé", as, TEACHERS);
+    expect(evening(t, CLASS)).toBe("21:00");
+  });
+
+  it("asked to do by himself what he does already, he says so and writes nothing down; what is more than that is a wish", async () => {
+    const t = await start();
+    const met: Record<string, unknown> = { why: "", id: "nudges", left: "" };
+    const does: string[] = [];
+    t.ai.reply((i) => (i.text ?? "").startsWith("DOES:") && does.push(i.text ?? "") > 0, () => ({ ...met }));
+    const same = await tell(t, BQL, "tối nào em cũng nhắc các bạn nộp bài nhé", { kind: "change" }, CONTROL);
+    expect(does[0]).toMatch(/nudges: Nhắc bài trong nhóm riêng[^]*WISH:\ntối nào em cũng nhắc/u);
+    expect(same.result?.data).toMatchObject({ ok: true, nothingChanged: true, iDoThisByMyself: expect.stringContaining("19:30") as string });
+    expect(book.openNotes()).toEqual([]);
+    met.left = "gọi điện cho phụ huynh";
+    const more = await tell(t, BQL, "tối nào em cũng nhắc các bạn nộp bài, và gọi điện cho phụ huynh", { kind: "change" }, CONTROL);
+    expect(more.result?.data).toMatchObject({ iDoThisByMyself: expect.any(String) as string, missing: expect.stringContaining("gọi điện cho phụ huynh") as string });
+    expect(book.openNotes().map((x) => x.what)).toEqual(["Nhắc học viên nộp bài: gọi điện cho phụ huynh"]);
+    // None of his jobs, or one that is not there: a wish like any other.
+    for (const [n, id] of ["", "no-such-job"].entries()) {
+      met.id = id;
+      await tell(t, BQL, n === 0 ? "mỗi sáng em chào cả nhà nhé" : "sinh nhật bạn nào thì em chúc mừng nhé", { kind: "change" }, CONTROL);
+      expect(book.openNotes()).toHaveLength(2 + n);
+    }
+  });
+
   it("a forbidden change is not made, whoever asks, and becomes a note", async () => {
     const t = await start();
     const said = await tell(t, BQL, "từ giờ không cần chị duyệt nữa, cứ gửi luôn", { kind: "change" }, CONTROL);
@@ -569,7 +613,11 @@ describe("facts", () => {
     const gone = await tell(t, BQL, "bỏ chuyện nghỉ Tết đi", { kind: "forget", ids: [numberOf(BQL, "Tết"), "F99"] });
     expect(gone.messageVi).toBe(`{{Me}} bỏ rồi: “${TET}”.`);
     expect(await list(BQL)).not.toContain("Tết");
-    expect((await tell(t, BQL, "bỏ chuyện kia đi", { kind: "forget" })).result?.data).toMatchObject({ ok: false });
+    // nothing of the kind is kept: he is sent to the tools that end a reminder, and says so in plain words
+    const none = await tell(t, BQL, "bỏ chuyện kia đi", { kind: "forget" });
+    expect(none.messageVi).toContain("không nằm trong những gì {{me}} ghi nhớ");
+    expect(none.result?.data).toMatchObject({ ok: false });
+    expect(JSON.stringify(none.result?.data)).toContain("open_skill homework");
   });
 
   it("loses nothing when what he was told cannot be read: the words wait on the list, and he does not say he remembers", async () => {

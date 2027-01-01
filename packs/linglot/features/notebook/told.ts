@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { foldVi, vnParts, type AiClient } from "@linglot/core";
+import { foldVi, vnParts, type AiClient, type Duty } from "@linglot/core";
 import { ADJUSTABLE, PAUSE_STUDENT } from "./adjustable.js";
 import { DAY, FEATURE_ID } from "./model.js";
 
@@ -11,6 +11,8 @@ import { DAY, FEATURE_ID } from "./model.js";
 export const TOLD_KINDS = ["forget", "setting", "address", "nickname", "parent", "away", "about", "elsewhere", "mistake", "change", "fact", "nothing"] as const;
 
 const zTold = z.object({
+  /** What is wanted, in a few words, before anything is decided: without it the same sentence was a setting one time and nothing the next (26 sentences, 01/01/2027). */
+  gist: z.string(),
   /** First what his sentence leaves out of what the person wrote: asked for one good sentence instead, the exceptions got lost. */
   missed: z.string(),
   /** Said again, it keeps the rest on this matter when the message holds two; and without what he added (`saidOnly`). */
@@ -51,7 +53,34 @@ export function readTold(ai: Pick<AiClient, "extract">, i: ToldInput): Promise<T
     `MESSAGE:\n${(i.message ?? i.told).trim().slice(0, 1500)}`,
     `TOLD:\n${i.told.trim()}`,
   ].join("\n\n");
-  return ai.extract(zTold, { text }, { tier: "fast", feature: FEATURE_ID, prompt: "told", effort: "none", maxTokens: 512, timeoutMs: 12_000 });
+  return ai.extract(zTold, { text }, { tier: "fast", feature: FEATURE_ID, prompt: "told", effort: "none", maxTokens: 640, timeoutMs: 12_000 });
+}
+
+/** The two questions below are weighed by the talk's own model: they come up a few times a week, and a wrong answer changes something or loses a wish. */
+const WEIGH = { tier: "writer", feature: FEATURE_ID, effort: "low", maxTokens: 2048, timeoutMs: 15_000 } as const;
+
+/**
+ * Whether a setting that is about to change is what they spoke of (`prompts/setting-meant.v1.md`). “Đừng nhắc cái này nữa”, said of one matter, once switched another
+ * reminder off for the whole class.
+ */
+export async function settingMeant(ai: Pick<AiClient, "extract">, i: { message: string; text: string; told: Pick<Told, "setting" | "value" | "who"> }): Promise<boolean> {
+  const item = ADJUSTABLE[i.told.setting];
+  const change = item === undefined ? `no homework reminders for one student (${i.told.who})` : `${item.label.en} (${item.takes}); it becomes: ${i.told.value}`;
+  return (await ai.extract(z.object({ why: z.string(), fits: z.boolean() }), { text: `CHANGE:\n${change}\n\nMESSAGE:\n${i.message.trim().slice(0, 1500)}\n\nTOLD:\n${i.text.trim()}` }, { ...WEIGH, prompt: "setting-meant" })).fits;
+}
+
+const zMet = z.object({ why: z.string(), id: z.string(), left: z.string() });
+
+/**
+ * A wish he meets already (`prompts/does-already.v1.md`): the job of his that does it, and what of the wish it does not do. Asked only for a wish, and by itself: with
+ * all his jobs in front of it the call above lost the settings, and the small model missed every fourth.
+ */
+export async function metBy(ai: Pick<AiClient, "extract">, i: { wish: string; message?: string | undefined; does: readonly Duty[] }): Promise<{ duty: Duty; left: string } | undefined> {
+  if (i.does.length === 0) return undefined;
+  const text = `DOES:\n${i.does.map((d) => `${d.id}: ${d.description.vi}`).join("\n")}\n\nMESSAGE:\n${(i.message ?? i.wish).trim().slice(0, 1500)}\n\nWISH:\n${i.wish.trim()}`;
+  const met = await ai.extract(zMet, { text }, { ...WEIGH, prompt: "does-already" });
+  const duty = i.does.find((d) => d.id === met.id.trim());
+  return duty && { duty, left: met.left.trim() };
 }
 
 const wordsIn = (s: string): string[] => s.normalize("NFC").toLowerCase().split(/\s+/u).map((w) => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")).filter((w) => w !== "");

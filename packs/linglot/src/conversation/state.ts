@@ -34,7 +34,11 @@ export function conversationState(s: LinglotServices): string[] {
       ? "File Google Sheets: máy chưa có khóa Google nên em chưa mở được file nào; Tri dán khóa ở Bảng điều khiển, mục Cài đặt, phần Khóa."
       : `File Google Sheets: muốn em đọc, ghi file lớp nào thì chia sẻ file đó cho ${address}, quyền chỉnh sửa, rồi gửi em link.${noFile.length > 0 && classes.length > 0 ? ` Chưa có link file: ${names(noFile.map((c) => c.id))}.` : ""}`,
     ...(students.length === 0 ? ["Chưa có danh sách học viên của lớp nào."] : []),
-    `Chấm bài: em không chấm nữa; các lớp làm Workbook trên ${s.site.host() || "trang bài tập"}, trang đó chấm ngay, còn điểm thầy cô tự chấm thì cứ nhắn, em ghi vào (scores.enter).`,
     ...(testOnly(s) ? ["Giai đoạn thử: thông báo chỉ gửi được vào nhóm thử nghiệm, chưa gửi vào nhóm lớp."] : []),
   ];
 }
+
+/** What he does not do at this centre. Who asks him to mark, or whether he has marked, hears it at once: in the chat before he may still be marking. */
+export const conversationCannot = (s: LinglotServices): string[] => [
+  `chấm hay chấm lại bài, gửi bài đã chấm cho học viên: ai nhờ, hay hỏi em chấm xong chưa, thì nói thẳng là em không chấm nữa, không cần ghi lại. Các lớp làm Workbook trên ${s.site.host() || "trang bài tập"}, trang đó chấm ngay; điểm thầy cô tự chấm thì nhắn, em ghi vào (scores.enter)`,
+];

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { AiStep, AiTool, AiToolCall } from "../ai/types.js";
 import { foldVi } from "../time/normalize-vi.js";
 import { argsSchemaFor, runsAtOnce, type Tool } from "./tools.js";
@@ -46,13 +47,13 @@ const words = (s: string): string[] => {
 const textOf = (t: Tool): string =>
   [t.info.id.replace(/\./gu, " "), t.info.description?.vi, t.info.description?.en, t.intent?.label.vi, t.intent?.label.en, t.intent?.example.vi, t.intent?.example.en, ...(t.info.examples ?? []).flatMap((x) => [x.vi, x.en])].filter((x) => x !== undefined).join(" . ");
 
-/** The tools whose descriptions fit `queries` best (BM25), the first query counting most. */
-export function searchTools(tools: readonly Tool[], queries: readonly string[], max: number): Tool[] {
-  const docs = tools.map((t) => words(textOf(t)));
+/** The things whose words fit `queries` best (BM25), the first query counting most. */
+export function nearest<T>(things: readonly T[], textOf: (x: T) => string, queries: readonly string[], max: number): T[] {
+  const docs = things.map((t) => words(textOf(t)));
   const mean = docs.reduce((n, d) => n + d.length, 0) / Math.max(1, docs.length);
   const holding = new Map<string, number>();
   for (const d of docs) for (const w of new Set(d)) holding.set(w, (holding.get(w) ?? 0) + 1);
-  const scored = tools.map((tool, k) => {
+  const scored = things.map((thing, k) => {
     const doc = docs[k]!;
     const count = new Map<string, number>();
     for (const w of doc) count.set(w, (count.get(w) ?? 0) + 1);
@@ -61,10 +62,13 @@ export function searchTools(tools: readonly Tool[], queries: readonly string[], 
       const have = holding.get(w) ?? 0;
       return f === 0 ? s : s + Math.log(1 + (docs.length - have + 0.5) / (have + 0.5)) * ((f * 2.2) / (f + 1.2 * (0.25 + (0.75 * doc.length) / mean)));
     }, 0) / (n + 1), 0);
-    return { tool, score };
+    return { thing, score };
   });
-  return scored.filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, max).map((x) => x.tool);
+  return scored.filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, max).map((x) => x.thing);
 }
+
+/** The tools whose descriptions fit best. */
+export const searchTools = (tools: readonly Tool[], queries: readonly string[], max: number): Tool[] => nearest(tools, textOf, queries, max);
 
 /** Never searched for without a list of the pack: the sources he reads from (one `<source>.open` each), and what he keeps or passes on by himself. */
 const kept = (t: Tool): boolean => t.info.id.endsWith(".open") || t.info.bookkeeping === true || t.info.family === "notice";
@@ -149,6 +153,44 @@ export type Asked = { id: string; action: string; args: Record<string, unknown>;
 export function askedOf(c: AiToolCall): Asked {
   const { [ASK]: ask, ...args } = c.args;
   return { id: c.id, action: c.name, args, ...(typeof ask === "string" && ask.trim() !== "" ? { ask } : {}) };
+}
+
+const argsIn = (v: unknown): Record<string, unknown> => {
+  const o: unknown = typeof v === "string" ? jsonIn(v) : v;
+  return o !== null && typeof o === "object" && !Array.isArray(o) ? (o as Record<string, unknown>) : {};
+};
+const jsonIn = (s: string): unknown => {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return s;
+  }
+};
+
+/**
+ * Calls that came back as text, because their host did not take them for calls: `<invoke name="stay_silent">…`, or nothing but JSON with the name of one of his
+ * tools. They are never words for anybody: left in the text they would stand in a group as they are. What he wrote before them stays. Undefined: none.
+ */
+export function callsInText(text: string, names: readonly string[]): { text: string; calls: AiToolCall[] } | undefined {
+  const plain = (s: string): string => s.replace(/[^\p{L}\p{N}]+/gu, "_");
+  const known = (said: string): string | undefined => names.find((x) => plain(x) === plain(said));
+  const call = (said: string, args: Record<string, unknown>): AiToolCall => ({ id: `text-${randomUUID()}`, name: known(said) ?? said, args });
+  const TAG = /<\/?(?:[\w-]+:)?(?:function_calls|invoke|tool_calls?)\b/u;
+  const at = text.search(TAG);
+  if (at >= 0) {
+    const calls = [...text.matchAll(/<(?:[\w-]+:)?invoke\s+name="([^"]+)"\s*>([^]*?)(?=<\/(?:[\w-]+:)?invoke>|<(?:[\w-]+:)?invoke\s|$)/gu)].map((m) =>
+      call(m[1]!, Object.fromEntries([...m[2]!.matchAll(/<(?:[\w-]+:)?parameter\s+name="([^"]+)"[^>]*>([^]*?)<\/(?:[\w-]+:)?parameter>/gu)].map((p) => [p[1]!, jsonIn(p[2]!.trim())]))));
+    const inside = calls.length > 0 ? [] : [...text.matchAll(/<(?:[\w-]+:)?tool_call>\s*(\{[^]*?\})\s*(?:<\/|$)/gu)].map((m) => m[1]!);
+    return { text: text.slice(0, at).trim(), calls: [...calls, ...inside.flatMap((s) => fromJson(s, call))] };
+  }
+  const json = /^(?:```(?:json)?\s*)?(\{[^]*\})\s*(?:```)?$/u.exec(text.trim())?.[1];
+  const calls = json === undefined ? [] : fromJson(json, call).filter((c) => names.includes(c.name));
+  return calls.length > 0 ? { text: "", calls } : undefined;
+}
+
+function fromJson(s: string, call: (said: string, args: Record<string, unknown>) => AiToolCall): AiToolCall[] {
+  const o = argsIn(s), name = o.name ?? o.tool ?? o.action;
+  return typeof name === "string" && /^[\w.-]+$/u.test(name) ? [call(name, argsIn(o.arguments ?? o.parameters ?? o.args))] : [];
 }
 
 /** `find_action`: the tools that fit his own words, in words; they are handed to him with the next step. */

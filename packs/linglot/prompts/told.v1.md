@@ -6,6 +6,7 @@ Somebody told Vinh, the teaching assistant of Linglot (online English classes), 
 
 Answer every field, "" or [] where nothing belongs.
 
+`gist`: first, in at most fifteen words of English: what Vinh is to know, to do, to stop or to do otherwise, for whom and when. "thanks" or "a question" when it is only that.
 `missed`: what MESSAGE says that TOLD leaves out and that limits or changes it: an exception ("riêng B2.3 vẫn học"), a condition, a class or a person for whom
 it is different, another day. In the words of MESSAGE. "" when there is none; a second matter that can stand alone, a request or a greeting is none.
 `told`: TOLD again, word for word, only without what Vinh added to it: a time or a condition that MESSAGE does not say and that does not follow from TODAY or
@@ -15,6 +16,8 @@ remember what was said before. Everything below is about this one matter, whatev
 about him: false. `kind` is then still what is right instead.
 
 `kind`, the first of these that is right:
+- `elsewhere`, with `tool` "": one matter is done or settled, and he is not to remind of that one again ("việc đó xong rồi, em khỏi nhắc nữa"). Never `nothing`. To stop what he
+  does every day or every week, to do it less, at another time, or for one student no more, is no such matter: `setting` or `change`.
 - `forget`: something in KEPT is to be dropped, and nothing new is said in its place. Its number goes in `ids`.
 - `setting`: how Vinh works, when an entry of SETTINGS does it, or a part of it, also for one day ("hôm nay nhắc bài lúc 20h thôi"), and also when a wish (P…)
   in KEPT says the same. It has to be the same thing told to the same people: to remind the teachers is not the entry that reminds the students. `setting`: its id. `value`: what it becomes. `left`: what was said that this setting does not do, in the words said: what another
@@ -33,10 +36,10 @@ about him: false. `kind` is then still what is right instead.
   `vinh.pause`: he is to stop all of it for now ("tạm nghỉ lớp B1.9 đã"). One part of it alone ("hôm nay đừng nhắc bài", "chỉ nhắc bài thôi") is neither. "" for
   other work to do.
 - `mistake`: only what Vinh did wrong or misunderstood, with nothing in it to keep or to do.
-- `change`: how Vinh should work, write or answer from now on, when no setting does it; also what he is to do by himself at certain times or whenever
+- `change`: how Vinh should work, write or answer from now on, or what he is to stop doing, when no setting does it; also what he is to do by himself at certain times or whenever
   something happens ("lớp nào sắp thi thì em báo cô trước một tuần"). Never a `fact`: he does it only once it is built.
 - `fact`: anything else that is so at the school, for a level (B2: all its classes) or for a class: rules, fees, news, who does what, the days off of a level.
-- `nothing`: thanks, small talk, a question.
+- `nothing`: only thanks, small talk or a question, with nothing in it that he is to know, do, stop or do otherwise.
 
 `scope`: the class (B1.9, IE8) or the level (A2, B1, B2, C1, IELTS) it is about; "" for the whole school or for several.
 `until`: the last day it holds, dd/mm/yyyy, when it ends by itself: today for "hôm nay", the Sunday of the week named, the last day of a holiday, the day of an

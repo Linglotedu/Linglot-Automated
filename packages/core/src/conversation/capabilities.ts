@@ -8,6 +8,8 @@ type CapabilityInput = {
   features: { title: string; mode: Mode }[];
   /** Live state in plain Vietnamese: what data has been entered, whether sending is stopped, the trial phase. Left out for someone without a role. */
   state?: string[];
+  /** What the pack cannot do at all, beside the lines below. */
+  cannot?: string[];
 };
 
 /** What this version cannot do at all. Keep it in step with the code: no tool forwards a file, and only two tables can be had as a Word file. */
@@ -26,10 +28,10 @@ export function capabilitySheet(i: CapabilityInput): string {
   const running = i.features.some((f) => f.mode === "auto" || f.mode === "confirm");
   const block = (title: string, lines: string[]): string[] => (lines.length > 0 ? [title, ...lines] : []);
   return [
-    ...(running ? ["ĐANG CHẠY THẬT: mọi việc tự động không kể ở dưới."] : []),
+    ...(running ? [`ĐANG CHẠY THẬT: mọi việc tự động không kể ở dưới.${i.state !== undefined ? " Em tự làm những gì, lúc nào, cho ai thì xem control.help, đừng đoán." : ""}`] : []),
     ...block("MỚI CHỈ SOẠN NHÁP (chưa gửi cho ai, chờ quản lý nhắn “Vinh bắt đầu đi”):", of("shadow")),
     ...block("ĐANG TẮT:", of("off")),
-    ...block("KHÔNG LÀM ĐƯỢC:", CANNOT.map((x) => `- ${x}`)),
+    ...block("KHÔNG LÀM ĐƯỢC:", [...(i.cannot ?? []), ...CANNOT].map((x) => `- ${x}`)),
     ...block("TÌNH TRẠNG LÚC NÀY:", (i.state ?? []).map((x) => `- ${x}`)),
   ].join("\n");
 }

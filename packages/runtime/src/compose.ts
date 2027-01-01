@@ -501,9 +501,9 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const intentLog = new IntentLog(db, clock, version);
     // Every message for the account that is no exact command: one conversation, with the person's own tools (conversation/turn.ts).
     // A feature that is not loaded must not cost him his voice: without its state he only knows a little less.
-    const packState = (): string[] => {
+    const packSays = (what: "state" | "cannot"): string[] => {
       try {
-        return o.pack.conversation?.state?.(plugins.packServices(), clock.now()) ?? [];
+        return o.pack.conversation?.[what]?.(plugins.packServices(), clock.now()) ?? [];
       } catch (err) {
         logger.warn({ err: msgOf(err) }, "conversation: the pack's live state could not be read");
         return [];
@@ -595,8 +595,9 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
           ...familyAnswers(settings, start.classes),
           ...(off > 0 ? [`${off} nhóm riêng em không nhắn vì quản lý bảo ngừng; “nhắn lại nhà … lớp …” là em nhắn lại.`] : []),
           "Nhóm chính của lớp: em tự nhắc lịch học trước giờ học và đăng bảng thống kê thứ Sáu, thứ Hai; tin khác thì người nhờ gửi duyệt một lần. Nhóm GV LINGLOT ONLINE: em chỉ đọc; ban quản lý muốn đăng gì vào đó thì gửi từ Bảng điều khiển, trang Zalo.",
-          ...packState(),
+          ...packSays("state"),
         ] } : {}),
+        cannot: packSays("cannot"),
       });
     };
     const pipeline = new Pipeline({

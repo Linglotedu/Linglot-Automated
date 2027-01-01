@@ -83,8 +83,9 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   providers: [
     // Free, and on real posts and homework pictures (30/12) as good as the paid ones, tried without thinking first: whoever asks, it does not think.
     openRouter({ name: "particle", model: "particle-ai/particle-1:free", tiers: ["fast", "look"], price: [0, 0], free: { perMinute: 16, perDay: 900 }, only: ["post-kind", "submission-classify"] }, { reasoning: { enabled: false } }),
-    // It always thinks first, so it talks and leaves the small checks to the next one. Left out: Google's host, which breaks its tool calls.
-    openRouter({ name: "muse", model: "meta/muse-ember-1.1-20261208", tiers: ["writer"], price: [0.07, 0.35], hosts: ["meta", "azure"] }, { reasoning: { effort: "low" } }),
+    // It always thinks first, so it talks and leaves the small checks to the next one. Left out: Google's host, which breaks its tool calls. The others refuse
+    // a request that says it has to call a tool: there the words alone say so.
+    openRouter({ name: "muse", model: "meta/muse-ember-1.1-20261208", tiers: ["writer"], price: [0.07, 0.35], hosts: ["meta", "azure"] }, { reasoning: { effort: "low" }, tool_choice: null }),
     // On 47 real sentences of the staff (30/12) as good behind Muse as the version of September, at a quarter of its price.
     openRouter({ name: "deepseek", model: "deepseek/deepseek-v4.1-flash-20261214", tiers: ["fast", "writer"], price: [0.035, 0.22], first: ["modelrun/fp4"] }, NO_THINKING),
     openRouter({ name: "luna", model: "openai/gpt-6-luna-20260922", tiers: ["fast", "writer"], price: [0.1, 0.5] }, { ...NO_THINKING, temperature: null }),

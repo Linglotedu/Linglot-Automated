@@ -275,7 +275,7 @@ describe("students as teachers name them", () => {
     await run(t, "class.request", { op: "length", classId: "IE8", text: "IE8 có 28 buổi", sessions: 28 });
     const add = t.bot.services.db.prepare("INSERT INTO p_linglot_students (id, class_id, name, sheet_row, active, created_at, updated_at) VALUES (?, 'IE8', ?, ?, 1, '2026-12-21', '2026-12-21')");
     ["Nguyễn Gia Bảo", "Lê Minh Khôi", "Trần Hà An", "Phạm Bình An"].forEach((n, i) => add.run(`s${i}`, n, i + 2));
-    t.ai.reply(/\nTOLD:\n/u, { missed: "", told: "", wrong: false, kind: "nickname", tool: "", setting: "", value: "Bin", left: "", who: "bạn Bảo", scope: "IE8", until: "", internal: false, ids: [] });
+    t.ai.reply(/\nTOLD:\n/u, { gist: "", missed: "", told: "", wrong: false, kind: "nickname", tool: "", setting: "", value: "Bin", left: "", who: "bạn Bảo", scope: "IE8", until: "", internal: false, ids: [] });
     await run(t, "memory.update", { text: "Bạn Bảo lớp IE8 ở nhà gọi là Bin" });
     const paused = async (student: string): Promise<CommandOutcome> => run(t, "student.pause", { classId: "IE8", student, until: "chủ nhật" });
     expect((await paused("bin")).messageVi).toContain("Nguyễn Gia Bảo");

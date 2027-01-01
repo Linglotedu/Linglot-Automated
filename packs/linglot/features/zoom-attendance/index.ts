@@ -10,8 +10,8 @@ export const zoomAttendance = defineFeature({
   version: "1.0.0",
   title: { vi: "Chuyển tin điểm danh Zoom", en: "Zoom attendance relay" },
   description: {
-    vi: "Công cụ Zoom viết sẵn tin điểm danh (lớp nào, đủ hay vắng ai, ai vừa vào) và gửi sang; Linglot đăng nguyên văn vào nhóm GV LINGLOT ONLINE, mỗi tin một lần, tin quá giờ thì bỏ. Ở “nháp” thì chỉ lưu, chưa đăng.",
-    en: "The Zoom tool writes the attendance messages (which class, full or who is absent, who just joined) and hands them over; Linglot posts them word for word in GV LINGLOT ONLINE, each once, and drops one that is too late. In drafts they are only kept.",
+    vi: "Công cụ Zoom viết sẵn tin điểm danh (lớp nào, đủ hay vắng ai, ai vừa vào) và gửi sang; Vinh đăng nguyên văn vào nhóm GV LINGLOT ONLINE, mỗi tin một lần, tin quá giờ thì bỏ. Ở “nháp” thì chỉ lưu, chưa đăng.",
+    en: "The Zoom tool writes the attendance messages (which class, full or who is absent, who just joined) and hands them over; Vinh posts them word for word in GV LINGLOT ONLINE, each once, and drops one that is too late. In drafts they are only kept.",
   },
   source: ["BS-1 §12"],
   defaultMode: "shadow",

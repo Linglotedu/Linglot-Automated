@@ -39,7 +39,7 @@ import { packMigrations } from "./migrations.js";
 import { checkFamilyReply } from "./conversation/grounding.js";
 import { chatPages } from "./conversation/chat-pages.js";
 import { SKILLS } from "./conversation/skills.js";
-import { conversationState } from "./conversation/state.js";
+import { conversationCannot, conversationState } from "./conversation/state.js";
 import { buildServices, type LinglotPackOptions, type LinglotServices } from "./services.js";
 
 export { recognizeGroup, type Recognition, type RecognitionConfig } from "./recognition.js";
@@ -126,7 +126,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     convertMedia: openable,
     fileAccess: (s) => s.google.status(),
     keeps: (s) => [{ name: "homework", ending: "ndjson.gz", titleVi: "dữ liệu trang bài tập", titleEn: "the homework site's data", write: (file) => s.site.copyTo(file) }],
-    conversation: { familyFeature: "family-qa", skills: SKILLS, state: conversationState, checkFamilyReply, pages: chatPages, notebook: (s) => s.notebook.port() },
+    conversation: { familyFeature: "family-qa", skills: SKILLS, state: conversationState, cannot: conversationCannot, checkFamilyReply, pages: chatPages, notebook: (s) => s.notebook.port() },
     recognizeGroupKind: (name, settings) => {
       let names = REGISTRY_DEFAULTS.names;
       try {

@@ -22,8 +22,8 @@ export const controlRoom = defineFeature({
   version: "1.0.0",
   title: { vi: "Phòng điều khiển", en: "Control room" },
   description: {
-    vi: "Nhận lệnh trong nhóm điều hành (trạng thái, đã gửi gì, gửi thông báo) và chỉ gửi thông báo sau khi ban quản lý duyệt.",
-    en: "Takes commands in the control group (status, what was sent, announcements) and sends an announcement only after the management approves it.",
+    vi: "Nhận lệnh trong nhóm điều hành (trạng thái, đã gửi gì, gửi thông báo) và chỉ gửi thông báo sau khi ban quản lý duyệt. Thông báo không kịp gửi hết trước giờ nghỉ đêm thì giữ đến sáng; gửi được một nửa và gửi xong thì báo lại. Tin ai nhờ gửi mà không tới nơi thì Vinh báo cho người đó.",
+    en: "Takes commands in the control group (status, what was sent, announcements) and sends an announcement only after the management has approved it. One that cannot all go out before the night is held until the morning; he reports when half of it is out and at the end. When a message somebody asked for does not arrive, he tells them.",
   },
   source: [],
   defaultMode: "auto",

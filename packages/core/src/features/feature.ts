@@ -145,7 +145,14 @@ export type FeatureCtx<S = unknown> = {
    * task (`topic`: a feature or an action in their words). `self`: the asking action, left out of the list.
    */
   guide(requester: Requester, o?: { topic?: string; self?: string }): Bi;
+  /**
+   * What the account does by itself, feature by feature, as far as it runs and this person may hear of it here. `about`: the ones nearest to these
+   * words. The features' own descriptions: they are what he says of himself, so they have to be true.
+   */
+  duties(requester: Requester, about?: string): Duty[];
 };
+
+export type Duty = { id: string; title: Bi; description: Bi };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyEvent = any;
@@ -273,6 +280,8 @@ export type PackDef<S = unknown> = {
   conversation?: {
     /** Lines in plain Vietnamese about the live state, for the truthful sheet of what works now (which class data is entered…). */
     state?(services: S, now: Date): string[];
+    /** What he cannot do at all at this centre, for the same sheet. */
+    cannot?(services: S, now: Date): string[];
     /** The tools of the staff in parts he opens when he needs them (conversation/agent.ts); without it they are searched. */
     skills?: SkillSet;
     /** What Vinh keeps between conversations: open questions and standing notes (conversation/notebook.ts). */

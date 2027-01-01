@@ -72,8 +72,8 @@ function toggle(label: Bi, who: Adjustable["who"], scope: string, path: string):
 const MINUTES: Bi = { vi: "phút", en: "minutes" };
 const KINDS: Record<string, Bi> = {
   workbook: { vi: "Workbook", en: "Workbook" }, k12: { vi: "TAK12", en: "TAK12" }, shadowing: { vi: "Shadowing", en: "Shadowing" },
-  summary: { vi: "bài viết", en: "the writing" }, notebook: { vi: "vở ghi", en: "the notebook" }, workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
-  writing_fix: { vi: "vở chữa bài viết", en: "writing corrections" }, supplementary: { vi: "bài bổ trợ", en: "supplementary work" },
+  summary: { vi: "bài viết", en: "the writing" }, notebook: { vi: "vở ghi", en: "the notebook" }, workbook_fix: { vi: "vở chữa Workbook", en: "their book of Workbook corrections" },
+  writing_fix: { vi: "vở chữa bài viết", en: "their book of writing corrections" }, supplementary: { vi: "bài bổ trợ", en: "supplementary work" },
 };
 
 /** The Friday and Monday tables are left out: their times are the centre's own rule. */
@@ -88,7 +88,7 @@ export const ADJUSTABLE: Record<string, Adjustable> = {
       return b.ok ? { ...b, changes: [{ scope: "nudges", path: "again.weekdays", value: b.changes[0]?.value === true ? [1, 2, 3, 4] : [] }] } : b;
     },
   },
-  ...Object.fromEntries(Object.entries(KINDS).map(([k, l]) => [`remind-${k}`, toggle({ vi: `Nhắc ${l.vi}`, en: `Reminders about ${l.en}` }, "class", "nudges", `kinds.${k}`)])),
+  ...Object.fromEntries(Object.entries(KINDS).map(([k, l]) => [`remind-${k}`, toggle({ vi: `Nhắc học viên nộp ${l.vi}`, en: `Reminding the students to hand in ${l.en}` }, "class", "nudges", `kinds.${k}`)])),
   // Off, as the management wants it everywhere, and theirs to switch on: he only sends and likes in family groups; what families ask is left to the teachers.
   "answer-families": {
     ...toggle({ vi: "Trả lời tin nhắn của gia đình trong nhóm riêng", en: "Answering what families write in their own groups" }, "management", "qa", "answers"),

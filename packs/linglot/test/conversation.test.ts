@@ -51,7 +51,7 @@ const stepsOf = (t: TestBot): unknown => JSON.parse((t.bot.services.db.prepare("
 const down = (name = "Error"): Error => Object.assign(new Error("503 from the provider"), { name });
 /** What the small call makes of a sentence he passes on to `memory.update`. */
 const files = (t: TestBot, told: string, as: Record<string, unknown>): void =>
-  void t.ai.reply((i) => (i.text ?? "").endsWith(`\nTOLD:\n${told}`), { missed: "", told, wrong: false, kind: "", tool: "", setting: "", value: "", left: "", who: "", scope: "", until: "", internal: false, ids: [], ...as });
+  void t.ai.reply((i) => (i.text ?? "").startsWith("CHANGE:"), { why: "", fits: true }).reply((i) => (i.text ?? "").endsWith(`\nTOLD:\n${told}`), { gist: "", missed: "", told, wrong: false, kind: "", tool: "", setting: "", value: "", left: "", who: "", scope: "", until: "", internal: false, ids: [], ...as });
 
 describe("the conversation loop", () => {
   it("looks a thing up and answers from it in his own words, in one language", async () => {
@@ -116,7 +116,7 @@ describe("the conversation loop", () => {
     expect(system).toContain("CHƯA CÓ DỮ LIỆU LỚP");
     expect(system).toMatch(/MỚI CHỈ SOẠN NHÁP[\s\S]*Nhận bài nộp[\s\S]*KHÔNG LÀM ĐƯỢC:[\s\S]*tệp PDF/u);
     expect(system).toContain("Em CHƯA được cho bắt đầu");
-    expect(system).toContain("Chấm bài: em không chấm nữa; các lớp làm Workbook trên study.linglot.vn, trang đó chấm ngay");
+    expect(system).toMatch(/KHÔNG LÀM ĐƯỢC:\n- chấm hay chấm lại bài[^\n]*em không chấm nữa[^\n]*study\.linglot\.vn, trang đó chấm ngay/u);
     expect(system).toContain("máy chưa có khóa Google");
   });
 
@@ -260,6 +260,10 @@ describe("the conversation loop", () => {
     expect(await say("Vinh ơi sửa ô đó nhé")).toEqual(["Dạ ô đó đã đúng rồi ạ.", 2]);
     expect(await say("Vinh ơi vẽ bảng nhé")).toEqual(["Dạ bảng đây ạ.", 2]);
     expect(t.channel.sent.at(-1)?.images).toEqual(["bang.png"]);
+    // A thanks he takes for something to remember asks for nothing: the 👍 stands, and nobody is told that he cannot answer.
+    tool("control.thanks", { messageVi: undefined, data: { ok: false, nothing: true } });
+    t.ai.reply(hears(/vat va roi/), onlyLikes("control.thanks"));
+    expect(await say("Vinh ơi em vất vả rồi")).toEqual(["Dạ bảng đây ạ.", 3]);
   });
 
   it("does what he says he did: an answer that claims something nobody did goes back to him, once", async () => {
@@ -605,7 +609,7 @@ describe("a teaching assistant who asks and keeps his word", () => {
     await t.say(CONTROL, BQL, "20h em nhé");
     await t.flush();
     expect(t.ai.calls.find((c) => (c.input.text ?? "").includes("20h em nhé"))!.input.text).toContain("EM ĐANG CHỜ NGƯỜI NÀY TRẢ LỜI:\n- Lớp B1.1 học mấy giờ?");
-    expect(t.ai.calls.find((c) => (c.input.text ?? "").includes("20h em nhé"))!.input.text).toContain("ĐIỀU NGƯỜI TA DẶN EM NHỚ:\n- Tin cho lớp B1.1 chỉ viết một câu.");
+    expect(t.ai.calls.find((c) => (c.input.text ?? "").includes("20h em nhé"))!.input.text).toContain("việc đó xem control.help):\n- Tin cho lớp B1.1 chỉ viết một câu.");
     expect(textsTo(t, CONTROL)).toEqual(["Vâng, em nhận giờ học rồi cô."]);
   });
 });
@@ -972,6 +976,40 @@ describe("whom a message is for", () => {
     await t.say(CONTROL, BQL, "tuần sau các lớp nghỉ thứ 5 nhé");
     await t.flush();
     expect(textsTo(t, CONTROL)).toEqual(["Em ghi rồi cô, tuần sau các lớp nghỉ thứ 5."]);
+  });
+
+  it("right under a line of his own in a teachers' group his words alone are an answer: he need not have done anything", async () => {
+    const t = await start();
+    const d = t.bot.services.directory;
+    d.grantRole("gv-mai", "gv", { classId: "B1.1" });
+    d.upsertGroup({ zaloId: "g-teachers", name: "GV B1.1", memberCount: 4 });
+    d.classifyGroup("g-teachers", { kind: "teachers", classId: "B1.1", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    t.ai.reply(hears(/lam duoc gi/), says("Dạ em nhắc bài ạ.")).reply(hears(/cham lai/), says("Dạ em không chấm nữa ạ.")).reply(() => true, JOINS);
+    await t.say("g-teachers", BQL, "Vinh ơi em làm được gì");
+    await t.run(20 * 60_000);
+    await t.say("g-teachers", "gv-mai", "chấm lại bài cho hai bạn này nhé");
+    await t.run(5_000);
+    expect(t.ai.calls.findLast((c) => isTurn(c.input))!.input.text).toContain("ngay sau tin của em");
+    expect(textsTo(t, "g-teachers")).toEqual(["Dạ em nhắc bài ạ.", "Dạ em không chấm nữa ạ."]);
+  });
+
+  it("a call the model wrote out as text is taken for the call and never stands in the group", async () => {
+    const t = await start();
+    const d = t.bot.services.directory;
+    d.grantRole("gv-mai", "gv", { classId: "B1.1" });
+    d.upsertGroup({ zaloId: "g-teachers", name: "GV B1.1", memberCount: 4 });
+    d.classifyGroup("g-teachers", { kind: "teachers", classId: "B1.1", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    t.ai.reply(hears(/lam duoc gi/), says("Dạ em nhắc bài ạ."))
+      .reply(hears(/de chi lo/), says('<x:function_calls>\n<x:invoke name="stay_silent">\n</x:invoke>\n</x:function_calls>'))
+      .reply(hears(/cam on em/), says('```json\n{"name":"just_like"}\n```'));
+    await t.say("g-teachers", BQL, "Vinh ơi em làm được gì");
+    await t.run(20 * 60_000);
+    await t.say("g-teachers", "gv-mai", "để chị lo nhé");
+    await t.run(5_000);
+    await t.say("g-teachers", "gv-mai", "Vinh ơi cảm ơn em");
+    await t.run(5_000);
+    expect(textsTo(t, "g-teachers")).toEqual(["Dạ em nhắc bài ạ."]);
+    expect(t.channel.reactions).toHaveLength(1);
   });
 
   it("what he is told is kept without a word he added, and with what they said a message before", async () => {

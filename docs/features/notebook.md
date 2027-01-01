@@ -40,6 +40,8 @@ Nói tự nhiên. Trả lời câu Vinh hỏi không cần mã; trích câu hỏ
 | Trả lời gia đình ở nhóm riêng, số phút nhắc gửi link (3–60), nhắc báo cáo buổi học, [nhắc thu học phí](test-cycles.md) từ buổi mấy và nhắc ai, [tính bài nộp muộn](weekly-stats.md#lệnh) | ban quản lý |
 
 - Một câu có hai cài đặt ("đến buổi 22 nhắc cô thu tiền, chỉ nhắn riêng cô") thì đổi cả hai. Phần chưa làm được ("trừ hôm lớp thi") thì Vinh nói rõ và ghi vào danh sách vấn đề.
+- Trước khi đổi cài đặt, Vinh so lại với lời đã nói: "việc đó xong rồi, đừng nhắc nữa" không tắt cài đặt nào. Không so được (AI lỗi) thì Vinh hỏi lại, chưa đổi.
+- Muốn Vinh làm một việc mà Vinh vẫn tự làm thì Vinh nói là đang làm, lúc nào, không ghi lại thành đề nghị. Việc Vinh tự làm là phần mô tả của từng tính năng.
 - Không đổi được bằng lời: chi phí, khóa, quyền, việc phải duyệt, chế độ, dừng gửi, giờ im lặng.
 
 ## Danh sách vấn đề

@@ -8,8 +8,9 @@ import type { Bi } from "../i18n/lang.js";
 import { ActionNames } from "../commands/intent.js";
 import { registerCommandSettings } from "../commands/settings.js";
 import { MODE_ORDER, type Requester } from "../commands/types.js";
-import { placeOf, rankOf } from "../commands/access.js";
+import { placeOf, rankOf, type Place, type Rank } from "../commands/access.js";
 import { buildGuide } from "../commands/guide.js";
+import { nearest } from "../conversation/agent.js";
 import { openDatabase, type Db } from "../db/database.js";
 import { createdTables, lintAdditive, lintFeatureTables } from "../db/additive-lint.js";
 import { migrate, MigrationError, type Migration } from "../db/migrate.js";
@@ -32,6 +33,9 @@ import { guardDb } from "./guarded-db.js";
 import { loadTemplates, renderTemplate, TemplateError, type LoadedTemplate } from "./templates.js";
 
 /** `reasonVi`/`reasonEn`: why a feature did not load, for people (the admin page, the alert, the control room). */
+/** How many of his own jobs are told at a time, in full. */
+const DUTIES = 4;
+
 export type LoadReport = { loaded: string[]; failed: { id: string; reasonVi: string; reasonEn: string }[] };
 type HostReport = LoadReport & {
   jobs: { feature: string; job: JobDef }[];
@@ -428,6 +432,11 @@ export class PluginHost {
       cancel: (key) => p.schedule.cancel(`${id}:${key}`),
       registerHandler: (handlerId, fn) => p.schedule.registerHandler(`${id}:${handlerId}`, fn),
     };
+    /** Who asks, and where. */
+    const standing = (r: Requester): { rank: Rank; place: Place } =>
+      r.kind === "person"
+        ? { rank: rankOf(p.directory.rolesOf(r.zaloId).map((x) => x.role)), place: placeOf(r.threadId, r.zaloId, p.directory.group(r.threadId), p.pinned()) }
+        : { rank: "admin", place: "control" };
     return {
       feature: id,
       send: (m, o) =>
@@ -460,14 +469,18 @@ export class PluginHost {
       ai: p.ai,
       ask: this.modalAsk(id),
       directory: p.directory,
-      guide: (r, o) => {
-        const person = r.kind === "person";
-        return buildGuide({
-          allowed: p.commands.summaries(r), info: (x) => p.commands.info(x), intent: (x) => p.intents.info(x),
-          rank: person ? rankOf(p.directory.rolesOf(r.zaloId).map((x) => x.role)) : "admin",
-          place: person ? placeOf(r.threadId, r.zaloId, p.directory.group(r.threadId), p.pinned()) : "control",
+      guide: (r, o) =>
+        buildGuide({
+          allowed: p.commands.summaries(r), info: (x) => p.commands.info(x), intent: (x) => p.intents.info(x), ...standing(r),
           ...(o?.topic ? { topic: o.topic } : {}), ...(o?.self ? { self: o.self } : {}), templatesDir: join(p.assetsRoot, "templates"),
-        });
+        }),
+      duties: (r, about) => {
+        // What only the management reads is told to the management, where nobody else reads along.
+        const { rank, place } = standing(r);
+        const inside = (rank === "admin" || rank === "bql") && (place === "dm" || place === "control" || place === "test");
+        const on = pack.features.flatMap(({ id, title, description, managementOnly }) =>
+          description !== undefined && this.loaded.includes(id) && (inside || managementOnly !== true) && ["confirm", "auto"].includes(p.modes.get(id)) ? [{ id, title, description }] : []);
+        return about === undefined ? on : nearest(on, (f) => `${f.title.vi} ${f.description.vi}`, [about], DUTIES);
       },
       schedule,
       settings: { get: <T,>(classId?: string) => p.settings.effective<T>(id, classId) },

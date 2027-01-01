@@ -357,10 +357,10 @@ const handoffSettledAction = staffTool(defineAction({
   bookkeeping: true,
   addressedOnly: true,
   description: {
-    vi: "Họ báo việc trong câu hỏi của gia đình mà {{me}} đã chuyển và đang chờ là xong rồi, khỏi trả lời (“bạn ấy nộp rồi”, “chị gọi cho mẹ rồi”): {{me}} thôi chờ, thôi nhắc, không gửi gì cho gia đình. student: tên học viên trong tin {{me}} chuyển; code chỉ khi họ gõ mã.",
-    en: "They say that the matter of a family's question I passed on is done and needs no answer (“she has sent it”, “I called his mother”): I stop waiting and reminding, and send the family nothing. student: the name in my message; code only when they type one.",
+    vi: "Họ báo câu hỏi của gia đình mà {{me}} đã chuyển và đang chờ là xong rồi, khỏi trả lời (“chị gọi cho mẹ rồi”): {{me}} thôi chờ, thôi nhắc, không gửi gì cho gia đình. Cái này không ghi bài: họ báo bạn ấy đã nộp thì gọi submission.mark. student: tên học viên trong tin {{me}} chuyển; code chỉ khi họ gõ mã.",
+    en: "They say that a family's question I passed on is settled and needs no answer (“I called his mother”): I stop waiting and reminding, and send the family nothing. It records no work: when they say that the student has handed in, call submission.mark. student: the name in my message; code only when they type one.",
   },
-  examples: [{ vi: "bạn ấy gửi bài rồi nhé", en: "she has sent it" }, { vi: "cô gọi cho mẹ An rồi, khỏi trả lời nữa", en: "I called An's mother, no need to answer" }],
+  examples: [{ vi: "cô gọi cho mẹ An rồi, khỏi trả lời nữa", en: "I called An's mother, no need to answer" }, { vi: "chị trả lời nhà bạn ấy rồi em nhé", en: "I have answered them myself" }],
   args: settledArgs,
   idempotencyKey: (a) => `${a.code ?? a.student ?? ""}:${a.nonce}`,
   run: (actx, a) => Promise.resolve(settled(actx, a)),
@@ -368,7 +368,7 @@ const handoffSettledAction = staffTool(defineAction({
 
 // --- family.relay ----------------------------------------------------------------------------------------------------------
 
-const relayArgs = z.object({ classId: zSaidClass, student: z.string().min(1).max(100), text: z.string().min(1).max(1500), nonce });
+const relayArgs = z.object({ classId: zSaidClass, student: z.string().min(1).max(100), text: z.string().trim().min(1).max(1500), nonce });
 type RelayArgs = z.infer<typeof relayArgs>;
 
 function familyRelay(actx: ActionCtx, a: RelayArgs): ActionResult {
@@ -397,8 +397,8 @@ const familyRelayAction = staffTool(defineAction({
   reach: "class",
   permission: ["role:bql", "role:admin", "role:gv(own-class)", "role:ta(own-class)"],
   description: {
-    vi: "Nhắn vào nhóm riêng của một học viên điều thầy cô bảo nhắn. text: tin sẽ hiện trong nhóm, y như vậy: viết trọn câu cho người trong nhóm đọc, ở đó {{me}} là thầy, học viên là em; đúng ý thầy cô, không thêm ý; thầy cô dặn nguyên văn thì giữ nguyên văn. classId: mã lớp như B2.2; student: tên học viên, nguyên văn.",
-    en: "Send what a teacher asks for to one student's private group. text: the message exactly as it will stand there, in full sentences for those who read it (there I am the teacher and the student is em): what the teacher means and nothing more; when they want their own words, those. classId: a class code such as B2.2; student: the student's name, word for word.",
+    vi: "Nhắn vào nhóm riêng của một học viên điều thầy cô bảo nhắn. Chỉ gửi được chữ: họ nhờ gửi ảnh, tệp hay bài đã chấm thì nói thật và nhờ họ chuyển tiếp. text: tin sẽ hiện trong nhóm, y như vậy: viết trọn câu cho người trong nhóm đọc, ở đó {{me}} là thầy, học viên là em; đúng ý thầy cô, không thêm ý; thầy cô dặn nguyên văn thì giữ nguyên văn. classId: mã lớp như B2.2; student: tên học viên, nguyên văn.",
+    en: "Send what a teacher asks for to one student's private group. Words only: for a picture, a file or marked work, say so and ask them to forward it. text: the message exactly as it will stand there, in full sentences for those who read it (there I am the teacher and the student is em): what the teacher means and nothing more; when they want their own words, those. classId: a class code such as B2.2; student: the student's name, word for word.",
   },
   examples: [
     { vi: "nhắn gia đình Minh lớp B2.2: tuần này con làm bài tốt lắm", en: "tell the family of Minh in B2.2: great work this week" },

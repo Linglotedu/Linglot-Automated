@@ -12,7 +12,7 @@ Quy định: BS-1 §4.
 
 - "Vinh bắt đầu với lớp B1.9 trước" (Vinh start), "Vinh tạm nghỉ" (pause), "Vinh tạm nghỉ lớp B1.9" (pause one class).
 - "trạng thái" (status), "gửi tất cả nhóm chính: <nội dung>" (send to groups).
-- "dừng gửi", "tiếp tục gửi", "hướng dẫn" (help).
+- "dừng gửi", "tiếp tục gửi", "hướng dẫn" (help): việc nhờ Vinh được, và việc Vinh tự làm (theo mô tả của từng tính năng đang chạy; việc chỉ ban quản lý đọc thì chỉ nói với ban quản lý).
 
 ## Lưu ý
 

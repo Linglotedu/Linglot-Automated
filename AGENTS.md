@@ -152,6 +152,8 @@ means: [architecture](docs/architecture.md#10-actions). What the code enforces:
   renders it). `en/` is optional — when omitted, `ctx.templates.both` and `render` fall back to `vi/`. If an `en/` twin
   is added, it must read the same variables. Write `{{Me}}`, `{{me}}`, `{{myName}}` for the persona, never "mình",
   "bot" or "Linglot".
+- **What he says of himself.** A feature's `description` is what Vinh tells a colleague who asks what he does by himself, and what a wish is
+  compared with. Whoever changes what runs by itself, or when, changes it too, in both languages.
 - **Conversation.** Every declared action is one of Vinh's tools. Give it `description: { vi, en }`; `readOnly: true`
   only when it changes and sends nothing; `bookkeeping: true` for what stays inside and is undone by saying so;
   `answersUs: true` for what people answer to a message of its feature (“đăng rồi”): it is then at hand where he asked;

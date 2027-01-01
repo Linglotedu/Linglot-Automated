@@ -37,7 +37,7 @@ it("shows what he follows and what to fix, with undo, edit, status and a copy wi
   s.directory.grantRole("bql-hoa", "bql");
   const run = (action: string, args: Record<string, unknown>) => s.commands.run({ action, args, requester: { kind: "person", zaloId: "bql-hoa", threadId: "control" }, reason: "test" });
   const files = (text: string, as: Record<string, unknown>): Promise<unknown> => {
-    tb.ai.reply((i) => (i.text ?? "").endsWith(`TOLD:\n${text}`), { missed: "", told: text, wrong: false, kind: "", tool: "", setting: "", value: "", left: "", who: "", scope: "", until: "", internal: false, ids: [], ...as });
+    tb.ai.reply((i) => (i.text ?? "").startsWith("CHANGE:"), { why: "", fits: true }).reply((i) => (i.text ?? "").endsWith(`TOLD:\n${text}`), { gist: "", missed: "", told: text, wrong: false, kind: "", tool: "", setting: "", value: "", left: "", who: "", scope: "", until: "", internal: false, ids: [], ...as });
     return run("memory.update", { text });
   };
   await files("Nhắc bài lúc 20h", { kind: "setting", setting: "homework-reminder-time", value: "20:00" });

@@ -86,10 +86,10 @@ const helpAction = staffTool(defineAction({
   id: "control.help",
   feature: FEATURE_ID,
   description: {
-    vi: "Hướng dẫn: những việc người hỏi làm được, hoặc chi tiết một việc (cách gõ, ví dụ, ai duyệt, dùng ở đâu). topic: việc hay tính năng người hỏi muốn biết, bằng lời của họ (bỏ trống để xem tổng quát).",
-    en: "How to use the account: what the asker can do, or the details of one task (how to type it, an example, who approves, where it works). topic: the task or feature they ask about, in their words (empty for the overview).",
+    vi: "Hướng dẫn: việc {{me}} tự làm (nhắc ai, gửi gì, lúc nào), và việc người hỏi nhờ được (cách nói, ví dụ, ai duyệt, dùng ở đâu). topic: việc họ muốn biết, bằng lời của họ (bỏ trống để xem tổng quát).",
+    en: "The guide: what I do by myself (whom I remind, what I send, when), and what the asker can have me do (how to say it, an example, who approves, where it works). topic: what they want to know about, in their words (empty for the overview).",
   },
-  examples: [{ vi: "Vinh ơi em làm được gì?", en: "what can you do?" }, { vi: "làm sao để gửi thông báo cho cả lớp?", en: "how do I send a notice to a class?" }],
+  examples: [{ vi: "Vinh ơi em làm được gì?", en: "what can you do?" }, { vi: "có học sinh mới thì em làm gì?", en: "what do you do when a new student comes?" }, { vi: "làm sao để gửi thông báo cho cả lớp?", en: "how do I send a notice to a class?" }],
   readOnly: true,
   args: z.object({ topic: z.string().max(200).optional(), nonce }),
   // The guide is for every staff member, whatever class or level their role names.
@@ -98,8 +98,16 @@ const helpAction = staffTool(defineAction({
   idempotencyKey: (a) => a.nonce,
   run(actx, a) {
     const ctx = needCtx(actx);
-    const times = timesFor(ctx, a.topic ?? "");
-    return Promise.resolve(answer(actx, ctx.guide(actx.requester, { ...(a.topic ? { topic: a.topic } : {}), self: "control.help" }), times.length > 0 ? { timesSetNow: times } : undefined));
+    const topic = a.topic?.trim() ?? "";
+    const times = timesFor(ctx, topic);
+    const all = ctx.duties(actx.requester);
+    const asked = topic === "" ? [] : ctx.duties(actx.requester, topic);
+    return Promise.resolve(answer(actx, ctx.guide(actx.requester, { ...(topic !== "" ? { topic } : {}), self: "control.help" }), {
+      ...(times.length > 0 ? { timesSetNow: times } : {}),
+      // Without this he guessed what he does by himself, and told a manager that he could not do what he had been doing for days.
+      ...(asked.length > 0 ? { iDoByMyself: asked.map((d) => `${d.title.vi}: ${d.description.vi}`) } : {}),
+      myOtherJobs: all.filter((d) => !asked.some((x) => x.id === d.id)).map((d) => d.title.vi).join("; "),
+    }));
   },
 }));
 

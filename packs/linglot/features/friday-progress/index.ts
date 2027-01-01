@@ -27,8 +27,8 @@ export const fridayProgress = defineFeature({
   version: "2.0.0",
   title: { vi: "Thống kê tạm thời tối thứ 6", en: "Friday provisional table" },
   description: {
-    vi: "20:30 tối thứ 6 Vinh đăng lên nhóm chính từng lớp ảnh bảng thống kê tạm thời của tuần: điểm đã có, bài đến hạn mà chưa nộp, còn chưa biết thì để trống. Không cần duyệt. Thầy cô của lớp đã tự đăng bảng thì Vinh không đăng nữa; quá 22:30 thì bỏ, không đăng muộn. Ngay sau đó từng em nhận danh sách bài còn thiếu trong nhóm riêng.",
-    en: "On Friday at 20:30 Vinh posts a picture of the week's provisional table in each class's main group: the marks already there, the work that was due and is not in, and blanks for what is not known yet. No approval is needed. If the class's teachers posted a table themselves, Vinh does not; after 22:30 it is skipped, never posted late. Right after it each child gets the list of what is missing in the private group.",
+    vi: "20:30 tối thứ 6 Vinh đăng lên nhóm chính từng lớp ảnh bảng thống kê tạm thời của tuần: điểm đã có, bài đến hạn mà chưa nộp, còn chưa biết thì để trống. Không cần duyệt. Thầy cô của lớp đã tự đăng bảng thì Vinh không đăng nữa; quá 22:30 thì bỏ, không đăng muộn. Ngay sau đó em nào còn thiếu bài mà hôm đó chưa được nhắc thì nhận danh sách trong nhóm riêng.",
+    en: "On Friday at 20:30 Vinh posts a picture of the week's provisional table in each class's main group: the marks already there, the work that was due and is not in, and blanks for what is not known yet. No approval is needed. If the class's teachers posted a table themselves, Vinh does not; after 22:30 it is skipped, never posted late. Right after it, each student with missing work who has not been reminded that day gets the list in the private group.",
   },
   source: ["BS-1", "Quy trình trợ giảng 4", "Điều 14.1"],
   secrets: ["GOOGLE_SA_JSON"],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { aiTools, askedOf, FIND_ACTION, foundTools, guidesFor, OPEN_SKILL, openSkill, resultsStep, skillsOf, toolsFor, type SkillSet } from "./agent.js";
+import { aiTools, askedOf, callsInText, FIND_ACTION, foundTools, guidesFor, OPEN_SKILL, openSkill, resultsStep, skillsOf, toolsFor, type SkillSet } from "./agent.js";
 import type { Tool } from "./tools.js";
 
 const tool = (id: string, vi: string, over: Partial<Tool["info"]> = {}): Tool => ({ info: { id, args: z.object({ classId: z.string() }), description: { vi, en: id }, ...over }, summary: { id, feature: "f" }, where: "run" });
@@ -45,6 +45,18 @@ describe("which tools he is handed", () => {
     expect(change!.parameters.required).toEqual(["classId", "ask"]);
     expect(find!.name).toBe(FIND_ACTION);
     expect(askedOf({ id: "1", name: "class.message", args: { classId: "C1.3", ask: "Em gửi nhé?" } })).toEqual({ id: "1", action: "class.message", args: { classId: "C1.3" }, ask: "Em gửi nhé?" });
+  });
+
+  it("takes a call that came back as text for what it is, and leaves words alone", () => {
+    const names = ["stay_silent", "class.message"];
+    expect(callsInText('<x:function_calls>\n<x:invoke name="stay_silent">\n</x:invoke>\n</x:function_calls>', names)).toMatchObject({ text: "", calls: [{ name: "stay_silent", args: {} }] });
+    expect(callsInText('Em xem ạ.\n<function_calls><invoke name="class_message"><parameter name="classId">B1.1</parameter><parameter name="days">[1,2]</parameter></invoke></function_calls>', names))
+      .toMatchObject({ text: "Em xem ạ.", calls: [{ name: "class.message", args: { classId: "B1.1", days: [1, 2] } }] });
+    expect(callsInText('```json\n{"name":"stay_silent"}\n```', names)?.calls).toMatchObject([{ name: "stay_silent", args: {} }]);
+    expect(callsInText('<tool_call>{"name":"class.message","arguments":"{\\"classId\\":\\"B1.1\\"}"}</tool_call>', names)?.calls).toMatchObject([{ name: "class.message", args: { classId: "B1.1" } }]);
+    // Cut off in the middle, nothing of it is left to be read by anybody.
+    expect(callsInText("<x:function_calls>\n<x:inv", names)).toEqual({ text: "", calls: [] });
+    for (const words of ["Dạ 3 < 5 ạ.", "Lớp học lúc 20:00 {phòng cũ} nhé.", '{"lớp": "B1.1"}', '{"name": "An", "age": 12}', ""]) expect(callsInText(words, names), words).toBeUndefined();
   });
 
   it("answers every call, also one that was put off", () => {

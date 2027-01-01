@@ -9,7 +9,7 @@ import type { Logger } from "../log/logger.js";
 import type { Clock } from "../time/clock.js";
 import { vnParts } from "../time/vn-time.js";
 import { TIMED_OUT, within } from "../time/within.js";
-import { aiTools, askedOf, FIND_ACTION, foundTools, guidesFor, LOOK_AGAIN, OPEN_SKILL, JUST_LIKE, openSkill, resultsStep, searchTools, skillsOf, STAY_SILENT, THEY_AGREE, toolsFor, type Asked, type SkillSet } from "./agent.js";
+import { aiTools, askedOf, callsInText, FIND_ACTION, foundTools, guidesFor, LOOK_AGAIN, OPEN_SKILL, JUST_LIKE, openSkill, resultsStep, searchTools, skillsOf, STAY_SILENT, THEY_AGREE, toolsFor, type Asked, type SkillSet } from "./agent.js";
 import { sentencesOf, thinksAloud, tidy } from "./checks.js";
 import type { Line } from "./memory.js";
 import { inOne } from "./one-line.js";
@@ -182,9 +182,11 @@ const undone = (r: Result): boolean => (r.status === "done" ? refused(r.data) : 
 
 /** A tool that names what is still to be done, or changed nothing (`data.next`, `data.nothingChanged`): he does it or says it. */
 const goesOn = (d: unknown): boolean => d !== null && typeof d === "object" && (typeof (d as { next?: unknown }).next === "string" || (d as { nothingChanged?: unknown }).nothingChanged === true);
+/** What he gave the tool asks for nothing (`data.nothing`), a thanks sent to the memory: no deed, and nothing left undone either. */
+const asksNothing = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { nothing?: unknown }).nothing === true;
 /** Asked for, not done or only in part, and no later try of the same tool did it. */
 const leftUndone = (own: readonly Result[]): boolean =>
-  own.some((r, n) => (undone(r) || partly(r.data)) && !own.slice(n + 1).some((x) => x.action === r.action && !undone(x) && !partly(x.data)));
+  own.some((r, n) => ((undone(r) && !asksNothing(r.data)) || partly(r.data)) && !own.slice(n + 1).some((x) => x.action === r.action && !undone(x) && !partly(x.data)));
 
 /** A 👍 instead of an answer, as the check of his answers reads it. */
 const ONLY_LIKED = "👍 (alone, without a word)";
@@ -257,7 +259,7 @@ function forHim(i: TurnInput): string {
   if (i.rest !== undefined) return `Trong tin này họ đồng ý việc em vừa hỏi: việc đó em ĐÃ làm và đã báo ở tin cuối của em ở trên. Tin còn phần này nói với em, em phải trả lời hay làm nốt: «${i.rest}». Đừng làm lại hay nói lại việc đã xong.`;
   if (i.mustAnswer) return `Tin này nói với em: ${i.note === undefined ? "trả lời, hay just_like khi không có gì mới để nói" : "phải trả lời"}.`;
   if (i.goesOn === true) return "Người này đang nói chuyện với em, nên tin này nói tiếp với em: trả lời, hay làm luôn việc họ giao. Chỉ im lặng (stay_silent) khi họ gọi rõ một người khác (“chị Lan ơi”), hoặc tin không cần đáp.";
-  if (i.overheard === true && i.afterHim === true) return "Tin này đến ngay sau tin của em ở trên, nên thường là trả lời em, hỏi em hay giao việc cho em: làm luôn (về ai, việc gì thì xem tin của em). Nhưng họ gọi người khác (“chị Lan ơi”, “… chị Lan ạ”) thì là chuyện giữa họ, còn báo đã làm xong việc em nhờ thì gọi công cụ ghi lại việc đó, nếu có, rồi im lặng (stay_silent).";
+  if (i.overheard === true && i.afterHim === true) return "Tin này đến ngay sau tin của em ở trên, nên thường là trả lời em, hỏi em hay giao việc cho em: làm luôn (về ai, việc gì thì xem tin của em). Nhưng họ gọi người khác (“chị Lan ơi”, “… chị Lan ạ”) thì là chuyện giữa họ, còn báo đã làm xong việc em nhờ thì gọi công cụ ghi lại việc đó, nếu có, rồi just_like cho họ biết em đã thấy.";
   if (i.overheard === true) return "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng (stay_silent); chỉ lên tiếng khi rõ là có việc cho em.";
   if (i.familyAsks === true) return "Gia đình hỏi ở nhóm riêng này là hỏi trung tâm: em trả lời, kể cả khi họ hỏi em là ai. Chỉ im lặng (stay_silent) khi họ gọi rõ người khác, hay tin không cần ai đáp.";
   return "Chưa chắc tin này nói với em: không phải thì im lặng (stay_silent).";
@@ -268,7 +270,7 @@ function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes:
   const history = i.history.map((l) => `[${clockOf(l.at)}] ${l.mine ? i.self : i.nameOf(l)}: ${cut(l.text.replace(/\s*\n\s*/gu, " / "), 600)}`);
   return [
     ...(i.familyRules?.length ? [`QUẢN LÝ DẶN EM KHI NHẮN VỚI GIA ĐÌNH (làm theo, đừng kể lại):\n${i.familyRules.map((x) => `- ${x}`).join("\n")}`] : []),
-    ...(i.standingNotes?.length ? [`ĐIỀU NGƯỜI TA DẶN EM NHỚ:\n${i.standingNotes.map((x) => `- ${x}`).join("\n")}`] : []),
+    ...(i.standingNotes?.length ? [`ĐIỀU NGƯỜI TA DẶN EM NHỚ (để biết mà trả lời; không phải việc em tự làm, việc đó xem control.help):\n${i.standingNotes.map((x) => `- ${x}`).join("\n")}`] : []),
     ...(i.openQuestions?.length ? [`EM ĐANG CHỜ NGƯỜI NÀY TRẢ LỜI:\n${i.openQuestions.map((x) => `- ${x}`).join("\n")}`] : []),
     ...results.filter((r) => r.open === true).map((r) => `HỒ SƠ ĐANG MỞ (${r.action}):\n${cut(JSON.stringify(r.data), RESULT_CHARS)}`),
     `ĐOẠN CHAT TRƯỚC ĐÓ:\n${history.length > 0 ? history.join("\n") : "(chưa có gì)"}`,
@@ -501,8 +503,8 @@ export class Conversation {
           : "Câu em vừa viết là ghi chú của riêng em (có tên công cụ), không phải tin nhắn cho họ. Viết lại đúng câu em nói với họ.");
         continue;
       }
-      // Overheard talk moves him to speak only through something he did or looked up.
-      if (i.overheard === true && !results.some((r) => r.status === "done" && r.open !== true)) return { kind: "silent" };
+      // Overheard talk moves him to speak only through something he did or looked up. Right under a line of his own it is mostly for him: there his words alone will do.
+      if (i.overheard === true && i.afterHim !== true && !results.some((r) => r.status === "done" && r.open !== true)) return { kind: "silent" };
       // Nobody will read it: only what he did with the message counts.
       if (i.onlyReminds === true) return { kind: "reply", text, tools: used };
       const claim = await this.claimOf(text, i, results);
@@ -557,7 +559,10 @@ export class Conversation {
 
   /** The tools' own plain answers, when his words could not be used; nothing without any. */
   private plain(i: TurnInput, results: readonly Result[], used: readonly string[]): TurnOutcome {
-    const said = [...new Set(results.filter((r) => r.open !== true && r.text !== NOTHING_KNOWN && r.status === "done" && r.text !== "").map((r) => r.text))];
+    const done = results.filter((r) => r.open !== true && r.text !== NOTHING_KNOWN && r.status === "done" && r.text !== "");
+    // What he did counts; what he only looked up on the way there answers something else (a whole page of the guide once stood under it).
+    const did = done.filter((r) => i.tools.some((t) => t.info.id === r.action && t.info.readOnly !== true));
+    const said = [...new Set((did.length > 0 ? did : done).map((r) => r.text))];
     if (said.length === 0) return { kind: "failed", why: i.audience === "staff" ? "failed" : "unchecked" };
     return { kind: "reply", text: said.join("\n"), tools: [...used], template: true };
   }
@@ -773,6 +778,8 @@ export class Conversation {
       // Fast transient provider failure: try once more.
       answer = await once();
     }
+    const inText = answer.calls.length === 0 ? callsInText(answer.text, [STAY_SILENT, JUST_LIKE, THEY_AGREE, ...turn.tools.map((t) => t.info.id)]) : undefined;
+    if (inText !== undefined) answer = inText;
     if (answer.text !== "" || answer.calls.length > 0) steps.push({ kind: "asked", ...answer });
     const has = (name: string): boolean => answer.calls.some((c) => c.name === name);
     return { reply: answer.text, calls: answer.calls, asked: answer.calls.filter((c) => c.name !== STAY_SILENT && c.name !== THEY_AGREE && c.name !== JUST_LIKE).map(askedOf), silent: has(STAY_SILENT), agreed: has(THEY_AGREE), liked: has(JUST_LIKE) };
