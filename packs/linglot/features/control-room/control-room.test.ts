@@ -124,19 +124,20 @@ describe("control-room: who may ask, and where", () => {
   it("asked what he does by himself, the guide holds his own jobs as they run, the nearest in full; what only the management reads stays with them", async () => {
     const t = await start({ extra: ["nudges", "lapses-ledger"] });
     t.bot.services.modes.set("nudges", "auto", { kind: "admin-page" }, "test");
-    const mine = async (who: string, topic?: string, threadId = who): Promise<{ iDoByMyself?: string[]; myOtherJobs: string }> =>
-      (await run(t, who, "control.help", topic === undefined ? {} : { topic }, threadId)).result?.data as { iDoByMyself?: string[]; myOtherJobs: string };
+    const mine = async (who: string, topic?: string, threadId = who): Promise<{ iDoByMyself?: string[]; myOtherJobs: string[] }> =>
+      (await run(t, who, "control.help", topic === undefined ? {} : { topic }, threadId)).result?.data as { iDoByMyself?: string[]; myOtherJobs: string[] };
     const asked = await mine(BQL, "em nhắc học sinh nộp bài lúc nào", CONTROL);
     expect(asked.iDoByMyself?.[0]).toMatch(/^Nhắc học viên nộp bài: .*19:30/u);
     const all = await mine(BQL, undefined, CONTROL);
     expect(all.iDoByMyself).toBeUndefined();
-    expect(all.myOtherJobs).toContain("Nhắc học viên nộp bài");
-    expect(all.myOtherJobs).toContain("Sổ việc chưa làm đúng quy chế");
+    // Each of them with how it begins, and no longer.
+    expect(all.myOtherJobs.find((x) => x.startsWith("Nhắc học viên nộp bài: "))).toMatch(/^.{60,280}…$/u);
+    expect(all.myOtherJobs.join()).toContain("Sổ việc chưa làm đúng quy chế");
     dir().grantRole("gv-b11", "gv", { classId: "B1.1" });
     expect((await mine("gv-b11", "việc chưa làm đúng quy chế")).iDoByMyself?.join() ?? "").not.toContain("quy chế");
     // A job that only drafts is none he does.
     t.bot.services.modes.set("nudges", "shadow", { kind: "admin-page" }, "test");
-    expect((await mine(BQL, undefined, CONTROL)).myOtherJobs).not.toContain("Nhắc học viên nộp bài");
+    expect((await mine(BQL, undefined, CONTROL)).myOtherJobs.join()).not.toContain("Nhắc học viên nộp bài");
   });
 
   it("gives someone who is not BQL none of the management tools, and nothing is queued", async () => {

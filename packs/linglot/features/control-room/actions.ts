@@ -62,6 +62,8 @@ const aiSpendAction = staffTool(defineAction({
 }));
 
 const TIMES = 8;
+/** So much of a job's description tells what it is about. */
+const JOB_BEGINS = 160;
 /** The times of what he sends by himself, as they are set now, nearest to the question first: he looked here for one, did not find it and guessed. */
 function timesFor(ctx: Ctx, topic: string): string[] {
   const s = ctx.pack.settings;
@@ -106,7 +108,9 @@ const helpAction = staffTool(defineAction({
       ...(times.length > 0 ? { timesSetNow: times } : {}),
       // Without this he guessed what he does by himself, and told a manager that he could not do what he had been doing for days.
       ...(asked.length > 0 ? { iDoByMyself: asked.map((d) => `${d.title.vi}: ${d.description.vi}`) } : {}),
-      myOtherJobs: all.filter((d) => !asked.some((x) => x.id === d.id)).map((d) => d.title.vi).join("; "),
+      // How each of the others begins: found by words alone, “sắp thi em có báo không” missed the job that does it.
+      myOtherJobs: all.filter((d) => !asked.some((x) => x.id === d.id)).map((d) => `${d.title.vi}: ${oneLine(d.description.vi, JOB_BEGINS)}`),
+      toReadOneInFull: "gọi lại control.help, topic là tên việc đó",
     }));
   },
 }));
