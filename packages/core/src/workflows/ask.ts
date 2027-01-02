@@ -290,6 +290,8 @@ export class Asks implements AskPort {
       if (ask.state !== "open") {
         const word = this.decision(text.replace(CODE_RE, " "));
         if (word !== undefined && this.overturn(ask, word, e, true)) return true;
+        // A "không" after it was carried out, or closed because it went out: only the conversation can say when and where, and offer to take it back.
+        if (word === "rejected" && (ask.state === "approved" || ask.answer_text === "withdrawn") && this.d.judged?.() === true) return false;
         this.reply(e, { vi: `Yêu cầu ${ask.code} đã được xử lý rồi.`, en: `Request ${ask.code} has already been dealt with.` }, `ask-closed:${ask.id}:${e.msgId}`);
         return true;
       }
@@ -446,7 +448,8 @@ export class Asks implements AskPort {
       this.reply(e, { vi: "Dạ {{me}} dừng lại rồi ạ, tin chưa được gửi.", en: "Stopped: the message has not gone out." }, `ask-taken-back:${ask.id}`);
       return true;
     }
-    if (!told) return false;
+    // With the conversation there he says when and where it went out and offers to take it back (`zalo.unsend`).
+    if (!told || this.d.judged?.() === true) return false;
     this.reply(e, { vi: `Dạ việc này đã được duyệt và làm xong trước khi {{you}} nhắn rồi ạ (${ask.code}), {{me}} không rút lại được.`, en: `This was approved and done before your message (${ask.code}); I cannot take it back.` }, `ask-too-late:${ask.id}:${e.msgId}`);
     return true;
   }

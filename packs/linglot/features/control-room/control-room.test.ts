@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ChannelSendError, lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type MachineConfig, type Mode } from "@linglot/core";
-import { calls, createTestBot, isTurn, messageOf, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, isTurn, messageOf, says, type TestBot } from "@linglot/testkit/test-bot";
 import { createLinglotPack } from "../../src/index.js";
 import { packMigrations } from "../../src/migrations.js";
 import { controlRoomMigrations } from "./migrations.js";
@@ -1038,4 +1038,31 @@ describe("control-room: times of a held broadcast", () => {
     expect(held).toContain("at 06:30");
     expect(held).not.toMatch(/21:30|07:00/);
   }, 60_000);
+});
+
+describe("control-room: asked to stop what has gone out", () => {
+  const wentOut = async (t: TestBot): Promise<string[] | undefined> => ((await run(t, BQL, "control.cancelHeld")).result?.data as { wentOut?: string[] } | undefined)?.wentOut;
+
+  it("a broadcast: approved and sent, a “không” is left to the conversation, which is given the post; so is the tool", async () => {
+    const t = await start();
+    expect(await wentOut(t)).toBeUndefined();
+    await broadcast(t, "B1.1", "Mai lớp nghỉ nhé");
+    await t.flush();
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.run(5 * 60_000);
+    t.ai.reply(isTurn, says("Dạ tin đó em gửi rồi ạ, cô muốn em thu hồi không?"));
+    await t.say(CONTROL, BQL, "#A1 không");
+    await t.flush();
+    expect(t.ai.calls.filter((c) => isTurn(c.input)).at(-1)?.input.text).toMatch(/Hôm nay em đã đăng ở nhóm chính: 10:\d\d 21\/12, nhóm "B1\.1 NHÓM CHÍNH": «Mai lớp nghỉ nhé/u);
+    expect(textsTo(t, CONTROL).at(-1)).toBe("Dạ tin đó em gửi rồi ạ, cô muốn em thu hồi không?");
+    expect((await wentOut(t))?.[0]).toMatch(/^10:\d\d, nhóm "B1\.1 NHÓM CHÍNH": Mai lớp nghỉ nhé/u);
+  });
+
+  it("a reminder he sent by himself is told the same way; a held message is cancelled as before", async () => {
+    const t = await start();
+    const main = dir().activeGroups().find((g) => g.name === "B1.2 NHÓM CHÍNH")!.zaloId;
+    t.bot.services.outbox.enqueue({ threadId: main, threadKind: "group", text: "19:30 hôm nay lớp mình học nhé" }, { priority: 1, idempotencyKey: "r1", feature: "control-room", correlationId: "r1", cleared: "lesson-reminder" });
+    await t.flush();
+    expect(await wentOut(t)).toEqual([expect.stringMatching(/^10:\d\d, nhóm "B1\.2 NHÓM CHÍNH": 19:30 hôm nay lớp mình học nhé$/u)]);
+  });
 });

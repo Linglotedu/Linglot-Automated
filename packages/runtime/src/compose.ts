@@ -558,7 +558,10 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       channel: {
         listGroups: () => channel.listGroups(), groupMembers: (id) => channel.groupMembers(id), status: () => channel.status(),
         ...(channel.oldMessages ? { oldMessages: (id, from) => (channel.oldMessages as NonNullable<Channel["oldMessages"]>)(id, from) } satisfies Partial<Channel> : {}),
-        ...(channel.unsend ? { unsend: (ref) => (channel.unsend as NonNullable<Channel["unsend"]>)(ref) } satisfies Partial<Channel> : {}),
+        ...(channel.unsend ? { unsend: async (ref) => {
+          await (channel.unsend as NonNullable<Channel["unsend"]>)(ref);
+          outbox.tookBack(ref.msgId);
+        } } satisfies Partial<Channel> : {}),
       },
       media: new MediaStore({ dir: join(dataDir, "media"), download: (a, max) => downloadFile(a, max, (ref, most) => channel.downloadMedia(ref, most)), clock, convert: o.pack.convertMedia }),
       pinned,

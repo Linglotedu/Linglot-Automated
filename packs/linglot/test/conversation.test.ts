@@ -1175,10 +1175,9 @@ describe("when he speaks", () => {
       await t.flush();
       return t.ai.calls.filter((c) => isTurn(c.input)).at(-1)?.input.text ?? "";
     };
-    expect(await asked("g-teachers", "gv-an")).toMatch(/Em vừa đăng lên nhóm chính của lớp: 10:\d\d 21\/12: «Các em nhớ lịch học hôm nay nhé!»; 10:\d\d 21\/12: «Thống kê bài tập tuần trước» \(Zalo không hiện tin này cho ai thấy\)/u);
-    expect(await asked(CONTROL, BQL)).not.toContain("Em vừa đăng lên nhóm chính");
-    await t.run(3 * 3_600_000);
-    expect(await asked("g-teachers", "gv-an")).not.toContain("Em vừa đăng lên nhóm chính");
+    expect(await asked("g-teachers", "gv-an")).toMatch(/Hôm nay em đã đăng ở nhóm chính: 10:\d\d 21\/12, nhóm "[^"]+": «Các em nhớ lịch học hôm nay nhé!»; 10:\d\d 21\/12, nhóm "[^"]+": «Thống kê bài tập tuần trước» \(Zalo không hiện tin này cho ai thấy\)/u);
+    // The management hears of every class's in the control room.
+    expect(await asked(CONTROL, BQL)).toContain("«Các em nhớ lịch học hôm nay nhé!»");
   });
 
   it("hears the untagged answer to a question sent as him from the dashboard, hours later", async () => {

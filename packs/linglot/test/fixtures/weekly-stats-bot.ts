@@ -25,11 +25,11 @@ export type World = { t: TestBot; fake: FakeSheets; an: string; ha: string; minh
  * Workbook, TAK12 and the notebook. An did everything well; Hà lacks the notebook; Minh handed in his Workbook, marked or not (`marked`).
  * With `writing` the first piece is a written summary instead, marked on the web page, and no teacher has marked Minh's.
  */
-export async function statsBot(o: { mode?: Mode; submissions?: Mode; at?: Date; marked?: boolean; writing?: boolean; k12?: boolean; teachers?: boolean; /** The tables of the weekly check of the main groups, which itself is off. */ check?: boolean } = {}): Promise<World> {
+export async function statsBot(o: { mode?: Mode; submissions?: Mode; at?: Date; marked?: boolean; writing?: boolean; k12?: boolean; teachers?: boolean; /** The tables of the weekly check of the main groups, which itself is off. */ check?: boolean; /** More features. */ extra?: string[] } = {}): Promise<World> {
   const first = o.writing ? "summary" : "workbook";
   const fake = new FakeSheets({ [SHEET]: { "THỐNG KÊ BÀI TẬP": [["Họ Tên", "Tuần 15 (14/12 - 20/12)"], ["", "Workbook", "K12"], ["Lê An", "9", "Tốt"]] } });
   const t = await createTestBot({
-    pack: createLinglotPack({ sheets: fake }), start: o.at ?? vnDate(2026, 12, 28, 8, 55), enabled: [FEATURE, "classes-timetable", "teacher-watch", "submissions", ...(o.check ? ["post-check"] : [])],
+    pack: createLinglotPack({ sheets: fake }), start: o.at ?? vnDate(2026, 12, 28, 8, 55), enabled: [FEATURE, "classes-timetable", "teacher-watch", "submissions", ...(o.check ? ["post-check"] : []), ...(o.extra ?? [])],
     modes: { [FEATURE]: o.mode ?? "auto", "teacher-watch": "auto", submissions: o.submissions ?? "auto", ...(o.check ? { "post-check": "off" as const } : {}) }, heartbeatMs: 3_600_000,
   });
 

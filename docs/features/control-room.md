@@ -20,6 +20,7 @@ Quy định: BS-1 §4.
 - **Tạm nghỉ**: về nháp (cả zoom-attendance), bỏ giới hạn lớp và tin đang chờ.
 - **Thông báo**: đúng nguyên văn, sau khi duyệt bản xem trước.
 - **Nhóm chính**: chỉ [reminders](reminders.md), [friday-progress](friday-progress.md), [weekly-stats](weekly-stats.md) tự đăng. Tin khác hỏi ở nhóm điều hành: "duyệt" (hoặc thả 👍, tim), "sửa: …", "không".
+- **Bảo dừng khi tin đã đi** (bảng tuần, thông báo, tin nhắc): Vinh nói đã đăng lúc mấy giờ, ở nhóm nào và hỏi có thu hồi không; chỉ [thu hồi](class-insight.md) khi được bảo rõ, Zalo không cho nữa thì đề nghị đính chính.
 - **Dừng gửi**: không cần duyệt; chỉ còn nhóm điều hành và tin riêng nhân viên nhận tin.
 - **Tin không tới**: tin ai đó nhờ gửi mà Zalo lỗi thì Vinh báo lại một lần ở nơi đã nhờ, nhiều nhóm gộp một câu. Nhờ trong nhóm gia đình thì báo riêng người nhờ.
 - **AI hết tiền hoặc không trả lời**: Vinh nhắn riêng quản trị viên (vai trò admin): khi phải chạy bằng tài khoản dự phòng (đắt hơn), khi đã dừng hẳn, và khi chạy lại được. Mỗi loại nhiều nhất một tin mỗi ngày; hỏng dưới 1 phút thì không nhắn. Riêng một mô hình chính không trả lời từ 30 phút, hay lỗi, quá chậm hoặc đắt gấp đôi, cũng được nhắn, kể cả khi mô hình dự phòng đang làm thay.

@@ -324,6 +324,8 @@ export async function postRound(ctx: Ctx, round: Round): Promise<{ ok: true } | 
   if (modeOf(ctx, a.classId) !== "shadow") {
     const changed = ctx.db.prepare("UPDATE f_weekly_stats_rounds SET status = 'posted', posted_at = ? WHERE class_id = ? AND iso_week = ? AND status = 'approved'").run(ctx.clock.now().toISOString(), a.classId, a.isoWeek).changes;
     if (changed === 0) return { ok: true };
+    // Gone out at its time with nobody's answer: the question is over, so a late "không" is not taken for a refusal and it never "expires" unsent.
+    if (round.askId !== undefined) ctx.pack.closeAsk(round.askId);
   }
   ctx.send({ threadId: main.groupId, threadKind: "group", ...biText(commentOf(ctx, a)), images }, { priority: 0, idempotencyKey: `${POST_KEY_PREFIX}${a.classId}:${a.isoWeek}:${round.round}`, deadline: until, cleared: "monday-table" });
   if (modeOf(ctx, a.classId) === "shadow") sendNotes(ctx, a);

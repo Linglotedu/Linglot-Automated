@@ -7,7 +7,7 @@ import { notDone, saidBy, staffTool } from "../../src/coping.js";
 import { contentWords } from "../../src/words.js";
 import { postAction } from "./posts.js";
 import { dropRequestAction, pauseAction, startAction } from "./start.js";
-import { aiSpendText, alreadyStarted, answer, cancelHeld, dropAllHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, render, RESUME_IN_SHADOW, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL, stopSendingText, targetsAllowed, threadKindOf, TRIAL_REFUSAL, viewOf, WRONG_PLACE, type Ctx, type ReplyTo } from "./engine.js";
+import { aiSpendText, alreadyStarted, answer, cancelHeld, dropAllHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, render, RESUME_IN_SHADOW, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL, stopSendingText, targetsAllowed, threadKindOf, TRIAL_REFUSAL, viewOf, wentOutToday, WRONG_PLACE, type Ctx, type ReplyTo } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const PERMISSION = ["role:bql", "role:admin"] as const;
@@ -187,7 +187,11 @@ const cancelHeldAction = staffTool(defineAction({
     const text: Bi = n === 0 ? { vi: "Không có tin nào đang được giữ.", en: "No message is being held." }
       : actx.mode === "shadow" ? { vi: `(Chế độ thử) Đang giữ ${n} tin; chưa hủy gì.`, en: `(Trial mode) ${n} message(s) held; nothing cancelled.` }
       : { vi: `Đã hủy ${n} tin đang giữ.`, en: `Cancelled ${n} held message(s).` };
-    return Promise.resolve(answer(actx, text));
+    const gone = n === 0 ? wentOutToday(ctx, actx.requester.kind === "person" ? actx.requester.threadId : "") : [];
+    return Promise.resolve(answer(actx, text, gone.length === 0 ? undefined : {
+      wentOut: gone,
+      next: "Việc họ muốn dừng nằm trong các tin này thì đã đi rồi: nói rõ lúc mấy giờ, nhóm nào, và hỏi có thu hồi không (zalo.unsend, chỉ khi họ nói rõ). Không phải thì nói không còn gì đang giữ.",
+    }));
   },
 }));
 

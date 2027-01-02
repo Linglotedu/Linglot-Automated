@@ -38,7 +38,7 @@ Giáo viên, trợ giảng của lớp, ban quản lý.
 ## Lưu ý
 
 - Trong ảnh bảng, bài không nộp viết chữ đỏ, bài nộp thiếu chữ cam. Điểm thấp không có màu.
-- Không cần duyệt: không ai nói gì thì bảng được đăng. "không" để giữ lại, "duyệt" để đăng ngay bảng đã quá 11:00; ai trong nhóm giáo viên của lớp nói cũng được.
+- Không cần duyệt: không ai nói gì thì bảng được đăng. "không" để giữ lại, "duyệt" để đăng ngay bảng đã quá 11:00; ai trong nhóm giáo viên của lớp nói cũng được. Nói "không" khi bảng đã đăng: [tin đã đi](control-room.md#lưu-ý).
 - Lời kèm bảng chỉ khen: lớp đủ bài, bạn làm tốt, vở đẹp nhất.
 - Bạn còn thiếu nhận một tin nhẹ nhàng trong nhóm riêng (không gửi nếu gia đình chưa bật hoặc đang tạm dừng).
 - Thầy cô đã tự đăng bảng thì Vinh không đăng nữa. Zalo không hiện bảng Vinh đăng (nhóm chỉ cho trưởng nhóm, phó nhóm gửi tin) thì Vinh gửi bảng nhờ thầy cô đăng; tin riêng chờ thầy cô đăng xong.

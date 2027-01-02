@@ -46,9 +46,9 @@ describe("Outbox", () => {
     db.prepare("UPDATE outbox SET state = 'sent', updated_at = ?").run(now.toISOString());
     db.prepare("UPDATE outbox SET state = 'skipped', reason = ? WHERE idempotency_key = 's2'").run(UNSEEN);
     outbox.enqueue(msg("còn chờ"), opts("s4"));
-    expect(outbox.sentInto("g1", now).map((m) => [m.text, m.unseen])).toEqual([["một", false], ["hai", true], ["ba", false]]);
-    expect(outbox.sentInto("g1", new Date(now.getTime() + 1))).toEqual([]);
-    expect(outbox.sentInto("g2", now)).toEqual([]);
+    expect(outbox.sentInto(["g1"], now).map((m) => [m.text, m.unseen])).toEqual([["một", false], ["hai", true], ["ba", false]]);
+    expect(outbox.sentInto(["g1"], new Date(now.getTime() + 1))).toEqual([]);
+    expect(outbox.sentInto(["g2"], now)).toEqual([]);
   });
 
   it("treats a cancelled key as used", () => {

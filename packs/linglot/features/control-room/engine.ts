@@ -497,6 +497,24 @@ export function releaseHeld(ctx: Ctx): void {
   }
 }
 
+/** What went into groups today, answers of the talk aside, main groups first, newest first, without what was taken back: asked to stop what no longer waits, he says this. */
+export function wentOutToday(ctx: Ctx, here: string): string[] {
+  const { y, m, d } = vnParts(ctx.clock.now());
+  const rows = ctx.db
+    .prepare(
+      `SELECT thread_id, sent_at, message_json FROM outbox WHERE state = 'sent' AND reason IS NULL AND purpose = 'message' AND thread_kind = 'group'
+         AND feature NOT IN ('core-pipeline', 'core-ask', 'core-admin') AND thread_id <> ? AND sent_at >= ? ORDER BY sent_at DESC, seq DESC`,
+    )
+    .all(here, vnDate(y, m, d).toISOString()) as { thread_id: string; sent_at: string; message_json: string }[];
+  // The notes to families that follow a table must not push the table itself out.
+  const main = (r: { thread_id: string }): number => (ctx.directory.group(r.thread_id)?.kind === "main" ? 0 : 1);
+  return rows.sort((a, b) => main(a) - main(b)).slice(0, 8).map((r) => {
+    const p = vnParts(new Date(r.sent_at));
+    const text = (JSON.parse(r.message_json) as { text?: string }).text ?? "";
+    return `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")}, nhóm "${ctx.directory.group(r.thread_id)?.name ?? ""}": ${text.replace(/\s+/gu, " ").slice(0, 120)}`;
+  });
+}
+
 /** Deletes every held broadcast and says how many there were. */
 export function cancelHeld(ctx: Ctx, really: boolean): number {
   const n = (ctx.db.prepare("SELECT COUNT(*) AS n FROM f_control_room_held").get() as { n: number }).n;

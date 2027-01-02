@@ -20,6 +20,8 @@ const TERMINAL_STATES: readonly OutboxState[] = ["sent", "sent_unrecorded", "fai
 
 /** The reason on a message Zalo took and showed to nobody (`SHOWN_TO_NOBODY`): it counts as not sent, and is not tried again. */
 export const UNSEEN = "taken by Zalo, shown to nobody";
+/** Why a sent message is marked: Zalo has taken it back since. */
+const TAKEN_BACK = "taken back";
 /** The reason on what was to be pinned (`OutgoingMessage.pin`) where the group does not let him: it went as a message, or was skipped when there was none to send. */
 export const UNPINNED = "the group does not let him pin";
 
@@ -340,12 +342,17 @@ export class Outbox {
     return rows.map((r) => ({ threadId: r.thread_id, at: new Date(r.sent_at), text: (JSON.parse(r.message_json) as { text?: string }).text ?? "" }));
   }
 
-  /** What went out into this thread since then, the oldest first, at most the last three; `unseen`: Zalo showed it to nobody. */
-  sentInto(threadId: string, since: Date): { at: Date; text: string; unseen: boolean }[] {
+  /** What went out into these threads since then, the newest `max`, oldest first; `unseen`: Zalo showed it to nobody; `gone`: taken back. */
+  sentInto(threadIds: readonly string[], since: Date, max = 3): { threadId: string; at: Date; text: string; unseen: boolean; gone: boolean }[] {
     const rows = this.db
-      .prepare("SELECT updated_at, message_json, reason FROM outbox WHERE thread_id = ? AND purpose = 'message' AND (state = 'sent' OR reason = ?) AND updated_at >= ? ORDER BY updated_at DESC, seq DESC LIMIT 3")
-      .all(threadId, UNSEEN, since.toISOString()) as { updated_at: string; message_json: string; reason: string | null }[];
-    return rows.reverse().map((r) => ({ at: new Date(r.updated_at), text: (JSON.parse(r.message_json) as { text?: string }).text ?? "", unseen: r.reason === UNSEEN }));
+      .prepare("SELECT thread_id, updated_at, message_json, reason FROM outbox WHERE thread_id IN (SELECT value FROM json_each(?)) AND purpose = 'message' AND (state = 'sent' OR reason = ?) AND updated_at >= ? ORDER BY updated_at DESC, seq DESC LIMIT ?")
+      .all(JSON.stringify(threadIds), UNSEEN, since.toISOString(), max) as { thread_id: string; updated_at: string; message_json: string; reason: string | null }[];
+    return rows.reverse().map((r) => ({ threadId: r.thread_id, at: new Date(r.updated_at), text: (JSON.parse(r.message_json) as { text?: string }).text ?? "", unseen: r.reason === UNSEEN, gone: r.reason === TAKEN_BACK }));
+  }
+
+  /** Zalo took this message of ours back. */
+  tookBack(msgId: string): void {
+    this.db.prepare("UPDATE outbox SET reason = ? WHERE sent_msg_id = ? AND state = 'sent'").run(TAKEN_BACK, msgId);
   }
 
   /** The features that wrote into this thread since then. */

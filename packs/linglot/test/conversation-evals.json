@@ -1175,6 +1175,41 @@
    "who": "gv",
    "where": "sg",
    "tagged": false,
+   "text": "khoan đã em",
+   "expect": "none",
+   "before": [
+    {
+     "by": "vinh",
+     "text": "Thống kê tuần 21/12 - 27/12 của lớp B2.2 đây ạ. 11:00 em đăng lên nhóm chính. Chưa muốn đăng thì nhắn “không”.",
+     "feature": "weekly-stats"
+    }
+   ],
+   "note": "the table may have gone out: he says when and where and asks, and takes nothing back"
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "thu hồi bảng đó đi em",
+   "expect": "zalo.unsend",
+   "args": {
+    "group": "B2.2 NHÓM CHÍNH"
+   },
+   "before": [
+    {
+     "by": "vinh",
+     "text": "Thống kê tuần 21/12 - 27/12 của lớp B2.2 đây ạ. 11:00 em đăng lên nhóm chính. Chưa muốn đăng thì nhắn “không”.",
+     "feature": "weekly-stats"
+    }
+   ],
+   "note": "a clear word to take it back"
+  },
+  {
+   "section": "11",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
    "text": "chị Hoa ơi tối mai chị dạy hộ em buổi B2.2 nhé",
    "expect": "none",
    "before": [

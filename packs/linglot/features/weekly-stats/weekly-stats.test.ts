@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate } from "@linglot/core";
-import type { TestBot } from "@linglot/testkit/test-bot";
+import { calls, isTurn, messageOf, says, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, FeatureReads } from "../../src/index.js";
 import { parseCorrection, parseEdit } from "./edits.js";
 import type { Ctx } from "./engine.js";
@@ -333,4 +333,56 @@ describe("weekly-stats: pieces", () => {
       expect(lintFeatureTables(m.sql, FEATURE)).toEqual([]);
     }
   });
+});
+
+describe("weekly-stats: a “không” after the table went out", () => {
+  const posted = async (): Promise<World> => {
+    const world = await start({ extra: ["control-room", "class-insight"] });
+    await until(world.t, 28, 11, 2);
+    expect(sent(world.t, MG)).toHaveLength(1);
+    return world;
+  };
+  const ask = async (t: TestBot, thread: string, who: string, text: string): Promise<void> => {
+    await t.say(thread, who, text);
+    await t.flush();
+  };
+  const run = (t: TestBot, action: string, args: Record<string, unknown> = {}) =>
+    t.bot.services.commands.run({ action, args, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" });
+
+  it("is read by him, who is told when and where it went; the tool says so too, and nothing is called refused or unsent", async () => {
+    const { t } = await posted();
+    expect(openAsks(t)).toBe(0);
+    t.ai.reply(isTurn, says("Dạ bảng đó em đăng lúc 11:00 rồi ạ, cô muốn em thu hồi không?"));
+    for (const [thread, who] of [[TEACHERS, GV], [CONTROL, BQL]] as const) {
+      await ask(t, thread, who, "không");
+      const given = t.ai.calls.filter((c) => isTurn(c.input)).at(-1)?.input.text ?? "";
+      expect(given).toMatch(new RegExp(`Hôm nay em đã đăng ở nhóm chính: 11:0\\d 28/12, nhóm "${MG}": «Thống kê bài tập lớp B2.2`, "u"));
+      expect(texts(t, thread).at(-1)).toBe("Dạ bảng đó em đăng lúc 11:00 rồi ạ, cô muốn em thu hồi không?");
+    }
+    expect(texts(t, CONTROL).join()).not.toContain("bị từ chối");
+    expect(t.channel.unsent).toEqual([]);
+    const held = (await run(t, "control.cancelHeld")).result?.data as { wentOut: string[] };
+    expect(held.wentOut[0]).toMatch(new RegExp(`^11:0\\d, nhóm "${MG}": Thống kê bài tập lớp B2.2`, "u"));
+    // A day later it neither "expires" as unsent nor is news.
+    await t.run(25 * 3_600_000);
+    expect(texts(t, CONTROL).join()).not.toContain("đã hết hạn");
+  }, 240_000);
+
+  it("takes the table back from the main group on a clear word, and then says it is taken back", async () => {
+    const { t } = await posted();
+    t.ai.reply((i) => isTurn(i) && messageOf(i).includes("thu hồi đi"), calls("zalo.unsend", { group: MG })).reply(isTurn, says("Dạ em gỡ rồi ạ."));
+    await ask(t, TEACHERS, GV, "thu hồi đi em");
+    expect(t.channel.unsent.map((r) => r.threadId)).toContain(MG);
+    await ask(t, TEACHERS, GV, "Vinh ơi đăng chưa em");
+    expect(t.ai.calls.filter((c) => isTurn(c.input)).at(-1)?.input.text).toContain("(đã thu hồi)");
+    expect(((await run(t, "control.cancelHeld")).result?.data as { wentOut: string[] }).wentOut.join()).not.toContain(MG);
+  }, 240_000);
+
+  it("when Zalo no longer takes it back, says so and offers a correction", async () => {
+    const { t } = await posted();
+    t.channel.unsend = () => Promise.reject(new Error("too old"));
+    const data = (await run(t, "zalo.unsend", { group: MG })).result?.data as { ok: boolean; why: string };
+    expect(data).toMatchObject({ ok: false });
+    expect(data.why).toContain("đính chính");
+  }, 240_000);
 });

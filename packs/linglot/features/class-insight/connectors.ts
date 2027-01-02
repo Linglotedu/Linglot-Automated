@@ -509,7 +509,7 @@ const zaloUnsend = defineAction({
       ...(seen ? { quiet: true as const } : {}),
       data: {
         ok: stillThere.length === 0, takenBack: lines(takenBack), ...(takenBack.length > 0 && !seen ? { tellThem: "nói rõ tin nào, gửi lúc mấy giờ" } : {}), ...(before.length > 0 ? { alreadyTakenBack: before } : {}),
-        ...(stillThere.length > 0 ? { stillThere: lines(stillThere), why: "Zalo không cho thu hồi những tin này (gửi lâu quá rồi, hoặc Zalo không đưa số của tin)" } : {}),
+        ...(stillThere.length > 0 ? { stillThere: lines(stillThere), why: "Zalo không cho thu hồi những tin này (gửi lâu quá rồi, hoặc Zalo không đưa số của tin): nói vậy, và hỏi có đăng tin đính chính trong nhóm đó không" } : {}),
       },
     };
   },
