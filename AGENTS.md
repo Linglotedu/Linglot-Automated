@@ -160,7 +160,7 @@ means: [architecture](docs/architecture.md#10-actions). What the code enforces:
   `answersUs: true` for what people answer to a message of its feature (“đăng rồi”): it is then at hand where he asked;
   `verbatim` for words that will be sent; a nonce with a schema default. The model judges what people mean: do not add
   phrase lists or keyword rules for understanding; keep rules for what must never happen. What he can know is reached by a
-  few connectors, one per source (`class.open`, `student.open`, `sheet.open`, `zalo.open`, `child.open` for families; facts
+  few connectors, one per source (`class.open`, `student.open`, `site.open`, `sheet.open`, `zalo.open`, `child.open` for families; facts
   in `packs/linglot/src/records.ts`): put a new fact in the record, do not add a tool per question. `opens` on an action has
   its record read before the first model call. Staff tools are wrapped in
   `staffTool` (`packs/linglot/src/coping.ts`) and get a line in `packs/linglot/test/tools-cope.test.ts`.

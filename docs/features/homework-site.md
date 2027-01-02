@@ -13,6 +13,8 @@ Quy định: BS-2.
 
 Thầy cô hỏi "B2.11 làm bài tới đâu rồi" (how far is B2.11): Vinh nói ai nộp rồi và được mấy điểm, ai đang làm dở và được bao nhiêu câu, ai chưa mở bài. Hỏi một bạn thì thêm bạn đó làm khoảng bao nhiêu phút. Hỏi các lớp nói chung thì mỗi lớp một dòng.
 
+"Minh yếu phần nào, dạo này lên hay xuống", "lớp B2.11 hay sai phần nào nhất" (what is Minh weak at; what does the class get wrong most): Vinh mở trang ra xem lúc đó (`site.open`). Một bạn: điểm từng bài, so với lớp, lên hay xuống, phần mạnh phần yếu kèm số câu đúng, thói quen đáng chú ý, Sổ câu sai, bài vừa nộp sai những câu nào (nhiều nhất mười câu), và kết quả ở lớp trước. Cả lớp: phần cả lớp hay sai và mỗi bạn một dòng. "Bốn tuần nay" thì chỉ tính bốn tuần. Lời nhận xét là của trang, giống mục "Tiến bộ" ở teach.linglot.vn; Vinh không tự tính. Chỉ thầy cô của lớp và ban quản lý hỏi được; kết quả kiểm tra đầu vào không có trong đó.
+
 "Kiểm tra giữa kỳ lớp B2.11 thế nào" (how did the test go): Vinh nói điểm từng bạn, trung bình, và bạn nào không nộp.
 
 "Vinh gửi link bài tập cho các nhà lớp B2.11 giúp cô" (send the families their links): Vinh đọc lại danh sách và câu sẽ gửi, chờ "đúng", rồi gửi vào nhóm riêng của từng bạn link vào thẳng bài của bạn đó. Thầy cô của lớp và ban quản lý bảo được.

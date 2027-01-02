@@ -23,6 +23,8 @@ const GOOD_MS = 30 * MIN;
 const TIMEOUT_MS = 15_000;
 /** Somebody who asks in a chat waits no longer than this for a fresh look; then what was said last has to do. */
 const CHAT_MS = 3_000;
+/** What only the site can tell is worth a little more waiting. */
+const TOLD_MS = 5_000;
 const SITE = "homework";
 
 const zAnswer = z.array(
@@ -40,6 +42,13 @@ const zAnswer = z.array(
 );
 type Answer = z.infer<typeof zAnswer>;
 const zLinks = z.object({ shared: z.boolean(), students: z.array(z.object({ outside: z.string().nullable(), name: z.string().min(1).max(100), link: z.url().startsWith("https://").max(300) })) });
+/** How somebody comes along, in the site's own Vietnamese words, by what they are about. It decides what is worth saying: a new line there is one he knows without a new version of him. */
+const zSaid = z.record(z.string().max(60), z.union([z.string().max(800), z.array(z.string().max(800)).max(40)]));
+const zProgress = z.object({ class: zSaid, students: z.array(z.object({ id: z.string().min(1).max(100), outside: z.string().nullable(), name: z.string().min(1).max(100), brief: z.string().max(800), told: zSaid })) });
+const zApart = z.object({
+  last: z.object({ homework: z.string().max(200), right: z.number().int().min(0), total: z.number().int().min(0), wrong: z.array(z.string().max(800)).max(30), more: z.number().int().min(0).default(0) }).nullable(),
+  before: z.array(z.string().max(400)).max(30).default([]),
+});
 const zTables = z.object({ tables: z.array(z.string().regex(/^[a-z_]+$/u)).min(1) });
 const zPage = z.object({ rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))), next: z.string().nullable() });
 /** A page of the copy that did not come is asked for again after so long, and then once more. */
@@ -47,12 +56,18 @@ const PAGE_AGAIN_MS = [10_000, 60_000] as const;
 type Told = Answer[number]["students"][number];
 /** How a student stands with a homework there. `first` counts; `done` of all questions are answered in a try that is still open. */
 export interface SiteStanding { studentId: string; state: "new" | "doing" | "handed"; done: number; first?: number; last?: number; late: boolean; minutes: number }
-/** A test there whose results the students can see already; without a score nothing was handed in. */
 /**
  * What the site says of a class's links, by student: each opens that child's own pages at once. `shared`: the class signs in with one PIN for all. `strangers`: names there that
  * nobody in the class's list has. `none`: the class is not on the site; `silent`: the site did not answer.
  */
 export type SiteLinks = { state: "ok"; shared: boolean; links: Map<string, string>; strangers: string[] } | { state: "none" } | { state: "silent" };
+/** How a class comes along there; its students by their id here, `there` is their id on the site. `strangers`, `none` and `silent` as with the links. */
+export type SiteProgress =
+  | { state: "ok"; class: z.infer<typeof zSaid>; students: Map<string, { there: string; brief: string; told: z.infer<typeof zSaid> }>; strangers: string[] }
+  | { state: "none" } | { state: "silent" };
+/** What was wrong in the homework somebody handed in last, and the classes they were in before. */
+export type SiteApart = z.infer<typeof zApart>;
+/** A test there whose results the students can see already; without a score nothing was handed in. */
 export interface SiteTest { title: string; closes: Date; students: { studentId: string; score?: number }[] }
 
 /**
@@ -67,6 +82,8 @@ export class HomeworkSite {
   private tested: Map<string, SiteTest[]> | undefined;
   /** The links of a class, asked for when somebody wants them sent. In memory alone: each holds a PIN. */
   private readonly linked = new Map<string, SiteLinks>();
+  /** What was told of a class a moment ago: the next question is often about the next student. */
+  private readonly looked = new Map<string, { at: number; said: SiteProgress }>();
   /** Students there who are nobody in the class's list, by homework: said in the log when the number changes. */
   private readonly strangers = new Map<string, number>();
   private readonly o: {
@@ -108,11 +125,36 @@ export class HomeworkSite {
 
   /** A fresh look for an answer in a chat about one of the classes there. */
   async glance(classId: string): Promise<void> {
-    const works = this.tested === undefined || this.tested.has(classId) || this.o.db.prepare("SELECT 1 FROM p_linglot_site_homework WHERE class_id = ? LIMIT 1").get(classId) !== undefined;
-    if (!works) return;
+    if (this.tested !== undefined && !this.works(classId)) return;
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([this.refresh(), new Promise<void>((r) => { timer = setTimeout(r, CHAT_MS); })]);
     clearTimeout(timer);
+  }
+
+  /** Whether the class was given something there, as far as he knows. */
+  works(classId: string): boolean {
+    return this.tested?.has(classId) === true || this.o.db.prepare("SELECT 1 FROM p_linglot_site_homework WHERE class_id = ? LIMIT 1").get(classId) !== undefined;
+  }
+
+  /** How a class and each of its students come along there, over the last `weeks` or since the first homework. Asked when somebody wants to know, at most once a minute. Never throws. */
+  async progress(classId: string, weeks = 0): Promise<SiteProgress> {
+    const now = this.o.clock.now().getTime();
+    for (const [k, v] of this.looked) if (now - v.at >= AGAIN_MS) this.looked.delete(k);
+    const key = `${classId} ${weeks}`;
+    const had = this.looked.get(key);
+    if (had !== undefined) return had.said;
+    const r = await this.question("progress", { room: classId, ...(weeks > 0 ? { weeks: String(weeks) } : {}) }, zProgress, TOLD_MS);
+    if (r.state !== "ok") return r;
+    const { known, strangers } = matched(r.said.students, this.o.students.list(classId));
+    const said: SiteProgress = { state: "ok", class: r.said.class, students: new Map([...known].map(([id, { id: there, brief, told }]) => [id, { there, brief, told }])), strangers: strangers.map((s) => s.name) };
+    this.looked.set(key, { at: now, said });
+    return said;
+  }
+
+  /** What only a question about one student needs; `there` is their id on the site. Undefined: the site did not say. */
+  async apart(classId: string, there: string): Promise<SiteApart | undefined> {
+    const r = await this.question("student", { room: classId, student: there }, zApart, TOLD_MS);
+    return r.state === "ok" ? r.said : undefined;
   }
 
   /** How everybody stands with a homework there, as the site said last, and how many questions it has. */
@@ -146,17 +188,23 @@ export class HomeworkSite {
   }
 
   private async askLinks(classId: string): Promise<SiteLinks> {
+    const r = await this.question("links", { room: classId }, zLinks);
+    if (r.state !== "ok") return r;
+    const { known, strangers } = matched(r.said.students, this.o.students.list(classId), true);
+    return { state: "ok", shared: r.said.shared, links: new Map([...known].map(([id, s]) => [id, s.link])), strangers: strangers.map((s) => s.name) };
+  }
+
+  /** One question somebody waits for. `none`: no site is connected, or it has no such class. */
+  private async question<T>(what: string, params: Record<string, string>, form: z.ZodType<T>, ms = TIMEOUT_MS): Promise<{ state: "ok"; said: T } | { state: "none" } | { state: "silent" }> {
     const key = await this.o.key().catch(() => undefined);
-    if (key === undefined || key === "") return { state: "none" }; // no site is connected
+    if (key === undefined || key === "") return { state: "none" };
     try {
-      const res = await this.call(key, "links", { room: classId });
+      const res = await this.call(key, what, params, ms);
       if (res.status === 404) return { state: "none" };
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const { shared, students } = zLinks.parse(await res.json());
-      const { known, strangers } = matched(students, this.o.students.list(classId), true);
-      return { state: "ok", shared, links: new Map([...known].map(([id, s]) => [id, s.link])), strangers: strangers.map((s) => s.name) };
+      return { state: "ok", said: form.parse(await res.json()) };
     } catch (err) {
-      this.o.warn({ asked: "links", err: err instanceof Error ? err.message.slice(0, 300) : String(err) }, "the homework site did not answer");
+      this.o.warn({ asked: what, err: err instanceof Error ? err.message.slice(0, 300) : String(err) }, "the homework site did not answer");
       return { state: "silent" };
     }
   }
@@ -200,10 +248,10 @@ export class HomeworkSite {
     return true;
   }
 
-  private call(key: string, what: string, params: Record<string, string>): Promise<Response> {
+  private call(key: string, what: string, params: Record<string, string>, ms = TIMEOUT_MS): Promise<Response> {
     const url = new URL(`/api/internal/${what}`, this.o.url());
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-    return this.o.fetch(url, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    return this.o.fetch(url, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(ms) });
   }
 
   private async ask(): Promise<void> {

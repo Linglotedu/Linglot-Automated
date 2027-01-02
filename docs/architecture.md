@@ -98,8 +98,8 @@ that thread.
 
 - The model gets who writes and where, the time, the thread's recent messages and photos, what runs today, open questions
   and what people asked him to keep; staff also what was sent as him from the dashboard in the last day. The records of the class and the student being talked about, named in the message or known from the group, are already open (`ActionDef.opens`).
-- **One reader per source, not one per question**: `class.open`, `student.open`, `sheet.open`, `zalo.open`; `child.open` for a
-  family, its own child only. With the everyday actions they are always shown; `open_skill` opens a whole other part of the work with its
+- **One reader per source, not one per question**: `class.open`, `student.open`, `site.open`, `sheet.open`, `zalo.open`;
+  `child.open` for a family, its own child only. With the everyday actions they are always shown; `open_skill` opens a whole other part of the work with its
   guide (`packs/linglot/src/conversation/skills.ts`). Few, broad tools are chosen better than many narrow ones, and keep a message cheap.
   A tool that an answer names is at hand in the next step. Before he writes down that he cannot do something, the tools he has not
   seen are searched for it (`ActionDef.cannot`).

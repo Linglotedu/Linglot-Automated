@@ -27,18 +27,24 @@ afterEach(async () => {
 type Student = { outside: string | null; name: string; first: number | null; last?: number; state?: "new" | "doing" | "handed"; done?: number; minutes?: number };
 type Given = { homework: string; room: string; title: string; due: string; questions?: number; students: Student[] };
 
-async function start(o: { key?: boolean; nameSite?: boolean; /** What families write is kept. */ familyText?: boolean; /** With what a class's record is made of. */ records?: boolean } = {}) {
-  const site = { given: [] as Given[], tests: [] as Given[], links: undefined as { shared: boolean; students: { outside: string | null; name: string; link: string }[] } | undefined, down: false, /** Only the tests are not to be had. */ noTests: false, asked: 0, auth: "" };
+async function start(o: { key?: boolean; nameSite?: boolean; /** What families write is kept. */ familyText?: boolean; /** With what a class's record is made of. */ records?: boolean; /** With the tools he reads with. */ tools?: boolean } = {}) {
+  const site = { given: [] as Given[], tests: [] as Given[], links: undefined as { shared: boolean; students: { outside: string | null; name: string; link: string }[] } | undefined, down: false, /** Only the tests are not to be had. */ noTests: false, asked: 0, auth: "", /** What was asked about how somebody does there. */ about: [] as string[], progress: undefined as unknown, apart: undefined as unknown };
   const fetchImpl = ((url: string, init?: RequestInit) => {
     if (String(url).startsWith("https://study.linglot.vn/api/internal/tests?")) return Promise.resolve(site.down || site.noTests ? new Response("no", { status: 500 }) : Response.json(site.tests));
     if (String(url) === "https://study.linglot.vn/api/internal/links?room=B2.2") return Promise.resolve(site.down ? new Response("no", { status: 503 }) : site.links ? Response.json(site.links) : new Response("no", { status: 404 }));
+    const about = /^https:\/\/study\.linglot\.vn\/api\/internal\/(progress|student)\?(.*)$/u.exec(String(url));
+    if (about) {
+      site.about.push(`${about[1] ?? ""} ${about[2] ?? ""}`);
+      const said = about[1] === "progress" ? site.progress : site.apart;
+      return Promise.resolve(site.down ? new Response("no", { status: 503 }) : said === undefined ? new Response("no", { status: 404 }) : Response.json(said));
+    }
     if (!String(url).startsWith("https://study.linglot.vn/api/internal/week?")) return Promise.resolve(new Response(null, { headers: { date: tb?.clock.now().toUTCString() ?? "" } }));
     site.asked++;
     site.auth = new Headers(init?.headers).get("authorization") ?? "";
     return Promise.resolve(site.down ? new Response("no", { status: 503 }) : Response.json(site.given));
   }) as unknown as typeof fetch;
   tb = await createTestBot({
-    pack: createLinglotPack(), start: vnDate(2026, 12, 24, 9, 0), enabled: ["homework-site", "nudges", "control-room", "submissions", ...(o.records === true ? ["late-students", "family-qa", "weekly-stats"] : [])], modes: { nudges: "auto", submissions: "auto" },
+    pack: createLinglotPack(), start: vnDate(2026, 12, 24, 9, 0), enabled: ["homework-site", "nudges", "control-room", "submissions", ...(o.records === true ? ["late-students", "family-qa", "weekly-stats"] : []), ...(o.tools === true ? ["class-insight", "late-students", "family-qa"] : [])], modes: { nudges: "auto", submissions: "auto" },
     heartbeatMs: 3_600_000, fetchImpl, /* not from the disk: the test's clock does not wait for one */ ...(o.key === false ? {} : { readSecret: (name: string) => Promise.resolve(name === "HOMEWORK_SITE_KEY" ? "a-key-made-for-this-test" : undefined) }), settings: { ...(o.nameSite === true ? { "nudges.nameSite": true } : {}), ...(o.familyText === true ? { "archive.familyText": true } : {}) },
   });
   const t = tb;
@@ -178,6 +184,44 @@ describe("homework-site", () => {
     await w.until(24, 9, 31);
     expect(w.workbooks().map((a) => a.site)).toEqual(["h1", "h2"]);
     expect(classRecord(w.ctx, CLASS)["testsOnHomeworkSite"]).toHaveLength(3);
+  }, 60_000);
+
+  it("opens the site for a colleague who asks how somebody does there: in its own words, a class once a minute, and only the classes of whoever asks", async () => {
+    const w = await start({ tools: true });
+    const open = async (args: Record<string, unknown>, zaloId = "gv"): Promise<unknown> =>
+      (await w.t.bot.services.commands.run({ action: "site.open", args, requester: { kind: "person", zaloId, threadId: zaloId }, reason: "test" })).result?.data;
+    expect(JSON.stringify(await open({ student: "an" }))).toContain("Lớp B2.2 chưa có trên study.linglot.vn.");
+    w.site.progress = {
+      class: { homework: "6 bài đã giao tính tới nay; 9/12 lượt nộp", weakAt: ["So sánh: đúng 69%"] },
+      students: [
+        { id: "s-an", outside: w.an, name: "Lê An", brief: "6/6 bài đến hạn đã nộp; trung bình 9 điểm", told: { homework: "6/6 bài đến hạn đã nộp", weakAt: ["So sánh: đúng 2/9 câu, cả lớp 69%"], somethingNew: "điều trang mới biết nói từ hôm nay" } },
+        { id: "s-binh", outside: null, name: "Trần Bình", brief: "chưa có bài nào", told: {} }, { id: "s-x", outside: null, name: "Ai Đó", brief: "1/6 bài đến hạn đã nộp", told: {} },
+      ],
+    };
+    w.site.apart = { last: { homework: "Unit 14, Lesson 2", right: 23, total: 29, wrong: ["Grammar 3, câu 1 «She ___ late.»: viết “go”, đúng là “went”"], more: 5 }, before: ["lớp B1.7 đến 09/2026: 30/32 bài đã nộp, trung bình 7,8 điểm"] };
+    w.site.about = [];
+    // One student: what the site says, whatever that is, with what was wrong the last time. By the id he knows there, never by the name.
+    expect(await open({ student: "an" })).toEqual({
+      student: "Lê An", classId: CLASS, from: "study.linglot.vn", homework: "6/6 bài đến hạn đã nộp", weakAt: ["So sánh: đúng 2/9 câu, cả lớp 69%"], somethingNew: "điều trang mới biết nói từ hôm nay",
+      lastHandedIn: { homework: "Unit 14, Lesson 2", firstTry: "đúng 23/29", wrong: ["Grammar 3, câu 1 «She ___ late.»: viết “go”, đúng là “went”"], more: "còn 5 câu sai nữa không ghi ở đây, chưa biết là câu nào: xem bài của bạn này ở teach.linglot.vn" }, classesBefore: ["lớp B1.7 đến 09/2026: 30/32 bài đã nộp, trung bình 7,8 điểm"],
+    });
+    expect(w.site.about).toEqual(["progress room=B2.2", "student room=B2.2&student=s-an"]);
+    // The class, a line for each: the one added there by hand is found by name, one is missing there, one is nobody he knows.
+    expect(await open({ classId: "b2.2" })).toEqual({ classId: CLASS, from: "study.linglot.vn", class: { homework: "6 bài đã giao tính tới nay; 9/12 lượt nộp", weakAt: ["So sánh: đúng 69%"] }, students: ["Lê An: 6/6 bài đến hạn đã nộp; trung bình 9 điểm", "Trần Bình: chưa có bài nào", "Đỗ Đức Minh: chưa có tên trên trang"], onlyOnTheSite: ["Ai Đó"] });
+    w.site.apart = { last: null, before: [] };
+    expect(await open({ student: "bình" })).toEqual({ student: "Trần Bình", classId: CLASS, from: "study.linglot.vn", homework: "chưa có bài nào" });
+    expect(JSON.stringify(await open({ student: "minh" }))).toContain("Đỗ Đức Minh chưa có tên trong lớp B2.2 trên study.linglot.vn.");
+    expect(w.site.about.filter((x) => x.startsWith("progress"))).toHaveLength(1);
+    // A minute later, and for the last weeks only, it is asked anew; silent, it is not made up.
+    await w.t.run(61_000);
+    expect(await open({ classId: CLASS, weeks: 4 })).toMatchObject({ period: "4 tuần gần đây" });
+    expect(w.site.about.at(-1)).toBe("progress room=B2.2&weeks=4");
+    await w.t.run(61_000);
+    w.site.down = true;
+    expect(JSON.stringify(await open({ student: "an" }))).toContain("đang không trả lời");
+    // Somebody who has no class here opens none.
+    w.site.down = false;
+    expect(JSON.stringify(await open({ student: "an" }, "stranger") ?? null)).not.toContain("6/6");
   }, 60_000);
 
   it("reminds in the words families know as long as the class has not been told about the site", async () => {

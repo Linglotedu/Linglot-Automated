@@ -15,7 +15,7 @@ import { maySeeClass, seesAllClasses, visibleClasses } from "../../src/visible-c
 import { FEATURE_ID, type Ctx } from "./engine.js";
 
 /*
- * Vinh's connectors: he reads the centre's own sources as they are (what is on file, the class's Google Sheet, Zalo) and works
+ * Vinh's connectors: he reads the centre's own sources as they are (what is on file, the class's Google Sheet, the homework site, Zalo) and works
  * the answer out himself. There is one per source, not one per question; the Google Sheet he may also change when told to (`sheet.edit`). The management reads everything, a teacher their own
  * classes; the family's side of the same record is family-qa's `child.open`.
  */
@@ -64,6 +64,15 @@ function readable(actx: ActionCtx, ctx: Ctx, classId: string): ActionResult | un
   return maySeeClass(ctx, actx.requester, classId) ? undefined : say(`Lớp ${classId} không phải lớp của người này nên không xem được.`);
 }
 
+/** The student somebody means, out of the classes this person may read; else what to tell them. */
+function meant(actx: ActionCtx, ctx: Ctx, a: { student: string; classId?: string | undefined }): { student: StudentRecord } | { no: ActionResult } {
+  const no = a.classId === undefined ? undefined : readable(actx, ctx, a.classId);
+  if (no) return { no };
+  const roster = (a.classId !== undefined ? [a.classId] : visibleClasses(ctx, actx.requester)).flatMap((c) => ctx.pack.students.list(c));
+  const found = studentAmong(ctx, roster, a.student);
+  return found.ok ? { student: found.student } : { no: whichStudent(a.student, found.options, a.classId !== undefined ? `lớp ${a.classId}` : "các lớp", a.classId ?? "the classes", a.classId === undefined) };
+}
+
 // --- what is on file ----------------------------------------------------------------------------------------------------------
 
 const classOpen = defineAction({
@@ -96,8 +105,8 @@ const studentOpen = defineAction({
   ...READ,
   id: "student.open",
   description: {
-    vi: "Mở hồ sơ một học viên: bốn tuần gần nhất nộp gì, lúc nào, thiếu gì, điểm, buổi vắng, gia đình đã báo gì, nhóm Zalo riêng. Bạn được nhắc tên thường đã mở sẵn ở HỒ SƠ ĐANG MỞ.",
-    en: "Opens a student's record: the last four weeks of homework with times, what is missing, marks, absences, what the family told us, the Zalo group.",
+    vi: "Mở hồ sơ một học viên: bốn tuần gần nhất nộp gì, lúc nào, thiếu gì, điểm, buổi vắng, gia đình đã báo gì, nhóm Zalo riêng. Bạn được nhắc tên thường đã mở sẵn ở HỒ SƠ ĐANG MỞ. Mạnh yếu phần nào, hay sai gì, lên hay xuống: site.open.",
+    en: "Opens a student's record: the last four weeks of homework with times, what is missing, marks, absences, what the family told us, the Zalo group. Strong and weak topics, mistakes and direction: site.open.",
   },
   examples: [{ vi: "Minh dạo này thế nào, tuần trước thiếu gì", en: "how is Minh doing, what was missing last week" },
     { vi: "Khôi nộp bài lúc mấy giờ, được mấy điểm", en: "when did Khôi hand in, what is the mark" }],
@@ -106,13 +115,55 @@ const studentOpen = defineAction({
   opens: (seen, feature) => spokenOf(seen, feature).students.map((s) => ({ student: s.name, classId: s.classId })),
   async run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
-    const no = a.classId === undefined ? undefined : readable(actx, ctx, a.classId);
+    const who = meant(actx, ctx, a);
+    if ("no" in who) return who.no;
+    await ctx.pack.site.glance(who.student.classId);
+    return { data: studentRecord(ctx, who.student.classId, who.student.id, { forFamily: false }) };
+  },
+});
+
+// --- the homework site ----------------------------------------------------------------------------------------------------------
+
+const siteOpen = defineAction({
+  ...READ,
+  id: "site.open",
+  description: {
+    vi: "Mở trang bài tập (study.linglot.vn): một bạn hay cả lớp làm bài trên đó thế nào. Điểm từng bài, lên hay xuống, so với lớp, mạnh yếu phần nào, hay sai gì, bài vừa nộp sai câu nào, Sổ câu sai, bài kiểm tra. Bỏ trống student: cả lớp, mỗi bạn một dòng. weeks: chỉ tính mấy tuần gần đây. Vở, K12, buổi vắng, gia đình: student.open.",
+    en: "Opens the homework site (study.linglot.vn): how a student or a whole class does there. Scores, direction, beside the class, strong and weak topics, what was wrong in the last homework, the notebook of mistakes, tests. Without student: the class, one line each. weeks: only the last so many. Notebook, K12, absences, family: student.open.",
+  },
+  examples: [{ vi: "Minh yếu phần nào, làm bài trên trang đang lên hay xuống", en: "what is Minh weak at, going up or down on the site" },
+    { vi: "lớp B1.7 hay sai phần nào nhất", en: "what does B1.7 get wrong most" }],
+  args: z.object({ classId: zSaidClass.optional(), student: z.string().min(1).max(100).optional(), weeks: z.number().int().min(1).max(52).optional(), nonce }),
+  idempotencyKey: (a) => a.nonce,
+  async run(actx, a): Promise<ActionResult> {
+    const ctx = needCtx(actx);
+    const who = a.student === undefined ? undefined : meant(actx, ctx, { student: a.student, classId: a.classId });
+    if (who !== undefined && "no" in who) return who.no;
+    const student = who?.student;
+    const mine = student === undefined && a.classId === undefined ? visibleClasses(ctx, actx.requester) : [];
+    const classId = student?.classId ?? a.classId ?? (mine.length === 1 ? mine[0] : undefined);
+    if (classId === undefined) return mine.length === 0 ? noClasses(ctx, actx.requester) : say("Chưa rõ lớp nào. Mỗi lần mở được một lớp: ghi classId.");
+    const no = readable(actx, ctx, classId);
     if (no) return no;
-    const roster = (a.classId !== undefined ? [a.classId] : visibleClasses(ctx, actx.requester)).flatMap((c) => ctx.pack.students.list(c));
-    const found = studentAmong(ctx, roster, a.student);
-    if (!found.ok) return whichStudent(a.student, found.options, a.classId !== undefined ? `lớp ${a.classId}` : "các lớp", a.classId ?? "the classes", a.classId === undefined);
-    await ctx.pack.site.glance(found.student.classId);
-    return { data: studentRecord(ctx, found.student.classId, found.student.id, { forFamily: false }) };
+    const from = ctx.pack.site.host();
+    const said = await ctx.pack.site.progress(classId, a.weeks);
+    if (said.state === "none") return say(`Lớp ${classId} chưa có trên ${from}.`);
+    if (said.state === "silent") return say(`${from} đang không trả lời nên chưa xem được. Bài bốn tuần gần đây vẫn có ở hồ sơ học viên (student.open).`);
+    const head = { classId, from, ...(a.weeks === undefined ? {} : { period: `${a.weeks} tuần gần đây` }) };
+    if (student === undefined) {
+      const roster = ctx.pack.students.list(classId);
+      return { data: { ...head, class: said.class, students: roster.map((s) => `${s.name}: ${said.students.get(s.id)?.brief ?? "chưa có tên trên trang"}`), ...(said.strangers.length > 0 ? { onlyOnTheSite: said.strangers } : {}) } };
+    }
+    const his = said.students.get(student.id);
+    if (his === undefined) return say(`${student.name} chưa có tên trong lớp ${classId} trên ${from}.`);
+    const { last, before } = (await ctx.pack.site.apart(classId, his.there)) ?? { last: undefined, before: [] };
+    return {
+      data: {
+        student: student.name, ...head, ...(Object.keys(his.told).length > 0 ? his.told : { homework: his.brief }),
+        ...(last ? { lastHandedIn: { homework: last.homework, firstTry: `đúng ${last.right}/${last.total}`, wrong: last.wrong, ...(last.more > 0 ? { more: `còn ${last.more} câu sai nữa không ghi ở đây, chưa biết là câu nào: xem bài của bạn này ở teach.linglot.vn` } : {}) } } : last === undefined ? { lastHandedIn: "trang không trả lời nên chưa xem được sai câu nào" } : {}),
+        ...(before.length > 0 ? { classesBefore: before } : {}),
+      },
+    };
   },
 });
 
@@ -462,4 +513,4 @@ const zaloUnsend = defineAction({
   },
 });
 
-export const connectors: AnyActionDef[] = [staffTool(classOpen), staffTool(studentOpen), staffTool(sheetOpen), staffTool(sheetEdit), staffTool(zaloOpen), staffTool(zaloSent), staffTool(zaloUnsend)];
+export const connectors: AnyActionDef[] = [staffTool(classOpen), staffTool(studentOpen), staffTool(siteOpen), staffTool(sheetOpen), staffTool(sheetEdit), staffTool(zaloOpen), staffTool(zaloSent), staffTool(zaloUnsend)];

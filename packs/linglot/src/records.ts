@@ -167,6 +167,7 @@ export function studentRecord(ctx: Ctx, classId: string, studentId: string, o: {
     classId,
     weeks: weeks.length > 0 ? weeks : "chưa có bài nào được giao hay nộp trong máy",
     testsOnHomeworkSite: o.forFamily ? undefined : ctx.pack.site.tests(classId).flatMap((x) => x.students.filter((s) => s.studentId === studentId).map((s) => `${x.title} (${day(vnDay(x.closes))}): ${s.score === undefined ? (x.closes > now ? "chưa nộp" : "không nộp") : `${formatScore(s.score, "vi")} điểm`}`)),
+    moreOnTheSite: !o.forFamily && ctx.pack.site.works(classId) ? "mạnh yếu phần nào, hay sai gì, lên hay xuống trên trang: site.open" : undefined,
     absences: ctx.pack.attendance.absences(studentId, 8).map((a) => `${day(a.date)}${a.excused ? " (có báo)" : ""}`),
     familyTold: ctx.pack.notices.since(from, { studentId }).filter((n) => n.kind !== "lead").map((n) => `${moment(n.at)}: ${n.kind}${n.text !== undefined && n.text !== "" ? `, "${cut(n.text, 160)}"` : ""}`),
     noRemindersUntil: paused && moment(paused),

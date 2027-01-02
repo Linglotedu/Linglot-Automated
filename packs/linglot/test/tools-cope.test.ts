@@ -85,6 +85,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "staff.request": { op: "assign", role: "chuyen_mon", scope: "khối B2", name: "cô Hạnh" },
   "sheet.edit": { classId: "IE8", tab: "DANH SÁCH", cells: [{ cell: "B4", value: "An" }] },
   "sheet.open": { classId: "IE8" },
+  "site.open": { classId: "IE8", student: "An" },
   "student.open": { classId: "IE8", student: "An" },
   "stats.correct": { classId: "IE8", student: "An", kind: "workbook", value: "9" },
   "stats.file": {},

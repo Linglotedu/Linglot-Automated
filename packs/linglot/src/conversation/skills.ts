@@ -7,7 +7,7 @@ import type { SkillSet } from "@linglot/core";
  */
 export const SKILLS: SkillSet = {
   always: [
-    "class.open", "student.open", "sheet.open", "zalo.open",
+    "class.open", "student.open", "site.open", "sheet.open", "zalo.open",
     "homework.missing", "submission.mark", "student.absent", "scores.enter", "zalo.unsend",
     "memory.update", "notebook.note", "notebook.remind", "class.request", "stats.file",
   ],
