@@ -19,7 +19,6 @@ the dashboard or into Tri's private notes.
 | Lessons at 20:00: may the report reminder go at 22:45? | Yes, once; repeats wait for 07:00 |
 | TAK12 not of 20 questions? | The same shares over all questions done |
 | When is a student a worry? | 3 of the last 4 lessons missed, 2 of the last 4 weeks with work missing, or marks falling 3 weeks running ([risk-flags](features/risk-flags.md)) |
-| A teacher who misses the weekly hand-marked student: also a lapse? | Only a reminder |
 | Other subjects than English? | English only |
 
 ## Decisions for Tri

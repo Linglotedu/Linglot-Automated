@@ -53,8 +53,6 @@ describe("“Vinh bắt đầu đi”", () => {
     const now = modes(t);
     expect(now.get("nudges")).toBe("off"); // a person switched it off: the start leaves it
     expect([...now].filter(([, m]) => m === "shadow").map(([f]) => f)).toEqual(["zoom-attendance", "monthly-report"]); // the relay has a switch of its own
-    expect(now.get("hand-marked")).toBe("auto");
-    expect(t.bot.services.settings.effective<{ lapse: boolean }>("hand-marked").lapse).toBe(false);
   });
 
   it("starts on the yes of a colleague who may decide it too, tagged, right after or as a heart; nobody is asked twice", async () => {

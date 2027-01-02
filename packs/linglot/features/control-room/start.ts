@@ -33,7 +33,6 @@ const classesOf = (ctx: Ctx, a: StartArgs): string[] => [...new Set((a.classes ?
 const WORK: { features: string[]; vi: string; en: string; one?: Bi }[] = [
   { features: ["reminders", "late-students", "teacher-watch", "weekly-plan"], vi: "nhắc lịch học, link Zoom và báo cáo", en: "lesson, Zoom link and report reminders" },
   { features: ["submissions", "nudges", "scores-capture", "results-import"], vi: "nhận và nhắc bài tập", en: "taking in and chasing homework" },
-  { features: ["hand-marked"], vi: "báo tuần này thầy cô chấm tay bài bạn nào", en: "telling the teachers whose Workbook they mark by hand" },
   { features: ["friday-progress", "weekly-stats"], vi: "bảng thống kê thứ 6 và thứ 2", en: "the Friday and Monday tables", one: { vi: "bảng thống kê thứ 2", en: "the Monday table" } },
   { features: ["risk-flags", "make-up", "test-cycles"], vi: "theo dõi bạn vắng, kèm bù, lịch thi và học phí", en: "absences, make-up lessons, exams and fees" },
   { features: ["family-qa", "handoff"], vi: "chuyển lời gia đình cho thầy cô", en: "passing on what families write to the teachers" },

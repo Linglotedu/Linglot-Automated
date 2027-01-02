@@ -33,7 +33,7 @@ While something is at **drafts**, Vinh only writes it; nobody receives it.
 | Sunday 09:00 | Names the missing work, due by 20:00 that evening | Private groups |
 | Sunday 11:10 | Table of which classes posted their extra homework and weekly plan in the main group; again at 20:00 if something is missing | Operations group |
 | Sunday 20:00 | The week closes: work handed in later counts as not done (the management can tell Vinh to count it for a class). Asks the teachers to mark the writing and post the statistics in the main group; while they are not there, again every 2 hours (“đăng rồi”, already posted, stops it) | Teacher group |
-| Monday 08:00 | The week before an exam week: asks whether the exam stays as planned or moves. In the exam week: reminds to prepare the paper. Says whose Workbook the teacher marks by hand this week | Teacher group |
+| Monday 08:00 | The week before an exam week: asks whether the exam stays as planned or moves. In the exam week: reminds to prepare the paper. | Teacher group |
 | Monday 09:00 | Shows last week's table in advance, reminds about unmarked work | Teacher group, operations group |
 | Monday 11:00 | Posts the table and praises good work; a gentle note to those with missing work | Main group; private groups |
 | Monday 13:10 | Table of which classes posted last week's homework statistics and lesson reports; again at 20:00 if something is missing | Operations group |
@@ -85,7 +85,7 @@ Teachers just answer in the "GV <class>" group, no codes. A heart or a reply tel
 
 **Timetable and weekly plan.** Vinh reads the KẾ HOẠCH tab every ten minutes; work not written there is not asked for. To move or call off a lesson, tell Vinh and he also corrects the file. The new week's plan: teachers check it, change it and post it in the main group themselves before 13:30 on Sunday. He never writes over a cell a teacher typed.
 
-**Workbook.** The classes do it on study.linglot.vn, which marks it at once; Vinh takes the marks from there. A photo of a page on paper counts as handed in, and Vinh does not mark it. A mark you gave yourself you tell him (“Workbook this week: An 8.5, Minh 9”), and he writes it down. One student's Workbook a week is marked by the teacher by hand: Vinh says on Monday whose, and that is the only Workbook whose mark he waits for.
+**Workbook.** The classes do it on study.linglot.vn, which marks it at once; Vinh takes the marks from there. A photo of a page on paper counts as handed in, and Vinh does not mark it. A mark you gave yourself you tell him (“Workbook this week: An 8.5, Minh 9”), and he writes it down.
 
 **The Monday table.** Ask for it at any time (“the B2.2 table of last week, please”): he sends the picture and a Word file with the figures of that moment. If a cell is wrong, tell Vinh before 11:00, or tell him to hold the table. When you correct a cell of a table you have just been shown (“Hiền nộp vở chữa bài viết rồi”: she handed in her corrected writing), he sends the new table at once. When a family says that the table is wrong, he passes it on to the teacher group. It needs no approval. When the marks are complete only after 11:00, Vinh posts it half an hour later, 22:00 at the latest.
 

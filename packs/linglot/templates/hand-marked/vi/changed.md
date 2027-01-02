@@ -1,1 +1,0 @@
-{{teacher}} ơi, lớp {{classId}} tuần này ({{week}}) đổi lại: {{addr}} chấm tay Workbook của {{names}} nhé, thay cho bạn {{me}} báo lúc trước. Chấm xong {{addr}} gửi ảnh bài đã chấm vào nhóm riêng của {{each}}, hoặc nhập điểm cho {{me}} ghi nhé.

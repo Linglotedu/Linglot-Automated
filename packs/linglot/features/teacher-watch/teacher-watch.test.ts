@@ -706,18 +706,15 @@ describe("Saturday 21:30 and the class file", () => {
     expect(sentTo(t, CONTROL).filter((x) => x.includes("hai lần"))).toEqual([]);
   });
 
-  it("of the Workbooks only the one the teacher marks by hand is asked for, by the student's name, of the main teacher", async () => {
-    const t = await start({ ...SATURDAY, modes: { "hand-marked": "auto" } });
+  it("a Workbook handed in without a mark is asked of nobody", async () => {
+    const t = await start(SATURDAY);
     const db = t.bot.services.db;
-    const o = { db, clock: t.clock, emit: () => {} };
-    const [an, minh] = new StudentStore(db, t.clock).addMany(CLASS, [{ name: "Lê An", row: 1 }, { name: "Phạm Minh Khôi", row: 2 }]).map((s) => s.id) as [string, string];
-    const assignmentId = new WeekStore(o).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: "Workbook", dueAt: vnDate(2026, 12, 25, 23, 59) });
-    const { handMarked, submissions } = (t.bot.services.plugins.ctxOf("teacher-watch") as unknown as Ctx).pack;
-    for (const studentId of [an, minh]) submissions.record({ studentId, classId: CLASS, isoWeek: WEEK, assignmentId, mediaIds: ["m"], receivedAt: vnDate(2026, 12, 25, 20, 0), sourceMsgId: studentId, classifiedBy: "rule", confidence: 1 });
-    handMarked.replace(CLASS, WEEK, [an], "bot");
-    await until(t, 26, 21, 31);
-    expect(toTeachers(t).at(-1)).toBe("Cô Lan ơi, đang thiếu một số bài chưa chấm (Workbook chấm tay của Lê An), cô chấm ngay để thống kê kịp thời vào tối chủ nhật.");
-    expect(t.channel.sent.findLast((m) => m.threadId === TEACHERS)?.mentionIds).toEqual([GV]);
+    const [an] = new StudentStore(db, t.clock).addMany(CLASS, [{ name: "Lê An", row: 1 }]).map((s) => s.id) as [string];
+    const assignmentId = new WeekStore({ db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: "Workbook", dueAt: vnDate(2026, 12, 25, 23, 59) });
+    const { submissions } = (t.bot.services.plugins.ctxOf("teacher-watch") as unknown as Ctx).pack;
+    submissions.record({ studentId: an, classId: CLASS, isoWeek: WEEK, assignmentId, mediaIds: ["m"], receivedAt: vnDate(2026, 12, 25, 20, 0), sourceMsgId: an, classifiedBy: "rule", confidence: 1 });
+    await until(t, 26, 22, 0);
+    expect(toTeachers(t)).toEqual([]);
   });
 
   it("no such work, or every child has a mark: nothing", async () => {

@@ -82,7 +82,7 @@ describe("weekly-stats: a complete table", () => {
   }, 240_000);
 
   it("a class that is off on Monday hears nothing of it, neither teachers nor families; the next day its teachers are asked for what is left", async () => {
-    const { t } = await start({ marked: false });
+    const { t } = await start({ writing: true });
     const { db, directory } = t.bot.services;
     new ClassStore({ db, clock: t.clock, directory, emit: () => {} }).addBreak(CLASS, "2026-12-26", "2026-12-28", "nghỉ lễ", "test");
     await until(t, 29, 6, 58);

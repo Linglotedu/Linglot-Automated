@@ -126,7 +126,6 @@ describe("Lapse kinds and decisions", () => {
     expect(lapseKindOf("Điều 22: Vắng họp")).toBe("meeting");
     expect(lapseKindOf("Điều 19 b", "stats:B2.2:2026-W51")).toBe("stats-late");
     expect(lapseKindOf("Điều 19 b", "B2.2:2026-W52")).toBe("plan-late");
-    expect(lapseKindOf("Điều 7.4: Chưa chấm bài theo lượt")).toBe("rotation-missed");
     expect(lapseKindOf("Điều 99")).toBe("other");
   });
 

@@ -95,10 +95,7 @@ function world() {
   const p = {
     weeks: new WeekStore(o), students: new StudentStore(d.db, d.clock, d.emit), submissions: new SubmissionStore(o), scores: new ScoreStore(o), claims: new ClaimStore(o),
     imports: new ImportStore(o), families: new Families({ db: d.db, clock: d.clock, directory: d.directory }), calendar: new SessionCalendar({ ...o, classes }),
-    handMarked: { holds: (_class: string, _week: string, studentId: string) => byHand.has(studentId) },
   };
-  /** The students whose Workbook the teacher marks by hand this week. */
-  const byHand = new Set<string>();
   const [an, ha, minh] = p.students.addMany(CLASS, [{ name: "Lê An", row: 1 }, { name: "Trần Thu Hà", row: 2 }, { name: "Đỗ Đức Minh", row: 3 }]).map((s) => s.id) as [string, string, string];
   const set = (kind: AssignmentKind, day: number): string => p.weeks.addAssignment({ classId: CLASS, isoWeek: WEEK, kind, title: `${kind} ${day}`, dueAt: vnDate(2026, 12, day, 23, 59) });
   const mark = (studentId: string, kind: AssignmentKind, s: Partial<Score>): void => p.scores.record({ classId: CLASS, isoWeek: WEEK, studentId, kind, source: "bot", returnedAt: vnDate(2026, 12, 17, 21, 0), ...s });
@@ -106,7 +103,7 @@ function world() {
     void p.submissions.record({ studentId, classId: CLASS, isoWeek: WEEK, assignmentId, mediaIds: ["m"], receivedAt: at, sourceMsgId: `${studentId}-${assignmentId}-${at.getTime()}`, classifiedBy: "rule", confidence: 0.9 });
   const table = (o2: { final?: boolean; now?: Date; file?: FileWeek } = {}): StatsTable => buildTable(p, CLASS, WEEK, o2.now ?? MONDAY, { final: o2.final ?? true, kinds: ALL, file: o2.file }) as StatsTable;
   const row = (t: StatsTable, id: string): string[] => t.rows.find((r) => r.studentId === id)?.cells.map((c) => c.text) ?? [];
-  return { p, an, ha, minh, byHand, set, mark, hand, table, row };
+  return { p, an, ha, minh, set, mark, hand, table, row };
 }
 
 describe("the week's table", () => {
@@ -187,8 +184,8 @@ describe("the week's table", () => {
     const names = Object.fromEntries(w.table().rows.map((r) => [r.studentId, r.name]));
     expect(stillFrom(w.table(), "k12").vi).toBe(`TAK12 trên K12 của ${names[w.ha]} và ${names[w.minh]}`);
     expect(stillFrom(w.table(), "teacher").vi).toBe("");
-    w.byHand.add(w.ha);
-    expect(stillFrom(w.table(), "teacher")).toEqual({ vi: `bài Workbook của ${names[w.ha]}`, en: `Workbook of ${names[w.ha]}` });
+    const uncorrected = { file: { cells: new Map([[w.ha, { summary: readWritten("summary", "chưa chấm") as NonNullable<ReturnType<typeof readWritten>> }]]), columns: ["summary" as const], before: [] } };
+    expect(stillFrom(w.table(uncorrected), "teacher")).toEqual({ vi: `bài viết của ${names[w.ha]}`, en: `Writing of ${names[w.ha]}` });
     const cell = (owner: "teacher" | undefined) => ({ text: "", state: "waiting" as const, ...(owner ? { owner } : {}) });
     const of = (n: number, all: number): string => stillFrom({ columns: ["writing_fix", "notebook"], rows: Array.from({ length: all }, (_, i) => ({ studentId: `${i}`, name: `Bạn ${i}`, cells: [cell(i < n ? "teacher" : undefined), cell(undefined)] })) } as never, "teacher").vi;
     expect([of(2, 9), of(6, 9), of(9, 9), of(0, 9)]).toEqual(["vở chữa bài viết của Bạn 0 và Bạn 1", "vở chữa bài viết của 6 bạn", "vở chữa bài viết", ""]);
@@ -243,7 +240,7 @@ describe("the week's table", () => {
     expect([blanksOf(w.table()), missing()]).toEqual([{ teacher: [], k12: false, web: false }, []]);
   });
 
-  it("a Workbook that was handed in is complete without a mark, and nobody is asked for one but the teacher who marks it by hand", () => {
+  it("a Workbook that was handed in is complete without a mark, and nobody is asked for one", () => {
     const w = world();
     const wb = w.set("workbook", 17);
     for (const id of [w.an, w.ha]) w.hand(id, wb);
@@ -253,8 +250,6 @@ describe("the week's table", () => {
     expect([blanksOf(w.table()).teacher, w.table().notes, completeCount(w.table())]).toEqual([[], [], 2]);
     // "Chưa chấm" of a teacher in the file says no more than that it is there.
     expect(cells({ file: { cells: new Map([[w.minh, { workbook: readWritten("workbook", "chưa chấm") as NonNullable<ReturnType<typeof readWritten>> }]]), columns: ["workbook"], before: [] } })).toEqual([DONE, DONE, DONE]);
-    w.byHand.add(w.ha);
-    expect(cells()).toEqual([DONE, { state: "handed", text: "Đã nộp", owner: "teacher" }, MISSING]);
     w.mark(w.ha, "workbook", { assignmentId: wb, value: 7, source: "gv" });
     // The homework site gives its own.
     w.mark(w.an, "workbook", { assignmentId: wb, value: 9.5, source: "import" });

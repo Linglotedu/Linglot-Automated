@@ -16,7 +16,6 @@ const PRIVATE = STUDENTS.map((s) => s.threadId);
 const WEEK: { nameVi: string; day: Day; at: string; to: string[]; words: RegExp }[] = [
   { nameVi: "Thứ 2 5h30: nhắc cô Hiền lấy điểm web LINGLOT (nhóm vận hành)", day: "Mon", at: "05:30", to: [CONTROL], words: /đến giờ lấy kết quả web LINGLOT/u },
   { nameVi: "Thứ 2 8h: tuần có buổi 12, nhắc chuẩn bị đề (nhóm giáo viên)", day: "Mon", at: "08:00", to: [TEACHERS], words: /chuẩn bị đề/u },
-  { nameVi: "Thứ 2 8h: bạn giáo viên chấm tay tuần này (nhóm giáo viên)", day: "Mon", at: "08:00", to: [TEACHERS], words: /tự chấm tay/u },
   { nameVi: "Thứ 2 8h30: việc giáo viên chưa làm đúng quy chế tuần trước (nhóm vận hành)", day: "Mon", at: "08:30", to: [CONTROL], words: /việc giáo viên chưa làm đúng quy chế/u },
   { nameVi: "Thứ 2 9h: ảnh thống kê tuần gửi xem trước (nhóm giáo viên)", day: "Mon", at: "09:00", to: [TEACHERS], words: /^Thống kê tuần/u },
   { nameVi: "Thứ 2 11h: đăng thống kê, lời khen (nhóm chính)", day: "Mon", at: "11:00", to: [MAIN], words: /^Thống kê bài tập lớp/u },

@@ -33,7 +33,7 @@ Việc nào còn ở mức **nháp** thì Vinh chỉ soạn, không ai nhận.
 | Chủ nhật, 9h | Nêu bài còn thiếu, hạn 20h tối đó | Nhóm riêng |
 | Chủ nhật, 11h10 | Bảng lớp nào đã đưa bài tập bổ trợ và kế hoạch tuần lên nhóm chính; còn thiếu thì 20h kiểm tra lại | Nhóm vận hành |
 | Chủ nhật, 20h | Chốt tuần: bài nộp sau giờ này coi như không làm (lớp nào vẫn tính thì ban quản lý bảo Vinh). Nhờ thầy cô chấm bài viết, gửi thống kê lên nhóm chính; chưa có thì 2 tiếng nhắc lại một lần, đăng rồi thì nhắn “đăng rồi” | Nhóm giáo viên |
-| Thứ 2, 8h | Trước tuần thi: hỏi thi đúng kế hoạch hay dời. Tuần thi: nhắc chuẩn bị đề. Báo tuần này thầy cô chấm tay Workbook của bạn nào | Nhóm giáo viên |
+| Thứ 2, 8h | Trước tuần thi: hỏi thi đúng kế hoạch hay dời. Tuần thi: nhắc chuẩn bị đề | Nhóm giáo viên |
 | Thứ 2, 9h | Gửi trước bảng thống kê tuần trước, nhắc bài chưa chấm | Nhóm giáo viên, nhóm vận hành |
 | Thứ 2, 11h | Đăng bảng thống kê, khen bạn làm tốt; nhắn nhẹ bạn còn thiếu bài | Nhóm chính; nhóm riêng |
 | Thứ 2, 13h10 | Bảng lớp nào đã đưa thống kê bài tập và báo cáo buổi học tuần trước; còn thiếu thì 20h kiểm tra lại | Nhóm vận hành |
@@ -85,7 +85,7 @@ Thầy cô cứ trả lời ngay trong nhóm "GV <lớp>", không cần mã. Th�
 
 **Lịch và kế hoạch tuần.** Vinh đọc tab KẾ HOẠCH mười phút một lần; bài không ghi ở đó thì không đòi. Đổi hay hủy buổi thì nói với Vinh, Vinh sửa luôn trong file. Kế hoạch tuần mới: thầy cô xem, sửa và tự đăng lên nhóm chính trước 13h30 Chủ nhật. Vinh không ghi đè ô thầy cô đã gõ.
 
-**Bài Workbook.** Các lớp làm trên study.linglot.vn, trang đó chấm ngay, Vinh lấy điểm từ đó. Ảnh bài làm trên giấy vẫn được ghi là đã nộp; Vinh không chấm. Điểm thầy cô tự chấm thì nhắn Vinh (“Workbook tuần này: An 8,5, Minh 9”), Vinh ghi vào. Mỗi tuần thầy cô chấm tay Workbook của một bạn: sáng thứ 2 Vinh báo là bạn nào, và Vinh chỉ chờ điểm Workbook của bạn đó.
+**Bài Workbook.** Các lớp làm trên study.linglot.vn, trang đó chấm ngay, Vinh lấy điểm từ đó. Ảnh bài làm trên giấy vẫn được ghi là đã nộp; Vinh không chấm. Điểm thầy cô tự chấm thì nhắn Vinh (“Workbook tuần này: An 8,5, Minh 9”), Vinh ghi vào.
 
 **Bảng thứ 2.** Cần xem lúc nào thì bảo (“cho cô xin thống kê B2.2 tuần trước”): Vinh gửi ảnh và tệp Word theo số liệu lúc đó. Sai ô nào thì nói với Vinh trước 11h, hoặc bảo Vinh chưa đăng. Sửa một ô của bảng vừa xem (“Hiền nộp vở chữa bài viết rồi”) thì Vinh gửi luôn bảng mới. Gia đình báo bảng ghi sai thì Vinh chuyển lời vào nhóm giáo viên. Bảng không cần duyệt. Đủ điểm sau 11h thì Vinh đăng nửa giờ sau, muộn nhất 22h.
 

@@ -334,3 +334,9 @@ Trong bảng thống kê bài tập, chỗ nào, mục nào học viên không n
 3. Luận và bài giáo viên tự chấm theo lượt (Điều 7.4) vẫn là việc của thầy cô như trước; thầy cô báo điểm thì Vinh ghi vào.
 
 Chỗ nào BS-13 khác BS-1, BS-2 và BS-7 thì theo BS-13.
+
+**BS-14. Không chấm Workbook nữa** (thêm ngày 02/01/2027, theo thông báo của cô Hà tới các thầy cô)
+
+1. Từ ngày 04/01/2027 thầy cô không chấm Workbook nữa, kể cả bài chấm tay theo lượt ở Điều 7.4. Bài tập về nhà được giao trên trang bài tập, trang đó tự chấm.
+2. Vinh thôi báo tuần này thầy cô chấm tay bài của bạn nào. Workbook đã nộp mà không có điểm là đủ bài, không giữ bảng thống kê lại vì điểm Workbook.
+3. Luận vẫn là việc của thầy cô như trước.

@@ -1,6 +1,6 @@
 import { vnDate, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore, type LinglotEmit, type LinglotEvents, type LinglotServices } from "../../src/index.js";
+import { ClassStore, createLinglotPack, ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore, type LinglotEmit, type LinglotEvents } from "../../src/index.js";
 import { FakeSheets } from "./fake-sheets.js";
 
 /* A class on the Monday its weekly stats are due, set up straight in the stores, for the tests of that table. */
@@ -23,13 +23,13 @@ export type World = { t: TestBot; fake: FakeSheets; an: string; ha: string; minh
 /**
  * B2.2 on Monday 28/12 at 08:55, with its three groups, the private groups of An and Hà, and its file. Last week's plan set a
  * Workbook, TAK12 and the notebook. An did everything well; Hà lacks the notebook; Minh handed in his Workbook, marked or not (`marked`).
- * Without a mark it is the one his teacher marks by hand that week, unless `byHand` is false.
+ * With `writing` the first piece is a written summary instead, marked on the web page, and no teacher has marked Minh's.
  */
-export async function statsBot(o: { mode?: Mode; submissions?: Mode; at?: Date; marked?: boolean; byHand?: boolean; k12?: boolean; teachers?: boolean; /** The tables of the weekly check of the main groups, which itself is off. */ check?: boolean } = {}): Promise<World> {
-  const byHand = o.marked === false && o.byHand !== false;
+export async function statsBot(o: { mode?: Mode; submissions?: Mode; at?: Date; marked?: boolean; writing?: boolean; k12?: boolean; teachers?: boolean; /** The tables of the weekly check of the main groups, which itself is off. */ check?: boolean } = {}): Promise<World> {
+  const first = o.writing ? "summary" : "workbook";
   const fake = new FakeSheets({ [SHEET]: { "THỐNG KÊ BÀI TẬP": [["Họ Tên", "Tuần 15 (14/12 - 20/12)"], ["", "Workbook", "K12"], ["Lê An", "9", "Tốt"]] } });
   const t = await createTestBot({
-    pack: createLinglotPack({ sheets: fake }), start: o.at ?? vnDate(2026, 12, 28, 8, 55), enabled: [FEATURE, "classes-timetable", "teacher-watch", "submissions", ...(byHand ? ["hand-marked"] : []), ...(o.check ? ["post-check"] : [])],
+    pack: createLinglotPack({ sheets: fake }), start: o.at ?? vnDate(2026, 12, 28, 8, 55), enabled: [FEATURE, "classes-timetable", "teacher-watch", "submissions", ...(o.check ? ["post-check"] : [])],
     modes: { [FEATURE]: o.mode ?? "auto", "teacher-watch": "auto", submissions: o.submissions ?? "auto", ...(o.check ? { "post-check": "off" as const } : {}) }, heartbeatMs: 3_600_000,
   });
 
@@ -52,18 +52,18 @@ export async function statsBot(o: { mode?: Mode; submissions?: Mode; at?: Date; 
   t.familiesOn();
   const w = new WeekStore(s);
   w.upsert(CLASS, WEEK, { startDate: "2026-12-21", status: "posted" }, "test");
-  const set = (kind: "workbook" | "k12" | "notebook", day: number): string => w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind, title: kind, dueAt: vnDate(2026, 12, day, 23, 59) });
-  const [wb, k12, book] = [set("workbook", 24), set("k12", 25), set("notebook", 26)];
+  const set = (kind: "workbook" | "summary" | "k12" | "notebook", day: number): string => w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind, title: kind, dueAt: vnDate(2026, 12, day, 23, 59) });
+  const [wb, k12, book] = [set(first, 24), set("k12", 25), set("notebook", 26)];
   const scores = new ScoreStore(s);
-  const mark = (studentId: string, value: number): void => scores.record({ classId: CLASS, isoWeek: WEEK, studentId, kind: "workbook", assignmentId: wb, value, source: "bot", returnedAt: vnDate(2026, 12, 24, 21, 0) });
+  const mark = (studentId: string, value: number): void => scores.record({ classId: CLASS, isoWeek: WEEK, studentId, kind: first, assignmentId: wb, value, ...(o.writing ? { source: "import" as const } : { source: "bot" as const, returnedAt: vnDate(2026, 12, 24, 21, 0) }) });
   const tak = (studentId: string, correct: number): void => scores.record({ classId: CLASS, isoWeek: WEEK, studentId, kind: "k12", assignmentId: k12, correct, assigned: 20, source: "import" });
   const hand = (studentId: string, assignmentId: string): void =>
     void new SubmissionStore(s).record({ studentId, classId: CLASS, isoWeek: WEEK, assignmentId, mediaIds: ["m"], receivedAt: vnDate(2026, 12, 24, 20, 0), sourceMsgId: `${studentId}-${assignmentId}`, classifiedBy: "rule", confidence: 0.9 });
   mark(an, 9.5);
   mark(ha, 8);
-  if (o.marked !== false) mark(minh, 6);
+  if (o.marked !== false && !o.writing) mark(minh, 6);
+  if (o.writing) new ImportStore(s).record({ classId: CLASS, isoWeek: WEEK, source: "web", by: BQL, rows: 3, unplaced: [], late: 0, complete: true, at: vnDate(2026, 12, 27, 5, 40) });
   hand(minh, wb);
-  if (byHand) (t.bot.services.plugins.ctxOf("hand-marked") as unknown as { pack: LinglotServices }).pack.handMarked.replace(CLASS, WEEK, [minh], GV);
   hand(an, book);
   hand(minh, book);
   if (o.k12 !== false) {

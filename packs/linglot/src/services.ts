@@ -16,7 +16,6 @@ import { FlagStore } from "./domain/flags.js";
 import { LapseDecisions } from "./domain/lapse-decisions.js";
 import { LapseLog } from "./domain/lapses.js";
 import { NoteStore } from "./domain/notes.js";
-import { HandMarked } from "../features/hand-marked/store.js";
 import { Notebook } from "../features/notebook/engine.js";
 import { TestCycles } from "./domain/tests.js";
 import { NoticeStore } from "./domain/notices.js";
@@ -72,8 +71,6 @@ export type LinglotServices = {
   tests: TestCycles;
   /** What teachers were asked to do and how far the follow-up has come. Open one with `tellTeachers`; teacher-watch follows up. */
   teacherTasks: TeacherTasks;
-  /** The students each class's teacher marks by hand in a week (hand-marked): the only Workbooks a mark is waited for. */
-  handMarked: HandMarked;
   /** "Em nộp rồi" about work done on a site: stops the questions, never a mark. */
   claims: ClaimStore;
   /** Which results of K12 and the LINGLOT web page were sent for a class's week. */
@@ -250,15 +247,6 @@ function sheetPolicyOf(platform: Platform, classId: string): SheetPolicy {
   }
 }
 
-/** False while the hand-marked feature is off (or not loaded): then no Workbook is left to a teacher's hand. */
-function handMarkedOn(platform: Platform): boolean {
-  try {
-    return platform.modes.get("hand-marked") !== "off";
-  } catch {
-    return false;
-  }
-}
-
 /** The address of the homework site (the setting `homework-site.url`). */
 function siteUrl(platform: Platform): string {
   try {
@@ -350,7 +338,6 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     notes,
     tests: new TestCycles({ db: platform.db, clock: platform.clock, classes, calendar, scores, students }),
     teacherTasks: new TeacherTasks({ db: platform.db, clock: platform.clock }),
-    handMarked: new HandMarked({ db: platform.db, clock: platform.clock, students, families, active: () => handMarkedOn(platform) }),
     claims: new ClaimStore({ db: platform.db, clock: platform.clock }),
     imports: new ImportStore({ db: platform.db, clock: platform.clock }),
     makeups: new MakeUpStore({ db: platform.db, clock: platform.clock }),

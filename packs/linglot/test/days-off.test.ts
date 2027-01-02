@@ -13,7 +13,7 @@ import { FakeSheets } from "./fixtures/fake-sheets.js";
 const [ON, OFF] = ["B1.8", "B1.9"];
 const BOSS = "bql-ha";
 const MODES: Record<string, Mode> = Object.fromEntries(
-  ["nudges", "weekly-plan", "classes-timetable", "teacher-watch", "hand-marked", "test-cycles", "make-up", "friday-progress", "weekly-stats", "reminders", "submissions", "handoff"].map((f) => [f, "auto"]),
+  ["nudges", "weekly-plan", "classes-timetable", "teacher-watch", "test-cycles", "make-up", "friday-progress", "weekly-stats", "reminders", "submissions", "handoff"].map((f) => [f, "auto"]),
 );
 
 const week = (header: string, first: number): string[][] => [
@@ -79,13 +79,12 @@ describe("a class that is off", () => {
       expect(heard(ON, day).length).toBeGreaterThan(1);
       expect(heard(OFF, day)).toEqual([]);
     }
-    // The first day back: what was still open, the file of the last lesson before, the plan of this week, the child marked by hand.
+    // The first day back: what was still open, the file of the last lesson before, the plan of this week.
     const back = heard(OFF, 4);
     for (const [at, what] of [
       ["07:00 gv", "em nhắc lại việc này với ạ: gửi đề lớp B1.9."],
       ["08:00 gv", "của buổi học ngày 30/12."],
       ["08:05 gv", "em lên kế hoạch tuần 04/01 - 10/01 cho lớp B1.9 rồi ạ: buổi 10 Thứ 4 (06/01) lúc 20:00, buổi 11 Thứ 7 (09/01) lúc 20:00."],
-      ["08:05 gv", "tự chấm tay Workbook"],
       ["19:30 pg-1", "Khôi ơi, em còn thiếu Shadowing."],
     ] as const) {
       expect(back.filter((x) => x.startsWith(at) && x.includes(what))).toHaveLength(1);

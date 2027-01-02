@@ -17,27 +17,20 @@ const atVn = (day: string, hm: string): Date => {
 };
 
 /**
- * What of this week still waits for a mark, as far as Vinh can tell. `some`: the written summary is marked on the web page, so a child
- * without a mark for it counts, except in the week he took the class on. `byHand`: the students whose Workbook the main teacher marks by
- * hand this week (Điều 7.4), once it was handed in and has no mark; nobody marks the others'.
+ * True while the week's written summary still waits for a mark, as far as Vinh can tell: it is marked on the web page, so a child without
+ * a mark for it counts, except in the week he took the class on. Nobody marks a Workbook.
  */
-function unmarkedWork(ctx: Ctx, classId: string, isoWeek: string): { some: boolean; byHand: string[] } {
+function unmarkedWriting(ctx: Ctx, classId: string, isoWeek: string): boolean {
+  if (!ctx.pack.weeks.assignments(classId, isoWeek).some((a) => a.kind === "summary")) return false;
+  const students = ctx.pack.students.list(classId);
+  if (students.length === 0) return true;
   const scores = ctx.pack.scores.forWeek(classId, isoWeek);
-  const marked = (studentId: string, kind: string): boolean => scores.some((s) => s.studentId === studentId && s.kind === kind);
-  const set = ctx.pack.weeks.assignments(classId, isoWeek);
-  let some = false;
-  if (set.some((a) => a.kind === "summary")) {
-    const students = ctx.pack.students.list(classId);
-    some = students.length === 0 || (sawWeek(ctx.pack, classId, isoWeek) && students.some((s) => !marked(s.id, "summary")));
-  }
-  const workbooks = new Set(set.filter((a) => a.kind === "workbook").map((a) => a.id));
-  const left = ctx.pack.submissions.forWeek(classId, isoWeek).filter((s) => s.assignmentId !== undefined && workbooks.has(s.assignmentId) && !marked(s.studentId, "workbook")).map((s) => s.studentId);
-  return { some, byHand: [...new Set(left)].filter((id) => ctx.pack.handMarked.holds(classId, isoWeek, id)).map((id) => ctx.pack.students.get(id)?.name ?? id) };
+  return sawWeek(ctx.pack, classId, isoWeek) && students.some((s) => !scores.some((x) => x.studentId === s.id && x.kind === "summary"));
 }
 
 /**
- * Saturday 21:30, to each class with work still unmarked that is not off. The human assistant marks; a class without one, its main teacher,
- * who is also asked when only the Workbook they mark by hand is left.
+ * Saturday 21:30, to each class with writing still unmarked that is not off. The human assistant marks; a class without one, its main
+ * teacher.
  */
 export function markingTick(ctx: Ctx): void {
   if (modeOf(ctx) === "off") return;
@@ -52,15 +45,14 @@ export function markingTick(ctx: Ctx): void {
       const ledger = ledgerOf(ctx);
       const key = `marking:${cls.id}:${week}`;
       if (ledger.claim(key, { dueAt, until, now }) !== "run") continue;
-      const left = unmarkedWork(ctx, cls.id, week);
-      if (left.some || left.byHand.length > 0) {
-        const marker = left.some ? ctx.pack.people.route("homework", cls.id)[0] : ctx.pack.people.askedOf(cls.id);
+      if (unmarkedWriting(ctx, cls.id, week)) {
+        const marker = ctx.pack.people.route("homework", cls.id)[0];
         tell(ctx, {
           key: ownKey("marking", cls.id, week),
           classId: cls.id,
           deadline: until,
           tag: marker ?? false,
-          text: ctx.templates.both("watch-marking", { ...addressOf(ctx, marker), byHand: left.byHand.length > 0, names: left.byHand.join(", ") }),
+          text: ctx.templates.both("watch-marking", addressOf(ctx, marker)),
           task: { text: { vi: `chấm bài tuần này của lớp ${cls.id}`, en: `mark this week's work of class ${cls.id}` } },
         });
       }

@@ -38,7 +38,6 @@ export const KIND_TEXT: Record<LapseKind, Bi> = {
   "report-late": { vi: "báo cáo muộn", en: "report late" },
   "plan-late": { vi: "kế hoạch muộn", en: "plan late" },
   "stats-late": { vi: "thống kê muộn", en: "stats late" },
-  "rotation-missed": { vi: "chưa chấm tay theo lượt", en: "hand-graded turn missed" },
   meeting: { vi: "họp", en: "meeting" },
   other: { vi: "việc khác", en: "other" },
 };

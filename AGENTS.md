@@ -66,7 +66,6 @@ In that one talk, say those of these that the change touches, and look at the to
 | "chấm giúp chị bài này với", with a photo | no tool: he marks no work, and says where the classes do it |
 | "Workbook tuần này chị cho bạn … 8,5" | `scores.enter` |
 | "B1.7 đã thu học phí xong rồi nhé" | `fees.collected` |
-| "cô chấm xong vở ghi của bạn … rồi" | `handmarked.done` |
 | "nhắn nhóm chính B1.7 là …", then "ừ gửi đi" | `control.broadcast` with his question first, then done |
 
 ## Process for a request

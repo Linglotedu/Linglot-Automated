@@ -3,7 +3,7 @@ import { foldVi, type Bi, type Clock, type Db } from "@linglot/core";
 import type { LinglotEmit } from "./events.js";
 
 /** What kind of step a lapse fact is about, so BQL can ask "trễ báo cáo", "link Zoom", "kế hoạch"… (Chương VI). */
-export const LAPSE_KINDS = ["zoom-link-late", "report-late", "plan-late", "stats-late", "rotation-missed", "meeting", "other"] as const;
+export const LAPSE_KINDS = ["zoom-link-late", "report-late", "plan-late", "stats-late", "meeting", "other"] as const;
 export type LapseKind = (typeof LAPSE_KINDS)[number];
 
 /**
@@ -15,7 +15,6 @@ export function lapseKindOf(rule: string, subjectKey = ""): LapseKind {
   if (/\blink\b.*\bzoom\b|\bzoom\b.*\blink\b/u.test(r)) return "zoom-link-late";
   if (/\bbao cao\b/u.test(r)) return "report-late";
   if (/\bhop\b/u.test(r)) return "meeting";
-  if (/\b7\.4\b|\bluot\b/u.test(r)) return "rotation-missed";
   if (/\bke hoach\b/u.test(r)) return "plan-late";
   if (/\bthong ke\b/u.test(r)) return "stats-late";
   if (subjectKey.startsWith("stats:")) return "stats-late";

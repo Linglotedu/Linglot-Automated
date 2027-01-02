@@ -4,7 +4,7 @@ import { calls, hears, resultsOf, silent, type TestBot } from "@linglot/testkit/
 import { ClassStore, ImportStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import { FEATURE, CLASS, WEEK, GV, BQL, CONTROL, TEACHERS, MG, PG_HA, SHEET, OWN, type World, statsBot, until, sent, texts, round, table, store } from "../../test/fixtures/weekly-stats-bot.js";
 
-/** The weekly stats before the table is complete: marks still missing (the Workbook the teacher marks by hand), the asking from Sunday evening on, and how the week closes. */
+/** The weekly stats before the table is complete: marks still missing (a written summary the teacher has not marked), the asking from Sunday evening on, and how the week closes. */
 
 let tb: TestBot | undefined;
 afterEach(async () => {
@@ -19,10 +19,10 @@ const start = async (...args: Parameters<typeof statsBot>): Promise<World> => {
 };
 
 describe("weekly-stats: marks are missing", () => {
-  const asks = (t: TestBot): string[] => texts(t, TEACHERS).filter((x) => x.includes("chưa có thống kê tuần vì còn bài Workbook của Đỗ Đức Minh chưa chấm"));
+  const asks = (t: TestBot): string[] => texts(t, TEACHERS).filter((x) => x.includes("chưa có thống kê tuần vì còn bài viết của Đỗ Đức Minh chưa chấm"));
 
   it("a Workbook without a mark keeps nobody waiting: the table goes out at 11:00 with “Đã nộp”, and nobody hears of a mark", async () => {
-    const { t } = await start({ marked: false, byHand: false });
+    const { t } = await start({ marked: false });
     await until(t, 28, 12, 10);
     expect(table(t)[2]).toEqual(["Đỗ Đức Minh", "Đã nộp", "Không đạt", "Đã nộp"]);
     expect(sent(t, MG)).toHaveLength(1);
@@ -31,13 +31,13 @@ describe("weekly-stats: marks are missing", () => {
   }, 240_000);
 
   it("09:00 what is unmarked with the note about pay; from 11:00 every hour until a teacher's picture of the table", async () => {
-    const { t, posted } = await start({ marked: false });
+    const { t, posted } = await start({ writing: true });
     await until(t, 28, 9, 2);
-    expect(texts(t, TEACHERS)).toEqual([expect.stringMatching(/lớp B2\.2 còn bài Workbook của Đỗ Đức Minh chưa chấm.*trước 11:00.*sẽ bị trừ lương/u)]);
+    expect(texts(t, TEACHERS)).toEqual([expect.stringMatching(/lớp B2\.2 còn bài viết của Đỗ Đức Minh chưa chấm.*trước 11:00.*sẽ bị trừ lương/u)]);
     await until(t, 28, 11, 2);
     expect(sent(t, MG)).toEqual([]);
     expect(asks(t)).toHaveLength(1);
-    expect(texts(t, CONTROL).filter((x) => x.includes("B2.2: còn bài Workbook của Đỗ Đức Minh chưa chấm"))).toHaveLength(1);
+    expect(texts(t, CONTROL).filter((x) => x.includes("B2.2: còn bài viết của Đỗ Đức Minh chưa chấm"))).toHaveLength(1);
     await until(t, 28, 13, 10);
     expect(asks(t)).toHaveLength(3);
     expect(t.bot.services.db.prepare("SELECT person_id, subject_key FROM p_linglot_lapses").all()).toEqual([{ person_id: GV, subject_key: `stats:${CLASS}:${WEEK}` }]);
@@ -62,15 +62,15 @@ describe("weekly-stats: marks are missing", () => {
   }, 240_000);
 
   it("what turns up unmarked late on Monday evening waits until the teachers are written to again in the morning", async () => {
-    const { t } = await start({ marked: false, at: vnDate(2026, 12, 28, 23, 0) });
+    const { t } = await start({ writing: true, at: vnDate(2026, 12, 28, 23, 0) });
     await until(t, 29, 6, 55);
     expect(texts(t, TEACHERS)).toEqual([]);
     await until(t, 29, 7, 40);
-    expect(texts(t, TEACHERS)).toEqual([expect.stringContaining("còn bài Workbook của Đỗ Đức Minh chưa chấm")]);
+    expect(texts(t, TEACHERS)).toEqual([expect.stringContaining("còn bài viết của Đỗ Đức Minh chưa chấm")]);
   }, 240_000);
 
   it("a table typed out, or “thống kê B2.2 đăng rồi”, stops it too; talk about the stats does not", async () => {
-    const { t } = await start({ marked: false });
+    const { t } = await start({ writing: true });
     await until(t, 28, 11, 2);
     await t.say(MG, GV, "Cô đang làm thống kê, các con chờ chút nhé");
     await until(t, 28, 12, 10);
@@ -80,7 +80,7 @@ describe("weekly-stats: marks are missing", () => {
     expect(asks(t)).toHaveLength(2);
     await tb?.close();
 
-    const b = await start({ marked: false });
+    const b = await start({ writing: true });
     await until(b.t, 28, 11, 2);
     b.t.ai.reply(hears(/thong ke b2\.2 dang roi/), calls("stats.seen", { classId: CLASS }));
     await b.t.say(CONTROL, BQL, "thống kê B2.2 đăng rồi");
@@ -89,10 +89,10 @@ describe("weekly-stats: marks are missing", () => {
   }, 240_000);
 
   it("the mark comes after 11:00, typed into the file: the hourly message stops, the table is shown and posted half an hour later", async () => {
-    const { t, fake } = await start({ marked: false });
+    const { t, fake } = await start({ writing: true });
     await until(t, 28, 11, 2);
     const people = fake.sheets[SHEET]?.["THỐNG KÊ BÀI TẬP"] as string[][];
-    people.push([], ["Họ Tên", "Tuần 16 (21/12 - 27/12)"], ["", "Workbook"], ["Đỗ Đức Minh", "7/5"]);
+    people.push([], ["Họ Tên", "Tuần 16 (21/12 - 27/12)"], ["", "Bài viết"], ["Đỗ Đức Minh", "7/5"]);
     await until(t, 28, 11, 15);
     expect(table(t)[2]).toEqual(["Đỗ Đức Minh", "7,5", "Không đạt", "Đã nộp"]);
     // It names the time it really goes out.
@@ -117,9 +117,9 @@ describe("weekly-stats: marks are missing", () => {
   }, 240_000);
 
   it("a table shown a few minutes before the time: they have ten minutes for it", async () => {
-    const { t, minh } = await start({ marked: false });
+    const { t, minh } = await start({ writing: true });
     await until(t, 28, 10, 52);
-    store(t).record({ classId: CLASS, isoWeek: WEEK, studentId: minh, kind: "workbook", value: 7.5, source: "gv" });
+    store(t).record({ classId: CLASS, isoWeek: WEEK, studentId: minh, kind: "summary", value: 7.5, source: "gv" });
     await until(t, 28, 11, 2);
     expect(round(t)).toMatchObject({ round: 1, status: "drafting" });
     expect(sent(t, MG)).toEqual([]);
@@ -155,9 +155,9 @@ describe("weekly-stats: marks are missing", () => {
 
 describe("weekly-stats: the table is asked for from Sunday 20:00 on (BS-12)", () => {
   const TA = "ta-co-mai";
-  /** Sunday 27/12 at 19:50, with an assistant, no mark for the last Workbook. */
+  /** Sunday 27/12 at 19:50, with an assistant, no mark for Minh's writing. */
   const sunday = async (o: Parameters<typeof start>[0] = {}): Promise<World> => {
-    const w = await start({ marked: false, at: vnDate(2026, 12, 27, 19, 50), ...o });
+    const w = await start({ writing: true, at: vnDate(2026, 12, 27, 19, 50), ...o });
     const { db, directory } = w.t.bot.services;
     new ClassStore({ db, clock: w.t.clock, directory, emit: () => {} }).upsert(CLASS, { ta: TA }, "test");
     directory.grantRole(TA, "ta", { classId: CLASS });
@@ -169,7 +169,7 @@ describe("weekly-stats: the table is asked for from Sunday 20:00 on (BS-12)", ()
   it("the assistant is asked at the close and again every two hours, not at night, until a table is in the main group", async () => {
     const { t, posted } = await sunday();
     await until(t, 27, 20, 5);
-    expect(asked(t)).toEqual(["Cô (Thầy) ơi, thầy (cô) gửi thống kê bài tập tuần 21/12 - 27/12 của lớp B2.2 lên nhóm chính giúp em nhé, cho kịp tiến độ chung của trung tâm ạ."]);
+    expect(asked(t)).toEqual(["Cô (Thầy) ơi, thầy (cô) chấm luận rồi gửi thống kê bài tập tuần 21/12 - 27/12 của lớp B2.2 lên nhóm chính giúp em nhé, cho kịp tiến độ chung của trung tâm ạ."]);
     expect(sent(t, TEACHERS).map((m) => m.mentionIds)).toEqual([[TA]]);
     await until(t, 27, 22, 10);
     await until(t, 28, 6, 55);
@@ -321,7 +321,7 @@ describe("weekly-stats: the week closes on Sunday at 20:00, and marks enter the 
   }, 120_000);
 
   it("asked in the chat he writes now and says how the week stands; nothing where he does not take in the homework", async () => {
-    const { t, fake, minh } = await start({ at: vnDate(2026, 12, 27, 19, 50), marked: false, mode: "shadow" });
+    const { t, fake, minh } = await start({ at: vnDate(2026, 12, 27, 19, 50), writing: true, mode: "shadow" });
     new SubmissionStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).record({ studentId: minh, classId: CLASS, isoWeek: WEEK, mediaIds: ["m2"], receivedAt: vnDate(2026, 12, 26, 9, 0), sourceMsgId: "loose", classifiedBy: "rule", confidence: 0.4 });
     const ask = (args: object = { classId: CLASS }, zaloId = BQL) => t.bot.services.commands.run({ action: "stats.file", args, requester: { kind: "person", zaloId, threadId: zaloId === BQL ? CONTROL : zaloId }, reason: "test" });
     // A teacher of one class: not every class at once, and not somebody else's.
@@ -331,17 +331,17 @@ describe("weekly-stats: the week closes on Sunday at 20:00, and marks enter the 
     expect(fake.sheets[SHEET]).toEqual(untouched);
     const own = (await ask()).result;
     expect(own?.data).toMatchObject({ ok: true, week: "21/12 - 27/12", link: expect.stringMatching(/#gid=\d+$/u) as string });
-    expect(own?.messageVi).toContain("chờ chấm bài Workbook của Đỗ Đức Minh");
+    expect(own?.messageVi).toContain("chờ chấm bài viết của Đỗ Đức Minh");
     expect(own?.messageVi).toContain("chưa rõ là bài nào: Đỗ Đức Minh (26/12)");
     expect(own?.messageVi).toContain(`ghi luôn vào tab ${OWN} trong file của lớp`);
-    expect(fake.sheets[SHEET]?.[OWN]?.[2]).toEqual(["Lê An", "9.5", "Rất tốt", "Đã nộp"]);
+    expect(fake.sheets[SHEET]?.[OWN]?.[2]).toEqual(["Lê An", "", "Rất tốt", "9.5", "Đã nộp"]);
     // No class named: every class, a page each in one Word file.
     const all = (await ask({})).result;
     expect([all?.images, all?.files?.length, all?.messageVi?.includes(`của lớp ${CLASS} trong tệp Word này`)]).toEqual([undefined, 1, true]);
     t.bot.services.modes.set("submissions", "shadow", { kind: "scheduler" }, "test");
     const before = structuredClone(fake.sheets[SHEET]);
-    (fake.sheets[SHEET]?.[OWN]?.[2] as string[])[1] = "";
-    (before?.[OWN]?.[2] as string[])[1] = "";
+    (fake.sheets[SHEET]?.[OWN]?.[2] as string[])[3] = "";
+    (before?.[OWN]?.[2] as string[])[3] = "";
     expect((await ask()).result?.data).toMatchObject({ ok: false });
     expect(fake.sheets[SHEET]).toEqual(before);
   }, 240_000);

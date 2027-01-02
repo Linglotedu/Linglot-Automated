@@ -121,14 +121,13 @@ describe("a class of one learner", () => {
     expect(p.submissions.forWeek(CLASS, "2026-W52").map((s) => s.sourceMsgId)).toEqual(["m-wb"]);
     expect(textsTo(t, TEACHERS).filter((x) => x.includes("chấm"))).toEqual([]);
 
-    // Friday brings no table, Monday one of one row, in the same chat, with no private note after it and no turn of marking by hand.
+    // Friday brings no table, Monday one of one row, in the same chat, with no private note after it.
     const before = textsTo(t, CHAT).length;
     await leap(25, 20, 25);
     await until(t, 25, 21, 10);
     await leap(28, 7, 58);
     await until(t, 28, 8, 58);
     expect(textsTo(t, CHAT).slice(before).filter((x) => /tạm tính|Thống kê/u.test(x))).toEqual([]);
-    expect(textsTo(t, TEACHERS).filter((x) => x.includes("chấm tay"))).toEqual([]);
     const sunday = textsTo(t, CHAT).length;
     await until(t, 28, 11, 10);
     expect(textsTo(t, CHAT).slice(sunday)).toEqual([expect.stringMatching(/^Thống kê bài tập lớp Minh Anh 1-1, tuần 21\/12 - 27\/12\.\s+Tuần mới em tiếp tục cố gắng nhé\.\s*$/u)]);

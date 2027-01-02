@@ -192,7 +192,7 @@ export function readWritten(kind: StatKind, written: string, o: { codes?: boolea
 /** What the class's file says about a week: the cells people wrote, the columns they filled, and the columns of the week before. */
 export type FileWeek = { cells: Map<string, Partial<Record<StatKind, Written>>>; columns: StatKind[]; before: StatKind[] };
 
-type Stores = Pick<LinglotServices, "weeks" | "students" | "submissions" | "scores" | "claims" | "imports" | "families" | "calendar"> & { handMarked: Pick<LinglotServices["handMarked"], "holds"> };
+type Stores = Pick<LinglotServices, "weeks" | "students" | "submissions" | "scores" | "claims" | "imports" | "families" | "calendar">;
 
 const BY_BOT = new Set(["bot", "screenshot"]);
 const avg = (list: number[]): number => list.reduce((a, b) => a + b, 0) / list.length;
@@ -233,9 +233,8 @@ function markOf(kind: StatKind, scores: Score[], lost: number | undefined): Cell
 /**
  * The week's table at `now`. Columns: the work the plan set, and any other kind with a result or a person's cell this week; a
  * week with lessons but no readable plan takes the columns of the week before, for its teachers to fill (not the Workbook: nobody marks it).
- * A Workbook that was handed in is complete, with a mark where a teacher or the homework site gave one; a mark is waited for only where the
- * teacher marks that student's by hand this week. A person's cell in the file wins, except that a "not done yet" gives way to a result that
- * came since. `final` (Monday): the whole week counts; otherwise (Friday) only what was due by now. A student who joined later has no cell for
+ * A Workbook that was handed in is complete, with a mark where a teacher or the homework site gave one: no mark is waited for. A person's
+ * cell in the file wins, except that a "not done yet" gives way to a result that came since. `final` (Monday): the whole week counts; otherwise (Friday) only what was due by now. A student who joined later has no cell for
  * what was due before. Undefined when there is nothing to show.
  */
 export function buildTable(
@@ -280,7 +279,7 @@ export function buildTable(
     // Work with a mark nobody is told is handed in, no more.
     const mine = counted.filter(isTold);
     /** Nobody marks it: that it is there is all that is waited for. */
-    const unmarked = kind === "workbook" && !p.handMarked.holds(classId, week, st.id);
+    const unmarked = kind === "workbook";
     const onSite = sites.get(kind)?.(st.id) !== undefined;
     /** K12 of a class that is not among the lists sent that week: the children's own pictures are all there is. On Friday its list may still come. */
     const byPictures = o.final && kind === "k12" && p.imports.elsewhere(classId, week, "k12");
@@ -311,7 +310,7 @@ export function buildTable(
     if (came.length > 0) {
       // Nobody marks these, nor what came after the week closed: no result is waited for.
       if (unmarked || isBook(kind) || came.every((s) => s.closed)) return { state: "done", text: kind === "k12" ? K12_DONE : "Đã nộp" };
-      if (kind === "workbook" || kind === "summary") return { state: "handed", text: "Đã nộp", owner: known ? "teacher" : siteOf(kind) };
+      if (kind === "summary") return { state: "handed", text: "Đã nộp", owner: known ? "teacher" : siteOf(kind) };
       // A picture of K12 shows that the work was done, if not always a mark. Of other pictures nobody could read the site's own list says what it was.
       if (kind === "k12" && !onSite) return { state: "done", text: K12_DONE };
       if (!known) return { state: "handed", text: "Đã nộp", owner: siteOf(kind) };
@@ -353,7 +352,7 @@ function siteResults(owner: ImportSource, kinds: StatKind[]): Bi {
 const NAMED_MAX = 5;
 
 /**
- * What is still to come from `owner`, and for whom: "bài Workbook của Lê An, bài viết của 9 bạn", "TAK12 trên K12 của Lê An và Đỗ Đức
+ * What is still to come from `owner`, and for whom: "bài viết của Lê An, vở chữa bài viết của 9 bạn", "TAK12 trên K12 của Lê An và Đỗ Đức
  * Minh". Without names where it is everybody's who has such work. Empty when nothing is missing.
  */
 export function stillFrom(t: Pick<StatsTable, "columns" | "rows">, owner: Owner): Bi {
@@ -403,7 +402,7 @@ const NOT_ALL_WELL = new Set<Cell["state"]>(["missing", "partial", "text", "wait
  * results. Nobody is named when nobody did it all well: praise follows the figures.
  */
 export function bestOf(t: Pick<StatsTable, "columns" | "rows">, mute: readonly string[] = []): { studentId: string; name: string; what: string }[] {
-  // Where few of those who handed in have a mark, a mark does not say who was best (the one Workbook a teacher marks by hand).
+  // Where few of those who handed in have a mark, a mark does not say who was best (one Workbook marked among many without).
   const says = t.columns.map((_, i) => { const n = (state: Cell["state"]): number => t.rows.filter((r) => r.cells[i]?.state === state).length; return n("mark") > n("done"); });
   return t.rows
     .flatMap((r) => {

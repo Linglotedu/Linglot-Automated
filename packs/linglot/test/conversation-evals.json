@@ -1019,20 +1019,6 @@
   },
   {
    "section": "10",
-   "who": "gv",
-   "where": "dm",
-   "tagged": false,
-   "text": "Bài Minh để chị chấm tay",
-   "expect": "handmarked.set",
-   "args": {
-    "classId": "B2.2",
-    "students": [
-     "Minh"
-    ]
-   }
-  },
-  {
-   "section": "10",
    "who": "student",
    "where": "pg",
    "tagged": false,

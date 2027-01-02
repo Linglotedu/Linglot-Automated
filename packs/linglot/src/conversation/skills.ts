@@ -13,8 +13,8 @@ export const SKILLS: SkillSet = {
   ],
   skills: [
     {
-      id: "homework", what: "bài tập: gia hạn, nhắc nộp, tạm nghỉ nhắc, gửi link trang bài tập cho các nhà, bảng thống kê tuần đã đăng chưa, sửa một ô của bảng, tiến độ, bài thầy cô chấm tay theo lượt (bạn nào, đổi bạn, đã chấm xong)",
-      tools: ["submission.extend", "homework.remindClass", "homework.remindStudent", "homework.sendLinks", "student.pause", "student.resume", "stats.status", "stats.seen", "stats.correct", "week.summary", "progress.overview", "handmarked.who", "handmarked.set", "handmarked.done"],
+      id: "homework", what: "bài tập: gia hạn, nhắc nộp, tạm nghỉ nhắc, gửi link trang bài tập cho các nhà, bảng thống kê tuần đã đăng chưa, sửa một ô của bảng, tiến độ",
+      tools: ["submission.extend", "homework.remindClass", "homework.remindStudent", "homework.sendLinks", "student.pause", "student.resume", "stats.status", "stats.seen", "stats.correct", "week.summary", "progress.overview"],
     },
     { id: "scores", what: "lịch thi (thêm, dời, bỏ ngày thi) và kết quả thi của các lớp, bỏ kết quả K12 và web đã ghi sai, báo cáo tháng", tools: ["exam.schedule", "tests.status", "results.drop", "report.monthly"] },
     {
