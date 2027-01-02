@@ -44,6 +44,15 @@ describe("channelContractChecks", () => {
     expect(results.filter((r) => r.skipped).map((r) => r.id)).toEqual(["event-shape", "send-shape", "react", "typing", "pin"]);
   });
 
+  it("leaves a channel that runs to whoever listens to it", async () => {
+    const heard: string[] = [];
+    const { channel, deliver } = okChannel();
+    await channel.start((e) => heard.push(e.msgId));
+    const results = await channelContractChecks(channel, { canSend: false, running: true });
+    deliver({ msgId: "after" });
+    expect([results.every((r) => r.ok), heard]).toEqual([true, ["after"]]);
+  });
+
   it("runs every check when allowed to send and given a way to deliver", async () => {
     const { channel, deliver } = okChannel();
     const results = await channelContractChecks(channel, { canSend: true, testThreadId: "t", deliver });

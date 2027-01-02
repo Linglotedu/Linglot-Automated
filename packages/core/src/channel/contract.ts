@@ -11,6 +11,8 @@ type ChannelContractOptions = {
   /** Makes the channel under test produce an incoming message (a fake does it directly; a live one is driven by hand). */
   deliver?: (e: Partial<IncomingEvent>) => void;
   timeoutMs?: number;
+  /** The bot runs on this channel: it is looked at, never started. A second start takes the line from whoever listens, and the bot hears nothing more. */
+  running?: boolean;
 };
 
 export const CONTRACT_CHECK_IDS = ["start-status", "list-groups", "event-shape", "send-shape", "react", "typing", "pin"] as const;
@@ -70,16 +72,18 @@ export async function channelContractChecks(channel: Channel, opts: ChannelContr
   };
 
   await run("start-status", async () => {
-    await withTimeout(
-      channel.start((e) => {
-        for (const fn of [...listeners]) fn(e);
-      }),
-      timeoutMs,
-      "start",
-    );
+    if (opts.running !== true) {
+      await withTimeout(
+        channel.start((e) => {
+          for (const fn of [...listeners]) fn(e);
+        }),
+        timeoutMs,
+        "start",
+      );
+    }
     const s = channel.status();
     if (typeof s.connected !== "boolean") return { id: "start-status", ok: false, detailVi: "status().connected phải là true hoặc false" };
-    return `Đã khởi động, trạng thái ${s.connected ? "đã kết nối" : "chưa kết nối"}.`;
+    return `${opts.running === true ? "Đang chạy" : "Đã khởi động"}, trạng thái ${s.connected ? "đã kết nối" : "chưa kết nối"}.`;
   });
 
   await run("list-groups", async () => {

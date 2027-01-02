@@ -29,7 +29,7 @@ export async function apiCheck(deps: AdminDeps): Promise<ApiReply> {
   try {
     let run = running.get(deps);
     if (!run) {
-      run = channelContractChecks(deps.channel, { canSend: false }).finally(() => running.delete(deps));
+      run = channelContractChecks(deps.channel, { canSend: false, running: true }).finally(() => running.delete(deps));
       running.set(deps, run);
     }
     return { status: 200, body: { results: await run } };
