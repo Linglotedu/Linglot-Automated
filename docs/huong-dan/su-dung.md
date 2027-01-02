@@ -53,6 +53,7 @@ Cứ nhắn như nói với người: có dấu hay không, tiếng Việt hay t
 - **Nhắc việc, dặn cách làm**: "mai 8h nhắc cô gọi phụ huynh", "tuần này đừng nhắc bạn An".
 - **Sửa cách làm của Vinh**: "lần sau em đừng…" được ghi vào trang **Sổ tay**; có người duyệt ở đó thì về sau Vinh mới theo.
 - **Gửi nhầm**: bảo Vinh thu hồi tin Vinh vừa gửi.
+- **Ghim**: “Vinh ghim giúp chị: …” ở nhóm giáo viên hay nhóm vận hành thì Vinh ghim lời đó lên đầu nhóm.
 
 Ban quản lý đổi được mọi lớp; giáo viên đổi được việc của lớp mình. Tiền, quyền và việc phải duyệt không đổi được bằng lời nói.
 
@@ -85,7 +86,7 @@ Thầy cô cứ trả lời ngay trong nhóm "GV <lớp>", không cần mã. Th�
 
 **Lịch và kế hoạch tuần.** Vinh đọc tab KẾ HOẠCH mười phút một lần; bài không ghi ở đó thì không đòi. Đổi hay hủy buổi thì nói với Vinh, Vinh sửa luôn trong file. Kế hoạch tuần mới: thầy cô xem, sửa và tự đăng lên nhóm chính trước 13h30 Chủ nhật. Vinh không ghi đè ô thầy cô đã gõ.
 
-**Bài Workbook.** Các lớp làm trên study.linglot.vn, trang đó chấm ngay, Vinh lấy điểm từ đó. Ảnh bài làm trên giấy vẫn được ghi là đã nộp; Vinh không chấm. Điểm thầy cô tự chấm thì nhắn Vinh (“Workbook tuần này: An 8,5, Minh 9”), Vinh ghi vào.
+**Bài Workbook.** Các lớp làm trên study.linglot.vn, trang đó chấm ngay, Vinh lấy điểm từ đó. Ảnh bài làm trên giấy vẫn được ghi là đã nộp; Vinh không chấm. Điểm thầy cô tự chấm thì nhắn Vinh (“Workbook tuần này: An 8,5, Minh 9”), Vinh ghi vào. “Gửi link bài tập cho các nhà lớp B2.2”: thầy cô đồng ý danh sách thì Vinh ghim link riêng của từng bạn lên đầu nhóm riêng của bạn đó.
 
 **Bảng thứ 2.** Cần xem lúc nào thì bảo (“cho cô xin thống kê B2.2 tuần trước”): Vinh gửi ảnh và tệp Word theo số liệu lúc đó. Sai ô nào thì nói với Vinh trước 11h, hoặc bảo Vinh chưa đăng. Sửa một ô của bảng vừa xem (“Hiền nộp vở chữa bài viết rồi”) thì Vinh gửi luôn bảng mới. Gia đình báo bảng ghi sai thì Vinh chuyển lời vào nhóm giáo viên. Bảng không cần duyệt. Đủ điểm sau 11h thì Vinh đăng nửa giờ sau, muộn nhất 22h.
 

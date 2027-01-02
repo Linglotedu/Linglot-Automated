@@ -6,6 +6,7 @@ import { classInsightActions } from "./actions.js";
 import { FEATURE_ID } from "./engine.js";
 import { classInsightIntents } from "./intents.js";
 import { classInsightMigrations } from "./migrations.js";
+import { pinObservers } from "./pin.js";
 import { CLASS_INSIGHT_DEFAULTS, classInsightSettingsSchema } from "./settings.js";
 
 export { CLASS_INSIGHT_DEFAULTS, classInsightSettingsSchema, type ClassInsightSettings } from "./settings.js";
@@ -24,8 +25,8 @@ export const classInsight = defineFeature({
   version: "1.0.0",
   title: { vi: "Tình hình lớp", en: "Class insight" },
   description: {
-    vi: "Trả lời ban quản lý, chuyên môn và giáo viên về tình hình các lớp: lớp nào đang chậm và vì sao (dưới 70 % bài đã nộp, chưa có kế hoạch tuần, thống kê chưa duyệt, việc làm muộn, phụ huynh đang chờ), tuần này của một lớp, tóm tắt tuần của cả trung tâm. Ban quản lý có thể nhờ Vinh nhắn riêng giáo viên nhắc việc đang chờ (đọc lại trước khi gửi). Không gửi gì cho gia đình.",
-    en: "Answers the management, chuyên môn and teachers about the classes: which classes are behind and why (below 70 % of homework handed in, no weekly plan, stats not approved, steps done late, parents waiting), one class's week, a summary of the whole centre's week. The management can ask Vinh to message a GV privately about what waits on them (read back before it goes). Nothing goes to families.",
+    vi: "Trả lời ban quản lý, chuyên môn và giáo viên về tình hình các lớp: lớp nào đang chậm và vì sao (dưới 70 % bài đã nộp, chưa có kế hoạch tuần, thống kê chưa duyệt, việc làm muộn, phụ huynh đang chờ), tuần này của một lớp, tóm tắt tuần của cả trung tâm. Ban quản lý có thể nhờ Vinh nhắn riêng giáo viên nhắc việc đang chờ (đọc lại trước khi gửi). Nhờ ghim một lời trong nhóm giáo viên hay nhóm vận hành thì Vinh ghim lên đầu nhóm đó. Không gửi gì cho gia đình.",
+    en: "Answers the management, chuyên môn and teachers about the classes: which classes are behind and why (below 70 % of homework handed in, no weekly plan, stats not approved, steps done late, parents waiting), one class's week, a summary of the whole centre's week. The management can ask Vinh to message a GV privately about what waits on them (read back before it goes). Asked to pin words in a teacher group or the operations group, Vinh pins them to the top of that group. Nothing goes to families.",
   },
   source: ["Điều 7.1", "Điều 12.2"],
   defaultMode: "shadow",
@@ -38,6 +39,7 @@ export const classInsight = defineFeature({
     },
   },
   actions: classInsightActions,
+  observers: pinObservers,
   intents: classInsightIntents,
   templatesDir: devTemplates ?? `templates/${FEATURE_ID}`,
   migrations: classInsightMigrations,

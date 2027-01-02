@@ -2,7 +2,7 @@ import { createWriteStream } from "node:fs";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
-import { isoWeekVn, type Clock, type Db } from "@linglot/core";
+import { isoWeekVn, noteId, type Clock, type Db } from "@linglot/core";
 import { z } from "zod";
 import { resolveName } from "../matching.js";
 import type { StudentStore } from "../students.js";
@@ -181,9 +181,13 @@ export class HomeworkSite {
     return this.linked.get(classId);
   }
 
-  /** Whether a family's group has this address already: with a child's own link that very link, without one any page of the site. He may have sent it, or a colleague. */
-  sentTo(threadId: string, link = `${this.o.url()}/`): boolean {
-    const his = this.o.db.prepare("SELECT 1 FROM outbox WHERE thread_id = ? AND state IN ('queued', 'sending', 'sent', 'sent_unrecorded') AND instr(message_json, ?) > 0 LIMIT 1").get(threadId, link);
+  /**
+   * Whether a family's group has this address already: with a child's own link that very link, without one any page of the site. He may have sent it, or a colleague.
+   * `asMessage`: in a message, which stays; a note he pinned gets other words when the link changes.
+   */
+  sentTo(threadId: string, link = `${this.o.url()}/`, asMessage = false): boolean {
+    const his = this.o.db.prepare("SELECT 1 FROM outbox WHERE thread_id = ? AND state IN ('queued', 'sending', 'sent', 'sent_unrecorded') AND instr(message_json, ?) > 0 AND (? = 0 OR COALESCE(sent_msg_id, '') NOT LIKE ?) LIMIT 1")
+      .get(threadId, link, asMessage ? 1 : 0, noteId("%"));
     return his !== undefined || this.o.db.prepare("SELECT 1 FROM messages WHERE thread_id = ? AND instr(text, ?) > 0 LIMIT 1").get(threadId, link) !== undefined;
   }
 

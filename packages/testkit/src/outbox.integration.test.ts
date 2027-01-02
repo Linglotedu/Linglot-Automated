@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   applyOutboxLimits, Archive, CommandBus, ConnectionLog, defineAction, ModeRegistry, ChannelSendError, coreMigrations, Directory, Dispatcher, EventBus, Limiter, migrate, openDatabase, Outbox, registerOutboxSettings,
-  SMALL_OUTBOX_LIMITS, SettingsRegistry, UNSEEN, vnDate, type CoreEvents, type Db, type EnqueueOptions, type GroupKind, type OutgoingMessage,
+  SMALL_OUTBOX_LIMITS, SettingsRegistry, UNPINNED, UNSEEN, vnDate, type CoreEvents, type Db, type EnqueueOptions, type GroupKind, type OutgoingMessage,
 } from "@linglot/core";
 import { FakeChannel } from "./fake-channel.js";
 import { FakeClock } from "./fake-clock.js";
@@ -99,6 +99,36 @@ describe("outbox with the dispatcher", () => {
       expect(db.prepare("SELECT state, reason, sent_msg_id AS id FROM outbox WHERE idempotency_key = ?").get(`k${i}`)).toEqual(hidden ? { state: "skipped", reason: UNSEEN, id: null } : { state: "sent", reason: null, id: "sent-1" });
     }
     expect(events.map((e) => (e.name === "alert.raised" ? (e.data as { key: string }).key : e.name))).toEqual(["send.skipped", "send-unseen:g-main", "send.skipped", "send.done", "send.skipped", "send-unseen:g-main"]);
+  });
+
+  it("pins a note in place of the message; where a group does not let him, the message goes once, or nothing to people who have it, and that is no failure", async () => {
+    for (const [i, kind] of (["pins", "not", "not", "not", "not", "has", "has", "has"] as const).entries()) {
+      group(`p${i}`, "teachers", { confirm: true });
+      if (kind !== "pins") channel.pinsNot.add(`p${i}`);
+      const { text, ...rest } = msg(`p${i}`, `tin ${i}`);
+      outbox.enqueue({ ...rest, ...(kind === "has" ? {} : { text: text as string }), pin: { text: `ghi chú {{me}} ${i}` } }, o(`k${i}`));
+    }
+    await run(60 * MIN);
+    expect([channel.notes.map((n) => n.text), sentTexts()]).toEqual([["ghi chú em 0"], ["tin 1", "tin 2", "tin 3", "tin 4"]]);
+    const rows = db.prepare("SELECT state, reason, sent_msg_id AS id, attempts FROM outbox ORDER BY seq").all() as { id: string | null }[];
+    expect(rows[0]).toEqual({ state: "sent", reason: null, id: `note:${channel.notes[0]?.id}`, attempts: 0 });
+    for (const r of rows.slice(1, 5)) expect(r).toEqual({ state: "sent", reason: UNPINNED, id: expect.stringMatching(/^sent-/u) as string, attempts: 0 });
+    for (const r of rows.slice(5)) expect(r).toEqual({ state: "skipped", reason: UNPINNED, id: null, attempts: 0 });
+    expect(events.map((e) => e.name)).toEqual([...Array<string>(5).fill("send.done"), ...Array<string>(3).fill("send.skipped")]);
+    expect(dispatcher.sendHoldReason()).toBeUndefined();
+  });
+
+  it("writes no note a second time when nobody knows whether it is there", async () => {
+    group("g1", "control");
+    channel.failNextSend(new ChannelSendError("Zalo did not say whether the note is there", true));
+    const r = outbox.enqueue({ ...msg("g1"), pin: {} }, o("k"));
+    await run(60 * MIN);
+    expect([outbox.get(r.id)?.state, outbox.get(r.id)?.reason, channel.notes, channel.sent]).toEqual(["failed", "uncertain delivery", [], []]);
+    // Surely not there: once more, a minute later.
+    channel.failNextSend(new ChannelSendError("Zalo did not answer, and the note is not there", false));
+    outbox.enqueue({ ...msg("g1"), pin: {} }, o("k2"));
+    await clock.advance(2 * MIN);
+    expect([channel.notes.length, channel.sent]).toEqual([1, []]);
   });
 
   it("waits 2 to 8 seconds (jitter) before a send", async () => {

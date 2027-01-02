@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ChannelSendError, TAKEOVER_REASON, type IncomingEvent } from "@linglot/core";
+import { ChannelSendError, NOT_PINNED, noteOf, TAKEOVER_REASON, type IncomingEvent, type OutgoingMessage } from "@linglot/core";
 import { FakeChannel } from "./fake-channel.js";
 import { FakeClock } from "./fake-clock.js";
 import { runChannelContract } from "./channel-contract.js";
@@ -54,6 +54,23 @@ describe("FakeChannel", () => {
     expect(a.msgId).not.toBe(b.msgId);
     await channel.react({ msgId: "m", cliMsgId: "c", threadId: "g1", threadKind: "group" }, "👍");
     expect(channel.reactions).toEqual([{ ref: { msgId: "m", cliMsgId: "c", threadId: "g1", threadKind: "group" }, emoji: "👍" }]);
+  });
+
+  it("keeps what is pinned apart from what is sent; where he may not pin, the message goes, or nothing when there is none", async () => {
+    const channel = new FakeChannel();
+    const send = (o: Partial<OutgoingMessage>) => channel.send({ threadId: "g1", threadKind: "group", text: "tin", pin: {}, ...o });
+    const first = await send({ pin: { text: "ghi chú" } });
+    expect([first.pinned, channel.notes.map((n) => [n.threadId, n.text]), channel.sent]).toEqual([true, [["g1", "ghi chú"]], []]);
+    const note = noteOf(first.msgId) as string;
+    expect((await send({ pin: { text: "mới", note } })).msgId).toBe(first.msgId);
+    await send({ threadId: "g2", pin: { note } }); // a note of another group is none of this one
+    expect(channel.notes.map((n) => n.text)).toEqual(["mới", "tin"]);
+    channel.pinsNot.add("g1");
+    expect(await send({})).toMatchObject({ msgId: "sent-3", pinned: false });
+    expect(await channel.send({ threadId: "g1", threadKind: "group", pin: { text: "x" } })).toMatchObject({ msgId: NOT_PINNED, pinned: false });
+    expect(channel.sent).toEqual([{ threadId: "g1", threadKind: "group", text: "tin" }]);
+    await channel.unsend({ msgId: first.msgId, cliMsgId: "", threadId: "g1", threadKind: "group" });
+    expect(channel.notes.map((n) => n.threadId)).toEqual(["g2"]);
   });
 
   it("announces a disconnect and a reconnect", () => {

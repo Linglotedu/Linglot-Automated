@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChannelSendError, MAX_MEDIA_BYTES, MediaError, SignInLimit, signInLimitFile, SignInRefusedError, type ChannelStatus, type IncomingEvent } from "@linglot/core";
+import { ChannelSendError, MAX_MEDIA_BYTES, MediaError, NOT_PINNED, noteOf, SignInLimit, signInLimitFile, SignInRefusedError, type ChannelStatus, type IncomingEvent } from "@linglot/core";
 import { FakeClock } from "@linglot/testkit";
 import { LoginQRCallbackEventType, ZaloApiError } from "zca-js";
 import { fixture } from "./fixtures.js";
@@ -1078,6 +1078,108 @@ describe("send", () => {
         await expect(c.send({ threadId: "t", threadKind: "group", text: "x", images: [join(dir, "p1.png"), join(dir, f)] }), f).rejects.toMatchObject({ maybeSent: false });
       }
       expect(stub.calls.sendMessage).toHaveLength(0);
+    });
+  });
+
+  describe("pinned as a note", () => {
+    const to = { threadId: "5500100", threadKind: "group" } as const;
+    const message = { ...to, text: "Link bài tập riêng của Lê An:\nhttps://example.test/a", pin: { text: "Link bài tập của Lê An\nhttps://example.test/a" } };
+    const broken = (): Promise<void> => Promise.reject(Object.assign(new Error("fetch failed"), { cause: { code: "ECONNRESET" } }));
+    const titles = (): string[] => stub.notes.map((n) => n.params.title);
+    const asked = (): unknown[] => stub.calls.notes.map((c) => c[0]);
+
+    it("writes the note's own words and pins them in the same step; only a group has notes, and only for words", async () => {
+      const c = await ready();
+      expect(await c.send(message)).toEqual({ msgId: "note:70001000", at: clock.now(), pinned: true });
+      expect(stub.calls.notes).toEqual([["create", { title: message.pin.text, pinAct: true }, "5500100"]]);
+      await c.send({ ...to, text: "Mai họp lúc 19h", pin: {} });
+      expect(titles()).toEqual([message.pin.text, "Mai họp lúc 19h"]);
+      expect(stub.posted).toEqual([]);
+      expect((await c.send({ ...message, threadId: "9001001", threadKind: "user" })).pinned).toBeUndefined();
+      expect([titles().length, stub.posted]).toEqual([2, [message.text]]);
+    });
+
+    it("sends the message in its place when Zalo says no, and nothing to people who have the words already", async () => {
+      const c = await ready();
+      stub.noteImpl.before = () => Promise.reject(new ZaloApiError("No permission", 3000));
+      const { msgId, pinned } = await c.send(message);
+      expect([noteOf(msgId), pinned, stub.posted, titles()]).toEqual([undefined, false, [message.text], []]);
+      expect(await c.send({ ...to, pin: message.pin })).toEqual({ msgId: NOT_PINNED, at: clock.now(), pinned: false });
+      expect(stub.posted).toHaveLength(1);
+      expect(logged.find((l) => l.msg.includes("did not let"))?.obj).toMatchObject({ code: 3000, err: "No permission" });
+      // A "no" to the message as well is one to the account, as ever.
+      stub.sendImpl = () => Promise.reject(new ZaloApiError("Blocked", 221));
+      await expect(c.send(message)).rejects.toMatchObject({ maybeSent: false, refused: true });
+    });
+
+    it("gives the note that is there its new words; one that is gone is written anew", async () => {
+      const c = await ready();
+      const first = await c.send(message);
+      const note = noteOf(first.msgId) as string;
+      const next = { ...message, pin: { text: "Link bài tập của Lê An\nhttps://example.test/b", note } };
+      expect((await c.send(next)).msgId).toBe(first.msgId);
+      expect([stub.calls.notes.at(-1), titles()]).toEqual([["edit", { title: next.pin.text, topicId: note, pinAct: true }, "5500100"], [next.pin.text]]);
+      stub.notes.length = 0;
+      const again = await c.send(next);
+      expect([again.pinned, again.msgId === first.msgId, titles(), stub.posted]).toEqual([true, false, [next.pin.text], []]);
+    });
+
+    it("looks for a note whose answer got lost before anything else is written: there, it is pinned", async () => {
+      const c = await ready();
+      stub.noteImpl.after = broken;
+      expect(await c.send(message)).toMatchObject({ msgId: "note:70001000", pinned: true });
+      // No answer at all, and the words come back with other line breaks.
+      stub.noteImpl.after = () => {
+        for (const n of stub.notes) n.params = { title: n.params.title.replace("\n", "\r\n ") };
+        return new Promise(() => undefined);
+      };
+      const next = { ...message, pin: { text: "Link mới\nhttps://example.test/b", note: "70001000" } };
+      const sending = c.send(next);
+      await vi.waitFor(() => expect(stub.calls.notes).toHaveLength(3));
+      await clock.advance(20_000);
+      expect(await sending).toMatchObject({ msgId: "note:70001000", pinned: true });
+      expect([asked(), stub.posted]).toEqual([["create", "list", "edit", "list"], []]);
+    });
+
+    it("may write it again when it is not there, after one more look: it may have arrived late", async () => {
+      const c = await ready();
+      // The same words from an hour ago, somebody else's, and a note in another group are not the one.
+      const old = (o: Partial<(typeof stub.notes)[number]>) => ({ groupId: "5500100", id: "1", creatorId: STUB_OWN_ID, createTime: clock.now().getTime(), params: { title: message.pin.text }, ...o });
+      stub.notes.push(old({ createTime: clock.now().getTime() - 3_600_000 }), old({ id: "2", createTime: clock.now().getTime() / 1000 - 3_600 }), old({ id: "3", creatorId: "9002002" }), old({ id: "4", groupId: "5500200" }));
+      stub.noteImpl.before = broken;
+      const lost = await c.send(message).catch((e: unknown) => e);
+      expect(lost).toMatchObject({ name: "ChannelSendError", maybeSent: false });
+      await clock.advance(60_000);
+      stub.noteImpl = {};
+      stub.notes.push(old({ id: "5", createTime: clock.now().getTime() / 1000 - 30 }));
+      expect(await c.send(message)).toMatchObject({ msgId: "note:5", pinned: true });
+      expect([asked(), stub.posted]).toEqual([["create", "list", "list"], []]);
+      // Nothing is left of it: the next note with these words is a new one.
+      expect((await c.send(message)).msgId).toBe("note:70001000");
+      // New words that did not reach the note: it still has the old ones.
+      stub.noteImpl.before = broken;
+      await expect(c.send({ ...message, pin: { text: "Link mới", note: "70001000" } })).rejects.toMatchObject({ maybeSent: false });
+    });
+
+    it("may have been sent when the list does not tell either", async () => {
+      const c = await ready();
+      stub.noteImpl = { before: broken, list: broken };
+      await expect(c.send(message)).rejects.toMatchObject({ maybeSent: true });
+      // A full list may leave out the very one.
+      stub.noteImpl = { before: broken };
+      for (let i = 0; i < 50; i++) stub.notes.push({ groupId: "5500100", id: `o${i}`, creatorId: STUB_OWN_ID, createTime: 0, params: { title: "khác" } });
+      await expect(c.send({ ...message, pin: { text: "x" } })).rejects.toMatchObject({ maybeSent: true });
+      expect(stub.posted).toEqual([]);
+    });
+
+    it("is not written when there is no connection, and is taken back like a message", async () => {
+      const c = await ready();
+      const { msgId } = await c.send(message);
+      await c.unsend({ msgId, cliMsgId: "", ...to });
+      expect([stub.calls.notes.at(-1), titles(), stub.calls.undo]).toEqual([["remove", "70001000", "5500100", 1], [], []]);
+      stub.drop(1006);
+      await expect(c.send(message)).rejects.toMatchObject({ maybeSent: false });
+      expect(asked()).toEqual(["create", "remove"]);
     });
   });
 

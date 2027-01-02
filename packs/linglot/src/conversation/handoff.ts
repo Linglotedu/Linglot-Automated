@@ -1,4 +1,4 @@
-import { biText, inQuietHours, vnDate, vnParts, type Bi, type FeatureCtx, type OutboxSettings, type QaSettings } from "@linglot/core";
+import { biText, inQuietHours, vnDate, vnParts, type Bi, type FeatureCtx, type OutboxSettings, type Pin, type QaSettings } from "@linglot/core";
 import { DEFAULT_HOURS, type RouteTopic, type WorkingHours } from "../domain/people.js";
 import { parseHm } from "../domain/text.js";
 import { oneLine, talksWithFamilies } from "../common.js";
@@ -534,16 +534,19 @@ export function familySendAt(ctx: HandoffCtx, now: Date): Date | undefined {
 
 /**
  * Sends a person's words to a family thread, unchanged and with nothing put before or around them. Held to the end of quiet hours
- * when it is night. Returns when it goes (undefined: at once), or `voiceless` when Vinh may not speak there.
+ * when it is night. Returns when it goes (undefined: at once), or `voiceless` when Vinh may not speak there. `pin`: at the top of the group (`OutgoingMessage.pin`).
  */
-export function relay(ctx: HandoffCtx, o: { threadId: string; by: string; text: string; key: string }): { ok: true; at?: Date } | { ok: false } {
+export function relay(ctx: HandoffCtx, o: { threadId: string; by: string; text?: string; pin?: Pin; key: string }): { ok: true; id: string; at?: Date } | { ok: false } {
   if (!voicedIn(ctx, o.threadId)) return { ok: false };
   const now = ctx.clock.now();
   const at = familySendAt(ctx, now);
   // Into a class's main group only the management's own words go at once; a teacher's wait for their approval there.
   const main = ctx.directory.group(o.threadId)?.kind === "main" && isCentreManagement(ctx, o.by);
-  ctx.send({ threadId: o.threadId, threadKind: "group", ...biText({ vi: o.text, en: o.text }) }, { idempotencyKey: o.key, priority: 1, ...(at ? { notBefore: at } : {}), ...(main ? { cleared: `ask:${o.key}` as const } : {}) });
-  return { ok: true, ...(at ? { at } : {}) };
+  const { id } = ctx.send(
+    { threadId: o.threadId, threadKind: "group", ...(o.text !== undefined ? biText({ vi: o.text, en: o.text }) : {}), ...(o.pin ? { pin: o.pin } : {}) },
+    { idempotencyKey: o.key, priority: 1, ...(at ? { notBefore: at } : {}), ...(main ? { cleared: `ask:${o.key}` as const } : {}) },
+  );
+  return { ok: true, id, ...(at ? { at } : {}) };
 }
 
 type AnswerOutcome =

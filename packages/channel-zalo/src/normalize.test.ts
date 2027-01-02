@@ -105,6 +105,16 @@ describe("normalizeZca: messages", () => {
     expect(e?.ref.msgId).toBe("70000010");
   });
 
+  it("takes a line Zalo writes for the account, as about a note it pinned, for nothing anybody typed; a sticker is somebody at the account", () => {
+    const raw = fixture<{ isSelf: boolean; data: Record<string, unknown> }>("group-own-echo");
+    const line = (msgType: string, o: { own?: boolean; content?: unknown } = {}) =>
+      normalizeZca({ ...raw, isSelf: o.own !== false, data: { ...raw.data, msgType, uidFrom: o.own === false ? "9002002" : OWN, content: o.content ?? { title: "Ghi chú mới", params: "{}" } } }, OWN, opts);
+    expect(line("chat.ecard")).toBeNull();
+    expect(line("chat.sticker")).toMatchObject({ fromSelf: true });
+    expect(line("chat.unheard-of", { content: "Chào cả nhà" })).toMatchObject({ fromSelf: true, text: "Chào cả nhà" });
+    expect(line("chat.ecard", { own: false })).toMatchObject({ kind: "message", senderId: "9002002" });
+  });
+
   it("returns null for shapes it does not know", () => {
     expect(normalizeZca(null, OWN, opts)).toBeNull();
     expect(normalizeZca({ hello: 1 }, OWN, opts)).toBeNull();

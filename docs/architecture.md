@@ -172,6 +172,7 @@ management; members of a private group are taken as student or parent only.
 | Stop sending | "dừng gửi" in the control group holds everything but that group and staff direct messages |
 | Idempotency | Every command and send has a key; a send whose fate is unknown is never repeated: a loss beats a duplicate |
 | Failed sends | The text is posted only once its pictures and files are uploaded. Nothing posted: tried again after 1, 5 and 15 minutes. Given up: an alert, and [whoever asked for it is told](features/control-room.md#lưu-ý) |
+| Pinned notes | Zalo lets him pin no message, only a note as he writes it: a message with `pin` is one (`createNote`, `editNote`). Where the group does not let him, the message goes in its place, and `SentRef.pinned` says so. No answer: the note is looked for in the group's list (`getListBoard`); surely not there, it is tried again; when nobody can tell, never |
 | Send limits | Per minute, day and thread, with random waits; when Zalo refuses sends, everything is held |
 | Quiet hours | For families none by default; two different times in `outbox.quietStart` and `quietEnd` hold sends to them in between. Teachers are not reminded at night ([teacher-watch](features/teacher-watch.md)) |
 | Test mode | `testMode` in `machine.yaml` limits sends to an allow-list |

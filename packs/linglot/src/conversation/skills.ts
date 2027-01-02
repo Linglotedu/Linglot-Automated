@@ -13,7 +13,7 @@ export const SKILLS: SkillSet = {
   ],
   skills: [
     {
-      id: "homework", what: "bài tập: gia hạn, nhắc nộp, tạm nghỉ nhắc, gửi link trang bài tập cho các nhà, bảng thống kê tuần đã đăng chưa, sửa một ô của bảng, tiến độ",
+      id: "homework", what: "bài tập: gia hạn, nhắc nộp, tạm nghỉ nhắc, gửi và ghim link trang bài tập cho các nhà, bảng thống kê tuần đã đăng chưa, sửa một ô của bảng, tiến độ",
       tools: ["submission.extend", "homework.remindClass", "homework.remindStudent", "homework.sendLinks", "student.pause", "student.resume", "stats.status", "stats.seen", "stats.correct", "week.summary", "progress.overview"],
     },
     { id: "scores", what: "lịch thi (thêm, dời, bỏ ngày thi) và kết quả thi của các lớp, bỏ kết quả K12 và web đã ghi sai, báo cáo tháng", tools: ["exam.schedule", "tests.status", "results.drop", "report.monthly"] },
@@ -22,8 +22,8 @@ export const SKILLS: SkillSet = {
       tools: ["makeup.order", "makeup.done", "makeup.list", "flags.list", "flag.reminded", "flag.close", "lapses.list", "lapses.week", "lapse.confirm", "lapse.dismiss", "posts.check"],
     },
     {
-      id: "messages", what: "tin nhắn: thông báo vào nhóm chính một hay nhiều lớp, nhắn riêng nhân viên hay gia đình, trả lời câu gia đình hỏi, tin em đã gửi, bỏ tin đang chờ, ai chưa được trả lời",
-      tools: ["control.broadcast", "staff.remind", "family.relay", "handoff.answer", "handoff.settled", "watch.unanswered", "zalo.sent", "control.cancelHeld", "control.sentToday", "family.voice"],
+      id: "messages", what: "tin nhắn: thông báo vào nhóm chính một hay nhiều lớp, nhắn riêng nhân viên hay gia đình, trả lời câu gia đình hỏi, tin em đã gửi, bỏ tin đang chờ, ai chưa được trả lời, ghim lời ở nhóm này",
+      tools: ["control.broadcast", "staff.remind", "family.relay", "handoff.answer", "handoff.settled", "watch.unanswered", "zalo.sent", "control.cancelHeld", "control.sentToday", "family.voice", "zalo.pin"],
     },
     {
       id: "classes", what: "lớp: sửa file Google Sheets, danh sách học viên, lịch học, đã thu học phí, ghép nhóm Zalo với lớp",

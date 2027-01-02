@@ -1,12 +1,11 @@
 import { biText, vnParts } from "@linglot/core";
+import { answersIn } from "../../src/common.js";
 import { shownName } from "../../src/records.js";
 import type { Ctx } from "./engine.js";
 
 /** What was asked for together is told together, once nothing of it has changed for this long. */
 const SETTLED_MS = 60_000;
 const LOOK_BACK_MS = 30 * 60_000;
-/** Nothing about his sends is said in these. */
-const NOT_THERE = new Set(["main", "private", "one_to_one", "staff"]);
 
 type Lost = { request: string; thread: string; unsure: 0 | 1; at: string; place: string; asker: string };
 
@@ -30,10 +29,10 @@ export function tellUndelivered(ctx: Ctx): void {
     const lost = rows.filter((r) => r.request === request);
     const [first] = lost;
     if (first === undefined) continue;
-    const place = ctx.directory.group(first.place);
-    const alone = place === null || NOT_THERE.has(place.kind);
+    const to = answersIn(ctx, { zaloId: first.asker, threadId: first.place });
+    const alone = to === first.asker;
     // What a family writes is only passed on: they were told nothing, and hear nothing now.
-    if (alone && !isColleague(ctx, first.asker, place?.classId)) continue;
+    if (alone && !isColleague(ctx, first.asker, ctx.directory.group(first.place)?.classId)) continue;
     const names = [...new Set(lost.map((r) => r.thread))].map((id) => {
       const group = ctx.directory.group(id)?.name;
       return group === undefined ? { vi: shownName(ctx, id), en: shownName(ctx, id) } : { vi: `nhóm “${group}”`, en: `the group “${group}”` };
@@ -51,7 +50,7 @@ export function tellUndelivered(ctx: Ctx): void {
           en: `What I sent at ${at} did not reach ${en}: Zalo kept failing. Tell me to send it again and I will.`,
         };
     ctx.send(
-      { threadId: alone ? first.asker : first.place, threadKind: alone ? "user" : "group", ...biText(text) },
+      { threadId: to, threadKind: alone ? "user" : "group", ...biText(text) },
       { idempotencyKey: `undelivered:${request}`, reader: { audience: "staff", zaloId: first.asker } },
     );
   }

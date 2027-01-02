@@ -8,7 +8,7 @@ export const STUB_OWN_ID = "9000000";
 
 /** A stand-in for zca-js's `Zalo` class and `api`. Nothing here touches the network. */
 export class StubZca {
-  readonly calls = { recent: [] as string[], login: 0, loginQR: 0, sendMessage: [] as unknown[][], addReaction: [] as unknown[][], undo: [] as unknown[][], typing: [] as unknown[][], getGroupInfo: [] as unknown[], listenerStart: 0, listenerStartOpts: [] as unknown[], listenerStop: 0 };
+  readonly calls = { recent: [] as string[], login: 0, loginQR: 0, sendMessage: [] as unknown[][], addReaction: [] as unknown[][], undo: [] as unknown[][], notes: [] as unknown[][], typing: [] as unknown[][], getGroupInfo: [] as unknown[], listenerStart: 0, listenerStartOpts: [] as unknown[], listenerStop: 0 };
   readonly listeners = new Map<string, Listener[]>();
   nextMsgId = 70001000;
   /** True: every send is echoed back as the account's own message (selfListen), before sendMessage resolves. */
@@ -32,6 +32,10 @@ export class StubZca {
   readonly uploads: string[][] = [];
   /** What Zalo was asked to show, in order: the text of a message, or the names of its pictures and files. */
   readonly posted: (string | string[])[] = [];
+  /** The notes of the groups, as Zalo lists them. */
+  readonly notes: { groupId: string; id: string; creatorId: string; createTime: number; params: { title: string } }[] = [];
+  /** What becomes of a request about a note: before it takes effect (Zalo says no, the line breaks) and after (the answer gets lost), and of one for the list. */
+  noteImpl: { before?: (what: "create" | "edit") => Promise<void>; after?: () => Promise<void>; list?: () => Promise<void> } = {};
   reactImpl: (() => Promise<unknown>) | undefined;
   typingImpl: (() => Promise<unknown>) | undefined;
   /** What loginQR's callback does: emits these events in order, then resolves. */
@@ -101,6 +105,35 @@ export class StubZca {
     undo: (payload, threadId, type) => {
       this.calls.undo.push([payload, threadId, type]);
       return Promise.resolve({ status: 0 });
+    },
+    createNote: async (note, groupId) => {
+      this.calls.notes.push(["create", note, groupId]);
+      await this.noteImpl.before?.("create");
+      const made = { groupId, id: String(this.nextMsgId++), creatorId: this.ownId, createTime: Date.now(), params: { title: note.title } };
+      this.notes.push(made);
+      await this.noteImpl.after?.();
+      return made;
+    },
+    editNote: async (note, groupId) => {
+      this.calls.notes.push(["edit", note, groupId]);
+      await this.noteImpl.before?.("edit");
+      const there = this.notes.find((n) => n.groupId === groupId && n.id === note.topicId);
+      if (there === undefined) throw new ZaloApiError("Topic does not exist", -2000);
+      there.params = { title: note.title };
+      await this.noteImpl.after?.();
+      return there;
+    },
+    getListBoard: async (page, groupId) => {
+      this.calls.notes.push(["list", page, groupId]);
+      await this.noteImpl.list?.();
+      return { items: [{ boardType: 3, data: { poll_id: 1 } }, ...this.notes.filter((n) => n.groupId === groupId).map((data) => ({ boardType: 1, data }))] };
+    },
+    removeReminder: (id, groupId, type) => {
+      this.calls.notes.push(["remove", id, groupId, type]);
+      const at = this.notes.findIndex((n) => n.groupId === groupId && n.id === id);
+      if (at === -1) return Promise.reject(new ZaloApiError("Topic does not exist", -2000));
+      this.notes.splice(at, 1);
+      return Promise.resolve("");
     },
     getAllGroups: () => Promise.resolve({ gridVerMap: Object.fromEntries(Object.keys(this.groupInfo.gridInfoMap).map((id) => [id, "1"])) }),
     getGroupInfo: (ids) => {

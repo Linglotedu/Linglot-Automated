@@ -1,0 +1,1 @@
+Nhóm của {{names}} không cho {{me}} ghim{{#if sent}} nên {{me}} chỉ gửi tin{{/if}} ạ. Trưởng nhóm bật cho thành viên ghim, hoặc cho Linglot làm phó nhóm, rồi {{you}} bảo {{me}} ghim lại giúp {{me}} nhé.

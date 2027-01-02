@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { defineAction, foldVi, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type GroupRecord, type Seen } from "@linglot/core";
+import { defineAction, foldVi, noteOf, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type GroupRecord, type OutgoingMessage, type Seen } from "@linglot/core";
 import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { hearClass, noClasses, notDone, staffTool, unknownClass } from "../../src/coping.js";
@@ -20,8 +20,8 @@ import { FEATURE_ID, type Ctx } from "./engine.js";
  * classes; the family's side of the same record is family-qa's `child.open`.
  */
 
-const nonce = z.string().min(1).default(() => randomUUID());
-const READERS = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"] as const;
+export const nonce = z.string().min(1).default(() => randomUUID());
+export const READERS = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"] as const;
 const READ = { feature: FEATURE_ID, readOnly: true, noConfirm: true, reach: "read" as const, permission: [...READERS] };
 
 const say = (vi: string): ActionResult => notDone({ vi, en: vi }, { why: vi, keep: false });
@@ -326,8 +326,10 @@ function sentIn(ctx: Ctx, groups: readonly GroupRecord[]): Sent[] {
     .all(new Date(ctx.clock.now().getTime() - SENT_DAYS * 86_400_000).toISOString(), JSON.stringify(groups.map((g) => g.zaloId))) as
     { seq: number; part_group: string; thread_id: string; message_json: string; sent_msg_id: string | null; sent_cli_msg_id: string | null; sent_at: string; gone: string | null }[];
   return rows.map((r) => {
-    const m = JSON.parse(r.message_json) as { text?: string; images?: unknown[] };
-    const sent = { one: r.part_group, cliMsgId: r.sent_cli_msg_id ?? "", threadId: r.thread_id, threadKind: "group" as const, at: new Date(r.sent_at), text: m.text ?? "", images: m.images?.length ?? 0, ...(r.gone !== null ? { gone: r.gone } : {}) };
+    const m = JSON.parse(r.message_json) as Pick<OutgoingMessage, "text" | "images" | "pin">;
+    // Pinned, the words of the note stand there, not those of the message.
+    const text = (noteOf(r.sent_msg_id ?? "") !== undefined ? m.pin?.text : undefined) ?? m.text ?? m.pin?.text ?? "";
+    const sent = { one: r.part_group, cliMsgId: r.sent_cli_msg_id ?? "", threadId: r.thread_id, threadKind: "group" as const, at: new Date(r.sent_at), text, images: m.images?.length ?? 0, ...(r.gone !== null ? { gone: r.gone } : {}) };
     return r.sent_msg_id === null ? { ...sent, msgId: "", unsure: true } : { ...sent, id: r.seq, msgId: r.sent_msg_id };
   });
 }

@@ -1,6 +1,9 @@
 import {
   CHANNEL_REASONS,
   ChannelSendError,
+  noteId,
+  noteOf,
+  NOT_PINNED,
   SHOWN_TO_NOBODY,
   SignInRefusedError,
   TAKEOVER_REASON,
@@ -19,6 +22,7 @@ import {
   type MessageRef,
   type OldMessagesPage,
   type OutgoingMessage,
+  type Pin,
   type RecentEvents,
   type SentRef,
 } from "@linglot/core";
@@ -66,6 +70,26 @@ export class FakeChannel implements Channel {
 
   /** Groups where Zalo takes a message and shows it to nobody (only their head and deputies may write). */
   readonly hides = new Set<string>();
+  /** The notes at the top of the groups, as they read now: what was pinned stands here and not in `sent`. */
+  readonly notes: { id: string; threadId: string; text: string; at: Date }[] = [];
+  /** Groups that do not let him pin. */
+  readonly pinsNot = new Set<string>();
+
+  /** As on Zalo: a note he changes keeps its number, one that is gone is written anew, and where he may not pin the message goes in its place. */
+  private pin(msg: OutgoingMessage, pin: Pin): Promise<SentRef> {
+    const at = this.opts.clock?.now() ?? new Date(0);
+    if (this.pinsNot.has(msg.threadId)) {
+      if (msg.text === undefined) return Promise.resolve({ msgId: NOT_PINNED, at, pinned: false });
+      const plain = { ...msg };
+      delete plain.pin;
+      return this.send(plain).then((ref) => ({ ...ref, pinned: false }));
+    }
+    const words = { text: pin.text ?? msg.text ?? "", at };
+    const old = this.notes.find((n) => n.threadId === msg.threadId && n.id === pin.note);
+    const note = old !== undefined ? Object.assign(old, words) : { id: `n${++this.counter}`, threadId: msg.threadId, ...words };
+    if (old === undefined) this.notes.push(note);
+    return Promise.resolve({ msgId: noteId(note.id), at, pinned: true });
+  }
 
   send(msg: OutgoingMessage): Promise<SentRef> {
     if (this.nextSendError) {
@@ -74,6 +98,7 @@ export class FakeChannel implements Channel {
       return Promise.reject(err);
     }
     if (!this.current.connected) return Promise.reject(new ChannelSendError("Fake channel is not connected", false));
+    if (msg.pin !== undefined && msg.threadKind === "group") return this.pin(msg, msg.pin);
     if (this.hides.has(msg.threadId)) return Promise.resolve({ msgId: SHOWN_TO_NOBODY, at: this.opts.clock?.now() ?? new Date(0) });
     this.sent.push(msg);
     this.sentLog.push({ at: this.opts.clock?.now() ?? new Date(0), message: msg });
@@ -102,6 +127,8 @@ export class FakeChannel implements Channel {
   /** What was taken back. */
   unsent: MessageRef[] = [];
   unsend(ref: MessageRef): Promise<void> {
+    const at = this.notes.findIndex((n) => n.threadId === ref.threadId && n.id === noteOf(ref.msgId));
+    if (at !== -1) this.notes.splice(at, 1);
     this.unsent.push(ref);
     return Promise.resolve();
   }

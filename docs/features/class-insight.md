@@ -15,6 +15,7 @@ riêng.
 - "lớp B2.2 tuần này thế nào", "bạn An lớp B1.9 nộp bài chưa" (how is B2.2).
 - "nhắc giáo viên lớp B2.2" (remind the teacher): ban quản lý.
 - "em vừa gửi gì vào nhóm B1.9", "thu hồi tin đó" (unsend that).
+- "ghim giúp anh: mai 19h họp nhé" (pin this), ở nhóm giáo viên, nhóm vận hành.
 
 Hồ sơ lớp đang nói tới được mở sẵn (`class.open`, `student.open`, `sheet.open`, `zalo.open`, `zalo.sent`); trong đó có bài nhận hôm
 nay và hôm qua của từng bạn, kèm giờ, và tin Vinh gửi các nhà hôm nay, tin nào không chắc đã tới thì ghi rõ.
@@ -28,7 +29,9 @@ nay và hôm qua của từng bạn, kèm giờ, và tin Vinh gửi các nhà h�
 - `sheet.edit` (sửa ô trong file lớp): chỉ ban quản lý; không ghi đè công thức, trả lại được.
 - `zalo.unsend` chỉ thu hồi tin của chính Vinh, trong hạn của Zalo; giáo viên, trợ giảng chỉ ở nhóm lớp mình. Một lần
   gửi gồm lời, ảnh, file thì thu hồi hết, câu trả lời khác gửi cùng phút thì giữ nguyên; phần Zalo không cho thu hồi thì Vinh nói rõ. Thu hồi câu Vinh báo
-  “đã gửi vào nhóm …” là thu hồi cả bài đã gửi vào nhóm đó.
+  “đã gửi vào nhóm …” là thu hồi cả bài đã gửi vào nhóm đó. Ghi chú đã ghim cũng vậy.
+- `zalo.pin` ghim đúng lời được đưa lên đầu chính nhóm đang nói, không hỏi lại. Không ghim trong nhóm gia đình, nhóm chính, GV LINGLOT ONLINE. Nhóm
+  không cho ghim thì lời đó thành tin thường và Vinh nói vậy.
 
 ## Cài đặt
 

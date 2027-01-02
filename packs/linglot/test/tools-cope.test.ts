@@ -99,6 +99,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "watch.unanswered": { classId: "IE8" },
   "week.summary": {},
   "zalo.open": {},
+  "zalo.pin": { text: "Mai mình họp lúc 19h ạ." },
   "zalo.sent": {},
   "zalo.unsend": { group: "IE8" },
 };

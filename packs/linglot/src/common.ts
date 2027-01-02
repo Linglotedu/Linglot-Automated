@@ -43,5 +43,14 @@ export const byOf = (r: Requester | { requester: Requester }): string => {
   return who.kind === "person" ? who.zaloId : who.kind;
 };
 
+/** Families read along here, or he only reads: nothing about what he sends is said in these. */
+const NOT_THERE = new Set(["main", "private", "one_to_one", "staff"]);
+
+/** Where somebody who asked for something to be sent hears what became of it: where they asked, or else alone. */
+export function answersIn(ctx: Ctx, by: { zaloId: string; threadId: string }): string {
+  const place = ctx.directory.group(by.threadId);
+  return place === null || NOT_THERE.has(place.kind) ? by.zaloId : by.threadId;
+}
+
 /** The given name of a full Vietnamese name: the last word ("Lê An" → "An"). */
 export const givenName = (full: string): string => full.trim().split(/\s+/u).at(-1) ?? full;

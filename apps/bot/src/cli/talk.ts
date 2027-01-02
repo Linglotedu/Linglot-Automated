@@ -1,7 +1,7 @@
 import { cpSync, copyFileSync, appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { AI_PROMPTS_DIR, createAiGateway } from "@linglot/ai";
-import { copyDatabase, DB_FILE, foldVi, isMoved, loadMachineConfig, openDatabase, type AiInput, type AttachmentRef, type MachineConfig, vnParts } from "@linglot/core";
+import { copyDatabase, DB_FILE, foldVi, isMoved, loadMachineConfig, openDatabase, type AiInput, type AttachmentRef, type MachineConfig, type OutgoingMessage, vnParts } from "@linglot/core";
 import { z } from "zod";
 import type { Command } from "./common.js";
 
@@ -248,10 +248,10 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       for (const r of rows) {
         seen = r.seq;
         if (/^(?:msg:)?talk-/u.test(r.correlation_id)) continue;
-        const m = JSON.parse(r.message_json) as { text?: string; images?: string[] };
+        const m = JSON.parse(r.message_json) as OutgoingMessage;
         const at = vnParts(new Date(r.created_at));
         const two = (x: number): string => String(x).padStart(2, "0");
-        env.out(`  (tự nhắn ${two(at.d)}/${two(at.m)} ${two(at.hh)}:${two(at.mm)}, ${d.group(r.thread_id)?.name ?? "nhắn riêng"}, ${r.state}) ${m.text ?? ""}${m.images?.length ? ` [${m.images.length} ảnh]` : ""}`);
+        env.out(`  (tự nhắn ${two(at.d)}/${two(at.m)} ${two(at.hh)}:${two(at.mm)}, ${d.group(r.thread_id)?.name ?? "nhắn riêng"}, ${r.state}${m.pin ? ", ghim" : ""}) ${m.pin?.text ?? m.text ?? ""}${m.images?.length ? ` [${m.images.length} ảnh]` : ""}`);
       }
     };
     for (const [n, m] of script.messages.entries()) {
@@ -303,8 +303,9 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       const seconds = (Date.now() - began) / 1000;
       const rows = s.db.prepare("SELECT thread_id, state, not_before, message_json, reaction_json FROM outbox WHERE correlation_id = ? ORDER BY seq").all(`msg:${msgId}`) as { thread_id: string; state: string; not_before: string | null; message_json: string; reaction_json: string | null }[];
       for (const r of rows) {
-        const notes = [...(r.thread_id !== thread ? [r.thread_id === who ? "nhắn riêng" : "nhóm khác"] : []), ...(r.state === "draft" ? ["nháp"] : []), ...(r.not_before !== null ? ["gửi sau ít phút nếu chưa ai trả lời"] : [])];
-        env.out(`  Vinh${notes.length > 0 ? ` (${notes.join(", ")})` : ""}: ${r.reaction_json !== null ? (JSON.parse(r.reaction_json) as { emoji: string }).emoji : ((JSON.parse(r.message_json) as { text?: string }).text ?? "")}`);
+        const { pin, text } = JSON.parse(r.message_json) as OutgoingMessage;
+        const notes = [...(r.thread_id !== thread ? [r.thread_id === who ? "nhắn riêng" : "nhóm khác"] : []), ...(r.state === "draft" ? ["nháp"] : []), ...(pin ? ["ghim"] : []), ...(r.not_before !== null ? ["gửi sau ít phút nếu chưa ai trả lời"] : [])];
+        env.out(`  Vinh${notes.length > 0 ? ` (${notes.join(", ")})` : ""}: ${r.reaction_json !== null ? (JSON.parse(r.reaction_json) as { emoji: string }).emoji : (pin?.text ?? text ?? "")}`);
       }
       // The pictures he would send, kept beside the script: the copy of the data is deleted afterwards.
       const drawn = rows.flatMap((r) => (JSON.parse(r.message_json) as { images?: string[] }).images ?? []).filter((p) => existsSync(p));

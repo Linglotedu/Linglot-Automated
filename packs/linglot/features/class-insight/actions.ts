@@ -7,6 +7,7 @@ import { noClasses, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { LEVELS, levelOf, type ClassRecord } from "../../src/domain/classes.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { connectors } from "./connectors.js";
+import { zaloPin } from "./pin.js";
 import {
   classFacts,
   FEATURE_ID,
@@ -304,4 +305,4 @@ export const remindAction = staffTool(defineAction({
   run: remindRun,
 }));
 
-export const classInsightActions: AnyActionDef[] = [...connectors, overviewAction, summaryAction, remindAction, remindSendAction];
+export const classInsightActions: AnyActionDef[] = [...connectors, staffTool(zaloPin), overviewAction, summaryAction, remindAction, remindSendAction];

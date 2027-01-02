@@ -1,4 +1,4 @@
-import { classOpen, foldVi, isoWeekVn, vnParts, type FeatureCtx } from "@linglot/core";
+import { classOpen, foldVi, isoWeekVn, noteOf, UNPINNED, vnParts, type FeatureCtx, type OutgoingMessage } from "@linglot/core";
 import { givenName } from "./common.js";
 import { addDays, vnDay, weekdayOf } from "./domain/calendar.js";
 import type { AssignmentKind } from "./domain/events.js";
@@ -205,18 +205,19 @@ const todayStart = (ctx: Ctx): string => new Date(`${vnDay(ctx.clock.now())}T00:
 function wroteToday(ctx: Ctx, classId: string): string[] {
   const groups = new Map(ctx.directory.groupsOfClass(classId).filter((g) => g.kind !== "teachers").map((g) => [g.zaloId, g.name]));
   const rows = ctx.db
-    .prepare(`SELECT thread_id AS id, message_json AS message, state, reason, COALESCE(sent_at, created_at) AS at FROM outbox
+    .prepare(`SELECT thread_id AS id, message_json AS message, state, reason, COALESCE(sent_msg_id, '') AS msg, COALESCE(sent_at, created_at) AS at FROM outbox
               WHERE purpose = 'message' AND feature <> 'nudges' AND state IN ('queued', 'sending', 'sent', 'sent_unrecorded', 'failed') AND created_at >= ? ORDER BY seq`)
-    .all(todayStart(ctx)) as { id: string; message: string; state: string; reason: string | null; at: string }[];
+    .all(todayStart(ctx)) as { id: string; message: string; state: string; reason: string | null; msg: string; at: string }[];
   // The same words to several families are one line.
   const lines = new Map<string, { at: Date; to: string[] }>();
   for (const r of rows) {
     const name = groups.get(r.id);
     if (name === undefined) continue;
-    const m = JSON.parse(r.message) as { text?: string; images?: unknown[]; files?: unknown[] };
+    const m = JSON.parse(r.message) as Pick<OutgoingMessage, "text" | "images" | "files" | "pin">;
     const pages = (m.images?.length ?? 0) + (m.files?.length ?? 0);
-    const came = r.state.startsWith("sent") ? "" : r.state !== "failed" ? " (đang chờ gửi)" : r.reason === "uncertain delivery" ? " (không chắc đã tới)" : " (không gửi được)";
-    const what = `«${cut((m.text ?? "").replace(/\s+/gu, " "), 90)}»${pages > 0 ? ` kèm ${pages} ảnh` : ""}${came}`;
+    const came = noteOf(r.msg) !== undefined ? " (đã ghim)" : r.reason === UNPINNED ? " (nhóm không cho ghim, em gửi thành tin)" : r.state.startsWith("sent") ? "" : r.state !== "failed" ? " (đang chờ gửi)" : r.reason === "uncertain delivery" ? " (không chắc đã tới)" : " (không gửi được)";
+    // Of a note alone its first line: below it stands the family's own link.
+    const what = `«${cut((m.text ?? m.pin?.text?.split("\n")[0] ?? "").replace(/\s+/gu, " "), 90)}»${pages > 0 ? ` kèm ${pages} ảnh` : ""}${came}`;
     const line = lines.get(what) ?? { at: new Date(r.at), to: [] };
     line.to.push(`“${name}”`);
     lines.set(what, line);

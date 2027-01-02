@@ -20,6 +20,12 @@ const ATTACHMENT_KIND: Record<string, AttachmentRef["kind"]> = {
   "chat.voice": "voice",
 };
 
+/**
+ * What people send by hand that has neither words nor one of the files above. Any other such line of the account's own (about a note it pinned, a reminder, a poll)
+ * is Zalo's: nobody sits at the account because of it, so it is no message.
+ */
+const BY_HAND = new Set(["chat.sticker", "chat.gif", "chat.doodle", "chat.location.new"]);
+
 function toDate(ts: unknown): Date {
   const n = Number(ts);
   return Number.isFinite(n) && n > 0 ? new Date(n) : new Date(0);
@@ -129,6 +135,7 @@ function normalizeMessage(msg: Rec, data: Rec, ownId: string, opts: NormalizeOpt
   const fromSelf = msg.isSelf === true || str(data.uidFrom) === ownId;
   const kind = ATTACHMENT_KIND[msgType];
   const text = typeof data.content === "string" ? data.content : kind === "link" ? linkText(data.content) : kind === "photo" ? captionOf(data.content) : undefined;
+  if (fromSelf && text === undefined && kind === undefined && !BY_HAND.has(msgType)) return null;
   const quote = isRec(data.quote) ? quoteOf(data.quote, threadId) : undefined;
   return {
     kind: "message",

@@ -322,6 +322,46 @@ describe("class-insight: taking back what he sent", () => {
   }, 60_000);
 });
 
+describe("class-insight: pinning what somebody gives him", () => {
+  it("puts the words to the top of the group they were said in, with a 👍 and no question; where he may not pin they go as a message and he says so", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    const TG = "g-gv-b2-2";
+    t.bot.services.directory.upsertGroup({ zaloId: TG, name: "GV B2.2", memberCount: 4 });
+    t.bot.services.directory.classifyGroup(TG, { kind: "teachers", classId: "B2.2", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    t.ai.reply(hears(/ghim giup/), (i: AiInput) => ({ tools: [resultsOf(i).length === 0 ? { action: "zalo.pin", args: { text: "Thứ 6 thi giữa kỳ, 19h có mặt." } } : { action: "just_like", args: {} }] }));
+    await t.say(TG, GV, "@Linglot ghim giúp chị: Thứ 6 thi giữa kỳ, 19h có mặt.", TAG);
+    await t.flush();
+    expect(t.channel.notes.map((n) => [n.threadId, n.text])).toEqual([[TG, "Thứ 6 thi giữa kỳ, 19h có mặt."]]);
+    expect([textsTo(t, TG), t.channel.reactions.length]).toEqual([[], 1]);
+    // "Gỡ xuống" takes the note away, as it does with a message.
+    await t.bot.services.commands.run({ action: "zalo.unsend", args: {}, requester: { kind: "person", zaloId: GV, threadId: TG }, reason: "test" });
+    expect(t.channel.notes).toEqual([]);
+    t.channel.pinsNot.add(CONTROL);
+    await t.say(CONTROL, BQL, "@Linglot ghim giúp cô: Thứ 6 thi giữa kỳ, 19h có mặt.", TAG);
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Thứ 6 thi giữa kỳ, 19h có mặt.", "Nhóm này không cho em ghim nên em gửi thành tin ạ. Trưởng nhóm bật cho thành viên ghim, hoặc cho Linglot làm phó nhóm thì em ghim được."]);
+    expect(t.channel.notes).toEqual([]);
+  }, 60_000);
+
+  it("pins nothing where families read, nor in the centre-wide staff group, whoever asks", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    const d = t.bot.services.directory;
+    const pin = async (threadId: string): Promise<unknown> => {
+      const out = await t.bot.services.commands.run({ action: "zalo.pin", args: { text: "Mai nghỉ" }, requester: { kind: "person", zaloId: BQL, threadId }, reason: "test" });
+      await t.flush();
+      return out.result?.data;
+    };
+    for (const [id, kind] of [["g-main", "main"], ["g-11", "one_to_one"], ["g-online", "staff"]] as const) {
+      d.upsertGroup({ zaloId: id, name: id, memberCount: 9 });
+      d.classifyGroup(id, { kind, ...(kind === "staff" ? {} : { classId: "B2.2" }), confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    }
+    for (const where of ["g-main", "g-11", "g-online", PG, BQL, "g-nobody-knows"]) expect(await pin(where), where).toMatchObject({ ok: false, why: "chỉ ghim được ở nhóm giáo viên, nhóm vận hành và nhóm thử" });
+    expect([t.channel.notes, t.channel.sent]).toEqual([[], []]);
+    expect(await pin("test")).toMatchObject({ ok: true });
+    expect(t.channel.notes.map((n) => n.threadId)).toEqual(["test"]);
+  }, 60_000);
+});
+
 describe("class-insight: pieces", () => {
   it("migrations are additive and use the feature's own tables", () => {
     for (const m of classInsightMigrations) {

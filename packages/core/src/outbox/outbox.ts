@@ -20,6 +20,8 @@ const TERMINAL_STATES: readonly OutboxState[] = ["sent", "sent_unrecorded", "fai
 
 /** The reason on a message Zalo took and showed to nobody (`SHOWN_TO_NOBODY`): it counts as not sent, and is not tried again. */
 export const UNSEEN = "taken by Zalo, shown to nobody";
+/** The reason on what was to be pinned (`OutgoingMessage.pin`) where the group does not let him: it went as a message, or was skipped when there was none to send. */
+export const UNPINNED = "the group does not let him pin";
 
 export type EnqueueOptions = {
   priority: Priority;
@@ -167,6 +169,7 @@ export class Outbox {
       ...raw,
       ...(raw.text !== undefined ? { text: fillPersona(raw.text, p, "vi", audience, reader) } : {}),
       ...(raw.textEn !== undefined ? { textEn: fillPersona(raw.textEn, p, "en", audience, reader) } : {}),
+      ...(raw.pin?.text !== undefined ? { pin: { ...raw.pin, text: fillPersona(raw.pin.text, p, "vi", audience, reader) } } : {}),
     };
     const purpose = o.purpose ?? "message";
     if (purpose === "reaction" && !o.reaction) throw new Error("A reaction needs o.reaction");
@@ -409,9 +412,9 @@ export class Outbox {
   markSent(id: string, ref: SentRef | undefined, at: Date): void {
     this.db
       .prepare(
-        `UPDATE outbox SET state = 'sent', reason = NULL, sent_msg_id = ?, sent_cli_msg_id = ?, sent_at = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE outbox SET state = 'sent', reason = ?, sent_msg_id = ?, sent_cli_msg_id = ?, sent_at = ?, updated_at = ? WHERE id = ?`,
       )
-      .run(ref?.msgId ?? null, ref?.cliMsgId ?? null, (ref?.at ?? at).toISOString(), this.deps.clock.now().toISOString(), id);
+      .run(ref?.pinned === false ? UNPINNED : null, ref?.msgId ?? null, ref?.cliMsgId ?? null, (ref?.at ?? at).toISOString(), this.deps.clock.now().toISOString(), id);
     this.notifyFinished();
   }
 

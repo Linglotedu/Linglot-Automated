@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Channel, IncomingEvent } from "./channel.js";
+import { noteId, NOT_PINNED, type Channel, type IncomingEvent } from "./channel.js";
 import { channelContractChecks, type CheckResult } from "./contract.js";
 
 function okChannel(overrides: Partial<Channel> = {}): { channel: Channel; deliver: (e: Partial<IncomingEvent>) => void } {
@@ -41,7 +41,7 @@ describe("channelContractChecks", () => {
     const { channel } = okChannel();
     const results = await channelContractChecks(channel, { canSend: false });
     expect(results.every((r) => r.ok)).toBe(true);
-    expect(results.filter((r) => r.skipped).map((r) => r.id)).toEqual(["event-shape", "send-shape", "react", "typing"]);
+    expect(results.filter((r) => r.skipped).map((r) => r.id)).toEqual(["event-shape", "send-shape", "react", "typing", "pin"]);
   });
 
   it("runs every check when allowed to send and given a way to deliver", async () => {
@@ -54,7 +54,17 @@ describe("channelContractChecks", () => {
       ["send-shape", true, false],
       ["react", true, false],
       ["typing", true, true], // this channel has no typing bubble
+      ["pin", true, true], // it says nothing about the pin: an older program, which sent a message
     ]);
+  });
+
+  it("wants the number of the note, or of the message that went in its place", async () => {
+    const pin = async (msgId: string, pinned: boolean): Promise<boolean | undefined> => {
+      const { channel } = okChannel({ send: (m) => Promise.resolve({ msgId: m.pin ? msgId : "m1", cliMsgId: "c1", at: new Date(0), ...(m.pin ? { pinned } : {}) }) });
+      return byId(await channelContractChecks(channel, { canSend: true, testThreadId: "t" }), "pin")?.ok;
+    };
+    expect([await pin(noteId("7"), true), await pin("m2", false)]).toEqual([true, true]);
+    expect([await pin("m2", true), await pin(noteId("7"), false), await pin(NOT_PINNED, false)]).toEqual([false, false, false]);
   });
 
   it("shows the typing bubble in the test thread when the channel has one and may send", async () => {

@@ -14,16 +14,20 @@ import {
   type MemberInfo,
   type MessageRef,
   type OutgoingMessage,
+  type Pin,
   type RecentEvents,
   type SentRef,
   CHANNEL_REASONS,
+  noteId,
+  noteOf,
+  NOT_PINNED,
   SignInRefusedError,
   type SignInLimit,
   type SignInState,
   TakeoverGuard,
   TAKEOVER_REASON,
 } from "@linglot/core";
-import { DestType, LoginQRCallbackEventType, ThreadType, Zalo, ZaloApiError, type API, type LoginQRCallbackEvent, type MessageContent, type Reactions, type SendMessageQuote } from "zca-js";
+import { BoardType, DestType, LoginQRCallbackEventType, ThreadType, Zalo, ZaloApiError, type API, type LoginQRCallbackEvent, type MessageContent, type Reactions, type SendMessageQuote } from "zca-js";
 import { downloadMedia, type DownloadOptions } from "./download.js";
 import { imageSize } from "./image-size.js";
 import { LoginGate } from "./login-gate.js";
@@ -49,6 +53,12 @@ export type ZcaApiLike = {
   sendTypingEvent(threadId: string, type?: ThreadType, destType?: DestType): Promise<unknown>;
   addReaction(icon: Reactions, dest: { data: { msgId: string; cliMsgId: string }; threadId: string; type: ThreadType }): Promise<unknown>;
   undo(payload: { msgId: string; cliMsgId: string }, threadId: string, type?: ThreadType): Promise<unknown>;
+  createNote(note: { title: string; pinAct?: boolean }, groupId: string): Promise<{ id?: string } | null | undefined>;
+  editNote(note: { title: string; topicId: string; pinAct?: boolean }, groupId: string): Promise<{ id?: string } | null | undefined>;
+  /** Notes, polls and pinned messages of a group. */
+  getListBoard(page: { page?: number; count?: number }, groupId: string): Promise<{ items: { boardType: number; data: unknown }[] }>;
+  /** To Zalo a note is a reminder without a time: both are made, and taken away, by the same requests. */
+  removeReminder(id: string, threadId: string, type?: ThreadType): Promise<unknown>;
   getAllGroups(): Promise<{ gridVerMap: Record<string, string> }>;
   getGroupInfo(ids: string | string[]): Promise<{ gridInfoMap: Record<string, ZcaGroupInfo> }>;
   getGroupMembersInfo(ids: string | string[]): Promise<{ profiles: Record<string, { id?: string; displayName?: string; zaloName?: string }> }>;
@@ -69,6 +79,9 @@ export type ZcaGroupInfo = {
   /** Truthy when Zalo returned only part of a large group's member list. */
   hasMoreMember?: number;
 };
+
+/** A note in a group's list. */
+type ZcaNote = { id: string; creatorId?: string; createTime?: number; params?: { title?: string } };
 
 export type ZcaClientLike = {
   login(session: SavedSession): Promise<ZcaApiLike>;
@@ -173,6 +186,12 @@ export function isLoginHttpStatusError(err: unknown): boolean {
 /** How long attach() waits for the account name before going on without it. */
 const ACCOUNT_INFO_TIMEOUT_MS = 30_000;
 const RECENT_TIMEOUT_MS = 15_000;
+/** How long Zalo may take over a note, or over the list of them; everything else he has to say waits meanwhile. */
+const NOTE_TIMEOUT_MS = 20_000;
+/** How many notes are asked for when one is looked for. */
+const NOTES_LISTED = 50;
+/** Zalo's clock and this one may be so far apart. */
+const CLOCKS_APART_MS = 5 * 60_000;
 
 export function classifyLoginError(err: unknown): "offline" | "refused" {
   if (err instanceof ZaloApiError && (REFUSED_LOGIN.test(err.message) || typeof err.code === "number")) return "refused";
@@ -283,7 +302,7 @@ const errName = (err: unknown): string => (err instanceof Error ? err.name : typ
  *
  * Id spaces: `msgId` everywhere (IncomingEvent.msgId, MessageRef.msgId, SentRef.msgId,
  * reaction.targetMsgId) is the global message id zca-js uses for `addReaction`, so a SentRef can be
- * reacted to and a reaction on our message carries the SentRef's msgId. `cliMsgId` is the client id.
+ * reacted to and a reaction on our message carries the SentRef's msgId. `cliMsgId` is the client id. A note has neither (`noteId`).
  */
 export class ZaloChannel implements Channel {
   private readonly store: SessionStore;
@@ -653,7 +672,75 @@ export class ZaloChannel implements Channel {
   }
 
   async send(msg: OutgoingMessage): Promise<SentRef> {
-    return (msg.images?.length ?? 0) + (msg.files?.length ?? 0) > 0 ? this.sendAttachments(msg) : this.sendText(msg);
+    if ((msg.images?.length ?? 0) + (msg.files?.length ?? 0) > 0) return this.sendAttachments(msg);
+    return msg.pin !== undefined && msg.threadKind === "group" ? this.sendNote(msg, msg.pin) : this.sendText(msg);
+  }
+
+  /** Zalo pins no message for him, but a note it pins as it is written. Where the group's members may not do that Zalo says no, and the message goes in its place, if there is one. */
+  private async sendNote(msg: OutgoingMessage, pin: Pin): Promise<SentRef> {
+    const api = this.api;
+    if (api === undefined || !this.state.connected) throw new ChannelSendError("Zalo is not connected", false);
+    const words = pin.text ?? msg.text ?? "";
+    if (words === "") throw new ChannelSendError("Nothing to send", false);
+    // The note to change may be gone, and nobody knows how Zalo says so: refused, the words get a new one.
+    const note = (pin.note !== undefined ? await this.writeNote(api, msg.threadId, words, pin.note) : undefined) ?? (await this.writeNote(api, msg.threadId, words));
+    if (note !== undefined) return { msgId: noteId(note), at: this.o.clock.now(), pinned: true };
+    return msg.text === undefined ? { msgId: NOT_PINNED, at: this.o.clock.now(), pinned: false } : { ...(await this.sendText(msg)), pinned: false };
+  }
+
+  /** Notes whose answer never came, by group and words, and since when. */
+  private readonly unanswered = new Map<string, Date>();
+
+  /**
+   * Writes a pinned note, or gives the note `old` these words. Its number; undefined when Zalo said no. A note whose answer got lost is looked for in the group's list,
+   * at once and again before it is written a second time (a slow request may still have arrived): one that is not there may be tried again, and where
+   * the list does not tell it may have been sent.
+   */
+  private async writeNote(api: ZcaApiLike, groupId: string, title: string, old?: string): Promise<string | undefined> {
+    const key = `${groupId} ${title}`;
+    const find = async (since: Date): Promise<string | undefined> => {
+      try {
+        return await this.noteIn(api, groupId, title, old ?? since);
+      } catch (err) {
+        throw new ChannelSendError("Zalo did not say whether the note is there", true, { cause: err });
+      }
+    };
+    const before = this.unanswered.get(key);
+    const since = before ?? this.o.clock.now();
+    let note = before === undefined ? undefined : await find(before);
+    if (note === undefined) {
+      try {
+        const said = await this.withTimeout(old === undefined ? api.createNote({ title, pinAct: true }, groupId) : api.editNote({ title, topicId: old, pinAct: true }, groupId), NOTE_TIMEOUT_MS);
+        note = said?.id ?? old;
+      } catch (err) {
+        const e = classifySendError(err);
+        if (e.refused) {
+          this.o.log.info({ groupId, code: (err as ZaloApiError).code, err: e.message, changed: old !== undefined }, "Zalo did not let a note be pinned");
+          return undefined;
+        }
+        if (!e.maybeSent) throw e;
+        this.o.log.warn({ groupId, errName: errName(err) }, "No answer about a note; looking for it in the group");
+      }
+      if (note === undefined) {
+        this.unanswered.set(key, since);
+        note = await find(since);
+        if (note === undefined) throw new ChannelSendError("Zalo did not answer, and the note is not there", false);
+      }
+    }
+    this.unanswered.delete(key);
+    return String(note);
+  }
+
+  /** The note `which` when it has these words, or his own with these words written since then. Throws when the list does not tell. */
+  private async noteIn(api: ZcaApiLike, groupId: string, title: string, which: string | Date): Promise<string | undefined> {
+    const { items } = await this.withTimeout(api.getListBoard({ page: 1, count: NOTES_LISTED }, groupId), NOTE_TIMEOUT_MS);
+    const plain = (s: string | undefined): string => (s ?? "").normalize("NFC").replace(/\s+/gu, " ").trim();
+    // Seconds or milliseconds: nothing says which. Without a time it counts as new, for a note too few is better than one too many.
+    const old = (n: ZcaNote, since: Date): boolean => Number(n.createTime) * (Number(n.createTime) < 1e12 ? 1000 : 1) < since.getTime() - CLOCKS_APART_MS;
+    const notes = items.filter((i) => i.boardType === (BoardType.Note as number)).map((i) => i.data as ZcaNote);
+    const found = notes.find((n) => plain(n.params?.title) === plain(title) && (typeof which === "string" ? String(n.id) === which : String(n.creatorId) === this.ownId && !old(n, which)));
+    if (found === undefined && items.length >= NOTES_LISTED) throw new Error("The group has more notes than its list shows at once");
+    return found?.id;
   }
 
   private async sendText(msg: OutgoingMessage): Promise<SentRef> {
@@ -790,6 +877,8 @@ export class ZaloChannel implements Channel {
   }
 
   async unsend(ref: MessageRef): Promise<void> {
+    const note = noteOf(ref.msgId);
+    if (note !== undefined) return void (await this.withTimeout(this.requireApi().removeReminder(note, ref.threadId, ThreadType.Group), NOTE_TIMEOUT_MS));
     const cliMsgId = ref.cliMsgId.length > 0 ? ref.cliMsgId : this.cachedCliMsgId(ref.msgId);
     if (cliMsgId === undefined) throw new Error("Unknown cliMsgId for this message, cannot take it back");
     await this.withTimeout(this.requireApi().undo({ msgId: ref.msgId, cliMsgId }, ref.threadId, ref.threadKind === "group" ? ThreadType.Group : ThreadType.User), ACCOUNT_INFO_TIMEOUT_MS);

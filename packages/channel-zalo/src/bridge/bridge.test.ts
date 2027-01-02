@@ -3,7 +3,7 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CHANNEL_REASONS, ChannelSendError, SignInRefusedError, type ChannelStatus, type IncomingEvent, type OutgoingMessage, type SentRef } from "@linglot/core";
+import { CHANNEL_REASONS, ChannelSendError, noteOf, SignInRefusedError, type ChannelStatus, type IncomingEvent, type OutgoingMessage, type SentRef } from "@linglot/core";
 import { FakeChannel, FakeClock, runChannelContract } from "@linglot/testkit";
 import { fixture } from "../fixtures.js";
 import { StubZca } from "../stub-zca.js";
@@ -130,6 +130,17 @@ describe("the channel through the program that holds Zalo", () => {
     expect([account.sent.map((m) => m.text), account.reactions, account.unsent, account.typings.length]).toEqual([["Chào cả lớp"], [{ ref, emoji: "❤️" }], [ref], 1]);
   });
 
+  it("carries what is to be pinned, and what became of it", async () => {
+    const { account } = await hold();
+    const { channel } = await bot();
+    const pin = (o: Partial<OutgoingMessage>): Promise<SentRef> => channel.send({ threadId: "g1", threadKind: "group", text: "tin", ...o });
+    const { msgId, pinned } = await pin({ pin: { text: "ghi chú" } });
+    await pin({ pin: { text: "mới", note: noteOf(msgId) as string } });
+    expect([pinned, account.notes.map((n) => n.text), account.sent]).toEqual([true, ["mới"], []]);
+    account.pinsNot.add("g1");
+    expect([(await pin({ pin: {} })).pinned, account.sent.map((m) => m.text)]).toEqual([false, ["tin"]]);
+  });
+
   it("brings an error back as it was", async () => {
     const { account } = await hold();
     const { channel } = await bot();
@@ -248,6 +259,34 @@ describe("who uses the account", () => {
 });
 
 describe("with the real channel, on a stand-in for Zalo's library", () => {
+  it("gets a message out of a program from before there were notes, and never the same words a second time", async () => {
+    /** It passes over what it does not know. */
+    class Older extends ZaloChannel {
+      override send(msg: OutgoingMessage): Promise<SentRef> {
+        const known = { ...msg };
+        delete known.pin;
+        return super.send(known);
+      }
+    }
+    const stub = new StubZca();
+    const sessionFile = join(dir, "session.json");
+    writeFileSync(sessionFile, JSON.stringify({ imei: "i", userAgent: "u", cookie: [] }));
+    const bridge = new ZaloBridge({
+      socketPath, clock, log: quiet, moved: () => false, onStuck: nothing,
+      channel: (onQr) => new Older({ sessionFile, selfNames: [], onQr, clock, log: quiet, host: "linux-docker", zcaFactory: stub.factory, isZaloReachable: () => Promise.resolve(false) }),
+    });
+    await bridge.listen();
+    open.push(() => bridge.close());
+    const { channel } = await bot();
+    await until(() => channel.status().connected);
+    const to = { threadId: "5500100", threadKind: "group" } as const;
+    const sent = await channel.send({ ...to, text: "tin", pin: { text: "ghi chú" } });
+    expect([sent.pinned, noteOf(sent.msgId), stub.posted, stub.notes]).toEqual([undefined, undefined, ["tin"], []]);
+    // They have the message already: with nothing but a note to write it sends nothing, and says so.
+    expect((await failure(channel.send({ ...to, pin: { text: "ghi chú" } }))).maybeSent).toBe(false);
+    expect(stub.posted).toEqual(["tin"]);
+  });
+
   it("signs in once for one bot after the other, and with the session it finds then after it was told to leave", async () => {
     const stub = new StubZca();
     const with_: string[] = [];

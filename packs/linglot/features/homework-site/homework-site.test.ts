@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
-import { vnDate } from "@linglot/core";
+import { ChannelSendError, lintAdditive, lintFeatureTables, vnDate } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, ScoreStore, StudentStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import type { Ctx } from "../../src/common.js";
@@ -11,6 +11,7 @@ import { HomeworkSite } from "../../src/domain/homework-site.js";
 import { missingFor } from "../../src/domain/submissions.js";
 import { classRecord, siteLine, studentRecord } from "../../src/records.js";
 import { loadTable } from "../../src/stats.js";
+import { homeworkSiteMigrations } from "./migrations.js";
 
 /** The Workbook of a class on the homework site: the site says what was given and who handed in, and everything of his follows it. */
 
@@ -247,57 +248,156 @@ describe("homework-site", () => {
     expect(table?.notes.map((n) => n.vi).join()).toContain("Trang bài tập đang không trả lời");
   }, 60_000);
 
-  it("sends each family its child's own link after the teacher saw the list, the same link once; from then on the reminder says where", async () => {
-    const w = await start({ familyText: true });
-    w.t.bot.services.directory.grantRole("gv", "gv", { classId: CLASS });
-    const { commands } = w.t.bot.services;
+  /** A teacher of the class asks for the links in its teacher group, with what the site says of them. */
+  async function links(o: Parameters<typeof start>[0] = {}) {
+    const w = await start(o);
+    const { commands, db, directory: d } = w.t.bot.services;
+    d.grantRole("gv", "gv", { classId: CLASS });
+    d.upsertGroup({ zaloId: "g-gv", name: "GV B2.2", memberCount: 4 });
+    d.classifyGroup("g-gv", { kind: "teachers", classId: CLASS, confidence: 1, evidence: { source: "person", detail: "test", at: w.t.clock.now() } });
     const own = (id: string, pin = "1111"): string => `https://study.linglot.vn/?c=B2.2#${id}.${pin}`;
-    const said = (name: string, link: string): string => `Link bài tập riêng của ${name}, lớp B2.2. Bấm là vào thẳng bài, gia đình giữ riêng link này nhé:\n${link}`;
-    const args = (o: Record<string, unknown> = {}) => ({ classId: CLASS, students: [] as string[], again: false, nonce: `n${String(++asks)}`, ...o });
-    let asks = 0;
-    const question = async (a = args()): Promise<string | undefined> => {
-      const info = commands.info("homework.sendLinks");
-      await info?.prepare?.(a);
-      return info?.readBack?.(a)?.vi;
+    const give = (pins: { an?: string; binh?: string } = {}, shared = false): void => {
+      w.site.links = { shared, students: [{ outside: w.an, name: "Lê An", link: own(w.an, pins.an) }, { outside: w.binh, name: "Trần Bình", link: own("x7", pins.binh) }] };
     };
-    const run = async (a = args(), agreed = true) => {
-      const out = await commands.run({ action: "homework.sendLinks", args: a, requester: { kind: "person", zaloId: "gv", threadId: "gv" }, reason: "test", ...(agreed ? { agreed } : {}) });
+    let asks = 0;
+    const args = (x: Record<string, unknown> = {}) => ({ classId: CLASS, students: [] as string[], again: false, nonce: `n${String(++asks)}`, ...x });
+    const question = async (x = args()): Promise<string | undefined> => {
+      const info = commands.info("homework.sendLinks");
+      await info?.prepare?.(x);
+      return info?.readBack?.(x)?.vi;
+    };
+    const run = async (x = args(), { agreed = true, where = "g-gv", by = "gv" } = {}): Promise<string> => {
+      const out = await commands.run({ action: "homework.sendLinks", args: x, requester: { kind: "person", zaloId: by, threadId: where }, reason: "test", ...(agreed ? { agreed } : {}) });
       await w.t.run(120_000);
       await w.t.flush();
       return out.messageVi ?? "";
     };
+    const pinned = (thread: string): string[] => w.t.channel.notes.filter((n) => n.threadId === thread).map((n) => n.text);
+    const note = (name: string, link: string): string => `Link bài tập của ${name} (study.linglot.vn)\n${link}`;
+    const message = (name: string, link: string): string => `Link bài tập riêng của ${name}, lớp B2.2. Bấm là vào thẳng bài, gia đình giữ riêng link này nhé:\n${link}`;
+    const kept = () => db.prepare("SELECT student_id AS id, pinned, note_id IS NOT NULL AS note FROM f_homework_site_links ORDER BY thread_id").all();
+    return { ...w, own, give, args, question, run, pinned, note, message, kept };
+  }
+
+  it("pins each child's own link in its family's group after the teacher saw the list, the same link once; from then on the reminder says where", async () => {
+    const w = await links({ familyText: true });
     // The class is not there yet, or the site is silent: nothing to say yes to, and he says why.
-    expect(await question()).toBeUndefined();
-    expect(await run()).toContain("chưa có trên trang bài tập");
+    expect(await w.question()).toBeUndefined();
+    expect(await w.run()).toContain("chưa có trên trang bài tập");
     w.site.down = true;
-    expect(await run()).toContain("Trang bài tập chưa trả lời");
+    expect(await w.run()).toContain("Trang bài tập chưa trả lời");
     w.site.down = false;
     // A link opens a child's own work: somebody whose name only resembles, or whose number is another's, is nobody of this class.
-    w.site.links = { shared: true, students: [{ outside: w.an, name: "Lê An", link: own(w.an) }, { outside: null, name: "Trần Bình", link: own("x7") }, { outside: null, name: "Đức Minh", link: own("x8") }, { outside: "of-another-class", name: "Đỗ Đức Minh", link: own("x9") }] };
-    const asked = await question();
-    expect(asked).toContain("2 bạn: Lê An, Trần Bình");
+    w.site.links = { shared: true, students: [{ outside: w.an, name: "Lê An", link: w.own(w.an) }, { outside: null, name: "Trần Bình", link: w.own("x7") }, { outside: null, name: "Đức Minh", link: w.own("x8") }, { outside: "of-another-class", name: "Đỗ Đức Minh", link: w.own("x9") }] };
+    const asked = await w.question();
+    expect(asked).toContain("vào nhóm riêng của nhà bạn đó và ghim lên đầu nhóm nhé ạ? Lớp B2.2, 2 bạn: Lê An, Trần Bình. Tin là: “Link bài tập của Lê An (study.linglot.vn) study.linglot.vn/…”");
     expect(asked).toContain("chung một PIN");
     expect(asked).toContain("Đỗ Đức Minh chưa có trên trang bài tập");
     expect(asked).not.toContain("1111");
     // Without a yes no family gets anything: whoever asked has the list in a chat alone with him, and it waits there for theirs.
-    expect(await run(args(), false)).toContain("trả lời “đúng” ở đó thì {{me}} gửi");
+    expect(await w.run(w.args(), { agreed: false })).toContain("trả lời “đúng” ở đó thì {{me}} gửi");
     expect(w.texts("gv").at(-1)).toContain("2 bạn: Lê An, Trần Bình");
-    expect([w.texts(GROUP.an), w.texts(GROUP.binh)]).toEqual([[], []]);
-    expect(await run()).toContain("2 bạn lớp B2.2 rồi ạ: Lê An, Trần Bình");
-    expect([w.texts(GROUP.an), w.texts(GROUP.binh)]).toEqual([[said("Lê An", own(w.an))], [said("Trần Bình", own("x7"))]]);
-    expect(await question()).toBeUndefined();
-    expect(await run()).toContain("Lê An, Trần Bình có link này rồi");
-    // New PINs are new links; what a colleague sent by hand counts too.
-    w.site.links = { shared: false, students: [{ outside: w.an, name: "Lê An", link: own(w.an, "2222") }, { outside: w.binh, name: "Trần Bình", link: own("x7", "2222") }] };
-    await w.t.say(GROUP.binh, "gv", `Link mới của Bình nhé ${own("x7", "2222")}`, { threadKind: "group" });
-    expect(await question()).toContain("1 bạn: Lê An.");
-    expect(await question(args({ students: ["Bình"], again: true }))).toContain("1 bạn: Trần Bình.");
-    expect(await run(args({ students: ["Bình"], again: true }))).toContain("Trần Bình");
-    expect(w.texts(GROUP.binh).at(-1)).toBe(said("Trần Bình", own("x7", "2222")));
+    expect(w.t.channel.notes).toEqual([]);
+    expect(await w.run()).toContain("2 bạn lớp B2.2 rồi ạ: Lê An, Trần Bình");
+    expect([w.pinned(GROUP.an), w.pinned(GROUP.binh)]).toEqual([[w.note("Lê An", w.own(w.an))], [w.note("Trần Bình", w.own("x7"))]]);
+    expect(await w.question()).toBeUndefined();
+    expect(await w.run()).toContain("Lê An, Trần Bình có link này rồi");
+    // New PINs are new links: the notes that are there get them, also where a colleague has sent the new one by hand.
+    const before = w.t.channel.notes.map((n) => n.id);
+    w.give({ an: "2222", binh: "2222" });
+    await w.t.say(GROUP.binh, "gv", `Link mới của Bình nhé ${w.own("x7", "2222")}`, { threadKind: "group" });
+    expect(await w.question()).toContain("2 bạn: Lê An, Trần Bình.");
+    await w.run();
+    expect([w.pinned(GROUP.an), w.pinned(GROUP.binh)]).toEqual([[w.note("Lê An", w.own(w.an, "2222"))], [w.note("Trần Bình", w.own("x7", "2222"))]]);
+    expect(w.t.channel.notes.map((n) => n.id)).toEqual(before);
+    // The family lost it, for somebody deleted the note: told to send it again, he writes a new one.
+    w.t.channel.notes.splice(1, 1);
+    expect(await w.run(w.args({ students: ["Bình"] }))).toContain("Trần Bình có link này rồi");
+    expect(await w.question(w.args({ students: ["Bình"], again: true }))).toContain("ghim link bài tập riêng của từng bạn lên đầu nhóm riêng của nhà bạn đó nhé ạ? Lớp B2.2, 1 bạn: Trần Bình.");
+    await w.run(w.args({ students: ["Bình"], again: true }));
+    expect(w.pinned(GROUP.binh)).toEqual([w.note("Trần Bình", w.own("x7", "2222"))]);
+    // Nobody got a message besides, and nobody was told of a group that let him pin. What he remembers of a link opens nothing.
+    expect([w.texts(GROUP.an), w.texts(GROUP.binh), w.texts("g-gv")]).toEqual([[], [], []]);
+    expect(w.kept()).toEqual([{ id: w.an, pinned: 1, note: 1 }, { id: w.binh, pinned: 1, note: 1 }]);
+    expect(JSON.stringify(w.s.db.prepare("SELECT * FROM f_homework_site_links").all())).not.toMatch(/2222|https/u);
     w.site.given = [w.homework({ students: [{ outside: w.an, name: "Lê An", first: null }] })];
     await w.until(24, 19, 40);
     expect(w.texts(GROUP.an).at(-1)).toBe("An ơi, em còn thiếu vở ghi và Workbook. Workbook em làm trên study.linglot.vn, còn lại em nộp vào nhóm này giúp thầy nhé.");
   }, 90_000);
+
+  it("sends a message where a group does not let him pin, and says so once, when all are through; told to pin again he sends nothing twice", async () => {
+    const w = await links({ records: true });
+    const HOW = "Trưởng nhóm bật cho thành viên ghim, hoặc cho Linglot làm phó nhóm, rồi thầy cô bảo em ghim lại giúp em nhé.";
+    w.give();
+    w.t.channel.pinsNot.add(GROUP.an).add(GROUP.binh);
+    await w.run();
+    expect([w.texts(GROUP.an), w.texts(GROUP.binh), w.t.channel.notes]).toEqual([[w.message("Lê An", w.own(w.an))], [w.message("Trần Bình", w.own("x7"))], []]);
+    expect(w.texts("g-gv")).toEqual([`Nhóm của Lê An, Trần Bình không cho em ghim nên em chỉ gửi tin ạ. ${HOW}`]);
+    // Bình's group lets him now. They have the message, so only the note is missing.
+    w.t.channel.pinsNot.delete(GROUP.binh);
+    const asked = await w.question();
+    expect(asked).toMatch(/^\{\{Me\}\} ghim link bài tập riêng của từng bạn lên đầu nhóm riêng của nhà bạn đó nhé ạ\? Lớp B2\.2, 2 bạn: Lê An, Trần Bình\./u);
+    expect(await w.run()).toBe("{{Me}} ghim link trong nhóm riêng của 2 bạn lớp B2.2 rồi ạ: Lê An, Trần Bình. Nhóm nào không cho ghim thì {{me}} báo {{you}}.");
+    expect([w.texts(GROUP.an).length, w.texts(GROUP.binh).length, w.t.channel.notes.map((n) => n.text)]).toEqual([1, 1, [w.note("Trần Bình", w.own("x7"))]]);
+    expect(w.texts("g-gv").slice(1)).toEqual([`Nhóm của Lê An không cho em ghim ạ. ${HOW}`]);
+    expect(w.kept()).toEqual([{ id: w.an, pinned: 0, note: 0 }, { id: w.binh, pinned: 1, note: 1 }]);
+    // Asked whether it is pinned, he has it on record, and no link with it.
+    const record = JSON.stringify(classRecord(w.ctx, CLASS));
+    expect(record).toMatch(/“g-binh”: «Link bài tập của Trần Bình \(study\.linglot\.vn\)» \(đã ghim\)/u);
+    expect(record).toMatch(/“g-an”: «Link bài tập riêng của Lê An[^»]*» \(nhóm không cho ghim, em gửi thành tin\)/u);
+    expect(record).not.toContain("1111");
+    // Bình's group does not let him any more: the new link goes as a message, and the note that is there gets it once he may again.
+    w.t.channel.pinsNot.add(GROUP.binh);
+    w.give({ binh: "2222" });
+    await w.run(w.args({ students: ["Bình"] }));
+    expect([w.texts(GROUP.binh).at(-1), w.pinned(GROUP.binh)]).toEqual([w.message("Trần Bình", w.own("x7", "2222")), [w.note("Trần Bình", w.own("x7"))]]);
+    w.t.channel.pinsNot.clear();
+    await w.run();
+    expect([w.pinned(GROUP.an), w.pinned(GROUP.binh)]).toEqual([[w.note("Lê An", w.own(w.an))], [w.note("Trần Bình", w.own("x7", "2222"))]]);
+    expect([w.texts(GROUP.an).length, w.texts(GROUP.binh).length, w.texts("g-gv").length]).toEqual([1, 2, 3]);
+    // A family lost the link where he may not pin: told to send it again, he sends the message once more.
+    w.t.channel.pinsNot.add(GROUP.an);
+    await w.run(w.args({ students: ["An"], again: true }));
+    expect(w.texts(GROUP.an)).toHaveLength(2);
+  }, 90_000);
+
+  it("says it only when all of a request are through, also when one of them was given up; never where families read along, and with an older Zalo program nothing of groups", async () => {
+    const w = await links();
+    w.give();
+    w.t.bot.services.directory.grantRole("bql", "bql");
+    w.t.channel.pinsNot.add(GROUP.an);
+    // Bình's answer got lost: nobody knows, so it is not sent again, and nothing is remembered of it.
+    const send = w.t.channel.send.bind(w.t.channel);
+    w.t.channel.send = (m) => (m.threadId === GROUP.binh ? Promise.reject(new ChannelSendError("lost", true)) : send(m));
+    await w.run(w.args(), { by: "bql", where: GROUP.an });
+    await w.t.run(10 * 60_000);
+    await w.t.flush();
+    expect([w.texts(GROUP.an), w.texts("bql").filter((x) => x.includes("ghim"))]).toEqual([[w.message("Lê An", w.own(w.an))], [expect.stringMatching(/^Nhóm của Lê An không cho em ghim nên em chỉ gửi tin ạ\./u)]]);
+    expect(w.kept()).toEqual([{ id: w.an, pinned: 0, note: 0 }]);
+    // A program from before there were notes sends the message and says nothing of a pin: that is no group's refusal.
+    w.t.channel.send = (m) => {
+      const known = { ...m };
+      delete known.pin;
+      return send(known);
+    };
+    await w.run(w.args({ students: ["Bình"] }));
+    expect([w.texts(GROUP.binh), w.texts("g-gv")]).toEqual([[w.message("Trần Bình", w.own("x7"))], []]);
+    expect(w.kept()).toEqual([{ id: w.an, pinned: 0, note: 0 }, { id: w.binh, pinned: 0, note: 0 }]);
+  }, 90_000);
+
+  it("knows what became of the links also when he was started anew while they were on their way, and sends none of them twice meanwhile", async () => {
+    const w = await links();
+    w.give();
+    w.t.channel.pinsNot.add(GROUP.an);
+    const ask = () => w.t.bot.services.commands.run({ action: "homework.sendLinks", args: w.args(), requester: { kind: "person", zaloId: "gv", threadId: "g-gv" }, reason: "test", agreed: true });
+    await ask();
+    expect((await ask()).messageVi).toContain("Lê An, Trần Bình có link này rồi");
+    await w.t.restart();
+    await w.t.run(11 * 60_000);
+    await w.t.flush();
+    expect([w.texts(GROUP.an), w.pinned(GROUP.binh), w.texts("g-gv").length]).toEqual([[w.message("Lê An", w.own(w.an))], [w.note("Trần Bình", w.own("x7"))], 1]);
+    expect(w.t.bot.services.db.prepare("SELECT pinned FROM f_homework_site_links ORDER BY thread_id").all()).toEqual([{ pinned: 0 }, { pinned: 1 }]);
+  }, 60_000);
 
   it("fetches all the site keeps for the backup of the night, page by page; a page that fails is asked for again, and without an answer there is no copy", async () => {
     const dir = mkdtempSync(join(tmpdir(), "site-copy-"));
@@ -330,6 +430,10 @@ describe("homework-site", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("migrations are additive and use the feature's own tables", () => {
+    for (const m of homeworkSiteMigrations) expect([lintAdditive(m.sql), lintFeatureTables(m.sql, "homework-site")]).toEqual([[], []]);
   });
 
   it("without a key asks nobody, and the plan's Workbook stays what it was", async () => {

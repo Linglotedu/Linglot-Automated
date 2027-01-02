@@ -76,18 +76,42 @@ export type OutgoingMessage = {
   files?: string[];
   quote?: MessageRef;
   mentionIds?: string[];
+  pin?: Pin;
+};
+
+/**
+ * For words alone, into a group: they are to stand at its top, as a note. Where the group does not let him, `text` goes as a message in its place; without a
+ * `text` (they have those words already) nothing does.
+ */
+export type Pin = {
+  /** The words of the note, when they are not those of the message. */
+  text?: string;
+  /** The note he pinned there before (`noteOf`): it gets these words. One that is gone is written anew. */
+  note?: string;
 };
 
 export type SentRef = {
-  /** "0" (`SHOWN_TO_NOBODY`) from Zalo: it took the message, showed it to nobody and keeps no copy, as in a group where only the head and the deputies may write. */
+  /**
+   * "0" (`SHOWN_TO_NOBODY`) from Zalo: it took the message, showed it to nobody and keeps no copy, as in a group where only the head and the deputies may write.
+   * A note is no message and has a number of its own kind (`noteOf`); `NOT_PINNED`: nothing went.
+   */
   msgId: string;
   cliMsgId?: string;
   at: Date;
   /** The other messages the same send became (several pictures): recorded as the account's own, never read as a person typing. */
   also?: string[];
+  /** Asked for with `pin`: whether it stands at the top of the group, or the group did not let him. Nobody says so where the program that holds Zalo is older and knows no notes: it went as a message. */
+  pinned?: boolean;
 };
 
 export const SHOWN_TO_NOBODY = "0";
+/** The group let him pin nothing, and there was no message to send in its place. */
+export const NOT_PINNED = "";
+
+const NOTE = "note:";
+/** How a note is numbered among the messages, and the note of such a number. */
+export const noteId = (note: string): string => `${NOTE}${note}`;
+export const noteOf = (msgId: string): string | undefined => (msgId.startsWith(NOTE) ? msgId.slice(NOTE.length) : undefined);
 
 export type ChannelStatus = {
   connected: boolean;

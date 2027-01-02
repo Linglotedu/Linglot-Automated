@@ -17,11 +17,13 @@ Thầy cô hỏi "B2.11 làm bài tới đâu rồi" (how far is B2.11): Vinh n�
 
 "Kiểm tra giữa kỳ lớp B2.11 thế nào" (how did the test go): Vinh nói điểm từng bạn, trung bình, và bạn nào không nộp.
 
-"Vinh gửi link bài tập cho các nhà lớp B2.11 giúp cô" (send the families their links): Vinh đọc lại danh sách và câu sẽ gửi, chờ "đúng", rồi gửi vào nhóm riêng của từng bạn link vào thẳng bài của bạn đó. Thầy cô của lớp và ban quản lý bảo được.
+"Vinh gửi link bài tập cho các nhà lớp B2.11 giúp cô", "ghim link cho nhà An, Minh" (send or pin the families' links): Vinh đọc lại danh sách và câu sẽ ghim, chờ "đúng", rồi ghim lên đầu nhóm riêng của từng bạn link vào thẳng bài của bạn đó. Nhà nào mới có link này trong tin thì chỉ ghim thêm. Thầy cô của lớp và ban quản lý bảo được.
 
 ## Lưu ý
 
-- Gửi link: nhà nào đã có đúng link này trong nhóm (Vinh hay thầy cô gửi) thì Vinh không gửi lại, trừ khi được bảo "gửi lại". Bạn chưa có nhóm riêng hoặc chưa có trên trang thì Vinh nói tên. Link có mã PIN bên trong: đổi PIN thì link cũ hết dùng, nên lớp còn dùng chung một PIN thì Vinh khuyên bỏ PIN chung trước. Vinh không lưu link ở đâu ngoài tin đã gửi.
+- Link là một ghi chú được ghim. Nhóm nào không cho thành viên ghim thì link vào đó thành tin thường; gửi xong cả đợt, Vinh báo một câu ở nơi đã nhờ là những nhóm nào. Trưởng nhóm bật cho thành viên ghim, hoặc cho Linglot làm phó nhóm, rồi bảo Vinh ghim lại.
+- Nhà nào có đúng link này ghim ở đầu nhóm rồi thì Vinh bỏ qua; mất link thì bảo "gửi lại". Bạn chưa có nhóm riêng hoặc chưa có trên trang thì Vinh nói tên.
+- Link có mã PIN bên trong: đổi PIN thì link cũ hết dùng. Bảo gửi lần nữa là Vinh sửa luôn ghi chú đang ghim, không thêm cái thứ hai. Lớp còn dùng chung một PIN thì Vinh khuyên bỏ PIN chung trước. Vinh nhớ đã ghim ở đâu, không lưu link ở đâu ngoài lời đã gửi.
 - Nhà nào đã nhận link thì tin [nhắc bài](nudges.md) nói rõ Workbook làm trên trang.
 - Từ tuần có bài đầu tiên trên trang, Workbook của lớp là bài giao trên trang; kế hoạch trong file lớp vẫn là nơi lấy các bài khác. Tuần nào không giao gì trên trang thì không ai bị nhắc Workbook.
 - Điểm là điểm lần làm đầu. Thầy cô cho làm lại từ đầu thì điểm cũ mất, bạn đó lại là chưa nộp. Điểm thầy cô nói với Vinh thì được giữ.

@@ -1,5 +1,5 @@
 import type { Archive } from "../archive/archive.js";
-import { ChannelSendError, SHOWN_TO_NOBODY, type Channel, type OutgoingMessage, type SentRef } from "../channel/channel.js";
+import { ChannelSendError, NOT_PINNED, SHOWN_TO_NOBODY, type Channel, type OutgoingMessage, type SentRef } from "../channel/channel.js";
 import type { Clock } from "../time/clock.js";
 import { inQuietHours, vnParts } from "../time/vn-time.js";
 import type { Directory } from "../directory/directory.js";
@@ -9,7 +9,7 @@ import type { SettingsRegistry } from "../settings/settings.js";
 import { audienceOf } from "./audience.js";
 import { REFUSAL_TEXT, ZOOM_ATTENDANCE, type Refusal } from "./gate.js";
 import { isConversation, type Audience, type Limiter } from "./limiter.js";
-import { UNSEEN, type Outbox, type OutboxItem } from "./outbox.js";
+import { UNPINNED, UNSEEN, type Outbox, type OutboxItem } from "./outbox.js";
 import type { ConnectionLog } from "./connection-log.js";
 import { REPLY_GAP_MS, type OutboxSettings } from "./settings.js";
 
@@ -501,6 +501,12 @@ export class Dispatcher {
       return { sent: false, nextAt: this.pausedUntil ?? now };
     }
 
+    if (sentRef?.msgId === NOT_PINNED) {
+      // The group does not let him pin, and its people have the words already: nothing is tried again, and it says nothing about the account.
+      await this.persist(() => this.d.limiter.recordSend(item.threadId, this.d.clock.now(), item.purpose));
+      await this.persist(() => this.skip(item, UNPINNED));
+      return { sent: true };
+    }
     this.failureStreak = 0;
     this.refusals = [];
     if (sentRef?.msgId === SHOWN_TO_NOBODY) await this.unseen(item);

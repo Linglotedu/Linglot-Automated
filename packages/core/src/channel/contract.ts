@@ -1,4 +1,4 @@
-import type { Channel, IncomingEvent, MessageRef } from "./channel.js";
+import { noteOf, type Channel, type IncomingEvent, type MessageRef } from "./channel.js";
 
 /** `skipped` means the check was not verified (it is not a pass). */
 export type CheckResult = { id: string; ok: boolean; detailVi: string; skipped?: boolean };
@@ -13,7 +13,7 @@ type ChannelContractOptions = {
   timeoutMs?: number;
 };
 
-export const CONTRACT_CHECK_IDS = ["start-status", "list-groups", "event-shape", "send-shape", "react", "typing"] as const;
+export const CONTRACT_CHECK_IDS = ["start-status", "list-groups", "event-shape", "send-shape", "react", "typing", "pin"] as const;
 
 const DEFAULT_TIMEOUT_MS = 5000;
 
@@ -154,6 +154,19 @@ export async function channelContractChecks(channel: Channel, opts: ChannelContr
     await run("typing", async () => {
       await withTimeout(typing(threadId, opts.testThreadKind ?? "group"), timeoutMs, "typing");
       return "Hiện “đang soạn tin” thành công.";
+    });
+  }
+
+  if (!opts.canSend || opts.testThreadId === undefined || opts.testThreadKind === "user") {
+    skip("pin", "Bỏ qua: kênh này không được phép ghim thử.");
+  } else {
+    const threadId = opts.testThreadId;
+    await run("pin", async () => {
+      const r = await withTimeout(channel.send({ threadId, threadKind: "group", text: "Ghi chú kiểm tra kênh", pin: {} }), timeoutMs, "send pin");
+      if (r.pinned === undefined) return { id: "pin", ok: true, skipped: true, detailVi: "Bỏ qua: kênh này chưa biết ghim, đã gửi thành tin." };
+      const note = noteOf(r.msgId);
+      if (r.pinned !== (note !== undefined && note !== "") || r.msgId === "") return { id: "pin", ok: false, detailVi: "ghim được thì send phải trả về số của ghi chú, không thì số của tin đã gửi thay" };
+      return r.pinned ? "Ghim thành công và trả về số của ghi chú." : "Nhóm không cho ghim: đã gửi thành tin.";
     });
   }
 

@@ -1227,6 +1227,28 @@
    ]
   },
   {
+   "section": "3",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "Vinh ghim giúp chị: thứ 6 thi giữa kỳ, 19h có mặt nhé",
+   "expect": "zalo.pin",
+   "args": {
+    "text": "thứ 6 thi giữa kỳ, 19h có mặt nhé"
+   }
+  },
+  {
+   "section": "3",
+   "who": "gv",
+   "where": "sg",
+   "tagged": false,
+   "text": "Vinh ghim link bài tập cho các nhà lớp B2.2 nhé",
+   "expect": "homework.sendLinks",
+   "args": {
+    "classId": "B2.2"
+   }
+  },
+  {
    "section": "11",
    "who": "bql",
    "where": "cg",

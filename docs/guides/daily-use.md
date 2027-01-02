@@ -53,6 +53,7 @@ Write as you would to a person: with or without accents, in Vietnamese or Englis
 - **Reminders and instructions**: "remind me at 8 tomorrow to call the parents", "don't chase An this week".
 - **Changing how Vinh works**: "next time, don't…" is written on the **Notebook** page; he follows it from then on only once somebody approves it there.
 - **Sent by mistake**: tell Vinh to take back the message he just sent.
+- **Pinning**: “Vinh, pin this for me: …” in a teacher group or the operations group puts those words at the top of it.
 
 The management may change any class; a teacher, their own class. Money, rights and what needs approval cannot be changed by talking.
 
@@ -85,7 +86,7 @@ Teachers just answer in the "GV <class>" group, no codes. A heart or a reply tel
 
 **Timetable and weekly plan.** Vinh reads the KẾ HOẠCH tab every ten minutes; work not written there is not asked for. To move or call off a lesson, tell Vinh and he also corrects the file. The new week's plan: teachers check it, change it and post it in the main group themselves before 13:30 on Sunday. He never writes over a cell a teacher typed.
 
-**Workbook.** The classes do it on study.linglot.vn, which marks it at once; Vinh takes the marks from there. A photo of a page on paper counts as handed in, and Vinh does not mark it. A mark you gave yourself you tell him (“Workbook this week: An 8.5, Minh 9”), and he writes it down.
+**Workbook.** The classes do it on study.linglot.vn, which marks it at once; Vinh takes the marks from there. A photo of a page on paper counts as handed in, and Vinh does not mark it. A mark you gave yourself you tell him (“Workbook this week: An 8.5, Minh 9”), and he writes it down. “Send the homework links to the families of B2.2”: once you agree to the list, Vinh pins each child's own link to the top of that child's group.
 
 **The Monday table.** Ask for it at any time (“the B2.2 table of last week, please”): he sends the picture and a Word file with the figures of that moment. If a cell is wrong, tell Vinh before 11:00, or tell him to hold the table. When you correct a cell of a table you have just been shown (“Hiền nộp vở chữa bài viết rồi”: she handed in her corrected writing), he sends the new table at once. When a family says that the table is wrong, he passes it on to the teacher group. It needs no approval. When the marks are complete only after 11:00, Vinh posts it half an hour later, 22:00 at the latest.
 
